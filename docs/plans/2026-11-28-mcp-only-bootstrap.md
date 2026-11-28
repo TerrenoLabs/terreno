@@ -66,7 +66,7 @@ Regression: None — every new behaviour is driven by the http smoke
 User guide: None — developer tooling; the user guide covers the example app's end users
 Design: None — no new screens; the admin console and its MCP group and consent screen already exist
 Out of scope: X1–X4, X6–X8 (skill rewrite, MCP prompt, sample tools, deploy templates, single-binary build, confirm-before-disconnect dialog, console TOTP enrolment)
-Open risks: smoke time (T10 may split out `smoke:mcp`); every OAuth-token tool call checks the OAuth switch, which T9 caches for 10 s and clears on console save, so other instances may lag by up to 10 s. Chain T5→T6→T7→T9→T10 is 5 deep: each link shares files or uses the previous task's option (reasons on each `Depends on:`).
+Open risks: smoke time (T10 may split out `smoke:mcp`); every OAuth-token tool call checks the OAuth switch, which T9 caches for 10 s and clears on console save, so other instances may lag by up to 10 s. Chain T5→T6→T7→T9→T10 is 5 deep: each link shares files or uses the previous task's option (reasons on each task's `Order:` line).
 Elephant: an admin who turns OAuth off in the console instantly cuts off every Claude.ai/ChatGPT connector (their tokens stop working, T6). It's deliberate, but the switch gives no warning; the how-to must say so, and a confirm step on the screen is X7.
 
 ## E2E tests
@@ -188,7 +188,8 @@ generated `AppConfiguration` schema.
   - Test skills: terreno-backend-tests
   - Docs: api reference option row; expose-mcp-tools note on anonymous access
 - [ ] **T6** — Switch MCP OAuth on and off at runtime
-  - Depends on: T5 (both write `api/src/terrenoApp.ts` and `api/src/mcp/server.ts`; the off state relies on T5's plain 401)
+  - Depends on: T5
+  - Order: both write `api/src/terrenoApp.ts` and `api/src/mcp/server.ts`; the off state relies on T5's plain 401
   - Files: api/src/mcp/oauthMetadata.ts, api/src/mcp/oauth.ts, api/src/mcp/oauthConsentPage.ts, api/src/mcp/auth.ts, api/src/mcp/server.ts, api/src/terrenoApp.ts, api/src/mcp/oauthRuntime.test.ts (new), docs/reference/api.md, docs/how-to/enable-mcp-oauth.md
   - Criteria: `mcpOAuth.isEnabled` gates every OAuth surface per request without a restart.
   - Seam: HTTP on a `TerrenoApp` with `mcpOAuth` configured, `mcpRequireAuth: true`, one tool, and a mutable flag behind `isEnabled`
@@ -213,7 +214,8 @@ generated `AppConfiguration` schema.
   - Test skills: terreno-backend-tests
   - Docs: enable-mcp-oauth "Turn OAuth off at runtime" section (connectors are cut off immediately); api reference
 - [ ] **T7** — Switch Claude client identity (CIMD) and its consent page at runtime
-  - Depends on: T6 (both write `oauth.ts`, `oauthMetadata.ts`, `oauthConsentPage.ts`, `terrenoApp.ts`)
+  - Depends on: T6
+  - Order: both write `oauth.ts`, `oauthMetadata.ts`, `oauthConsentPage.ts`, `terrenoApp.ts`
   - Files: api/src/mcp/oauthMetadata.ts, api/src/mcp/oauth.ts, api/src/mcp/oauthConsentPage.ts, api/src/terrenoApp.ts, api/src/mcp/oauthCimdRuntime.test.ts (new), docs/reference/api.md, docs/how-to/enable-mcp-oauth.md
   - Criteria: CIMD acceptance, its discovery flag, and the admin-only built-in consent turn on and off per request. Turning it off locks out Claude clients that already connected.
   - Seam: HTTP `/oauth/*` and discovery on a `TerrenoApp` with `consentUrl` (url mode), Better Auth with `twoFactor`, and a mutable flag
@@ -259,7 +261,8 @@ generated `AppConfiguration` schema.
   - Test skills: terreno-backend-tests
   - Docs: configure-better-auth "Open and close sign-up at runtime"
 - [ ] **T9** — Wire the console's MCP and auth settings into the generated server
-  - Depends on: T2 (shares `generateMcp.ts`), T6, T7, T8 (uses their options; join task)
+  - Depends on: T2, T6, T7, T8
+  - Order: shares `generateMcp.ts` with T2; uses T6–T8's options (join task)
   - Files: create-terreno-app/src/generateMcp.ts, create-terreno-app/src/__tests__/generateMcp.test.ts, create-terreno-app/src/__tests__/generatedMcpSettings.test.ts (new), create-terreno-app/src/__tests__/generatedApp.compile.test.ts, docs/how-to/create-an-mcp-server.md
   - Criteria: the generated `AppConfiguration` has the sections below, the console's existing Configuration screen edits them, and the generated server reads them through a short cache cleared on every console save.
   - Seam: `generateMcpServerFiles` output; the generated `settings.ts` loaded against a test Mongo; runtime behaviour end to end in T10
@@ -278,7 +281,8 @@ generated `AppConfiguration` schema.
   - Test skills: terreno-backend-tests
   - Docs: how-to "Control the server from the console": what each switch does; changes apply on save, or within 10 s on other instances; service tokens keep working with OAuth off; turning OAuth off cuts connectors off; enrol the admin's TOTP (Better Auth `POST /api/auth/two-factor/enable` then `verify-totp`, with curl) before turning Claude identity on
 - [ ] **T10** — Smoke: boot, sign in, and control the MCP server from the admin
-  - Depends on: T3, T9 (T3 provides the `--mcp` flag the smoke runs; T9 provides the switches it flips)
+  - Depends on: T3, T9
+  - Order: T3 provides the `--mcp` flag the smoke runs; T9 provides the switches it flips
   - Files: create-terreno-app/e2e/smoke.ts, docs/testing/e2e.md (smoke time, if it changes)
   - Criteria: E1, which proves end to end the request's "control the MCP server from the admin". The smoke runs the compiled CLI with `--mcp --yes`, links `node_modules` to the monorepo, and starts the generated backend (`bun src/index.ts`) on `freePort()` with `smokeMongoUri()` through `spawnUntilReady` on `/health`. Prerequisite: admin-spa's server build (`bun run --cwd admin-spa build:web`), which `smoke:local` already runs. Without it `/console` answers 503 (`admin-spa/src/serve.ts:176`), and the smoke fails with a message naming that command. The package smoke stays within 30 s excluding builds. If it cannot, the boot moves to its own `smoke:mcp` script and the IP records why.
   - Seam: real process (compiled `create-terreno-app` bin + generated backend) over HTTP

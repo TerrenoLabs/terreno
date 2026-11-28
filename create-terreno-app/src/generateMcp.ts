@@ -3,12 +3,9 @@ import {
   BSON_VERSION,
   type GeneratedFile,
   generateBackendAppConfiguration,
-  generateBackendBetterAuthConfig,
   generateBackendBiomeJsonc,
   generateBackendCiWorkflow,
   generateBackendDatabase,
-  generateBackendEnv,
-  generateBackendEnvExample,
   generateBackendIndex,
   generateBackendModelPlugins,
   generateBackendModelsIndex,
@@ -76,6 +73,200 @@ const generateMcpBackendPackageJson = (args: BootstrapArgs): string =>
     null,
     2
   );
+
+const generateMcpBetterAuthConfig = (args: BootstrapArgs): string => {
+  const {appDisplayName, appName} = args;
+  return `import {
+  APIError,
+  type AuthProvider,
+  type BetterAuthAccountLinkingMode,
+  type BetterAuthConfig,
+  type BetterAuthPasskeyConfig,
+} from "@terreno/api";
+
+const DEFAULT_PUBLIC_API_URL = "http://localhost:4000";
+const APP_SCHEMES = ["${appName}://", "exp://"];
+
+/** Name authenticator apps and passkey prompts show for this app. */
+export const APP_NAME = ${JSON.stringify(appDisplayName)};
+
+const ACCOUNT_LINKING_MODES: readonly BetterAuthAccountLinkingMode[] = [
+  "verified-email",
+  "explicit",
+  "never",
+];
+
+export const getAuthProvider = (): AuthProvider => {
+  const provider = process.env.AUTH_PROVIDER as AuthProvider | undefined;
+  return provider ?? "better-auth";
+};
+
+/** This server's public URL (\`PUBLIC_API_URL\`): the auth base URL, passkey origin and OAuth issuer. */
+export const getPublicApiUrl = (): string => process.env.PUBLIC_API_URL || DEFAULT_PUBLIC_API_URL;
+
+const parsePublicApiUrl = (): URL => {
+  let url: URL;
+  try {
+    url = new URL(getPublicApiUrl());
+  } catch {
+    throw new APIError({status: 500, title: "PUBLIC_API_URL must be an http(s) URL"});
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new APIError({status: 500, title: "PUBLIC_API_URL must be an http(s) URL"});
+  }
+  return url;
+};
+
+/** Origins for CORS and \`trustedOrigins\`: the public API origin plus each \`CORS_ORIGINS\` entry. */
+export const getWebOrigins = (): string[] => {
+  const origins = new Set<string>([parsePublicApiUrl().origin]);
+  const fromEnv = process.env.CORS_ORIGINS?.split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  for (const origin of fromEnv ?? []) {
+    origins.add(origin);
+  }
+  return [...origins];
+};
+
+/** \`AUTH_ACCOUNT_LINKING\`: \`verified-email\` (default), \`explicit\`, or \`never\`. */
+const getAccountLinkingMode = (): BetterAuthAccountLinkingMode => {
+  const value = process.env.AUTH_ACCOUNT_LINKING || "verified-email";
+  const mode = ACCOUNT_LINKING_MODES.find((candidate) => candidate === value);
+  if (!mode) {
+    throw new APIError({
+      status: 500,
+      title: \`AUTH_ACCOUNT_LINKING must be one of \${ACCOUNT_LINKING_MODES.join(", ")}\`,
+    });
+  }
+  return mode;
+};
+
+/** Passkeys bind to \`PASSKEY_RP_ID\`, or to the \`PUBLIC_API_URL\` host when it is unset. */
+const buildPasskeyConfig = (): BetterAuthPasskeyConfig => {
+  const publicUrl = parsePublicApiUrl();
+  const rpID = process.env.PASSKEY_RP_ID || publicUrl.hostname;
+  if (publicUrl.hostname !== rpID && !publicUrl.hostname.endsWith(\`.\${rpID}\`)) {
+    throw new APIError({
+      status: 500,
+      title: \`PASSKEY_RP_ID "\${rpID}" must be the PUBLIC_API_URL host or a parent domain of it\`,
+    });
+  }
+  return {origin: [publicUrl.origin], rpID, rpName: APP_NAME};
+};
+
+export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
+  if (getAuthProvider() !== "better-auth") {
+    return undefined;
+  }
+
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret) {
+    throw new Error("BETTER_AUTH_SECRET is required when AUTH_PROVIDER=better-auth");
+  }
+
+  // Sign-up is closed: operators are created by the seed script or the admin console.
+  return {
+    accountLinking: {mode: getAccountLinkingMode()},
+    baseURL: getPublicApiUrl(),
+    enabled: true,
+    lastLoginMethod: true,
+    multiSession: {},
+    nativeApps: true,
+    passkey: buildPasskeyConfig(),
+    publicAppUrl: getPublicApiUrl(),
+    secret,
+    signUp: {mode: "closed"},
+    trustedOrigins: [...APP_SCHEMES, ...getWebOrigins()],
+    twoFactor: {issuer: APP_NAME, trustDeviceDays: 30},
+  };
+};
+`;
+};
+
+const generateMcpEnv = (args: BootstrapArgs): string => {
+  const {appName} = args;
+  const dbName = appName.replace(/-/g, "_");
+  return `MONGO_URI=mongodb://127.0.0.1:27017/${dbName}?replicaSet=rs0
+AUTH_PROVIDER=better-auth
+BETTER_AUTH_SECRET=${appName}-better-auth-secret-dev-only-32chars
+PUBLIC_API_URL=http://localhost:4000
+TOKEN_SECRET=dev-token-secret
+TOKEN_ISSUER=${appName}-dev
+REFRESH_TOKEN_SECRET=dev-refresh-secret
+SESSION_SECRET=dev-session-secret
+PORT=4000
+# Local dev seed admin. Set your own values in production.
+SEED_ADMIN_EMAIL=admin@example.com
+SEED_ADMIN_PASSWORD=testpassword123
+# TerrenoApp registers POST /__terreno/browser-logs (terreno-mcp-local read_logs) only in development.
+NODE_ENV=development
+`;
+};
+
+const generateMcpEnvExample = (args: BootstrapArgs): string => {
+  const dbName = args.appName.replace(/-/g, "_");
+  return `# Copy to backend/.env and fill in production values (Secret Manager / platform secrets).
+# MongoDB must be a replica set for change streams.
+
+MONGO_URI=mongodb://127.0.0.1:27017/${dbName}?replicaSet=rs0
+AUTH_PROVIDER=better-auth
+BETTER_AUTH_SECRET=
+# This server's public URL. Required in production: it is the OAuth issuer and auth base URL.
+PUBLIC_API_URL=http://localhost:4000
+# Extra CORS origins, comma separated. Optional.
+CORS_ORIGINS=
+# Optional: a parent domain so passkeys work on every subdomain.
+PASSKEY_RP_ID=
+# verified-email (default), explicit, or never.
+AUTH_ACCOUNT_LINKING=verified-email
+TOKEN_SECRET=
+TOKEN_ISSUER=
+REFRESH_TOKEN_SECRET=
+SESSION_SECRET=
+# Credentials for the first admin. The seed refuses to run in production without them.
+SEED_ADMIN_EMAIL=
+SEED_ADMIN_PASSWORD=
+PORT=8080
+NODE_ENV=production
+`;
+};
+
+const SEED_USERS_BLOCK = /const SEED_USERS = \[[\s\S]*?\n\];\n/;
+
+const generateMcpSeed = (args: BootstrapArgs): string => {
+  const seed = generateBackendSeed(args);
+  const usersBlock = `// Production never falls back to a known password.
+const getSeedAdmin = (): {email: string; password: string} => {
+  const email = process.env.SEED_ADMIN_EMAIL;
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  if (process.env.NODE_ENV === "production" && (!email || !password)) {
+    throw new Error("Set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD to seed in production");
+  }
+  return {
+    email: email || "admin@example.com",
+    password: password || "testpassword123",
+  };
+};
+
+const SEED_ADMIN = getSeedAdmin();
+const SEED_USERS = [
+  {
+    admin: true,
+    email: SEED_ADMIN.email,
+    name: "Admin User",
+    password: SEED_ADMIN.password,
+  },
+];
+`;
+  return seed
+    .replace(SEED_USERS_BLOCK, () => usersBlock)
+    .replace('User.findByEmail("admin@example.com")', "User.findByEmail(SEED_ADMIN.email)")
+    .replace(
+      "Default organization requires admin@example.com",
+      "Default organization requires the seed admin"
+    );
+};
 
 const generateMcpBackendAccess =
   (): string => `import {mcpAdminStatements} from "@terreno/admin-backend";
@@ -147,7 +338,11 @@ import {buildBetterAuthConfig, getWebOrigins} from "./utils/betterAuthConfig";
 import {connectToMongoDB} from "./utils/database";
 
 const isDeployed = process.env.NODE_ENV === "production";
-const publicApiUrl = process.env.PUBLIC_API_URL ?? process.env.BETTER_AUTH_URL;
+const publicApiUrl = process.env.PUBLIC_API_URL ?? "http://localhost:4000";
+
+if (isDeployed && !process.env.PUBLIC_API_URL) {
+  throw new Error("PUBLIC_API_URL is required in production");
+}
 
 registerWhoamiTool();
 
@@ -171,6 +366,23 @@ export const start = async (skipListen = false): Promise<express.Application> =>
       disableConsoleColors: isDeployed,
       level: "debug",
       logRequests: !isDeployed,
+    },
+    mcpOAuth: {
+      allowedRedirectHosts: isDeployed
+        ? ["claude.ai", "chatgpt.com"]
+        : ["claude.ai", "chatgpt.com", "localhost", "127.0.0.1"],
+      clientIdMetadataDocuments: {
+        allowedClientIds: [
+          "https://claude.ai/oauth/mcp-oauth-client-metadata",
+          "https://claude.ai/oauth/claude-code-client-metadata",
+        ],
+      },
+      consent: {requireAdmin: true},
+      consentUrl: \`\${publicApiUrl}/console/oauth/consent\`,
+      dynamicClientRegistration: true,
+      enabled: true,
+      grants: "readWrite",
+      issuer: publicApiUrl,
     },
     mcpRequestLog: {enabled: true, retentionDays: 30},
     mcpServiceTokens: {enabled: true, publicMcpUrl: publicApiUrl},
@@ -327,13 +539,13 @@ export const generateMcpServerFiles = (args: BootstrapArgs): GeneratedFile[] => 
     {content: generateMcpBackendServer(args), path: `${backendDir}/src/server.ts`},
     {content: generateMcpBackendTools(), path: `${backendDir}/src/mcp/tools.ts`},
     {content: generateBackendDatabase(args), path: `${backendDir}/src/utils/database.ts`},
-    {content: generateBackendSeed(args), path: `${backendDir}/src/scripts/seed.ts`},
+    {content: generateMcpSeed(args), path: `${backendDir}/src/scripts/seed.ts`},
     {
-      content: generateBackendBetterAuthConfig(args),
+      content: generateMcpBetterAuthConfig(args),
       path: `${backendDir}/src/utils/betterAuthConfig.ts`,
     },
-    {content: generateBackendEnv(args), path: `${backendDir}/.env`},
-    {content: generateBackendEnvExample(args), path: `${backendDir}/.env.example`},
+    {content: generateMcpEnv(args), path: `${backendDir}/.env`},
+    {content: generateMcpEnvExample(args), path: `${backendDir}/.env.example`},
     {content: generateBackendModelPlugins(), path: `${backendDir}/src/models/modelPlugins.ts`},
     {content: generateBackendUserModel(), path: `${backendDir}/src/models/user.ts`},
     {

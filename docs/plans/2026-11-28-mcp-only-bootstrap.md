@@ -115,7 +115,7 @@ generated `AppConfiguration` schema.
   - Blast radius: `generate.ts` exports change → `generate.test.ts` full-app cases and the new fixture test must pass; `terreno bootstrap app` unaffected
   - Test skills: terreno-backend-tests (bun test + chai conventions)
   - Docs: `docs/how-to/create-an-mcp-server.md` — what the scaffold contains, layout table, `/console` + `/mcp`
-- [ ] **T2** — Generate MCP auth config and a safe seed
+- [x] **T2** — Generate MCP auth config and a safe seed
   - Depends on: T1
   - Files: create-terreno-app/src/generateMcp.ts, create-terreno-app/src/__tests__/generateMcp.test.ts, create-terreno-app/src/__tests__/generatedMcpAuthConfig.test.ts, docs/how-to/create-an-mcp-server.md
   - Criteria: the MCP scaffold's `betterAuthConfig.ts`, `server.ts` `mcpOAuth` block, `.env`, `.env.example`, and `seed.ts` follow the Interface below. The generated backend still typechecks. (T9 later adds the runtime switches; this task sets the static shape.)

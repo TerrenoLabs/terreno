@@ -1,4 +1,5 @@
 import {describe, expect, test} from "bun:test";
+import {spawnSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -10,6 +11,7 @@ import {
   isValidBundleId,
   parseExpoPlatforms,
   setupExpo,
+  validateExpoFlags,
 } from "../expoSetup.js";
 
 interface FakeRunner {
@@ -55,10 +57,10 @@ describe("setupExpo", () => {
       expect(result.success).toBe(true);
       expect(runner.calls).toEqual([
         "bun install",
-        "bunx eas-cli whoami",
-        "bunx eas-cli init",
-        "bunx eas-cli credentials:configure-build --platform android --profile production",
-        "bunx eas-cli credentials:configure-build --platform ios --profile production",
+        "bunx eas-cli@27 whoami",
+        "bunx eas-cli@27 init",
+        "bunx eas-cli@27 credentials:configure-build --platform android --profile production",
+        "bunx eas-cli@27 credentials:configure-build --platform ios --profile production",
       ]);
       expect(result.steps.map((step) => step.status)).toEqual([
         "done",
@@ -84,9 +86,9 @@ describe("setupExpo", () => {
 
       expect(result.success).toBe(true);
       expect(runner.calls).toEqual([
-        "bunx eas-cli whoami",
-        "bunx eas-cli login",
-        "bunx eas-cli init",
+        "bunx eas-cli@27 whoami",
+        "bunx eas-cli@27 login",
+        "bunx eas-cli@27 init",
       ]);
       expect(result.steps[0]).toMatchObject({name: "dependencies", status: "skipped"});
     });
@@ -103,7 +105,7 @@ describe("setupExpo", () => {
       });
 
       expect(result.success).toBe(false);
-      expect(runner.calls).not.toContain("bunx eas-cli init");
+      expect(runner.calls).not.toContain("bunx eas-cli@27 init");
       expect(result.steps.at(-1)).toMatchObject({name: "login", status: "failed"});
     });
   });
@@ -119,7 +121,7 @@ describe("setupExpo", () => {
       });
 
       expect(result.success).toBe(false);
-      expect(runner.calls).toEqual(["bunx eas-cli whoami"]);
+      expect(runner.calls).toEqual(["bunx eas-cli@27 whoami"]);
       expect(result.steps.at(-1)?.detail).toContain("EXPO_TOKEN");
     });
   });
@@ -137,13 +139,15 @@ describe("setupExpo", () => {
       });
 
       expect(result.success).toBe(true);
-      expect(runner.calls).toEqual(["bunx eas-cli init --account acme --non-interactive --force"]);
+      expect(runner.calls).toEqual([
+        "bunx eas-cli@27 init --account acme --non-interactive --force",
+      ]);
       expect(result.steps.at(-1)).toMatchObject({
         name: "credentials:ios",
         status: "skipped",
       });
       expect(result.steps.at(-1)?.command).toContain(
-        "bunx eas-cli credentials:configure-build --platform ios --profile production"
+        "bunx eas-cli@27 credentials:configure-build --platform ios --profile production"
       );
     });
   });
@@ -205,5 +209,77 @@ describe("parseExpoPlatforms", () => {
     expect(parseExpoPlatforms("all")).toEqual(["android", "ios"]);
     expect(parseExpoPlatforms("ios")).toEqual(["ios"]);
     expect(parseExpoPlatforms("windows")).toBeUndefined();
+  });
+});
+
+describe("setupExpo output", () => {
+  test("quotes a frontend path with spaces in the rerun command", () => {
+    const frontendPath = mkdtempSync(join(tmpdir(), "create terreno app expo "));
+    try {
+      const result = setupExpo({
+        frontendPath,
+        hasToken: false,
+        isInteractive: false,
+        run: (command) => ({exitCode: command.command === "bun" ? 1 : 0, stdout: ""}),
+      });
+      expect(result.steps[0].command).toBe(`cd '${frontendPath}' && bun install`);
+    } finally {
+      rmSync(frontendPath, {force: true, recursive: true});
+    }
+  });
+
+  test("passes outputToStderr to every command", () => {
+    withFrontend(false, (frontendPath) => {
+      const flags: boolean[] = [];
+      setupExpo({
+        frontendPath,
+        hasToken: true,
+        isInteractive: false,
+        outputToStderr: true,
+        run: (command) => {
+          flags.push(command.outputToStderr);
+          return {exitCode: 0, stdout: ""};
+        },
+      });
+      expect(flags).toEqual([true, true]);
+    });
+  });
+
+  test("the default runner keeps command output off stdout when asked to", () => {
+    const modulePath = join(import.meta.dir, "..", "expoSetup.ts");
+    const script = `
+      const {runExpoCommand} = await import(${JSON.stringify(modulePath)});
+      const result = runExpoCommand({
+        args: ["-e", "console.log('child noise')"],
+        command: "bun",
+        cwd: process.cwd(),
+        inheritStdio: true,
+        outputToStderr: true,
+      });
+      console.log(JSON.stringify({exitCode: result.exitCode}));
+    `;
+    const child = spawnSync("bun", ["-e", script], {encoding: "utf8"});
+    expect(JSON.parse(child.stdout)).toEqual({exitCode: 0});
+    expect(child.stderr).toContain("child noise");
+  });
+});
+
+describe("validateExpoFlags", () => {
+  test("accepts valid flags and returns the platforms", () => {
+    expect(validateExpoFlags({bundleId: "com.acme.app", expo: true, expoPlatform: "ios"})).toEqual({
+      errors: [],
+      platforms: ["ios"],
+    });
+  });
+
+  test("rejects a bad bundle id, a bad platform, and Expo flags without --expo", () => {
+    const {errors} = validateExpoFlags({
+      bundleId: "nope",
+      expo: false,
+      expoAccount: "acme",
+      expoPlatform: "windows",
+    });
+    expect(errors).toHaveLength(3);
+    expect(errors[2]).toBe("--expo-account and --expo-platform require --expo");
   });
 });

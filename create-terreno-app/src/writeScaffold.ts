@@ -1,8 +1,9 @@
 import {existsSync, mkdirSync, readdirSync, statSync, writeFileSync} from "node:fs";
 import {dirname, relative, resolve} from "node:path";
 
-import {type ExpoPlatform, isValidBundleId, parseExpoPlatforms} from "./expoSetup.js";
+import {type ExpoPlatform, validateExpoFlags} from "./expoSetup.js";
 import {type BootstrapArgs, generateAllFiles} from "./generate.js";
+import {quoteShellArgument} from "./shell.js";
 
 const ALLOWED_EXISTING_ENTRIES = new Set([".git", ".gitignore"]);
 const APP_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
@@ -58,13 +59,6 @@ export const isTargetEmptyEnough = (targetPath: string): boolean => {
 
   const entries = readdirSync(targetPath);
   return entries.every((entry: string) => ALLOWED_EXISTING_ENTRIES.has(entry));
-};
-
-export const quoteShellArgument = (value: string): string => {
-  if (/^[A-Za-z0-9_./:@-]+$/.test(value)) {
-    return value;
-  }
-  return `'${value.replace(/'/g, "'\\''")}'`;
 };
 
 export const resolveScaffoldTarget = (args: {
@@ -166,7 +160,7 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
   const bundleId = values.get("--bundle-id");
   const expoAccount = values.get("--expo-account");
   const expoPlatform = values.get("--expo-platform");
-  const expoPlatforms = expoPlatform ? parseExpoPlatforms(expoPlatform) : undefined;
+  const expoFlags = validateExpoFlags({bundleId, expo, expoAccount, expoPlatform});
 
   if (!appName) {
     errors.push("Missing required appName argument");
@@ -180,19 +174,7 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
     errors.push("Missing required --display-name (or pass --yes to derive it from appName)");
   }
 
-  if (bundleId && !isValidBundleId(bundleId)) {
-    errors.push(
-      "--bundle-id must be dot-separated letters and digits, each part starting with a letter (com.example.myapp)"
-    );
-  }
-
-  if (expoPlatform && !expoPlatforms) {
-    errors.push("--expo-platform must be ios, android, or all");
-  }
-
-  if (!expo && (expoAccount || expoPlatform)) {
-    errors.push("--expo-account and --expo-platform require --expo");
-  }
+  errors.push(...expoFlags.errors);
 
   return {
     appName,
@@ -202,7 +184,7 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
     errors,
     expo,
     expoAccount,
-    expoPlatforms,
+    expoPlatforms: expoFlags.platforms,
     mcpServerUrl: values.get("--mcp-server-url"),
     yes,
   };

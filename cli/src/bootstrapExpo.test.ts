@@ -64,6 +64,7 @@ describe("bootstrap app --expo", () => {
         hasToken: true,
         isInteractive: false,
         run: (command) => {
+          expect(command.outputToStderr).toBe(true);
           calls.push(`${command.cwd}: ${command.command} ${command.args.join(" ")}`);
           return {exitCode: 0, stdout: ""};
         },
@@ -73,7 +74,7 @@ describe("bootstrap app --expo", () => {
       expect(code).toBe(0);
       expect(calls).toEqual([
         `${frontendPath}: bun install`,
-        `${frontendPath}: bunx eas-cli init --account acme --non-interactive --force`,
+        `${frontendPath}: bunx eas-cli@27 init --account acme --non-interactive --force`,
       ]);
       const output = JSON.parse(io.stdoutLines.join("\n"));
       expect(output.ok).toBe(true);
@@ -110,12 +111,13 @@ describe("bootstrap app --expo", () => {
     });
   });
 
-  test("rejects a bad bundle id or platform before writing files", async (): Promise<void> => {
+  test("rejects a bad bundle id, a bad platform, or Expo flags without --expo before writing files", async (): Promise<void> => {
     await withTempDir(async (dir) => {
       const base = ["bootstrap", "app", "--name", "demo-app", "--dir", "app"];
       for (const extra of [
         ["--bundle-id", "demo-app"],
         ["--expo", "--expo-platform", "windows"],
+        ["--expo-account", "acme"],
       ]) {
         const io = createIo(dir);
         expect(await runBootstrapCommand(parseArgs([...base, ...extra]), io, false)).toBe(1);

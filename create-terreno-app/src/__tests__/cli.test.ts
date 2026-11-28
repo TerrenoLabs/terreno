@@ -13,14 +13,13 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {assert} from "chai";
-
 import {isEntryPoint, runCli} from "../cli.js";
+import {quoteShellArgument} from "../shell.js";
 import {
   deriveDisplayName,
   formatNextSteps,
   isTargetEmptyEnough,
   parseCliArgs,
-  quoteShellArgument,
   writeScaffold,
 } from "../writeScaffold.js";
 
@@ -297,7 +296,7 @@ describe("runCli", () => {
       assert.isTrue(result.success);
       assert.deepEqual(calls, [
         `${frontendPath}: bun install`,
-        `${frontendPath}: bunx eas-cli init --non-interactive --force`,
+        `${frontendPath}: bunx eas-cli@27 init --non-interactive --force`,
       ]);
       assert.include(lines.join("\n"), "project: done");
       const appJson = JSON.parse(readFileSync(join(frontendPath, "app.json"), "utf8"));

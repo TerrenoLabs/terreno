@@ -77,7 +77,8 @@ the generated files do not record the checkout path. The generated Dockerfile co
 `bootstrap app --expo` runs the same Expo setup as `create-terreno-app --expo` after the files
 are written: `bun install` in `frontend/`, Expo sign-in (or `EXPO_TOKEN`), `eas init`, and
 build credentials when a terminal is attached. `--json` adds an `expo` array with each step's
-status. Steps and exit codes: [create-terreno-app](create-terreno-app.md#expo-setup).
+status and sends the output of `bun install` and eas-cli to stderr. `--expo-account` and
+`--expo-platform` are rejected without `--expo`. Steps and exit codes: [create-terreno-app](create-terreno-app.md#expo-setup).
 
 ## Any MCP tool by name
 

@@ -3,10 +3,9 @@ import {generateAiRulesFiles} from "@terreno/mcp/bootstrap";
 import {generateAllFiles} from "create-terreno-app";
 import {
   formatExpoSteps,
-  isValidBundleId,
-  parseExpoPlatforms,
   type SetupExpoArgs,
   setupExpo,
+  validateExpoFlags,
 } from "create-terreno-app/expoSetup";
 
 import type {CliIo} from "../io";
@@ -63,14 +62,18 @@ export const runBootstrapCommand = async (
       return 1;
     }
     const bundleId = flagString(parsed.flags, "bundle-id");
-    if (bundleId && !isValidBundleId(bundleId)) {
-      io.stderr("--bundle-id must be dot-separated letters and digits (com.example.myapp).");
-      return 1;
-    }
-    const expoPlatform = flagString(parsed.flags, "expo-platform");
-    const expoPlatforms = expoPlatform ? parseExpoPlatforms(expoPlatform) : undefined;
-    if (expoPlatform && !expoPlatforms) {
-      io.stderr("--expo-platform must be ios, android, or all.");
+    const isExpo = flagBoolean(parsed.flags, "expo");
+    const expoAccount = flagString(parsed.flags, "expo-account");
+    const expoFlags = validateExpoFlags({
+      bundleId,
+      expo: isExpo,
+      expoAccount,
+      expoPlatform: flagString(parsed.flags, "expo-platform"),
+    });
+    if (expoFlags.errors.length > 0) {
+      for (const message of expoFlags.errors) {
+        io.stderr(`${message}.`);
+      }
       return 1;
     }
     const files = generateAllFiles({
@@ -95,12 +98,14 @@ export const runBootstrapCommand = async (
     await writeFiles(root, files);
     const linkedPackages = plan ? await linkTerreno({appRoot: root, pack, plan}) : [];
     // Runs after linking so `bun install` in the frontend resolves packed Terreno packages.
-    const expo = flagBoolean(parsed.flags, "expo")
+    // In JSON mode the commands' own output goes to stderr so stdout holds only the result.
+    const expo = isExpo
       ? setupExpo({
           ...expoOptions,
-          account: flagString(parsed.flags, "expo-account"),
+          account: expoAccount,
           frontendPath: join(root, "frontend"),
-          platforms: expoPlatforms,
+          outputToStderr: json,
+          platforms: expoFlags.platforms,
           write: json ? undefined : io.stdout,
         })
       : undefined;

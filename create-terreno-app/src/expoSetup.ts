@@ -1,11 +1,14 @@
-import {spawnSync} from "node:child_process";
+import {type StdioOptions, spawnSync} from "node:child_process";
 import {existsSync} from "node:fs";
 import {join} from "node:path";
+
+import {quoteShellArgument} from "./shell.js";
 
 const EXPO_PLATFORMS = ["android", "ios"] as const;
 const BUNDLE_ID_PATTERN = /^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+$/;
 const EAS_COMMAND = "bunx";
-const EAS_PACKAGE = "eas-cli";
+// Pinned to the major whose `init` and `credentials:configure-build` flags this setup relies on.
+const EAS_PACKAGE = "eas-cli@27";
 const CREDENTIALS_PROFILE = "production";
 
 export type ExpoPlatform = (typeof EXPO_PLATFORMS)[number];
@@ -16,6 +19,8 @@ export interface ExpoCommand {
   cwd: string;
   /** Hand the terminal to the command so it can prompt and print progress. */
   inheritStdio: boolean;
+  /** Send the command's stdout to stderr, for callers that print their own result on stdout. */
+  outputToStderr: boolean;
 }
 
 export interface ExpoCommandResult {
@@ -41,6 +46,8 @@ export interface SetupExpoArgs {
   hasToken?: boolean;
   /** True when the commands may prompt. Defaults to whether stdin and stdout are terminals. */
   isInteractive?: boolean;
+  /** Keep stdout free of command output, so a caller can print machine-readable results there. */
+  outputToStderr?: boolean;
   platforms?: ExpoPlatform[];
   run?: ExpoCommandRunner;
   write?: (line: string) => void;
@@ -68,17 +75,54 @@ export const parseExpoPlatforms = (value: string): ExpoPlatform[] | undefined =>
   return platform ? [platform] : undefined;
 };
 
-const runExpoCommand: ExpoCommandRunner = (command) => {
+export interface ExpoFlags {
+  bundleId?: string;
+  expo: boolean;
+  expoAccount?: string;
+  expoPlatform?: string;
+}
+
+export interface ExpoFlagsResult {
+  errors: string[];
+  platforms?: ExpoPlatform[];
+}
+
+/** Checks the Expo flags the same way for every CLI that accepts them. */
+export const validateExpoFlags = (flags: ExpoFlags): ExpoFlagsResult => {
+  const errors: string[] = [];
+  const platforms = flags.expoPlatform ? parseExpoPlatforms(flags.expoPlatform) : undefined;
+  if (flags.bundleId && !isValidBundleId(flags.bundleId)) {
+    errors.push(
+      "--bundle-id must be dot-separated letters and digits, each part starting with a letter (com.example.myapp)"
+    );
+  }
+  if (flags.expoPlatform && !platforms) {
+    errors.push("--expo-platform must be ios, android, or all");
+  }
+  if (!flags.expo && (flags.expoAccount || flags.expoPlatform)) {
+    errors.push("--expo-account and --expo-platform require --expo");
+  }
+  return {errors, platforms};
+};
+
+const resolveStdio = (command: ExpoCommand): StdioOptions => {
+  if (!command.inheritStdio) {
+    return ["ignore", "pipe", "pipe"];
+  }
+  return command.outputToStderr ? ["inherit", process.stderr.fd, "inherit"] : "inherit";
+};
+
+export const runExpoCommand: ExpoCommandRunner = (command) => {
   const result = spawnSync(command.command, command.args, {
     cwd: command.cwd,
     encoding: "utf8",
-    stdio: command.inheritStdio ? "inherit" : ["ignore", "pipe", "pipe"],
+    stdio: resolveStdio(command),
   });
   return {exitCode: result.status ?? 1, stdout: result.stdout ?? ""};
 };
 
 const formatCommand = (frontendPath: string, args: string[]): string => {
-  return `cd ${frontendPath} && ${[EAS_COMMAND, EAS_PACKAGE, ...args].join(" ")}`;
+  return `cd ${quoteShellArgument(frontendPath)} && ${[EAS_COMMAND, EAS_PACKAGE, ...args].join(" ")}`;
 };
 
 /**
@@ -96,6 +140,7 @@ export const setupExpo = (args: SetupExpoArgs): SetupExpoResult => {
   const hasToken = args.hasToken ?? Boolean(process.env.EXPO_TOKEN);
   const isInteractive = args.isInteractive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const platforms = args.platforms ?? [...EXPO_PLATFORMS];
+  const outputToStderr = args.outputToStderr ?? false;
   const steps: ExpoStepResult[] = [];
 
   const eas = (easArgs: string[], inheritStdio: boolean): ExpoCommandResult => {
@@ -104,6 +149,7 @@ export const setupExpo = (args: SetupExpoArgs): SetupExpoResult => {
       command: EAS_COMMAND,
       cwd: frontendPath,
       inheritStdio,
+      outputToStderr,
     });
   };
   const fail = (step: Omit<ExpoStepResult, "status">): SetupExpoResult => {
@@ -120,10 +166,11 @@ export const setupExpo = (args: SetupExpoArgs): SetupExpoResult => {
       command: "bun",
       cwd: frontendPath,
       inheritStdio: true,
+      outputToStderr,
     });
     if (install.exitCode !== 0) {
       return fail({
-        command: `cd ${frontendPath} && bun install`,
+        command: `cd ${quoteShellArgument(frontendPath)} && bun install`,
         detail: "bun install failed",
         name: "dependencies",
       });

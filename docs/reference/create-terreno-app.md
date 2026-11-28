@@ -44,7 +44,7 @@ Writes `<cwd>/<appName>/`. Refuses a non-empty target except `.git` / `.gitignor
 
 ## Expo setup
 
-`--expo` connects the new frontend to Expo Application Services with `bunx eas-cli`, run in `frontend/`. Steps run in this order, and the CLI prints the status of each:
+`--expo` connects the new frontend to Expo Application Services with `bunx eas-cli@27`, run in `frontend/`. The generated `eas.json` requires eas-cli 27 or newer. Steps run in this order, and the CLI prints the status of each:
 
 | Step | Command | Notes |
 | --- | --- | --- |

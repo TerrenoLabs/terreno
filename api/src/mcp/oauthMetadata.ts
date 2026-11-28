@@ -6,6 +6,7 @@
 import type {Response} from "express";
 
 import {APIError} from "../errors";
+import {logger} from "../logger";
 
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 const DEFAULT_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -144,6 +145,12 @@ export interface McpOAuthOptions {
   /** Turns the authorization server on. Every other field is ignored while false. */
   enabled: boolean;
   /**
+   * Runtime switch, read on every request. While it resolves `false`, discovery and every
+   * `/oauth/*` route answer 404 and OAuth access tokens are refused on `/mcp`; service tokens are
+   * unaffected. Absent means always on. A throw counts as off and logs one `error` line.
+   */
+  isEnabled?: () => boolean | Promise<boolean>;
+  /**
    * Public origin of this API, for example `https://api.example.com`. It is the RFC 8414
    * `issuer`, and every endpoint URL in the metadata is built from it. It must be an origin with
    * no path, because the well-known documents are served from the root of this app.
@@ -216,6 +223,8 @@ export interface ResolvedMcpOAuthOptions {
   /** The app's consent page. Undefined in builtin mode without one. */
   consentUrl: string | undefined;
   dynamicClientRegistration: boolean;
+  /** Runtime on/off switch from `mcpOAuth.isEnabled`; absent means always on. */
+  isEnabled: (() => boolean | Promise<boolean>) | undefined;
   issuer: string;
   refreshTokenTtlSeconds: number;
   resource: string;
@@ -407,6 +416,7 @@ export const resolveMcpOAuthOption = (
     consentUrl: option.consentUrl,
     dynamicClientRegistration,
     grants,
+    isEnabled: option.isEnabled,
     issuer,
     refreshTokenTtlSeconds: positiveInteger(
       option.refreshTokenTtlSeconds,
@@ -417,6 +427,22 @@ export const resolveMcpOAuthOption = (
     resourceMetadataUrl: `${issuer}${protectedResourceMetadataPath(resource)}`,
     scopesSupported,
   };
+};
+
+/**
+ * Whether OAuth is on for this request. A missing `isEnabled` means always on; a throwing one
+ * counts as off so a broken flag store never opens the surface.
+ */
+export const isMcpOAuthActive = async (oauth: ResolvedMcpOAuthOptions): Promise<boolean> => {
+  if (!oauth.isEnabled) {
+    return true;
+  }
+  try {
+    return (await oauth.isEnabled()) === true;
+  } catch (error) {
+    logger.error(`[mcp] mcpOAuth.isEnabled threw, treating OAuth as off: ${String(error)}`);
+    return false;
+  }
 };
 
 /**

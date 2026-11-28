@@ -334,6 +334,22 @@ To check Claude's published identity end to end, add the API's `/mcp` URL as a C
 - Tools see the approving user. `getCurrentRequestContext()?.credential` is `"oauth"`, so permission code can treat an agent's token differently from the user's own session (for example, no admin bypass). See [Request credential](../reference/api.md#request-credential).
 - With `grants` set, an OAuth token's `tools/list` holds only the tools its grants allow, and calling any other tool fails as an unknown tool. See [Choose grants](#choose-grants). Without `grants`, a token can call every tool its user can; apps on `scopesSupported` enforce their own scopes with `requireOAuthScope(scope)` in permissions. The granted scopes are in `getCurrentRequestContext()?.oauthScopes`.
 
+## Turn OAuth off at runtime
+
+Pass `mcpOAuth.isEnabled` to switch OAuth without a restart. It runs on every request, so read it from a cached setting.
+
+```typescript
+mcpOAuth: {enabled: true, isEnabled: async () => (await getConfig()).mcpOAuthOn, issuer, consentUrl},
+```
+
+While it resolves `false`:
+
+- discovery (`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`) and every `/oauth/*` route answer `404`;
+- OAuth access tokens (`mcpat_…`) on `/mcp` answer `401`, and an unauthenticated `/mcp` request gets no OAuth challenge (with `mcpRequireAuth`, a plain `401`);
+- service tokens keep working.
+
+**Connectors are cut off immediately.** Every Claude.ai or ChatGPT connection stops working the moment the switch flips, with no warning. Stored clients and tokens stay, so turning OAuth back on restores them until the tokens expire. If `isEnabled` throws, OAuth is treated as off and one `error` line is logged.
+
 ## Revoking access
 
 - The client revokes with `POST /oauth/revoke`. Revoking a refresh token ends the whole chain.

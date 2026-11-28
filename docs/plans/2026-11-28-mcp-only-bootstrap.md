@@ -187,7 +187,7 @@ generated `AppConfiguration` schema.
   - Blast radius: none unless set; example-backend does not set it
   - Test skills: terreno-backend-tests
   - Docs: api reference option row; expose-mcp-tools note on anonymous access
-- [ ] **T6** — Switch MCP OAuth on and off at runtime
+- [x] **T6** — Switch MCP OAuth on and off at runtime
   - Depends on: T5
   - Order: both write `api/src/terrenoApp.ts` and `api/src/mcp/server.ts`; the off state relies on T5's plain 401
   - Files: api/src/mcp/oauthMetadata.ts, api/src/mcp/oauth.ts, api/src/mcp/oauthConsentPage.ts, api/src/mcp/auth.ts, api/src/mcp/server.ts, api/src/terrenoApp.ts, api/src/mcp/oauthRuntime.test.ts (new), docs/reference/api.md, docs/how-to/enable-mcp-oauth.md

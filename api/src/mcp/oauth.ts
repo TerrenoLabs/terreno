@@ -50,6 +50,7 @@ import {
   buildAuthorizationServerMetadata,
   buildProtectedResourceMetadata,
   builtinConsentPath,
+  isMcpOAuthActive,
   LOOPBACK_HOSTS,
   MAX_CLIENT_NAME_LENGTH,
   MAX_REDIRECT_URIS,
@@ -424,6 +425,12 @@ export const denyAuthorization = async ({
     state: denied.state,
   });
 };
+
+const isOAuthSurfacePath = (path: string): boolean =>
+  path === "/oauth" ||
+  path.startsWith("/oauth/") ||
+  path.startsWith("/.well-known/oauth-authorization-server") ||
+  path.startsWith("/.well-known/oauth-protected-resource");
 
 const addDiscoveryRoutes = (app: Application, oauth: ResolvedMcpOAuthOptions): void => {
   const protectedResource = (_req: Request, res: Response): void => {
@@ -1199,6 +1206,14 @@ const addTokenRoutes = (
  */
 export const addMcpOAuthRoutes = (app: Application, options: McpOAuthRoutesOptions): void => {
   const {betterAuth, oauth, openApi, userModel} = options;
+  // Registered first so it also gates the built-in consent page mounted after these routes.
+  app.use(async (req: Request, res: Response, next: NextFunction) => {
+    if (!isOAuthSurfacePath(req.path) || (await isMcpOAuthActive(oauth))) {
+      next();
+      return;
+    }
+    res.status(404).json({status: 404, title: "Not Found"});
+  });
   addDiscoveryRoutes(app, oauth);
   if (oauth.dynamicClientRegistration) {
     addRegistrationRoute(app, oauth);

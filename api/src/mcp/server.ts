@@ -16,7 +16,11 @@ import {
 } from "./adminTracking";
 import {extractAuthFromHeaders, type MCPAuthContext, type MCPAuthResult} from "./auth";
 import {canUseMcpTool} from "./grantAccess";
-import {type ResolvedMcpOAuthOptions, sendMcpOAuthChallenge} from "./oauthMetadata";
+import {
+  isMcpOAuthActive,
+  type ResolvedMcpOAuthOptions,
+  sendMcpOAuthChallenge,
+} from "./oauthMetadata";
 import {getAllMCPTools, type MCPToolDefinition} from "./toolGenerator";
 
 export interface MCPServerOptions {
@@ -54,10 +58,16 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
   }
   const authContext: MCPAuthContext = {
     betterAuth: options.betterAuth,
-    mcpOAuth: Boolean(options.mcpOAuth),
+    mcpOAuth: false,
     mcpServiceTokens: options.mcpServiceTokens,
     userModel: options.userModel,
   };
+
+  // The OAuth switch can flip between requests, so each request reads it fresh.
+  const contextForRequest = async (): Promise<MCPAuthContext> => ({
+    ...authContext,
+    mcpOAuth: options.mcpOAuth ? await isMcpOAuthActive(options.mcpOAuth) : false,
+  });
 
   logger.info(`Mounting MCP server with ${tools.length} tools at /mcp`);
 
@@ -95,7 +105,7 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
       requestInfo?.headers.forEach((value, key) => {
         headers[key] = value;
       });
-      const auth = await extractAuthFromHeaders(headers, authContext);
+      const auth = await extractAuthFromHeaders(headers, await contextForRequest());
       recordMcpAuth(auth);
       return buildServer(auth);
     },
@@ -109,13 +119,16 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
 
   app.all("/mcp", async (req: Request, res: Response, next: NextFunction) => {
     let auth: MCPAuthResult | undefined;
+    let oauthActive = false;
     try {
-      auth = await extractAuthFromHeaders(req.headers, authContext);
+      const context = await contextForRequest();
+      oauthActive = context.mcpOAuth === true;
+      auth = await extractAuthFromHeaders(req.headers, context);
     } catch (error) {
       next(error);
       return;
     }
-    if (!auth && options.mcpOAuth) {
+    if (!auth && options.mcpOAuth && oauthActive) {
       sendMcpOAuthChallenge(res, options.mcpOAuth, {
         invalidToken: Boolean(req.headers.authorization),
       });

@@ -19,6 +19,10 @@
       "default": "./dist/generate.js",
       "types": "./dist/generate.d.ts"
     },
+    "./generateMcp": {
+      "default": "./dist/generateMcp.js",
+      "types": "./dist/generateMcp.d.ts"
+    },
     "./writeScaffold": {
       "default": "./dist/writeScaffold.js",
       "types": "./dist/writeScaffold.d.ts"

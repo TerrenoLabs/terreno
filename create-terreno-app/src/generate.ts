@@ -115,7 +115,7 @@ Use the MCP tools and prompts for:
 `;
 };
 
-const generateMcpSettings = (args: BootstrapArgs): string => {
+export const generateEditorMcpConfig = (args: BootstrapArgs): string => {
   const mcpUrl = args.mcpServerUrl || "https://mcp.terreno.app";
   return JSON.stringify(
     {
@@ -145,7 +145,7 @@ const generateMcpSettings = (args: BootstrapArgs): string => {
   );
 };
 
-const generateRootGitignore = (): string => {
+export const generateRootGitignore = (): string => {
   return [
     "# Dependencies",
     "node_modules/",
@@ -267,7 +267,7 @@ Full walkthrough: [Build for web](${BUILD_FOR_WEB_DOC}).
 `;
 };
 
-const generateRootDockerfile = (): string => {
+export const generateRootDockerfile = (): string => {
   return `# Consumer Terreno backend image — builds backend/ only (not the Terreno monorepo).
 # Pin 1.4.4 so the image includes the patched Brotli decoder (CVE-2026-111497).
 # Floating oven/bun:1 can resolve to an affected release.
@@ -304,7 +304,7 @@ CMD ["bun", "run", "start"]
 `;
 };
 
-const generateRootDockerignore = (): string => {
+export const generateRootDockerignore = (): string => {
   return [
     ".git",
     ".gitignore",
@@ -409,7 +409,7 @@ const generateBackendPackageJson = (args: BootstrapArgs): string => {
   );
 };
 
-const generateBackendTsConfig = (): string => {
+export const generateBackendTsConfig = (): string => {
   return JSON.stringify(
     {
       compilerOptions: {
@@ -431,7 +431,7 @@ const generateBackendTsConfig = (): string => {
   );
 };
 
-const generateBackendBiomeJsonc = (): string => {
+export const generateBackendBiomeJsonc = (): string => {
   return `{
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "assist": {
@@ -504,7 +504,7 @@ const generateBackendBiomeJsonc = (): string => {
 `;
 };
 
-const generateBackendIndex = (): string => {
+export const generateBackendIndex = (): string => {
   return `import "./server";
 `;
 };
@@ -656,7 +656,7 @@ start().catch((error) => {
 `;
 };
 
-const generateBackendDatabase = (args: BootstrapArgs): string => {
+export const generateBackendDatabase = (args: BootstrapArgs): string => {
   const {appName} = args;
   const dbName = appName.replace(/-/g, "_");
   return `import {logger} from "@terreno/api";
@@ -690,7 +690,7 @@ export const connectToMongoDB = async (): Promise<void> => {
 `;
 };
 
-const generateBackendSeed = (args: BootstrapArgs): string => {
+export const generateBackendSeed = (args: BootstrapArgs): string => {
   const {appDisplayName} = args;
   return `import {
   APIError,
@@ -842,7 +842,7 @@ main().catch((error: unknown) => {
 `;
 };
 
-const generateBackendBetterAuthConfig = (args: BootstrapArgs): string => {
+export const generateBackendBetterAuthConfig = (args: BootstrapArgs): string => {
   const {appDisplayName, appName} = args;
   return `import {
   APIError,
@@ -1023,7 +1023,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
 `;
 };
 
-const generateBackendModelPlugins = (): string => {
+export const generateBackendModelPlugins = (): string => {
   return `import {
   createdUpdatedPlugin,
   findExactlyOne,
@@ -1043,7 +1043,7 @@ export function addDefaultPlugins(schema: mongoose.Schema<any, any, any, any>): 
 `;
 };
 
-const generateBackendUserModel = (): string => {
+export const generateBackendUserModel = (): string => {
   return `import {rbacUserPlugin} from "@terreno/api";
 import mongoose from "mongoose";
 import passportLocalMongoose from "passport-local-mongoose";
@@ -1102,7 +1102,7 @@ User.findByEmail = async function (email: string): Promise<UserDocument | null> 
 `;
 };
 
-const generateBackendAppConfiguration = (args: BootstrapArgs): string => {
+export const generateBackendAppConfiguration = (args: BootstrapArgs): string => {
   const {appDisplayName} = args;
   return `import {configurationPlugin, createdUpdatedPlugin} from "@terreno/api";
 import mongoose, {Schema} from "mongoose";
@@ -1168,7 +1168,7 @@ export const AppConfiguration = mongoose.model<AppConfigDocument>(
 `;
 };
 
-const generateBackendOrganizationSettings = (): string => {
+export const generateBackendOrganizationSettings = (): string => {
   return `import {createOrganizationSettingsSchema} from "@terreno/api";
 
 export const organizationSettingsSchema = createOrganizationSettingsSchema({
@@ -1180,7 +1180,7 @@ export const organizationSettingsSchema = createOrganizationSettingsSchema({
 `;
 };
 
-const generateBackendOrganizationSettingsTypes = (): string => {
+export const generateBackendOrganizationSettingsTypes = (): string => {
   return `export interface AppOrganizationSettings {
   timezone?: string;
 }
@@ -1191,14 +1191,14 @@ declare module "@terreno/api" {
 `;
 };
 
-const generateBackendModelsIndex = (): string => {
+export const generateBackendModelsIndex = (): string => {
   return `export * from "./appConfiguration";
 export * from "./organizationSettings";
 export * from "./user";
 `;
 };
 
-const generateBackendUserRoutes = (): string => {
+export const generateBackendUserRoutes = (): string => {
   return `import {Permissions, modelRouter} from "@terreno/api";
 import type {Model} from "mongoose";
 import {User} from "../models/user";
@@ -1218,18 +1218,18 @@ export const userRouter = modelRouter("/users", User as unknown as Model<UserDoc
 `;
 };
 
-const generateBackendTypes = (): string => {
+export const generateBackendTypes = (): string => {
   return `export * from "./models";
 `;
 };
 
-const generateBackendTypesModels = (): string => {
+export const generateBackendTypesModels = (): string => {
   return `export * from "./organizationSettingsTypes";
 export * from "./userTypes";
 `;
 };
 
-const generateBackendUserTypes = (): string => {
+export const generateBackendUserTypes = (): string => {
   return `import type {APIErrorConstructor} from "@terreno/api";
 import type mongoose from "mongoose";
 import type {Document, Model} from "mongoose";
@@ -2312,7 +2312,7 @@ const generateFrontendEnv = (): string => {
 `;
 };
 
-const generateBackendEnvExample = (args: BootstrapArgs): string => {
+export const generateBackendEnvExample = (args: BootstrapArgs): string => {
   const {appName} = args;
   const dbName = appName.replace(/-/g, "_");
   return `# Copy to backend/.env and fill in production values (Secret Manager / platform secrets).
@@ -2349,7 +2349,7 @@ EXPO_PUBLIC_API_URL=https://api.example.com
 `;
 };
 
-const generateBackendEnv = (args: BootstrapArgs): string => {
+export const generateBackendEnv = (args: BootstrapArgs): string => {
   const {appName} = args;
   const dbName = appName.replace(/-/g, "_");
   return `MONGO_URI=mongodb://127.0.0.1:27017/${dbName}?replicaSet=rs0
@@ -2476,7 +2476,7 @@ export const captureMessage = (message: string): void => {
 `;
 };
 
-const generateBackendCiWorkflow = (_args: BootstrapArgs): string => {
+export const generateBackendCiWorkflow = (_args: BootstrapArgs): string => {
   return `name: Backend CI
 
 on:
@@ -2617,8 +2617,8 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generateRootDockerignore(), path: ".dockerignore"},
     {content: generateRootDockerfile(), path: "Dockerfile"},
     {content: generateCursorRules(args), path: ".cursorrules"},
-    {content: generateMcpSettings(args), path: ".cursor/mcp.json"},
-    {content: generateMcpSettings(args), path: ".mcp.json"},
+    {content: generateEditorMcpConfig(args), path: ".cursor/mcp.json"},
+    {content: generateEditorMcpConfig(args), path: ".mcp.json"},
     {content: generateClaudeMd(args), path: "CLAUDE.md"},
 
     // Backend files

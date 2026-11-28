@@ -5,6 +5,7 @@ import {dirname, join, resolve} from "node:path";
 import {assert} from "chai";
 
 import {generateAllFiles} from "../generate.js";
+import {generateMcpServerFiles} from "../generateMcp.js";
 
 /**
  * Type-checks a freshly generated app against this monorepo's workspace packages (AC10:
@@ -19,6 +20,7 @@ const TSC = join(WORKSPACE_NODE_MODULES, ".bin", "tsc");
 const REQUIRED_DIST = [
   "admin-backend/dist/index.d.ts",
   "admin-frontend/dist/index.d.ts",
+  "admin-spa/src/dist/index.d.ts",
   "api/dist/index.d.ts",
   "api-health/dist/index.d.ts",
   "syncdb/dist/api/client.d.ts",
@@ -83,6 +85,38 @@ describe.skipIf(!canCompile)("generated app compiles", () => {
 
   test(
     "backend type-checks",
+    () => {
+      const {exitCode, output} = runTsc(join(appDir, "backend"));
+      assert.equal(exitCode, 0, output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+});
+
+describe.skipIf(!canCompile)("generated MCP server compiles", () => {
+  let appDir = "";
+
+  beforeAll(() => {
+    appDir = mkdtempSync(join(tmpdir(), "create-terreno-app-mcp-compile-"));
+    for (const file of generateMcpServerFiles({
+      appDisplayName: "Compile MCP",
+      appName: "compile-mcp",
+    })) {
+      const target = join(appDir, file.path);
+      mkdirSync(dirname(target), {recursive: true});
+      writeFileSync(target, file.content);
+    }
+    symlinkSync(WORKSPACE_NODE_MODULES, join(appDir, "backend", "node_modules"), "dir");
+  });
+
+  afterAll(() => {
+    if (appDir) {
+      rmSync(appDir, {force: true, recursive: true});
+    }
+  });
+
+  test(
+    "MCP backend type-checks",
     () => {
       const {exitCode, output} = runTsc(join(appDir, "backend"));
       assert.equal(exitCode, 0, output);

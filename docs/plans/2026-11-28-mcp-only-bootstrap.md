@@ -92,7 +92,7 @@ generated `AppConfiguration` schema.
 
 ## Tasks
 
-- [ ] **T1** — Add the MCP-only server generator
+- [x] **T1** — Add the MCP-only server generator
   - Depends on: none
   - Files: create-terreno-app/src/generateMcp.ts, create-terreno-app/src/generate.ts (export the shared backend generators it reuses), create-terreno-app/package.json (`"./generateMcp"` export), create-terreno-app/src/__tests__/generateMcp.test.ts, create-terreno-app/src/__tests__/generateAllFiles.fixture.test.ts (+ fixture), create-terreno-app/src/__tests__/generatedApp.compile.test.ts, docs/how-to/create-an-mcp-server.md (new), website/sidebars.ts (if present)
   - Criteria:

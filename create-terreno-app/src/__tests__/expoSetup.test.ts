@@ -10,6 +10,7 @@ import {
   formatExpoSteps,
   isValidBundleId,
   parseExpoPlatforms,
+  runExpoCommand,
   setupExpo,
   validateExpoFlags,
 } from "../expoSetup.js";
@@ -261,6 +262,20 @@ describe("setupExpo output", () => {
     const child = spawnSync("bun", ["-e", script], {encoding: "utf8"});
     expect(JSON.parse(child.stdout)).toEqual({exitCode: 0});
     expect(child.stderr).toContain("child noise");
+  });
+});
+
+describe("runExpoCommand", () => {
+  const base = {args: ["-e", "console.log('captured')"], command: "bun", cwd: process.cwd()};
+
+  test("captures stdout when the terminal is not handed over", () => {
+    const result = runExpoCommand({...base, inheritStdio: false, outputToStderr: false});
+    expect(result).toEqual({exitCode: 0, stdout: "captured\n"});
+  });
+
+  test("returns no stdout when the command's output goes to stderr", () => {
+    const result = runExpoCommand({...base, inheritStdio: true, outputToStderr: true});
+    expect(result).toEqual({exitCode: 0, stdout: ""});
   });
 });
 

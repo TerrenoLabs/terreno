@@ -238,7 +238,7 @@ generated `AppConfiguration` schema.
   - Blast radius: consent for every client while on → DCR case; stored CIMD client rows → refresh case
   - Test skills: terreno-backend-tests
   - Docs: enable-mcp-oauth CIMD section, including that the admin needs TOTP enrolled before turning it on
-- [ ] **T8** — Open and close sign-up at runtime
+- [x] **T8** — Open and close sign-up at runtime
   - Depends on: none
   - Files: api/src/betterAuth.ts, api/src/betterAuthFeatures.ts, api/src/betterAuthSetup.ts, api/src/betterAuthMethods.ts, api/src/betterAuthSignUpRuntime.test.ts (new), docs/how-to/configure-better-auth.md (the api reference row lands in T11, because T5–T7 also write docs/reference/api.md)
   - Criteria: `signUp.isOpen` decides per request whether new users may be created, on every Better Auth path, and never reveals which emails have accounts.

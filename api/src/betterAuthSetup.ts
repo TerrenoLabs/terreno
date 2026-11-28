@@ -24,6 +24,7 @@ import {
   buildFeatureOptions,
   buildFeaturePlugins,
   createLinkingDisabledPlugin,
+  createRuntimeSignUpPlugin,
   createSignUpClosedPlugin,
   isSignUpClosed,
   resolveAppleProvider,
@@ -347,7 +348,7 @@ export const createBetterAuth = (options: CreateBetterAuthOptions): BetterAuthIn
     // The credential sync plugin keeps the legacy passport credential in step with Better Auth.
     plugins: [
       bearer(),
-      createMethodsPlugin(),
+      createMethodsPlugin(config.signUp?.isOpen),
       createSetPasswordPlugin({userModel}),
       ...credentialSyncPlugins,
       ...buildFeaturePlugins(config, typeof merged.baseURL === "string" ? merged.baseURL : baseURL),
@@ -357,6 +358,7 @@ export const createBetterAuth = (options: CreateBetterAuthOptions): BetterAuthIn
         : []),
       ...(config.plugins ?? []),
       ...(isClosed ? [createSignUpClosedPlugin()] : []),
+      ...(config.signUp?.isOpen ? [createRuntimeSignUpPlugin(config.signUp.isOpen)] : []),
       ...handoffPlugins,
     ],
   });

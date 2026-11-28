@@ -37,6 +37,7 @@ Optional flags:
 | `appName` (positional) | yes | — kebab-case directory and package name (`^[a-z][a-z0-9-]*$`) |
 | `--display-name` | unless `--yes` | derived from `appName` when `--yes` |
 | `--description` | no | empty |
+| `--mcp` | no | Write a backend-only MCP server (no `frontend/`) with the `/console` operator panel. Different from `--mcp-server-url`, which only points editors at the hosted docs MCP. See [create an MCP server](create-an-mcp-server.md). |
 | `--mcp-server-url` | no | `https://mcp.terreno.app` (base URL; the CLI appends `/mcp`) |
 | `--yes` | no | off |
 

@@ -2,6 +2,7 @@ import {existsSync, mkdirSync, readdirSync, statSync, writeFileSync} from "node:
 import {dirname, relative, resolve} from "node:path";
 
 import {type BootstrapArgs, generateAllFiles} from "./generate.js";
+import {generateMcpServerFiles} from "./generateMcp.js";
 
 const ALLOWED_EXISTING_ENTRIES = new Set([".git", ".gitignore"]);
 const APP_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
@@ -9,6 +10,8 @@ const APP_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 export interface WriteScaffoldArgs extends BootstrapArgs {
   /** Directory that will contain `<appName>/`. Defaults to `process.cwd()`. */
   parentDir?: string;
+  /** Write the backend-only MCP server scaffold instead of the full app. */
+  mcp?: boolean;
 }
 
 export interface WriteScaffoldResult {
@@ -24,6 +27,7 @@ export interface ParsedCliArgs {
   description?: string;
   displayName?: string;
   errors: string[];
+  mcp: boolean;
   mcpServerUrl?: string;
   yes: boolean;
 }
@@ -103,12 +107,24 @@ export const formatNextSteps = (targetPath: string): string[] => {
   ];
 };
 
+export const formatMcpNextSteps = (targetPath: string): string[] => {
+  const quotedTargetPath = quoteShellArgument(targetPath);
+  return [
+    `cd ${quotedTargetPath}/backend && bun install`,
+    "# Start MongoDB as a replica set",
+    `cd ${quotedTargetPath}/backend && bun run seed`,
+    `cd ${quotedTargetPath}/backend && bun run dev`,
+    "# Open http://localhost:4000/console and sign in with the seeded admin (see backend/.env)",
+  ];
+};
+
 export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
   const errors: string[] = [];
   let appName: string | undefined;
   let displayName: string | undefined;
   let description: string | undefined;
   let mcpServerUrl: string | undefined;
+  let mcp = false;
   let yes = false;
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -116,6 +132,11 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
 
     if (token === "--yes") {
       yes = true;
+      continue;
+    }
+
+    if (token === "--mcp") {
+      mcp = true;
       continue;
     }
 
@@ -182,6 +203,7 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
     description,
     displayName,
     errors,
+    mcp,
     mcpServerUrl,
     yes,
   };
@@ -213,7 +235,8 @@ export const writeScaffold = (args: WriteScaffoldArgs): WriteScaffoldResult => {
     };
   }
 
-  const files = generateAllFiles({
+  const generate = args.mcp ? generateMcpServerFiles : generateAllFiles;
+  const files = generate({
     appDisplayName: args.appDisplayName,
     appName: args.appName,
     description: args.description,
@@ -228,7 +251,7 @@ export const writeScaffold = (args: WriteScaffoldArgs): WriteScaffoldResult => {
 
   return {
     exitCode: 0,
-    nextSteps: formatNextSteps(targetPath),
+    nextSteps: args.mcp ? formatMcpNextSteps(targetPath) : formatNextSteps(targetPath),
     success: true,
     targetPath,
   };

@@ -136,7 +136,7 @@ generated `AppConfiguration` schema.
   - Blast radius: none (generator output only)
   - Test skills: terreno-backend-tests
   - Docs: how-to auth section: env table (`PUBLIC_API_URL`, `SEED_ADMIN_*`), the two consent pages; link `expose-mcp-server-safely.md` and `enable-mcp-oauth.md`
-- [ ] **T3** — Add `--mcp` to create-terreno-app
+- [x] **T3** — Add `--mcp` to create-terreno-app
   - Depends on: T1
   - Files: create-terreno-app/src/writeScaffold.ts, create-terreno-app/src/cli.ts, create-terreno-app/src/__tests__/cli.test.ts, docs/how-to/create-a-terreno-app.md, create-terreno-app/README.md
   - Criteria: `create-terreno-app <name> --mcp [--yes|--display-name]` writes the MCP file set to `<cwd>/<name>/` and prints MCP next steps; without `--mcp` behaviour is unchanged.

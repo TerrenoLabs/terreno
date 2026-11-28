@@ -25,6 +25,7 @@ and [CLI reference](https://github.com/TerrenoLabs/terreno/blob/master/docs/refe
 | `appName` (positional) | yes | kebab-case directory and package name |
 | `--display-name` | unless `--yes` | derived from `appName` when `--yes` |
 | `--description` | no | empty |
+| `--mcp` | no | write a backend-only MCP server (no frontend); see `docs/how-to/create-an-mcp-server.md` |
 | `--mcp-server-url` | no | hosted Terreno MCP URL |
 | `--yes` | no | off |
 

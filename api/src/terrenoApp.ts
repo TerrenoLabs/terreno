@@ -164,6 +164,12 @@ export interface TerrenoAppOptions {
    */
   mcpToolSettings?: boolean;
   /**
+   * When true, `/mcp` answers 401 to any request without a valid credential, including
+   * `initialize` and `tools/list`. With `mcpOAuth` active the 401 carries the OAuth challenge;
+   * otherwise it is a plain JSON 401. Defaults to false (anonymous catalog access).
+   */
+  mcpRequireAuth?: boolean;
+  /**
    * Versioned MongoDB migrations. `runOnStart` defaults to false. When true, wet `up`
    * runs after listen and `ensureSyncIndexes`. Production still requires
    * `ALLOW_MIGRATIONS=true`.
@@ -597,6 +603,7 @@ export class TerrenoApp {
       mcpOAuth,
       mcpServiceTokens: mcpServiceTokens.enabled,
       requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
+      requireAuth: options.mcpRequireAuth === true,
       toolSettings: options.mcpToolSettings === true,
       userModel: options.userModel,
     });

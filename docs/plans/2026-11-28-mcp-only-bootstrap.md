@@ -172,7 +172,7 @@ generated `AppConfiguration` schema.
   - Blast radius: `prepareLinkTerreno` is used by `bootstrap app` → its existing tests in `linkTerreno.test.ts` must pass
   - Test skills: terreno-backend-tests
   - Docs: `docs/reference/cli.md` `bootstrap mcp` row
-- [ ] **T5** — Require auth on `/mcp` (`mcpRequireAuth`)
+- [x] **T5** — Require auth on `/mcp` (`mcpRequireAuth`)
   - Depends on: none
   - Files: api/src/terrenoApp.ts, api/src/mcp/server.ts, api/src/mcp/server.test.ts (or the closest existing `/mcp` HTTP test), docs/reference/api.md, docs/how-to/expose-mcp-tools.md
   - Criteria: `new TerrenoApp({mcpRequireAuth: true, ...})` makes `POST /mcp` with no valid credential answer 401 when OAuth is off or switched off (T6). Unset → today's behaviour.

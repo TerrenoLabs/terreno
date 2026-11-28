@@ -33,6 +33,7 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 - MCP OAuth grants: `McpOAuthGrant`, `McpOAuthGrantAccess`, `McpOAuthGrantPreset`, `MCP_OAUTH_GRANT_PRESETS`, `canUseMcpTool`
 - `APIError`, `logger`, `asyncHandler`, `authenticateMiddleware`
 - Logging: `logger`, `createScopedLogger`, `createFeatureFlaggedLogger`, `setupLogging`, `formatLogContextSuffix`
+- Error tracking: `initErrorTracking`, `redactSensitiveEvent` (see [Track errors with Sentry or GlitchTip](../how-to/error-tracking.md))
 - Correlation: `runWithRequestContext`, `getCurrentLogContext`, `requestContextMiddleware`, `REQUEST_CONTEXT_ATTRIBUTE_NAMES`
 - `createOpenApiBuilder`
 - Seeds: `runSeeds`, `runSeedCli`, `seedBetterAuthUser`
@@ -1895,6 +1896,9 @@ Sentry.init({dataCollection: SENTRY_V10_DATA_COLLECTION, dsn: process.env.SENTRY
 **feature-flagged loggers** — and automatic **request correlation** so a single request or
 background job can be followed across many log lines, both in plain-text consoles and in structured
 transports (Google Cloud Logging, Sentry).
+
+To start Sentry or a GlitchTip server with privacy-safe defaults, call `initErrorTracking(options?)`
+once before building the app; see [Track errors with Sentry or GlitchTip](../how-to/error-tracking.md).
 
 > Never use `console.log` for permanent server logs — use `logger` or a scoped logger. Request
 > logging already redacts password, token, secret, code, note, and reason fields in bodies and

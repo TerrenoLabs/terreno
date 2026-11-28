@@ -71,6 +71,7 @@ export {
 } from "./consentStatus";
 export * from "./envConfigurationPlugin";
 export * from "./errors";
+export {type ErrorTrackingOptions, initErrorTracking, redactSensitiveEvent} from "./errorTracking";
 export * from "./expressServer";
 export {
   FRAMEWORK_MODEL_PUBLIC_NAMES,

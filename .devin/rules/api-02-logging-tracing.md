@@ -74,8 +74,11 @@ jobLog.info("step 1"); // silent unless flag is on
 
 When `USE_SENTRY_LOGGING=true`, log lines are mirrored to Sentry with attributes from `getCurrentLogContext()` merged with scoped **`terrenoLabels`** and **`terrenoLogPrefix`**, and with **`terrenoRequestLog`** when an ALS request scope is active.
 
+To start Sentry (or a Sentry-protocol server such as GlitchTip) with privacy-safe defaults, call **`initErrorTracking()`** once before building the app. It is opt-in, does nothing without a DSN (`SENTRY_DSN`), takes environment from `SENTRY_ENVIRONMENT`, `ERROR_TRACKING_ENVIRONMENT` or `NODE_ENV`, and release from `SENTRY_RELEASE` or `RELEASE`, turns tracing off, and redacts `Authorization`, cookies and any `token`/`secret`/`password` field before sending. See `docs/how-to/error-tracking.md`.
+
 ## API surface
 
+- **`initErrorTracking(options?)`**: opt-in Sentry/GlitchTip init; returns `false` with no DSN.
 - **`logger`**: global `debug` / `info` / `warn` / `error` / `catch`.
 - **`createScopedLogger(options)`**: scoped instance with the same methods (prefix + labels metadata).
 - **`createFeatureFlaggedLogger(options)`**: wraps a `ScopedLogger` with an `isEnabled()` gate.

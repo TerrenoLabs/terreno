@@ -154,12 +154,14 @@
       // The Redis adapter dynamically loads ioredis; legacy auth accepts models enhanced
       // by passport-local-mongoose. Apps opt into and supply both optional peers.
       "ignoreDependencies": ["ioredis", "passport-local-mongoose"],
-      // auth.compile.test.ts compiles this fixture by absolute path.
+      // auth.compile.test.ts compiles this fixture by absolute path; errorTracking.test.ts spawns
+      // its probe as a child process so it can run the real @sentry/bun.
       "entry": [
         "e2e/smoke.{ts,spec.ts}",
         "{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "src/{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "src/tests/fixtures/compileAuthEntry.ts",
+        "src/tests/fixtures/errorTrackingProbe.ts",
         "src/migrations/cli.ts",
         "src/isolated/**/*.isolated.ts"
       ],
@@ -182,7 +184,9 @@
         "src/isolated/**/*.isolated.{ts,tsx}",
         // Platform resolvers select these shipped implementations without an extension.
         "src/persisters/defaultPersisterFactory.native.ts!",
-        "src/persisters/defaultPersisterFactory.web.ts!"
+        "src/persisters/defaultPersisterFactory.web.ts!",
+        "src/app/errorTrackingSdk.native.ts!",
+        "src/app/errorTrackingSdk.web.ts!"
       ],
       "project": [
         "**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",

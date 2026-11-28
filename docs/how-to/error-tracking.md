@@ -7,10 +7,12 @@ nothing changes until you call the helper.
 
 ## Backend (`@terreno/api`)
 
-Call it once, before the app is built (for example first in `instrument.ts`):
+Call it once, before the app is built (for example first in `instrument.ts`). Import it from the
+`@terreno/api/sentry` subpath, not the package root: the root loads Express and Mongoose, and
+Sentry can only patch them if it starts first. The subpath loads neither (a test checks this).
 
 ```typescript
-import {initErrorTracking} from "@terreno/api";
+import {initErrorTracking} from "@terreno/api/sentry";
 
 initErrorTracking();
 ```
@@ -43,10 +45,10 @@ Before an event, span or log leaves the process, `redactSensitiveEvent` replaces
 
 - the `Authorization`, `Proxy-Authorization`, `Cookie` and `Set-Cookie` headers and request cookies;
 - any header, request body, `extra`, context, breadcrumb or log attribute whose name contains
-  `token`, `secret`, `password`, `api-key`, `jwt` or `credential`, down to 12 levels (anything
-  deeper is dropped);
+  `token`, `secret`, `password`, `api-key`, `jwt` or `credential`, or that is exactly `ott` or
+  `handoff` (the OAuth bearer handoff), down to 12 levels (anything deeper is dropped);
 - the value of such a parameter in any string, such as a URL, query string or message
-  (`?resetToken=abc`).
+  (`?resetToken=abc`, `#ott=abc`, `?handoff=abc`).
 
 A field name that merely contains one of those words, such as `tokenizer`, is filtered too.
 Redaction works on field names and `name=value` parameters. A secret inside a free-text message or an unnamed value is not
@@ -104,6 +106,11 @@ import {initErrorTracking} from "@terreno/syncdb/errorTracking";
 initErrorTracking();
 ```
 
+If the app returns from a social sign-in with a one-time token in the URL (`?handoff=`,
+`#ott=`), strip it before error tracking starts, so no breadcrumb or `location.href` ever holds
+it. The example app's `index.js` imports `lib/oauthHandoffUrl` first, then `lib/errorTracking`.
+The redactor also filters `ott` and `handoff` as a second line of defense.
+
 It returns `true` when the SDK is running and `false` when there is no DSN or no usable SDK
 (Expo Go with `@sentry/react-native` stubbed out, Node, static rendering). Calling it after the
 app already ran `Sentry.init` leaves that setup alone.
@@ -125,7 +132,7 @@ public_env = { staging = { EXPO_PUBLIC_SENTRY_DSN = "https://key@errors.example.
 ```
 
 Defaults match the backend: `sendDefaultPii: false`, `tracesSampleRate: 0`, and the same
-credential redaction (`redactSensitiveEvent`, a copy of the API one) on every event and
+credential redaction (`redactSensitiveEvent`, a copy of the API one; `scripts/ci/errorTrackingRedactionParity.test.ts` fails when the two differ) on every event and
 transaction, including breadcrumb routes such as `/resetPassword?token=...`. `sentryOptions`
 passes extra SDK options through; the redaction hooks, `dsn`, `environment` and `release` cannot
 be replaced.

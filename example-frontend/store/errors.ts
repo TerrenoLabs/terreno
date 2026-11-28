@@ -1,7 +1,5 @@
-import * as Sentry from "@sentry/react";
 import {API_ERROR_CODES, type ApiError, type ApiRequestArgs} from "@terreno/syncdb/api";
-import {isExternalTrackingDisabled} from "@terreno/syncdb/errorTracking";
-import {captureException} from "@/utils/sentry";
+import {captureApiError, isExternalTrackingDisabled} from "@terreno/syncdb/errorTracking";
 
 const ignoredErrors = [
   "Account locked due to too many failed login attempts",
@@ -70,7 +68,11 @@ const errorMessageFor = (error: ApiError): string => {
  * to Sentry. Signed-out (401), not-found (404), network failures, known auth/permission messages,
  * and errors the server marks `disableExternalErrorTracking` stay out of Sentry.
  */
-export const reportApiError = (error: ApiError, args: ApiRequestArgs): void => {
+export const reportApiError = (
+  error: ApiError,
+  args: ApiRequestArgs,
+  capture: typeof captureApiError = captureApiError
+): void => {
   const method = (args.method ?? "GET").toUpperCase();
   const kind = method === "GET" ? "query" : "mutation";
   const endpointInfo = `${method} ${args.url} rejected ${kind}`;
@@ -95,13 +97,5 @@ export const reportApiError = (error: ApiError, args: ApiRequestArgs): void => {
   }
 
   console.warn(`sending data to Sentry: ${message}`);
-  Sentry.withScope((scope: Sentry.Scope) => {
-    scope.setContext("request", {
-      args: summarizedArgs,
-      endpointInfo,
-      error: error.data,
-      status: error.status,
-    });
-    captureException(new Error(message));
-  });
+  capture(error, {request: {args: summarizedArgs, endpointInfo, status: error.status}});
 };

@@ -8,12 +8,7 @@ const MAX_REDACTION_DEPTH = 12;
 
 // Header names that are credentials by definition, plus any field named like a credential.
 const SENSITIVE_KEY =
-  /^(authorization|proxy-authorization|cookies?|set-cookie)$|token|secret|password|api[-_]?key|jwt|credential/i;
-
-// The same names as a URL or query-string parameter, in any string value:
-// `?resetToken=abc` becomes `?resetToken=[Filtered]`.
-const SENSITIVE_QUERY_PARAM =
-  /((?:^|[?&;#])[^=&;#?/\s]*(?:token|secret|password|api[-_]?key|jwt|credential)[^=&;#?/\s]*=)[^&;#\s]*/gi;
+  /^(authorization|proxy-authorization|cookies?|set-cookie|ott|handoff)$|token|secret|password|api[-_]?key|jwt|credential/i;
 
 export interface ErrorTrackingOptions {
   /** DSN. Defaults to `SENTRY_DSN`. A blank value leaves error tracking off. */
@@ -39,8 +34,35 @@ export interface ErrorTrackingOptions {
   >;
 }
 
-const redactUrlParams = (value: string): string =>
-  value.replace(SENSITIVE_QUERY_PARAM, `$1${REDACTED}`);
+// The same names as a URL or query-string parameter, in any string value:
+// `?resetToken=abc` becomes `?resetToken=[Filtered]`.
+// A parameter name is a run of characters that cannot contain a delimiter, so each match starts
+// at a delimiter and ends at the next one: scanning is linear, with no nested quantifiers to
+// backtrack on hostile input. The name is checked for a credential word separately.
+const QUERY_PARAM_START = /(^|[?&;#])([^=&;#?/\s]*)=/g;
+// `ott` and `handoff` are the OAuth bearer handoff parameters (`#ott=`, `?handoff=`); they are
+// matched whole, because `ott` alone would also hit names such as `bottom`.
+const SENSITIVE_PARAM_NAME = /token|secret|password|api[-_]?key|jwt|credential|^(?:ott|handoff)$/i;
+const PARAM_VALUE_END = /[&;#\s]/g;
+
+const redactUrlParams = (value: string): string => {
+  const pattern = new RegExp(QUERY_PARAM_START);
+  let result = "";
+  let copied = 0;
+  let match = pattern.exec(value);
+  while (match !== null) {
+    const valueStart = match.index + match[0].length;
+    if (SENSITIVE_PARAM_NAME.test(match[2] ?? "")) {
+      PARAM_VALUE_END.lastIndex = valueStart;
+      const valueEnd = PARAM_VALUE_END.test(value) ? PARAM_VALUE_END.lastIndex - 1 : value.length;
+      result += `${value.slice(copied, valueStart)}${REDACTED}`;
+      copied = valueEnd;
+      pattern.lastIndex = valueEnd;
+    }
+    match = pattern.exec(value);
+  }
+  return result + value.slice(copied);
+};
 
 const redactValue = (value: unknown, depth: number): unknown => {
   if (typeof value === "string") {

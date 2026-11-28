@@ -248,6 +248,54 @@ describe("initErrorTracking", () => {
       });
     });
 
+    it("redacts every credential parameter, including one inside another parameter's value", () => {
+      expect(redactSensitiveEvent({message: "a=b?token=1&x=2;apiKey=3"}).message).toBe(
+        "a=b?token=[Filtered]&x=2;apiKey=[Filtered]"
+      );
+    });
+
+    it("redacts a credential parameter that ends the string and an empty value", () => {
+      expect(redactSensitiveEvent({message: "/x?secret=abc"}).message).toBe("/x?secret=[Filtered]");
+      expect(redactSensitiveEvent({message: "/x?password=&q=1"}).message).toBe(
+        "/x?password=[Filtered]&q=1"
+      );
+    });
+
+    it("handles hostile strings in linear time", () => {
+      const hostile = [
+        "#jwt".repeat(50000),
+        `#${"jwt".repeat(50000)}`,
+        "&token=".repeat(50000),
+        `?${"a".repeat(200000)}`,
+      ];
+      for (const message of hostile) {
+        const started = performance.now();
+        redactSensitiveEvent({message});
+        expect(performance.now() - started).toBeLessThan(100);
+      }
+    });
+
+    it("never lets the OAuth handoff token or nonce through, in URLs, breadcrumbs or fields", () => {
+      const redacted = JSON.stringify(
+        redactSensitiveEvent({
+          breadcrumbs: [
+            {category: "navigation", data: {from: "/login?handoff=abc", to: "/login#ott=abc"}},
+          ],
+          request: {url: "https://app.example/login?handoff=abc&ok=1#ott=abc"},
+          tags: {handoff: "abc", ott: "abc"},
+          transaction: "/login?ott=abc",
+        })
+      );
+      expect(redacted).not.toContain("abc");
+      expect(redacted).toContain("ok=1");
+    });
+
+    it("matches the handoff names whole, so look-alike names are kept", () => {
+      expect(
+        redactSensitiveEvent({message: "/x?bottom=1&ottoman=2&handoffs=3", tags: {bottom: "kept"}})
+      ).toEqual({message: "/x?bottom=1&ottoman=2&handoffs=3", tags: {bottom: "kept"}});
+    });
+
     it("drops anything nested deeper than the cap", () => {
       let nested: Record<string, unknown> = {leaf: "kept-text"};
       for (let i = 0; i < 20; i++) {
@@ -301,6 +349,15 @@ describe("captureApiError", () => {
     expect(sdk.captured[0].error).toBeInstanceOf(ApiError);
     expect(sdk.captured[0].context).toEqual({
       apiError: {data: {detail: "d", title: "Boom"}, status: 500},
+    });
+  });
+
+  it("attaches the caller's request context next to the error payload", () => {
+    const sdk = createFakeSdk();
+    captureApiError(apiError({}), {request: {endpointInfo: "GET /todos"}, sdk});
+    expect(sdk.captured[0].context).toEqual({
+      apiError: {data: {title: "Boom"}, status: 500},
+      request: {endpointInfo: "GET /todos"},
     });
   });
 

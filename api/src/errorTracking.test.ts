@@ -1,5 +1,6 @@
-import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it, type Mock} from "bun:test";
 import {join} from "node:path";
+import * as Sentry from "@sentry/bun";
 
 import {initErrorTracking, redactSensitiveEvent} from "./errorTracking";
 
@@ -140,6 +141,54 @@ describe("redactSensitiveEvent", () => {
     );
   });
 
+  it("redacts every credential parameter, including one inside another parameter's value", () => {
+    expect(redactSensitiveEvent({message: "a=b?token=1&x=2;apiKey=3"}).message).toBe(
+      "a=b?token=[Filtered]&x=2;apiKey=[Filtered]"
+    );
+  });
+
+  it("redacts a credential parameter that ends the string and an empty value", () => {
+    expect(redactSensitiveEvent({message: "/x?secret=abc"}).message).toBe("/x?secret=[Filtered]");
+    expect(redactSensitiveEvent({message: "/x?password=&q=1"}).message).toBe(
+      "/x?password=[Filtered]&q=1"
+    );
+  });
+
+  it("handles hostile strings in linear time", () => {
+    const hostile = [
+      "#jwt".repeat(50000),
+      `#${"jwt".repeat(50000)}`,
+      "&token=".repeat(50000),
+      `?${"a".repeat(200000)}`,
+    ];
+    for (const message of hostile) {
+      const started = performance.now();
+      redactSensitiveEvent({message});
+      expect(performance.now() - started).toBeLessThan(100);
+    }
+  });
+
+  it("never lets the OAuth handoff token or nonce through, in URLs, breadcrumbs or fields", () => {
+    const redacted = JSON.stringify(
+      redactSensitiveEvent({
+        breadcrumbs: [
+          {category: "navigation", data: {from: "/login?handoff=abc", to: "/login#ott=abc"}},
+        ],
+        request: {url: "https://app.example/login?handoff=abc&ok=1#ott=abc"},
+        tags: {handoff: "abc", ott: "abc"},
+        transaction: "/login?ott=abc",
+      })
+    );
+    expect(redacted).not.toContain("abc");
+    expect(redacted).toContain("ok=1");
+  });
+
+  it("matches the handoff names whole, so look-alike names are kept", () => {
+    expect(
+      redactSensitiveEvent({message: "/x?bottom=1&ottoman=2&handoffs=3", tags: {bottom: "kept"}})
+    ).toEqual({message: "/x?bottom=1&ottoman=2&handoffs=3", tags: {bottom: "kept"}});
+  });
+
   it("drops anything nested deeper than the cap instead of sending it unchecked", () => {
     let nested: Record<string, unknown> = {leaf: "kept-text"};
     for (let i = 0; i < 20; i++) {
@@ -148,6 +197,16 @@ describe("redactSensitiveEvent", () => {
     const raw = JSON.stringify(redactSensitiveEvent(nested));
     expect(raw).not.toContain("kept-text");
     expect(raw).toContain("[Filtered]");
+  });
+
+  it("keeps numbers, booleans, null and class instances as they are", () => {
+    class Opaque {
+      password = "inside-an-instance";
+    }
+    const instance = new Opaque();
+    const redacted = redactSensitiveEvent({count: 3, flag: true, instance, none: null});
+    expect(redacted).toEqual({count: 3, flag: true, instance, none: null});
+    expect(redacted.instance).toBe(instance);
   });
 
   it("leaves package versions under modules alone", () => {
@@ -170,6 +229,19 @@ describe("initErrorTracking in process", () => {
       ).toBe(true);
     } finally {
       process.env.SENTRY_DSN = saved as string;
+    }
+  });
+
+  it("redacts errors, transactions, spans and logs through the installed hooks", () => {
+    const init = Sentry.init as unknown as Mock<(options: Record<string, unknown>) => void>;
+    init.mockClear();
+    initErrorTracking({dsn: "http://k@127.0.0.1:1/1"});
+    const options = init.mock.calls[0]?.[0] as Record<string, (item: object) => unknown>;
+    for (const hook of ["beforeSend", "beforeSendLog", "beforeSendSpan", "beforeSendTransaction"]) {
+      expect(options[hook]({note: "kept", password: "hunter2"})).toEqual({
+        note: "kept",
+        password: "[Filtered]",
+      });
     }
   });
 });

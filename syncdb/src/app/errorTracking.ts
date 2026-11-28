@@ -19,14 +19,39 @@ const REDACTED = "[Filtered]";
 const MAX_REDACTION_DEPTH = 12;
 
 const SENSITIVE_KEY =
-  /^(authorization|proxy-authorization|cookies?|set-cookie)$|token|secret|password|api[-_]?key|jwt|credential/i;
+  /^(authorization|proxy-authorization|cookies?|set-cookie|ott|handoff)$|token|secret|password|api[-_]?key|jwt|credential/i;
 
-const SENSITIVE_QUERY_PARAM =
-  /((?:^|[?&;#])[^=&;#?/\s]*(?:token|secret|password|api[-_]?key|jwt|credential)[^=&;#?/\s]*=)[^&;#\s]*/gi;
+// A parameter name is a run of characters that cannot contain a delimiter, so each match starts
+// at a delimiter and ends at the next one: scanning is linear, with no nested quantifiers to
+// backtrack on hostile input. The name is checked for a credential word separately.
+const QUERY_PARAM_START = /(^|[?&;#])([^=&;#?/\s]*)=/g;
+// `ott` and `handoff` are the OAuth bearer handoff parameters (`#ott=`, `?handoff=`); they are
+// matched whole, because `ott` alone would also hit names such as `bottom`.
+const SENSITIVE_PARAM_NAME = /token|secret|password|api[-_]?key|jwt|credential|^(?:ott|handoff)$/i;
+const PARAM_VALUE_END = /[&;#\s]/g;
+
+const redactUrlParams = (value: string): string => {
+  const pattern = new RegExp(QUERY_PARAM_START);
+  let result = "";
+  let copied = 0;
+  let match = pattern.exec(value);
+  while (match !== null) {
+    const valueStart = match.index + match[0].length;
+    if (SENSITIVE_PARAM_NAME.test(match[2] ?? "")) {
+      PARAM_VALUE_END.lastIndex = valueStart;
+      const valueEnd = PARAM_VALUE_END.test(value) ? PARAM_VALUE_END.lastIndex - 1 : value.length;
+      result += `${value.slice(copied, valueStart)}${REDACTED}`;
+      copied = valueEnd;
+      pattern.lastIndex = valueEnd;
+    }
+    match = pattern.exec(value);
+  }
+  return result + value.slice(copied);
+};
 
 const redactValue = (value: unknown, depth: number): unknown => {
   if (typeof value === "string") {
-    return value.replace(SENSITIVE_QUERY_PARAM, `$1${REDACTED}`);
+    return redactUrlParams(value);
   }
   if (value === null || typeof value !== "object") {
     return value;
@@ -171,10 +196,12 @@ export const isExternalTrackingDisabled = (error: ApiError): boolean => {
 /**
  * Reports an API client error unless the server disabled external tracking for it. Use it from
  * the request client's `onError` after your own filtering. Returns whether it reported.
+ * `request` is extra context (such as the endpoint and a redacted summary of the arguments),
+ * attached as the `request` context next to the `apiError` one.
  */
 export const captureApiError = (
   error: ApiError,
-  options: {sdk?: ErrorTrackingSdk} = {}
+  options: {request?: Record<string, unknown>; sdk?: ErrorTrackingSdk} = {}
 ): boolean => {
   if (isExternalTrackingDisabled(error)) {
     return false;
@@ -185,6 +212,9 @@ export const captureApiError = (
   }
   sdk.withScope((scope) => {
     scope.setContext("apiError", {data: error.data, status: error.status});
+    if (options.request) {
+      scope.setContext("request", options.request);
+    }
     sdk.captureException(error);
   });
   return true;

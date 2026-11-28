@@ -54,6 +54,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "reset-password",
     "verify-email",
     "two-factor",
+    "error-tracking",
   ],
   syncdb: [
     "syncdb-load-delta",

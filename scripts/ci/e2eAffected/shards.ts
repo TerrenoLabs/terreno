@@ -68,6 +68,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "reset-password",
       "verify-email",
       "two-factor",
+      "error-tracking",
     ],
   },
   {

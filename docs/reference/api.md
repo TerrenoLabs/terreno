@@ -1010,7 +1010,14 @@ only those. It needs no session. Read it from a frontend with `useAuthMethods(au
   discovery failed at startup is left out.
 - `emailPassword` — Better Auth's `emailAndPassword.enabled` (on unless `options` turns it off).
 - `signUp` — `true` when email and password is on and `emailAndPassword.disableSignUp` is not set
-  (`signUp: {mode: "closed"}` sets it).
+  (`signUp: {mode: "closed"}` sets it). With `signUp.isOpen` it reports the current value of that
+  function.
+- `signUp.isOpen` — `() => boolean | Promise<boolean>` on the `signUp` config, next to `mode`. It
+  overrides `mode` and is read on every sign-up request. While it resolves `false`,
+  `POST {basePath}/sign-up/*` answers `400 {code: "SIGN_UP_DISABLED"}` before any user lookup (the
+  same body for new and existing emails), and a social callback that would create a user redirects
+  with `error=signup_disabled`. Existing users still sign in. A throw or rejection counts as
+  closed. See [Open and close sign-up at runtime](../how-to/configure-better-auth.md).
 - `accountLinking.mode` — From Better Auth's `account.accountLinking`: `"never"` when
   `enabled: false`, `"explicit"` when `disableImplicitLinking: true`, otherwise
   `"verified-email"` (Better Auth's default: a same-email sign-in links when the provider reports

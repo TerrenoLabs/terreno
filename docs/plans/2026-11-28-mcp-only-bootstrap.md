@@ -303,7 +303,7 @@ generated `AppConfiguration` schema.
   - Blast radius: CircleCI `smoke` job time and prerequisites (it already builds admin-spa's web export)
   - Test skills: terreno-backend-tests; docs/testing/e2e.md smoke rules
   - Docs: docs/testing/e2e.md package smoke time
-- [ ] **T11** — Changelog and cross-links
+- [x] **T11** — Changelog and cross-links
   - Depends on: T3, T4, T9
   - Files: changelog/unreleased entry, docs/reference/api.md (`signUp.isOpen` row), docs/how-to/manage-mcp-in-admin.md (link to the new how-to and the runtime switches), docs/how-to/expose-mcp-server-safely.md (link)
   - Criteria: unreleased changelog names `--mcp`, `terreno bootstrap mcp`, `mcpRequireAuth`, `mcpOAuth.isEnabled`, `clientIdMetadataDocuments.isEnabled` / `consentWhileEnabled`, and `signUp.isOpen`; docs/reference/api.md has the `signUp.isOpen` row; the two MCP how-tos link `create-an-mcp-server.md`; docs build passes.

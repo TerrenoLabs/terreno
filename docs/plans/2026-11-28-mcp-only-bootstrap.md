@@ -260,7 +260,7 @@ generated `AppConfiguration` schema.
   - Blast radius: methods endpoint (case above); social callbacks (case above)
   - Test skills: terreno-backend-tests
   - Docs: configure-better-auth "Open and close sign-up at runtime"
-- [ ] **T9** — Wire the console's MCP and auth settings into the generated server
+- [x] **T9** — Wire the console's MCP and auth settings into the generated server
   - Depends on: T2, T6, T7, T8
   - Order: shares `generateMcp.ts` with T2; uses T6–T8's options (join task)
   - Files: create-terreno-app/src/generateMcp.ts, create-terreno-app/src/__tests__/generateMcp.test.ts, create-terreno-app/src/__tests__/generatedMcpSettings.test.ts (new), create-terreno-app/src/__tests__/generatedApp.compile.test.ts, docs/how-to/create-an-mcp-server.md

@@ -29,6 +29,22 @@ The generator is `generateMcpServerFiles` from `create-terreno-app/generateMcp`.
 - Two consent pages exist. The console page at `/console/oauth/consent` is the one `consentUrl` points to, and the built-in page at `/oauth/consent` is served by the framework. Only an admin can approve on either.
 - Related: [Expose an MCP server safely](expose-mcp-server-safely.md) and [Enable MCP OAuth](enable-mcp-oauth.md).
 
+## Control the server from the console
+
+Open `/console` > Configuration. Three switches live in the generated `AppConfiguration`:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `mcp.oauthEnabled` | on | Off: OAuth discovery and `/oauth/*` answer 404 and OAuth tokens are refused on `/mcp`. |
+| `mcp.claudeIdentityEnabled` | off | On: Claude connects by its published client identity, and only admins can approve it. |
+| `auth.signUpOpen` | off | On: anyone can create an account. Off: only the seed script or an admin creates users. |
+
+Changes apply on save. Other server instances read the settings through a 10-second cache, so they catch up within 10 seconds.
+
+- Service tokens keep working with OAuth off.
+- Turning OAuth off cuts off every Claude.ai and ChatGPT connector at once, with no warning.
+- The Claude identity consent page asks the admin for a TOTP code. Enrol it first with Better Auth: `POST /api/auth/two-factor/enable`, then `POST /api/auth/two-factor/verify-totp`, for example with `curl` and your session cookie. Then turn Claude identity on.
+
 ## Endpoints
 
 - `/mcp` — the MCP endpoint. Call it with a service token minted in the console (MCP > Service tokens). See [Connect with a service token](connect-mcp-service-token.md).

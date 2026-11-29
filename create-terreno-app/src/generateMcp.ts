@@ -84,6 +84,8 @@ const generateMcpBetterAuthConfig = (args: BootstrapArgs): string => {
   type BetterAuthPasskeyConfig,
 } from "@terreno/api";
 
+import {isSignUpOpen} from "./settings";
+
 const DEFAULT_PUBLIC_API_URL = "http://localhost:4000";
 const APP_SCHEMES = ["${appName}://", "exp://"];
 
@@ -165,7 +167,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
     throw new Error("BETTER_AUTH_SECRET is required when AUTH_PROVIDER=better-auth");
   }
 
-  // Sign-up is closed: operators are created by the seed script or the admin console.
+  // Sign-up is closed until an admin opens it in the console (Configuration > auth.signUpOpen).
   return {
     accountLinking: {mode: getAccountLinkingMode()},
     baseURL: getPublicApiUrl(),
@@ -176,7 +178,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
     passkey: buildPasskeyConfig(),
     publicAppUrl: getPublicApiUrl(),
     secret,
-    signUp: {mode: "closed"},
+    signUp: {mode: "closed", isOpen: isSignUpOpen},
     trustedOrigins: [...APP_SCHEMES, ...getWebOrigins()],
     twoFactor: {issuer: APP_NAME, trustDeviceDays: 30},
   };
@@ -268,6 +270,121 @@ const SEED_USERS = [
     );
 };
 
+const generateMcpAppConfiguration = (args: BootstrapArgs): string =>
+  generateBackendAppConfiguration(args)
+    .replace(
+      "export interface AppConfigDocument {",
+      `const mcpSchema = new Schema(
+  {
+    claudeIdentityEnabled: {
+      default: false,
+      description:
+        "Let Claude connect by its published client identity. Needs the admin to have enrolled a TOTP code",
+      type: Boolean,
+    },
+    oauthEnabled: {
+      default: true,
+      description:
+        "Allow OAuth connections to /mcp. Turning it off cuts off connectors; service tokens keep working",
+      type: Boolean,
+    },
+  },
+  {_id: false}
+);
+
+const authSchema = new Schema(
+  {
+    signUpOpen: {
+      default: false,
+      description: "Let anyone create an account. Off means only admins create users",
+      type: Boolean,
+    },
+  },
+  {_id: false}
+);
+
+export interface AppConfigDocument {`
+    )
+    .replace(
+      "  debug: {\n    websocketsDebug: boolean;\n  };\n}",
+      `  debug: {
+    websocketsDebug: boolean;
+  };
+  mcp: {
+    claudeIdentityEnabled: boolean;
+    oauthEnabled: boolean;
+  };
+  auth: {
+    signUpOpen: boolean;
+  };
+}`
+    )
+    .replace(
+      `    debug: {
+      description: "Debug and diagnostic settings",
+      type: debugSchema,
+    },
+`,
+      `    debug: {
+      description: "Debug and diagnostic settings",
+      type: debugSchema,
+    },
+    mcp: {
+      description: "MCP server connection settings",
+      type: mcpSchema,
+    },
+    auth: {
+      description: "Account sign-up settings",
+      type: authSchema,
+    },
+`
+    );
+
+const generateMcpSettings =
+  (): string => `import {type AppConfigDocument, AppConfiguration} from "../models/appConfiguration";
+
+const CACHE_TTL_MS = 10_000;
+
+interface CachedSettings {
+  claudeIdentityEnabled: boolean;
+  expiresAt: number;
+  oauthEnabled: boolean;
+  signUpOpen: boolean;
+}
+
+let cache: CachedSettings | undefined;
+
+/** Drop cached values. The console calls this on every save; other instances catch up within 10 s. */
+export const clearSettingsCache = (): void => {
+  cache = undefined;
+};
+
+const loadSettings = async (): Promise<CachedSettings> => {
+  if (cache && cache.expiresAt > Date.now()) {
+    return cache;
+  }
+  // configurationPlugin adds getConfig at runtime; the model type does not declare it.
+  const config = await (
+    AppConfiguration as unknown as {getConfig: () => Promise<AppConfigDocument>}
+  ).getConfig();
+  // A document saved before a section existed has no value there: OAuth stays on, the rest off.
+  cache = {
+    claudeIdentityEnabled: config.mcp?.claudeIdentityEnabled === true,
+    expiresAt: Date.now() + CACHE_TTL_MS,
+    oauthEnabled: config.mcp?.oauthEnabled !== false,
+    signUpOpen: config.auth?.signUpOpen === true,
+  };
+  return cache;
+};
+
+export const isOAuthEnabled = async (): Promise<boolean> => (await loadSettings()).oauthEnabled;
+
+export const isClaudeIdentityEnabled = async (): Promise<boolean> =>
+  (await loadSettings()).claudeIdentityEnabled;
+
+export const isSignUpOpen = async (): Promise<boolean> => (await loadSettings()).signUpOpen;
+`;
+
 const generateMcpBackendAccess =
   (): string => `import {mcpAdminStatements} from "@terreno/admin-backend";
 import {
@@ -336,6 +453,11 @@ import {registerWhoamiTool} from "./mcp/tools";
 import "./types/models/organizationSettingsTypes";
 import {buildBetterAuthConfig, getWebOrigins} from "./utils/betterAuthConfig";
 import {connectToMongoDB} from "./utils/database";
+import {
+  clearSettingsCache,
+  isClaudeIdentityEnabled,
+  isOAuthEnabled,
+} from "./utils/settings";
 
 const isDeployed = process.env.NODE_ENV === "production";
 const publicApiUrl = process.env.PUBLIC_API_URL ?? "http://localhost:4000";
@@ -376,14 +498,17 @@ export const start = async (skipListen = false): Promise<express.Application> =>
           "https://claude.ai/oauth/mcp-oauth-client-metadata",
           "https://claude.ai/oauth/claude-code-client-metadata",
         ],
+        consentWhileEnabled: {requireAdmin: true},
+        isEnabled: isClaudeIdentityEnabled,
       },
-      consent: {requireAdmin: true},
       consentUrl: \`\${publicApiUrl}/console/oauth/consent\`,
       dynamicClientRegistration: true,
       enabled: true,
       grants: "readWrite",
+      isEnabled: isOAuthEnabled,
       issuer: publicApiUrl,
     },
+    mcpRequireAuth: true,
     mcpRequestLog: {enabled: true, retentionDays: 30},
     mcpServiceTokens: {enabled: true, publicMcpUrl: publicApiUrl},
     mcpToolSettings: true,
@@ -394,7 +519,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
     skipListen,
     // biome-ignore lint/suspicious/noExplicitAny: User model type mismatch
     userModel: User as any,
-  }).configure(AppConfiguration);
+  }).configure(AppConfiguration, {postUpdate: clearSettingsCache});
 
   if (betterAuthConfig) {
     terraApp.register(
@@ -544,6 +669,7 @@ export const generateMcpServerFiles = (args: BootstrapArgs): GeneratedFile[] => 
       content: generateMcpBetterAuthConfig(args),
       path: `${backendDir}/src/utils/betterAuthConfig.ts`,
     },
+    {content: generateMcpSettings(), path: `${backendDir}/src/utils/settings.ts`},
     {content: generateMcpEnv(args), path: `${backendDir}/.env`},
     {content: generateMcpEnvExample(args), path: `${backendDir}/.env.example`},
     {content: generateBackendModelPlugins(), path: `${backendDir}/src/models/modelPlugins.ts`},
@@ -553,7 +679,7 @@ export const generateMcpServerFiles = (args: BootstrapArgs): GeneratedFile[] => 
       path: `${backendDir}/src/models/organizationSettings.ts`,
     },
     {
-      content: generateBackendAppConfiguration(args),
+      content: generateMcpAppConfiguration(args),
       path: `${backendDir}/src/models/appConfiguration.ts`,
     },
     {content: generateBackendModelsIndex(), path: `${backendDir}/src/models/index.ts`},

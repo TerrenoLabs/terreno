@@ -44,6 +44,8 @@ writeFileSync(
     `from ${JSON.stringify(API_SOURCE)}`
   )
 );
+// The generated config reads the console's sign-up switch; this test only needs the import to resolve.
+writeFileSync(join(tempDir, "settings.ts"), "export const isSignUpOpen = async () => false;\n");
 let generatedConfig: GeneratedBetterAuthConfigModule;
 try {
   generatedConfig = (await import(configPath)) as GeneratedBetterAuthConfigModule;
@@ -110,7 +112,9 @@ describe("generated MCP betterAuthConfig", () => {
   test("sign-up is closed and two-factor is configured", () => {
     const config = generatedConfig.buildBetterAuthConfig();
 
-    assert.deepEqual(config?.signUp, {mode: "closed"});
+    const signUp = config?.signUp as {mode?: string; isOpen?: unknown} | undefined;
+    assert.equal(signUp?.mode, "closed");
+    assert.isFunction(signUp?.isOpen);
     assert.deepEqual(config?.twoFactor, {issuer: "Config MCP", trustDeviceDays: 30});
   });
 });

@@ -63,6 +63,8 @@ cd .. && bunx create-terreno-app my-app --yes
 | `.dockerignore` | Excludes local env secrets, dependencies, and build output from the image context |
 | `backend/.env`, `frontend/.env` | Gitignored local-dev defaults (written on scaffold). `backend/.env` sets `NODE_ENV=development`, which turns on the dev-only `POST /__terreno/browser-logs` route |
 | `backend/.env.example`, `frontend/.env.example` | Committed templates for production and export |
+| `pier.toml` | [Pier](https://github.com/joshgachnang/pier) manifest: the `api` service, the `web` static site, Mongo, and a `public_env` stanza for the web error-tracking DSN |
+| `backend/src/instrument.ts`, `frontend/lib/errorTracking.ts` | Start Sentry or GlitchTip when a DSN is set ([Track errors](error-tracking.md)) |
 | `.github/workflows/` | Backend and frontend CI |
 | `.cursor/mcp.json`, `.mcp.json`, `.cursorrules`, `CLAUDE.md` | Agent tooling ([Set up Terreno MCP](set-up-terreno-mcp.md)) |
 | `README.md` | App-specific next steps, deploy links, and a link to [Set up Terreno MCP](set-up-terreno-mcp.md) |
@@ -163,6 +165,26 @@ docker run --rm -p 8080:8080 \
 Cloud Run concepts and commands: [Deploy backend to Cloud Run](deploy-backend-to-cloud-run.md). That guide targets Terreno's monorepo example; for a generated app, keep the root `Dockerfile`, port `8080`, and Better Auth variables shown here. The generated backend throws if `BETTER_AUTH_SECRET` is unset. Set `FRONTEND_URL` to the web app's URL: until it is set, a production backend leaves passkeys off (see [Auth features in generated apps](configure-better-auth.md#auth-features-in-generated-apps)). `GET /users` list and read require an admin.
 
 **Frontend:** [Build for web](build-for-web.md) — set `EXPO_PUBLIC_API_URL` at export time.
+
+### Error tracking
+
+The scaffold wires both [error-tracking helpers](error-tracking.md). They do nothing until a DSN is set, so a fresh app runs without a Sentry or GlitchTip project.
+
+- **Backend:** `backend/src/index.ts` imports `./instrument` before `./server`, and `instrument.ts` calls `initErrorTracking()` from `@terreno/api/sentry`. Set `SENTRY_DSN` (documented in `backend/.env.example`): as a secret on Pier or Cloud Run, never in the repo. The environment tag comes from `NODE_ENV`; set `SENTRY_ENVIRONMENT` to override it.
+- **Web:** `frontend/app/_layout.tsx` imports `lib/errorTracking.ts` first, which calls `initErrorTracking()` from `@terreno/syncdb/errorTracking`. A web DSN is public, so on Pier it goes in the generated `pier.toml` `public_env`, one value per environment. Pier serves it at `/pier-config.js` and the helper reads it before `EXPO_PUBLIC_SENTRY_DSN`, so one build serves staging and production:
+
+  ```toml
+  public_env = { staging = { EXPO_PUBLIC_SENTRY_DSN = "https://key@errors.example.com/3" }, production = { EXPO_PUBLIC_SENTRY_DSN = "https://key@errors.example.com/4" } }
+  ```
+
+  Without Pier, set `EXPO_PUBLIC_SENTRY_DSN` before the web export.
+- **Native:** the scaffold installs `@sentry/react` (web) only, and `metro.config.js` stubs `@sentry/react-native` so native bundles resolve and error tracking stays off. To report from iOS and Android, install `@sentry/react-native`, delete that branch of `metro.config.js`, and set `EXPO_PUBLIC_SENTRY_DSN` at build time.
+
+The scaffold's `@sentry/react` range matches the one `@terreno/syncdb` is built against; keep it in step when you upgrade Terreno, and do not add a `@sentry/bun` pin to the backend, which gets it from `@terreno/api`.
+
+### Deploy to Pier
+
+`pier.toml` is a starting point: replace the example `domains` with hostnames in your Pier's Cloudflare account, then deploy. The backend runs as a bundle (`bun build ... --target bun`) with health check `/health`; The web build bakes `EXPO_PUBLIC_API_URL` in at export time (`@terreno/syncdb` reads it at build time, not from `/pier-config.js`), so `pier.toml` sets it inline in the `build` command: change it to your API hostname, and note a staging build promoted to production keeps that URL. The backend is one bundled file, so Sentry's automatic Express and Mongoose patching may not apply; captured exceptions and the API error middleware still report. `[database] mongo = true` asks Pier for the Mongo database, and the Better Auth and `SENTRY_DSN` variables from `backend/.env.example` are set through Pier's `env_set`.
 
 ## Monorepo examples (secondary)
 

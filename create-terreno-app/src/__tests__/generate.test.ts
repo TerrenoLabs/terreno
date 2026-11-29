@@ -30,6 +30,7 @@ const EXPECTED_PATHS = [
   "backend/src/access.ts",
   "backend/src/api/users.ts",
   "backend/src/index.ts",
+  "backend/src/instrument.ts",
   "backend/src/models/appConfiguration.ts",
   "backend/src/models/index.ts",
   "backend/src/models/modelPlugins.ts",
@@ -61,6 +62,7 @@ const EXPECTED_PATHS = [
   "frontend/biome.jsonc",
   "frontend/constants/theme.ts",
   "frontend/lib/betterAuth.ts",
+  "frontend/lib/errorTracking.ts",
   "frontend/metro.config.js",
   "frontend/package.json",
   "frontend/store/apiClient.ts",
@@ -68,6 +70,7 @@ const EXPECTED_PATHS = [
   "frontend/store/syncdb.ts",
   "frontend/tsconfig.json",
   "frontend/utils/index.ts",
+  "pier.toml",
 ];
 const TERRENO_RANGE = `^${packageJson.version}`;
 
@@ -738,5 +741,111 @@ describe("generated auth suite", () => {
 
     assert.include(profile, 'router.push("/settings/security")');
     assert.include(profile, 'testID="profile-security-button"');
+  });
+});
+
+describe("generated error tracking", () => {
+  const files = generateAllFiles({
+    appDisplayName: "Track App",
+    appName: "track-app",
+  });
+  const read = (path: string): string => files.find((file) => file.path === path)?.content ?? "";
+
+  test("backend starts error tracking from @terreno/api/sentry before the server loads", () => {
+    const instrument = read("backend/src/instrument.ts");
+    const index = read("backend/src/index.ts");
+
+    assert.include(instrument, 'import {initErrorTracking} from "@terreno/api/sentry";');
+    assert.include(instrument, "initErrorTracking();");
+    assert.notInclude(instrument, 'from "@terreno/api";');
+    assert.isBelow(index.indexOf('import "./instrument"'), index.indexOf('import "./server"'));
+    assert.include(index, 'import "./instrument"');
+  });
+
+  test("frontend starts error tracking from @terreno/syncdb/errorTracking before the router", () => {
+    const helper = read("frontend/lib/errorTracking.ts");
+    const layout = read("frontend/app/_layout.tsx");
+
+    assert.include(helper, 'import {initErrorTracking} from "@terreno/syncdb/errorTracking";');
+    assert.include(helper, "initErrorTracking();");
+    const firstImport = layout.indexOf("import ");
+    assert.equal(layout.indexOf('import "@/lib/errorTracking";'), firstImport);
+  });
+
+  test("documents SENTRY_DSN for the backend and the web DSN for the frontend", () => {
+    assert.match(read("backend/.env.example"), /^SENTRY_DSN=$/m);
+    assert.match(read("frontend/.env.example"), /^# EXPO_PUBLIC_SENTRY_DSN=/m);
+    assert.notInclude(read("backend/.env"), "SENTRY_DSN");
+  });
+
+  test("pier.toml is valid TOML with a web DSN in public_env per environment", () => {
+    const manifest = Bun.TOML.parse(read("pier.toml")) as {
+      app: string;
+      services: {api: {health: string; root: string; run: string}};
+      static: {web: {public_env: Record<string, Record<string, string>>; root: string}};
+    };
+
+    assert.equal(manifest.app, "track-app");
+    assert.equal(manifest.services.api.root, "backend");
+    assert.equal(manifest.services.api.health, "/health");
+    assert.equal(manifest.static.web.root, "frontend");
+    for (const environment of ["staging", "production"]) {
+      assert.property(manifest.static.web.public_env[environment], "EXPO_PUBLIC_SENTRY_DSN");
+    }
+  });
+
+  test("pier.toml app name fits Pier's 2 to 20 character limit", () => {
+    const manifest = Bun.TOML.parse(
+      generateAllFiles({appDisplayName: "Long", appName: "a-very-long-application-name"}).find(
+        (file) => file.path === "pier.toml"
+      )?.content ?? ""
+    ) as {app: string};
+
+    assert.isAtMost(manifest.app.length, 20);
+    assert.match(manifest.app, /^[a-z][a-z0-9-]*[a-z0-9]$/);
+  });
+
+  test("pier.toml app name is at least 2 characters for a one-letter app", () => {
+    const manifest = Bun.TOML.parse(
+      generateAllFiles({appDisplayName: "A", appName: "a"}).find(
+        (file) => file.path === "pier.toml"
+      )?.content ?? ""
+    ) as {app: string};
+
+    assert.isAtLeast(manifest.app.length, 2);
+  });
+
+  test("pier.toml gives the web build an API URL", () => {
+    assert.match(
+      read("pier.toml"),
+      /build = "EXPO_PUBLIC_API_URL=https:\/\/[^ ]+ bunx expo export/
+    );
+  });
+
+  test("metro stubs @sentry/react-native so native bundles resolve without it", () => {
+    const metro = read("frontend/metro.config.js");
+
+    assert.include(metro, 'moduleName === "@sentry/react-native"');
+    assert.include(metro, 'return {type: "empty"}');
+  });
+
+  test("the @sentry/react range matches the one @terreno/syncdb is built against", () => {
+    const frontend = JSON.parse(read("frontend/package.json")) as {
+      dependencies: Record<string, string>;
+    };
+
+    assert.equal(
+      frontend.dependencies["@sentry/react"],
+      (rootPackageJson.catalog as Record<string, string>)["@sentry/react"]
+    );
+    assert.notProperty(frontend.dependencies, "@sentry/react-native");
+  });
+
+  test("the backend adds no @sentry pin of its own", () => {
+    const backend = JSON.parse(read("backend/package.json")) as {
+      dependencies: Record<string, string>;
+    };
+
+    assert.isEmpty(Object.keys(backend.dependencies).filter((name) => name.startsWith("@sentry/")));
   });
 });

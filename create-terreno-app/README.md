@@ -28,7 +28,7 @@ set (Sentry or GlitchTip):
 - Web: `frontend/lib/errorTracking.ts` calls `initErrorTracking` from
   `@terreno/syncdb/errorTracking`. Put the web DSN in `pier.toml` `public_env`
   (`EXPO_PUBLIC_SENTRY_DSN`, per environment); Pier serves it at `/pier-config.js`.
-- Native needs `@sentry/react-native` added to the frontend; the scaffold installs `@sentry/react` only.
+- Native: the scaffold installs `@sentry/react` only and `metro.config.js` stubs `@sentry/react-native`. To report from native, install it and delete that branch of `metro.config.js`.
 
 See [Track errors with Sentry or GlitchTip](https://github.com/TerrenoLabs/terreno/blob/master/docs/how-to/error-tracking.md).
 

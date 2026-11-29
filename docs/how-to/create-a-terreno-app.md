@@ -178,13 +178,13 @@ The scaffold wires both [error-tracking helpers](error-tracking.md). They do not
   ```
 
   Without Pier, set `EXPO_PUBLIC_SENTRY_DSN` before the web export.
-- **Native:** the scaffold installs `@sentry/react` (web) only. To report from iOS and Android, add `@sentry/react-native` and set `EXPO_PUBLIC_SENTRY_DSN` at build time.
+- **Native:** the scaffold installs `@sentry/react` (web) only, and `metro.config.js` stubs `@sentry/react-native` so native bundles resolve and error tracking stays off. To report from iOS and Android, install `@sentry/react-native`, delete that branch of `metro.config.js`, and set `EXPO_PUBLIC_SENTRY_DSN` at build time.
 
 The scaffold's `@sentry/react` range matches the one `@terreno/syncdb` is built against; keep it in step when you upgrade Terreno, and do not add a `@sentry/bun` pin to the backend, which gets it from `@terreno/api`.
 
 ### Deploy to Pier
 
-`pier.toml` is a starting point: replace the example `domains` with hostnames in your Pier's Cloudflare account, then deploy. The backend runs as a bundle (`bun build ... --target bun`) with health check `/health`; `[database] mongo = true` asks Pier for the Mongo database, and the Better Auth and `SENTRY_DSN` variables from `backend/.env.example` are set through Pier's `env_set`.
+`pier.toml` is a starting point: replace the example `domains` with hostnames in your Pier's Cloudflare account, then deploy. The backend runs as a bundle (`bun build ... --target bun`) with health check `/health`; The web build bakes `EXPO_PUBLIC_API_URL` in at export time (`@terreno/syncdb` reads it at build time, not from `/pier-config.js`), so `pier.toml` sets it inline in the `build` command: change it to your API hostname, and note a staging build promoted to production keeps that URL. The backend is one bundled file, so Sentry's automatic Express and Mongoose patching may not apply; captured exceptions and the API error middleware still report. `[database] mongo = true` asks Pier for the Mongo database, and the Better Auth and `SENTRY_DSN` variables from `backend/.env.example` are set through Pier's `env_set`.
 
 ## Monorepo examples (secondary)
 

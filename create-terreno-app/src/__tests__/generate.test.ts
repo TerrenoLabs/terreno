@@ -805,6 +805,30 @@ describe("generated error tracking", () => {
     assert.match(manifest.app, /^[a-z][a-z0-9-]*[a-z0-9]$/);
   });
 
+  test("pier.toml app name is at least 2 characters for a one-letter app", () => {
+    const manifest = Bun.TOML.parse(
+      generateAllFiles({appDisplayName: "A", appName: "a"}).find(
+        (file) => file.path === "pier.toml"
+      )?.content ?? ""
+    ) as {app: string};
+
+    assert.isAtLeast(manifest.app.length, 2);
+  });
+
+  test("pier.toml gives the web build an API URL", () => {
+    assert.match(
+      read("pier.toml"),
+      /build = "EXPO_PUBLIC_API_URL=https:\/\/[^ ]+ bunx expo export/
+    );
+  });
+
+  test("metro stubs @sentry/react-native so native bundles resolve without it", () => {
+    const metro = read("frontend/metro.config.js");
+
+    assert.include(metro, 'moduleName === "@sentry/react-native"');
+    assert.include(metro, 'return {type: "empty"}');
+  });
+
   test("the @sentry/react range matches the one @terreno/syncdb is built against", () => {
     const frontend = JSON.parse(read("frontend/package.json")) as {
       dependencies: Record<string, string>;

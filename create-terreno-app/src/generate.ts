@@ -535,7 +535,8 @@ initErrorTracking();
 const generatePierToml = (args: BootstrapArgs): string => {
   const {appName} = args;
   // Pier app names are 2-20 characters of a-z, 0-9 and -, and cannot end with a dash.
-  const pierApp = appName.slice(0, 20).replace(/-+$/, "");
+  const trimmed = appName.slice(0, 20).replace(/-+$/, "");
+  const pierApp = trimmed.length >= 2 ? trimmed : `${trimmed}-app`;
   return `# Pier manifest (https://github.com/joshgachnang/pier). Replace the example hostnames with
 # domains in your Pier's Cloudflare account, then deploy with Pier's deploy tool.
 app = ${JSON.stringify(pierApp)}
@@ -549,10 +550,13 @@ run = "dist/index.js"
 health = "/health"
 memory = "512M"
 # SENTRY_DSN is a backend secret: set it with Pier's env_set, not here.
+# This is one bundled file, so Sentry's automatic Express and Mongoose patching may not apply;
+# captured exceptions and the API error middleware still report. See docs/how-to/error-tracking.md.
 
 [static.web]
 root = "frontend"
-build = "bunx expo export --platform web"
+# @terreno/syncdb reads the API URL at build time, so it is set here. Use your API hostname.
+build = "EXPO_PUBLIC_API_URL=https://api.${appName}.example.com bunx expo export --platform web"
 output = "dist"
 clean_urls = true
 rewrites = [{ source = "/(.*)", destination = "/+not-found.html" }]
@@ -1490,6 +1494,13 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     } catch {
       // jspdf is not installed — let Metro report the failure itself.
     }
+  }
+
+  // @sentry/react-native is not installed in this scaffold, and @terreno/syncdb/errorTracking
+  // imports it on native. An empty module makes the helper report "no SDK" instead of failing
+  // the bundle. To report from iOS and Android, install it and delete this branch.
+  if (moduleName === "@sentry/react-native" || moduleName.startsWith("@sentry/react-native/")) {
+    return {type: "empty"};
   }
 
   return defaultResolveRequest

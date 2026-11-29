@@ -106,6 +106,20 @@ describe("generateMcpServerFiles", () => {
     assert.notInclude(server, "RealtimeApp");
   });
 
+  test("appConfiguration.ts declares and registers the mcp and auth console sections", () => {
+    const content = read("backend/src/models/appConfiguration.ts");
+    for (const text of [
+      "const mcpSchema = new Schema(",
+      "const authSchema = new Schema(",
+      "type: mcpSchema,",
+      "type: authSchema,",
+      "oauthEnabled: boolean;",
+      "signUpOpen: boolean;",
+    ]) {
+      assert.include(content, text);
+    }
+  });
+
   test("server.ts imports the tools module", () => {
     assert.match(read("backend/src/server.ts"), /from "\.\/mcp\/tools(\.js)?"/);
   });

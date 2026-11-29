@@ -316,11 +316,12 @@ const mcpDatabase = (args: BootstrapArgs): string => {
   );
 };
 
-const generateMcpAppConfiguration = (args: BootstrapArgs): string =>
-  generateBackendAppConfiguration(args)
-    .replace(
-      "export interface AppConfigDocument {",
-      `const mcpSchema = new Schema(
+const generateMcpAppConfiguration = (args: BootstrapArgs): string => {
+  let content = generateBackendAppConfiguration(args);
+  content = mustReplace(
+    content,
+    "export interface AppConfigDocument {",
+    `const mcpSchema = new Schema(
   {
     claudeIdentityEnabled: {
       default: false,
@@ -350,10 +351,11 @@ const authSchema = new Schema(
 );
 
 export interface AppConfigDocument {`
-    )
-    .replace(
-      "  debug: {\n    websocketsDebug: boolean;\n  };\n}",
-      `  debug: {
+  );
+  content = mustReplace(
+    content,
+    "  debug: {\n    websocketsDebug: boolean;\n  };\n}",
+    `  debug: {
     websocketsDebug: boolean;
   };
   mcp: {
@@ -364,9 +366,10 @@ export interface AppConfigDocument {`
     signUpOpen: boolean;
   };
 }`
-    )
-    .replace(
-      `    general: {
+  );
+  content = mustReplace(
+    content,
+    `    general: {
       description: "General application settings",
       type: generalSchema,
     },
@@ -375,7 +378,7 @@ export interface AppConfigDocument {`
       type: debugSchema,
     },
 `,
-      `    auth: {
+    `    auth: {
       description: "Account sign-up settings",
       type: authSchema,
     },
@@ -392,7 +395,9 @@ export interface AppConfigDocument {`
       type: mcpSchema,
     },
 `
-    );
+  );
+  return content;
+};
 
 const generateMcpSettings =
   (): string => `import {type AppConfigDocument, AppConfiguration} from "../models/appConfiguration";

@@ -56,6 +56,7 @@ export const runCli = (options: RunCliOptions = {}): RunCliResult => {
     appName: parsed.appName as string,
     bundleId: parsed.bundleId,
     description: parsed.description,
+    mcp: parsed.mcp,
     mcpServerUrl: parsed.mcpServerUrl,
     parentDir: cwd,
   });

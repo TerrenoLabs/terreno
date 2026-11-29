@@ -29,7 +29,48 @@ export interface BootstrapArgs {
   bundleId?: string;
   description?: string;
   mcpServerUrl?: string;
+  /** Encode the display name as a JSON string literal in generated source (MCP scaffold only). */
+  safeLabels?: boolean;
 }
+
+/** Explicit seed inputs so a caller never edits generated text by matching it. */
+export interface SeedOptions {
+  /** TypeScript expression for the admin email used by the organization step. */
+  adminEmailExpression: string;
+  /** Error title when that admin does not exist. */
+  missingAdminMessage: string;
+  /** Replaces the `SEED_USERS` declaration. */
+  usersBlock: string;
+}
+
+const DEFAULT_SEED_OPTIONS: SeedOptions = {
+  adminEmailExpression: '"admin@example.com"',
+  missingAdminMessage: "Default organization requires admin@example.com",
+  usersBlock: `const SEED_USERS = [
+  {
+    admin: false,
+    email: "test@example.com",
+    name: "Test User",
+    password: "testpassword123",
+  },
+  {
+    admin: true,
+    email: "admin@example.com",
+    name: "Admin User",
+    password: "testpassword123",
+  },
+];
+`,
+};
+
+const APP_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+
+/** Whether the name is the kebab-case slug every generator and the CLI require. */
+export const isValidAppName = (appName: string): boolean => APP_NAME_PATTERN.test(appName);
+
+/** The display name as a quoted source literal; the default stays the raw interpolation. */
+const quoteLabel = (args: BootstrapArgs): string =>
+  args.safeLabels ? JSON.stringify(args.appDisplayName) : `"${args.appDisplayName}"`;
 
 export interface GeneratedFile {
   path: string;
@@ -117,7 +158,7 @@ Use the MCP tools and prompts for:
 `;
 };
 
-const generateMcpSettings = (args: BootstrapArgs): string => {
+export const generateEditorMcpConfig = (args: BootstrapArgs): string => {
   const mcpUrl = args.mcpServerUrl || "https://mcp.terreno.app";
   return JSON.stringify(
     {
@@ -147,7 +188,7 @@ const generateMcpSettings = (args: BootstrapArgs): string => {
   );
 };
 
-const generateRootGitignore = (): string => {
+export const generateRootGitignore = (): string => {
   return [
     "# Dependencies",
     "node_modules/",
@@ -269,7 +310,7 @@ Full walkthrough: [Build for web](${BUILD_FOR_WEB_DOC}).
 `;
 };
 
-const generateRootDockerfile = (): string => {
+export const generateRootDockerfile = (): string => {
   return `# Consumer Terreno backend image — builds backend/ only (not the Terreno monorepo).
 # Pin 1.4.4 so the image includes the patched Brotli decoder (CVE-2026-111497).
 # Floating oven/bun:1 can resolve to an affected release.
@@ -306,7 +347,7 @@ CMD ["bun", "run", "start"]
 `;
 };
 
-const generateRootDockerignore = (): string => {
+export const generateRootDockerignore = (): string => {
   return [
     ".git",
     ".gitignore",
@@ -411,7 +452,7 @@ const generateBackendPackageJson = (args: BootstrapArgs): string => {
   );
 };
 
-const generateBackendTsConfig = (): string => {
+export const generateBackendTsConfig = (): string => {
   return JSON.stringify(
     {
       compilerOptions: {
@@ -433,7 +474,7 @@ const generateBackendTsConfig = (): string => {
   );
 };
 
-const generateBackendBiomeJsonc = (): string => {
+export const generateBackendBiomeJsonc = (): string => {
   return `{
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "assist": {
@@ -506,14 +547,14 @@ const generateBackendBiomeJsonc = (): string => {
 `;
 };
 
-const generateBackendIndex = (): string => {
+export const generateBackendIndex = (): string => {
   return `// instrument must load first: Sentry can only patch Express and Mongoose before they load.
 import "./instrument";
 import "./server";
 `;
 };
 
-const generateBackendInstrument = (): string => {
+export const generateBackendInstrument = (): string => {
   return `// Starts Sentry or GlitchTip when SENTRY_DSN is set; does nothing (and never throws) without it.
 // Import it from the @terreno/api/sentry subpath, never the package root: the root loads Express
 // and Mongoose, which must not load before Sentry starts. The environment comes from NODE_ENV
@@ -718,7 +759,7 @@ start().catch((error) => {
 `;
 };
 
-const generateBackendDatabase = (args: BootstrapArgs): string => {
+export const generateBackendDatabase = (args: BootstrapArgs): string => {
   const {appName} = args;
   const dbName = appName.replace(/-/g, "_");
   return `import {logger} from "@terreno/api";
@@ -752,8 +793,10 @@ export const connectToMongoDB = async (): Promise<void> => {
 `;
 };
 
-const generateBackendSeed = (args: BootstrapArgs): string => {
-  const {appDisplayName} = args;
+export const generateBackendSeed = (
+  args: BootstrapArgs,
+  seedOptions: SeedOptions = DEFAULT_SEED_OPTIONS
+): string => {
   return `import {
   APIError,
   createBetterAuth,
@@ -773,21 +816,7 @@ import {User} from "../models/user";
 import {buildBetterAuthConfig} from "../utils/betterAuthConfig";
 import {connectToMongoDB} from "../utils/database";
 
-const SEED_USERS = [
-  {
-    admin: false,
-    email: "test@example.com",
-    name: "Test User",
-    password: "testpassword123",
-  },
-  {
-    admin: true,
-    email: "admin@example.com",
-    name: "Admin User",
-    password: "testpassword123",
-  },
-];
-
+${seedOptions.usersBlock}
 const seedSteps: SeedStep[] = [
   {
     description: "Create login-ready development users and reconcile profile fields",
@@ -843,27 +872,27 @@ const seedSteps: SeedStep[] = [
     name: "organization",
     run: async (context) => {
       await access.roles.seedDefaults();
-      const existing = await Organization.findOneOrNone({name: "${appDisplayName}"});
+      const existing = await Organization.findOneOrNone({name: ${quoteLabel(args)}});
       if (context.dryRun) {
         context.changes.push({
           change: existing ? "updated" : "created",
           count: 1,
-          key: JSON.stringify({name: "${appDisplayName}"}),
+          key: JSON.stringify({name: ${quoteLabel(args)}}),
           model: Organization.modelName,
         });
         return;
       }
-      const admin = await User.findByEmail("admin@example.com");
+      const admin = await User.findByEmail(${seedOptions.adminEmailExpression});
       if (!admin) {
         throw new APIError({
           status: 500,
-          title: "Default organization requires admin@example.com",
+          title: ${JSON.stringify(seedOptions.missingAdminMessage)},
         });
       }
       const organization =
         existing ??
         (await Organization.create({
-          name: "${appDisplayName}",
+          name: ${quoteLabel(args)},
           ownerId: admin._id,
         }));
       const membership = await Membership.findOneOrNone({
@@ -1085,7 +1114,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
 `;
 };
 
-const generateBackendModelPlugins = (): string => {
+export const generateBackendModelPlugins = (): string => {
   return `import {
   createdUpdatedPlugin,
   findExactlyOne,
@@ -1105,7 +1134,7 @@ export function addDefaultPlugins(schema: mongoose.Schema<any, any, any, any>): 
 `;
 };
 
-const generateBackendUserModel = (): string => {
+export const generateBackendUserModel = (): string => {
   return `import {rbacUserPlugin} from "@terreno/api";
 import mongoose from "mongoose";
 import passportLocalMongoose from "passport-local-mongoose";
@@ -1164,15 +1193,14 @@ User.findByEmail = async function (email: string): Promise<UserDocument | null> 
 `;
 };
 
-const generateBackendAppConfiguration = (args: BootstrapArgs): string => {
-  const {appDisplayName} = args;
+export const generateBackendAppConfiguration = (args: BootstrapArgs): string => {
   return `import {configurationPlugin, createdUpdatedPlugin} from "@terreno/api";
 import mongoose, {Schema} from "mongoose";
 
 const generalSchema = new Schema(
   {
     appName: {
-      default: "${appDisplayName}",
+      default: ${quoteLabel(args)},
       description: "Display name of the application",
       type: String,
     },
@@ -1230,7 +1258,7 @@ export const AppConfiguration = mongoose.model<AppConfigDocument>(
 `;
 };
 
-const generateBackendOrganizationSettings = (): string => {
+export const generateBackendOrganizationSettings = (): string => {
   return `import {createOrganizationSettingsSchema} from "@terreno/api";
 
 export const organizationSettingsSchema = createOrganizationSettingsSchema({
@@ -1242,7 +1270,7 @@ export const organizationSettingsSchema = createOrganizationSettingsSchema({
 `;
 };
 
-const generateBackendOrganizationSettingsTypes = (): string => {
+export const generateBackendOrganizationSettingsTypes = (): string => {
   return `export interface AppOrganizationSettings {
   timezone?: string;
 }
@@ -1253,14 +1281,14 @@ declare module "@terreno/api" {
 `;
 };
 
-const generateBackendModelsIndex = (): string => {
+export const generateBackendModelsIndex = (): string => {
   return `export * from "./appConfiguration";
 export * from "./organizationSettings";
 export * from "./user";
 `;
 };
 
-const generateBackendUserRoutes = (): string => {
+export const generateBackendUserRoutes = (): string => {
   return `import {Permissions, modelRouter} from "@terreno/api";
 import type {Model} from "mongoose";
 import {User} from "../models/user";
@@ -1280,18 +1308,18 @@ export const userRouter = modelRouter("/users", User as unknown as Model<UserDoc
 `;
 };
 
-const generateBackendTypes = (): string => {
+export const generateBackendTypes = (): string => {
   return `export * from "./models";
 `;
 };
 
-const generateBackendTypesModels = (): string => {
+export const generateBackendTypesModels = (): string => {
   return `export * from "./organizationSettingsTypes";
 export * from "./userTypes";
 `;
 };
 
-const generateBackendUserTypes = (): string => {
+export const generateBackendUserTypes = (): string => {
   return `import type {APIErrorConstructor} from "@terreno/api";
 import type mongoose from "mongoose";
 import type {Document, Model} from "mongoose";
@@ -2584,7 +2612,7 @@ export const captureMessage = (message: string): void => {
 `;
 };
 
-const generateBackendCiWorkflow = (_args: BootstrapArgs): string => {
+export const generateBackendCiWorkflow = (_args: BootstrapArgs): string => {
   return `name: Backend CI
 
 on:
@@ -2726,8 +2754,8 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generatePierToml(args), path: "pier.toml"},
     {content: generateRootDockerfile(), path: "Dockerfile"},
     {content: generateCursorRules(args), path: ".cursorrules"},
-    {content: generateMcpSettings(args), path: ".cursor/mcp.json"},
-    {content: generateMcpSettings(args), path: ".mcp.json"},
+    {content: generateEditorMcpConfig(args), path: ".cursor/mcp.json"},
+    {content: generateEditorMcpConfig(args), path: ".mcp.json"},
     {content: generateClaudeMd(args), path: "CLAUDE.md"},
 
     // Backend files

@@ -50,6 +50,11 @@ import {
   buildAuthorizationServerMetadata,
   buildProtectedResourceMetadata,
   builtinConsentPath,
+  isCimdActive,
+  isCimdClientId,
+  isCimdClientRefused,
+  isCimdConsentActive,
+  isMcpOAuthActive,
   LOOPBACK_HOSTS,
   MAX_CLIENT_NAME_LENGTH,
   MAX_REDIRECT_URIS,
@@ -325,9 +330,15 @@ const hasTwoFactorEnabled = async (
 export const approvalPolicyProblem = async (
   user: User,
   oauth: ResolvedMcpOAuthOptions,
-  betterAuth: BetterAuthInstance | undefined
+  betterAuth: BetterAuthInstance | undefined,
+  cimdConsent: boolean
 ): Promise<string | undefined> => {
-  if (oauth.consent.requireAdmin && (user as {admin?: unknown}).admin !== true) {
+  // While the runtime CIMD switch is on, its policy replaces the static one. The caller resolves
+  // the switch once per request so the page and its policy cannot disagree mid-request.
+  const requireAdmin = cimdConsent
+    ? oauth.clientIdMetadataDocuments?.consentWhileEnabled?.requireAdmin !== false
+    : oauth.consent.requireAdmin;
+  if (requireAdmin && (user as {admin?: unknown}).admin !== true) {
     return "Only an admin can approve this connection";
   }
   if (oauth.consent.requireTwoFactor && !(await hasTwoFactorEnabled(user, betterAuth))) {
@@ -425,6 +436,13 @@ export const denyAuthorization = async ({
   });
 };
 
+// Mounted with `app.use` so it matches paths the way the routes below do (Express ignores case).
+const OAUTH_SURFACE_PATHS = [
+  "/oauth",
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+];
+
 const addDiscoveryRoutes = (app: Application, oauth: ResolvedMcpOAuthOptions): void => {
   const protectedResource = (_req: Request, res: Response): void => {
     sendProtocolJson(res, 200, buildProtectedResourceMetadata(oauth));
@@ -434,9 +452,17 @@ const addDiscoveryRoutes = (app: Application, oauth: ResolvedMcpOAuthOptions): v
   if (resourcePath !== "/.well-known/oauth-protected-resource") {
     app.get(resourcePath, protectedResource);
   }
-  app.get("/.well-known/oauth-authorization-server", (_req: Request, res: Response) => {
-    sendProtocolJson(res, 200, buildAuthorizationServerMetadata(oauth));
-  });
+  app.get(
+    "/.well-known/oauth-authorization-server",
+    async (_req: Request, res: Response, next: NextFunction) => {
+      try {
+        const cimdActive = await isCimdActive(oauth);
+        sendProtocolJson(res, 200, buildAuthorizationServerMetadata(oauth, {cimdActive}));
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
 };
 
 const addRegistrationRoute = (app: Application, oauth: ResolvedMcpOAuthOptions): void => {
@@ -561,13 +587,20 @@ const redirectUriMatchesRegistered = (requested: string, registered: string[]): 
  */
 const resolveAuthorizeClient = async (
   clientId: string,
-  metadataDocuments: ClientMetadataDocumentResolver | undefined
+  metadataDocuments: ClientMetadataDocumentResolver | undefined,
+  cimdActive: boolean
 ): Promise<McpOAuthClientDocument> => {
   const stored = await McpOAuthClient.findOneOrNone({clientId});
   if (stored?.revokedAt) {
     throw new OAuthProtocolError("invalid_request", "Unknown client_id");
   }
-  if (!metadataDocuments?.isAllowed(clientId)) {
+  // A URL client is refused while the switch is off or its URL is off the allowlist, even with
+  // a stored row; only an allowlisted one is fetched.
+  if (isCimdClientId(clientId)) {
+    if (!cimdActive || !metadataDocuments?.isAllowed(clientId)) {
+      throw new OAuthProtocolError("invalid_request", "Unknown client_id");
+    }
+  } else {
     if (!stored) {
       throw new OAuthProtocolError("invalid_request", "Unknown client_id");
     }
@@ -606,7 +639,8 @@ const addAuthorizeRoute = (
       if (!clientId) {
         throw new OAuthProtocolError("invalid_request", "client_id is required");
       }
-      const client = await resolveAuthorizeClient(clientId, metadataDocuments);
+      const cimdActive = await isCimdActive(oauth);
+      const client = await resolveAuthorizeClient(clientId, metadataDocuments, cimdActive);
       // RFC 6749 §4.1.2.1: never redirect to an unverified URI, so these two fail in place.
       const requestedRedirect = stringParam(query.redirect_uri);
       const redirectUri =
@@ -672,7 +706,9 @@ const addAuthorizeRoute = (
       });
       res.redirect(
         302,
-        oauth.consent.mode === "builtin" || !oauth.consentUrl
+        oauth.consent.mode === "builtin" ||
+          !oauth.consentUrl ||
+          (cimdActive && Boolean(oauth.clientIdMetadataDocuments?.isEnabled))
           ? `${oauth.issuer}${builtinConsentPath(requestId)}`
           : appendParams(oauth.consentUrl, {request: requestId})
       );
@@ -792,7 +828,8 @@ const addConsentRoutes = (
     asyncHandler(async (req, res) => {
       const user = requireUser(req);
       // Builtin mode asks for a password and code on every approval; a session must not skip it.
-      if (oauth.consent.mode === "builtin") {
+      const cimdConsent = await isCimdConsentActive(oauth);
+      if (oauth.consent.mode === "builtin" || cimdConsent) {
         throw new ForbiddenError({
           code: "mcp-oauth-builtin-consent",
           title: "Approve on the built-in consent page",
@@ -800,7 +837,7 @@ const addConsentRoutes = (
       }
       const pending = await loadPendingAuthorization(String(req.params.request));
       const scope = approvedScope(req.body, pending.scope);
-      const problem = await approvalPolicyProblem(user, oauth, betterAuth);
+      const problem = await approvalPolicyProblem(user, oauth, betterAuth, cimdConsent);
       if (problem) {
         throw new ForbiddenError({code: "mcp-oauth-approver-not-allowed", title: problem});
       }
@@ -1138,6 +1175,9 @@ const addTokenRoutes = (
       if (!client || client.revokedAt) {
         throw new OAuthProtocolError("invalid_client", "Unknown client_id", 401);
       }
+      if (await isCimdClientRefused(oauth, clientId)) {
+        throw new OAuthProtocolError("invalid_client", "Unknown client_id", 401);
+      }
       const grantType = stringParam(body.grant_type);
       if (!grantType || !client.grantTypes.includes(grantType)) {
         throw new OAuthProtocolError(
@@ -1199,6 +1239,18 @@ const addTokenRoutes = (
  */
 export const addMcpOAuthRoutes = (app: Application, options: McpOAuthRoutesOptions): void => {
   const {betterAuth, oauth, openApi, userModel} = options;
+  // Registered first so it also gates the built-in consent page mounted after these routes.
+  app.use(OAUTH_SURFACE_PATHS, async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (await isMcpOAuthActive(oauth)) {
+        next();
+        return;
+      }
+      res.status(404).json({status: 404, title: "Not Found"});
+    } catch (error) {
+      next(error);
+    }
+  });
   addDiscoveryRoutes(app, oauth);
   if (oauth.dynamicClientRegistration) {
     addRegistrationRoute(app, oauth);

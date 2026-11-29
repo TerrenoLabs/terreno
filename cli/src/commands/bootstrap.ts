@@ -1,12 +1,13 @@
 import {isAbsolute, join} from "node:path";
 import {generateAiRulesFiles} from "@terreno/mcp/bootstrap";
-import {generateAllFiles} from "create-terreno-app";
+import {generateAllFiles, isValidAppName} from "create-terreno-app";
 import {
   formatExpoSteps,
   type SetupExpoArgs,
   setupExpo,
   validateExpoFlags,
 } from "create-terreno-app/expoSetup";
+import {generateMcpServerFiles} from "create-terreno-app/generateMcp";
 
 import type {CliIo} from "../io";
 import {printJson} from "../io";
@@ -49,16 +50,31 @@ export const runBootstrapCommand = async (
   const displayName = flagString(parsed.flags, "display-name") ?? name;
   const dest = flagString(parsed.flags, "dir") ?? io.cwd;
   if (!name || !displayName) {
-    io.stderr("Usage: terreno bootstrap <app|rules> --name <kebab> --display-name <title>");
+    io.stderr("Usage: terreno bootstrap <app|mcp|rules> --name <kebab> --display-name <title>");
+    return 1;
+  }
+  if (action === "mcp" && !isValidAppName(name)) {
+    io.stderr(
+      `Invalid --name "${name}": use lowercase letters, numbers and hyphens, starting with a letter.`
+    );
     return 1;
   }
   const root = resolveFromCwd(io.cwd, dest);
 
-  if (action === "app") {
+  if (action === "app" || action === "mcp") {
     const checkoutFlag = parsed.flags["terreno-path"];
     const checkout = flagString(parsed.flags, "terreno-path");
     if (checkoutFlag !== undefined && (!checkout || checkout.trim().length === 0)) {
       io.stderr("--terreno-path requires a non-empty checkout path.");
+      return 1;
+    }
+    const appOnlyFlags = ["bundle-id", "expo", "expo-account", "expo-platform"].filter(
+      (flag) => parsed.flags[flag] !== undefined
+    );
+    if (action === "mcp" && appOnlyFlags.length > 0) {
+      io.stderr(
+        `${appOnlyFlags.map((flag) => `--${flag}`).join(", ")} only apply to bootstrap app.`
+      );
       return 1;
     }
     const bundleId = flagString(parsed.flags, "bundle-id");
@@ -76,13 +92,16 @@ export const runBootstrapCommand = async (
       }
       return 1;
     }
-    const files = generateAllFiles({
+    const sharedArgs = {
       appDisplayName: displayName,
       appName: name,
-      bundleId,
       description: flagString(parsed.flags, "description"),
       mcpServerUrl: flagString(parsed.flags, "mcp-url"),
-    });
+    };
+    const files =
+      action === "mcp"
+        ? generateMcpServerFiles(sharedArgs)
+        : generateAllFiles({...sharedArgs, bundleId});
     let plan: LinkTerrenoPlan | undefined;
     if (checkout) {
       try {
@@ -148,6 +167,6 @@ export const runBootstrapCommand = async (
     return 0;
   }
 
-  io.stderr("Usage: terreno bootstrap <app|rules>");
+  io.stderr("Usage: terreno bootstrap <app|mcp|rules>");
   return 1;
 };

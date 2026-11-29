@@ -160,10 +160,12 @@ new TerrenoApp({
   userModel: User,
   mcpRequestLog: {enabled: true, retentionDays: 30}, // `true` is {enabled: true, retentionDays: 30}
   mcpToolSettings: true,
+  mcpRequireAuth: true, // default false
 });
 ```
 
 - `mcpRequestLog` writes one `McpRequestLog` row per `tools/call`: `toolName`, `userId`, `credential`, `serviceTokenId` or `oauthClientId` + `oauthFamilyId`, `durationMs`, `outcome` (`ok`, `tool_error`, `exception`), `errorName` (the error class only), and `expiresAt` (TTL index). Tool arguments, results, and error messages are never stored. Writes are fire-and-forget: a failed write is logged at debug level and never fails or delays the tool call. `retentionDays` must be positive; it applies to rows written after a change.
+- `mcpRequireAuth` makes `/mcp` answer `401` to any request without a valid credential, including `initialize` and `tools/list`. With `mcpOAuth` active the 401 is the OAuth challenge; otherwise it is JSON `{title: "Authentication required"}` with no `WWW-Authenticate` header. Unset or `false` keeps anonymous catalog access.
 - `mcpToolSettings` upserts one `McpToolSetting` row per tool when `/mcp` mounts (`name`, `description`, `source`: `model` or `custom`, `registered`, `lastRegisteredAt`). `enabled` is set to `true` only on insert, so a restart never undoes an admin's switch. Tools no longer registered get `registered: false`; rows are never deleted. Each `/mcp` request leaves out tools with `enabled: false`, so they are missing from `tools/list` and `tools/call` answers with an unknown-tool error. A tool without a row is served. `McpToolSetting.disabledNames()` caches the disabled set per process for 5 seconds; any write through the model clears it, so other instances see a switch within 5 seconds. A failed read reuses the last known set, or fails the request when there is none.
 - `MCPAuthResult` carries `serviceTokenId`, `oauthClientId`, and `oauthFamilyId` (identifiers, never secrets) for these rows.
 
@@ -548,7 +550,8 @@ new TerrenoApp({
 | `resource` | `${issuer}/mcp` | RFC 8707 resource identifier |
 | `grants` | — | `"readOnly"`, `"readWrite"`, or `McpOAuthGrant[]`. Enforced on every MCP tool and shown on the consent screen; sets `scopesSupported` to the grants' scopes. See [MCP OAuth grants](#mcp-oauth-grants) |
 | `scopesSupported` | `["mcp"]` | Advertised and accepted scopes, not enforced. Cannot be combined with `grants`. Without grants a token may call every tool its user can; enforce scopes in permissions with `requireOAuthScope` (see [Request credential](#request-credential)) |
-| `clientIdMetadataDocuments` | — | `{allowedClientIds: string[]; fetch?}`. Accept these exact https URLs as Client ID Metadata Document client ids (Claude's published identity). Adds `client_id_metadata_document_supported: true` to the metadata while the list is non-empty. `fetch` is for tests. See [Enable MCP OAuth](../how-to/enable-mcp-oauth.md#choose-how-clients-get-a-client_id) |
+| `isEnabled` | always on | `() => boolean \| Promise<boolean>`. Runtime switch read on every request. While it resolves `false`, discovery and every `/oauth/*` route (including the built-in consent page) answer `404`, `mcpat_` access tokens are refused on `/mcp`, and `/mcp` sends no OAuth challenge. Service tokens are unaffected. A throw counts as off and logs one `error` line. See [Turn OAuth off at runtime](../how-to/enable-mcp-oauth.md#turn-oauth-off-at-runtime) |
+| `clientIdMetadataDocuments` | — | `{allowedClientIds: string[]; fetch?; isEnabled?; consentWhileEnabled?: {requireAdmin: boolean}}`. Accept these exact https URLs as Client ID Metadata Document client ids (Claude's published identity). Adds `client_id_metadata_document_supported: true` to the metadata while the list is non-empty. `fetch` is for tests. `isEnabled` (`() => boolean \| Promise<boolean>`) switches it per request: while `false`, listed URL ids are refused at authorize and at the token route (refresh included) like an unlisted client, the metadata omits the flag, and consent goes to `consentUrl`; while `true`, every client consents on the built-in page (mounted at boot) under `consentWhileEnabled.requireAdmin` (default `true`), and the JSON approve route refuses. It needs Better Auth with `twoFactor` or boot throws. A throw counts as off and logs one `error` line. See [Enable MCP OAuth](../how-to/enable-mcp-oauth.md#choose-how-clients-get-a-client_id) |
 | `consent` | — | `{mode?: "builtin" \| "url"; requireAdmin?: boolean; requireTwoFactor?: boolean}`. `mode: "builtin"` serves the consent page from the API at `/oauth/consent/:request` (email, password, and TOTP on every approval) and makes `consentUrl` optional; `"url"` (default) redirects to `consentUrl`. `requireAdmin` / `requireTwoFactor` limit who may approve: only `admin: true` users, only users with Better Auth two-factor on, or both. Builtin mode and `requireTwoFactor` throw at boot without a `BetterAuthApp` whose config sets `twoFactor` |
 | `accessTokenTtlSeconds` | 3600 | Access token lifetime |
 | `refreshTokenTtlSeconds` | 30 days | Refresh token lifetime |
@@ -1008,7 +1011,14 @@ only those. It needs no session. Read it from a frontend with `useAuthMethods(au
   discovery failed at startup is left out.
 - `emailPassword` — Better Auth's `emailAndPassword.enabled` (on unless `options` turns it off).
 - `signUp` — `true` when email and password is on and `emailAndPassword.disableSignUp` is not set
-  (`signUp: {mode: "closed"}` sets it).
+  (`signUp: {mode: "closed"}` sets it). With `signUp.isOpen` it reports the current value of that
+  function.
+- `signUp.isOpen` — `() => boolean | Promise<boolean>` on the `signUp` config, next to `mode`. It
+  overrides `mode` and is read on every sign-up request. While it resolves `false`,
+  `POST {basePath}/sign-up/*` answers `400 {code: "SIGN_UP_DISABLED"}` before any user lookup (the
+  same body for new and existing emails), and a social callback that would create a user redirects
+  with `error=signup_disabled`. Existing users still sign in. A throw or rejection counts as
+  closed. See [Open and close sign-up at runtime](../how-to/configure-better-auth.md).
 - `accountLinking.mode` — From Better Auth's `account.accountLinking`: `"never"` when
   `enabled: false`, `"explicit"` when `disableImplicitLinking: true`, otherwise
   `"verified-email"` (Better Auth's default: a same-email sign-in links when the provider reports

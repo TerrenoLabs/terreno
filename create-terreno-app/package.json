@@ -23,6 +23,10 @@
       "default": "./dist/expoSetup.js",
       "types": "./dist/expoSetup.d.ts"
     },
+    "./generateMcp": {
+      "default": "./dist/generateMcp.js",
+      "types": "./dist/generateMcp.d.ts"
+    },
     "./writeScaffold": {
       "default": "./dist/writeScaffold.js",
       "types": "./dist/writeScaffold.d.ts"

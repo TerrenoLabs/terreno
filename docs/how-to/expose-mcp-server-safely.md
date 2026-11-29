@@ -133,6 +133,7 @@ Access is a second layer, not a replacement: the admin routes still require `adm
 
 ## Related
 
+- [Create an MCP server](create-an-mcp-server.md): the `--mcp` scaffold that ships `mcpRequireAuth` and the runtime auth switches
 - [Enable MCP OAuth for a JWT app](enable-mcp-oauth.md)
 - [Connect an MCP client with a service token](connect-mcp-service-token.md)
 - [Expose MCP tools](expose-mcp-tools.md)

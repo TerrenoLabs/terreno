@@ -1,6 +1,12 @@
 import {isAbsolute, join} from "node:path";
 import {generateAiRulesFiles} from "@terreno/mcp/bootstrap";
 import {generateAllFiles} from "create-terreno-app";
+import {
+  formatExpoSteps,
+  type SetupExpoArgs,
+  setupExpo,
+  validateExpoFlags,
+} from "create-terreno-app/expoSetup";
 
 import type {CliIo} from "../io";
 import {printJson} from "../io";
@@ -10,7 +16,7 @@ import {
   linkTerreno,
   prepareLinkTerreno,
 } from "../linkTerreno";
-import {flagString, type ParsedArgs} from "../parseArgs";
+import {flagBoolean, flagString, type ParsedArgs} from "../parseArgs";
 import {writeFiles} from "../writeFiles";
 
 const resolveFromCwd = (cwd: string, value: string): string => {
@@ -35,7 +41,8 @@ export const runBootstrapCommand = async (
   parsed: ParsedArgs,
   io: CliIo,
   json: boolean,
-  pack?: LinkTerrenoOptions["pack"]
+  pack?: LinkTerrenoOptions["pack"],
+  expoOptions?: Pick<SetupExpoArgs, "hasToken" | "isInteractive" | "run">
 ): Promise<number> => {
   const action = parsed.positionals[1];
   const name = flagString(parsed.flags, "name");
@@ -54,9 +61,25 @@ export const runBootstrapCommand = async (
       io.stderr("--terreno-path requires a non-empty checkout path.");
       return 1;
     }
+    const bundleId = flagString(parsed.flags, "bundle-id");
+    const isExpo = flagBoolean(parsed.flags, "expo");
+    const expoAccount = flagString(parsed.flags, "expo-account");
+    const expoFlags = validateExpoFlags({
+      bundleId,
+      expo: isExpo,
+      expoAccount,
+      expoPlatform: flagString(parsed.flags, "expo-platform"),
+    });
+    if (expoFlags.errors.length > 0) {
+      for (const message of expoFlags.errors) {
+        io.stderr(`${message}.`);
+      }
+      return 1;
+    }
     const files = generateAllFiles({
       appDisplayName: displayName,
       appName: name,
+      bundleId,
       description: flagString(parsed.flags, "description"),
       mcpServerUrl: flagString(parsed.flags, "mcp-url"),
     });
@@ -74,15 +97,40 @@ export const runBootstrapCommand = async (
     }
     await writeFiles(root, files);
     const linkedPackages = plan ? await linkTerreno({appRoot: root, pack, plan}) : [];
+    // Runs after linking so `bun install` in the frontend resolves packed Terreno packages.
+    // In JSON mode the commands' own output goes to stderr so stdout holds only the result.
+    const expo = isExpo
+      ? setupExpo({
+          ...expoOptions,
+          account: expoAccount,
+          frontendPath: join(root, "frontend"),
+          outputToStderr: json,
+          platforms: expoFlags.platforms,
+          write: json ? undefined : io.stdout,
+        })
+      : undefined;
+    const ok = expo?.success ?? true;
     if (json) {
-      printJson(io, {files: files.map((file) => file.path), linkedPackages, ok: true, path: root});
+      printJson(io, {
+        ...(expo ? {expo: expo.steps} : {}),
+        files: files.map((file) => file.path),
+        linkedPackages,
+        ok,
+        path: root,
+      });
     } else {
       io.stdout(`Wrote ${String(files.length)} files to ${root}`);
       if (linkedPackages.length > 0) {
         io.stdout(`Linked Terreno packages: ${linkedPackages.join(", ")}`);
       }
+      if (expo) {
+        io.stdout("Expo setup:");
+        for (const line of formatExpoSteps(expo.steps)) {
+          io.stdout(line);
+        }
+      }
     }
-    return 0;
+    return ok ? 0 : 1;
   }
 
   if (action === "rules") {

@@ -486,7 +486,7 @@ commands:
             source "$BASH_ENV"
             shard="<< parameters.spec >>"
             case "$shard" in
-              auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor" ;;
+              auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor error-tracking" ;;
               app) specs="todos todo-windows todo-browser profile realtime ai-chat ai-feedback pdf notifications socket-flags mcp-tokens mcpOAuthConsent" ;;
               admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security" ;;
               admin-table) specs="admin-table-search-filter admin-table-bulk-actions admin-custom-screens admin-comms-back harness-approvals harness-intake" ;;

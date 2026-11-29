@@ -209,9 +209,14 @@ for authenticated test sends.
 
 | Variable | Read by | Required | Default | Secret | Scope |
 |----------|---------|----------|---------|--------|-------|
-| `SENTRY_DSN` | `@terreno/api`, frontends | ❌ | — | No | server / client |
-| `SENTRY_ENVIRONMENT` | Sentry SDK | ❌ | — | No | server |
-| `SENTRY_TRACES_SAMPLE_RATE` | Sentry SDK | ❌ | — | No | server |
+| `SENTRY_DSN` | `@terreno/api` (`initErrorTracking`), frontends | ❌ | — | No | server / client |
+| `SENTRY_ENVIRONMENT` | Sentry SDK, `initErrorTracking` | ❌ | — | No | server |
+| `EXPO_PUBLIC_SENTRY_DSN` | `@terreno/syncdb/errorTracking` (web reads `/pier-config.js` first) | ❌ | — | No | client |
+| `EXPO_PUBLIC_SENTRY_ENVIRONMENT`, `EXPO_PUBLIC_SENTRY_RELEASE` | `@terreno/syncdb/errorTracking` | ❌ | — | No | client |
+| `ERROR_TRACKING_ENVIRONMENT` | `initErrorTracking` | ❌ | `NODE_ENV` | No | server |
+| `SENTRY_RELEASE` | Sentry SDK, `initErrorTracking` | ❌ | — | No | server |
+| `RELEASE` | `initErrorTracking` (used when `SENTRY_RELEASE` is unset) | ❌ | — | No | server |
+| `SENTRY_TRACES_SAMPLE_RATE` | Sentry SDK (ignored by `initErrorTracking`, which sets tracing to `0`; pass `sentryOptions.tracesSampleRate`) | ❌ | — | No | server |
 | `USE_SENTRY_LOGGING` | `@terreno/api` | ❌ | `false` | No | server |
 | `SLOW_REQUEST_THRESHOLD_MS` | `@terreno/api` | ❌ | `5000` | No | server |
 | `SLOW_DB_QUERY_THRESHOLD_MS` | `@terreno/api` | ❌ | `100` | No | server |

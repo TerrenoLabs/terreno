@@ -20,6 +20,17 @@ Upgrade notes for consumer action live in [`mcp-server/src/docs/upgrades/`](mcp-
 
 Unreleased changes live in [`changelog/unreleased/`](changelog/unreleased/). Add one Markdown file per feature (see that directory's README) instead of editing this section.
 
+## [58.3.0] - 2026-11-28
+
+### Added
+
+- `@terreno/api` exports `initErrorTracking(options?)` (import it from `@terreno/api/sentry`, which loads neither Express nor Mongoose), an opt-in helper that starts `@sentry/bun` for Sentry or any Sentry-protocol server such as a self-hosted GlitchTip. It does nothing without a DSN (`SENTRY_DSN`), tags events with an environment (`SENTRY_ENVIRONMENT`, `ERROR_TRACKING_ENVIRONMENT` or `NODE_ENV`) and a release (`SENTRY_RELEASE` or `RELEASE`), turns tracing off, collects no user data, and redacts the `Authorization`, `Cookie` and `Set-Cookie` headers and any field named like `token`, `secret` or `password` before an event leaves the process. `redactSensitiveEvent` is exported for apps with their own `beforeSend`. Existing `Sentry.init` calls are unaffected. See [Track errors with Sentry or GlitchTip](docs/how-to/error-tracking.md).
+- `@terreno/syncdb/errorTracking` exports `initErrorTracking(options?)`, the Expo and web counterpart of the API helper. It starts `@sentry/react` on web and `@sentry/react-native` on native (the SDK import is a platform file, so a web bundle never contains `@sentry/react-native`). Web reads the DSN from the runtime config Pier serves at `/pier-config.js` (`window.__PIER_CONFIG__.public.EXPO_PUBLIC_SENTRY_DSN`) before `EXPO_PUBLIC_SENTRY_DSN`; native reads `EXPO_PUBLIC_SENTRY_DSN` only. It turns personal data and tracing off, redacts credentials from events, and does nothing without a DSN. `captureApiError` and `isExternalTrackingDisabled` honor the server's `disableExternalErrorTracking`, and an unhandled `ApiError` carrying it is dropped. `@sentry/react` and `@sentry/react-native` are optional peer dependencies. See [Track errors with Sentry or GlitchTip](docs/how-to/error-tracking.md).
+
+### Fixed
+
+- `@terreno/test`: `authAsUser` now accepts a served app's URL (a string) as well as an Express app, and keeps one loopback server per agent. Previously a URL threw `The "options" argument must be of type object`, and two concurrent streaming requests on one agent dropped the second when the first finished.
+
 ## [58.2.0] - 2026-11-24
 
 ### Added

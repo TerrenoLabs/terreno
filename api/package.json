@@ -78,8 +78,8 @@
       "types": "./dist/index.d.ts"
     },
     "./sentry": {
-      "default": "./dist/sentryV10DataCollection.js",
-      "types": "./dist/sentryV10DataCollection.d.ts"
+      "default": "./dist/sentry.js",
+      "types": "./dist/sentry.d.ts"
     },
     "./expressUser": {
       "types": "./types/expressUser.d.ts"
@@ -163,5 +163,5 @@
     "updateSnapshot": "bun test --update-snapshots"
   },
   "types": "dist/index.d.ts",
-  "version": "58.2.0"
+  "version": "58.3.0"
 }

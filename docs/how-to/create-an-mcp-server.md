@@ -14,7 +14,7 @@ The generator is `generateMcpServerFiles` from `create-terreno-app/generateMcp`.
 | `backend/src/utils/betterAuthConfig.ts` | Better Auth config derived from `PUBLIC_API_URL`; sign-up closed, two-factor on |
 | `backend/src/scripts/seed.ts` | Seeds one admin from `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` |
 | `Dockerfile`, `.github/workflows/backend-ci.yml` | Backend-only image and CI |
-| `.mcp.json`, `CLAUDE.md`, `README.md` | Editor and agent setup |
+| `.mcp.json`, `.cursor/mcp.json`, `CLAUDE.md`, `README.md` | Editor and agent setup |
 
 ## Auth
 
@@ -24,9 +24,10 @@ The generator is `generateMcpServerFiles` from `create-terreno-app/generateMcp`.
 | `SEED_ADMIN_EMAIL` | `admin@example.com` (dev only) | Email of the one seeded admin. Required with `NODE_ENV=production`. |
 | `SEED_ADMIN_PASSWORD` | `testpassword123` (dev only) | Password of the seeded admin. Required with `NODE_ENV=production`. |
 
+- The generated `backend/.env` holds random per-scaffold development secrets and no seed credentials. With `NODE_ENV=production` the server refuses to start unless `BETTER_AUTH_SECRET`, `TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, and `SESSION_SECRET` are set.
 - Sign-up is closed. Admins come from the seed or the console. The seed creates one admin and no other user; in production it fails unless both `SEED_ADMIN_*` variables are set.
 - `server.ts` turns on `mcpOAuth` statically: dynamic client registration for `claude.ai` and `chatgpt.com` (plus `localhost` and `127.0.0.1` outside production), the two Claude client metadata documents, `readWrite` grants, and admin-only consent.
-- Two consent pages exist. The console page at `/console/oauth/consent` is the one `consentUrl` points to, and the built-in page at `/oauth/consent` is served by the framework. Only an admin can approve on either.
+- Two consent pages exist. With Claude identity off, `consentUrl` points at the console page at `/console/oauth/consent`: any signed-in console user can approve. With Claude identity on, every approval moves to the built-in page at `/oauth/consent`, and only an admin can approve there (`consentWhileEnabled.requireAdmin`).
 - Related: [Expose an MCP server safely](expose-mcp-server-safely.md) and [Enable MCP OAuth](enable-mcp-oauth.md).
 
 ## Control the server from the console
@@ -43,7 +44,23 @@ Changes apply on save. Other server instances read the settings through a 10-sec
 
 - Service tokens keep working with OAuth off.
 - Turning OAuth off cuts off every Claude.ai and ChatGPT connector at once, with no warning.
-- The Claude identity consent page asks the admin for a TOTP code. Enrol it first with Better Auth: `POST /api/auth/two-factor/enable`, then `POST /api/auth/two-factor/verify-totp`, for example with `curl` and your session cookie. Then turn Claude identity on.
+- The Claude identity consent page asks the admin for a password and a TOTP code, so enrol the code before you turn Claude identity on. Better Auth serves these under `/api/auth`:
+
+```bash
+BASE=http://localhost:4000
+# 1. Sign in. The cookie jar keeps the session.
+curl -c jar.txt -X POST $BASE/api/auth/sign-in/email \
+  -H 'content-type: application/json' -H "origin: $BASE" \
+  -d '{"email":"<ADMIN_EMAIL>","password":"<ADMIN_PASSWORD>"}'
+# 2. Start enrolment. The response carries a totpURI: add it to an authenticator app.
+curl -b jar.txt -X POST $BASE/api/auth/two-factor/enable \
+  -H 'content-type: application/json' -H "origin: $BASE" \
+  -d '{"password":"<ADMIN_PASSWORD>"}'
+# 3. Confirm with the first code the app shows.
+curl -b jar.txt -X POST $BASE/api/auth/two-factor/verify-totp \
+  -H 'content-type: application/json' -H "origin: $BASE" \
+  -d '{"code":"<VERIFICATION_CODE>"}'
+```
 
 ## Endpoints
 

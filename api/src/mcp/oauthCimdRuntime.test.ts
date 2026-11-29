@@ -315,6 +315,55 @@ describe("mcpOAuth.clientIdMetadataDocuments.isEnabled runtime switch", () => {
     expect(res.status).toBe(302);
   });
 
+  it("keeps the admin requirement when the flag flips during credential checks", async () => {
+    // Reads after the first one (the page gate) resolve false, as if a save landed mid-request.
+    let armed = false;
+    let reads = 0;
+    const flipping = async (): Promise<boolean> => {
+      if (!armed) {
+        return true;
+      }
+      reads += 1;
+      return reads === 1;
+    };
+    const flipApp = buildApp({cimd: {isEnabled: flipping}});
+    const owner = await createOwner(flipApp, false);
+    const start = await authorize(flipApp, CLAUDE_AI, createPkce().challenge);
+    armed = true;
+
+    const res = await approveAs(flipApp, new URL(start.headers.location).pathname, owner);
+
+    expect(res.status).toBe(400);
+    expect(res.text).toContain("Only an admin can approve this connection.");
+    expect((await McpOAuthAuthorization.findOneOrNone({}))?.status).toBe("pending");
+  });
+
+  it("refuses an already-issued Claude-identity access token on /mcp while off", async () => {
+    const owner = await createOwner(app);
+    const {challenge, verifier} = createPkce();
+    const start = await authorize(app, CLAUDE_AI, challenge);
+    const approved = await approveAs(app, new URL(start.headers.location).pathname, owner);
+    const code = new URL(approved.headers.location).searchParams.get("code") as string;
+    const tokens = await exchange(app, code, verifier);
+    const accessToken = tokens.body.access_token as string;
+    const postMcp = (): supertest.Test =>
+      supertest(app)
+        .post("/mcp")
+        .set("accept", "application/json, text/event-stream")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({id: 1, jsonrpc: "2.0", method: "tools/list", params: {}});
+
+    const before = await postMcp();
+    flag.value = false;
+    const during = await postMcp();
+    flag.value = true;
+    const after = await postMcp();
+
+    expect(before.status).toBe(200);
+    expect(during.status).toBe(401);
+    expect(after.status).toBe(200);
+  });
+
   it("refuses the JSON approve route while on, as builtin mode does", async () => {
     const owner = await createOwner(app);
     const sessionApp = new TerrenoApp({

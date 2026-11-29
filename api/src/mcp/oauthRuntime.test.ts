@@ -21,7 +21,7 @@ import {
   securityUserModel,
   testBetterAuthConfig,
 } from "../tests/accountSecurityTestApp";
-import type {McpOAuthOptions} from "./oauthMetadata";
+import type {McpOAuthOptions, ResolvedMcpOAuthOptions} from "./oauthMetadata";
 import {clearMCPRegistry} from "./registry";
 
 const typedUserModel = UserModel as unknown as UserModelType;
@@ -64,10 +64,13 @@ const isEnabled = async (): Promise<boolean> => {
   return flag.value;
 };
 
-const buildApp = (mcpOAuth: McpOAuthOptions = {...oauthOptions, isEnabled}): express.Application =>
+const buildApp = (
+  mcpOAuth: McpOAuthOptions = {...oauthOptions, isEnabled},
+  requireAuth = true
+): express.Application =>
   new TerrenoApp({
     mcpOAuth,
-    mcpRequireAuth: true,
+    mcpRequireAuth: requireAuth,
     mcpServiceTokens: true,
     skipListen: true,
     userModel: typedUserModel,
@@ -264,6 +267,45 @@ describe("mcpOAuth.isEnabled runtime switch", () => {
     expect(before.status).toBe(200);
     expect(during.status).toBe(401);
     expect(after.status).toBe(200);
+  });
+
+  it("answers 404 on differently-cased OAuth paths when off, as Express routes them", async () => {
+    flag.value = false;
+
+    const register = await supertest(app)
+      .post("/OAuth/Register")
+      .send({client_name: "Claude", redirect_uris: [REDIRECT_URI]});
+    const authorizeRes = await supertest(app).get("/OAUTH/authorize");
+    const metadata = await supertest(app).get("/.well-known/OAuth-Authorization-Server");
+    const resource = await supertest(app).get("/.well-known/OAuth-Protected-Resource/mcp");
+
+    expect(register.status).toBe(404);
+    expect(authorizeRes.status).toBe(404);
+    expect(metadata.status).toBe(404);
+    expect(resource.status).toBe(404);
+  });
+
+  it("refuses an issued OAuth bearer while off even when anonymous MCP access is allowed", async () => {
+    const {accessToken} = await mintAccessToken(app, agent);
+    const anonymousApp = buildApp({...oauthOptions, isEnabled}, false);
+    flag.value = false;
+    const anonymous = await postMcp(anonymousApp);
+
+    const bearer = await postMcp(anonymousApp, accessToken);
+
+    expect(anonymous.status).toBe(200);
+    expect(bearer.status).toBe(401);
+  });
+
+  it("keeps the previous public resolved-options shape assignable", () => {
+    // Compile-time check: a resolved object without the runtime-switch keys still typechecks.
+    const legacy: ResolvedMcpOAuthOptions = {} as Omit<ResolvedMcpOAuthOptions, "isEnabled">;
+    const legacyCimd: NonNullable<ResolvedMcpOAuthOptions["clientIdMetadataDocuments"]> = {
+      allowedClientIds: [],
+      fetch: async () => new Response(),
+    };
+    expect(legacy).toBeDefined();
+    expect(legacyCimd.isEnabled).toBeUndefined();
   });
 
   it("answers a plain 401 with no OAuth challenge when off and unauthenticated", async () => {

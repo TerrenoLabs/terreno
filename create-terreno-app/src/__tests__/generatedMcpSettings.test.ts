@@ -171,4 +171,39 @@ describe("generated MCP settings.ts against a test database", () => {
     settings.clearSettingsCache();
     assert.isFalse(await settings.isOAuthEnabled());
   });
+
+  test("a read that started before a save cannot restore stale values after it", async () => {
+    const model = AppConfiguration as unknown as {getConfig: () => Promise<unknown>};
+    const original = model.getConfig.bind(model);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolveGate) => {
+      release = resolveGate;
+    });
+    let markSnapshotTaken: () => void = () => undefined;
+    const snapshotTaken = new Promise<void>((resolveSnapshot) => {
+      markSnapshotTaken = resolveSnapshot;
+    });
+    let calls = 0;
+    model.getConfig = async () => {
+      calls += 1;
+      const value = await original();
+      if (calls === 1) {
+        // The first read holds the pre-save document until the save has finished.
+        markSnapshotTaken();
+        await gate;
+      }
+      return value;
+    };
+    try {
+      const pending = settings.isOAuthEnabled();
+      await snapshotTaken;
+      await AppConfiguration.updateConfig({mcp: {oauthEnabled: false}});
+      settings.clearSettingsCache();
+      release();
+      assert.isFalse(await pending);
+      assert.isFalse(await settings.isOAuthEnabled());
+    } finally {
+      model.getConfig = original;
+    }
+  });
 });

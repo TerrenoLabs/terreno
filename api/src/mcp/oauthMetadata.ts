@@ -233,9 +233,10 @@ export interface ResolvedMcpOAuthOptions {
   clientIdMetadataDocuments:
     | {
         allowedClientIds: string[];
-        consentWhileEnabled: {requireAdmin: boolean};
+        /** Defaults to `{requireAdmin: true}` when absent. */
+        consentWhileEnabled?: {requireAdmin: boolean};
         fetch: McpOAuthMetadataFetch;
-        isEnabled: (() => boolean | Promise<boolean>) | undefined;
+        isEnabled?: (() => boolean | Promise<boolean>) | undefined;
       }
     | undefined;
   /** Approval policy, enforced on the consent endpoints, and where consent happens. */
@@ -244,7 +245,7 @@ export interface ResolvedMcpOAuthOptions {
   consentUrl: string | undefined;
   dynamicClientRegistration: boolean;
   /** Runtime on/off switch from `mcpOAuth.isEnabled`; absent means always on. */
-  isEnabled: (() => boolean | Promise<boolean>) | undefined;
+  isEnabled?: (() => boolean | Promise<boolean>) | undefined;
   issuer: string;
   refreshTokenTtlSeconds: number;
   resource: string;

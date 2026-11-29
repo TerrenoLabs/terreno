@@ -781,12 +781,12 @@ const seedSteps: SeedStep[] = [
     name: "organization",
     run: async (context) => {
       await access.roles.seedDefaults();
-      const existing = await Organization.findOneOrNone({name: "${appDisplayName}"});
+      const existing = await Organization.findOneOrNone({name: ${JSON.stringify(appDisplayName)}});
       if (context.dryRun) {
         context.changes.push({
           change: existing ? "updated" : "created",
           count: 1,
-          key: JSON.stringify({name: "${appDisplayName}"}),
+          key: JSON.stringify({name: ${JSON.stringify(appDisplayName)}}),
           model: Organization.modelName,
         });
         return;
@@ -801,7 +801,7 @@ const seedSteps: SeedStep[] = [
       const organization =
         existing ??
         (await Organization.create({
-          name: "${appDisplayName}",
+          name: ${JSON.stringify(appDisplayName)},
           ownerId: admin._id,
         }));
       const membership = await Membership.findOneOrNone({
@@ -842,7 +842,7 @@ main().catch((error: unknown) => {
 `;
 };
 
-export const generateBackendBetterAuthConfig = (args: BootstrapArgs): string => {
+const generateBackendBetterAuthConfig = (args: BootstrapArgs): string => {
   const {appDisplayName, appName} = args;
   return `import {
   APIError,
@@ -1110,7 +1110,7 @@ import mongoose, {Schema} from "mongoose";
 const generalSchema = new Schema(
   {
     appName: {
-      default: "${appDisplayName}",
+      default: ${JSON.stringify(appDisplayName)},
       description: "Display name of the application",
       type: String,
     },
@@ -2312,7 +2312,7 @@ const generateFrontendEnv = (): string => {
 `;
 };
 
-export const generateBackendEnvExample = (args: BootstrapArgs): string => {
+const generateBackendEnvExample = (args: BootstrapArgs): string => {
   const {appName} = args;
   const dbName = appName.replace(/-/g, "_");
   return `# Copy to backend/.env and fill in production values (Secret Manager / platform secrets).
@@ -2349,7 +2349,7 @@ EXPO_PUBLIC_API_URL=https://api.example.com
 `;
 };
 
-export const generateBackendEnv = (args: BootstrapArgs): string => {
+const generateBackendEnv = (args: BootstrapArgs): string => {
   const {appName} = args;
   const dbName = appName.replace(/-/g, "_");
   return `MONGO_URI=mongodb://127.0.0.1:27017/${dbName}?replicaSet=rs0

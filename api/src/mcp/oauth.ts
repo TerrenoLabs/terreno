@@ -329,11 +329,13 @@ const hasTwoFactorEnabled = async (
 export const approvalPolicyProblem = async (
   user: User,
   oauth: ResolvedMcpOAuthOptions,
-  betterAuth: BetterAuthInstance | undefined
+  betterAuth: BetterAuthInstance | undefined,
+  cimdConsent: boolean
 ): Promise<string | undefined> => {
-  // While the runtime CIMD switch is on, its policy replaces the static one.
-  const requireAdmin = (await isCimdConsentActive(oauth))
-    ? oauth.clientIdMetadataDocuments?.consentWhileEnabled.requireAdmin === true
+  // While the runtime CIMD switch is on, its policy replaces the static one. The caller resolves
+  // the switch once per request so the page and its policy cannot disagree mid-request.
+  const requireAdmin = cimdConsent
+    ? oauth.clientIdMetadataDocuments?.consentWhileEnabled?.requireAdmin !== false
     : oauth.consent.requireAdmin;
   if (requireAdmin && (user as {admin?: unknown}).admin !== true) {
     return "Only an admin can approve this connection";
@@ -433,11 +435,12 @@ export const denyAuthorization = async ({
   });
 };
 
-const isOAuthSurfacePath = (path: string): boolean =>
-  path === "/oauth" ||
-  path.startsWith("/oauth/") ||
-  path.startsWith("/.well-known/oauth-authorization-server") ||
-  path.startsWith("/.well-known/oauth-protected-resource");
+// Mounted with `app.use` so it matches paths the way the routes below do (Express ignores case).
+const OAUTH_SURFACE_PATHS = [
+  "/oauth",
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+];
 
 const addDiscoveryRoutes = (app: Application, oauth: ResolvedMcpOAuthOptions): void => {
   const protectedResource = (_req: Request, res: Response): void => {
@@ -822,7 +825,8 @@ const addConsentRoutes = (
     asyncHandler(async (req, res) => {
       const user = requireUser(req);
       // Builtin mode asks for a password and code on every approval; a session must not skip it.
-      if (oauth.consent.mode === "builtin" || (await isCimdConsentActive(oauth))) {
+      const cimdConsent = await isCimdConsentActive(oauth);
+      if (oauth.consent.mode === "builtin" || cimdConsent) {
         throw new ForbiddenError({
           code: "mcp-oauth-builtin-consent",
           title: "Approve on the built-in consent page",
@@ -830,7 +834,7 @@ const addConsentRoutes = (
       }
       const pending = await loadPendingAuthorization(String(req.params.request));
       const scope = approvedScope(req.body, pending.scope);
-      const problem = await approvalPolicyProblem(user, oauth, betterAuth);
+      const problem = await approvalPolicyProblem(user, oauth, betterAuth, cimdConsent);
       if (problem) {
         throw new ForbiddenError({code: "mcp-oauth-approver-not-allowed", title: problem});
       }
@@ -1233,12 +1237,16 @@ const addTokenRoutes = (
 export const addMcpOAuthRoutes = (app: Application, options: McpOAuthRoutesOptions): void => {
   const {betterAuth, oauth, openApi, userModel} = options;
   // Registered first so it also gates the built-in consent page mounted after these routes.
-  app.use(async (req: Request, res: Response, next: NextFunction) => {
-    if (!isOAuthSurfacePath(req.path) || (await isMcpOAuthActive(oauth))) {
-      next();
-      return;
+  app.use(OAUTH_SURFACE_PATHS, async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (await isMcpOAuthActive(oauth)) {
+        next();
+        return;
+      }
+      res.status(404).json({status: 404, title: "Not Found"});
+    } catch (error) {
+      next(error);
     }
-    res.status(404).json({status: 404, title: "Not Found"});
   });
   addDiscoveryRoutes(app, oauth);
   if (oauth.dynamicClientRegistration) {

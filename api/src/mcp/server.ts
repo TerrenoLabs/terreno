@@ -6,6 +6,7 @@ import type {Application, NextFunction, Request, Response} from "express";
 import type {User, UserModel} from "../auth";
 import type {BetterAuthInstance} from "../betterAuthSetup";
 import {logger} from "../logger";
+import {MCP_OAUTH_ACCESS_TOKEN_PREFIX} from "../models/mcpOAuthToken";
 import {setRequestContext} from "../requestContext";
 import {
   filterEnabledMcpTools,
@@ -14,9 +15,16 @@ import {
   recordMcpToolCall,
   syncMcpToolSettings,
 } from "./adminTracking";
-import {extractAuthFromHeaders, type MCPAuthContext, type MCPAuthResult} from "./auth";
+import {
+  bearerFromHeaders,
+  extractAuthFromHeaders,
+  type MCPAuthContext,
+  type MCPAuthResult,
+} from "./auth";
 import {canUseMcpTool} from "./grantAccess";
 import {
+  isCimdActive,
+  isCimdClientId,
   isMcpOAuthActive,
   type ResolvedMcpOAuthOptions,
   sendMcpOAuthChallenge,
@@ -128,6 +136,19 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
       next(error);
       return;
     }
+    // Already-issued OAuth credentials stop working when the runtime switches turn them off,
+    // even where anonymous access is allowed.
+    if (
+      options.mcpOAuth &&
+      (await isOAuthCredentialRefused(req.headers, auth, options.mcpOAuth, oauthActive))
+    ) {
+      if (oauthActive) {
+        sendMcpOAuthChallenge(res, options.mcpOAuth, {invalidToken: true});
+        return;
+      }
+      res.status(401).json({status: 401, title: "Authentication required"});
+      return;
+    }
     if (!auth && options.mcpOAuth && oauthActive) {
       sendMcpOAuthChallenge(res, options.mcpOAuth, {
         invalidToken: Boolean(req.headers.authorization),
@@ -144,6 +165,21 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
       void nodeHandler(req, res, req.body);
     });
   });
+};
+
+const isOAuthCredentialRefused = async (
+  headers: Record<string, string | string[] | undefined>,
+  auth: MCPAuthResult | undefined,
+  oauth: ResolvedMcpOAuthOptions,
+  oauthActive: boolean
+): Promise<boolean> => {
+  if (!oauthActive) {
+    return Boolean(bearerFromHeaders(headers).token?.startsWith(MCP_OAUTH_ACCESS_TOKEN_PREFIX));
+  }
+  if (auth?.credential !== "oauth" || !auth.oauthClientId) {
+    return false;
+  }
+  return isCimdClientId(oauth, auth.oauthClientId) && !(await isCimdActive(oauth));
 };
 
 /** Permission functions and hooks read the caller's credential type from the request context. */

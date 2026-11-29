@@ -117,8 +117,7 @@ describe("additional command branches", () => {
       0
     );
     await rm(dir, {force: true, recursive: true});
-    // The first docs search builds the whole docs index, which takes about a minute cold.
-  }, 180_000);
+  });
 
   it("reads a JSON body file", async () => {
     const dir = await mkdtemp(join(tmpdir(), "terreno-cli-"));

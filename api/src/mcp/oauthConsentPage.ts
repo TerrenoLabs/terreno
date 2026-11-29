@@ -274,7 +274,10 @@ export const addMcpOAuthConsentPage = (
   // In url mode the page exists only while the runtime CIMD switch is on.
   app.use("/oauth/consent/:request", async (_req: Request, res: Response, next) => {
     try {
-      if (oauth.consent.mode === "builtin" || (await isCimdConsentActive(oauth))) {
+      // Resolved once here: the same answer picks the approval policy for this request.
+      const cimdConsent = await isCimdConsentActive(oauth);
+      if (oauth.consent.mode === "builtin" || cimdConsent) {
+        res.locals.mcpCimdConsent = cimdConsent;
         next();
         return;
       }
@@ -338,7 +341,12 @@ export const addMcpOAuthConsentPage = (
         showError("This account is disabled.");
         return;
       }
-      const problem = await approvalPolicyProblem(user, oauth, options.betterAuth);
+      const problem = await approvalPolicyProblem(
+        user,
+        oauth,
+        options.betterAuth,
+        res.locals.mcpCimdConsent === true
+      );
       if (problem) {
         showError(`${problem}.`);
         return;

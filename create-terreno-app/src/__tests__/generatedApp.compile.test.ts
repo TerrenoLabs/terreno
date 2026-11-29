@@ -99,7 +99,8 @@ describe.skipIf(!canCompile)("generated MCP server compiles", () => {
   beforeAll(() => {
     appDir = mkdtempSync(join(tmpdir(), "create-terreno-app-mcp-compile-"));
     for (const file of generateMcpServerFiles({
-      appDisplayName: "Compile MCP",
+      // Quotes, backticks and a template marker must all survive as string literals.
+      appDisplayName: 'Compile "MCP" `app` ${x} \\ it\'s',
       appName: "compile-mcp",
     })) {
       const target = join(appDir, file.path);
@@ -120,6 +121,20 @@ describe.skipIf(!canCompile)("generated MCP server compiles", () => {
     () => {
       const {exitCode, output} = runTsc(join(appDir, "backend"));
       assert.equal(exitCode, 0, output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+
+  test(
+    "the generated backend workflow's test command passes on a fresh scaffold",
+    () => {
+      const result = Bun.spawnSync(["bun", "test"], {
+        cwd: join(appDir, "backend"),
+        stderr: "pipe",
+        stdout: "pipe",
+      });
+      const output = `${result.stdout.toString()}${result.stderr.toString()}`;
+      assert.equal(result.exitCode, 0, output);
     },
     COMPILE_TIMEOUT_MS
   );

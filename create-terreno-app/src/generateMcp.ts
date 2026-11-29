@@ -1,3 +1,4 @@
+import {randomBytes} from "node:crypto";
 import {
   type BootstrapArgs,
   BSON_VERSION,
@@ -189,18 +190,18 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
 const generateMcpEnv = (args: BootstrapArgs): string => {
   const {appName} = args;
   const dbName = appName.replace(/-/g, "_");
+  // Secrets are random per scaffold so no two checkouts share a signing key. The seed admin is
+  // not set here: the seed script falls back to a local default outside production only.
+  const secret = (): string => randomBytes(32).toString("hex");
   return `MONGO_URI=mongodb://127.0.0.1:27017/${dbName}?replicaSet=rs0
 AUTH_PROVIDER=better-auth
-BETTER_AUTH_SECRET=${appName}-better-auth-secret-dev-only-32chars
+BETTER_AUTH_SECRET=${secret()}
 PUBLIC_API_URL=http://localhost:4000
-TOKEN_SECRET=dev-token-secret
+TOKEN_SECRET=${secret()}
 TOKEN_ISSUER=${appName}-dev
-REFRESH_TOKEN_SECRET=dev-refresh-secret
-SESSION_SECRET=dev-session-secret
+REFRESH_TOKEN_SECRET=${secret()}
+SESSION_SECRET=${secret()}
 PORT=4000
-# Local dev seed admin. Set your own values in production.
-SEED_ADMIN_EMAIL=admin@example.com
-SEED_ADMIN_PASSWORD=testpassword123
 # TerrenoApp registers POST /__terreno/browser-logs (terreno-mcp-local read_logs) only in development.
 NODE_ENV=development
 `;
@@ -353,9 +354,12 @@ interface CachedSettings {
 }
 
 let cache: CachedSettings | undefined;
+// Bumped on every save so a read that started before it cannot restore stale values.
+let generation = 0;
 
 /** Drop cached values. The console calls this on every save; other instances catch up within 10 s. */
 export const clearSettingsCache = (): void => {
+  generation += 1;
   cache = undefined;
 };
 
@@ -363,18 +367,24 @@ const loadSettings = async (): Promise<CachedSettings> => {
   if (cache && cache.expiresAt > Date.now()) {
     return cache;
   }
+  const startedAt = generation;
   // configurationPlugin adds getConfig at runtime; the model type does not declare it.
   const config = await (
     AppConfiguration as unknown as {getConfig: () => Promise<AppConfigDocument>}
   ).getConfig();
   // A document saved before a section existed has no value there: OAuth stays on, the rest off.
-  cache = {
+  const loaded: CachedSettings = {
     claudeIdentityEnabled: config.mcp?.claudeIdentityEnabled === true,
     expiresAt: Date.now() + CACHE_TTL_MS,
     oauthEnabled: config.mcp?.oauthEnabled !== false,
     signUpOpen: config.auth?.signUpOpen === true,
   };
-  return cache;
+  // A save landed while this read was in flight: the values may predate it, so read again.
+  if (startedAt !== generation) {
+    return loadSettings();
+  }
+  cache = loaded;
+  return loaded;
 };
 
 export const isOAuthEnabled = async (): Promise<boolean> => (await loadSettings()).oauthEnabled;
@@ -383,6 +393,45 @@ export const isClaudeIdentityEnabled = async (): Promise<boolean> =>
   (await loadSettings()).claudeIdentityEnabled;
 
 export const isSignUpOpen = async (): Promise<boolean> => (await loadSettings()).signUpOpen;
+`;
+
+const generateMcpStarterTest =
+  (): string => `import {afterEach, describe, expect, it} from "bun:test";
+
+import {getPublicApiUrl, getWebOrigins} from "./betterAuthConfig";
+
+const originalPublicUrl = process.env.PUBLIC_API_URL;
+const originalOrigins = process.env.CORS_ORIGINS;
+
+const restore = (name: string, value: string | undefined): void => {
+  if (value === undefined) {
+    delete process.env[name];
+    return;
+  }
+  process.env[name] = value;
+};
+
+describe("betterAuthConfig", () => {
+  afterEach(() => {
+    restore("PUBLIC_API_URL", originalPublicUrl);
+    restore("CORS_ORIGINS", originalOrigins);
+  });
+
+  it("defaults the public URL to localhost", () => {
+    delete process.env.PUBLIC_API_URL;
+    expect(getPublicApiUrl()).toBe("http://localhost:4000");
+  });
+
+  it("allows the public origin plus each CORS_ORIGINS entry", () => {
+    process.env.PUBLIC_API_URL = "https://mcp.example.com/path";
+    process.env.CORS_ORIGINS = "https://a.example.com, https://b.example.com";
+    expect(getWebOrigins()).toEqual([
+      "https://mcp.example.com",
+      "https://a.example.com",
+      "https://b.example.com",
+    ]);
+  });
+});
 `;
 
 const generateMcpBackendAccess =
@@ -451,7 +500,7 @@ import {organizationSettingsSchema} from "./models/organizationSettings";
 import {User} from "./models/user";
 import {registerWhoamiTool} from "./mcp/tools";
 import "./types/models/organizationSettingsTypes";
-import {buildBetterAuthConfig, getWebOrigins} from "./utils/betterAuthConfig";
+import {APP_NAME, buildBetterAuthConfig, getWebOrigins} from "./utils/betterAuthConfig";
 import {connectToMongoDB} from "./utils/database";
 import {
   clearSettingsCache,
@@ -466,12 +515,24 @@ if (isDeployed && !process.env.PUBLIC_API_URL) {
   throw new Error("PUBLIC_API_URL is required in production");
 }
 
+// Production never runs on a development .env: every secret is set on purpose.
+const REQUIRED_PRODUCTION_ENV = [
+  "BETTER_AUTH_SECRET",
+  "TOKEN_SECRET",
+  "REFRESH_TOKEN_SECRET",
+  "SESSION_SECRET",
+];
+const missingProductionEnv = REQUIRED_PRODUCTION_ENV.filter((name) => !process.env[name]);
+if (isDeployed && missingProductionEnv.length > 0) {
+  throw new Error(\`Set these in production: \${missingProductionEnv.join(", ")}\`);
+}
+
 registerWhoamiTool();
 
 export const start = async (skipListen = false): Promise<express.Application> => {
   await connectToMongoDB();
 
-  logger.info(\`Starting ${args.appDisplayName} MCP server on port \${process.env.PORT || 4000}\`);
+  logger.info(\`Starting \${APP_NAME} MCP server on port \${process.env.PORT || 4000}\`);
 
   if (!isDeployed) {
     checkModelsStrict();
@@ -653,6 +714,7 @@ export const generateMcpServerFiles = (args: BootstrapArgs): GeneratedFile[] => 
     {content: generateMcpReadme(args), path: "README.md"},
     {content: generateRootDockerignore(), path: ".dockerignore"},
     {content: generateRootDockerfile(), path: "Dockerfile"},
+    {content: generateEditorMcpConfig(args), path: ".cursor/mcp.json"},
     {content: generateEditorMcpConfig(args), path: ".mcp.json"},
     {content: generateMcpClaudeMd(args), path: "CLAUDE.md"},
 
@@ -668,6 +730,10 @@ export const generateMcpServerFiles = (args: BootstrapArgs): GeneratedFile[] => 
     {
       content: generateMcpBetterAuthConfig(args),
       path: `${backendDir}/src/utils/betterAuthConfig.ts`,
+    },
+    {
+      content: generateMcpStarterTest(),
+      path: `${backendDir}/src/utils/betterAuthConfig.test.ts`,
     },
     {content: generateMcpSettings(), path: `${backendDir}/src/utils/settings.ts`},
     {content: generateMcpEnv(args), path: `${backendDir}/.env`},

@@ -30,6 +30,8 @@ describe("generateMcpServerFiles", () => {
       "Dockerfile",
       "CLAUDE.md",
       ".mcp.json",
+      ".cursor/mcp.json",
+      "backend/src/utils/betterAuthConfig.test.ts",
       ".github/workflows/backend-ci.yml",
     ];
     for (const path of expected) {
@@ -160,5 +162,72 @@ describe("module layout", () => {
       default: "./dist/generateMcp.js",
       types: "./dist/generateMcp.d.ts",
     });
+  });
+
+  test("the dev .env sets per-scaffold secrets and no seed credentials", () => {
+    const other = new Map(
+      generateMcpServerFiles(ARGS).map((file) => [file.path, file.content] as const)
+    );
+    const env = read("backend/.env");
+    const otherEnv = other.get("backend/.env") as string;
+    for (const name of [
+      "BETTER_AUTH_SECRET",
+      "TOKEN_SECRET",
+      "REFRESH_TOKEN_SECRET",
+      "SESSION_SECRET",
+    ]) {
+      const value = env.match(new RegExp(`^${name}=(.+)$`, "m"))?.[1] ?? "";
+      assert.isAtLeast(value.length, 32, name);
+      assert.notInclude(value, "dev-", name);
+      assert.notInclude(otherEnv, value, `${name} repeats across scaffolds`);
+    }
+    assert.notInclude(env, "SEED_ADMIN");
+    assert.notInclude(env, "testpassword123");
+  });
+
+  test("the seed default admin is development-only and production needs explicit values", () => {
+    const seed = read("backend/src/scripts/seed.ts");
+    assert.include(seed, 'process.env.NODE_ENV === "production" && (!email || !password)');
+  });
+
+  test("server.ts refuses to run in production without explicit secrets", () => {
+    const server = read("backend/src/server.ts");
+    for (const name of [
+      "BETTER_AUTH_SECRET",
+      "TOKEN_SECRET",
+      "REFRESH_TOKEN_SECRET",
+      "SESSION_SECRET",
+    ]) {
+      assert.include(server, `"${name}"`);
+    }
+    assert.include(server, "isDeployed && missingProductionEnv.length > 0");
+  });
+
+  test("editor config is written for Claude Code and Cursor with a custom docs URL", () => {
+    const custom = generateMcpServerFiles({...ARGS, mcpServerUrl: "https://docs.example.com/mcp"});
+    for (const path of [".mcp.json", ".cursor/mcp.json"]) {
+      const file = custom.find((candidate) => candidate.path === path);
+      assert.isDefined(file, path);
+      assert.include(file?.content, "https://docs.example.com/mcp", path);
+    }
+  });
+
+  test("a label with quotes, backticks and template markers never reaches source unescaped", () => {
+    const label = 'A "q" `b` ${c}';
+    const generated = generateMcpServerFiles({appDisplayName: label, appName: "my-mcp"});
+    for (const file of generated) {
+      if (!file.path.endsWith(".ts")) {
+        continue;
+      }
+      assert.notInclude(file.content, `"${label}"`, file.path);
+      assert.notInclude(file.content, `\`Starting ${label}`, file.path);
+    }
+    const seed = generated.find((file) => file.path === "backend/src/scripts/seed.ts");
+    assert.include(seed?.content, JSON.stringify(label));
+  });
+
+  test("the generated backend workflow's commands have something to run", () => {
+    const names = [...byPath.keys()];
+    assert.isTrue(names.some((name) => /^backend\/src\/.*\.test\.ts$/.test(name)));
   });
 });

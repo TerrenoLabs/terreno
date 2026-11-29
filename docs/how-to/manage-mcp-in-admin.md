@@ -73,6 +73,7 @@ To end every MCP credential and every app session at once, reset the user's pass
 
 ## Related
 
+- [Create an MCP server](create-an-mcp-server.md), whose [console switches](create-an-mcp-server.md#control-the-server-from-the-console) turn MCP OAuth, Claude identity, and sign-up on and off at runtime
 - [Expose an MCP server safely](expose-mcp-server-safely.md)
 - [Enable MCP OAuth](enable-mcp-oauth.md)
 - [admin-backend reference: MCP screens](../reference/admin-backend.md#mcp-screens)

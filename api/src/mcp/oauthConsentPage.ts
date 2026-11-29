@@ -29,7 +29,11 @@ import {
   loadActiveClient,
   loadPendingAuthorization,
 } from "./oauth";
-import {builtinConsentPath, type ResolvedMcpOAuthOptions} from "./oauthMetadata";
+import {
+  builtinConsentPath,
+  isCimdConsentActive,
+  type ResolvedMcpOAuthOptions,
+} from "./oauthMetadata";
 
 const MAX_FAILURES = 5;
 const LOCKOUT_MINUTES = 15;
@@ -267,6 +271,22 @@ export const addMcpOAuthConsentPage = (
     ...MCP_OAUTH_CONSENT_PAGE_RATE_LIMITS.submit,
   });
 
+  // In url mode the page exists only while the runtime CIMD switch is on.
+  app.use("/oauth/consent/:request", async (_req: Request, res: Response, next) => {
+    try {
+      // Resolved once here: the same answer picks the approval policy for this request.
+      const cimdConsent = await isCimdConsentActive(oauth);
+      if (oauth.consent.mode === "builtin" || cimdConsent) {
+        res.locals.mcpCimdConsent = cimdConsent;
+        next();
+        return;
+      }
+      res.status(404).json({status: 404, title: "Not Found"});
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/oauth/consent/:request", pageLimiter, async (req: Request, res: Response, next) => {
     try {
       const loaded = await loadRequest(res, String(req.params.request));
@@ -321,7 +341,12 @@ export const addMcpOAuthConsentPage = (
         showError("This account is disabled.");
         return;
       }
-      const problem = await approvalPolicyProblem(user, oauth, options.betterAuth);
+      const problem = await approvalPolicyProblem(
+        user,
+        oauth,
+        options.betterAuth,
+        res.locals.mcpCimdConsent === true
+      );
       if (problem) {
         showError(`${problem}.`);
         return;

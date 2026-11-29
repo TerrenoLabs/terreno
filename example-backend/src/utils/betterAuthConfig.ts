@@ -11,6 +11,7 @@ import {getCommsService, renderAuthMail} from "@terreno/comms";
 import type {BetterAuthPlugin} from "better-auth";
 import {createAuthMiddleware} from "better-auth/api";
 import {genericOAuth} from "better-auth/plugins";
+import {AppConfiguration} from "../models/appConfiguration";
 
 // Public, so only local development and tests may sign sessions with it.
 const DEV_BETTER_AUTH_SECRET = "terreno-example-better-auth-secret-dev-only-32";
@@ -412,6 +413,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
 
   // The example turns on every auth feature; env tunes the policy, and oauthProxy follows
   // OAUTH_PROXY_PRODUCTION_URL, which only deploys set.
+  const signUpMode = getSignUpMode();
   const config: BetterAuthConfig = {
     accountLinking: {mode: getAccountLinkingMode()},
     baseURL: process.env.BETTER_AUTH_URL ?? DEFAULT_BETTER_AUTH_URL,
@@ -426,7 +428,12 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
     sendMail: async (message) => {
       await getCommsService().sendMail(message);
     },
-    signUp: {mode: getSignUpMode()},
+    // AUTH_SIGN_UP=closed always wins; otherwise Configuration > auth.signUpOpen decides per request.
+    signUp: {
+      isOpen: async () =>
+        signUpMode === "open" && (await AppConfiguration.getConfig("auth.signUpOpen")) !== false,
+      mode: signUpMode,
+    },
     trustedOrigins: [...APP_SCHEMES, ...getWebOrigins()],
     twoFactor: {issuer: EXAMPLE_APP_NAME},
   };

@@ -6,6 +6,7 @@ import type {Application, NextFunction, Request, Response} from "express";
 import type {User, UserModel} from "../auth";
 import type {BetterAuthInstance} from "../betterAuthSetup";
 import {logger} from "../logger";
+import {MCP_OAUTH_ACCESS_TOKEN_PREFIX} from "../models/mcpOAuthToken";
 import {setRequestContext} from "../requestContext";
 import {
   filterEnabledMcpTools,
@@ -14,9 +15,19 @@ import {
   recordMcpToolCall,
   syncMcpToolSettings,
 } from "./adminTracking";
-import {extractAuthFromHeaders, type MCPAuthContext, type MCPAuthResult} from "./auth";
+import {
+  bearerFromHeaders,
+  extractAuthFromHeaders,
+  type MCPAuthContext,
+  type MCPAuthResult,
+} from "./auth";
 import {canUseMcpTool} from "./grantAccess";
-import {type ResolvedMcpOAuthOptions, sendMcpOAuthChallenge} from "./oauthMetadata";
+import {
+  isCimdClientRefused,
+  isMcpOAuthActive,
+  type ResolvedMcpOAuthOptions,
+  sendMcpOAuthChallenge,
+} from "./oauthMetadata";
 import {getAllMCPTools, type MCPToolDefinition} from "./toolGenerator";
 
 export interface MCPServerOptions {
@@ -28,6 +39,12 @@ export interface MCPServerOptions {
    * request without valid credentials with a 401 RFC 9728 challenge.
    */
   mcpOAuth?: ResolvedMcpOAuthOptions;
+  /**
+   * When true, a request with no valid credential is answered 401 before any MCP method runs
+   * (including `initialize` and `tools/list`). With OAuth active it gets the OAuth challenge;
+   * otherwise a plain JSON 401 with no `WWW-Authenticate` header.
+   */
+  requireAuth?: boolean;
   /** When set, each tool call writes a metadata-only `McpRequestLog` row. */
   requestLog?: ResolvedMcpRequestLogOptions;
   /**
@@ -48,10 +65,16 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
   }
   const authContext: MCPAuthContext = {
     betterAuth: options.betterAuth,
-    mcpOAuth: Boolean(options.mcpOAuth),
+    mcpOAuth: false,
     mcpServiceTokens: options.mcpServiceTokens,
     userModel: options.userModel,
   };
+
+  // The OAuth switch can flip between requests, so each request reads it fresh.
+  const contextForRequest = async (): Promise<MCPAuthContext> => ({
+    ...authContext,
+    mcpOAuth: options.mcpOAuth ? await isMcpOAuthActive(options.mcpOAuth) : false,
+  });
 
   logger.info(`Mounting MCP server with ${tools.length} tools at /mcp`);
 
@@ -89,7 +112,7 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
       requestInfo?.headers.forEach((value, key) => {
         headers[key] = value;
       });
-      const auth = await extractAuthFromHeaders(headers, authContext);
+      const auth = await extractAuthFromHeaders(headers, await contextForRequest());
       recordMcpAuth(auth);
       return buildServer(auth);
     },
@@ -103,16 +126,36 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
 
   app.all("/mcp", async (req: Request, res: Response, next: NextFunction) => {
     let auth: MCPAuthResult | undefined;
+    let oauthActive = false;
     try {
-      auth = await extractAuthFromHeaders(req.headers, authContext);
+      const context = await contextForRequest();
+      oauthActive = context.mcpOAuth === true;
+      auth = await extractAuthFromHeaders(req.headers, context);
     } catch (error) {
       next(error);
       return;
     }
-    if (!auth && options.mcpOAuth) {
+    // Already-issued OAuth credentials stop working when the runtime switches turn them off,
+    // even where anonymous access is allowed.
+    if (
+      options.mcpOAuth &&
+      (await isOAuthCredentialRefused(req.headers, auth, options.mcpOAuth, oauthActive))
+    ) {
+      if (oauthActive) {
+        sendMcpOAuthChallenge(res, options.mcpOAuth, {invalidToken: true});
+        return;
+      }
+      res.status(401).json({status: 401, title: "Authentication required"});
+      return;
+    }
+    if (!auth && options.mcpOAuth && oauthActive) {
       sendMcpOAuthChallenge(res, options.mcpOAuth, {
         invalidToken: Boolean(req.headers.authorization),
       });
+      return;
+    }
+    if (!auth && options.requireAuth) {
+      res.status(401).json({status: 401, title: "Authentication required"});
       return;
     }
     recordMcpAuth(auth);
@@ -121,6 +164,21 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
       void nodeHandler(req, res, req.body);
     });
   });
+};
+
+const isOAuthCredentialRefused = async (
+  headers: Record<string, string | string[] | undefined>,
+  auth: MCPAuthResult | undefined,
+  oauth: ResolvedMcpOAuthOptions,
+  oauthActive: boolean
+): Promise<boolean> => {
+  if (!oauthActive) {
+    return Boolean(bearerFromHeaders(headers).token?.startsWith(MCP_OAUTH_ACCESS_TOKEN_PREFIX));
+  }
+  if (auth?.credential !== "oauth" || !auth.oauthClientId) {
+    return false;
+  }
+  return isCimdClientRefused(oauth, auth.oauthClientId);
 };
 
 /** Permission functions and hooks read the caller's credential type from the request context. */

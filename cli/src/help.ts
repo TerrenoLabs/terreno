@@ -20,6 +20,7 @@ Commands:
   generate admin                  Print admin-panel install snippets
 
   bootstrap app                   Write a full-stack Terreno app
+  bootstrap mcp                   Write a backend-only MCP server
   bootstrap rules                 Write AI editor rules
 
   validate schema --file          Check a Mongoose schema against conventions
@@ -92,15 +93,16 @@ Options:
   --body-file <path>           JSON body from file
   --json                       Print raw JSON only
 `,
-    bootstrap: `Usage: terreno bootstrap <app|rules> --name <kebab> --display-name <title> [--dir <path>]
+    bootstrap: `Usage: terreno bootstrap <app|mcp|rules> --name <kebab> --display-name <title> [--dir <path>]
 
   app     Write frontend + backend + rules + MCP config
+  mcp     Write a backend-only MCP server (terreno bootstrap mcp, no frontend)
   rules   Write editor rules only
 
 Options:
   --description <text>
   --mcp-url <url>
-  --terreno-path <checkout>    Pack compiled checkout packages for unpublished Terreno versions (app only)
+  --terreno-path <checkout>    Pack compiled checkout packages for unpublished Terreno versions (app and mcp)
   --bundle-id <id>             iOS bundle identifier and Android package (app only)
   --expo                       Sign in to Expo, create the EAS project, set up build credentials (app only)
   --expo-account <name>        Expo account that owns the EAS project

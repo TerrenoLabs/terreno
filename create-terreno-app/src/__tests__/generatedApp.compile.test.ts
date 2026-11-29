@@ -174,6 +174,34 @@ describe.skipIf(!canCompile)("generated MCP server compiles", () => {
   );
 
   test(
+    "production refuses a cleartext http PUBLIC_API_URL",
+    () => {
+      const env: Record<string, string> = {
+        BETTER_AUTH_SECRET: "prod-better-auth-secret",
+        NODE_ENV: "production",
+        PATH: process.env.PATH ?? "",
+        PUBLIC_API_URL: "http://mcp.example.com",
+        REFRESH_TOKEN_SECRET: "prod-refresh-secret",
+        SESSION_SECRET: "prod-session-secret",
+        // Bun loads backend/.env on its own; override its development marker.
+        TERRENO_DEV_ENV: "",
+        TOKEN_SECRET: "prod-token-secret",
+      };
+      const result = Bun.spawnSync(["bun", "run", "src/server.ts"], {
+        cwd: join(appDir, "backend"),
+        env,
+        stderr: "pipe",
+        stdout: "pipe",
+        timeout: 60_000,
+      });
+      const output = `${result.stdout.toString()}${result.stderr.toString()}`;
+      assert.notEqual(result.exitCode, 0, output);
+      assert.include(output, "PUBLIC_API_URL must be this server's public https origin", output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+
+  test(
     "the generated backend workflow's test command passes on a fresh scaffold",
     () => {
       const result = Bun.spawnSync(["bun", "test"], {

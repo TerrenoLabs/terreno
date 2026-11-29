@@ -577,7 +577,13 @@ if (isDeployed && process.env.TERRENO_DEV_ENV === "generated") {
     "backend/.env is the generated development config: configure production env instead"
   );
 }
-if (isDeployed && /^https?:\\/\\/(localhost|127\\.0\\.0\\.1|\\[::1\\])(:|\\/|$)/.test(publicApiUrl)) {
+// The issuer, consent URL, and auth base URL all derive from this origin, so production
+// never advertises them over cleartext or on a loopback host.
+if (
+  isDeployed &&
+  (!publicApiUrl.startsWith("https://") ||
+    /^https:\\/\\/(localhost|127\\.0\\.0\\.1|\\[::1\\])(:|\\/|$)/.test(publicApiUrl))
+) {
   throw new Error("PUBLIC_API_URL must be this server's public https origin in production");
 }
 

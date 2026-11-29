@@ -42,6 +42,15 @@ with `runBin`. Then it:
    comments Bun writes above each bundled module, it checks that the bundle holds modules from
    each of those workspace packages' `dist/`.
 
+5. MCP section (`runMcp`, the `http` layer): runs `create-terreno-app smoke-mcp --mcp --yes`, checks no
+   `frontend/` directory exists, seeds the admin with `bun run seed` while sign-up is closed, boots the
+   generated backend (`bun src/index.ts`) on a free port against `smokeMongoUri()`, and drives the
+   console's control path over HTTP: `/health`, `/console` (503 means `bun run --cwd admin-spa
+   build:web` has not run), the anonymous `/mcp` OAuth challenge, admin sign-in, `/admin/config`
+   MCP models, an admin-minted service token calling `whoami`, and the `PATCH /configuration`
+   switches for OAuth, sign-up, and Claude identity (each takes effect without a restart; a
+   non-admin gets 403). It needs a built `@terreno/test` and admin-spa web export, and Mongo.
+
 It prints one `✅` line per check, exits 1 on the first failure, and deletes the temp directory
 either way. The build fails when the generated backend imports a module or a package path that
 does not exist. The workspace packages compile to CommonJS, so Bun does not check named imports

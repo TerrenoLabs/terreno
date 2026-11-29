@@ -280,7 +280,7 @@ generated `AppConfiguration` schema.
   - Blast radius: none (generator output)
   - Test skills: terreno-backend-tests
   - Docs: how-to "Control the server from the console": what each switch does; changes apply on save, or within 10 s on other instances; service tokens keep working with OAuth off; turning OAuth off cuts connectors off; enrol the admin's TOTP (Better Auth `POST /api/auth/two-factor/enable` then `verify-totp`, with curl) before turning Claude identity on
-- [ ] **T10** — Smoke: boot, sign in, and control the MCP server from the admin
+- [x] **T10** — Smoke: boot, sign in, and control the MCP server from the admin
   - Depends on: T3, T9
   - Order: T3 provides the `--mcp` flag the smoke runs; T9 provides the switches it flips
   - Files: create-terreno-app/e2e/smoke.ts, docs/testing/e2e.md (smoke time, if it changes)

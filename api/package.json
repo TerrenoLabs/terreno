@@ -78,8 +78,8 @@
       "types": "./dist/index.d.ts"
     },
     "./sentry": {
-      "default": "./dist/sentryV10DataCollection.js",
-      "types": "./dist/sentryV10DataCollection.d.ts"
+      "default": "./dist/sentry.js",
+      "types": "./dist/sentry.d.ts"
     },
     "./testing": {
       "default": "./dist/tests.js",

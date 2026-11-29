@@ -11,6 +11,10 @@ const path = require("node:path");
 
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx"];
 
+// Each app's metro.config.js stubs these for web and native bundles. Leave them to
+// that stub: rewriting them to src would bundle backend code into the app.
+const BACKEND_ONLY_PACKAGES = new Set(["@terreno/api"]);
+
 const packageDir = ({monorepoRoot, packageName}) => {
   const slug = packageName === "@terreno/mcp" ? "mcp-server" : packageName.replace("@terreno/", "");
   return path.join(monorepoRoot, slug);
@@ -93,8 +97,8 @@ const sourceFileForDistTarget = ({packageRoot, target}) => {
 
 /**
  * Absolute `src` file for a `@terreno/*` import, or null to keep Metro's resolver.
- * Null when the flag is off, the package is not in this repo, or the export does
- * not point at `dist`.
+ * Null when the flag is off, the package is backend-only, the package is not in
+ * this repo, or the export does not point at `dist`.
  */
 const resolveMetroFromSource = ({moduleName, monorepoRoot}) => {
   if (process.env.TERRENO_METRO_FROM_SOURCE !== "1") {
@@ -105,6 +109,9 @@ const resolveMetroFromSource = ({moduleName, monorepoRoot}) => {
     return null;
   }
   const packageName = match[1];
+  if (BACKEND_ONLY_PACKAGES.has(packageName)) {
+    return null;
+  }
   const subpath = match[2];
   const packageRoot = packageDir({monorepoRoot, packageName});
   const manifestPath = path.join(packageRoot, "package.json");

@@ -63,6 +63,7 @@ import {
   PUBLIC_CLIENT_GRANT_TYPES,
   protectedResourceMetadataPath,
   type ResolvedMcpOAuthOptions,
+  redirectDestination,
   registrationRedirectProblem,
   SUPPORTED_RESPONSE_TYPES,
   sendProtocolJson,
@@ -150,10 +151,15 @@ const redirectUriProblem = (uri: unknown, oauth: ResolvedMcpOAuthOptions): strin
     return problem;
   }
   const parsed = new URL(uri as string);
-  // The host allowlist limits where https redirects may go. Loopback and app schemes have no
-  // hosting party to vet, and PKCE plus the consent screen's "sent back to" line cover them.
-  if (parsed.protocol !== "https:" || oauth.allowedRedirectHosts.length === 0) {
+  if (oauth.allowedRedirectHosts.length === 0) {
     return undefined;
+  }
+  // An explicit host allowlist keeps its old meaning: loopback hosts must be listed, and app
+  // schemes (which have no host to list) need an explicit `allowedRedirectSchemes`.
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return oauth.allowedRedirectSchemes
+      ? undefined
+      : `The ${parsed.protocol} scheme needs allowedRedirectSchemes when allowedRedirectHosts is set`;
   }
   const hostname = parsed.hostname.toLowerCase();
   if (!oauth.allowedRedirectHosts.some((pattern) => hostMatches(hostname, pattern))) {
@@ -472,17 +478,33 @@ const addDiscoveryRoutes = (app: Application, oauth: ResolvedMcpOAuthOptions): v
   );
 };
 
-const DYNAMIC_REGISTRATIONS_PER_HOUR = 20;
-const DYNAMIC_REGISTRATIONS_TOTAL = 500;
+/** Delete dynamic clients a day old that never started an authorization, to free cap room. */
+const pruneUnusedDynamicClients = async (): Promise<void> => {
+  const dayAgo = DateTime.now().minus({days: 1}).toJSDate();
+  const old = await McpOAuthClient.find({created: {$lt: dayAgo}, dynamicallyRegistered: true});
+  const used = new Set(
+    await McpOAuthAuthorization.distinct("clientId", {clientId: {$in: old.map((c) => c.clientId)}})
+  );
+  for (const client of old) {
+    if (!used.has(client.clientId)) {
+      await client.deleteOne();
+    }
+  }
+};
 
-/** Refuse a registration once the hourly or lifetime cap of dynamic clients is reached. */
-const assertRegistrationCapacity = async (): Promise<void> => {
+/** Refuse a registration once the hourly or total cap of dynamic clients is reached. */
+const assertRegistrationCapacity = async (oauth: ResolvedMcpOAuthOptions): Promise<void> => {
   const hourAgo = DateTime.now().minus({hours: 1}).toJSDate();
-  const [recent, total] = await Promise.all([
-    McpOAuthClient.countDocuments({created: {$gte: hourAgo}, dynamicallyRegistered: true}),
-    McpOAuthClient.countDocuments({dynamicallyRegistered: true}),
-  ]);
-  if (recent >= DYNAMIC_REGISTRATIONS_PER_HOUR || total >= DYNAMIC_REGISTRATIONS_TOTAL) {
+  const recent = await McpOAuthClient.countDocuments({
+    created: {$gte: hourAgo},
+    dynamicallyRegistered: true,
+  });
+  let total = await McpOAuthClient.countDocuments({dynamicallyRegistered: true});
+  if (total >= oauth.maxRegisteredClients) {
+    await pruneUnusedDynamicClients();
+    total = await McpOAuthClient.countDocuments({dynamicallyRegistered: true});
+  }
+  if (recent >= oauth.maxRegistrationsPerHour || total >= oauth.maxRegisteredClients) {
     throw new OAuthProtocolError(
       "temporarily_unavailable",
       "Too many clients have registered recently. Try again later.",
@@ -562,7 +584,7 @@ const addRegistrationRoute = (app: Application, oauth: ResolvedMcpOAuthOptions):
         throw new OAuthProtocolError("invalid_client_metadata", (error as Error).message);
       }
 
-      await assertRegistrationCapacity();
+      await assertRegistrationCapacity(oauth);
       const client = await McpOAuthClient.create({
         clientId: randomUUID(),
         clientName,
@@ -818,7 +840,7 @@ const addConsentRoutes = (
           clientName: client.clientName ?? null,
           expiresAt: authorization.expiresAt.toISOString(),
           grants: consentGrantsFor(authorization.scope, oauth.grants),
-          redirectHost: new URL(authorization.redirectUri).host,
+          redirectHost: redirectDestination(authorization.redirectUri),
           redirectUri: authorization.redirectUri,
           requestId: authorization.requestId,
           resource: authorization.resource ?? oauth.resource,

@@ -112,7 +112,7 @@ const BLOCKED_REDIRECT_SCHEMES = new Set([
 ]);
 
 /** True for an app scheme such as `cursor:`: not http(s) and not on the block list. */
-export const isPrivateUseRedirectScheme = (protocol: string): boolean =>
+const isPrivateUseRedirectScheme = (protocol: string): boolean =>
   protocol !== "https:" && protocol !== "http:" && !BLOCKED_REDIRECT_SCHEMES.has(protocol);
 
 /**
@@ -150,6 +150,12 @@ export const registrationRedirectProblem = (
     return `The ${parsed.protocol} scheme is not an allowed redirect scheme`;
   }
   return undefined;
+};
+
+/** Where a redirect sends the user, for the consent screen: its host, or its scheme for `cursor:`. */
+export const redirectDestination = (uri: string): string => {
+  const parsed = new URL(uri);
+  return parsed.host || parsed.protocol;
 };
 
 /** Path of the built-in consent page for one pending request, relative to the issuer. */
@@ -244,7 +250,8 @@ export interface McpOAuthOptions {
   /**
    * Restrict the hostnames a registering client may put https redirect URIs on, for example
    * `["claude.ai", "chatgpt.com"]`. Default: any host. `*.example.com` matches any subdomain.
-   * Loopback `http://` and app-scheme redirects are not host-checked; see `allowedRedirectSchemes`.
+   * When set, loopback hosts (`localhost`) must be listed too, and app-scheme redirects are
+   * refused unless `allowedRedirectSchemes` is also set.
    */
   allowedRedirectHosts?: string[];
   /**
@@ -253,6 +260,10 @@ export interface McpOAuthOptions {
    * `file:` and the like).
    */
   allowedRedirectSchemes?: string[];
+  /** Most new dynamically registered clients per hour. Default: 20. */
+  maxRegistrationsPerHour?: number;
+  /** Most dynamically registered clients held at once. Default: 500. Unused ones are pruned. */
+  maxRegisteredClients?: number;
   /** RFC 8707 resource identifier for `/mcp`. Default: `${issuer}/mcp`. */
   resource?: string;
   /**
@@ -291,6 +302,8 @@ export interface ResolvedMcpOAuthOptions {
   accessTokenTtlSeconds: number;
   allowedRedirectHosts: string[];
   allowedRedirectSchemes: string[] | undefined;
+  maxRegisteredClients: number;
+  maxRegistrationsPerHour: number;
   authorizationCodeTtlSeconds: number;
   authorizationRequestTtlSeconds: number;
   /** Allowlisted CIMD client ids and the fetch to load them, or undefined while off. */
@@ -518,6 +531,12 @@ export const resolveMcpOAuthOption = (
     grants,
     isEnabled: option.isEnabled,
     issuer,
+    maxRegisteredClients: positiveInteger(option.maxRegisteredClients, 500, "maxRegisteredClients"),
+    maxRegistrationsPerHour: positiveInteger(
+      option.maxRegistrationsPerHour,
+      20,
+      "maxRegistrationsPerHour"
+    ),
     refreshTokenTtlSeconds: positiveInteger(
       option.refreshTokenTtlSeconds,
       DEFAULT_REFRESH_TOKEN_TTL_SECONDS,

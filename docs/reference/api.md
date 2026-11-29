@@ -546,8 +546,9 @@ new TerrenoApp({
 | `consentUrl` | — | App page that hosts the consent screen; receives `?request=<id>`. Required unless `consent.mode` is `"builtin"` |
 | `enabled` | — | Turns the authorization server on. Every other option is ignored while false |
 | `dynamicClientRegistration` | `true` | Mount `POST /oauth/register` and advertise `registration_endpoint`. Public PKCE clients only, capped at 20 an hour and 500 in total. Set `false` to serve only clients you create as `McpOAuthClient` documents |
-| `allowedRedirectHosts` | `[]` | Limit the hostnames a registering client may put https redirect URIs on. Empty allows any host. `*.example.com` matches subdomains. Loopback `http://` and app-scheme redirects are not host-checked |
-| `allowedRedirectSchemes` | any app scheme | Limit the app schemes (`cursor`, `vscode`) a registering client may redirect to. Schemes that run code (`javascript:`, `data:`, `file:`) are always refused |
+| `allowedRedirectHosts` | `[]` | Limit the hostnames a registering client may put redirect URIs on. Empty allows any host. `*.example.com` matches subdomains. When set, loopback hosts such as `localhost` must be listed, and app-scheme redirects are refused unless `allowedRedirectSchemes` is set |
+| `maxRegistrationsPerHour` / `maxRegisteredClients` | `20` / `500` | Caps on dynamic registration. At the total cap, clients over a day old that never started an authorization are deleted first |
+| `allowedRedirectSchemes` | any app scheme | Limit the app schemes (`cursor`, `vscode`) a registering client may redirect to. Needed to allow app schemes when `allowedRedirectHosts` is set. Schemes that run code (`javascript:`, `data:`, `file:`) are always refused |
 | `resource` | `${issuer}/mcp` | RFC 8707 resource identifier |
 | `grants` | — | `"readOnly"`, `"readWrite"`, or `McpOAuthGrant[]`. Enforced on every MCP tool and shown on the consent screen; sets `scopesSupported` to the grants' scopes. See [MCP OAuth grants](#mcp-oauth-grants) |
 | `scopesSupported` | `["mcp"]` | Advertised and accepted scopes, not enforced. Cannot be combined with `grants`. Without grants a token may call every tool its user can; enforce scopes in permissions with `requireOAuthScope` (see [Request credential](#request-credential)) |

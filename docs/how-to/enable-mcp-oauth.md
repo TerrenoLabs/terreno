@@ -32,7 +32,7 @@ new TerrenoApp({
 
 Dynamic client registration (`POST /oauth/register`) is on by default. Cursor, Shade and most desktop and web clients register themselves and cannot be given a `client_id`, so without it they stop at "doesn't let them register as a client". The endpoint is unauthenticated, so registration is limited rather than trusted: it creates public PKCE clients only (no secret), refuses redirects that run code (`javascript:`, `data:`, `file:`), URLs with credentials and plain `http` outside loopback, creates at most 20 clients an hour and 500 in total (429 past that), and the consent screen names where the user is sent back to, so a look-alike client name cannot hide a hostile redirect. Registering grants no access.
 
-- **Registration on (default).** Nothing to set. https, loopback `http://` and app-scheme (`cursor://`) redirects are accepted. Narrow it when you know your clients: `allowedRedirectHosts: ["claude.ai", "chatgpt.com"]` limits https redirects to those hosts (`*.example.com` matches subdomains), and `allowedRedirectSchemes: ["cursor"]` limits app schemes. Keep rate limiting on.
+- **Registration on (default).** Nothing to set. https, loopback `http://` and app-scheme (`cursor://`) redirects are accepted. Narrow it when you know your clients: `allowedRedirectHosts: ["claude.ai", "chatgpt.com", "localhost"]` limits redirects to those hosts (`*.example.com` matches subdomains; loopback hosts must be listed), and `allowedRedirectSchemes: ["cursor"]` allows only those app schemes (app schemes are refused when a host list is set and this is not). At the cap of `maxRegisteredClients` (500), unused clients over a day old are pruned. Keep rate limiting on.
 
   ```typescript
   mcpOAuth: {

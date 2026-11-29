@@ -229,7 +229,9 @@ describe("MCP OAuth authorization server", () => {
 
   describe("dynamic client registration", () => {
     it("registers a desktop client with an app-scheme redirect", async () => {
-      const res = await supertest(app)
+      const {allowedRedirectHosts: _hosts, ...rest} = oauthOptions;
+      const open = buildApp({mcpOAuth: rest});
+      const res = await supertest(open)
         .post("/oauth/register")
         .send({
           client_name: "Cursor",
@@ -240,6 +242,42 @@ describe("MCP OAuth authorization server", () => {
       expect(res.body.token_endpoint_auth_method).toBe("none");
       const stored = await McpOAuthClient.findOneOrNone({clientId: res.body.client_id});
       expect(stored?.dynamicallyRegistered).toBe(true);
+    });
+
+    it("keeps an explicit host allowlist strict for loopback and app schemes", async () => {
+      const {allowedRedirectHosts: _hosts, ...rest} = oauthOptions;
+      const strict = buildApp({mcpOAuth: {...rest, allowedRedirectHosts: ["claude.ai"]}});
+
+      const loopback = await supertest(strict)
+        .post("/oauth/register")
+        .send({redirect_uris: ["http://localhost:33418/callback"]});
+      const appScheme = await supertest(strict)
+        .post("/oauth/register")
+        .send({redirect_uris: ["cursor://anysphere.cursor-mcp/oauth/callback"]});
+
+      expect(loopback.status).toBe(400);
+      expect(appScheme.status).toBe(400);
+    });
+
+    it("prunes unused clients a day old when the total cap is reached", async () => {
+      const {allowedRedirectHosts: _hosts, ...rest} = oauthOptions;
+      const small = buildApp({mcpOAuth: {...rest, maxRegisteredClients: 2}});
+      const old = new Date(Date.now() - 2 * 24 * 3600 * 1000);
+      await McpOAuthClient.insertMany(
+        ["a", "b"].map((id) => ({
+          clientId: `old-${id}`,
+          created: old,
+          dynamicallyRegistered: true,
+          redirectUris: [REDIRECT_URI],
+        }))
+      );
+
+      const res = await supertest(small)
+        .post("/oauth/register")
+        .send({redirect_uris: [REDIRECT_URI]});
+
+      expect(res.status).toBe(201);
+      expect(await McpOAuthClient.countDocuments({dynamicallyRegistered: true})).toBe(1);
     });
 
     it("refuses redirects that run code or carry credentials", async () => {

@@ -33,6 +33,7 @@ import {
   builtinConsentPath,
   isCimdConsentActive,
   type ResolvedMcpOAuthOptions,
+  redirectDestination,
 } from "./oauthMetadata";
 
 const MAX_FAILURES = 5;
@@ -105,7 +106,7 @@ const sendConsentForm = (
   // A custom scheme such as cursor:// has an opaque origin, so name the scheme and allow it as a
   // form-action source instead.
   const target = redirect.origin === "null" ? redirect.protocol : redirect.origin;
-  const destination = redirect.host || redirect.protocol;
+  const destination = redirectDestination(authorization.redirectUri);
   const grants = consentGrantsFor(authorization.scope, oauth.grants)
     .map(
       (grant) =>

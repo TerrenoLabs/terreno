@@ -213,7 +213,7 @@ generated `AppConfiguration` schema.
   - Blast radius: metadata, registration, token, revoke and consent routes all read the gate → one case each above; admin OAuth client/connection screens still list stored rows (no change)
   - Test skills: terreno-backend-tests
   - Docs: enable-mcp-oauth "Turn OAuth off at runtime" section (connectors are cut off immediately); api reference
-- [ ] **T7** — Switch Claude client identity (CIMD) and its consent page at runtime
+- [x] **T7** — Switch Claude client identity (CIMD) and its consent page at runtime
   - Depends on: T6
   - Order: both write `oauth.ts`, `oauthMetadata.ts`, `oauthConsentPage.ts`, `terrenoApp.ts`
   - Files: api/src/mcp/oauthMetadata.ts, api/src/mcp/oauth.ts, api/src/mcp/oauthConsentPage.ts, api/src/terrenoApp.ts, api/src/mcp/oauthCimdRuntime.test.ts (new), docs/reference/api.md, docs/how-to/enable-mcp-oauth.md

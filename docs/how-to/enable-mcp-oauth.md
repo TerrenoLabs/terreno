@@ -367,3 +367,25 @@ Refresh tokens rotate on every use. If an old refresh token comes back, Terreno 
 - If a browser-based client (such as the MCP Inspector) runs discovery from another origin, allow that origin in `corsOrigin`.
 
 To put `/mcp` on the public internet behind a Cloudflare Tunnel, see [Expose an MCP server safely](expose-mcp-server-safely.md).
+
+## Turn Claude's identity (CIMD) on and off at runtime
+
+Pass `clientIdMetadataDocuments.isEnabled` to switch Claude's published identity and its consent page without a restart. It runs on every request, so read it from a cached setting.
+
+```typescript
+mcpOAuth: {
+  enabled: true,
+  issuer,
+  consentUrl,
+  clientIdMetadataDocuments: {
+    allowedClientIds: ["https://claude.ai/oauth/mcp-oauth-client-metadata"],
+    isEnabled: async () => (await getConfig()).claudeIdentityOn,
+    consentWhileEnabled: {requireAdmin: true},
+  },
+},
+```
+
+- **On:** listed URL client ids are accepted, discovery has `client_id_metadata_document_supported: true`, and every client (Claude and any registered one) consents on the built-in page at `/oauth/consent/:request`, where the approver enters email, password, and an authenticator code. `requireAdmin` defaults to `true`. The console's JSON approve route refuses while on.
+- **Off:** listed URL client ids get `400 Unknown client_id` at authorize and `401 invalid_client` at the token route, even when a client row is stored, so **Claude clients that already connected are locked out**, refresh tokens included. Turning it back on restores them. Consent returns to `consentUrl` and the built-in page answers `404`.
+- **Needs TOTP:** the app must use Better Auth with `twoFactor`, or boot throws `mcpOAuth.clientIdMetadataDocuments.isEnabled needs Better Auth with twoFactor`. The admin must enrol an authenticator before turning it on, or no one can approve.
+- If `isEnabled` throws, CIMD is treated as off and one `error` line is logged.

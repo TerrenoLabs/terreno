@@ -50,6 +50,9 @@ import {
   buildAuthorizationServerMetadata,
   buildProtectedResourceMetadata,
   builtinConsentPath,
+  isCimdActive,
+  isCimdClientId,
+  isCimdConsentActive,
   isMcpOAuthActive,
   LOOPBACK_HOSTS,
   MAX_CLIENT_NAME_LENGTH,
@@ -328,7 +331,11 @@ export const approvalPolicyProblem = async (
   oauth: ResolvedMcpOAuthOptions,
   betterAuth: BetterAuthInstance | undefined
 ): Promise<string | undefined> => {
-  if (oauth.consent.requireAdmin && (user as {admin?: unknown}).admin !== true) {
+  // While the runtime CIMD switch is on, its policy replaces the static one.
+  const requireAdmin = (await isCimdConsentActive(oauth))
+    ? oauth.clientIdMetadataDocuments?.consentWhileEnabled.requireAdmin === true
+    : oauth.consent.requireAdmin;
+  if (requireAdmin && (user as {admin?: unknown}).admin !== true) {
     return "Only an admin can approve this connection";
   }
   if (oauth.consent.requireTwoFactor && !(await hasTwoFactorEnabled(user, betterAuth))) {
@@ -441,9 +448,17 @@ const addDiscoveryRoutes = (app: Application, oauth: ResolvedMcpOAuthOptions): v
   if (resourcePath !== "/.well-known/oauth-protected-resource") {
     app.get(resourcePath, protectedResource);
   }
-  app.get("/.well-known/oauth-authorization-server", (_req: Request, res: Response) => {
-    sendProtocolJson(res, 200, buildAuthorizationServerMetadata(oauth));
-  });
+  app.get(
+    "/.well-known/oauth-authorization-server",
+    async (_req: Request, res: Response, next: NextFunction) => {
+      try {
+        const cimdActive = await isCimdActive(oauth);
+        sendProtocolJson(res, 200, buildAuthorizationServerMetadata(oauth, {cimdActive}));
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
 };
 
 const addRegistrationRoute = (app: Application, oauth: ResolvedMcpOAuthOptions): void => {
@@ -568,10 +583,15 @@ const redirectUriMatchesRegistered = (requested: string, registered: string[]): 
  */
 const resolveAuthorizeClient = async (
   clientId: string,
-  metadataDocuments: ClientMetadataDocumentResolver | undefined
+  metadataDocuments: ClientMetadataDocumentResolver | undefined,
+  cimdActive: boolean
 ): Promise<McpOAuthClientDocument> => {
   const stored = await McpOAuthClient.findOneOrNone({clientId});
   if (stored?.revokedAt) {
+    throw new OAuthProtocolError("invalid_request", "Unknown client_id");
+  }
+  // A switched-off URL client is refused even when its row is stored.
+  if (metadataDocuments?.isAllowed(clientId) && !cimdActive) {
     throw new OAuthProtocolError("invalid_request", "Unknown client_id");
   }
   if (!metadataDocuments?.isAllowed(clientId)) {
@@ -613,7 +633,8 @@ const addAuthorizeRoute = (
       if (!clientId) {
         throw new OAuthProtocolError("invalid_request", "client_id is required");
       }
-      const client = await resolveAuthorizeClient(clientId, metadataDocuments);
+      const cimdActive = await isCimdActive(oauth);
+      const client = await resolveAuthorizeClient(clientId, metadataDocuments, cimdActive);
       // RFC 6749 §4.1.2.1: never redirect to an unverified URI, so these two fail in place.
       const requestedRedirect = stringParam(query.redirect_uri);
       const redirectUri =
@@ -679,7 +700,9 @@ const addAuthorizeRoute = (
       });
       res.redirect(
         302,
-        oauth.consent.mode === "builtin" || !oauth.consentUrl
+        oauth.consent.mode === "builtin" ||
+          !oauth.consentUrl ||
+          (cimdActive && Boolean(oauth.clientIdMetadataDocuments?.isEnabled))
           ? `${oauth.issuer}${builtinConsentPath(requestId)}`
           : appendParams(oauth.consentUrl, {request: requestId})
       );
@@ -799,7 +822,7 @@ const addConsentRoutes = (
     asyncHandler(async (req, res) => {
       const user = requireUser(req);
       // Builtin mode asks for a password and code on every approval; a session must not skip it.
-      if (oauth.consent.mode === "builtin") {
+      if (oauth.consent.mode === "builtin" || (await isCimdConsentActive(oauth))) {
         throw new ForbiddenError({
           code: "mcp-oauth-builtin-consent",
           title: "Approve on the built-in consent page",
@@ -1143,6 +1166,9 @@ const addTokenRoutes = (
       }
       const client = await McpOAuthClient.findOneOrNone({clientId});
       if (!client || client.revokedAt) {
+        throw new OAuthProtocolError("invalid_client", "Unknown client_id", 401);
+      }
+      if (isCimdClientId(oauth, clientId) && !(await isCimdActive(oauth))) {
         throw new OAuthProtocolError("invalid_client", "Unknown client_id", 401);
       }
       const grantType = stringParam(body.grant_type);

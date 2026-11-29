@@ -584,7 +584,7 @@ export class TerrenoApp {
         openApi: oapi,
         userModel: options.userModel,
       });
-      if (mcpOAuth.consent.mode === "builtin") {
+      if (mcpOAuth.consent.mode === "builtin" || mcpOAuth.clientIdMetadataDocuments?.isEnabled) {
         // /oauth/authorize redirects here, so builtin mode without the page must not boot.
         if (!betterAuth) {
           throw new APIError({

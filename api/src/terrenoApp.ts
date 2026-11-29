@@ -147,8 +147,9 @@ export interface TerrenoAppOptions {
    * Opt-in OAuth 2.1 authorization server for `/mcp`, so remote MCP clients (Claude.ai
    * connectors, ChatGPT apps) can connect to a JWT-auth app. Off unless `enabled: true`. Mounts
    * RFC 9728 / RFC 8414 discovery, authorize + consent, token, and revocation endpoints, and makes
-   * `/mcp` answer credential-less requests with a 401 challenge. Dynamic client registration is a
-   * second opt-in (`dynamicClientRegistration: true`). See
+   * `/mcp` answer credential-less requests with a 401 challenge. Dynamic client registration is on
+   * by default so clients such as Cursor can register themselves; set `dynamicClientRegistration:
+   * false` to serve only clients you create. See
    * [Enable MCP OAuth](../how-to/enable-mcp-oauth.md).
    */
   mcpOAuth?: McpOAuthAppOption;

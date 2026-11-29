@@ -228,6 +228,67 @@ describe("MCP OAuth authorization server", () => {
   });
 
   describe("dynamic client registration", () => {
+    it("registers a desktop client with an app-scheme redirect", async () => {
+      const res = await supertest(app)
+        .post("/oauth/register")
+        .send({
+          client_name: "Cursor",
+          redirect_uris: ["cursor://anysphere.cursor-mcp/oauth/callback"],
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.token_endpoint_auth_method).toBe("none");
+      const stored = await McpOAuthClient.findOneOrNone({clientId: res.body.client_id});
+      expect(stored?.dynamicallyRegistered).toBe(true);
+    });
+
+    it("refuses redirects that run code or carry credentials", async () => {
+      for (const uri of [
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "file:///etc/passwd",
+        "https://user:pw@claude.ai/callback",
+        "cursor://host/cb#frag",
+      ]) {
+        const res = await supertest(app)
+          .post("/oauth/register")
+          .send({redirect_uris: [uri]});
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("invalid_redirect_uri");
+      }
+    });
+
+    it("stops registering after 20 clients in an hour", async () => {
+      await McpOAuthClient.insertMany(
+        Array.from({length: 20}, (_, index) => ({
+          clientId: `dyn-${index}`,
+          created: new Date(),
+          dynamicallyRegistered: true,
+          redirectUris: [REDIRECT_URI],
+        }))
+      );
+
+      const res = await supertest(app)
+        .post("/oauth/register")
+        .send({redirect_uris: [REDIRECT_URI]});
+
+      expect(res.status).toBe(429);
+      expect(res.body.error).toBe("temporarily_unavailable");
+    });
+
+    it("answers CORS preflight on the registration and token endpoints", async () => {
+      for (const path of ["/oauth/register", "/oauth/token"]) {
+        const res = await supertest(app)
+          .options(path)
+          .set("Origin", "https://client.example")
+          .set("Access-Control-Request-Method", "POST");
+
+        expect(res.status).toBe(204);
+        expect(res.headers["access-control-allow-origin"]).toBe("*");
+      }
+    });
+
     it("rejects a redirect URI outside allowedRedirectHosts", async () => {
       const res = await supertest(app)
         .post("/oauth/register")
@@ -1718,19 +1779,19 @@ describe("resolveMcpOAuthOption", () => {
     ).toThrow("MCP OAuth is misconfigured");
   });
 
-  it("throws at boot when registration is on without allowed redirect hosts", () => {
-    expect(() => resolveMcpOAuthOption({...oauthOptions, allowedRedirectHosts: []})).toThrow(
-      "MCP OAuth is misconfigured"
-    );
-  });
-
-  it("leaves dynamic client registration off unless asked for", () => {
+  it("turns dynamic client registration on by default, with any https host allowed", () => {
     const {allowedRedirectHosts: _hosts, dynamicClientRegistration: _dcr, ...rest} = oauthOptions;
 
     expect(resolveMcpOAuthOption(rest)).toMatchObject({
       allowedRedirectHosts: [],
-      dynamicClientRegistration: false,
+      dynamicClientRegistration: true,
     });
+  });
+
+  it("turns dynamic client registration off when asked to", () => {
+    expect(
+      resolveMcpOAuthOption({...oauthOptions, dynamicClientRegistration: false})
+    ).toMatchObject({dynamicClientRegistration: false});
   });
 });
 
@@ -1774,8 +1835,8 @@ describe("MCP OAuth opt-in", () => {
     let agent: TestAgent;
 
     beforeEach(async () => {
-      const {allowedRedirectHosts: _hosts, dynamicClientRegistration: _dcr, ...rest} = oauthOptions;
-      app = buildApp({mcpOAuth: rest});
+      const {allowedRedirectHosts: _hosts, ...rest} = oauthOptions;
+      app = buildApp({mcpOAuth: {...rest, dynamicClientRegistration: false}});
       agent = await authAsUser(app, "notAdmin");
     });
 

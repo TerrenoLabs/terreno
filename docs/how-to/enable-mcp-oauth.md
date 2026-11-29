@@ -30,9 +30,19 @@ new TerrenoApp({
 
 ### Choose how clients get a `client_id`
 
-Dynamic client registration (`POST /oauth/register`) is a separate opt-in and stays off by default. The endpoint is unauthenticated: anyone who can reach your API can create a client with any name and a redirect on an allowed host. The consent screen is then the only thing between that client and a user's grant, so a convincing name is enough to phish an approval.
+Dynamic client registration (`POST /oauth/register`) is on by default. Cursor, Shade and most desktop and web clients register themselves and cannot be given a `client_id`, so without it they stop at "doesn't let them register as a client". The endpoint is unauthenticated, so registration is limited rather than trusted: it creates public PKCE clients only (no secret), refuses redirects that run code (`javascript:`, `data:`, `file:`), URLs with credentials and plain `http` outside loopback, creates at most 20 clients an hour and 500 in total (429 past that), and the consent screen names where the user is sent back to, so a look-alike client name cannot hide a hostile redirect. Registering grants no access.
 
-- **Registration off (default).** Create each client yourself and give its `client_id` to the client (Claude.ai custom connectors accept one under advanced settings). `/oauth/register` returns 404 and the metadata has no `registration_endpoint`.
+- **Registration on (default).** Nothing to set. https, loopback `http://` and app-scheme (`cursor://`) redirects are accepted. Narrow it when you know your clients: `allowedRedirectHosts: ["claude.ai", "chatgpt.com"]` limits https redirects to those hosts (`*.example.com` matches subdomains), and `allowedRedirectSchemes: ["cursor"]` limits app schemes. Keep rate limiting on.
+
+  ```typescript
+  mcpOAuth: {
+    consentUrl: "https://app.example.com/oauth/consent",
+    enabled: true,
+    issuer: "https://api.example.com",
+  },
+  ```
+
+- **Registration off.** Set `dynamicClientRegistration: false` to serve only clients you create yourself. `/oauth/register` returns 404 and the metadata has no `registration_endpoint`. Give each client its `client_id` (Claude.ai custom connectors accept one under advanced settings).
 
   ```typescript
   import {McpOAuthClient} from "@terreno/api";
@@ -47,18 +57,6 @@ Dynamic client registration (`POST /oauth/register`) is a separate opt-in and st
   ```
 
   A loopback redirect (`localhost`, `127.0.0.1`, or `[::1]`) matches any port. Register one URI, for example `http://127.0.0.1:33418/callback`, and a native client can send `http://127.0.0.1:<ephemeral>/callback` with the same scheme, host, path, and query. The authorization code is sent to the port the client used. `localhost` and `127.0.0.1` do not match each other. Every other redirect URI must match exactly. There is no per-client opt-out. Another process on that host can listen on a different port and receive the code. PKCE `S256` is what stops that process from exchanging it.
-
-- **Registration on.** Turn it on only when clients you cannot pre-register must connect. Set `dynamicClientRegistration: true` and list `allowedRedirectHosts`, which limits where a registered client may send codes. Claude.ai redirects to `claude.ai`, ChatGPT to `chatgpt.com`. Use `*.example.com` for subdomains, and add `localhost` only if you want local clients with loopback `http://` redirects. Keep rate limiting on.
-
-  ```typescript
-  mcpOAuth: {
-    allowedRedirectHosts: ["claude.ai", "chatgpt.com"],
-    consentUrl: "https://app.example.com/oauth/consent",
-    dynamicClientRegistration: true,
-    enabled: true,
-    issuer: "https://api.example.com",
-  },
-  ```
 
 - **Claude's published identity (CIMD).** Claude.ai's recommended connector option sends a URL as `client_id`: a Client ID Metadata Document that Anthropic hosts, listing Claude's redirect URIs. List the documents you accept, and a user can add your app by URL with no client to create and no registration endpoint.
 

@@ -97,6 +97,61 @@ export const redirectUriSchemeProblem = (uri: unknown): string | undefined => {
   return undefined;
 };
 
+/** Schemes a dynamically registered client may never redirect to: they run code or leave the app. */
+const BLOCKED_REDIRECT_SCHEMES = new Set([
+  "about:",
+  "blob:",
+  "data:",
+  "file:",
+  "ftp:",
+  "javascript:",
+  "mailto:",
+  "vbscript:",
+  "ws:",
+  "wss:",
+]);
+
+/** True for an app scheme such as `cursor:`: not http(s) and not on the block list. */
+export const isPrivateUseRedirectScheme = (protocol: string): boolean =>
+  protocol !== "https:" && protocol !== "http:" && !BLOCKED_REDIRECT_SCHEMES.has(protocol);
+
+/**
+ * Why `uri` can't be a dynamically registered client's redirect URI, or undefined. Like
+ * {@link redirectUriSchemeProblem}, plus app schemes (`cursor://...`, RFC 8252 section 7.1) that
+ * desktop and mobile clients use. Credentials in the URL are refused. Client metadata documents
+ * keep the stricter check.
+ */
+export const registrationRedirectProblem = (
+  uri: unknown,
+  allowedSchemes?: string[]
+): string | undefined => {
+  if (typeof uri !== "string") {
+    return "redirect_uris must be strings";
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return `${uri} is not an absolute URL`;
+  }
+  if (parsed.username || parsed.password) {
+    return `${uri} must not contain credentials`;
+  }
+  if (!isPrivateUseRedirectScheme(parsed.protocol)) {
+    return redirectUriSchemeProblem(uri);
+  }
+  if (BLOCKED_REDIRECT_SCHEMES.has(parsed.protocol)) {
+    return `The ${parsed.protocol} scheme is not allowed`;
+  }
+  if (parsed.hash) {
+    return `${uri} must not contain a fragment`;
+  }
+  if (allowedSchemes && !allowedSchemes.includes(parsed.protocol.slice(0, -1))) {
+    return `The ${parsed.protocol} scheme is not an allowed redirect scheme`;
+  }
+  return undefined;
+};
+
 /** Path of the built-in consent page for one pending request, relative to the issuer. */
 export const builtinConsentPath = (requestId: string): string =>
   `/oauth/consent/${encodeURIComponent(requestId)}`;
@@ -178,18 +233,26 @@ export interface McpOAuthOptions {
   consentUrl?: string;
   /**
    * Mount RFC 7591 dynamic client registration at `POST /oauth/register` and advertise it in the
-   * metadata. Default: false. The endpoint is unauthenticated, so anyone who can reach the API
-   * can create a client; the consent screen is then the only gate. While off, only clients you
-   * create as `McpOAuthClient` documents can run the flow, and `/oauth/register` returns 404.
+   * metadata. Default: true, because clients such as Cursor register themselves and cannot be
+   * given a pre-made `client_id`. Registration only makes public PKCE clients (no secret), allows
+   * https, loopback http and app-scheme redirects, caps new registrations at 20 an hour and 500
+   * in total, and the consent screen names where the user is sent back to. Registering grants no
+   * access: the user still approves on the consent screen. Set `false` to serve only clients you
+   * create as `McpOAuthClient` documents; `/oauth/register` then returns 404.
    */
   dynamicClientRegistration?: boolean;
   /**
-   * Hostnames a registering client may put redirect URIs on, for example
-   * `["claude.ai", "chatgpt.com"]`. Required with `dynamicClientRegistration`, unused without it.
-   * `*.example.com` matches any subdomain. Add `localhost` to allow loopback `http://` redirects
-   * for local clients.
+   * Restrict the hostnames a registering client may put https redirect URIs on, for example
+   * `["claude.ai", "chatgpt.com"]`. Default: any host. `*.example.com` matches any subdomain.
+   * Loopback `http://` and app-scheme redirects are not host-checked; see `allowedRedirectSchemes`.
    */
   allowedRedirectHosts?: string[];
+  /**
+   * Restrict the app schemes a registering client may redirect to, for example `["cursor"]`.
+   * Default: any scheme except ones that run code or leave the app (`javascript:`, `data:`,
+   * `file:` and the like).
+   */
+  allowedRedirectSchemes?: string[];
   /** RFC 8707 resource identifier for `/mcp`. Default: `${issuer}/mcp`. */
   resource?: string;
   /**
@@ -227,6 +290,7 @@ export type McpOAuthAppOption = McpOAuthOptions;
 export interface ResolvedMcpOAuthOptions {
   accessTokenTtlSeconds: number;
   allowedRedirectHosts: string[];
+  allowedRedirectSchemes: string[] | undefined;
   authorizationCodeTtlSeconds: number;
   authorizationRequestTtlSeconds: number;
   /** Allowlisted CIMD client ids and the fetch to load them, or undefined while off. */
@@ -410,13 +474,8 @@ export const resolveMcpOAuthOption = (
   if (option.consentUrl !== undefined) {
     parseAbsoluteUrl(option.consentUrl, "consentUrl");
   }
-  const dynamicClientRegistration = option.dynamicClientRegistration === true;
+  const dynamicClientRegistration = option.dynamicClientRegistration !== false;
   const allowedRedirectHosts = option.allowedRedirectHosts ?? [];
-  if (dynamicClientRegistration && allowedRedirectHosts.length === 0) {
-    throw misconfigured(
-      "mcpOAuth.allowedRedirectHosts must list at least one host when dynamicClientRegistration is on"
-    );
-  }
   const issuer = issuerUrl.origin;
   const resource = option.resource ?? `${issuer}/mcp`;
   parseAbsoluteUrl(resource, "resource");
@@ -436,6 +495,9 @@ export const resolveMcpOAuthOption = (
       "accessTokenTtlSeconds"
     ),
     allowedRedirectHosts: allowedRedirectHosts.map((host) => host.toLowerCase()),
+    allowedRedirectSchemes: option.allowedRedirectSchemes?.map((scheme) =>
+      scheme.toLowerCase().replace(/:$/, "")
+    ),
     authorizationCodeTtlSeconds: positiveInteger(
       option.authorizationCodeTtlSeconds,
       DEFAULT_AUTHORIZATION_CODE_TTL_SECONDS,

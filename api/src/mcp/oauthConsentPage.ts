@@ -102,6 +102,10 @@ const sendConsentForm = (
 ): void => {
   const name = client.clientName ?? client.clientId;
   const redirect = new URL(authorization.redirectUri);
+  // A custom scheme such as cursor:// has an opaque origin, so name the scheme and allow it as a
+  // form-action source instead.
+  const target = redirect.origin === "null" ? redirect.protocol : redirect.origin;
+  const destination = redirect.host || redirect.protocol;
   const grants = consentGrantsFor(authorization.scope, oauth.grants)
     .map(
       (grant) =>
@@ -113,7 +117,7 @@ const sendConsentForm = (
     error ? 400 : 200,
     `Allow ${name}?`,
     `<h1>Allow ${escapeHtml(name)}?</h1>
-<p>${escapeHtml(name)} wants to connect to your account. You will be sent back to <strong>${escapeHtml(redirect.host)}</strong>.</p>
+<p>${escapeHtml(name)} wants to connect to your account. You will be sent back to <strong>${escapeHtml(destination)}</strong>.</p>
 ${grants ? `<ul>${grants}</ul>` : ""}
 ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
 <form method="post" action="${escapeHtml(builtinConsentPath(authorization.requestId))}">
@@ -123,7 +127,7 @@ ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
 <button type="submit" name="decision" value="approve">Allow</button>
 <button type="submit" name="decision" value="deny" formnovalidate>Deny</button>
 </form>`,
-    redirect.origin
+    target
   );
 };
 

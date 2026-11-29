@@ -30,7 +30,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "harness-approvals",
     "harness-intake",
   ],
-  "app-ai": ["ai-chat", "ai-feedback", "mcp-tokens"],
+  "app-ai": ["ai-chat", "ai-feedback", "mcp-tokens", "mcpOAuthConsent"],
   "app-shell": ["profile", "realtime", "pdf", "notifications", "socket-flags"],
   "app-todos": ["todos", "todo-windows", "todo-browser"],
   auth: [
@@ -43,6 +43,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "reset-password",
     "verify-email",
     "two-factor",
+    "error-tracking",
   ],
   syncdb: [
     "syncdb-load-delta",

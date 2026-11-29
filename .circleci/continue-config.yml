@@ -36,6 +36,9 @@ parameters:
   run-jobs:
     type: boolean
     default: false
+  run-bootstrap-loop:
+    type: boolean
+    default: false
   run-mcp-server:
     type: boolean
     default: false
@@ -461,6 +464,10 @@ commands:
             export TOKEN_ISSUER=terreno-e2e
             # harness-intake asserts the deterministic demo summarizer, never a real provider.
             export CLINIC_DEMO_MODEL=true
+            # mcpOAuthConsent drives MCP OAuth consent on the example app's /oauth/consent route.
+            export MCP_OAUTH_ENABLED=true
+            export PUBLIC_API_URL=http://localhost:4000
+            export MCP_OAUTH_CONSENT_URL=http://localhost:8082/oauth/consent
             bun run src/index.ts
       - run:
           name: Wait for backend health
@@ -528,10 +535,10 @@ commands:
             source "$BASH_ENV"
             shard="<< parameters.spec >>"
             case "$shard" in
-              auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor" ;;
+              auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor error-tracking" ;;
               app-todos) specs="todos todo-windows todo-browser" ;;
               app-shell) specs="profile realtime pdf notifications socket-flags" ;;
-              app-ai) specs="ai-chat ai-feedback mcp-tokens" ;;
+              app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent" ;;
               admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security" ;;
               admin-table) specs="admin-table-search-filter admin-table-bulk-actions admin-custom-screens admin-comms-back harness-approvals harness-intake" ;;
               syncdb) specs="syncdb-load-delta syncdb-offline syncdb-conflicts syncdb-storage syncdb-chaos" ;;
@@ -1038,6 +1045,21 @@ jobs:
             bun run test:coverage
       - check_new_file_lcov:
           package: jobs
+
+  bootstrap-loop-ci:
+    # The job runs knip, which needs the newer Node that node22_knip pins.
+    executor: node22_knip
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Compile packages (the local-prompt tests read their dist)
+          command: bun run compile
+      - run:
+          name: Test the bootstrap loop harness (fakes only, no network)
+          environment:
+            CI: "true"
+          command: bun run test:bootstrap-loop
 
   mcp-server-ci:
     executor: node22
@@ -2636,6 +2658,16 @@ jobs:
             done
             # bun --filter runs compile in workspace dependency order.
             TERRENO_SKIP_WORKSPACE_DEPS=1 bun run "${filters[@]}" compile
+      # compile is tsc only. admin-spa also ships its static web export (files: dist/**), which
+      # publish-package.sh refuses to publish without. Build it before the publish step pins
+      # workspace dependencies, so metro resolves the local workspace sources.
+      - run:
+          name: Build admin-spa web export
+          command: |
+            set -euo pipefail
+            (cd admin-spa && bun run build:web)
+            test -f admin-spa/dist/server/_expo/routes.json
+            test -d admin-spa/dist/client/_expo
       - run:
           name: Publish packages
           no_output_timeout: 10m
@@ -2877,6 +2909,11 @@ workflows:
     when: << pipeline.parameters.run-jobs >>
     jobs:
       - jobs-ci
+
+  bootstrap-loop:
+    when: << pipeline.parameters.run-bootstrap-loop >>
+    jobs:
+      - bootstrap-loop-ci
 
   mcp-server:
     when: << pipeline.parameters.run-mcp-server >>

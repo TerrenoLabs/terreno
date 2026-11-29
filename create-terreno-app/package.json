@@ -19,6 +19,10 @@
       "default": "./dist/generate.js",
       "types": "./dist/generate.d.ts"
     },
+    "./expoSetup": {
+      "default": "./dist/expoSetup.js",
+      "types": "./dist/expoSetup.d.ts"
+    },
     "./writeScaffold": {
       "default": "./dist/writeScaffold.js",
       "types": "./dist/writeScaffold.d.ts"
@@ -59,5 +63,5 @@
     "typecheck": "tsc -p tsconfig.typecheck.json"
   },
   "type": "module",
-  "version": "58.0.6"
+  "version": "58.3.1"
 }

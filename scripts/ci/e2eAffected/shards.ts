@@ -68,6 +68,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "reset-password",
       "verify-email",
       "two-factor",
+      "error-tracking",
     ],
   },
   {
@@ -90,8 +91,8 @@ export const E2E_SHARDS: ShardDefinition[] = [
   {
     blocksPullRequest: true,
     name: "app-ai",
-    routes: [`${APP}/(tabs)/ai.tsx`, `${APP}/settings/mcp/**`],
-    specs: ["ai-chat", "ai-feedback", "mcp-tokens"],
+    routes: [`${APP}/(tabs)/ai.tsx`, `${APP}/settings/mcp/**`, `${APP}/oauth/**`],
+    specs: ["ai-chat", "ai-feedback", "mcp-tokens", "mcpOAuthConsent"],
   },
   {
     blocksPullRequest: true,
@@ -145,6 +146,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       `${APP}/(tabs)/profile.tsx`,
       `${APP}/(tabs)/ai.tsx`,
       `${APP}/settings/security.tsx`,
+      `${APP}/oauth/consent.tsx`,
     ],
     specs: [
       "crossSiteBearer",
@@ -154,6 +156,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "crossSiteLogin",
       "account-linking",
       "account-security",
+      "crossSiteMcpOAuthConsent",
     ],
   },
   {

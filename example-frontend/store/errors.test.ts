@@ -1,29 +1,20 @@
 import {afterEach, beforeEach, describe, it, mock} from "bun:test";
 import assert from "node:assert";
-import {API_ERROR_CODES, ApiError, type ApiErrorData} from "@terreno/syncdb/api";
+import {
+  API_ERROR_CODES,
+  ApiError,
+  type ApiErrorData,
+  type ApiRequestArgs,
+} from "@terreno/syncdb/api";
 
-// Sentry Scope type - represents the Sentry scope object for error context
-type SentryScope = {
-  setContext: (name: string, context: Record<string, unknown>) => void;
-};
+const captureApiError = mock(
+  (_error: unknown, _options?: {request?: Record<string, unknown>}) => true
+);
 
-const setContext = mock((_name: string, _context: Record<string, unknown>) => {});
+const {reportApiError: reportWithCapture} = await import("./errors");
 
-// Mock Sentry before importing the module
-const mockSentry = {
-  withScope: mock((callback: (scope: SentryScope) => void) => {
-    callback({setContext});
-  }),
-};
-
-mock.module("@sentry/react", () => mockSentry);
-
-const captureException = mock((_error: unknown) => {});
-mock.module("@/utils/sentry", () => ({
-  captureException,
-}));
-
-const {reportApiError} = await import("./errors");
+const reportApiError = (error: ApiError, args: ApiRequestArgs): void =>
+  reportWithCapture(error, args, captureApiError);
 
 const apiError = (
   status: number,
@@ -46,8 +37,7 @@ describe("reportApiError", () => {
     // Console methods are reassigned to mocks for testing purposes
     console.debug = consoleDebugSpy as unknown as typeof console.debug;
     console.warn = consoleWarnSpy as unknown as typeof console.warn;
-    captureException.mockClear();
-    setContext.mockClear();
+    captureApiError.mockClear();
   });
 
   afterEach(() => {
@@ -62,17 +52,12 @@ describe("reportApiError", () => {
       consoleDebugSpy.mock.calls[0][0],
       'POST /users rejected mutation: Server exploded (args: {"body":{"name":"test"}})'
     );
-    assert.strictEqual(captureException.mock.calls.length, 1);
-    const reported = captureException.mock.calls[0][0] as Error;
-    assert.strictEqual(
-      reported.message,
-      'POST /users rejected mutation: Server exploded (args: {"body":{"name":"test"}})'
-    );
-    assert.strictEqual(setContext.mock.calls[0][0], "request");
-    assert.deepStrictEqual(setContext.mock.calls[0][1], {
+    assert.strictEqual(captureApiError.mock.calls.length, 1);
+    const [reported, options] = captureApiError.mock.calls[0];
+    assert.ok(reported instanceof ApiError);
+    assert.deepStrictEqual(options?.request, {
       args: {body: {name: "test"}},
       endpointInfo: "POST /users rejected mutation",
-      error: {title: "Server exploded"},
       status: 500,
     });
   });
@@ -96,8 +81,8 @@ describe("reportApiError", () => {
     const logged = JSON.stringify([consoleDebugSpy.mock.calls, consoleWarnSpy.mock.calls]);
     assert.ok(!logged.includes("dummy-secret-1"));
     assert.ok(logged.includes("<REDACTED>"));
-    assert.strictEqual(setContext.mock.calls.length, 1);
-    assert.ok(!JSON.stringify(setContext.mock.calls[0][1]).includes("dummy-secret-1"));
+    assert.strictEqual(captureApiError.mock.calls.length, 1);
+    assert.ok(!JSON.stringify(captureApiError.mock.calls[0][1]).includes("dummy-secret-1"));
   });
 
   it("reports no args when the request sent none", () => {
@@ -140,7 +125,7 @@ describe("reportApiError", () => {
 
     assert.strictEqual(consoleDebugSpy.mock.calls.length, 2);
     assert.strictEqual(consoleWarnSpy.mock.calls.length, 0);
-    assert.strictEqual(captureException.mock.calls.length, 0);
+    assert.strictEqual(captureApiError.mock.calls.length, 0);
   });
 
   it("does not report network failures to Sentry", () => {
@@ -157,7 +142,7 @@ describe("reportApiError", () => {
       consoleDebugSpy.mock.calls[0][0],
       "GET /auth/me rejected query: Network request failed: TypeError: Failed to fetch (args: no args)"
     );
-    assert.strictEqual(captureException.mock.calls.length, 0);
+    assert.strictEqual(captureApiError.mock.calls.length, 0);
   });
 
   it("ignores push notification permission denied errors", () => {
@@ -167,14 +152,14 @@ describe("reportApiError", () => {
     });
 
     assert.strictEqual(consoleWarnSpy.mock.calls.length, 0);
-    assert.strictEqual(captureException.mock.calls.length, 0);
+    assert.strictEqual(captureApiError.mock.calls.length, 0);
   });
 
   it("respects disableExternalErrorTracking from the server", () => {
     reportApiError(apiError(500, {disableExternalErrorTracking: true}), {url: "/docs"});
     reportApiError(apiError(500, {meta: {disableExternalErrorTracking: true}}), {url: "/docs"});
 
-    assert.strictEqual(captureException.mock.calls.length, 0);
+    assert.strictEqual(captureApiError.mock.calls.length, 0);
   });
 
   it("reports timeouts", () => {
@@ -183,6 +168,6 @@ describe("reportApiError", () => {
     });
 
     assert.strictEqual(consoleWarnSpy.mock.calls.length, 1);
-    assert.strictEqual(captureException.mock.calls.length, 1);
+    assert.strictEqual(captureApiError.mock.calls.length, 1);
   });
 });

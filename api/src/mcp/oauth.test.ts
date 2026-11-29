@@ -315,6 +315,51 @@ describe("MCP OAuth authorization server", () => {
       expect(res.body.error).toBe("temporarily_unavailable");
     });
 
+    it("answers CORS preflight even when the app restricts its own corsOrigin", async () => {
+      const restricted = new TerrenoApp({
+        corsOrigin: ["https://app.example.com"],
+        mcpOAuth: oauthOptions,
+        mcpServiceTokens: true,
+        skipListen: true,
+        userModel: typedUserModel,
+      })
+        .register(noteRouter())
+        .build();
+
+      const res = await supertest(restricted)
+        .options("/oauth/register")
+        .set("Origin", "https://client.example")
+        .set("Access-Control-Request-Method", "POST");
+
+      expect(res.headers["access-control-allow-origin"]).toBe("*");
+    });
+
+    it("keeps a day-old client that still holds a token when pruning", async () => {
+      const {allowedRedirectHosts: _hosts, ...rest} = oauthOptions;
+      const small = buildApp({mcpOAuth: {...rest, maxRegisteredClients: 1}});
+      await McpOAuthClient.insertMany([
+        {
+          clientId: "old-live",
+          created: new Date(Date.now() - 2 * 24 * 3600 * 1000),
+          dynamicallyRegistered: true,
+          redirectUris: [REDIRECT_URI],
+        },
+      ]);
+      await McpOAuthToken.collection.insertOne({
+        accessTokenHash: "h",
+        clientId: "old-live",
+        expiresAt: new Date(Date.now() + 3600_000),
+        familyId: "f",
+      });
+
+      const res = await supertest(small)
+        .post("/oauth/register")
+        .send({redirect_uris: [REDIRECT_URI]});
+
+      expect(res.status).toBe(429);
+      expect(await McpOAuthClient.countDocuments({clientId: "old-live"})).toBe(1);
+    });
+
     it("answers CORS preflight on the registration and token endpoints", async () => {
       for (const path of ["/oauth/register", "/oauth/token"]) {
         const res = await supertest(app)

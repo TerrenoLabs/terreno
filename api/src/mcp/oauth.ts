@@ -478,13 +478,17 @@ const addDiscoveryRoutes = (app: Application, oauth: ResolvedMcpOAuthOptions): v
   );
 };
 
-/** Delete dynamic clients a day old that never started an authorization, to free cap room. */
+/** Delete dynamic clients a day old that never started an authorization or hold a token, to free cap room. */
 const pruneUnusedDynamicClients = async (): Promise<void> => {
   const dayAgo = DateTime.now().minus({days: 1}).toJSDate();
   const old = await McpOAuthClient.find({created: {$lt: dayAgo}, dynamicallyRegistered: true});
-  const used = new Set(
-    await McpOAuthAuthorization.distinct("clientId", {clientId: {$in: old.map((c) => c.clientId)}})
-  );
+  const ids = old.map((client) => client.clientId);
+  // Authorization rows expire within about an hour, long before refresh tokens do, so a client
+  // counts as used while either exists. Deleting a client revokes its tokens.
+  const used = new Set([
+    ...(await McpOAuthAuthorization.distinct("clientId", {clientId: {$in: ids}})),
+    ...(await McpOAuthToken.distinct("clientId", {clientId: {$in: ids}})),
+  ]);
   for (const client of old) {
     if (!used.has(client.clientId)) {
       await client.deleteOne();
@@ -514,7 +518,7 @@ const assertRegistrationCapacity = async (oauth: ResolvedMcpOAuthOptions): Promi
 };
 
 /** Browser-based MCP clients call discovery, registration, token and revoke from another origin. */
-const addOAuthCors = (app: Application): void => {
+export const addOAuthCors = (app: Application): void => {
   const open = cors({maxAge: 600, origin: "*"});
   app.use(
     [

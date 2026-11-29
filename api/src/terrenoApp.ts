@@ -31,7 +31,7 @@ import {type AddRoutes, type AuthOptions, logRequests} from "./expressServer";
 import {addGitHubAuthRoutes, type GitHubAuthOptions, setupGitHubAuth} from "./githubAuth";
 import {type LoggingOptions, logger, setupLogging} from "./logger";
 import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adminTracking";
-import {addMcpOAuthRoutes} from "./mcp/oauth";
+import {addMcpOAuthRoutes, addOAuthCors} from "./mcp/oauth";
 import {addMcpOAuthConsentPage} from "./mcp/oauthConsentPage";
 import {type McpOAuthAppOption, resolveMcpOAuthOption} from "./mcp/oauthMetadata";
 import {mountMCPServer} from "./mcp/server";
@@ -424,6 +424,11 @@ export class TerrenoApp {
 
     app.use(requestContextMiddleware);
 
+    // The OAuth endpoints are open to any origin and must answer preflight before the app-wide
+    // cors() below, which ends OPTIONS requests with the app's own origin list.
+    if (options.mcpOAuth) {
+      addOAuthCors(app);
+    }
     app.use(cors({credentials: true, origin: options.corsOrigin ?? "*"}));
 
     if (options.beforeJsonSetup) {

@@ -1,8 +1,7 @@
+import {createServer, type Server} from "node:http";
 import type express from "express";
 import supertest from "supertest";
 import type TestAgent from "supertest/lib/agent";
-
-import {createLoopbackServer} from "./testRequest";
 
 export interface AuthUserCredentials {
   email: string;
@@ -18,10 +17,28 @@ export interface AuthAsUserOptions {
 }
 
 /**
+ * What an agent sends its requests to. A URL (a served app) is used as is. An app gets one server
+ * on 127.0.0.1 that stays up for the agent's lifetime, so requests in flight at the same time
+ * share it. supertest closes a server it started after each request, which would end the other
+ * requests mid-flight; this server is already listening, so supertest never closes it, and it is
+ * unref'd so it does not hold the process open.
+ */
+const listenOnLoopback = async (app: express.Application): Promise<Server> => {
+  const server = createServer(app);
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  server.unref();
+  return server;
+};
+
+/**
  * Logs in via POST /auth/login (by default) and returns a supertest agent with Bearer auth.
+ * `app` may be an Express app or the URL of one that is already being served.
  */
 export const authAsUser = async (
-  app: express.Application,
+  app: express.Application | string,
   credentials: AuthUserCredentials,
   options: AuthAsUserOptions = {}
 ): Promise<TestAgent> => {
@@ -29,7 +46,7 @@ export const authAsUser = async (
   const tokenPath = options.tokenPath ?? "data.token";
   const timeoutMs = options.timeoutMs ?? 5000;
 
-  const agent = supertest.agent(createLoopbackServer(app));
+  const agent = supertest.agent(typeof app === "string" ? app : await listenOnLoopback(app));
   const request = agent.post(loginPath).send({
     email: credentials.email,
     password: credentials.password,

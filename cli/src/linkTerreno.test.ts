@@ -434,3 +434,101 @@ describe("checkout packages for bootstrap", (): void => {
     }
   });
 });
+
+describe("checkout packages for an MCP-only file set", (): void => {
+  let root: string;
+  let checkout: string;
+
+  beforeEach(async (): Promise<void> => {
+    root = await mkdtemp(join(tmpdir(), "terreno-link-mcp-"));
+    checkout = join(root, "checkout");
+    await mkdir(checkout);
+  });
+
+  afterEach(async (): Promise<void> => {
+    await rm(root, {force: true, recursive: true});
+  });
+
+  const addCheckoutPackage = async (
+    directory: string,
+    manifest: FixtureManifest,
+    distDirs: string[]
+  ): Promise<void> => {
+    const packageDir = join(checkout, directory);
+    await mkdir(packageDir, {recursive: true});
+    await writeFile(join(packageDir, "package.json"), JSON.stringify(manifest));
+    for (const dist of distDirs) {
+      await mkdir(join(packageDir, dist), {recursive: true});
+    }
+  };
+
+  const mcpFiles = (
+    backendManifest: FixtureManifest | null = {
+      dependencies: {"@terreno/admin-spa": "^1", "@terreno/api": "^1"},
+      name: "backend",
+    }
+  ): {content: string; path: string}[] => {
+    return backendManifest
+      ? [{content: JSON.stringify(backendManifest), path: "backend/package.json"}]
+      : [{content: "{}", path: "backend/src/server.ts"}];
+  };
+
+  test("plans packages for a file set with no frontend/package.json", async (): Promise<void> => {
+    await addCheckoutPackage("api", {name: "@terreno/api"}, ["dist"]);
+    await addCheckoutPackage("admin-spa", {name: "@terreno/admin-spa"}, ["dist", "dist/server"]);
+    const plan = await prepareLinkTerreno({checkout, files: mcpFiles()});
+    expect(plan.packagesToPack.map(({name}): string => name)).toEqual([
+      "@terreno/admin-spa",
+      "@terreno/api",
+    ]);
+    expect(plan.manifests.map(({path}): string => path)).toEqual(["backend/package.json"]);
+  });
+
+  test("still reads frontend/package.json when the file set has one", async (): Promise<void> => {
+    await addCheckoutPackage("api", {name: "@terreno/api"}, ["dist"]);
+    await addCheckoutPackage("ui", {name: "@terreno/ui"}, ["dist"]);
+    const plan = await prepareLinkTerreno({
+      checkout,
+      files: [
+        ...mcpFiles({dependencies: {"@terreno/api": "^1"}, name: "backend"}),
+        {
+          content: JSON.stringify({dependencies: {"@terreno/ui": "^1"}, name: "frontend"}),
+          path: "frontend/package.json",
+        },
+      ],
+    });
+    expect(plan.manifests.map(({path}): string => path)).toEqual([
+      "backend/package.json",
+      "frontend/package.json",
+    ]);
+    expect(plan.packagesToPack.map(({name}): string => name)).toEqual([
+      "@terreno/api",
+      "@terreno/ui",
+    ]);
+  });
+
+  test("requires dist/server for @terreno/admin-spa", async (): Promise<void> => {
+    await addCheckoutPackage("api", {name: "@terreno/api"}, ["dist"]);
+    await addCheckoutPackage("admin-spa", {name: "@terreno/admin-spa"}, ["dist"]);
+    await expect(prepareLinkTerreno({checkout, files: mcpFiles()})).rejects.toThrow(
+      "bun run --cwd admin-spa build:web"
+    );
+  });
+
+  test("does not require dist/server for other packages", async (): Promise<void> => {
+    await addCheckoutPackage("api", {name: "@terreno/api"}, ["dist"]);
+    await expect(
+      prepareLinkTerreno({
+        checkout,
+        files: mcpFiles({dependencies: {"@terreno/api": "^1"}, name: "backend"}),
+      })
+    ).resolves.toBeDefined();
+  });
+
+  test("rejects a file set without backend/package.json", async (): Promise<void> => {
+    await addCheckoutPackage("api", {name: "@terreno/api"}, ["dist"]);
+    await expect(prepareLinkTerreno({checkout, files: mcpFiles(null)})).rejects.toThrow(
+      "Generated app is missing backend/package.json."
+    );
+  });
+});

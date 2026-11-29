@@ -1,6 +1,7 @@
 import {isAbsolute, join} from "node:path";
 import {generateAiRulesFiles} from "@terreno/mcp/bootstrap";
 import {generateAllFiles} from "create-terreno-app";
+import {generateMcpServerFiles} from "create-terreno-app/generateMcp";
 
 import type {CliIo} from "../io";
 import {printJson} from "../io";
@@ -42,19 +43,20 @@ export const runBootstrapCommand = async (
   const displayName = flagString(parsed.flags, "display-name") ?? name;
   const dest = flagString(parsed.flags, "dir") ?? io.cwd;
   if (!name || !displayName) {
-    io.stderr("Usage: terreno bootstrap <app|rules> --name <kebab> --display-name <title>");
+    io.stderr("Usage: terreno bootstrap <app|mcp|rules> --name <kebab> --display-name <title>");
     return 1;
   }
   const root = resolveFromCwd(io.cwd, dest);
 
-  if (action === "app") {
+  if (action === "app" || action === "mcp") {
     const checkoutFlag = parsed.flags["terreno-path"];
     const checkout = flagString(parsed.flags, "terreno-path");
     if (checkoutFlag !== undefined && (!checkout || checkout.trim().length === 0)) {
       io.stderr("--terreno-path requires a non-empty checkout path.");
       return 1;
     }
-    const files = generateAllFiles({
+    const generate = action === "mcp" ? generateMcpServerFiles : generateAllFiles;
+    const files = generate({
       appDisplayName: displayName,
       appName: name,
       description: flagString(parsed.flags, "description"),
@@ -100,6 +102,6 @@ export const runBootstrapCommand = async (
     return 0;
   }
 
-  io.stderr("Usage: terreno bootstrap <app|rules>");
+  io.stderr("Usage: terreno bootstrap <app|mcp|rules>");
   return 1;
 };

@@ -153,7 +153,7 @@ generated `AppConfiguration` schema.
   - Blast radius: none (writes files only)
   - Test skills: terreno-backend-tests
   - Docs: `create-a-terreno-app.md` flag table gets `--mcp` (and says how it differs from `--mcp-server-url`, which only points editors at the hosted docs MCP) and links the new how-to; README flag list
-- [ ] **T4** — Add `terreno bootstrap mcp`
+- [x] **T4** — Add `terreno bootstrap mcp`
   - Depends on: T1
   - Files: cli/src/commands/bootstrap.ts, cli/src/help.ts, cli/src/linkTerreno.ts, cli/src/linkTerreno.test.ts, cli/src/moreCommands.test.ts, docs/reference/cli.md
   - Criteria: `terreno bootstrap mcp --name <kebab> --display-name <title> [--dir <path>] [--terreno-path <checkout>] [--json]` writes the MCP file set; `--terreno-path` links packages for a backend-only file set; help lists the command.

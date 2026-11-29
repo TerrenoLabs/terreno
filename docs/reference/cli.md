@@ -35,6 +35,7 @@ terreno generate rest-cli --schema http://localhost:4000/openapi.json --out ./to
 | `generate form` | Form fields (`--field name:type:required:label=Label`) |
 | `generate admin` | Admin install snippets (`--model Model:/path:Display:field,field`) |
 | `bootstrap app` | Full-stack app files (`--name`, `--display-name`, `--dir`, `--description`, `--mcp-url`, `--terreno-path <checkout>`) |
+| `bootstrap mcp` | Backend-only MCP server files, no frontend (same flags as `bootstrap app`) |
 | `bootstrap rules` | Editor AI rules only (`--packages api,ui`) |
 | `validate schema --file` | Check a Mongoose schema against conventions |
 | `validate blocks --file` | Check a whole-reply YAML or JSON agent UI block document; same report and exit code as `terreno-blocks validate` (exit 1 when invalid; `--json` gives `ok: false`) |
@@ -67,7 +68,7 @@ terreno generate rest-cli --schema http://localhost:4000/openapi.json --out ./to
 
 Global flags: `--json`, `--help` / `-h`, `--version` / `-v`.
 
-Use `bootstrap app --terreno-path <checkout>` for unpublished Terreno versions. Run
+Use `bootstrap app --terreno-path <checkout>` (or `bootstrap mcp`) for unpublished Terreno versions. Run
 `bun run compile` in that checkout first. The command packs the app's Terreno dependencies
 and their transitive Terreno dependencies into `vendor/terreno`, then sets relative `file:`
 dependencies and overrides in both app manifests. JSON and text output list the linked packages;

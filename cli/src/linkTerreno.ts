@@ -100,6 +100,9 @@ export const prepareLinkTerreno = async ({
   for (const directory of ["backend", "frontend"]) {
     const path = `${directory}/package.json`;
     const file = files.find((candidate): boolean => candidate.path === path);
+    if (!file && directory === "frontend") {
+      continue;
+    }
     if (!file) {
       throw new Error(`Generated app is missing ${path}.`);
     }
@@ -122,6 +125,14 @@ export const prepareLinkTerreno = async ({
       throw new Error(
         `${name} has no dist directory. Run bun run compile in the Terreno checkout.`
       );
+    }
+    if (name === "@terreno/admin-spa") {
+      const server = join(dist, "server");
+      if (!existsSync(server) || !statSync(server).isDirectory()) {
+        throw new Error(
+          `${name} has no dist/server directory. Run bun run --cwd admin-spa build:web in the Terreno checkout.`
+        );
+      }
     }
     packagesToPack.push({directory: pkg.directory, name});
   }

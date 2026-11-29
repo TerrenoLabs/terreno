@@ -31,6 +31,10 @@ The generator is `generateMcpServerFiles` from `create-terreno-app/generateMcp`.
 - Two consent pages exist. With Claude identity off, `consentUrl` points at the console page at `/console/oauth/consent`: any signed-in console user can approve. With Claude identity on, every approval moves to the built-in page at `/oauth/consent`, and only an admin can approve there (`consentWhileEnabled.requireAdmin`).
 - Related: [Expose an MCP server safely](expose-mcp-server-safely.md) and [Enable MCP OAuth](enable-mcp-oauth.md).
 
+### Connect other clients (Cursor, Shade)
+
+Clients that register themselves (RFC 7591) are accepted only when their redirect URI's host is in `mcpOAuth.allowedRedirectHosts`. A client whose host is missing fails with "its sign-in doesn't let them register as a client". Add the exact host in `server.ts`; for Shade's grokbot that is `shade-api.nang.io`. To move an existing MCP server onto this stack, use the `migrate-to-terreno-mcp` skill.
+
 ## Control the server from the console
 
 Open `/console` > Configuration. Three switches live in the generated `AppConfiguration`:

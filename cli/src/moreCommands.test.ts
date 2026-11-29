@@ -181,6 +181,31 @@ describe("additional command branches", () => {
 });
 
 describe("terreno bootstrap mcp", () => {
+  it("refuses the app-only Expo flags and writes nothing", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "terreno-cli-mcp-"));
+    const io = createIo(dir);
+    const out = join(dir, "mcp");
+    expect(
+      await runCli(
+        [
+          "bootstrap",
+          "mcp",
+          "--name",
+          "my-mcp",
+          "--display-name",
+          "My MCP",
+          "--dir",
+          out,
+          "--expo",
+        ],
+        io
+      )
+    ).toBe(1);
+    expect(io.stderrLines.join("\n")).toContain("--expo only apply to bootstrap app.");
+    expect(existsSync(out)).toBe(false);
+    await rm(dir, {force: true, recursive: true});
+  });
+
   it("writes a backend-only file set and no frontend", async () => {
     const dir = await mkdtemp(join(tmpdir(), "terreno-cli-mcp-"));
     const io = createIo(dir);

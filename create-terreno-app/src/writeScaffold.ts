@@ -1,8 +1,10 @@
 import {existsSync, mkdirSync, readdirSync, statSync, writeFileSync} from "node:fs";
 import {dirname, relative, resolve} from "node:path";
 
+import {type ExpoPlatform, validateExpoFlags} from "./expoSetup.js";
 import {type BootstrapArgs, generateAllFiles, isValidAppName} from "./generate.js";
 import {generateMcpServerFiles} from "./generateMcp.js";
+import {quoteShellArgument} from "./shell.js";
 
 const ALLOWED_EXISTING_ENTRIES = new Set([".git", ".gitignore"]);
 
@@ -23,9 +25,15 @@ export interface WriteScaffoldResult {
 
 export interface ParsedCliArgs {
   appName?: string;
+  bundleId?: string;
   description?: string;
   displayName?: string;
   errors: string[];
+  /** Run the Expo setup (sign in, EAS project, build credentials) after writing files. */
+  expo: boolean;
+  expoAccount?: string;
+  expoPlatforms?: ExpoPlatform[];
+  /** Write the backend-only MCP server scaffold instead of the full app. */
   mcp: boolean;
   mcpServerUrl?: string;
   yes: boolean;
@@ -53,13 +61,6 @@ export const isTargetEmptyEnough = (targetPath: string): boolean => {
 
   const entries = readdirSync(targetPath);
   return entries.every((entry: string) => ALLOWED_EXISTING_ENTRIES.has(entry));
-};
-
-export const quoteShellArgument = (value: string): string => {
-  if (/^[A-Za-z0-9_./:@-]+$/.test(value)) {
-    return value;
-  }
-  return `'${value.replace(/'/g, "'\\''")}'`;
 };
 
 export const resolveScaffoldTarget = (args: {
@@ -115,12 +116,20 @@ export const formatMcpNextSteps = (targetPath: string): string[] => {
   ];
 };
 
+const VALUE_FLAGS = [
+  "--bundle-id",
+  "--description",
+  "--display-name",
+  "--expo-account",
+  "--expo-platform",
+  "--mcp-server-url",
+];
+
 export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
   const errors: string[] = [];
+  const values = new Map<string, string>();
   let appName: string | undefined;
-  let displayName: string | undefined;
-  let description: string | undefined;
-  let mcpServerUrl: string | undefined;
+  let expo = false;
   let mcp = false;
   let yes = false;
 
@@ -137,35 +146,18 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
       continue;
     }
 
-    if (token === "--display-name") {
-      const value = argv[index + 1];
-      if (!value || value.startsWith("-")) {
-        errors.push("--display-name requires a value");
-        continue;
-      }
-      displayName = value;
-      index += 1;
+    if (token === "--expo") {
+      expo = true;
       continue;
     }
 
-    if (token === "--description") {
+    if (VALUE_FLAGS.includes(token)) {
       const value = argv[index + 1];
       if (!value || value.startsWith("-")) {
-        errors.push("--description requires a value");
+        errors.push(`${token} requires a value`);
         continue;
       }
-      description = value;
-      index += 1;
-      continue;
-    }
-
-    if (token === "--mcp-server-url") {
-      const value = argv[index + 1];
-      if (!value || value.startsWith("-")) {
-        errors.push("--mcp-server-url requires a value");
-        continue;
-      }
-      mcpServerUrl = value;
+      values.set(token, value);
       index += 1;
       continue;
     }
@@ -183,6 +175,12 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
     appName = token;
   }
 
+  let displayName = values.get("--display-name");
+  const bundleId = values.get("--bundle-id");
+  const expoAccount = values.get("--expo-account");
+  const expoPlatform = values.get("--expo-platform");
+  const expoFlags = validateExpoFlags({bundleId, expo, expoAccount, expoPlatform});
+
   if (!appName) {
     errors.push("Missing required appName argument");
   }
@@ -195,13 +193,26 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
     errors.push("Missing required --display-name (or pass --yes to derive it from appName)");
   }
 
+  errors.push(...expoFlags.errors);
+
+  // The MCP scaffold has no Expo app, so the Expo flags have nothing to act on.
+  if (mcp && (expo || bundleId || expoAccount || expoPlatform)) {
+    errors.push(
+      "--expo, --bundle-id, --expo-account and --expo-platform cannot be used with --mcp"
+    );
+  }
+
   return {
     appName,
-    description,
+    bundleId,
+    description: values.get("--description"),
     displayName,
     errors,
+    expo,
+    expoAccount,
+    expoPlatforms: expoFlags.platforms,
     mcp,
-    mcpServerUrl,
+    mcpServerUrl: values.get("--mcp-server-url"),
     yes,
   };
 };
@@ -232,13 +243,15 @@ export const writeScaffold = (args: WriteScaffoldArgs): WriteScaffoldResult => {
     };
   }
 
-  const generate = args.mcp ? generateMcpServerFiles : generateAllFiles;
-  const files = generate({
+  const sharedArgs = {
     appDisplayName: args.appDisplayName,
     appName: args.appName,
     description: args.description,
     mcpServerUrl: args.mcpServerUrl,
-  });
+  };
+  const files = args.mcp
+    ? generateMcpServerFiles(sharedArgs)
+    : generateAllFiles({...sharedArgs, bundleId: args.bundleId});
 
   for (const file of files) {
     const filePath = resolve(targetPath, file.path);

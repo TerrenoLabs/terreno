@@ -25,6 +25,8 @@ export const API_SDK_SCRIPT =
 export interface BootstrapArgs {
   appName: string;
   appDisplayName: string;
+  /** Reverse-DNS id written as the iOS bundle identifier and the Android package. */
+  bundleId?: string;
   description?: string;
   mcpServerUrl?: string;
   /** Encode the display name as a JSON string literal in generated source (MCP scaffold only). */
@@ -546,7 +548,67 @@ export const generateBackendBiomeJsonc = (): string => {
 };
 
 export const generateBackendIndex = (): string => {
-  return `import "./server";
+  return `// instrument must load first: Sentry can only patch Express and Mongoose before they load.
+import "./instrument";
+import "./server";
+`;
+};
+
+export const generateBackendInstrument = (): string => {
+  return `// Starts Sentry or GlitchTip when SENTRY_DSN is set; does nothing (and never throws) without it.
+// Import it from the @terreno/api/sentry subpath, never the package root: the root loads Express
+// and Mongoose, which must not load before Sentry starts. The environment comes from NODE_ENV
+// (Pier sets it to production or staging); set SENTRY_ENVIRONMENT to override it.
+import {initErrorTracking} from "@terreno/api/sentry";
+
+initErrorTracking();
+`;
+};
+
+const generateFrontendErrorTracking = (): string => {
+  return `import {initErrorTracking} from "@terreno/syncdb/errorTracking";
+
+// Starts Sentry or GlitchTip when a DSN is configured: on web from /pier-config.js (pier.toml
+// public_env), then EXPO_PUBLIC_SENTRY_DSN; on native from EXPO_PUBLIC_SENTRY_DSN. Native also
+// needs @sentry/react-native installed. Without a DSN this does nothing.
+initErrorTracking();
+`;
+};
+
+const generatePierToml = (args: BootstrapArgs): string => {
+  const {appName} = args;
+  // Pier app names are 2-20 characters of a-z, 0-9 and -, and cannot end with a dash.
+  const trimmed = appName.slice(0, 20).replace(/-+$/, "");
+  const pierApp = trimmed.length >= 2 ? trimmed : `${trimmed}-app`;
+  return `# Pier manifest (https://github.com/joshgachnang/pier). Replace the example hostnames with
+# domains in your Pier's Cloudflare account, then deploy with Pier's deploy tool.
+app = ${JSON.stringify(pierApp)}
+domains = { production = ["${appName}.example.com"], staging = ["staging.${appName}.example.com"] }
+
+[services.api]
+root = "backend"
+kind = "bundle"
+build = "bun build src/index.ts --target bun --outdir dist"
+run = "dist/index.js"
+health = "/health"
+memory = "512M"
+# SENTRY_DSN is a backend secret: set it with Pier's env_set, not here.
+# This is one bundled file, so Sentry's automatic Express and Mongoose patching may not apply;
+# captured exceptions and the API error middleware still report. See docs/how-to/error-tracking.md.
+
+[static.web]
+root = "frontend"
+# @terreno/syncdb reads the API URL at build time, so it is set here. Use your API hostname.
+build = "EXPO_PUBLIC_API_URL=https://api.${appName}.example.com bunx expo export --platform web"
+output = "dist"
+clean_urls = true
+rewrites = [{ source = "/(.*)", destination = "/+not-found.html" }]
+# Public values the web app reads at runtime from /pier-config.js. A web DSN is public by design.
+# Fill in each environment's DSN; blank means error tracking is off for that environment.
+public_env = { staging = { EXPO_PUBLIC_SENTRY_DSN = "" }, production = { EXPO_PUBLIC_SENTRY_DSN = "" } }
+
+[database]
+mongo = true
 `;
 };
 
@@ -1378,7 +1440,7 @@ const generateFrontendPackageJson = (args: BootstrapArgs): string => {
 };
 
 const generateFrontendAppJson = (args: BootstrapArgs): string => {
-  const {appDisplayName, appName} = args;
+  const {appDisplayName, appName, bundleId} = args;
   return JSON.stringify(
     {
       // No icon/splash/favicon keys: Expo falls back to its built-in defaults, so a freshly
@@ -1388,7 +1450,9 @@ const generateFrontendAppJson = (args: BootstrapArgs): string => {
         experiments: {
           typedRoutes: true,
         },
+        ...(bundleId ? {android: {package: bundleId}} : {}),
         ios: {
+          ...(bundleId ? {bundleIdentifier: bundleId} : {}),
           supportsTablet: true,
         },
         name: appDisplayName,
@@ -1402,6 +1466,36 @@ const generateFrontendAppJson = (args: BootstrapArgs): string => {
           bundler: "metro",
           output: "static",
         },
+      },
+    },
+    null,
+    2
+  );
+};
+
+const generateFrontendEasJson = (): string => {
+  // Build profiles for EAS Build. `appVersionSource: remote` lets EAS own the build number,
+  // which `autoIncrement` then bumps on every production build.
+  return JSON.stringify(
+    {
+      build: {
+        development: {
+          developmentClient: true,
+          distribution: "internal",
+        },
+        preview: {
+          distribution: "internal",
+        },
+        production: {
+          autoIncrement: true,
+        },
+      },
+      cli: {
+        appVersionSource: "remote",
+        version: ">= 27.0.0",
+      },
+      submit: {
+        production: {},
       },
     },
     null,
@@ -1462,6 +1556,13 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     } catch {
       // jspdf is not installed — let Metro report the failure itself.
     }
+  }
+
+  // @sentry/react-native is not installed in this scaffold, and @terreno/syncdb/errorTracking
+  // imports it on native. An empty module makes the helper report "no SDK" instead of failing
+  // the bundle. To report from iOS and Android, install it and delete this branch.
+  if (moduleName === "@sentry/react-native" || moduleName.startsWith("@sentry/react-native/")) {
+    return {type: "empty"};
   }
 
   return defaultResolveRequest
@@ -1681,7 +1782,8 @@ export const usePatchAuthMeMutation = (
 };
 
 const generateFrontendRootLayout = (_args: BootstrapArgs): string => {
-  return `import {SessionProvider, useSession} from "@terreno/syncdb/auth";
+  return `import "@/lib/errorTracking";
+import {SessionProvider, useSession} from "@terreno/syncdb/auth";
 import {baseUrl} from "@terreno/syncdb/config";
 import {ApiClientProvider, SyncDbProvider} from "@terreno/syncdb/react";
 import {Spinner, TerrenoProvider} from "@terreno/ui";
@@ -2364,6 +2466,9 @@ TOKEN_SECRET=
 TOKEN_ISSUER=
 REFRESH_TOKEN_SECRET=
 SESSION_SECRET=
+# Error tracking: a Sentry or GlitchTip DSN. Blank turns it off. Backend only; the web DSN goes in
+# pier.toml public_env (EXPO_PUBLIC_SENTRY_DSN).
+SENTRY_DSN=
 PORT=8080
 NODE_ENV=production
 `;
@@ -2374,6 +2479,9 @@ const generateFrontendEnvExample = (): string => {
 # EXPO_PUBLIC_* is inlined at export time — set before \`bun expo export --platform web\`.
 
 EXPO_PUBLIC_API_URL=https://api.example.com
+# Error tracking (web): on Pier set the DSN in pier.toml public_env instead, so one build serves
+# staging and production. Native builds read it from here.
+# EXPO_PUBLIC_SENTRY_DSN=
 `;
 };
 
@@ -2643,6 +2751,7 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generateRootGitignore(), path: ".gitignore"},
     {content: generateRootReadme(args), path: "README.md"},
     {content: generateRootDockerignore(), path: ".dockerignore"},
+    {content: generatePierToml(args), path: "pier.toml"},
     {content: generateRootDockerfile(), path: "Dockerfile"},
     {content: generateCursorRules(args), path: ".cursorrules"},
     {content: generateEditorMcpConfig(args), path: ".cursor/mcp.json"},
@@ -2654,6 +2763,7 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generateBackendTsConfig(), path: `${backendDir}/tsconfig.json`},
     {content: generateBackendBiomeJsonc(), path: `${backendDir}/biome.jsonc`},
     {content: generateBackendIndex(), path: `${backendDir}/src/index.ts`},
+    {content: generateBackendInstrument(), path: `${backendDir}/src/instrument.ts`},
     {content: generateBackendAccess(), path: `${backendDir}/src/access.ts`},
     {content: generateBackendServer(args), path: `${backendDir}/src/server.ts`},
     {content: generateBackendDatabase(args), path: `${backendDir}/src/utils/database.ts`},
@@ -2687,6 +2797,7 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     // Frontend files
     {content: generateFrontendPackageJson(args), path: `${frontendDir}/package.json`},
     {content: generateFrontendAppJson(args), path: `${frontendDir}/app.json`},
+    {content: generateFrontendEasJson(), path: `${frontendDir}/eas.json`},
     {content: generateFrontendTsConfig(), path: `${frontendDir}/tsconfig.json`},
     {content: generateFrontendMetroConfig(), path: `${frontendDir}/metro.config.js`},
     {content: generateFrontendBiomeJsonc(), path: `${frontendDir}/biome.jsonc`},
@@ -2710,6 +2821,7 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generateFrontendApiClient(), path: `${frontendDir}/store/apiClient.ts`},
     {content: generateFrontendApiSdk(), path: `${frontendDir}/store/apiSdk.ts`},
     {content: generateFrontendBetterAuthLib(args), path: `${frontendDir}/lib/betterAuth.ts`},
+    {content: generateFrontendErrorTracking(), path: `${frontendDir}/lib/errorTracking.ts`},
     {content: generateFrontendSyncDb(args), path: `${frontendDir}/store/syncdb.ts`},
     {content: generateFrontendTheme(), path: `${frontendDir}/constants/theme.ts`},
     {content: generateFrontendUtilsIndex(), path: `${frontendDir}/utils/index.ts`},

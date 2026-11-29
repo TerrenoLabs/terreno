@@ -25,6 +25,14 @@ describe("parseCliArgs --mcp", () => {
     assert.isEmpty(parsed.errors);
   });
 
+  test("rejects the Expo flags with --mcp", () => {
+    const parsed = parseCliArgs(["my-mcp", "--mcp", "--yes", "--bundle-id", "com.example.mcp"]);
+    assert.include(
+      parsed.errors,
+      "--expo, --bundle-id, --expo-account and --expo-platform cannot be used with --mcp"
+    );
+  });
+
   test("defaults mcp to false", () => {
     const parsed = parseCliArgs(["my-app", "--yes"]);
     assert.isFalse(parsed.mcp);

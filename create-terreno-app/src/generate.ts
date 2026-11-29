@@ -27,7 +27,48 @@ export interface BootstrapArgs {
   appDisplayName: string;
   description?: string;
   mcpServerUrl?: string;
+  /** Encode the display name as a JSON string literal in generated source (MCP scaffold only). */
+  safeLabels?: boolean;
 }
+
+/** Explicit seed inputs so a caller never edits generated text by matching it. */
+export interface SeedOptions {
+  /** TypeScript expression for the admin email used by the organization step. */
+  adminEmailExpression: string;
+  /** Error title when that admin does not exist. */
+  missingAdminMessage: string;
+  /** Replaces the `SEED_USERS` declaration. */
+  usersBlock: string;
+}
+
+const DEFAULT_SEED_OPTIONS: SeedOptions = {
+  adminEmailExpression: '"admin@example.com"',
+  missingAdminMessage: "Default organization requires admin@example.com",
+  usersBlock: `const SEED_USERS = [
+  {
+    admin: false,
+    email: "test@example.com",
+    name: "Test User",
+    password: "testpassword123",
+  },
+  {
+    admin: true,
+    email: "admin@example.com",
+    name: "Admin User",
+    password: "testpassword123",
+  },
+];
+`,
+};
+
+const APP_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+
+/** Whether the name is the kebab-case slug every generator and the CLI require. */
+export const isValidAppName = (appName: string): boolean => APP_NAME_PATTERN.test(appName);
+
+/** The display name as a quoted source literal; the default stays the raw interpolation. */
+const quoteLabel = (args: BootstrapArgs): string =>
+  args.safeLabels ? JSON.stringify(args.appDisplayName) : `"${args.appDisplayName}"`;
 
 export interface GeneratedFile {
   path: string;
@@ -690,8 +731,10 @@ export const connectToMongoDB = async (): Promise<void> => {
 `;
 };
 
-export const generateBackendSeed = (args: BootstrapArgs): string => {
-  const {appDisplayName} = args;
+export const generateBackendSeed = (
+  args: BootstrapArgs,
+  seedOptions: SeedOptions = DEFAULT_SEED_OPTIONS
+): string => {
   return `import {
   APIError,
   createBetterAuth,
@@ -711,21 +754,7 @@ import {User} from "../models/user";
 import {buildBetterAuthConfig} from "../utils/betterAuthConfig";
 import {connectToMongoDB} from "../utils/database";
 
-const SEED_USERS = [
-  {
-    admin: false,
-    email: "test@example.com",
-    name: "Test User",
-    password: "testpassword123",
-  },
-  {
-    admin: true,
-    email: "admin@example.com",
-    name: "Admin User",
-    password: "testpassword123",
-  },
-];
-
+${seedOptions.usersBlock}
 const seedSteps: SeedStep[] = [
   {
     description: "Create login-ready development users and reconcile profile fields",
@@ -781,27 +810,27 @@ const seedSteps: SeedStep[] = [
     name: "organization",
     run: async (context) => {
       await access.roles.seedDefaults();
-      const existing = await Organization.findOneOrNone({name: ${JSON.stringify(appDisplayName)}});
+      const existing = await Organization.findOneOrNone({name: ${quoteLabel(args)}});
       if (context.dryRun) {
         context.changes.push({
           change: existing ? "updated" : "created",
           count: 1,
-          key: JSON.stringify({name: ${JSON.stringify(appDisplayName)}}),
+          key: JSON.stringify({name: ${quoteLabel(args)}}),
           model: Organization.modelName,
         });
         return;
       }
-      const admin = await User.findByEmail("admin@example.com");
+      const admin = await User.findByEmail(${seedOptions.adminEmailExpression});
       if (!admin) {
         throw new APIError({
           status: 500,
-          title: "Default organization requires admin@example.com",
+          title: ${JSON.stringify(seedOptions.missingAdminMessage)},
         });
       }
       const organization =
         existing ??
         (await Organization.create({
-          name: ${JSON.stringify(appDisplayName)},
+          name: ${quoteLabel(args)},
           ownerId: admin._id,
         }));
       const membership = await Membership.findOneOrNone({
@@ -1103,14 +1132,13 @@ User.findByEmail = async function (email: string): Promise<UserDocument | null> 
 };
 
 export const generateBackendAppConfiguration = (args: BootstrapArgs): string => {
-  const {appDisplayName} = args;
   return `import {configurationPlugin, createdUpdatedPlugin} from "@terreno/api";
 import mongoose, {Schema} from "mongoose";
 
 const generalSchema = new Schema(
   {
     appName: {
-      default: ${JSON.stringify(appDisplayName)},
+      default: ${quoteLabel(args)},
       description: "Display name of the application",
       type: String,
     },

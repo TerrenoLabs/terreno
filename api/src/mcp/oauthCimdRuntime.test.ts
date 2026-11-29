@@ -240,6 +240,31 @@ describe("mcpOAuth.clientIdMetadataDocuments.isEnabled runtime switch", () => {
     expect(restored.status).toBe(200);
   });
 
+  it("refuses a stored URL client once its URL leaves the allowlist, even while the switch is on", async () => {
+    const owner = await createOwner(app);
+    const {challenge, verifier} = createPkce();
+    const start = await authorize(app, CLAUDE_AI, challenge);
+    const approved = await approveAs(app, new URL(start.headers.location).pathname, owner);
+    const code = new URL(approved.headers.location).searchParams.get("code") as string;
+    const tokens = await exchange(app, code, verifier);
+    expect(tokens.status).toBe(200);
+    expect(await McpOAuthClient.findOneOrNone({clientId: CLAUDE_AI})).not.toBeNull();
+
+    const narrowed = buildApp({cimd: {allowedClientIds: []}});
+    const again = await authorize(narrowed, CLAUDE_AI, createPkce().challenge);
+    const refreshed = await refresh(narrowed, tokens.body.refresh_token);
+
+    expect(again.status).toBe(400);
+    expect(again.body).toEqual({error: "invalid_request", error_description: "Unknown client_id"});
+    expect(refreshed.status).toBe(401);
+    expect(refreshed.body.error).toBe("invalid_client");
+    const mcp = await supertest(narrowed)
+      .post("/mcp")
+      .set("Authorization", `Bearer ${tokens.body.access_token}`)
+      .send({id: 1, jsonrpc: "2.0", method: "tools/list"});
+    expect(mcp.status).toBe(401);
+  });
+
   it("refuses the authorization-code exchange at the token route while off", async () => {
     const owner = await createOwner(app);
     const {challenge, verifier} = createPkce();

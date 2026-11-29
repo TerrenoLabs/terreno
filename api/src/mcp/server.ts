@@ -23,8 +23,7 @@ import {
 } from "./auth";
 import {canUseMcpTool} from "./grantAccess";
 import {
-  isCimdActive,
-  isCimdClientId,
+  isCimdClientRefused,
   isMcpOAuthActive,
   type ResolvedMcpOAuthOptions,
   sendMcpOAuthChallenge,
@@ -179,7 +178,7 @@ const isOAuthCredentialRefused = async (
   if (auth?.credential !== "oauth" || !auth.oauthClientId) {
     return false;
   }
-  return isCimdClientId(oauth, auth.oauthClientId) && !(await isCimdActive(oauth));
+  return isCimdClientRefused(oauth, auth.oauthClientId);
 };
 
 /** Permission functions and hooks read the caller's credential type from the request context. */

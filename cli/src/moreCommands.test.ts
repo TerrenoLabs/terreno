@@ -236,6 +236,21 @@ describe("terreno bootstrap mcp", () => {
     expect(io.stderrLines.join("\n")).toContain("terreno bootstrap <app|mcp|rules>");
   });
 
+  it("rejects a name outside kebab-case and writes nothing", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "terreno-cli-mcp-"));
+    const io = createIo(dir);
+    const out = join(dir, "mcp");
+    expect(
+      await runCli(
+        ["bootstrap", "mcp", "--name", 'x"; bad', "--display-name", "My MCP", "--dir", out],
+        io
+      )
+    ).toBe(1);
+    expect(io.stderrLines.join("\n")).toContain("Invalid --name");
+    expect(existsSync(out)).toBe(false);
+    await rm(dir, {force: true, recursive: true});
+  });
+
   it("rejects an empty --terreno-path with the same message as bootstrap app", async () => {
     const dir = await mkdtemp(join(tmpdir(), "terreno-cli-mcp-"));
     const appIo = createIo(dir);

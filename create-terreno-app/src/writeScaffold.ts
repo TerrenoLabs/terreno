@@ -1,11 +1,10 @@
 import {existsSync, mkdirSync, readdirSync, statSync, writeFileSync} from "node:fs";
 import {dirname, relative, resolve} from "node:path";
 
-import {type BootstrapArgs, generateAllFiles} from "./generate.js";
+import {type BootstrapArgs, generateAllFiles, isValidAppName} from "./generate.js";
 import {generateMcpServerFiles} from "./generateMcp.js";
 
 const ALLOWED_EXISTING_ENTRIES = new Set([".git", ".gitignore"]);
-const APP_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
 export interface WriteScaffoldArgs extends BootstrapArgs {
   /** Directory that will contain `<appName>/`. Defaults to `process.cwd()`. */
@@ -40,9 +39,7 @@ export const deriveDisplayName = (appName: string): string => {
     .join(" ");
 };
 
-export const isValidAppName = (appName: string): boolean => {
-  return APP_NAME_PATTERN.test(appName);
-};
+export {isValidAppName};
 
 export const isTargetEmptyEnough = (targetPath: string): boolean => {
   if (!existsSync(targetPath)) {
@@ -114,7 +111,7 @@ export const formatMcpNextSteps = (targetPath: string): string[] => {
     "# Start MongoDB as a replica set",
     `cd ${quotedTargetPath}/backend && bun run seed`,
     `cd ${quotedTargetPath}/backend && bun run dev`,
-    "# Open http://localhost:4000/console and sign in with the seeded admin (see backend/.env)",
+    "# Open http://localhost:4000/console and sign in as admin@example.com / testpassword123 (development defaults; set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD to choose your own)",
   ];
 };
 

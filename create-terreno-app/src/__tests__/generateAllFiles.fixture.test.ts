@@ -3,9 +3,14 @@ import {createHash} from "node:crypto";
 import {assert} from "chai";
 import {generateAllFiles, PACKAGE_VERSION} from "../generate.js";
 import fixture from "./fixtures/generateAllFiles.fixture.json" with {type: "json"};
+import punctuationFixture from "./fixtures/generateAllFiles.punctuation.fixture.json" with {
+  type: "json",
+};
 
-const hashAll = (): Record<string, string> => {
-  const files = generateAllFiles({appDisplayName: "X", appName: "x"});
+const PUNCTUATED_LABEL = `Tom's "Cafe" & Co`;
+
+const hashAll = (appDisplayName = "X"): Record<string, string> => {
+  const files = generateAllFiles({appDisplayName, appName: "x"});
   const sorted = [...files].sort((a, b) => a.path.localeCompare(b.path));
   const result: Record<string, string> = {};
   for (const file of sorted) {
@@ -25,6 +30,16 @@ describe("generateAllFiles output is unchanged", () => {
     const actual = hashAll();
     const changed = Object.keys(fixture).filter(
       (path) => actual[path] !== (fixture as Record<string, string>)[path]
+    );
+    assert.deepEqual(changed, [], `changed files: ${changed.join(", ")}`);
+  });
+});
+
+describe("generateAllFiles output for a punctuated label is unchanged", () => {
+  test("every file hashes to the value produced before the MCP generator existed", () => {
+    const actual = hashAll(PUNCTUATED_LABEL);
+    const changed = Object.keys(punctuationFixture).filter(
+      (path) => actual[path] !== (punctuationFixture as Record<string, string>)[path]
     );
     assert.deepEqual(changed, [], `changed files: ${changed.join(", ")}`);
   });

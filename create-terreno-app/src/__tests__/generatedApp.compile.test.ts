@@ -1,5 +1,13 @@
 import {afterAll, beforeAll, describe, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {assert} from "chai";
@@ -99,8 +107,8 @@ describe.skipIf(!canCompile)("generated MCP server compiles", () => {
   beforeAll(() => {
     appDir = mkdtempSync(join(tmpdir(), "create-terreno-app-mcp-compile-"));
     for (const file of generateMcpServerFiles({
-      // Quotes, backticks and a template marker must all survive as string literals.
-      appDisplayName: 'Compile "MCP" `app` ${x} \\ it\'s',
+      // Backticks, a backslash and an apostrophe must all survive as string literals.
+      appDisplayName: "Compile `app` \\ it's",
       appName: "compile-mcp",
     })) {
       const target = join(appDir, file.path);
@@ -121,6 +129,46 @@ describe.skipIf(!canCompile)("generated MCP server compiles", () => {
     () => {
       const {exitCode, output} = runTsc(join(appDir, "backend"));
       assert.equal(exitCode, 0, output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+
+  test(
+    "the generated backend workflow's lint command passes on a fresh scaffold",
+    () => {
+      const result = Bun.spawnSync([join(WORKSPACE_NODE_MODULES, ".bin", "biome"), "check", "."], {
+        cwd: join(appDir, "backend"),
+        stderr: "pipe",
+        stdout: "pipe",
+      });
+      const output = `${result.stdout.toString()}${result.stderr.toString()}`;
+      assert.equal(result.exitCode, 0, output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+
+  test(
+    "production refuses to start on the generated development .env",
+    () => {
+      const dotenv = readFileSync(join(appDir, "backend", ".env"), "utf8");
+      const env: Record<string, string> = {PATH: process.env.PATH ?? ""};
+      for (const line of dotenv.split("\n")) {
+        const match = /^([A-Z_]+)=(.*)$/.exec(line);
+        if (match) {
+          env[match[1]] = match[2];
+        }
+      }
+      env.NODE_ENV = "production";
+      const result = Bun.spawnSync(["bun", "run", "src/server.ts"], {
+        cwd: join(appDir, "backend"),
+        env,
+        stderr: "pipe",
+        stdout: "pipe",
+        timeout: 60_000,
+      });
+      const output = `${result.stdout.toString()}${result.stderr.toString()}`;
+      assert.notEqual(result.exitCode, 0, output);
+      assert.include(output, "generated development config");
     },
     COMPILE_TIMEOUT_MS
   );

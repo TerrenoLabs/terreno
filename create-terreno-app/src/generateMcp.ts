@@ -23,15 +23,27 @@ import {
   generateRootDockerfile,
   generateRootDockerignore,
   generateRootGitignore,
+  isValidAppName,
   MONGODB_VERSION,
   MONGOOSE_VERSION,
   PACKAGE_VERSION,
 } from "./generate.js";
 
+/**
+ * Rewrites text in a template shared with the full-app generator, whose output must not change.
+ * It throws when the text is gone, so a drifting template fails here instead of shipping stale.
+ */
+const mustReplace = (content: string, from: string, to: string): string => {
+  if (!content.includes(from)) {
+    throw new Error(`MCP scaffold: shared template no longer contains ${JSON.stringify(from)}`);
+  }
+  return content.replace(from, () => to);
+};
+
 const TERRENO_DEP_VERSION = `^${PACKAGE_VERSION}`;
 
 const generateMcpBackendPackageJson = (args: BootstrapArgs): string =>
-  JSON.stringify(
+  `${JSON.stringify(
     {
       dependencies: {
         "@terreno/admin-backend": TERRENO_DEP_VERSION,
@@ -73,7 +85,7 @@ const generateMcpBackendPackageJson = (args: BootstrapArgs): string =>
     },
     null,
     2
-  );
+  )}\n`;
 
 const generateMcpBetterAuthConfig = (args: BootstrapArgs): string => {
   const {appDisplayName, appName} = args;
@@ -179,7 +191,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
     passkey: buildPasskeyConfig(),
     publicAppUrl: getPublicApiUrl(),
     secret,
-    signUp: {mode: "closed", isOpen: isSignUpOpen},
+    signUp: {isOpen: isSignUpOpen, mode: "closed"},
     trustedOrigins: [...APP_SCHEMES, ...getWebOrigins()],
     twoFactor: {issuer: APP_NAME, trustDeviceDays: 30},
   };
@@ -204,6 +216,8 @@ SESSION_SECRET=${secret()}
 PORT=4000
 # TerrenoApp registers POST /__terreno/browser-logs (terreno-mcp-local read_logs) only in development.
 NODE_ENV=development
+# Marks this file as development-only: the server refuses to start in production while it is set.
+TERRENO_DEV_ENV=generated
 `;
 };
 
@@ -235,11 +249,11 @@ NODE_ENV=production
 `;
 };
 
-const SEED_USERS_BLOCK = /const SEED_USERS = \[[\s\S]*?\n\];\n/;
-
 const generateMcpSeed = (args: BootstrapArgs): string => {
-  const seed = generateBackendSeed(args);
-  const usersBlock = `// Production never falls back to a known password.
+  const seed = generateBackendSeed(args, {
+    adminEmailExpression: "SEED_ADMIN.email",
+    missingAdminMessage: "Default organization requires the seed admin",
+    usersBlock: `// Production never falls back to a known password.
 const getSeedAdmin = (): {email: string; password: string} => {
   const email = process.env.SEED_ADMIN_EMAIL;
   const password = process.env.SEED_ADMIN_PASSWORD;
@@ -261,14 +275,45 @@ const SEED_USERS = [
     password: SEED_ADMIN.password,
   },
 ];
-`;
-  return seed
-    .replace(SEED_USERS_BLOCK, () => usersBlock)
-    .replace('User.findByEmail("admin@example.com")', "User.findByEmail(SEED_ADMIN.email)")
-    .replace(
-      "Default organization requires admin@example.com",
-      "Default organization requires the seed admin"
-    );
+`,
+  });
+  return mustReplace(
+    seed,
+    "  seedBetterAuthUser,\n  type SeedStep,\n",
+    "  type SeedStep,\n  seedBetterAuthUser,\n"
+  );
+};
+
+// Shared full-app templates, rewritten to what \`biome check\` accepts: the full-app output stays put.
+const mcpModelPlugins = (): string =>
+  mustReplace(
+    generateBackendModelPlugins(),
+    `import {
+  createdUpdatedPlugin,
+  findExactlyOne,
+  findOneOrNone,
+  isDeletedPlugin,
+} from "@terreno/api";`,
+    'import {createdUpdatedPlugin, findExactlyOne, findOneOrNone, isDeletedPlugin} from "@terreno/api";'
+  );
+
+const mcpUserRoutes = (): string =>
+  mustReplace(
+    generateBackendUserRoutes(),
+    'import {Permissions, modelRouter} from "@terreno/api";',
+    'import {modelRouter, Permissions} from "@terreno/api";'
+  );
+
+// The default URI sits in its own constant so the line never depends on the app name's length.
+const mcpDatabase = (args: BootstrapArgs): string => {
+  const dbName = args.appName.replace(/-/g, "_");
+  return mustReplace(
+    generateBackendDatabase(args),
+    `  const mongoURI =
+    process.env.MONGO_URI || "mongodb://127.0.0.1:27017/${dbName}?replicaSet=rs0";`,
+    `  const defaultURI = "mongodb://127.0.0.1:27017/${dbName}?replicaSet=rs0";
+  const mongoURI = process.env.MONGO_URI || defaultURI;`
+  );
 };
 
 const generateMcpAppConfiguration = (args: BootstrapArgs): string =>
@@ -321,22 +366,30 @@ export interface AppConfigDocument {`
 }`
     )
     .replace(
-      `    debug: {
+      `    general: {
+      description: "General application settings",
+      type: generalSchema,
+    },
+    debug: {
       description: "Debug and diagnostic settings",
       type: debugSchema,
     },
 `,
-      `    debug: {
+      `    auth: {
+      description: "Account sign-up settings",
+      type: authSchema,
+    },
+    debug: {
       description: "Debug and diagnostic settings",
       type: debugSchema,
+    },
+    general: {
+      description: "General application settings",
+      type: generalSchema,
     },
     mcp: {
       description: "MCP server connection settings",
       type: mcpSchema,
-    },
-    auth: {
-      description: "Account sign-up settings",
-      type: authSchema,
     },
 `
     );
@@ -438,8 +491,8 @@ const generateMcpBackendAccess =
   (): string => `import {mcpAdminStatements} from "@terreno/admin-backend";
 import {
   createAccess,
-  terrenoStatements,
   type UserModel as TerrenoAuthUserModel,
+  terrenoStatements,
 } from "@terreno/api";
 import mongoose from "mongoose";
 
@@ -461,18 +514,18 @@ const generateMcpBackendTools = (): string => `import {registerMCPTool, z} from 
 // Sample tool: replace it with your own. Every tool receives the authenticated caller.
 export const registerWhoamiTool = (): void => {
   registerMCPTool({
-  access: "read",
-  description: "Return the id and email of the authenticated caller.",
-  handler: async (_args, user) => {
-    if (!user) {
-      return {content: [{text: "Authentication required", type: "text"}], isError: true};
-    }
-    return {
-      content: [{text: JSON.stringify({email: user.email, id: String(user.id)}), type: "text"}],
-    };
-  },
-  name: "whoami",
-  zodSchema: z.object({}),
+    access: "read",
+    description: "Return the id and email of the authenticated caller.",
+    handler: async (_args, user) => {
+      if (!user) {
+        return {content: [{text: "Authentication required", type: "text"}], isError: true};
+      }
+      return {
+        content: [{text: JSON.stringify({email: user.email, id: String(user.id)}), type: "text"}],
+      };
+    },
+    name: "whoami",
+    zodSchema: z.object({}),
   });
 };
 `;
@@ -481,7 +534,6 @@ const generateMcpBackendServer = (
   args: BootstrapArgs
 ): string => `import {AdminApp, mcpAdminModels, mcpAdminScripts} from "@terreno/admin-backend";
 import {AdminSpaServeApp} from "@terreno/admin-spa";
-import {HealthApp} from "@terreno/api-health";
 import {
   AccountSecurityApp,
   AuditApp,
@@ -491,28 +543,37 @@ import {
   TerrenoApp,
   type UserModel as TerrenoAuthUserModel,
 } from "@terreno/api";
+import {HealthApp} from "@terreno/api-health";
 import type express from "express";
-import mongoose from "mongoose";
+import mongoose, {type Model} from "mongoose";
 import {access} from "./access";
 import {userRouter} from "./api/users";
+import {registerWhoamiTool} from "./mcp/tools";
 import {AppConfiguration} from "./models/appConfiguration";
 import {organizationSettingsSchema} from "./models/organizationSettings";
 import {User} from "./models/user";
-import {registerWhoamiTool} from "./mcp/tools";
 import "./types/models/organizationSettingsTypes";
 import {APP_NAME, buildBetterAuthConfig, getWebOrigins} from "./utils/betterAuthConfig";
 import {connectToMongoDB} from "./utils/database";
-import {
-  clearSettingsCache,
-  isClaudeIdentityEnabled,
-  isOAuthEnabled,
-} from "./utils/settings";
+import {clearSettingsCache, isClaudeIdentityEnabled, isOAuthEnabled} from "./utils/settings";
 
 const isDeployed = process.env.NODE_ENV === "production";
-const publicApiUrl = process.env.PUBLIC_API_URL ?? "http://localhost:4000";
+// Trailing slashes are dropped so every URL built from this origin stays under its mounted path.
+const publicApiUrl = (process.env.PUBLIC_API_URL ?? "http://localhost:4000").replace(/\\/+$/, "");
 
 if (isDeployed && !process.env.PUBLIC_API_URL) {
   throw new Error("PUBLIC_API_URL is required in production");
+}
+
+// Production never runs on the generated development .env: it marks itself, and its
+// localhost origin is never a valid public issuer.
+if (isDeployed && process.env.TERRENO_DEV_ENV === "generated") {
+  throw new Error(
+    "backend/.env is the generated development config: configure production env instead"
+  );
+}
+if (isDeployed && /^https?:\\/\\/(localhost|127\\.0\\.0\\.1|\\[::1\\])(:|\\/|$)/.test(publicApiUrl)) {
+  throw new Error("PUBLIC_API_URL must be this server's public https origin in production");
 }
 
 // Production never runs on a development .env: every secret is set on purpose.
@@ -569,8 +630,8 @@ export const start = async (skipListen = false): Promise<express.Application> =>
       isEnabled: isOAuthEnabled,
       issuer: publicApiUrl,
     },
-    mcpRequireAuth: true,
     mcpRequestLog: {enabled: true, retentionDays: 30},
+    mcpRequireAuth: true,
     mcpServiceTokens: {enabled: true, publicMcpUrl: publicApiUrl},
     mcpToolSettings: true,
     organizations: {
@@ -578,8 +639,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
     },
     rateLimit: isDeployed ? {trustProxy: 1} : false,
     skipListen,
-    // biome-ignore lint/suspicious/noExplicitAny: User model type mismatch
-    userModel: User as any,
+    userModel: User as unknown as TerrenoAuthUserModel,
   }).configure(AppConfiguration, {postUpdate: clearSettingsCache});
 
   if (betterAuthConfig) {
@@ -615,8 +675,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
           {
             displayName: "Users",
             listFields: ["email", "name", "admin", "created"],
-            // biome-ignore lint/suspicious/noExplicitAny: User model type mismatch
-            model: User as any,
+            model: User as unknown as Model<unknown>,
             routePath: "/users",
           },
           ...mcpAdminModels({requestLog: true, toolSettings: true}),
@@ -707,7 +766,14 @@ bun run dev   # port 4000: /mcp, /console, /health
 - Use interfaces over types
 `;
 
-export const generateMcpServerFiles = (args: BootstrapArgs): GeneratedFile[] => {
+export const generateMcpServerFiles = (input: BootstrapArgs): GeneratedFile[] => {
+  if (!isValidAppName(input.appName)) {
+    throw new Error(
+      `Invalid app name "${input.appName}": use lowercase letters, numbers and hyphens, starting with a letter.`
+    );
+  }
+  // The display name lands in generated source, so every template encodes it as a string literal.
+  const args: BootstrapArgs = {...input, safeLabels: true};
   const backendDir = "backend";
   return [
     {content: generateRootGitignore(), path: ".gitignore"},
@@ -725,7 +791,7 @@ export const generateMcpServerFiles = (args: BootstrapArgs): GeneratedFile[] => 
     {content: generateMcpBackendAccess(), path: `${backendDir}/src/access.ts`},
     {content: generateMcpBackendServer(args), path: `${backendDir}/src/server.ts`},
     {content: generateMcpBackendTools(), path: `${backendDir}/src/mcp/tools.ts`},
-    {content: generateBackendDatabase(args), path: `${backendDir}/src/utils/database.ts`},
+    {content: mcpDatabase(args), path: `${backendDir}/src/utils/database.ts`},
     {content: generateMcpSeed(args), path: `${backendDir}/src/scripts/seed.ts`},
     {
       content: generateMcpBetterAuthConfig(args),
@@ -738,7 +804,7 @@ export const generateMcpServerFiles = (args: BootstrapArgs): GeneratedFile[] => 
     {content: generateMcpSettings(), path: `${backendDir}/src/utils/settings.ts`},
     {content: generateMcpEnv(args), path: `${backendDir}/.env`},
     {content: generateMcpEnvExample(args), path: `${backendDir}/.env.example`},
-    {content: generateBackendModelPlugins(), path: `${backendDir}/src/models/modelPlugins.ts`},
+    {content: mcpModelPlugins(), path: `${backendDir}/src/models/modelPlugins.ts`},
     {content: generateBackendUserModel(), path: `${backendDir}/src/models/user.ts`},
     {
       content: generateBackendOrganizationSettings(),
@@ -749,7 +815,7 @@ export const generateMcpServerFiles = (args: BootstrapArgs): GeneratedFile[] => 
       path: `${backendDir}/src/models/appConfiguration.ts`,
     },
     {content: generateBackendModelsIndex(), path: `${backendDir}/src/models/index.ts`},
-    {content: generateBackendUserRoutes(), path: `${backendDir}/src/api/users.ts`},
+    {content: mcpUserRoutes(), path: `${backendDir}/src/api/users.ts`},
     {content: generateBackendTypes(), path: `${backendDir}/src/types/index.ts`},
     {content: generateBackendTypesModels(), path: `${backendDir}/src/types/models/index.ts`},
     {content: generateBackendUserTypes(), path: `${backendDir}/src/types/models/userTypes.ts`},

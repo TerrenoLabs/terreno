@@ -120,15 +120,17 @@ export const prepareLinkTerreno = async ({
     for (const dependency of terrenoDependencies(pkg.manifest)) {
       closure.add(dependency);
     }
-    const dist = join(pkg.directory, "dist");
-    if (!existsSync(dist) || !statSync(dist).isDirectory()) {
+    // The admin SPA compiles its Express server into src/dist and exports its web build to dist.
+    const isAdminSpa = name === "@terreno/admin-spa";
+    const compiled = isAdminSpa ? join(pkg.directory, "src", "dist") : join(pkg.directory, "dist");
+    if (!existsSync(compiled) || !statSync(compiled).isDirectory()) {
       throw new Error(
-        `${name} has no dist directory. Run bun run compile in the Terreno checkout.`
+        `${name} has no ${isAdminSpa ? "src/dist" : "dist"} directory. Run bun run compile in the Terreno checkout.`
       );
     }
-    if (name === "@terreno/admin-spa") {
-      const server = join(dist, "server");
-      if (!existsSync(server) || !statSync(server).isDirectory()) {
+    if (isAdminSpa) {
+      const webExport = join(pkg.directory, "dist", "server");
+      if (!existsSync(webExport) || !statSync(webExport).isDirectory()) {
         throw new Error(
           `${name} has no dist/server directory. Run bun run --cwd admin-spa build:web in the Terreno checkout.`
         );

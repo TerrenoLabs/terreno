@@ -512,9 +512,26 @@ export const isCimdActive = async (oauth: ResolvedMcpOAuthOptions): Promise<bool
 export const isCimdConsentActive = async (oauth: ResolvedMcpOAuthOptions): Promise<boolean> =>
   Boolean(oauth.clientIdMetadataDocuments?.isEnabled) && (await isCimdActive(oauth));
 
-/** Whether `clientId` is one of the allowlisted URL client ids. */
-export const isCimdClientId = (oauth: ResolvedMcpOAuthOptions, clientId: string): boolean =>
-  Boolean(oauth.clientIdMetadataDocuments?.allowedClientIds.includes(clientId));
+/**
+ * Whether `clientId` is a URL client id. Dynamic registration issues UUIDs, so an `https://` id is
+ * always a metadata-document client, including a stored one whose URL has left the allowlist.
+ */
+export const isCimdClientId = (clientId: string): boolean => clientId.startsWith("https://");
+
+/**
+ * Whether a URL client id is refused right now: the runtime CIMD switch is off, or the id is no
+ * longer on the allowlist. Always false for ids that are not URLs.
+ */
+export const isCimdClientRefused = async (
+  oauth: ResolvedMcpOAuthOptions,
+  clientId: string
+): Promise<boolean> => {
+  if (!isCimdClientId(clientId)) {
+    return false;
+  }
+  const allowed = oauth.clientIdMetadataDocuments?.allowedClientIds.includes(clientId) === true;
+  return !allowed || !(await isCimdActive(oauth));
+};
 
 /**
  * Protocol responses bypass `res.json`, which TerrenoApp wraps to add `requestId`, so clients

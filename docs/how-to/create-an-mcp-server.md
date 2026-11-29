@@ -24,9 +24,10 @@ The generator is `generateMcpServerFiles` from `create-terreno-app/generateMcp`.
 | `SEED_ADMIN_EMAIL` | `admin@example.com` (dev only) | Email of the one seeded admin. Required with `NODE_ENV=production`. |
 | `SEED_ADMIN_PASSWORD` | `testpassword123` (dev only) | Password of the seeded admin. Required with `NODE_ENV=production`. |
 
-- The generated `backend/.env` holds random per-scaffold development secrets and no seed credentials. With `NODE_ENV=production` the server refuses to start unless `BETTER_AUTH_SECRET`, `TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, and `SESSION_SECRET` are set.
+- The generated `backend/.env` holds random per-scaffold development secrets, a `TERRENO_DEV_ENV=generated` marker, and no seed credentials. With `NODE_ENV=production` the server refuses to start while that marker is set or `PUBLIC_API_URL` is a localhost origin, and unless `BETTER_AUTH_SECRET`, `TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, and `SESSION_SECRET` are set.
+- The seed signs in as `admin@example.com` / `testpassword123` in development. Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to choose your own; `bootstrap` prints these defaults in its next steps.
 - Sign-up is closed. Admins come from the seed or the console. The seed creates one admin and no other user; in production it fails unless both `SEED_ADMIN_*` variables are set.
-- `server.ts` turns on `mcpOAuth` statically: dynamic client registration for `claude.ai` and `chatgpt.com` (plus `localhost` and `127.0.0.1` outside production), the two Claude client metadata documents, `readWrite` grants, and admin-only consent.
+- `server.ts` turns on `mcpOAuth` statically: dynamic client registration for `claude.ai` and `chatgpt.com` (plus `localhost` and `127.0.0.1` outside production), the two Claude client metadata documents, and `readWrite` grants. Who may approve a connection depends on the consent page (next bullet).
 - Two consent pages exist. With Claude identity off, `consentUrl` points at the console page at `/console/oauth/consent`: any signed-in console user can approve. With Claude identity on, every approval moves to the built-in page at `/oauth/consent`, and only an admin can approve there (`consentWhileEnabled.requireAdmin`).
 - Related: [Expose an MCP server safely](expose-mcp-server-safely.md) and [Enable MCP OAuth](enable-mcp-oauth.md).
 

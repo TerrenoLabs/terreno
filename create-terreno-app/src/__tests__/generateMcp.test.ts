@@ -231,3 +231,50 @@ describe("module layout", () => {
     assert.isTrue(names.some((name) => /^backend\/src\/.*\.test\.ts$/.test(name)));
   });
 });
+
+describe("generateMcpServerFiles boundaries", () => {
+  test("rejects an app name outside the kebab-case contract", () => {
+    for (const appName of ["Bad Name", 'x"; process.exit(1); "', "1app", "a_b", ""]) {
+      assert.throws(
+        () => generateMcpServerFiles({appDisplayName: "X", appName}),
+        /Invalid app name/,
+        appName
+      );
+    }
+  });
+
+  test("the seed keeps creating and looking up the organization under the same display name", () => {
+    const label = "Default organization requires admin@example.com";
+    const seed =
+      generateMcpServerFiles({appDisplayName: label, appName: "my-mcp"}).find(
+        (file) => file.path === "backend/src/scripts/seed.ts"
+      )?.content ?? "";
+    assert.include(seed, `Organization.findOneOrNone({name: ${JSON.stringify(label)}})`);
+    assert.include(seed, `name: ${JSON.stringify(label)},\n          ownerId`);
+    assert.include(seed, "User.findByEmail(SEED_ADMIN.email)");
+    assert.include(seed, '"Default organization requires the seed admin"');
+    assert.notInclude(seed, 'findByEmail("admin@example.com")');
+  });
+
+  test("the consent URL is built from an origin without trailing slashes", () => {
+    const server = read("backend/src/server.ts");
+    assert.include(server, '.replace(/\\/+$/, "")');
+    const publicApiUrl = "https://mcp.example.com//".replace(/\/+$/, "");
+    assert.equal(
+      `${publicApiUrl}/console/oauth/consent`,
+      "https://mcp.example.com/console/oauth/consent"
+    );
+  });
+
+  test("the generated development .env marks itself and the server refuses it in production", () => {
+    assert.include(read("backend/.env"), "TERRENO_DEV_ENV=generated");
+    assert.notInclude(read("backend/.env.example"), "TERRENO_DEV_ENV");
+    assert.include(read("backend/src/server.ts"), 'process.env.TERRENO_DEV_ENV === "generated"');
+  });
+
+  test("ships no explicit any", () => {
+    for (const file of files) {
+      assert.notMatch(file.content, /\bas any\b/, file.path);
+    }
+  });
+});

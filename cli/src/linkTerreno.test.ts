@@ -475,7 +475,10 @@ describe("checkout packages for an MCP-only file set", (): void => {
 
   test("plans packages for a file set with no frontend/package.json", async (): Promise<void> => {
     await addCheckoutPackage("api", {name: "@terreno/api"}, ["dist"]);
-    await addCheckoutPackage("admin-spa", {name: "@terreno/admin-spa"}, ["dist", "dist/server"]);
+    await addCheckoutPackage("admin-spa", {name: "@terreno/admin-spa"}, [
+      "src/dist",
+      "dist/server",
+    ]);
     const plan = await prepareLinkTerreno({checkout, files: mcpFiles()});
     expect(plan.packagesToPack.map(({name}): string => name)).toEqual([
       "@terreno/admin-spa",
@@ -509,9 +512,17 @@ describe("checkout packages for an MCP-only file set", (): void => {
 
   test("requires dist/server for @terreno/admin-spa", async (): Promise<void> => {
     await addCheckoutPackage("api", {name: "@terreno/api"}, ["dist"]);
-    await addCheckoutPackage("admin-spa", {name: "@terreno/admin-spa"}, ["dist"]);
+    await addCheckoutPackage("admin-spa", {name: "@terreno/admin-spa"}, ["src/dist"]);
     await expect(prepareLinkTerreno({checkout, files: mcpFiles()})).rejects.toThrow(
       "bun run --cwd admin-spa build:web"
+    );
+  });
+
+  test("asks for compile, not build:web, when admin-spa has no compiled server", async (): Promise<void> => {
+    await addCheckoutPackage("api", {name: "@terreno/api"}, ["dist"]);
+    await addCheckoutPackage("admin-spa", {name: "@terreno/admin-spa"}, ["dist/server"]);
+    await expect(prepareLinkTerreno({checkout, files: mcpFiles()})).rejects.toThrow(
+      "@terreno/admin-spa has no src/dist directory. Run bun run compile"
     );
   });
 

@@ -1,6 +1,6 @@
 import {isAbsolute, join} from "node:path";
 import {generateAiRulesFiles} from "@terreno/mcp/bootstrap";
-import {generateAllFiles} from "create-terreno-app";
+import {generateAllFiles, isValidAppName} from "create-terreno-app";
 import {generateMcpServerFiles} from "create-terreno-app/generateMcp";
 
 import type {CliIo} from "../io";
@@ -44,6 +44,12 @@ export const runBootstrapCommand = async (
   const dest = flagString(parsed.flags, "dir") ?? io.cwd;
   if (!name || !displayName) {
     io.stderr("Usage: terreno bootstrap <app|mcp|rules> --name <kebab> --display-name <title>");
+    return 1;
+  }
+  if (action === "mcp" && !isValidAppName(name)) {
+    io.stderr(
+      `Invalid --name "${name}": use lowercase letters, numbers and hyphens, starting with a letter.`
+    );
     return 1;
   }
   const root = resolveFromCwd(io.cwd, dest);

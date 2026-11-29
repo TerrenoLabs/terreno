@@ -88,7 +88,7 @@ describe("generated MCP server.ts", () => {
 describe("generated MCP betterAuthConfig.ts and seed.ts", () => {
   test("sign-up is closed unless the console opens it", () => {
     const config = read("backend/src/utils/betterAuthConfig.ts");
-    assert.include(config, 'signUp: {mode: "closed", isOpen: isSignUpOpen}');
+    assert.include(config, 'signUp: {isOpen: isSignUpOpen, mode: "closed"}');
   });
 
   test("seed.ts reads no console settings", () => {

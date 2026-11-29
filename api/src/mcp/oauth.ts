@@ -52,6 +52,7 @@ import {
   builtinConsentPath,
   isCimdActive,
   isCimdClientId,
+  isCimdClientRefused,
   isCimdConsentActive,
   isMcpOAuthActive,
   LOOPBACK_HOSTS,
@@ -593,11 +594,13 @@ const resolveAuthorizeClient = async (
   if (stored?.revokedAt) {
     throw new OAuthProtocolError("invalid_request", "Unknown client_id");
   }
-  // A switched-off URL client is refused even when its row is stored.
-  if (metadataDocuments?.isAllowed(clientId) && !cimdActive) {
-    throw new OAuthProtocolError("invalid_request", "Unknown client_id");
-  }
-  if (!metadataDocuments?.isAllowed(clientId)) {
+  // A URL client is refused while the switch is off or its URL is off the allowlist, even with
+  // a stored row; only an allowlisted one is fetched.
+  if (isCimdClientId(clientId)) {
+    if (!cimdActive || !metadataDocuments?.isAllowed(clientId)) {
+      throw new OAuthProtocolError("invalid_request", "Unknown client_id");
+    }
+  } else {
     if (!stored) {
       throw new OAuthProtocolError("invalid_request", "Unknown client_id");
     }
@@ -1172,7 +1175,7 @@ const addTokenRoutes = (
       if (!client || client.revokedAt) {
         throw new OAuthProtocolError("invalid_client", "Unknown client_id", 401);
       }
-      if (isCimdClientId(oauth, clientId) && !(await isCimdActive(oauth))) {
+      if (await isCimdClientRefused(oauth, clientId)) {
         throw new OAuthProtocolError("invalid_client", "Unknown client_id", 401);
       }
       const grantType = stringParam(body.grant_type);

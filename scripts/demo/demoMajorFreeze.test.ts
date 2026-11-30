@@ -350,6 +350,23 @@ describe("runDemoMajorCommand backfill", (): void => {
     assert.deepEqual(fake.gitCalls.at(-1), ["worktree", "remove", "--force", "/tmp/wt"]);
   });
 
+  it("deploys an explicit --commit instead of the resolved revision", async (): Promise<void> => {
+    const fake = makeFakeDeps({productionMajor: 58});
+    const sha = fake.shas["ui-0.31"];
+
+    await runDemoMajorCommand({
+      argv: ["backfill", "--major", "56", "--commit", sha.slice(0, 12)],
+      deps: fake.deps,
+    });
+
+    assert.deepEqual(
+      fake.gitCalls.find((args) => args[0] === "worktree" && args[1] === "add"),
+      ["worktree", "add", "--detach", "/tmp/wt", sha]
+    );
+    assert.equal(fake.runs.at(-1)?.args.join(" "), "scripts/ci/netlify-deploy.sh demo preview v56");
+    assert.deepEqual(fake.printed, [`${sha}\n`]);
+  });
+
   it("rejects a missing --major", async (): Promise<void> => {
     const fake = makeFakeDeps({productionMajor: 58});
     let caught: unknown;

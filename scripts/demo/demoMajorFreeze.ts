@@ -5,6 +5,7 @@
  * Usage:
  *   bun scripts/demo/publishDemoVersions.ts freeze [--ref HEAD] [--previous-major N] [--plan-only]
  *   bun scripts/demo/publishDemoVersions.ts backfill --major 57 [--ref origin/master] [--plan-only]
+ *   bun scripts/demo/publishDemoVersions.ts backfill --major 56 --commit 56.0.0-beta.2
  */
 import {join} from "node:path";
 
@@ -143,6 +144,7 @@ export interface DemoMajorCommandDeps {
 
 interface DemoMajorArgs {
   command: string;
+  commit: string | undefined;
   major: number | undefined;
   planOnly: boolean;
   previousMajor: number | undefined;
@@ -161,6 +163,7 @@ const parseDemoMajorArgs = (argv: string[]): DemoMajorArgs => {
   const [command = "", ...rest] = argv;
   const args: DemoMajorArgs = {
     command,
+    commit: undefined,
     major: undefined,
     planOnly: false,
     previousMajor: undefined,
@@ -176,6 +179,8 @@ const parseDemoMajorArgs = (argv: string[]): DemoMajorArgs => {
       args.previousMajor = parseInteger(flag, rest[++index]);
     } else if (flag === "--ref") {
       args.ref = rest[++index];
+    } else if (flag === "--commit") {
+      args.commit = rest[++index];
     } else {
       throw new Error(`Unknown flag for ${command}: ${flag}`);
     }
@@ -183,22 +188,30 @@ const parseDemoMajorArgs = (argv: string[]): DemoMajorArgs => {
   return args;
 };
 
-/** Builds the demo export of `sha` in a temp worktree and deploys it to alias `v<major>`. */
+/**
+ * Builds the demo export of the last `major` commit on `ref` (or of `commit` when given) in a temp
+ * worktree and deploys it to alias `v<major>`.
+ */
 const backfillMajor = ({
+  commit,
   deps,
   major,
   planOnly,
   ref,
 }: {
+  commit?: string;
   deps: DemoMajorCommandDeps;
   major: number;
   planOnly: boolean;
   ref: string;
 }): string => {
-  const sha = resolveLastCommitForMajor({git: deps.git, major, ref});
+  const sha = commit
+    ? deps.git(["rev-parse", `${commit}^{commit}`]).trim()
+    : resolveLastCommitForMajor({git: deps.git, major, ref});
   const alias = `v${major}`;
   const subject = deps.git(["log", "-1", "--format=%cs %s", sha]).trim();
-  deps.log(`Demo ${alias}: last ${major} commit on ${ref} is ${sha} (${subject})`);
+  const source = commit ? `${commit} is` : `last ${major} commit on ${ref} is`;
+  deps.log(`Demo ${alias}: ${source} ${sha} (${subject})`);
   if (planOnly) {
     deps.log(`Plan only: would build ${sha} in a temp worktree and deploy it to alias ${alias}`);
     return sha;
@@ -242,6 +255,7 @@ export const runDemoMajorCommand = async ({
       throw new Error("backfill needs --major <number>");
     }
     const sha = backfillMajor({
+      commit: args.commit,
       deps,
       major: args.major,
       planOnly: args.planOnly,

@@ -99,8 +99,8 @@ The last master commit of major N is the first parent of the first-parent commit
 `ui/package.json` above N. Before 57 the ui package was versioned `0.x` while releases were
 tagged `56.0.0-beta.*`, so a jump from `0.x` straight to N+1 also ends major N. That is how 56
 resolves. Both boundary commits already contain the next Expo SDK upgrade, because the upgrade
-merged before the version bump. If you want the tagged 56 release instead, deploy tag
-`56.0.0-beta.2` (`cbe77c94`) by hand.
+merged before the version bump. To deploy the tagged 56 release (`cbe77c94`) instead, pass
+`--commit`: `bun scripts/demo/publishDemoVersions.ts backfill --major 56 --commit 56.0.0-beta.2`.
 
 Preview the decision without building or deploying:
 
@@ -118,7 +118,7 @@ revision on `origin/master` (use `--ref` to change that), checks it out in a tem
 `bun install --frozen-lockfile`, compiles `@terreno/ui` (and `@terreno/blocks` when it exists),
 exports the demo with that commit's own toolchain, and deploys the result through
 `netlify-deploy.sh demo preview v<major>` with `NETLIFY_PREBUILT_DIR`. It prints the deployed
-revision on stdout.
+revision on stdout. `--commit <rev>` deploys that revision instead of resolving one.
 
 ```bash
 git fetch origin master

@@ -53,7 +53,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
 
 ## Phase 2: Web proof and health
 
-- [ ] **Task 2.1**: Web interaction and axe for Button
+- [x] **Task 2.1**: Web interaction and axe for Button
   - Delivers: Playwright runs Button's step list and axe against the Button stories.
   - Files: `scripts/demo/runWebStoryChecks.ts`, `demo/story-config/Button.config.tsx`, root `package.json` (axe dependency if needed), `.circleci/config.yml`, `.circleci/continue-config.yml`, `docs/how-to/run-tests-locally.md`, `docs/reference/test.md`
   - Blocked by: Task 1.1

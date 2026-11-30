@@ -871,6 +871,51 @@ jobs:
           package: ui
       - demo_lint_and_typecheck
 
+  # Web interaction and axe checks for registered demo stories
+  # (scripts/demo/runWebStoryChecks.ts). Runs with ui-ci on every ui/** or demo/** change.
+  demo-web-checks:
+    executor: node22_browsers
+    resource_class: large
+    environment:
+      CI: "true"
+      EXPO_NO_TELEMETRY: "1"
+      NODE_OPTIONS: "--max-old-space-size=3072"
+      TERRENO_METRO_FROM_SOURCE: "1"
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Unit test the web check logic
+          command: bun test scripts/demo/
+      - run:
+          name: Install Playwright Chromium
+          background: true
+          command: bunx playwright install --with-deps chromium > /tmp/playwright-install.log 2>&1 && touch /tmp/playwright-installed
+      - run:
+          name: Export demo web
+          no_output_timeout: 20m
+          command: |
+            set -euo pipefail
+            bun run --filter '@terreno/blocks' compile
+            bun run --cwd demo generate-types
+            cd demo
+            bun run export
+      - run:
+          name: Run demo web checks
+          no_output_timeout: 15m
+          command: |
+            set -euo pipefail
+            for i in $(seq 1 120); do
+              [ -f /tmp/playwright-installed ] && break
+              sleep 2
+            done
+            cat /tmp/playwright-install.log
+            test -f /tmp/playwright-installed
+            bun run demo:web-checks --only=Button
+      - store_artifacts:
+          path: demo/web-checks-output
+          destination: demo-web-checks
+
   admin-backend-ci:
     executor: node22_mongo
     working_directory: ~/project
@@ -2890,6 +2935,7 @@ workflows:
     when: << pipeline.parameters.run-ui >>
     jobs:
       - ui-ci
+      - demo-web-checks
 
   # Mirror GHA ui-demo-ci: only when demo changed and ui did not.
   ui-demo:

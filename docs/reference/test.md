@@ -437,6 +437,39 @@ have their own demo stories.
 registered `DemoConfig` demo and story through `renderWithTheme` from
 `@terreno/ui`'s test utilities (`demo/storiesSmoke.test.tsx`).
 
+### Demo web checks
+
+`bun run demo:web-checks [--only=<Component>] [--base-url=<url>]`
+(`scripts/demo/runWebStoryChecks.ts`) checks registered demo stories in Chromium against a
+demo web build. The CircleCI `demo-web-checks` job runs it for `ui/**` and `demo/**` pull
+requests. How to run it: [Run Terreno tests locally](../how-to/run-tests-locally.md#demo-web-checks-demo-web-checks).
+
+- **Catalog.** The `/dev` layout publishes `buildStoryManifest(DemoConfig)`
+  (`demo/storyManifest.ts`) on `globalThis.__TERRENO_DEMO_STORY_MANIFEST__` on web. Each row is
+  `{component, story, id, stability, excludeReason?, interactions}`. A story with no `stability`
+  is stable. Stories hidden from demo mode (`showInDemo: false`) are still checked. The
+  `<Component> / demo` entry is not a story and is not checked.
+- **Story selection.** Stable stories run. `stability: "exclude"` stories are skipped and
+  reported with their `excludeReason`. `--only` matches a component name, ignoring case, and
+  fails when nothing matches.
+- **Steps.** Each `interactions` step maps to one browser action. Targets are `targetTestID`
+  (`getByTestId`) or `role` plus optional `name` (`getByRole`, exact name). Steps search the
+  whole page, so modals opened through a portal are reachable.
+
+  | `action` | Needs | Browser action |
+  | --- | --- | --- |
+  | `press` | `targetTestID` or `role` | Click the first match |
+  | `type` | a target and `value` | Fill the first match |
+  | `expectText` | `value`; optional target to scope the search | The text is visible |
+  | `expectRole` | `role`; plus `targetTestID` or `name` | The testID element has that `role` attribute, or an element with that role and name is visible |
+
+- **Accessibility.** axe runs on the story root (`demo-preview-root`) before the steps, with
+  `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, and `wcag22aa`. `critical` and `serious` fail,
+  `moderate` and violations with no impact warn, and `minor` is ignored.
+- **Result.** The command exits 1 when any story fails or no stable story ran. Uncaught page
+  errors fail a story, except React's recoverable hydration errors. Output goes to
+  `demo/web-checks-output/` (git-ignored): `report.json` and one screenshot per failing story.
+
 Pull requests also run the `New file coverage` workflow. Every newly added workspace
 `.ts` or `.tsx` implementation file must have at least 90% function coverage and 90%
 line coverage. Test, spec, story, generated OpenAPI SDK, `dist`, isolated-test,

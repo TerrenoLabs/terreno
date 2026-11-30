@@ -796,6 +796,11 @@ describe("Button", () => {
     expect(toJSON()).toMatchSnapshot();
   });
 
+  it("names the loading indicator so screen readers announce it", () => {
+    const {getByLabelText} = renderWithTheme(<Button loading onClick={() => {}} text="Save" />);
+    expect(getByLabelText("Loading")).toBeTruthy();
+  });
+
   it("renders ghost variant with correct styles", () => {
     const {toJSON} = renderWithTheme(<Button onClick={() => {}} text="Ghost" variant="ghost" />);
     expect(toJSON()).toMatchSnapshot();

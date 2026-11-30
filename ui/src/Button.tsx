@@ -238,7 +238,7 @@ const ButtonVisual: React.FC<ButtonVisualProps> = ({
         </View>
         {isLoading && (
           <Box marginLeft={2}>
-            <ActivityIndicator color={color} size="small" />
+            <ActivityIndicator accessibilityLabel="Loading" color={color} size="small" />
           </Box>
         )}
       </View>

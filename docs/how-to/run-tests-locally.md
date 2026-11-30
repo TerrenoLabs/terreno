@@ -79,6 +79,7 @@ bun test --only-failures <path>
 | `smoke` | `bun run smoke` (see [Package smokes](#package-smokes-smoke)) |
 | `example-frontend-ci` | `bun run frontend:test` |
 | `ui-demo-ci` | `cd demo && bun run test:ci` then `bun run check:demo-coverage` |
+| `demo-web-checks` | `bun test scripts/demo/`, `(cd demo && bun run export)`, then `bun run demo:web-checks --only=Button` (see [Demo web checks](#demo-web-checks-demo-web-checks)) |
 | `new-file-coverage` | `bun run check:new-file-coverage --base=origin/master --threshold=90` |
 | `repo-policies` | `bun run prepush` (runs every repo-policies step) |
 
@@ -112,6 +113,27 @@ version; install Chromium with `PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwri
 Without `TERRENO_TEST_MONGODB_URI`, a smoke that needs Mongo starts its own in-memory
 replica set. To reuse a local replica-set `mongod`, export
 `TERRENO_TEST_MONGODB_URI="mongodb://127.0.0.1:27017/?replicaSet=rs0"` first.
+
+## Demo web checks (`demo-web-checks`)
+
+The CircleCI `demo-web-checks` job runs beside `ui-ci` on every `ui/**`, `demo/**`, or
+`scripts/demo/**` change. It opens each stable registered demo story alone in Chromium
+(`/dev/<Component>?story=<name>`), runs axe (WCAG 2.0–2.2 A/AA tags) on the story root, then runs the
+story's `interactions` steps from its `demo/story-config/*.config.tsx`. Serious and critical
+axe violations fail the story. Moderate violations print as `WARN`. Stories with
+`stability: "exclude"` print as `SKIP` with their `excludeReason`. CI runs `--only=Button`
+for now.
+
+```bash
+(cd demo && bun run export)              # static web export to demo/dist (about 1 minute)
+bun run demo:web-checks --only=Button    # one component; omit --only for every story
+```
+
+The command reuses a demo that is already serving on `http://127.0.0.1:8085`. If none is
+running, it serves `demo/dist` itself. Point it elsewhere with `--base-url=<url>` or
+`DEMO_WEB_CHECKS_BASE_URL`. Each failing story leaves a screenshot, and every run leaves a
+`report.json`, in `demo/web-checks-output/`. Unit tests for the argument parsing, step
+mapping, and axe classification: `bun test scripts/demo/`.
 
 ## Playwright (example-frontend e2e)
 

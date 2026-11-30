@@ -336,6 +336,7 @@ the same commands through the parameterized `packages-ci` job, gated by
 | Syncdb Lint, Build, and Tests | `syncdb-ci` |
 | UI Lint, Build, Types, and Tests + demo typecheck | `ui-ci` |
 | Demo Lint and TypeScript Check | `ui-demo-ci` (demo-only PRs) |
+| (none) — demo story interactions and axe in Chromium | `demo-web-checks` (with `ui-ci` on `ui/**`, `demo/**`, `scripts/demo/**`) |
 | Lint, compile, and test communications | `comms-ci` |
 | Lint, Build, and Test (MCP) | `mcp-server-ci` |
 | Lint, compile, and coverage (create-terreno-app) | `create-terreno-app-ci` |

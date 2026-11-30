@@ -238,7 +238,7 @@ The client sends the user's browser to `/oauth/authorize`. Terreno checks the cl
    {"scope": "mcp:read"}
    ```
 
-   `scope` is optional: omit it to approve everything requested, or send a space-separated subset. An empty subset is 400 `Choose at least one permission`; a scope the client did not request is 400 `Scope was not requested`.
+   `scope` is optional: omit it to approve everything requested, or send a space-separated subset. An empty subset is 400 `Choose at least one permission`; a scope the client did not request is 400 `Scope was not requested`, and no code is issued. The access token and every refresh token carry only the approved subset: a refresh keeps the approved scope and ignores any wider `scope` it is sent, and `getCurrentRequestContext()?.oauthScopes` holds that subset.
 
    ```typescript
    const {data} = await approve(requestId);

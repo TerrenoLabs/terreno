@@ -178,7 +178,9 @@ describe("runPublishDemoVersions", (): void => {
 
     const manifest = await runPublishDemoVersions({
       argv: ["--out", out, "--probe", "--discover-branches", "--aliases", "pr-12"],
-      fetchImpl: async (url: string): Promise<{ok: boolean}> => ({ok: url.includes("v57")}),
+      fetchImpl: async (url: string): Promise<{ok: boolean}> => ({
+        ok: url.includes("v57") || url.includes("v59"),
+      }),
       listRemoteBranches: (): string => "abc\trefs/heads/preview/59\n",
       print: (): void => {},
       readUiVersion: (): string => "58.3.2",
@@ -211,6 +213,21 @@ describe("runPublishDemoVersions", (): void => {
     assert.equal(manifest.currentMajor, 57);
     assert.equal(manifest.versions[0]?.url, "https://example.test");
     assert.deepEqual(JSON.parse(printed.join("")), manifest);
+  });
+
+  it("omits a discovered preview branch whose v<major> alias does not answer", async (): Promise<void> => {
+    const manifest = await runPublishDemoVersions({
+      argv: ["--probe", "--discover-branches", "--branches", "preview/60"],
+      fetchImpl: async (url: string): Promise<{ok: boolean}> => ({ok: url.includes("v60")}),
+      listRemoteBranches: (): string => "abc\trefs/heads/preview/59\ndef\trefs/heads/master\n",
+      print: (): void => {},
+      readUiVersion: (): string => "58.0.0",
+    });
+
+    assert.deepEqual(
+      manifest.versions.map((version) => version.label),
+      ["60 preview", "58"]
+    );
   });
 
   it("treats a failed branch listing as no preview branches", async (): Promise<void> => {

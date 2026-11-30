@@ -3,8 +3,9 @@
 The UI demo at <https://terreno-demo.netlify.app> always serves the current major of
 `@terreno/ui`. Older majors stay online on frozen Netlify aliases, and the next major shows up
 as a preview while its `preview/<major>` branch exists. A version dropdown in the navigation
-header (home, demo, and dev pages) jumps between them. `?embed=1` hides it with the rest of the
-header.
+header (home, demo, and dev pages) jumps between them. In windows narrower than 768px it moves
+into the preview settings modal (sliders icon) with the other preview controls. `?embed=1` hides
+it with the rest of the header.
 
 | Entry | Example label | URL |
 | --- | --- | --- |
@@ -58,7 +59,8 @@ interface DemoVersionManifest {
 - **Preview branches**: with `--discover-branches`, the script runs
   `git ls-remote --heads origin 'refs/heads/preview/*'`. A `preview/<major>` above the production
   major becomes `<major> preview`. A preview at or below production is dropped, because that
-  major has been released.
+  major has been released. With `--probe`, a preview whose `v<major>` alias does not answer yet
+  is left out too.
 
 The manifest is only rebuilt by a production demo deploy. A new `preview/59` branch appears in
 the dropdown after the next master demo deploy, or after you rerun `deploy-demo` by hand.

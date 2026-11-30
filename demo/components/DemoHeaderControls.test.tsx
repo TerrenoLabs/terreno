@@ -141,4 +141,31 @@ describe("DemoHeaderControls", () => {
     assert.exists(getByTestId("preview-theme"));
     assert.isNull(queryByTestId("demo-version-select"));
   });
+
+  it("moves the version dropdown into the settings modal on narrow windows", async () => {
+    setWindowWidth(375);
+    manifestBody = {
+      currentMajor: 58,
+      versions: [
+        {label: "58", major: 58, preview: false, released: true, url: "https://prod.test"},
+      ],
+    };
+    const {getByTestId, queryByTestId, UNSAFE_getAllByType} = renderWithTheme(
+      <DemoHeaderControls modeTarget="dev" />
+    );
+
+    await act(async () => {});
+    assert.isNull(queryByTestId("demo-version-select"));
+
+    await act(async () => {
+      fireEvent.press(getByTestId("preview-settings"));
+    });
+    await waitFor(() => {
+      assert.exists(getByTestId("demo-version-select"));
+    });
+    const versionField = UNSAFE_getAllByType(SelectField).find(
+      (node) => node.props.testID === "demo-version-select-input"
+    );
+    assert.equal(versionField?.props.title, "Version");
+  });
 });

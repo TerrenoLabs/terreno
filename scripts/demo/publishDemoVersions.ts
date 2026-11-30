@@ -114,6 +114,16 @@ export const parseRemoteBranches = (output: string): string[] => {
 
 type FetchLike = (url: string, init?: {method?: string}) => Promise<{ok: boolean}>;
 
+const aliasAnswers = async (fetchImpl: FetchLike, alias: string): Promise<boolean> => {
+  try {
+    const response = await fetchImpl(`${demoAliasUrl(alias)}/`, {method: "HEAD"});
+    return response.ok;
+  } catch {
+    // An unreachable alias is not listed; the dropdown must never link to a dead deploy.
+    return false;
+  }
+};
+
 /** Returns the `v<major>` aliases below production that answer, newest first. */
 export const probeFrozenAliases = async ({
   fetchImpl,
@@ -127,16 +137,26 @@ export const probeFrozenAliases = async ({
   const aliases: string[] = [];
   for (let major = productionMajor - 1; major >= firstMajor; major--) {
     const alias = `v${major}`;
-    try {
-      const response = await fetchImpl(`${demoAliasUrl(alias)}/`, {method: "HEAD"});
-      if (response.ok) {
-        aliases.push(alias);
-      }
-    } catch {
-      // An unreachable alias is not listed; the dropdown must never link to a dead deploy.
+    if (await aliasAnswers(fetchImpl, alias)) {
+      aliases.push(alias);
     }
   }
   return aliases;
+};
+
+/** Keeps non-preview branches, and preview/<major> branches whose v<major> alias answers. */
+const keepDeployedPreviewBranches = async (
+  fetchImpl: FetchLike,
+  branches: string[]
+): Promise<string[]> => {
+  const kept: string[] = [];
+  for (const branch of branches) {
+    const match = PREVIEW_BRANCH_PATTERN.exec(branch.trim());
+    if (!match || (await aliasAnswers(fetchImpl, `v${match[1]}`))) {
+      kept.push(branch);
+    }
+  }
+  return kept;
 };
 
 export interface PublishCliArgs {
@@ -227,10 +247,13 @@ export const runPublishDemoVersions = async ({
       console.warn(`Could not list preview branches: ${String(error)}`);
     }
   }
+  const listedBranches = args.probe
+    ? await keepDeployedPreviewBranches(fetchImpl, branches)
+    : branches;
 
   const manifest = buildDemoVersionManifest({
     aliases,
-    branches,
+    branches: listedBranches,
     productionMajor,
     productionUrl: args.productionUrl,
   });
@@ -254,6 +277,7 @@ if (import.meta.main) {
       execFileSync("git", ["ls-remote", "--heads", "origin", "refs/heads/preview/*"], {
         cwd: repoRoot,
         encoding: "utf8",
+        timeout: 30_000,
       }),
     print: (text: string): void => {
       process.stdout.write(text);

@@ -29,6 +29,8 @@ const navigateToVersion = (url: string): void => {
 interface DemoVersionSelectProps {
   bundleMajor?: number;
   fetchImpl?: ManifestFetch;
+  /** Narrow windows show it full width with a title inside the preview settings modal. */
+  isCompact?: boolean;
   onNavigate?: (url: string) => void;
   url?: string;
 }
@@ -37,6 +39,7 @@ interface DemoVersionSelectProps {
 export const DemoVersionSelect: React.FC<DemoVersionSelectProps> = ({
   bundleMajor = BUNDLE_MAJOR,
   fetchImpl = fetch,
+  isCompact = false,
   onNavigate = navigateToVersion,
   url = demoVersionsUrl(process.env.EXPO_PUBLIC_DEMO_VERSIONS_URL),
 }) => {
@@ -72,7 +75,7 @@ export const DemoVersionSelect: React.FC<DemoVersionSelectProps> = ({
 
   return (
     // The wrapper carries the testID: SelectField's web dropdown trigger does not render one.
-    <Box marginRight={2} testID="demo-version-select" width={132}>
+    <Box testID="demo-version-select" width={isCompact ? "100%" : 132}>
       <SelectField
         disableSearch
         onChange={handleChange}
@@ -80,6 +83,7 @@ export const DemoVersionSelect: React.FC<DemoVersionSelectProps> = ({
         placeholder="Demo version"
         requireValue
         testID="demo-version-select-input"
+        title={isCompact ? "Version" : undefined}
         value={String(defaultDemoMajor({bundleMajor, manifest}))}
       />
     </Box>

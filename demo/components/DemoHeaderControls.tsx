@@ -13,6 +13,10 @@ import {DemoPreviewBar} from "./DemoPreviewBar";
 import {DemoVersionSelect} from "./DemoVersionSelect";
 import {HeaderModeLink} from "./HeaderModeLink";
 
+const renderVersionSelect = ({isCompact}: {isCompact: boolean}): React.ReactNode => (
+  <DemoVersionSelect isCompact={isCompact} />
+);
+
 interface DemoHeaderControlsProps {
   modeTarget: "demo" | "dev";
 }
@@ -29,8 +33,12 @@ export const DemoHeaderControls: React.FC<DemoHeaderControlsProps> = ({modeTarge
 
   return (
     <Box alignItems="center" direction="row">
-      <DemoVersionSelect />
-      <DemoPreviewBar onChange={handleChange} shareQuery={shareQuery} state={state} />
+      <DemoPreviewBar
+        onChange={handleChange}
+        renderVersionSelect={renderVersionSelect}
+        shareQuery={shareQuery}
+        state={state}
+      />
       <HeaderModeLink target={modeTarget} />
     </Box>
   );

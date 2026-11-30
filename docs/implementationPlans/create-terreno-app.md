@@ -1,6 +1,6 @@
 # Implementation Plan: create-terreno-app scaffolding CLI
 
-**Status:** In progress — all tasks Roast PASS; next: Brew  
+**Status:** Complete — shipped in #1306 (verified 2026-11-30)  
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1174  
 **Branch:** `cursor/create-terreno-app-ip-54bd`  
 **Owner:** unassigned  

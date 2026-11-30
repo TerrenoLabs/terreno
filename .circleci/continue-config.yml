@@ -2650,7 +2650,7 @@ jobs:
             set -euo pipefail
             packages=(
               api test blocks ui admin-backend admin-frontend admin-spa ai
-              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb
+              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli
             )
             filters=()
             for package in "${packages[@]}"; do
@@ -2682,7 +2682,7 @@ jobs:
             fi
             packages=(
               api test blocks ui admin-backend admin-frontend admin-spa ai
-              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb
+              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli
             )
             export TERRENO_PUBLISH_PREBUILT=1
             # npm does not resolve dependencies at publish time, so order does not
@@ -2704,7 +2704,7 @@ jobs:
             # Publish rewrites catalog:/workspace:* specifiers in the working tree;
             # --force drops those edits so only the version bump is committed.
             git checkout --force -B release-master origin/master
-            for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb; do
+            for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli; do
               [ -d "$package" ] || continue
               node -e "
                 const fs=require('fs');

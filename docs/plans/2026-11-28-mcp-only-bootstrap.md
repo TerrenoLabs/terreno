@@ -359,5 +359,5 @@ generated `AppConfiguration` schema.
 
 ## Sign-off
 
-Status: approved 2026-11-28
+Status: approved 2026-11-28; complete — shipped in #1752 (verified 2026-11-30)
 Cut: 3 rounds (third after D3 changed the plan), 35 findings: 28 fixed, 7 moved (OAuth default → D2, console controls → D3, CIMD consent → Q5, binary → Q6/X6, bundling → D4, TOTP enrolment → Q9/X8, disconnect warning → X7), 0 rebutted

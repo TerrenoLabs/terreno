@@ -1,6 +1,6 @@
 # Implementation Plan: Charts and dashboard primitives
 
-**Status:** In progress  
+**Status:** In progress — Phases 1–5 shipped in #1302; Phase 6 declarative `Chart` composition grammar (Task 6.1) not started (verified 2026-11-30)  
 **Branch:** `cursor/charts-and-dashboards-2bc3`  
 **Owner:** —  
 **Created:** 2026-09-10  

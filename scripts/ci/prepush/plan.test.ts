@@ -83,6 +83,16 @@ describe("planPrepush", () => {
     expect(demo?.command).toContain("check:demo-coverage");
   });
 
+  it("mirrors demo-web-checks for demo and web check script changes", () => {
+    for (const file of ["demo/story-config/Button.config.tsx", "scripts/demo/webStoryChecks.ts"]) {
+      const plan = planPrepush({baseSha: BASE, changedFiles: [file], mappings: MAPPINGS});
+      const webChecks = plan.steps.find((step) => step.name.startsWith("demo-web-checks"));
+      expect(webChecks?.command).toContain("bun test scripts/demo/");
+      expect(webChecks?.command).toContain("bun run export");
+      expect(webChecks?.command).toContain("bun run demo:web-checks --only=Button");
+    }
+  });
+
   it("fingerprints untracked file contents for the rulesync drift check", () => {
     const plan = planPrepush({
       baseSha: BASE,

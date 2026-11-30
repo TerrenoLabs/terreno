@@ -194,6 +194,11 @@ export const planPrepush = ({
   }
   if (has("run-ui")) {
     steps.push({command: "bun run types", cwd: "ui", name: "ui-ci: types"});
+    steps.push({
+      command:
+        "bun test scripts/demo/ && (cd demo && bun run export) && bun run demo:web-checks --only=Button",
+      name: "demo-web-checks: Button interactions and axe",
+    });
   }
   if (has("run-ui") || has("run-ui-demo")) {
     steps.push({

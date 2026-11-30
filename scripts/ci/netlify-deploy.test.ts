@@ -1,6 +1,14 @@
 import {afterEach, describe, it} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {assert} from "chai";
@@ -25,7 +33,21 @@ interface DeployRun {
   root: string;
   status: number | null;
   stderr: string;
+  stdout?: string;
 }
+
+const readCalls = (logPath: string): RecordedCall[] => {
+  if (!existsSync(logPath)) {
+    return [];
+  }
+  return readFileSync(logPath, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line): RecordedCall => {
+      const [tool, cwd, webBearer, ...rest] = line.split("|");
+      return {args: rest.join("|"), cwd, tool, webBearer};
+    });
+};
 
 const tempDirs: string[] = [];
 
@@ -113,7 +135,7 @@ afterEach((): void => {
   }
 });
 
-const runDemoDeploy = (args: string[]): DeployRun => {
+const runDemoDeploy = (args: string[], extraEnv: NodeJS.ProcessEnv = {}): DeployRun => {
   const root = mkdtempSync(join(tmpdir(), "netlify-deploy-demo-"));
   tempDirs.push(root);
   const logPath = join(root, "calls.log");
@@ -148,12 +170,26 @@ const runDemoDeploy = (args: string[]): DeployRun => {
   delete env.BASH_ENV;
   delete env.ENV;
   delete env.NETLIFY_WAIT_FOR_HEALTH_URL;
+  delete env.NETLIFY_DRY_RUN;
+  delete env.DEMO_VERSION_ALIASES;
+  Object.assign(env, extraEnv);
+  for (const [key, value] of Object.entries(extraEnv)) {
+    if (value === undefined) {
+      delete env[key];
+    }
+  }
 
   const result = spawnSync("bash", [join(root, "scripts/ci/netlify-deploy.sh"), ...args], {
     encoding: "utf8",
     env,
   });
-  return {calls: [], root, status: result.status, stderr: result.stderr};
+  return {
+    calls: readCalls(logPath),
+    root,
+    status: result.status,
+    stderr: result.stderr,
+    stdout: result.stdout,
+  };
 };
 
 describe("netlify-deploy.sh demo deep links", (): void => {
@@ -165,6 +201,89 @@ describe("netlify-deploy.sh demo deep links", (): void => {
       readFileSync(join(run.root, "demo/dist/_redirects"), "utf8"),
       "/*    /index.html   200\n"
     );
+  });
+});
+
+describe("netlify-deploy.sh demo version manifest", (): void => {
+  const publishCall = (run: DeployRun): RecordedCall | undefined =>
+    run.calls.find(
+      (call) => call.tool === "bun" && call.args.startsWith("scripts/demo/publishDemoVersions.ts")
+    );
+
+  it("writes versions.json and serves it with CORS on a production deploy", (): void => {
+    const run = runDemoDeploy(["demo", "production"]);
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(
+      publishCall(run)?.args,
+      "scripts/demo/publishDemoVersions.ts --out demo/dist/versions.json --probe --discover-branches"
+    );
+    const headers = readFileSync(join(run.root, "demo/dist/_headers"), "utf8");
+    assert.include(headers, "/versions.json\n");
+    assert.include(headers, "  Access-Control-Allow-Origin: *\n");
+    assert.isTrue(
+      run.calls.some((call) => call.tool === "bunx" && call.args.includes("--prod")),
+      "the production deploy reaches the stubbed netlify-cli"
+    );
+  });
+
+  it("passes explicitly listed aliases through to the manifest builder", (): void => {
+    const run = runDemoDeploy(["demo", "production"], {DEMO_VERSION_ALIASES: "v57,v56"});
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(publishCall(run)?.args ?? "", / --aliases v57,v56$/);
+  });
+
+  it("leaves versions.json and _headers out of preview deploys", (): void => {
+    const run = runDemoDeploy(["demo", "preview", "pr-1617"]);
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.isUndefined(publishCall(run));
+    assert.isFalse(existsSync(join(run.root, "demo/dist/_headers")));
+  });
+
+  it("builds without credentials and prints the deploy instead of running it in dry-run mode", (): void => {
+    const run = runDemoDeploy(["demo", "production"], {
+      NETLIFY_AUTH_TOKEN: undefined,
+      NETLIFY_DEMO_SITE_ID: undefined,
+      NETLIFY_DRY_RUN: "1",
+    });
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.isDefined(publishCall(run));
+    assert.isTrue(existsSync(join(run.root, "demo/dist/_headers")));
+    assert.isFalse(
+      run.calls.some((call) => call.tool === "bunx" && call.args.includes("netlify-cli")),
+      "dry-run never calls netlify-cli"
+    );
+    assert.include(run.stdout ?? "", "Dry run: netlify-cli@latest deploy --no-build");
+    assert.include(run.stdout ?? "", "--prod");
+    assert.notInclude(run.stdout ?? "", "test-token");
+  });
+});
+
+describe("demo major preview deploy in CircleCI", (): void => {
+  it("deploys preview/<major> branches to the v<major> alias", (): void => {
+    const job = jobCommandBlock(continueConfig, "deploy-demo-major-preview");
+    assert.ok(job);
+    assert.include(job, 'scripts/ci/netlify-deploy.sh demo preview "v${CIRCLE_BRANCH#preview/}"');
+    assert.include(
+      continueConfig,
+      'matches: {pattern: "^preview/[0-9]+$", value: << pipeline.git.branch >>}'
+    );
+    assert.include(continueConfig, "only: /^preview\\/[0-9]+$/");
+  });
+
+  it("publishes a v<major> alias without a versions.json", (): void => {
+    const run = runDemoDeploy(["demo", "preview", "v59"], {NETLIFY_DRY_RUN: "1"});
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.include(run.stdout ?? "", "--alias v59");
+    assert.include(
+      run.stdout ?? "",
+      "would publish demo/dist to https://v59--terreno-demo.netlify.app"
+    );
+    assert.isFalse(existsSync(join(run.root, "demo/dist/_headers")));
   });
 });
 

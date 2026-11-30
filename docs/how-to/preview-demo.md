@@ -21,3 +21,5 @@ the controls.
 | `reducedMotion` | `1` sets `data-reduced-motion="1"` on the document element |
 
 Reload keeps the query. The settings modal shows the current query when any value is not the default. Choosing a control's default removes that key from the URL. Opening a component from the catalog keeps the current preview query. Leaving a component route restores document direction and reduced motion on web. Custom palettes stay on `/palette`.
+
+The version dropdown that shares the header is described in [demo-versions.md](demo-versions.md).

@@ -2394,6 +2394,19 @@ jobs:
           name: Deploy demo preview to Netlify
           command: scripts/ci/netlify-deploy.sh demo preview "pr-${PR_NUMBER}"
 
+  deploy-demo-major-preview:
+    # preview/<major> deploys to alias v<major>; production versions.json lists it as "<major> preview".
+    executor: node22
+    resource_class: large
+    steps:
+      - require_netlify_context:
+          site-id-var: NETLIFY_DEMO_SITE_ID
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Deploy demo major preview to Netlify
+          command: scripts/ci/netlify-deploy.sh demo preview "v${CIRCLE_BRANCH#preview/}"
+
   deploy-frontend-preview:
     # The browsers image carries Chromium's system libraries for the deployed smoke.
     executor: node22_browsers
@@ -3198,6 +3211,21 @@ workflows:
           filters:
             branches:
               only: master
+            tags:
+              ignore: /.*/
+
+  deploy-demo-major-preview:
+    when:
+      and:
+        - << pipeline.parameters.run-deploy-demo >>
+        - matches: {pattern: "^preview/[0-9]+$", value: << pipeline.git.branch >>}
+    jobs:
+      - deploy-demo-major-preview:
+          context: [terreno-netlify, terreno-github-deployments]
+          serial-group: << pipeline.project.slug >>/netlify-demo-major-preview-<< pipeline.git.branch >>
+          filters:
+            branches:
+              only: /^preview\/[0-9]+$/
             tags:
               ignore: /.*/
 

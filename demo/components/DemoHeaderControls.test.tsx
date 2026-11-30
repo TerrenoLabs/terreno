@@ -1,6 +1,6 @@
-import {afterEach, describe, it} from "bun:test";
+import {afterEach, beforeEach, describe, it} from "bun:test";
 import {SelectField} from "@terreno/ui";
-import {act, fireEvent} from "@testing-library/react-native";
+import {act, fireEvent, waitFor} from "@testing-library/react-native";
 import {assert} from "chai";
 import {router, useGlobalSearchParams} from "expo-router";
 import type {ScaledSize} from "react-native";
@@ -37,8 +37,23 @@ const searchParams = useGlobalSearchParams as unknown as SearchParamsMock;
 const setParams = router.setParams as unknown as SetParamsMock;
 const navigate = router.navigate as unknown as NavigateMock;
 
+const realFetch = globalThis.fetch;
+let manifestBody: unknown = null;
+
 describe("DemoHeaderControls", () => {
+  beforeEach(() => {
+    manifestBody = null;
+    // The version dropdown fetches versions.json; keep unit tests off the network.
+    globalThis.fetch = (async () => {
+      if (!manifestBody) {
+        throw new TypeError("Failed to fetch");
+      }
+      return {json: async (): Promise<unknown> => manifestBody, ok: true};
+    }) as unknown as typeof fetch;
+  });
+
   afterEach(() => {
+    globalThis.fetch = realFetch;
     setWindowWidth(375);
     searchParams.mockImplementation(() => ({}));
     setParams.mockClear();
@@ -99,5 +114,31 @@ describe("DemoHeaderControls", () => {
       params: {locale: "es", rtl: "1", theme: "dark", viewport: "375"},
       pathname: "/dev",
     });
+  });
+
+  it("shows the version dropdown beside the preview controls once versions.json loads", async () => {
+    setWindowWidth(1400);
+    manifestBody = {
+      currentMajor: 58,
+      versions: [
+        {label: "59 preview", major: 59, preview: true, released: false, url: "https://v59.test"},
+        {label: "58", major: 58, preview: false, released: true, url: "https://prod.test"},
+      ],
+    };
+    const {getByTestId} = renderWithTheme(<DemoHeaderControls modeTarget="dev" />);
+
+    await waitFor(() => {
+      assert.exists(getByTestId("demo-version-select"));
+    });
+    assert.exists(getByTestId("preview-theme"));
+  });
+
+  it("hides the version dropdown when versions.json is unavailable", async () => {
+    setWindowWidth(1400);
+    const {getByTestId, queryByTestId} = renderWithTheme(<DemoHeaderControls modeTarget="dev" />);
+
+    await act(async () => {});
+    assert.exists(getByTestId("preview-theme"));
+    assert.isNull(queryByTestId("demo-version-select"));
   });
 });

@@ -1,0 +1,264 @@
+/**
+ * Builds the demo version manifest (`versions.json`) that the production demo deploy publishes.
+ *
+ * Every demo bundle reads this file from the production origin so a frozen major learns about a
+ * new preview without a rebuild. See docs/how-to/demo-versions.md.
+ *
+ * Usage: bun scripts/demo/publishDemoVersions.ts --out demo/dist/versions.json --probe --discover-branches
+ */
+import {execFileSync} from "node:child_process";
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {dirname, join} from "node:path";
+
+const DEMO_SITE_NAME = "terreno-demo";
+export const DEMO_PRODUCTION_URL = `https://${DEMO_SITE_NAME}.netlify.app`;
+/** The oldest major that has a frozen `v<major>` demo alias. */
+const FIRST_VERSIONED_MAJOR = 56;
+
+interface DemoVersionEntry {
+  major: number;
+  label: string;
+  url: string;
+  preview: boolean;
+  released: boolean;
+}
+
+export interface DemoVersionManifest {
+  currentMajor: number;
+  versions: DemoVersionEntry[];
+}
+
+export interface BuildDemoVersionManifestInput {
+  /** The package major the production deploy is built from. */
+  productionMajor: number;
+  productionUrl?: string;
+  /** Netlify alias names that serve a deploy. Only `v<major>` below production counts. */
+  aliases?: string[];
+  /** Git branch names. Only `preview/<major>` above production counts. */
+  branches?: string[];
+}
+
+const FROZEN_ALIAS_PATTERN = /^v(\d+)$/;
+const PREVIEW_BRANCH_PATTERN = /^(?:refs\/heads\/)?preview\/(\d+)$/;
+
+const demoAliasUrl = (alias: string): string => `https://${alias}--${DEMO_SITE_NAME}.netlify.app`;
+
+/** `currentMajor` is the highest released, non-preview major. `pr-*` aliases never appear. */
+export const buildDemoVersionManifest = ({
+  productionMajor,
+  productionUrl = DEMO_PRODUCTION_URL,
+  aliases = [],
+  branches = [],
+}: BuildDemoVersionManifestInput): DemoVersionManifest => {
+  const byMajor = new Map<number, DemoVersionEntry>();
+  byMajor.set(productionMajor, {
+    label: String(productionMajor),
+    major: productionMajor,
+    preview: false,
+    released: true,
+    url: productionUrl,
+  });
+
+  for (const alias of aliases) {
+    const match = FROZEN_ALIAS_PATTERN.exec(alias.trim());
+    if (!match) {
+      continue;
+    }
+    const major = Number(match[1]);
+    if (major >= productionMajor || byMajor.has(major)) {
+      continue;
+    }
+    byMajor.set(major, {
+      label: String(major),
+      major,
+      preview: false,
+      released: true,
+      url: demoAliasUrl(`v${major}`),
+    });
+  }
+
+  for (const branch of branches) {
+    const match = PREVIEW_BRANCH_PATTERN.exec(branch.trim());
+    if (!match) {
+      continue;
+    }
+    const major = Number(match[1]);
+    // Once a preview major merges to master it is released, so the preview flag goes away.
+    if (major <= productionMajor || byMajor.has(major)) {
+      continue;
+    }
+    byMajor.set(major, {
+      label: `${major} preview`,
+      major,
+      preview: true,
+      released: false,
+      url: demoAliasUrl(`v${major}`),
+    });
+  }
+
+  const versions = [...byMajor.values()].sort((a, b) => b.major - a.major);
+  const currentMajor = Math.max(
+    ...versions.filter((version) => version.released && !version.preview).map((v) => v.major)
+  );
+  return {currentMajor, versions};
+};
+
+/** Reads branch names out of `git ls-remote --heads` output. */
+export const parseRemoteBranches = (output: string): string[] => {
+  return output
+    .split("\n")
+    .map((line) => line.split("\t")[1]?.trim())
+    .filter((ref): ref is string => Boolean(ref))
+    .map((ref) => ref.replace(/^refs\/heads\//, ""));
+};
+
+type FetchLike = (url: string, init?: {method?: string}) => Promise<{ok: boolean}>;
+
+/** Returns the `v<major>` aliases below production that answer, newest first. */
+export const probeFrozenAliases = async ({
+  fetchImpl,
+  firstMajor = FIRST_VERSIONED_MAJOR,
+  productionMajor,
+}: {
+  fetchImpl: FetchLike;
+  firstMajor?: number;
+  productionMajor: number;
+}): Promise<string[]> => {
+  const aliases: string[] = [];
+  for (let major = productionMajor - 1; major >= firstMajor; major--) {
+    const alias = `v${major}`;
+    try {
+      const response = await fetchImpl(`${demoAliasUrl(alias)}/`, {method: "HEAD"});
+      if (response.ok) {
+        aliases.push(alias);
+      }
+    } catch {
+      // An unreachable alias is not listed; the dropdown must never link to a dead deploy.
+    }
+  }
+  return aliases;
+};
+
+export interface PublishCliArgs {
+  aliases: string[];
+  branches: string[];
+  discoverBranches: boolean;
+  out: string | undefined;
+  probe: boolean;
+  productionMajor: number | undefined;
+  productionUrl: string | undefined;
+}
+
+const splitList = (value: string): string[] =>
+  value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+export const parseCliArgs = (argv: string[]): PublishCliArgs => {
+  const args: PublishCliArgs = {
+    aliases: [],
+    branches: [],
+    discoverBranches: false,
+    out: undefined,
+    probe: false,
+    productionMajor: undefined,
+    productionUrl: undefined,
+  };
+  for (let index = 0; index < argv.length; index++) {
+    const flag = argv[index];
+    const value = argv[index + 1] ?? "";
+    if (flag === "--probe") {
+      args.probe = true;
+    } else if (flag === "--discover-branches") {
+      args.discoverBranches = true;
+    } else if (flag === "--out") {
+      args.out = value;
+      index++;
+    } else if (flag === "--production-url") {
+      args.productionUrl = value;
+      index++;
+    } else if (flag === "--aliases") {
+      args.aliases.push(...splitList(value));
+      index++;
+    } else if (flag === "--branches") {
+      args.branches.push(...splitList(value));
+      index++;
+    } else if (flag === "--production-major") {
+      const major = Number(value);
+      if (!Number.isInteger(major)) {
+        throw new Error(`--production-major must be a number, got "${value}"`);
+      }
+      args.productionMajor = major;
+      index++;
+    } else {
+      throw new Error(`Unknown flag: ${flag}`);
+    }
+  }
+  return args;
+};
+
+export interface RunPublishDemoVersionsOptions {
+  argv: string[];
+  fetchImpl: FetchLike;
+  listRemoteBranches: () => string;
+  print: (text: string) => void;
+  readUiVersion: () => string;
+}
+
+export const runPublishDemoVersions = async ({
+  argv,
+  fetchImpl,
+  listRemoteBranches,
+  print,
+  readUiVersion,
+}: RunPublishDemoVersionsOptions): Promise<DemoVersionManifest> => {
+  const args = parseCliArgs(argv);
+  const productionMajor = args.productionMajor ?? Number(readUiVersion().split(".")[0]);
+  const aliases = [...args.aliases];
+  if (args.probe) {
+    aliases.push(...(await probeFrozenAliases({fetchImpl, productionMajor})));
+  }
+  const branches = [...args.branches];
+  if (args.discoverBranches) {
+    try {
+      branches.push(...parseRemoteBranches(listRemoteBranches()));
+    } catch (error) {
+      console.warn(`Could not list preview branches: ${String(error)}`);
+    }
+  }
+
+  const manifest = buildDemoVersionManifest({
+    aliases,
+    branches,
+    productionMajor,
+    productionUrl: args.productionUrl,
+  });
+  const json = `${JSON.stringify(manifest, null, 2)}\n`;
+  if (args.out) {
+    mkdirSync(dirname(args.out), {recursive: true});
+    writeFileSync(args.out, json);
+    console.info(`Wrote ${args.out}`);
+  } else {
+    print(json);
+  }
+  return manifest;
+};
+
+if (import.meta.main) {
+  const repoRoot = join(import.meta.dir, "../..");
+  await runPublishDemoVersions({
+    argv: process.argv.slice(2),
+    fetchImpl: (url, init) => fetch(url, {...init, signal: AbortSignal.timeout(10_000)}),
+    listRemoteBranches: (): string =>
+      execFileSync("git", ["ls-remote", "--heads", "origin", "refs/heads/preview/*"], {
+        cwd: repoRoot,
+        encoding: "utf8",
+      }),
+    print: (text: string): void => {
+      process.stdout.write(text);
+    },
+    readUiVersion: (): string =>
+      JSON.parse(readFileSync(join(repoRoot, "ui/package.json"), "utf8")).version,
+  });
+}

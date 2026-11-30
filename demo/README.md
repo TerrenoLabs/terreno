@@ -52,6 +52,15 @@ search text and category. The Form category is the input fields (text, select, c
 address, signature, markdown, and the login and consent screens). There is no separate Data Entry filter. Preview query params are documented in
 [preview-demo.md](../docs/how-to/preview-demo.md).
 
+## Versions
+
+The navigation header has a version dropdown (`demo-version-select`) on the home, demo, and dev
+pages. It reads `versions.json` from the production demo and navigates to another major's
+deploy: production for the current major, `v<major>` aliases for frozen majors, and
+`<major> preview` for a `preview/<major>` branch. It is hidden in `?embed=1` and when the
+manifest cannot be fetched. Set `EXPO_PUBLIC_DEMO_VERSIONS_URL` at build time to test against a
+local manifest. See [demo-versions.md](../docs/how-to/demo-versions.md).
+
 ## Add a story
 
 1. Create `stories/MyComponent.stories.tsx` with a `React.FC` demo using `@terreno/ui`.

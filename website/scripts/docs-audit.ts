@@ -19,7 +19,7 @@ const INTERNAL_LEAKAGE_REGEX =
  * Leakage hits a page may contain on purpose, keyed by repo-relative path.
  * Keep each entry narrow and say why; remove it once the reason is gone.
  */
-export const LEAKAGE_ALLOWLIST: Record<string, string[]> = {
+const LEAKAGE_ALLOWLIST: Record<string, string[]> = {
   // The rulesync output directories are what this page documents.
   "docs/explanation/agent-guidelines.md": [".cursor/rules", ".claude/rules"],
   "docs/how-to/set-up-terreno-mcp.md": ["mcp.terreno.flourish.health"],

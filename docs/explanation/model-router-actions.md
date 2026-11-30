@@ -159,11 +159,27 @@ The tool behaves like the REST route:
 
 Action tools are collected from every registered router when `/mcp` mounts, alongside CRUD and `registerMCPTool` tools. A disabled action (`permissions: []`) is not exposed. Tool names must be unique across all tools; a collision fails at boot.
 
+## Action names are one path segment
+
+An action name is a single URL segment: a collection action mounts at `/<name>` and an
+instance action at `/:id/<name>`. Names start with a letter, are at least two characters,
+and use only letters, digits, `_`, and `-` (`/^[A-Za-z][A-Za-z0-9_-]+$/`).
+
+A name containing `/` fails at boot with a message suggesting a kebab-case name. Nested paths
+are not supported because the name is also the OpenAPI `operationId` suffix and the generated
+SDK hook name, and a multi-segment name would overlap the `/:id/:action` and `/:id/:field`
+array routes.
+
+To model `POST /foods/review-queue/next`, use a collection action named `review-queue-next`
+(`POST /foods/review-queue-next`), or a `review-queue` action whose body or query selects the
+operation (for example `{op: "next"}`).
+
 ## Collision detection
 
 At router build time, Terreno rejects:
 
-- Empty action names or names that do not match `/^[A-Za-z][A-Za-z0-9_-]+$/`
+- Empty action names, names containing `/`, or names that do not match
+  `/^[A-Za-z][A-Za-z0-9_-]+$/` (so one-character names are rejected)
 - Instance action names that match a Mongoose array field path (which would collide with `POST /:id/:field` array routes)
 - A collection action named `bulk` on a router with `bulk` enabled (which would shadow
   `POST /bulk`; see [bulk writes](../reference/api.md#modelrouter-bulk-writes))

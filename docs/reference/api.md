@@ -233,6 +233,10 @@ Both patterns create the same middleware stack (CORS, auth, logging, OpenAPI). H
 Named GET/POST operations on a collection or document. Use these instead of `app.get` /
 `app.post` / `router.get` / `router.post` for application APIs.
 
+Action names are one path segment (`/<name>` or `/:id/<name>`): they start with a letter,
+are at least two characters, and use letters, digits, `_`, and `-`. A name containing `/`
+throws at boot; use kebab-case (`review-queue-next`) instead of nested paths.
+
 See [modelRouter actions](../explanation/model-router-actions.md). Example:
 
 ```typescript

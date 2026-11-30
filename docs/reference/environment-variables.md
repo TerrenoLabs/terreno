@@ -149,7 +149,7 @@ Hosting platforms scope variables per environment. Vercel has **Production**, **
 | `GCS_PROJECT_ID` | GCS clients | ❌ | — | No | server |
 | `GCS_SERVICE_ACCOUNT_KEY` | GCS clients | ❌ | — | Yes | server |
 
-Example-backend Cloud Run deploys set `GCS_BUCKET` (default `flourish-terreno-example-documents`). Preview deploys also set `GCS_FOLDER_PREFIX=pr-<number>/`.
+Example-backend Cloud Run deploys set `GCS_BUCKET` to the example documents bucket (`GCP_DOCUMENTS_BUCKET`). Preview deploys also set `GCS_FOLDER_PREFIX=pr-<number>/`.
 
 ## Feature flags
 

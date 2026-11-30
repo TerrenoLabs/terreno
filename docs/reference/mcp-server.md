@@ -23,6 +23,7 @@ connection.
 - [Installation](#installation)
 - [Resources](#resources)
 - [Tools](#tools)
+- [Local tools](#local-tools)
 - [Prompts](#prompts)
 - [Environment Variables](#environment-variables)
 - [Development](#development)
@@ -146,29 +147,8 @@ write files** — the AI assistant receives the code and writes it to appropriat
 a new app with [`create-terreno-app`](create-terreno-app.md) (`bunx create-terreno-app`), not an MCP
 tool.
 
-The local `browser` tool is different: its `screenshot` action writes the requested image path so an
-agent can attach the rendered result as verification evidence. It keeps one headless session alive
-for the MCP connection. Call `open` first, perform interactions, call `snapshot` and `screenshot` to
-prove the final state, then call `close`.
-
-`open` accepts only `http:` and `https:` URLs. Snapshots redact password input values; use them for
-page structure and visible state, not credential inspection.
-
-``````json
-{"name":"browser","arguments":{"action":"open","url":"http://localhost:8082","width":1280,"height":720}}
-{"name":"browser","arguments":{"action":"wait","timeout":1000}}
-{"name":"browser","arguments":{"action":"click","selector":"button[type=submit]"}}
-{"name":"browser","arguments":{"action":"snapshot"}}
-{"name":"browser","arguments":{"action":"screenshot","output":"/opt/cursor/artifacts/app.png"}}
-{"name":"browser","arguments":{"action":"close"}}
-``````
-
-`browser` requires Bun 1.4 or newer. macOS uses system WebKit; Linux and Windows use an installed
-Chrome, Chromium, or Edge through the Chrome DevTools Protocol. Browser storage is ephemeral unless
-`open` receives `dataDir`. Set `TERRENO_MCP_EVAL=1` to enable its arbitrary-JavaScript `evaluate`
-action. Screenshot paths must stay under the project root or `/opt/cursor/artifacts`; persistent
-browser data must stay under the project root. Calls are serialized around the one session owned by
-the local MCP process.
+The local `browser` tool is the exception: its `screenshot` action writes an image file. See
+[`browser`](#browser).
 
 ### SyncDB runtime tools
 
@@ -246,6 +226,72 @@ Return bundled Terreno lockstep upgrade notes between two semver versions (markd
   toVersion: string;        // Target semver to upgrade to (e.g. 0.20.0)
 }
 ``````
+
+### terreno_search_update_notes
+
+Search Terreno update notes before answering what changed in a release. It always searches the
+bundled `@terreno/*` upgrade markdown. When `TERRENO_HELP_API_URL` is set (optional
+`TERRENO_HELP_API_TOKEN`), it also searches product announcements from a Terreno backend help API.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `queries` | `string[]` | no | Keyword phrases, e.g. `["billing", "syncdb offline"]` |
+| `question` | `string` | no | Natural-language question; treated as an extra search phrase |
+| `source` | `"auto"` \| `"bundled"` \| `"announcement"` | no | Where to search (default `auto`: bundled, plus announcements when the help API is configured) |
+| `limit` | `number` | no | Maximum matches to return (default 10) |
+| `includeArchived` | `boolean` | no | Include archived announcements (published-only by default) |
+
+**Returns:** JSON text `{hits, sources}`. Each hit is `{id, kind, title, excerpt, version?,
+status?, publishedAt?, archivedAt?}`, where `kind` is `upgrade` or `announcement` and `id` is
+`upgrade:<semver>` or `announcement:<mongoId>`. `sources` lists what was searched
+(`bundled-upgrades`, `announcements-api`, or `announcements-api-error:<message>` when the help
+API call failed).
+
+``````json
+{"queries": ["syncdb offline"], "source": "bundled", "limit": 5}
+``````
+
+CLI: `terreno docs notes search syncdb offline --source bundled --limit 5`
+
+### terreno_get_update_note
+
+Return the full text of one update note by the `id` from `terreno_search_update_notes`.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | yes | `upgrade:<semver>` (e.g. `upgrade:57.3.0`), `announcement:<mongoId>`, or a bare upgrade semver |
+| `includeArchived` | `boolean` | no | Allow archived announcements when fetching from the help API |
+
+**Returns:** JSON text `{id, kind, title, body, version?, status?, platforms?, publishedAt?,
+archivedAt?, expiresAt?}`. An upgrade `body` is that version's upgrade-guide markdown. An
+announcement id fails unless `TERRENO_HELP_API_URL` is set.
+
+``````json
+{"id": "upgrade:57.3.0"}
+``````
+
+CLI: `terreno docs notes get upgrade:57.3.0`
+
+### terreno_ask_update_help
+
+Ask a natural-language question against update notes. It runs the same search as
+`terreno_search_update_notes` (source `auto`) and formats the top matches.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `question` | `string` | yes | Question about what changed, e.g. "How do I migrate billing webhooks?" |
+| `limit` | `number` | no | Maximum matches to include (default 5) |
+| `includeArchived` | `boolean` | no | Include archived announcements when the help API is configured |
+
+**Returns:** Plain text: `Question:`, `Sources:`, then one `- [kind] title (id) — status` line
+per match with its excerpt beneath. Fetch a full note with `terreno_get_update_note`. With no
+match it names the sources searched.
+
+``````json
+{"question": "How do I migrate from RTK to syncdb?", "limit": 3}
+``````
+
+CLI: `terreno docs notes ask How do I migrate from RTK to syncdb --limit 3`
 
 ### terreno_generate_model
 
@@ -478,6 +524,363 @@ Generate admin panel integration for `@terreno/admin-backend` and `@terreno/admi
 `admin/_layout.tsx` wraps the routes in `AdminProvider` with `apiOrigin={baseUrl}` (from
 `@terreno/syncdb/config`) and `getAuthHeaders` reading `authProvider.getToken()` from the
 scaffold's `frontend/store/syncdb.ts`. No `@terreno/rtk` import.
+
+## Local tools
+
+`terreno-mcp-local` serves one tool per name in `LOCAL_TOOL_NAMES`
+(`mcp-server/src/local/localToolNames.ts`). Every tool returns one text content block. The
+**EVAL** line says whether the tool refuses to run unless the local server's environment sets
+`TERRENO_MCP_EVAL=1` (or `true`); a refused call returns a `Refused: set TERRENO_MCP_EVAL=1 …`
+message instead of acting.
+
+Tools that reach the running app use the in-process registry when the app runs in the same
+process (tests), and otherwise Metro's Hermes Chrome DevTools Protocol (CDP) target: the server
+reads `<metro>/json/list` and connects to the target's `webSocketDebuggerUrl`. Hermes allows one
+debugger connection, so close React Native DevTools first. CDP-backed responses carry a `status`
+string describing the connection.
+
+### application_info
+
+Report the project root and key dependency versions: `@terreno/*` packages, Expo, React, React
+Native, Mongoose, and Bun. Reads bootstrap `backend/` + `frontend/`, or this monorepo's
+`example-backend/` + `example-frontend/`. Call it at the start of a chat and write
+version-specific code.
+
+**Inputs:** none.
+
+**Returns:** Markdown: `# Application info` with `projectRoot`, root package name and version,
+whether `bun.lock` exists, root `@terreno/*` dependencies, then one section per backend and
+frontend package with its name, version, and dependency versions.
+
+``````json
+{}
+``````
+
+CLI: `terreno info` · EVAL: no
+
+### database_schema
+
+List Mongo collections with indexes and estimated counts, plus static excerpts from
+`backend/src/models/*.ts`. Uses `MONGO_URI` from `backend/.env` or the environment.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `collectionFilter` | `string` | no | Substring filter for collection names |
+| `summary` | `boolean` | no | When true, print only the model file count instead of excerpts |
+
+**Returns:** Markdown: a "Declared models" section, then a "Live MongoDB" section with
+`estimatedCount` and `indexes` per collection. Without a Mongo URI the live section says how to
+set one.
+
+``````json
+{"collectionFilter": "todo", "summary": true}
+``````
+
+CLI: `terreno db schema --collection-filter todo --summary` · EVAL: no
+
+### database_query
+
+Run a read-only Mongo query. Aggregation pipelines reject `$out`, `$merge`, and `$function`.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `collection` | `string` | yes | Collection name |
+| `operation` | `"find"` \| `"aggregate"` \| `"countDocuments"` \| `"distinct"` | yes | Query kind |
+| `filter` | `object` | no | Filter for `find`, `countDocuments`, and `distinct` |
+| `pipeline` | `object[]` | no | Stages for `aggregate` |
+| `field` | `string` | no | Field for `distinct` |
+| `limit` | `number` | no | Result cap (default 50, max 200) |
+
+**Returns:** JSON text. `find` / `aggregate`: `{collection, count, rows}`. `countDocuments`:
+`{collection, count}`. `distinct`: `{collection, field, truncated, values}`.
+
+``````json
+{"collection": "todos", "operation": "find", "filter": {"completed": false}, "limit": 10}
+``````
+
+CLI: `terreno db query --collection todos --operation find --filter '{"completed":false}' --limit 10` · EVAL: no
+
+### read_logs
+
+Merged log tail: backend JSONL (`.terreno/logs/app.log`), browser JSONL
+(`.terreno/logs/browser.log`), Metro `/events`, Hermes console (`app`), CDP network requests
+(`network`), and optional platform logs (`native`, through adb or simctl).
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `sources` | `string[]` | no | Any of `backend`, `browser`, `metro`, `app`, `network`, `native` (default: all but `native`) |
+| `entries` | `number` | no | Entries to return (default 200, max 2000) |
+| `level` | `string` | no | Keep only entries at this level (case-insensitive) |
+| `since` | `string` | no | ISO-8601 timestamp; drops timestamped entries before it |
+
+**Returns:** JSON text `{connection, entries, metroHint, projectRoot}`, with `entries` merged in
+timestamp order.
+
+``````json
+{"sources": ["backend", "network"], "level": "error", "entries": 50}
+``````
+
+CLI: `terreno logs --sources backend,network --level error --entries 50` · EVAL: no
+
+### last_error
+
+Return the most recent error-level entry across the selected log sources.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `sources` | `string[]` | no | Same values as `read_logs` (default: all six, including `native`) |
+
+**Returns:** The raw log line of the latest error, or a "No recent error-level entries" message
+naming the sources and the CDP connection status.
+
+``````json
+{"sources": ["backend"]}
+``````
+
+CLI: `terreno logs last-error --sources backend` · EVAL: no
+
+### get_syncdb_state
+
+Inspect a live SyncDB client created with `createSyncDb({debug: true})`: status, entities
+(including tombstones and pending metadata), decoded outbox, conflicts, cursors, streams, repair
+markers, values, and debugger events.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | no | Client name; defaults to the first registered client |
+| `collection` | `string` | no | Collection filter |
+| `entityId` | `string` | no | Entity id filter |
+| `limit` | `number` | no | Entities per collection (default 500, max 2000) |
+| `includeDebugEvents` | `boolean` | no | `false` returns debug stats without event bodies |
+
+**Returns:** JSON text of the client's inspect state. Fields whose names contain `password`,
+`token`, `secret`, `authorization`, or `cookie` are redacted. When no client is reachable, the
+reason as text.
+
+``````json
+{"collection": "todos", "includeDebugEvents": false}
+``````
+
+CLI: `terreno state --collection todos --no-events` · EVAL: no
+
+### syncdb_action
+
+Change a live SyncDB client.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `action` | `string` | yes | `mutate`, `setLocalEntity`, `deleteLocalEntity`, `flush`, `reconcile`, `forceResync`, `resolveConflict`, `retryFailed`, `goOffline`, `goOnline`, `clearDebug`, or `mergeSnapshot` |
+| `name` | `string` | no | Client name |
+| `collection`, `id` | `string` | no | Target row for `mutate`, `setLocalEntity`, `deleteLocalEntity` |
+| `data` | `object` | no | Row data for `mutate` and `setLocalEntity` |
+| `operation` | `"create"` \| `"update"` \| `"delete"` | no | `mutate` operation |
+| `maxAttempts` | `number` | no | `mutate` retry cap |
+| `deleted`, `seq`, `stream` | `boolean`, `number`, `string` | no | `setLocalEntity` tombstone flag, sequence, and stream |
+| `mutationId`, `strategy` | `string`, `"useServer"` \| `"keepMine"` | no | `resolveConflict` target and strategy |
+| `entityId` | `string` | no | `retryFailed` target |
+| `snapshotId` | `string` | no | `mergeSnapshot` source (from `syncdb_snapshot` capture) |
+
+**Returns:** JSON text `{action, client, result, state}`, where `state` is the client's state
+after the action (redacted, without debug events). Errors return as text.
+
+``````json
+{"action": "flush"}
+``````
+
+CLI: `terreno syncdb action flush` · EVAL: yes
+
+### syncdb_snapshot
+
+Capture, list, read, compare, or delete SyncDB snapshots. Snapshots live in the memory of the
+MCP process (or the CLI session) and are gone when it stops. A capture keeps the full mergeable
+TinyBase content for a later `syncdb_action` `mergeSnapshot`; returned state is redacted.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `action` | `"capture"` \| `"list"` \| `"get"` \| `"compare"` \| `"delete"` | yes | Snapshot operation |
+| `name` | `string` | no | Client name for `capture` |
+| `collection`, `entityId`, `limit`, `includeDebugEvents` | | no | Same filters as `get_syncdb_state`, for `capture` |
+| `snapshotId` | `string` | no | Snapshot for `get`, `delete`, and the left side of `compare` |
+| `otherSnapshotId` | `string` | no | Right side of `compare` |
+
+**Returns:** JSON text. `capture` / `get`: `{id, capturedAt, clientName, state}`. `list`: an
+array of `{id, capturedAt, clientName}`. `compare`: `{diffCount, diffs, left, right, truncated}`
+with each diff `{path, before, after}`. `delete`: `{deleted, snapshotId}`.
+
+``````json
+{"action": "compare", "snapshotId": "syncdb-20261130120000000-1", "otherSnapshotId": "syncdb-20261130120500000-2"}
+``````
+
+CLI: `terreno syncdb snapshot compare --snapshot-id <id> --other-snapshot-id <id>` · EVAL: no
+
+### evaluate
+
+Run JavaScript in the app runtime with Hermes `Runtime.evaluate` over Metro CDP.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `code` | `string` | yes | JavaScript expression |
+
+**Returns:** JSON text `{result, status}`, or `{error, status}` when evaluation fails.
+
+``````json
+{"code": "globalThis.location?.pathname"}
+``````
+
+CLI: `terreno eval --code 'globalThis.location?.pathname'` · EVAL: yes
+
+### navigate
+
+Navigate an Expo Router app (`router.navigate` / `push`) over the same Hermes CDP connection.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `path` | `string` | yes | Route path, e.g. `/todos` |
+
+**Returns:** JSON text `{result, status}`, or `{error, status}`.
+
+``````json
+{"path": "/profile"}
+``````
+
+CLI: `terreno navigate /profile` · EVAL: yes
+
+### dispatch_client_action
+
+Dispatch a dev client action on `globalThis.__TERRENO_DEV_CLIENT_DISPATCH__`, registered with
+`registerTerrenoDevClientDispatch` from `@terreno/syncdb` in `__DEV__`. Prefer `syncdb_action` for
+synced collection writes.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | `string` | yes | Action type string |
+| `payload` | any JSON | no | Action payload |
+
+**Returns:** JSON text: `{ok, result, status}` in process, or `{result, status}` /
+`{error, status}` over CDP.
+
+``````json
+{"type": "app/resetOnboarding", "payload": {"step": 0}}
+``````
+
+CLI: `terreno dispatch app/resetOnboarding --payload '{"step":0}'` · EVAL: yes
+
+### read_local_storage
+
+Read AsyncStorage keys registered through `registerTerrenoDevStorage()` in the running app.
+Values of auth-like keys are redacted, and long values are truncated.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `keys` | `string[]` | no | Keys to read |
+| `prefix` | `string` | no | Read keys starting with this prefix |
+
+**Returns:** JSON text: `{count, entries, status}` in process, or `{result, status}` over CDP.
+
+``````json
+{"prefix": "theme"}
+``````
+
+CLI: `terreno storage read --prefix theme` · EVAL: no
+
+### write_local_storage
+
+Write one AsyncStorage key through the dev storage adapter.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `key` | `string` | yes | Storage key |
+| `value` | `string` | yes | String value |
+
+**Returns:** JSON text: `{key, ok, status}` in process (`{error, ok: false}` for a key that is
+not writable), or `{result, status}` over CDP.
+
+``````json
+{"key": "themePreference", "value": "dark"}
+``````
+
+CLI: `terreno storage write --key themePreference --value dark` · EVAL: yes
+
+### list_dev_commands
+
+List dev commands registered with `registerTerrenoDevCommand()` in the running app.
+
+**Inputs:** none.
+
+**Returns:** JSON text `{commands, status}`.
+
+``````json
+{}
+``````
+
+CLI: `terreno dev list` · EVAL: no
+
+### invoke_dev_command
+
+Invoke one dev command by name. Call `list_dev_commands` first.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | Registered command name |
+| `arguments` | `object` | no | Arguments passed to the command |
+
+**Returns:** JSON text: `{ok, result, status}` in process, or `{result, status}` /
+`{error, status}` over CDP.
+
+``````json
+{"name": "seedTodos", "arguments": {"count": 5}}
+``````
+
+CLI: `terreno dev run seedTodos --args '{"count":5}'` · EVAL: yes
+
+### browser
+
+Drive the web app with Bun 1.4's built-in headless WebView, one step per call.
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `action` | `string` | yes | `open`, `click`, `type`, `press`, `scroll`, `evaluate`, `snapshot`, `screenshot`, `back`, `forward`, `reload`, `wait`, or `close` |
+| `url` | `string` | no | URL for `open` (`http:` or `https:` only) |
+| `width`, `height` | `number` | no | Viewport size for `open` |
+| `dataDir` | `string` | no | Persistent browser-profile directory for `open` |
+| `selector` | `string` | no | CSS selector for `click`, `type`, or `scroll` |
+| `text` | `string` | no | Text inserted by `type` |
+| `key`, `modifiers` | `string`, `("Shift" \| "Control" \| "Alt" \| "Meta")[]` | no | Key and modifiers for `press` |
+| `x`, `y` | `number` | no | Pixel deltas for `scroll` |
+| `code` | `string` | no | JavaScript expression for `evaluate` |
+| `output`, `quality` | `string`, `number` | no | Screenshot path (`.png`, `.jpg`, `.webp`) and JPEG/WebP quality 0–100 |
+| `timeout` | `number` | no | Selector wait in milliseconds |
+
+**Returns:** JSON text `{action, ok, title, url}` plus the action's own field: `selector`, `key`,
+`result` (`evaluate`), `snapshot` (`snapshot`), `output` (`screenshot`), or `milliseconds`
+(`wait`). `close` returns `{action, ok}`.
+
+CLI: `terreno browser <action>` (step by step) or `terreno web` (one sequence) · EVAL: only the
+`evaluate` action
+
+Its `screenshot` action writes the requested image path so an
+agent can attach the rendered result as verification evidence. It keeps one headless session alive
+for the MCP connection. Call `open` first, perform interactions, call `snapshot` and `screenshot` to
+prove the final state, then call `close`.
+
+`open` accepts only `http:` and `https:` URLs. Snapshots redact password input values; use them for
+page structure and visible state, not credential inspection.
+
+``````json
+{"name":"browser","arguments":{"action":"open","url":"http://localhost:8082","width":1280,"height":720}}
+{"name":"browser","arguments":{"action":"wait","timeout":1000}}
+{"name":"browser","arguments":{"action":"click","selector":"button[type=submit]"}}
+{"name":"browser","arguments":{"action":"snapshot"}}
+{"name":"browser","arguments":{"action":"screenshot","output":"/opt/cursor/artifacts/app.png"}}
+{"name":"browser","arguments":{"action":"close"}}
+``````
+
+`browser` requires Bun 1.4 or newer. macOS uses system WebKit; Linux and Windows use an installed
+Chrome, Chromium, or Edge through the Chrome DevTools Protocol. Browser storage is ephemeral unless
+`open` receives `dataDir`. Set `TERRENO_MCP_EVAL=1` to enable its arbitrary-JavaScript `evaluate`
+action. Screenshot paths must stay under the project root or `/opt/cursor/artifacts`; persistent
+browser data must stay under the project root. Calls are serialized around the one session owned by
+the local MCP process.
 
 ## Prompts
 

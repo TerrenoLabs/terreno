@@ -7,14 +7,14 @@
 **Owner:** unassigned
 **Created:** 2026-07-27
 **Program:** [OSS launch](oss-launch-program.md) (Wave 2)
-**Depends on:** Expo SDK ≥ 55 (PR [#779](https://github.com/TerrenoLabs/terreno/pull/779) upgrades to SDK 56), [`deployment-foundation`](deployment-foundation.md)
+**Depends on:** Expo SDK ≥ 55 (the repo is on SDK 58 since #1310), [`deployment-foundation`](deployment-foundation.md)
 **RTK deprecation flag:** **Partial** — SSR interacts directly with the data layer. Server-rendered HTML needs data at render time, which is a fundamentally different question for a local-first client than for a request/response client. The data-loading design tasks are `[RTK]` marked and blocked on #869.
 
 ## Goal
 
 Give Terreno's web target real server rendering, so a Terreno app can be indexed, shared with usable link previews, and load meaningful first paint without waiting for a JavaScript bundle. Then evaluate moving `@terreno/admin-spa` onto the same mechanism, since it is already served from Express and is the lowest-risk consumer.
 
-The Django/Rails positioning makes this gap conspicuous: both frameworks server-render by default. Today Terreno's web output is `single` — a client-only SPA with one `index.html`, no per-route HTML, and no server rendering. For a framework claiming Django/Rails parity plus universal apps, "your web app is not indexable" is a real objection.
+The Django/Rails positioning makes this gap conspicuous: both frameworks server-render by default. When this plan was written, Terreno's web output was `single` — a client-only SPA with one `index.html`, no per-route HTML, and no server rendering. Since then `example-frontend` and `demo` moved to `static`, and `@terreno/admin-spa` moved to `server` output with SSR (#1310); app-level SSR is the open part. For a framework claiming Django/Rails parity plus universal apps, "your web app is not indexable" is a real objection.
 
 ## Non-Goals
 
@@ -129,7 +129,7 @@ No new components. Existing `@terreno/ui` components may need SSR-safety fixes �
 - `admin-spa/app.json` / `app.config.ts`
 - `admin-spa/src/**` (SSR-unsafe code)
 - `ui/src/**` (SSR-safety fixes)
-- `api/src/adminSpaServeApp.ts` (or wherever `AdminSpaServeApp` lives — confirm the path) for output-mode support
+- `admin-spa/src/serve.ts` (`AdminSpaServeApp`) for output-mode support
 - `api/src/expressServer.ts` / `terrenoApp.ts` (route precedence)
 - `docs/explanation/deployment-baseline.md` (update the output-mode table)
 - `.github/workflows/admin-spa-integration.yml`

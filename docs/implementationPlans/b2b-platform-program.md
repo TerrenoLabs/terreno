@@ -93,24 +93,29 @@ All decisions resolved by the maintainer on 2026-08-09:
 
 | IP | Status | Tasks |
 |---|---|---|
-| [comms-abstraction](comms-abstraction.md) | Approved — Phase 1 gap-fill implemented | [tasks](../tasks/comms-abstraction.md) |
-| [comms-adapter-expo-push](comms-adapter-expo-push.md) | In progress | [tasks](../tasks/comms-adapter-expo-push.md) |
-| [comms-adapter-twilio-sms](comms-adapter-twilio-sms.md) | Draft | [tasks](../tasks/comms-adapter-twilio-sms.md) |
-| [comms-adapter-twilio-verify](comms-adapter-twilio-verify.md) | Draft | [tasks](../tasks/comms-adapter-twilio-verify.md) |
-| [comms-adapter-sendgrid](comms-adapter-sendgrid.md) | In progress (Phase 1) | [tasks](../tasks/comms-adapter-sendgrid.md) |
-| [comms-admin-dashboard](comms-admin-dashboard.md) | Draft | [tasks](../tasks/comms-admin-dashboard.md) |
-| [password-reset-and-email-verification](password-reset-and-email-verification.md) | Draft | [tasks](../tasks/password-reset-and-email-verification.md) |
+| [comms-abstraction](comms-abstraction.md) | Complete | [tasks](../tasks/comms-abstraction.md) |
+| [comms-adapter-expo-push](comms-adapter-expo-push.md) | Complete (#1204) | [tasks](../tasks/comms-adapter-expo-push.md) |
+| [comms-adapter-twilio-sms](comms-adapter-twilio-sms.md) | Complete (Phase 2 in #1251) | [tasks](../tasks/comms-adapter-twilio-sms.md) |
+| [comms-adapter-twilio-verify](comms-adapter-twilio-verify.md) | Complete | [tasks](../tasks/comms-adapter-twilio-verify.md) |
+| [comms-adapter-sendgrid](comms-adapter-sendgrid.md) | Complete (Phase 2 in #1251) | [tasks](../tasks/comms-adapter-sendgrid.md) |
+| [comms-admin-dashboard](comms-admin-dashboard.md) | Complete | [tasks](../tasks/comms-admin-dashboard.md) |
+| [password-reset-and-email-verification](password-reset-and-email-verification.md) | Complete | [tasks](../tasks/password-reset-and-email-verification.md) |
 | [orgs-and-teams](orgs-and-teams.md) | Superseded by [org-management-ui](org-management-ui.md) | — |
-| [org-management-ui](org-management-ui.md) | Draft — awaiting approval | [tasks](../tasks/org-management-ui.md) |
-| [billing-stripe](billing-stripe.md) | Draft | [tasks](../tasks/billing-stripe.md) |
-| [native-module-baseline](native-module-baseline.md) | In progress | [tasks](../tasks/native-module-baseline.md) |
+| [org-management-ui](org-management-ui.md) | Complete | [tasks](../tasks/org-management-ui.md) |
+| [billing-stripe](billing-stripe.md) | Approved — not started | [tasks](../tasks/billing-stripe.md) |
+| [native-module-baseline](native-module-baseline.md) | In progress — EAS build checks open | [tasks](../tasks/native-module-baseline.md) |
 | [rbac-permissions](rbac-permissions.md) | Complete (PR #932) | — |
-| [notification-center](notification-center.md) | Approved | [tasks](../tasks/notification-center.md) |
-| [framework-audit-log](framework-audit-log.md) | Approved | [tasks](../tasks/framework-audit-log.md) |
+| [notification-center](notification-center.md) | Complete (#1307) | [tasks](../tasks/notification-center.md) |
+| [framework-audit-log](framework-audit-log.md) | Complete (#1301) | [tasks](../tasks/framework-audit-log.md) |
+| [inbound-webhooks](inbound-webhooks.md) | Complete (#1251) | — |
+| [rate-limiting](rate-limiting.md) | Complete | — |
+| [job-queues](job-queues.md) | Complete | — |
+| [mongodb-migrations-tooling](mongodb-migrations-tooling.md) | Complete | — |
+| [create-terreno-app](create-terreno-app.md) | Complete (#1306) | — |
+| [invitations](../plans/2026-11-13-invitations.md) | Approved 2026-11-13 — not started | — |
 
-Remaining items (`inbound-webhooks`, `invitations-and-seats`,
-`rate-limiting`, `job-queues`, …) get IPs as
-they approach the top of the queue.
+Remaining critical-path work: invitations and seats (#1173) and Stripe billing (#1025).
+Enterprise SSO (#1184), MFA step-up (#1185), and RevenueCat (#1178) follow.
 
 ## Not Included
 

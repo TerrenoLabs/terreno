@@ -128,7 +128,8 @@ describe("generated MCP scaffold text", () => {
     ]) {
       const content = read(path);
       assert.notInclude(content, "FRONTEND_URL", path);
-      assert.notInclude(content, "8082", path);
+      // `.env` holds random secrets that can contain "8082" by chance, so match the frontend URL.
+      assert.notMatch(content, /localhost:8082/, path);
     }
   });
 

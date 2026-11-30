@@ -152,10 +152,17 @@ export const registrationRedirectProblem = (
   return undefined;
 };
 
-/** Where a redirect sends the user, for the consent screen: its host, or its scheme for `cursor:`. */
+/**
+ * Where a redirect sends the user, for the consent screen. An https host reads as itself. An app
+ * scheme keeps its scheme (`cursor://`, `cursor://anysphere.cursor-mcp`), so `evil://claude.ai`
+ * can't pass for `claude.ai`.
+ */
 export const redirectDestination = (uri: string): string => {
   const parsed = new URL(uri);
-  return parsed.host || parsed.protocol;
+  if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+    return parsed.host;
+  }
+  return parsed.host ? `${parsed.protocol}//${parsed.host}` : parsed.protocol;
 };
 
 /** Path of the built-in consent page for one pending request, relative to the issuer. */
@@ -488,6 +495,11 @@ export const resolveMcpOAuthOption = (
     parseAbsoluteUrl(option.consentUrl, "consentUrl");
   }
   const dynamicClientRegistration = option.dynamicClientRegistration !== false;
+  if (option.dynamicClientRegistration === undefined && !option.allowedRedirectHosts?.length) {
+    logger.warn(
+      "[mcp] mcpOAuth dynamic client registration is on by default and accepts any https or app-scheme redirect. Set dynamicClientRegistration: false to turn it off, or allowedRedirectHosts to restrict it."
+    );
+  }
   const allowedRedirectHosts = option.allowedRedirectHosts ?? [];
   const issuer = issuerUrl.origin;
   const resource = option.resource ?? `${issuer}/mcp`;

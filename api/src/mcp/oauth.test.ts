@@ -1901,12 +1901,25 @@ describe("MCP OAuth opt-in", () => {
 
   it("mounts no OAuth routes, metadata, or /mcp challenge without mcpOAuth", async () => {
     for (const mcpOAuth of [undefined, {...oauthOptions, enabled: false}]) {
-      const app = buildApp({mcpOAuth});
+      const app = new TerrenoApp({
+        corsOrigin: ["https://app.example.com"],
+        mcpOAuth,
+        mcpServiceTokens: true,
+        skipListen: true,
+        userModel: typedUserModel,
+      })
+        .register(noteRouter())
+        .build();
 
       for (const [method, path] of oauthPaths) {
         const res = await (method === "get" ? supertest(app).get(path) : supertest(app).post(path));
         expect(`${method} ${path} ${res.status}`).toBe(`${method} ${path} 404`);
       }
+      const preflight = await supertest(app)
+        .options("/oauth/register")
+        .set("Origin", "https://evil.example")
+        .set("Access-Control-Request-Method", "POST");
+      expect(preflight.headers["access-control-allow-origin"]).not.toBe("*");
       const mcp = await callMcp(app);
       expect(mcp.status).not.toBe(401);
       expect(mcp.headers["www-authenticate"]).toBeUndefined();

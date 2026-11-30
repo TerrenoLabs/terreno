@@ -426,7 +426,7 @@ export class TerrenoApp {
 
     // The OAuth endpoints are open to any origin and must answer preflight before the app-wide
     // cors() below, which ends OPTIONS requests with the app's own origin list.
-    if (options.mcpOAuth) {
+    if (mcpOAuth) {
       addOAuthCors(app);
     }
     app.use(cors({credentials: true, origin: options.corsOrigin ?? "*"}));

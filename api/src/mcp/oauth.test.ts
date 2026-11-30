@@ -1182,6 +1182,23 @@ describe("MCP OAuth authorization server", () => {
       expect(second.body.scope).toBe("mcp:read");
     });
 
+    it("refreshing a narrowed token ignores a wider scope parameter", async () => {
+      const pending = await startPending("mcp:read mcp:write");
+      const token = await approveAndExchange(pending, {scope: "mcp:read"});
+
+      const refreshed = await supertest(pending.rwApp).post("/oauth/token").type("form").send({
+        client_id: pending.clientId,
+        grant_type: "refresh_token",
+        refresh_token: token.body.refresh_token,
+        scope: "mcp:read mcp:write",
+      });
+
+      expect(refreshed.status).toBe(200);
+      expect(refreshed.body.scope).toBe("mcp:read");
+      const stored = await McpOAuthToken.find({clientId: pending.clientId});
+      expect(stored.map((row) => row.scope)).toEqual(["mcp:read", "mcp:read"]);
+    });
+
     it("approve with no body grants the full requested scope", async () => {
       const pending = await startPending("mcp:read mcp:write");
 
@@ -1237,6 +1254,20 @@ describe("MCP OAuth authorization server", () => {
 
       expect(res.status).toBe(400);
       expect(await McpOAuthToken.countDocuments({})).toBe(0);
+    });
+
+    it("a scope outside the request issues no code and the request stays pending", async () => {
+      const pending = await startPending("mcp:read");
+
+      const res = await pending.rwAgent
+        .post(`/oauth/authorize/${pending.requestId}/approve`)
+        .send({scope: "mcp:write"});
+
+      expect(res.status).toBe(400);
+      const stored = await McpOAuthAuthorization.findOne({requestId: pending.requestId});
+      expect(stored?.status).toBe("pending");
+      expect(stored?.codeHash).toBeUndefined();
+      expect(stored?.scope).toBe("mcp:read");
     });
 
     it("a rejected narrowing leaves the request pending for a valid approve", async () => {
@@ -1622,7 +1653,7 @@ describe("MCP OAuth granted scopes", () => {
     return JSON.parse(dataLine ? dataLine.slice("data:".length) : text).result;
   };
 
-  const tokenWithScope = async (scope: string): Promise<string> => {
+  const tokenWithScope = async (scope: string, approved?: string): Promise<string> => {
     const clientId = await registerClient(app);
     const {challenge, verifier} = createPkce();
     const authorize = await startAuthorization(app, {
@@ -1633,12 +1664,12 @@ describe("MCP OAuth granted scopes", () => {
       response_type: "code",
       scope,
     });
-    const approve = await agent.post(
-      `/oauth/authorize/${requestIdFrom(authorize.headers.location)}/approve`
-    );
+    const approve = await agent
+      .post(`/oauth/authorize/${requestIdFrom(authorize.headers.location)}/approve`)
+      .send(approved === undefined ? {} : {scope: approved});
     const code = new URL(approve.body.data.redirectUrl).searchParams.get("code") as string;
     const token = await exchangeCode(app, {clientId, code, verifier});
-    expect(token.body.scope).toBe(scope);
+    expect(token.body.scope).toBe(approved ?? scope);
     return token.body.access_token as string;
   };
 
@@ -1668,6 +1699,25 @@ describe("MCP OAuth granted scopes", () => {
     const res = await callTool(token, "scoped_scopes");
 
     expect(JSON.parse(rpcResult(res.text).content[0].text)).toEqual({scopes: ["read"]});
+  });
+
+  it("puts only the approved subset in the request context", async () => {
+    const token = await tokenWithScope("read write", "read");
+
+    const res = await callTool(token, "scoped_scopes");
+
+    expect(JSON.parse(rpcResult(res.text).content[0].text)).toEqual({scopes: ["read"]});
+  });
+
+  it("refuses a scope-gated tool when the user approved a subset without it", async () => {
+    const narrowed = await tokenWithScope("read write", "read");
+    const full = await tokenWithScope("read write");
+
+    const denied = rpcResult((await callTool(narrowed, "scoped_write")).text);
+    const allowed = rpcResult((await callTool(full, "scoped_write")).text);
+
+    expect(denied.isError).toBe(true);
+    expect(JSON.parse(allowed.content[0].text)).toEqual({written: true});
   });
 
   it("refuses a tool that requires a scope the token was not granted", async () => {

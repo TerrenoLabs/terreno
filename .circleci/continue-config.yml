@@ -2287,6 +2287,9 @@ jobs:
           destination: admin-spa-integration-test-results
 
   deploy-demo:
+    # When master's ui major is above production's versions.json currentMajor, the deploy first
+    # builds the last commit of the old major and freezes it onto alias v<old> (needs the full
+    # git history that checkout clones). See docs/how-to/demo-versions.md.
     executor: node22
     resource_class: large
     steps:
@@ -2295,7 +2298,7 @@ jobs:
       - checkout
       - install_bun_and_deps
       - run:
-          name: Build and deploy demo to Netlify
+          name: Freeze the previous demo major if it changed, then deploy demo to Netlify
           command: scripts/ci/netlify-deploy.sh demo production
 
   deploy-frontend:

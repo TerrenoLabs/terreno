@@ -135,7 +135,11 @@ afterEach((): void => {
   }
 });
 
-const runDemoDeploy = (args: string[], extraEnv: NodeJS.ProcessEnv = {}): DeployRun => {
+const runDemoDeploy = (
+  args: string[],
+  extraEnv: NodeJS.ProcessEnv = {},
+  bunBody = ""
+): DeployRun => {
   const root = mkdtempSync(join(tmpdir(), "netlify-deploy-demo-"));
   tempDirs.push(root);
   const logPath = join(root, "calls.log");
@@ -147,7 +151,7 @@ const runDemoDeploy = (args: string[], extraEnv: NodeJS.ProcessEnv = {}): Deploy
 
   writeExecutable(
     join(binDir, "bun"),
-    stubScript(logPath, 'if [ "$*" = "run export" ]; then mkdir -p dist; fi')
+    stubScript(logPath, `if [ "$*" = "run export" ]; then mkdir -p dist; fi\n${bunBody}`)
   );
   writeExecutable(join(binDir, "bunx"), stubScript(logPath));
   writeExecutable(join(binDir, "node"), stubScript(logPath));
@@ -172,6 +176,8 @@ const runDemoDeploy = (args: string[], extraEnv: NodeJS.ProcessEnv = {}): Deploy
   delete env.NETLIFY_WAIT_FOR_HEALTH_URL;
   delete env.NETLIFY_DRY_RUN;
   delete env.DEMO_VERSION_ALIASES;
+  delete env.DEMO_FREEZE_PLAN_ONLY;
+  delete env.NETLIFY_PREBUILT_DIR;
   Object.assign(env, extraEnv);
   for (const [key, value] of Object.entries(extraEnv)) {
     if (value === undefined) {
@@ -207,7 +213,8 @@ describe("netlify-deploy.sh demo deep links", (): void => {
 describe("netlify-deploy.sh demo version manifest", (): void => {
   const publishCall = (run: DeployRun): RecordedCall | undefined =>
     run.calls.find(
-      (call) => call.tool === "bun" && call.args.startsWith("scripts/demo/publishDemoVersions.ts")
+      (call) =>
+        call.tool === "bun" && call.args.startsWith("scripts/demo/publishDemoVersions.ts --out")
     );
 
   it("writes versions.json and serves it with CORS on a production deploy", (): void => {
@@ -259,6 +266,86 @@ describe("netlify-deploy.sh demo version manifest", (): void => {
     assert.include(run.stdout ?? "", "Dry run: netlify-cli@latest deploy --no-build");
     assert.include(run.stdout ?? "", "--prod");
     assert.notInclude(run.stdout ?? "", "test-token");
+  });
+});
+
+describe("netlify-deploy.sh demo major freeze", (): void => {
+  const freezeStub =
+    'if [ "${1:-}" = "scripts/demo/publishDemoVersions.ts" ] && [ "${2:-}" = "freeze" ]; then echo v57; fi';
+  const callIndex = (run: DeployRun, prefix: string): number =>
+    run.calls.findIndex((call) => call.tool === "bun" && call.args.startsWith(prefix));
+
+  it("freezes the previous major before building production and lists its alias", (): void => {
+    const run = runDemoDeploy(["demo", "production"], {DEMO_VERSION_ALIASES: "v56"}, freezeStub);
+
+    assert.equal(run.status, 0, run.stderr);
+    const freezeAt = callIndex(run, "scripts/demo/publishDemoVersions.ts freeze");
+    const exportAt = run.calls.findIndex((call) => call.args === "run export");
+    const manifestAt = callIndex(run, "scripts/demo/publishDemoVersions.ts --out");
+    assert.notEqual(freezeAt, -1, "production runs the freeze");
+    assert.isBelow(freezeAt, exportAt, "the freeze runs before the production build");
+    assert.match(run.calls[manifestAt]?.args ?? "", / --aliases v56,v57$/);
+  });
+
+  it("passes --plan-only to the freeze when DEMO_FREEZE_PLAN_ONLY is set", (): void => {
+    const run = runDemoDeploy(["demo", "production"], {DEMO_FREEZE_PLAN_ONLY: "1"}, freezeStub);
+
+    assert.equal(run.status, 0, run.stderr);
+    const freeze = run.calls[callIndex(run, "scripts/demo/publishDemoVersions.ts freeze")];
+    assert.equal(freeze?.args, "scripts/demo/publishDemoVersions.ts freeze --plan-only");
+    assert.match(
+      run.calls[callIndex(run, "scripts/demo/publishDemoVersions.ts --out")]?.args ?? "",
+      / --aliases v57$/
+    );
+  });
+
+  it("stops the production deploy when the freeze fails", (): void => {
+    const run = runDemoDeploy(
+      ["demo", "production"],
+      {},
+      'if [ "${2:-}" = "freeze" ]; then exit 3; fi'
+    );
+
+    assert.notEqual(run.status, 0);
+    assert.isFalse(
+      run.calls.some((call) => call.tool === "bunx" && call.args.includes("--prod")),
+      "production is not replaced while the old major is unfrozen"
+    );
+  });
+
+  it("never freezes from a preview deploy", (): void => {
+    const run = runDemoDeploy(["demo", "preview", "pr-1617"], {}, freezeStub);
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(callIndex(run, "scripts/demo/publishDemoVersions.ts freeze"), -1);
+  });
+
+  it("publishes a prebuilt directory to an alias without building", (): void => {
+    const prebuilt = mkdtempSync(join(tmpdir(), "demo-prebuilt-"));
+    tempDirs.push(prebuilt);
+    const run = runDemoDeploy(["demo", "preview", "v56"], {
+      NETLIFY_DRY_RUN: "1",
+      NETLIFY_PREBUILT_DIR: prebuilt,
+    });
+
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(run.calls, [], "nothing compiles or exports");
+    assert.include(run.stdout ?? "", `--dir ${prebuilt} `);
+    assert.include(run.stdout ?? "", "--alias v56");
+    assert.include(
+      run.stdout ?? "",
+      `would publish ${prebuilt} to https://v56--terreno-demo.netlify.app`
+    );
+  });
+
+  it("rejects a prebuilt directory that does not exist", (): void => {
+    const run = runDemoDeploy(["demo", "preview", "v56"], {
+      NETLIFY_DRY_RUN: "1",
+      NETLIFY_PREBUILT_DIR: "/nonexistent/demo/dist",
+    });
+
+    assert.notEqual(run.status, 0);
+    assert.include(run.stderr, "NETLIFY_PREBUILT_DIR");
   });
 });
 

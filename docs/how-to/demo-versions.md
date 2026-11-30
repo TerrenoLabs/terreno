@@ -78,11 +78,85 @@ Push a branch named `preview/<major>`, for example `preview/59`. When demo, ui, 
 changed, the CircleCI workflow `deploy-demo-major-preview` deploys it to alias `v59`. The next
 production demo deploy then lists it as `59 preview`.
 
+## Freeze the previous major
+
+Production redeploys on every master demo deploy while the major stays the same. When master moves
+to a new major, the production deploy first freezes the old one:
+
+1. `scripts/ci/netlify-deploy.sh demo production` runs
+   `bun scripts/demo/publishDemoVersions.ts freeze` before it builds anything.
+2. The freeze compares the major in `ui/package.json` at `HEAD` with production's live
+   `versions.json` `currentMajor` (the previous production deploy). If production's manifest
+   cannot be read, it falls back to the major at `HEAD^1`.
+3. If the new major is higher, it finds the last master commit of the old major, builds that
+   commit's demo in a temp worktree, and deploys it to alias `v<old major>`. Majors that stay the
+   same or go down freeze nothing.
+4. The production deploy then adds the frozen alias to `versions.json`. If the freeze fails, the
+   production deploy stops, so production never replaces a major that has no alias yet. Rerun
+   `deploy-demo`, or run the backfill below by hand.
+
+The last master commit of major N is the first parent of the first-parent commit that moved
+`ui/package.json` above N. Before 57 the ui package was versioned `0.x` while releases were
+tagged `56.0.0-beta.*`, so a jump from `0.x` straight to N+1 also ends major N. That is how 56
+resolves. Both boundary commits already contain the next Expo SDK upgrade, because the upgrade
+merged before the version bump. If you want the tagged 56 release instead, deploy tag
+`56.0.0-beta.2` (`cbe77c94`) by hand.
+
+Preview the decision without building or deploying:
+
+```bash
+bun scripts/demo/publishDemoVersions.ts freeze --plan-only
+bun scripts/demo/publishDemoVersions.ts freeze --plan-only --previous-major 57   # pretend production was 57
+```
+
+`DEMO_FREEZE_PLAN_ONLY=1` passes `--plan-only` through `netlify-deploy.sh`.
+
+## Backfill a frozen major
+
+`backfill` deploys alias `v<major>` from the last master commit of that major. It resolves the
+revision on `origin/master` (use `--ref` to change that), checks it out in a temp worktree, runs
+`bun install --frozen-lockfile`, compiles `@terreno/ui` (and `@terreno/blocks` when it exists),
+exports the demo with that commit's own toolchain, and deploys the result through
+`netlify-deploy.sh demo preview v<major>` with `NETLIFY_PREBUILT_DIR`. It prints the deployed
+revision on stdout.
+
+```bash
+git fetch origin master
+bun scripts/demo/publishDemoVersions.ts backfill --major 57 --plan-only   # print the revision only
+NETLIFY_DRY_RUN=1 bun scripts/demo/publishDemoVersions.ts backfill --major 57   # build, print the deploy
+```
+
+### One-time 57 and 56 aliases
+
+Master was already on 58 when this tooling shipped, so 57 was never frozen. Neither alias exists
+yet. A person with Netlify credentials runs these once from an up-to-date checkout:
+
+```bash
+export NETLIFY_AUTH_TOKEN=... NETLIFY_DEMO_SITE_ID=...
+bun scripts/demo/publishDemoVersions.ts backfill --major 57
+bun scripts/demo/publishDemoVersions.ts backfill --major 56
+```
+
+The plan-only runs on 2026-11-30 resolved these revisions on `origin/master`:
+
+| Alias | Revision | Commit |
+| --- | --- | --- |
+| `v57` | `32404d62cdec3f457b48f10d2726c05e6d8eeb94` | 2026-11-06 "Assemble Terreno 58.0.0 release notes (#1684)", `ui` 57.22.0 |
+| `v56` | `3811a7e57afa95c1c35a23faa1fb950ba1f7ce4b` | 2026-08-19 "feat: upgrade Expo SDK to 57 (React Native 0.86.2) (#1065)", `ui` 0.31.0 |
+
+After the deploys, the next production demo deploy probes and lists both aliases. To list them
+right away, rerun `deploy-demo` on master.
+
+Bundles built from commits before the version dropdown existed, including both backfills, do not
+show the dropdown. They are still listed in production's `versions.json`, so the dropdown on
+production and on newer majors links to them.
+
 ## Dry-run a deploy
 
 `NETLIFY_DRY_RUN=1` builds the publish directory, writes `versions.json` and `_headers` for a
 production demo deploy, and prints the `netlify-cli` command instead of running it. It needs no
-Netlify token and creates no GitHub deployment.
+Netlify token and creates no GitHub deployment. A production dry run also runs the freeze; set
+`DEMO_FREEZE_PLAN_ONLY=1` so a major bump prints the frozen revision instead of building it.
 
 ```bash
 NETLIFY_DRY_RUN=1 scripts/ci/netlify-deploy.sh demo production

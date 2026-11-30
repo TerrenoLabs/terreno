@@ -5,10 +5,15 @@
  * new preview without a rebuild. See docs/how-to/demo-versions.md.
  *
  * Usage: bun scripts/demo/publishDemoVersions.ts --out demo/dist/versions.json --probe --discover-branches
+ *
+ * The `freeze` and `backfill` subcommands deploy frozen `v<major>` aliases (demoMajorFreeze.ts).
  */
-import {execFileSync} from "node:child_process";
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {execFileSync, spawnSync} from "node:child_process";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
+
+import {runDemoMajorCommand} from "./demoMajorFreeze";
 
 const DEMO_SITE_NAME = "terreno-demo";
 export const DEMO_PRODUCTION_URL = `https://${DEMO_SITE_NAME}.netlify.app`;
@@ -268,10 +273,60 @@ export const runPublishDemoVersions = async ({
   return manifest;
 };
 
+const readProductionMajor = async (): Promise<number | undefined> => {
+  try {
+    const response = await fetch(`${DEMO_PRODUCTION_URL}/versions.json`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      return undefined;
+    }
+    const major = Number(((await response.json()) as Partial<DemoVersionManifest>).currentMajor);
+    return Number.isInteger(major) ? major : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 if (import.meta.main) {
   const repoRoot = join(import.meta.dir, "../..");
+  const argv = process.argv.slice(2);
+  if (argv[0] === "freeze" || argv[0] === "backfill") {
+    await runDemoMajorCommand({
+      argv,
+      deps: {
+        exists: existsSync,
+        fetchProductionMajor: readProductionMajor,
+        git: (args: string[]): string =>
+          execFileSync("git", args, {cwd: repoRoot, encoding: "utf8", maxBuffer: 64 * 1024 * 1024}),
+        log: (text: string): void => {
+          process.stderr.write(`${text}\n`);
+        },
+        makeTempDir: (): string => mkdtempSync(join(tmpdir(), "demo-backfill-")),
+        print: (text: string): void => {
+          process.stdout.write(text);
+        },
+        repoRoot,
+        run: (command, args, {cwd, env}): void => {
+          // Child output goes to stderr so stdout carries only the printed alias or sha.
+          const result = spawnSync(command, args, {
+            cwd,
+            env: {...process.env, ...env},
+            stdio: ["ignore", 2, 2],
+          });
+          if (result.status !== 0) {
+            throw new Error(`${command} ${args.join(" ")} failed in ${cwd} (${result.status})`);
+          }
+        },
+        writeFile: (path: string, content: string): void => {
+          writeFileSync(path, content);
+        },
+      },
+    });
+    process.exit(0);
+  }
   await runPublishDemoVersions({
-    argv: process.argv.slice(2),
+    argv,
     fetchImpl: (url, init) => fetch(url, {...init, signal: AbortSignal.timeout(10_000)}),
     listRemoteBranches: (): string =>
       execFileSync("git", ["ls-remote", "--heads", "origin", "refs/heads/preview/*"], {

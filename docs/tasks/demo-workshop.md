@@ -120,7 +120,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/demo-versions.md`, `demo/README.md`
   - Skills: `update-docs`, `verify-ui-changes`
 
-- [ ] **Task 4.2**: Freeze the previous major and backfill 56
+- [x] **Task 4.2**: Freeze the previous major and backfill 56
   - Delivers: moving master from 57 to a later major freezes 57 on alias `v57`. Alias `v56` serves the last master commit whose package major is 56.
   - Files: `scripts/demo/publishDemoVersions.ts`, `.circleci/continue-config.yml`, `docs/how-to/demo-versions.md`
   - Blocked by: Task 4.1

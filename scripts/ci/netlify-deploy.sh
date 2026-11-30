@@ -4,6 +4,7 @@ set -euo pipefail
 if [ "$#" -lt 2 ]; then
   echo "Usage: $0 <demo|frontend|docs> <production|preview> [alias]" >&2
   echo "Set NETLIFY_DRY_RUN=1 to build and print the deploy without credentials or publishing." >&2
+  echo "Set NETLIFY_PREBUILT_DIR=<abs dir> to publish an already built directory without building." >&2
   exit 2
 fi
 
@@ -54,6 +55,30 @@ if [ -z "$dry_run" ] && { [ -z "${NETLIFY_AUTH_TOKEN:-}" ] || [ -z "${NETLIFY_SI
   exit 1
 fi
 
+prebuilt_dir="${NETLIFY_PREBUILT_DIR:-}"
+if [ -n "$prebuilt_dir" ] && [ ! -d "$prebuilt_dir" ]; then
+  echo "NETLIFY_PREBUILT_DIR is not a directory: $prebuilt_dir" >&2
+  exit 2
+fi
+
+# Moving master to a new major freezes the previous production major onto alias v<major> first,
+# so this deploy's versions.json lists it. A failed freeze stops the deploy: production must not
+# replace the old major before its alias exists. See docs/how-to/demo-versions.md.
+if [ "$target" = "demo" ] && [ "$mode" = "production" ] && [ -z "$prebuilt_dir" ]; then
+  freeze_args=(scripts/demo/publishDemoVersions.ts freeze)
+  if [ -n "${DEMO_FREEZE_PLAN_ONLY:-}" ]; then
+    freeze_args+=(--plan-only)
+  fi
+  frozen_alias="$(bun "${freeze_args[@]}")"
+  if [ -n "$frozen_alias" ]; then
+    DEMO_VERSION_ALIASES="${DEMO_VERSION_ALIASES:+${DEMO_VERSION_ALIASES},}${frozen_alias}"
+  fi
+fi
+
+if [ -n "$prebuilt_dir" ]; then
+  # The demo backfill builds an old commit in its own worktree and only deploys through here.
+  publish_dir="$prebuilt_dir"
+else
 case "$target" in
   demo)
     bun run --filter '@terreno/blocks' --filter '@terreno/ui' compile
@@ -114,6 +139,7 @@ case "$target" in
     publish_dir="website/build"
     ;;
 esac
+fi
 
 # gcp-cd-preview runs in a separate workflow; publish only once its backend answers.
 if [ -z "$dry_run" ] && [ -n "${NETLIFY_WAIT_FOR_HEALTH_URL:-}" ]; then
@@ -124,7 +150,11 @@ fi
 # Absolute --dir keeps the publish path independent of the filtered package's base dir.
 # --no-build: this script already built publish_dir. Without it netlify-cli runs the root
 # netlify.toml docs build (wipe node_modules, reinstall, full Docusaurus) on every deploy.
-args=(deploy --no-build --filter "$netlify_filter" --dir "$repo_root/$publish_dir" --site "$NETLIFY_SITE_ID" --auth "${NETLIFY_AUTH_TOKEN:-}")
+publish_path="$publish_dir"
+if [[ "$publish_path" != /* ]]; then
+  publish_path="$repo_root/$publish_dir"
+fi
+args=(deploy --no-build --filter "$netlify_filter" --dir "$publish_path" --site "$NETLIFY_SITE_ID" --auth "${NETLIFY_AUTH_TOKEN:-}")
 if [ "$mode" = "production" ]; then
   args+=(--prod)
   deployment_url="https://${site_name}.netlify.app"

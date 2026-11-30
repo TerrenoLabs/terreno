@@ -1,6 +1,6 @@
 # Program: B2B platform
 
-**Status:** Approved — decisions D1–D7 resolved 2026-08-09; first ten IPs open
+**Status:** In progress — decisions D1–D7 resolved 2026-08-09; most child IPs shipped (comms + adapters, org management, inbound webhooks, notifications, audit log, create-terreno-app); billing-stripe not started, native-module-baseline EAS builds pending (verified 2026-11-30)
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1095
 **Owner:** unassigned
 **Created:** 2026-08-09

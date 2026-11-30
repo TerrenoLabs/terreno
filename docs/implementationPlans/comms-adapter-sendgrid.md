@@ -1,6 +1,6 @@
 # Implementation Plan: Comms adapter — transactional email (SendGrid)
 
-**Status:** In progress — Phase 1 send path implemented; Phase 2 gated on inbound-webhooks
+**Status:** Complete — Phase 1 send path plus Phase 2 event webhooks shipped (Phase 2 in #1251; verified 2026-11-30)
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1022
 **Priority:** High
 **Effort:** Small batch

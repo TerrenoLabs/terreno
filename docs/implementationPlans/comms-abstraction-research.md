@@ -1,5 +1,6 @@
 # Research: comms-abstraction (finish pass)
 
+**Status:** Complete — finish-pass research for [comms-abstraction](./comms-abstraction.md), which shipped (verified 2026-11-30)  
 **Date:** 2026-08-20
 **Scope:** Reconcile the Draft IP with shipped `@terreno/comms` and name remaining roast work.
 

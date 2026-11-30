@@ -350,5 +350,5 @@ export const recordTraceFeedback = async (args: {
 
 ## Sign-off
 
-Status: approved 2026-11-17
+Status: approved 2026-11-17; complete — shipped in #1726 (verified 2026-11-30)
 Cut: 2 rounds, 20 findings: 17 fixed, 2 moved to questions (Q7, Q9), 1 rebutted (regression case: every new control is cross-platform `@terreno/ui` and component tests use the native renderer)

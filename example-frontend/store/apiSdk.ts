@@ -5806,6 +5806,121 @@ export const useLazyGetHarnessConversationsByIdQuery = (
     toRequest: getHarnessConversationsByIdRequest,
   });
 
+export type GetHarnessTasksArgs = {
+  _id?: {
+    $in?: string[];
+  };
+  name?:
+    | string
+    | {
+        $in?: string[];
+      };
+  rootTaskId?:
+    | string
+    | {
+        $in?: string[];
+      };
+  status?:
+    | ("aborted" | "completed" | "failed" | "interrupted" | "pending" | "running" | "waiting")
+    | {
+        $in?: string[];
+      };
+  page?: number;
+  sort?: string;
+  limit?: number;
+};
+
+export type GetHarnessTasksRes = {
+  data?: {
+    abortRequested?: {
+      at?: string;
+      handlerClaimExpiresAt?: string;
+      reason?: string;
+      userId?: string;
+    };
+    ancestorIds?: string[];
+    attempt?: number;
+    background?: boolean;
+    claims?: number;
+    eventSeq?: number;
+    input?: unknown;
+    name: string;
+    outcome?: {
+      error?: string;
+      result?: unknown;
+      status?: "aborted" | "completed" | "failed";
+    };
+    ownership?: {
+      id?: string;
+      kind?: "conversation" | "root" | "task";
+    };
+    phase: string;
+    requestId?: string;
+    retry?: {
+      backoffMs?: number;
+      maxAttempts?: number;
+      maxBackoffMs?: number;
+    };
+    rootSpanId: string;
+    rootTaskId: string;
+    runAt?: string;
+    state?: unknown;
+    status: "aborted" | "completed" | "failed" | "interrupted" | "pending" | "running" | "waiting";
+    step?: number;
+    traceId: string;
+    userId?: string;
+    version: number;
+    waiting?: {
+      key?: string;
+      kind?: "event" | "sleep" | "tasks";
+      policy?: "all" | "failFast";
+      taskIds?: string[];
+      timeoutAt?: string;
+    };
+    waits?: unknown;
+    _id: string;
+    updated: string;
+    created: string;
+    deleted?: boolean;
+  }[];
+  limit?: number;
+  more?: boolean;
+  page?: number;
+  total?: number;
+};
+
+export const getHarnessTasksRequest = (arg: GetHarnessTasksArgs): ApiRequestArgs => ({
+  method: "GET",
+  params: {
+    _id: arg._id,
+    limit: arg.limit,
+    name: arg.name,
+    page: arg.page,
+    rootTaskId: arg.rootTaskId,
+    sort: arg.sort,
+    status: arg.status,
+  },
+  url: `/harness/tasks/`,
+});
+
+export const useGetHarnessTasksQuery = (
+  arg: GetHarnessTasksArgs,
+  options: ApiSdkQueryOptions<GetHarnessTasksRes> = {}
+): UseApiQueryResult<GetHarnessTasksRes> =>
+  useApiQuery<GetHarnessTasksRes>(getHarnessTasksRequest(arg), {
+    ...options,
+    providesTags: ["harnesstasks"],
+  });
+
+export const useLazyGetHarnessTasksQuery = (
+  options: ApiSdkLazyOptions<GetHarnessTasksRes> = {}
+): UseLazyApiQueryResult<GetHarnessTasksRes, GetHarnessTasksArgs> =>
+  useLazyApiQuery<GetHarnessTasksRes, GetHarnessTasksArgs>({
+    ...options,
+    providesTags: ["harnesstasks"],
+    toRequest: getHarnessTasksRequest,
+  });
+
 export type GetHarnessTasksByIdArgs = string;
 
 export type GetHarnessTasksByIdRes = {

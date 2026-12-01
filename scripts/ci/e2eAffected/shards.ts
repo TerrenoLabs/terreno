@@ -132,6 +132,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "admin-comms-back",
       "harness-approvals",
       "harness-intake",
+      "harness-runs",
     ],
   },
   {

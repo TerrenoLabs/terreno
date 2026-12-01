@@ -30,6 +30,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "admin-comms-back",
     "harness-approvals",
     "harness-intake",
+    "harness-runs",
   ],
   "app-ai": [
     "ai-chat",

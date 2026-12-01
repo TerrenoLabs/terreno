@@ -82,6 +82,8 @@ bun test --only-failures <path>
 | `demo-web-checks` | `bun test scripts/demo/`, `(cd demo && bun run export)`, `bun run demo:web-checks`, then `bun run demo:snapshots:compare` (see [Demo web checks](#demo-web-checks-demo-web-checks)) |
 | `demo-android-build` | `bash scripts/ci/build-demo-android-apk.sh` (see [Demo Android checks](#demo-android-checks-demo-android-checks)) |
 | `demo-android-checks` | install the demo APK on an emulator, then `bun run demo:android-checks` (`--only=<Component>` for one component; see [Demo Android checks](#demo-android-checks-demo-android-checks)) |
+| `demo-story-health` | `bun run demo:story-health` after `demo:web-checks` and `demo:snapshots:compare` (see [Demo story health](../reference/test.md#demo-story-health)) |
+| `demo-android-story-health` | `bun run demo:story-health` after `demo:android-checks` (reads `demo/android-checks-output/report*.json`) |
 | `new-file-coverage` | `bun run check:new-file-coverage --base=origin/master --threshold=90` |
 | `repo-policies` | `bun run prepush` (runs every repo-policies step) |
 

@@ -4,8 +4,10 @@ import {
   ANDROID_REPORT_SCHEMA_VERSION,
   buildAndroidReport,
   checkStatus,
+  failedStoryOutcome,
   findScreenshot,
   planGoldenSeed,
+  renderStatus,
 } from "./androidReport.ts";
 
 describe("check status", () => {
@@ -14,6 +16,51 @@ describe("check status", () => {
     expect(checkStatus({errors: ["boom"], ran: false})).toBe("not-run");
     expect(checkStatus({errors: [], ran: true})).toBe("pass");
     expect(checkStatus({errors: ["boom"], ran: true})).toBe("fail");
+  });
+});
+
+describe("render status", () => {
+  it("passes once the story root showed: the flow passed or its screenshot exists", () => {
+    expect(renderStatus({flowPassed: true, screenshotFound: true})).toBe("pass");
+    expect(renderStatus({flowPassed: false, screenshotFound: true})).toBe("pass");
+    expect(renderStatus({flowPassed: true, screenshotFound: false})).toBe("pass");
+  });
+
+  it("fails when the flow failed before its story root screenshot", () => {
+    expect(renderStatus({flowPassed: false, screenshotFound: false})).toBe("fail");
+  });
+});
+
+describe("failed story outcome", () => {
+  it("records a runner error (Maestro could not start) as a failed story instead of throwing", () => {
+    const outcome = failedStoryOutcome({
+      error: new Error("maestro failed to start: spawn maestro ENOENT"),
+      id: "Button / Sizes",
+    });
+    expect(outcome).toEqual({
+      accessibility: "not-run",
+      errors: ["runner error: maestro failed to start: spawn maestro ENOENT"],
+      id: "Button / Sizes",
+      interaction: "fail",
+      render: "not-run",
+      visual: "not-run",
+      warnings: [],
+    });
+    const report = buildAndroidReport({
+      device: undefined,
+      only: undefined,
+      outcomes: [outcome],
+      shard: undefined,
+      skipped: [],
+      update: false,
+    });
+    expect(report.failedIds).toEqual(["Button / Sizes"]);
+  });
+
+  it("accepts a thrown non-Error value", () => {
+    expect(failedStoryOutcome({error: "boom", id: "A / one"}).errors).toEqual([
+      "runner error: boom",
+    ]);
   });
 });
 
@@ -83,7 +130,7 @@ describe("screenshot locator", () => {
 });
 
 describe("android report", () => {
-  it("records each story's interaction, accessibility, and visual status by story id", () => {
+  it("records each story's render, interaction, accessibility, and visual status by story id", () => {
     const report = buildAndroidReport({
       device: "emulator-5554",
       only: undefined,
@@ -93,6 +140,7 @@ describe("android report", () => {
           errors: [],
           id: "Button / Variants",
           interaction: "pass",
+          render: "pass",
           visual: "pass",
           warnings: [],
         },
@@ -101,6 +149,7 @@ describe("android report", () => {
           errors: ["golden demo/rendered-snapshots/android/Button/sizes.png is missing"],
           id: "Button / Sizes",
           interaction: "pass",
+          render: "pass",
           visual: "fail",
           warnings: ["role warning"],
         },
@@ -120,6 +169,7 @@ describe("android report", () => {
       accessibility: "pass",
       errors: [],
       interaction: "pass",
+      render: "pass",
       visual: "pass",
       warnings: [],
     });
@@ -130,6 +180,7 @@ describe("android report", () => {
       excludePlatform: "android",
       excludeReason: "iframe is web only",
       interaction: "not-run",
+      render: "not-run",
       visual: "not-run",
     });
     expect(report.stories["Badge / Badges"]).toEqual({
@@ -137,6 +188,7 @@ describe("android report", () => {
       excludePlatform: "all",
       excludeReason: "axe contrast",
       interaction: "not-run",
+      render: "not-run",
       visual: "not-run",
     });
     expect(report.summary).toEqual({failed: 1, passed: 1, skipped: 2});

@@ -19,6 +19,8 @@ export interface AndroidStoryOutcome {
   id: string;
   /** The Maestro flow (deep link, story root, steps) by its exit code. */
   interaction: CheckStatus;
+  /** The story root showed: the flow passed or wrote its story root screenshot (`renderStatus`). */
+  render: CheckStatus;
   /** The cropped PNG against its golden; a missing PNG or golden fails. */
   visual: CheckStatus;
   warnings: string[];
@@ -31,6 +33,8 @@ interface AndroidReportRow {
   excludePlatform?: "all" | "android";
   excludeReason?: string;
   interaction: CheckStatus;
+  /** Optional when read, so a report written before the field existed still parses. */
+  render?: CheckStatus;
   visual: CheckStatus;
   warnings?: string[];
 }
@@ -55,6 +59,44 @@ export const checkStatus = ({errors, ran}: {errors: string[]; ran: boolean}): Ch
   return errors.length > 0 ? "fail" : "pass";
 };
 
+/**
+ * Android render. Every generated flow waits for `demo-preview-root` (`extendedWaitUntil`) and
+ * then takes the cropped screenshot before any step, so a screenshot on disk, or a passing
+ * flow, means the story root rendered. Neither means the flow stopped before the root showed.
+ */
+export const renderStatus = ({
+  flowPassed,
+  screenshotFound,
+}: {
+  flowPassed: boolean;
+  screenshotFound: boolean;
+}): CheckStatus => {
+  return flowPassed || screenshotFound ? "pass" : "fail";
+};
+
+/**
+ * A story whose run threw (Maestro or adb could not start): it fails on interaction so the run
+ * goes on and still writes report.json. Render, accessibility, and visual never ran.
+ */
+export const failedStoryOutcome = ({
+  error,
+  id,
+}: {
+  error: unknown;
+  id: string;
+}): AndroidStoryOutcome => {
+  const message = error instanceof Error ? error.message : String(error);
+  return {
+    accessibility: "not-run",
+    errors: [`runner error: ${message}`],
+    id,
+    interaction: "fail",
+    render: "not-run",
+    visual: "not-run",
+    warnings: [],
+  };
+};
+
 export const buildAndroidReport = ({
   device,
   only,
@@ -77,6 +119,7 @@ export const buildAndroidReport = ({
       accessibility: outcome.accessibility,
       errors: outcome.errors,
       interaction: outcome.interaction,
+      render: outcome.render,
       visual: outcome.visual,
       warnings: outcome.warnings,
     };
@@ -90,6 +133,7 @@ export const buildAndroidReport = ({
       excludePlatform: story.platform ?? "all",
       excludeReason: story.reason,
       interaction: "not-run",
+      render: "not-run",
       visual: "not-run",
     };
   }

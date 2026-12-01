@@ -23,10 +23,31 @@ const passingWeb = (id: string): unknown => ({
   skipped: [],
 });
 
+const androidReport = (id: string): unknown => ({
+  device: "emulator-5554",
+  failedIds: [],
+  platform: "android",
+  schemaVersion: 1,
+  shard: {index: 1, total: 2},
+  stories: {
+    [id]: {
+      accessibility: "pass",
+      errors: [],
+      interaction: "pass",
+      render: "pass",
+      visual: "pass",
+      warnings: [],
+    },
+  },
+  summary: {failed: 0, passed: 1, skipped: 0},
+  update: false,
+});
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "story-health-"));
   mkdirSync(join(dir, "web"));
   mkdirSync(join(dir, "snap"));
+  mkdirSync(join(dir, "android"));
 });
 
 afterEach(() => {
@@ -36,6 +57,7 @@ afterEach(() => {
 const args = (): string[] => [
   `--web-dir=${join(dir, "web")}`,
   `--snapshots-dir=${join(dir, "snap")}`,
+  `--android-dir=${join(dir, "android")}`,
   `--out=${join(dir, "story-health.json")}`,
   `--junit=${join(dir, "junit/story-health.xml")}`,
   `--summary=${join(dir, "summary.md")}`,
@@ -85,7 +107,32 @@ describe("writeStoryHealth", () => {
     expect(readFileSync(join(dir, "summary.md"), "utf8")).toContain("`A / one` (web): visual");
   });
 
-  it("exits 1 when no web report exists", () => {
+  it("fills android cells from Android shard reports beside the web ones", () => {
+    writeJson(join(dir, "web", "report.json"), passingWeb("Button / Variants"));
+    writeJson(join(dir, "android", "report-1-of-2.json"), androidReport("Button / Variants"));
+    writeJson(join(dir, "android", "report-2-of-2.json"), androidReport("Button / Sizes"));
+    expect(writeStoryHealth(args())).toBe(0);
+    const health = JSON.parse(readFileSync(join(dir, "story-health.json"), "utf8"));
+    expect(health.stories["Button / Variants"].web.render).toBe("pass");
+    expect(health.stories["Button / Variants"].android).toEqual({
+      accessibility: "pass",
+      interaction: "pass",
+      render: "pass",
+      visual: "pass",
+    });
+    expect(health.stories["Button / Sizes"].android.render).toBe("pass");
+    expect(health.stories["Button / Sizes"].web).toBeUndefined();
+  });
+
+  it("writes the Android-only health file the Android fan-in needs", () => {
+    writeJson(join(dir, "android", "report-1-of-1.json"), androidReport("Button / Variants"));
+    expect(writeStoryHealth(args())).toBe(0);
+    const health = JSON.parse(readFileSync(join(dir, "story-health.json"), "utf8"));
+    expect(Object.keys(health.stories["Button / Variants"])).toEqual(["android"]);
+    expect(readFileSync(join(dir, "junit/story-health.xml"), "utf8")).toContain("(android)");
+  });
+
+  it("exits 1 when no web or Android report exists", () => {
     expect(writeStoryHealth(args())).toBe(1);
   });
 

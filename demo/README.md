@@ -68,8 +68,10 @@ bun run demo:story-health          # writes demo/story-health.json
 (cd demo && bun run export)        # rebuild with the results
 ```
 
-Restore the stub (`{"stories": {}, "version": 1}`) before you commit. CI writes the file in the
-`demo-story-health` job; the production demo does not include it yet. See
+With an emulator, `bun run demo:android-checks --only=Button` before `demo:story-health` fills
+the Android cells too. Restore the stub (`{"stories": {}, "version": 1}`) before you commit. CI
+writes the web cells in the `demo-story-health` job and the Android cells in
+`demo-android-story-health`; the production demo does not include either yet. See
 [Demo story health](../docs/reference/test.md#demo-story-health).
 
 ## Versions

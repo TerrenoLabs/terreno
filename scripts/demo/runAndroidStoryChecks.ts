@@ -10,7 +10,8 @@
  * 2. runs the flow (story root screenshot, then the interaction steps),
  * 3. compares the cropped PNG with `demo/rendered-snapshots/android/<Component>/<slug>.png`
  *    using the chart pixel matcher. A missing golden fails unless `--update` writes it.
- * Output (actual and diff PNGs, Maestro logs, report.json) lands in `demo/android-checks-output/`.
+ * Output (actual and diff PNGs, Maestro logs, and `report.json`, or `report-<i>-of-<n>.json`
+ * with `--shard`) lands in `demo/android-checks-output/`.
  * `--shard` runs one deterministic slice for CircleCI parallelism. `--seed-from` needs no device:
  * it copies the `actual/` PNGs of a downloaded `demo-android-checks` artifact into the goldens.
  * Install the app first (docs/how-to/run-tests-locally.md).
@@ -33,8 +34,10 @@ import {
   type AndroidStoryOutcome,
   buildAndroidReport,
   checkStatus,
+  failedStoryOutcome,
   findScreenshot,
   planGoldenSeed,
+  renderStatus,
 } from "./androidReport.ts";
 import {compareSnapshotBuffers, snapshotAction} from "./demoSnapshots.ts";
 import {REPO_ROOT} from "./demoWebServer.ts";
@@ -50,7 +53,7 @@ import {
   selectAndroidStories,
   storyDeepLink,
 } from "./maestroFlows.ts";
-import {summarizeStoryResults} from "./webStoryChecks.ts";
+import {reportFileName, summarizeStoryResults} from "./webStoryChecks.ts";
 
 const GENERATED_DIR = join(REPO_ROOT, ".maestro/flows/demo/generated");
 const GOLDEN_ROOT = join(REPO_ROOT, "demo/rendered-snapshots/android");
@@ -142,17 +145,22 @@ const writeFile = ({data, path}: {data: Buffer; path: string}): void => {
   writeFileSync(path, data);
 };
 
-/** Copies the PNG the flow's `takeScreenshot` wrote (see `findScreenshot`) to `actual/`. */
-const collectScreenshot = ({logDir, plan}: {logDir: string; plan: AndroidStoryPlan}): void => {
+/**
+ * Copies the PNG the flow's `takeScreenshot` wrote (see `findScreenshot`) to `actual/`; returns
+ * whether it found one.
+ */
+const collectScreenshot = ({logDir, plan}: {logDir: string; plan: AndroidStoryPlan}): boolean => {
   const actualPath = join(OUTPUT_DIR, "actual", plan.golden);
   rmSync(actualPath, {force: true});
   const found = findScreenshot({
     files: readdirSync(logDir, {recursive: true}).map(String),
     golden: plan.golden,
   });
-  if (found) {
-    writeFile({data: readFileSync(join(logDir, found)), path: actualPath});
+  if (!found) {
+    return false;
   }
+  writeFile({data: readFileSync(join(logDir, found)), path: actualPath});
+  return true;
 };
 
 /** Returns the visual check's errors and warnings. */
@@ -244,13 +252,14 @@ const checkStory = ({
     flow.status === 0
       ? []
       : [`flow failed (maestro exit ${flow.status}):\n${lastLines(flow.output)}`];
-  collectScreenshot({logDir, plan});
+  const screenshotFound = collectScreenshot({logDir, plan});
   const visual = compareScreenshot({plan, update});
   return {
     accessibility: checkStatus({errors: accessibilityErrors, ran: plan.roleChecks.length > 0}),
     errors: [...accessibilityErrors, ...interactionErrors, ...visual.errors],
     id: plan.id,
     interaction: checkStatus({errors: interactionErrors, ran: true}),
+    render: renderStatus({flowPassed: flow.status === 0, screenshotFound}),
     visual: checkStatus({errors: visual.errors, ran: true}),
     warnings: [...plan.roleWarnings, ...visual.warnings],
   };
@@ -312,7 +321,14 @@ export const runAndroidStoryChecks = (argv: string[]): number => {
   const {plans, skipped} = selectAndroidStories({manifest, only, shard});
   // One line per story keeps CI's no-output timeout from killing a long shard.
   const outcomes = plans.map((plan, index) => {
-    const outcome = checkStory({device, plan, update});
+    // A story whose Maestro or adb call cannot start fails alone; the rest still run and
+    // report.json is still written.
+    let outcome: AndroidStoryOutcome;
+    try {
+      outcome = checkStory({device, plan, update});
+    } catch (error) {
+      outcome = failedStoryOutcome({error, id: plan.id});
+    }
     const status = outcome.errors.length > 0 ? "FAIL" : "PASS";
     console.info(`[${index + 1}/${plans.length}] ${status} ${plan.id}`);
     return outcome;
@@ -326,7 +342,7 @@ export const runAndroidStoryChecks = (argv: string[]): number => {
   });
   mkdirSync(OUTPUT_DIR, {recursive: true});
   const report = buildAndroidReport({device, only, outcomes, shard, skipped, update});
-  writeFileSync(join(OUTPUT_DIR, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+  writeFileSync(join(OUTPUT_DIR, reportFileName(shard)), `${JSON.stringify(report, null, 2)}\n`);
   for (const line of summary.lines) {
     console.info(line);
   }

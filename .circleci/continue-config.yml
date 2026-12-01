@@ -970,6 +970,8 @@ jobs:
   # the Markdown summary as artifacts. The check summary is JUnit through store_test_results:
   # the job's Tests tab, linked from its GitHub status, lists each failed story id and check.
   # It never comments on the pull request. The writer uses only node built-ins, so no install.
+  # Android cells stay not-run here: demo-android-checks runs in the maestro-demo workflow and
+  # has its own fan-in, demo-android-story-health, in the same format.
   demo-story-health:
     executor: node22
     resource_class: small
@@ -2301,27 +2303,76 @@ jobs:
             set -euo pipefail
             # shellcheck disable=SC1090
             source "$BASH_ENV"
-            bun run demo:android-checks --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL}
-      # One report per container for the story health fan-in (docs/reference/test.md).
+            # Story failures are recorded, not raised, so the shard report is still persisted for
+            # demo-android-story-health; "Fail on Android story failures" fails the shard at the end.
+            status=0
+            bun run demo:android-checks --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL} || status=$?
+            echo "$status" > /tmp/demo-android-checks.status
+      # Each shard writes report-<i>-of-<n>.json (the web reports' naming), so the shards' reports
+      # never collide in the workspace (docs/reference/test.md, "Android report").
       - run:
-          name: Keep this shard's Android report
-          when: always
+          name: Stage shard report for demo-android-story-health
           command: |
-            mkdir -p /tmp/demo-android-reports
-            if [ -f demo/android-checks-output/report.json ]; then
-              cp demo/android-checks-output/report.json \
-                "/tmp/demo-android-reports/shard-$((CIRCLE_NODE_INDEX + 1))-of-${CIRCLE_NODE_TOTAL}.json"
-            fi
+            set -euo pipefail
+            mkdir -p /tmp/demo-health/android-checks-output
+            cp demo/android-checks-output/report-*.json /tmp/demo-health/android-checks-output/ 2>/dev/null || true
       - persist_to_workspace:
-          when: always
-          root: /tmp
+          root: /tmp/demo-health
           paths:
-            - demo-android-reports
-      # Always upload, so a run where every story fails on a missing golden still ships actual/.
+            - android-checks-output
+      # Uploaded on every run that reaches here, so a run where every story fails on a missing
+      # golden still ships actual/.
       - store_artifacts:
-          when: always
           path: demo/android-checks-output
           destination: demo-android-checks
+      - run:
+          name: Fail on Android story failures
+          when: always
+          command: |
+            android="$(cat /tmp/demo-android-checks.status 2>/dev/null || echo 1)"
+            echo "demo:android-checks exit ${android}"
+            test "$android" = 0
+
+  # Android fan-in after every demo-android-checks shard, passed or failed: the same writer and
+  # format as demo-story-health, with only the android cells filled. CircleCI `requires` cannot
+  # cross workflows, and demo-story-health (ui workflow, run-ui) and demo-android-checks
+  # (maestro-demo workflow, run-maestro-demo) start on different path sets, so each platform has
+  # its own fan-in rather than the web summary waiting on the APK build and emulator run.
+  demo-android-story-health:
+    executor: node22
+    resource_class: small
+    steps:
+      - checkout
+      - node/install-bun:
+          version: "1.4.4"
+      - attach_workspace:
+          at: /tmp/demo-health
+      - run:
+          name: Write Android story health and the check summary
+          command: |
+            status=0
+            bun run demo:story-health \
+              --android-dir=/tmp/demo-health/android-checks-output \
+              --web-dir=/tmp/demo-health/web-checks-output \
+              --snapshots-dir=/tmp/demo-health/demo-snapshots-output \
+              --out=/tmp/demo-health/story-health.json \
+              --junit=/tmp/demo-health/junit/story-health.xml \
+              --summary=/tmp/demo-health/story-health-summary.md || status=$?
+            echo "$status" > /tmp/demo-android-story-health.status
+            mkdir -p /tmp/demo-health/junit
+            touch /tmp/demo-health/story-health.json /tmp/demo-health/story-health-summary.md
+      - store_test_results:
+          path: /tmp/demo-health/junit
+      - store_artifacts:
+          path: /tmp/demo-health/story-health.json
+          destination: story-health-android/story-health.json
+      - store_artifacts:
+          path: /tmp/demo-health/story-health-summary.md
+          destination: story-health-android/summary.md
+      - run:
+          name: Fail when an Android demo story failed
+          when: always
+          command: test "$(cat /tmp/demo-android-story-health.status 2>/dev/null || echo 1)" = 0
 
   e2e-prepare:
     executor: node22
@@ -3380,6 +3431,9 @@ workflows:
       - demo-android-checks:
           requires:
             - demo-android-build
+      - demo-android-story-health:
+          requires:
+            - demo-android-checks: [success, failed]
 
   # Path-filter `run-circleci-config` is set for `.circleci/**`. On config-only
   # PRs, dual-run the documented representative slice (not every ported job).

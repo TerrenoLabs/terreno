@@ -1,13 +1,16 @@
 /**
- * Pure logic for `scripts/demo/writeStoryHealth.ts`: merges the web check and visual snapshot
- * reports (one per CI shard) into `demo/story-health.json`, and renders the CI summary as
- * JUnit XML (CircleCI's Tests tab) and Markdown.
+ * Pure logic for `scripts/demo/writeStoryHealth.ts`: merges the web check, visual snapshot, and
+ * Android reports (one per CI shard) into `demo/story-health.json`, and renders the CI summary
+ * as JUnit XML (CircleCI's Tests tab) and Markdown.
  *
  * Web sources per check: render, interaction, and accessibility come from
  * `runWebStoryChecks.ts` (render = the story root appeared in Chromium with no unexpected page
- * error); visual comes from `compareDemoSnapshots.ts`. Android columns stay not-run until the
- * Android runner feeds this module.
+ * error); visual comes from `compareDemoSnapshots.ts`. Android sources: every check comes from
+ * `runAndroidStoryChecks.ts` (render = the story root showed, see `renderStatus` in
+ * `androidReport.ts`). A platform with no report stays unset, which reads as not-run.
+ * Type-only imports keep the CI writer free of `bun install`.
  */
+
 import {
   healthForStory,
   type PlatformStoryHealth,
@@ -16,6 +19,7 @@ import {
   type StoryHealthFile,
   type StoryHealthPlatform,
 } from "../../demo/storyHealth.ts";
+import type {AndroidChecksReport} from "./androidReport.ts";
 
 type StoryHealthCheck = (typeof STORY_HEALTH_CHECKS)[number];
 
@@ -56,10 +60,12 @@ const sortedIds = (health: StoryHealthFile): string[] => {
 };
 
 export const buildStoryHealth = ({
+  androidReports = [],
   commit,
   snapshotReports,
   webReports,
 }: {
+  androidReports?: AndroidChecksReport[];
   commit?: string;
   snapshotReports: SnapshotReport[];
   webReports: WebCheckReport[];
@@ -70,6 +76,11 @@ export const buildStoryHealth = ({
     // Every check starts not-run; the reports below fill in what ran.
     stories[id].web ??= healthForStory({health: undefined, id, platform: "web"});
     return stories[id].web;
+  };
+  const android = (id: string): PlatformStoryHealth => {
+    stories[id] ??= {};
+    stories[id].android ??= healthForStory({health: undefined, id, platform: "android"});
+    return stories[id].android;
   };
   const addFailure = (health: PlatformStoryHealth, failure: string): void => {
     health.failures = [...(health.failures ?? []), failure];
@@ -106,6 +117,24 @@ export const buildStoryHealth = ({
     }
     for (const skipped of report.skipped) {
       web(skipped.id).excludedReason = skipped.reason;
+    }
+  }
+
+  for (const report of androidReports) {
+    for (const [id, row] of Object.entries(report.stories)) {
+      const health = android(id);
+      if (row.excludeReason !== undefined) {
+        // Skipped stories have every check not-run; only the reason is new.
+        health.excludedReason = row.excludeReason;
+        continue;
+      }
+      health.render = row.render ?? "not-run";
+      health.interaction = row.interaction;
+      health.accessibility = row.accessibility;
+      health.visual = row.visual;
+      for (const error of row.errors ?? []) {
+        addFailure(health, error);
+      }
     }
   }
 
@@ -187,11 +216,17 @@ export const storyHealthJUnit = (health: StoryHealthFile): string => {
 export const storyHealthMarkdown = (health: StoryHealthFile): string => {
   const failed = failedStoryChecks(health);
   const ids = sortedIds(health);
-  const excluded = ids.filter((id) => health.stories[id]?.web?.excludedReason);
+  const exclusions = ids.flatMap((id) =>
+    STORY_HEALTH_PLATFORMS.flatMap((platform) => {
+      const reason = health.stories[id]?.[platform]?.excludedReason;
+      return reason ? [{id, platform, reason}] : [];
+    })
+  );
+  const excluded = new Set(exclusions.map((exclusion) => exclusion.id));
   const lines = [
     "# Demo story health",
     "",
-    `${ids.length} stories, ${failed.length} failed, ${excluded.length} excluded${health.commit ? ` (commit ${health.commit})` : ""}.`,
+    `${ids.length} stories, ${failed.length} failed, ${excluded.size} excluded${health.commit ? ` (commit ${health.commit})` : ""}.`,
     "",
     "## Failed stories",
     "",
@@ -202,10 +237,10 @@ export const storyHealthMarkdown = (health: StoryHealthFile): string => {
   for (const story of failed) {
     lines.push(`- \`${story.id}\` (${story.platform}): ${story.checks.join(", ")}`);
   }
-  if (excluded.length > 0) {
+  if (exclusions.length > 0) {
     lines.push("", "## Excluded stories", "");
-    for (const id of excluded) {
-      lines.push(`- \`${id}\`: ${health.stories[id]?.web?.excludedReason}`);
+    for (const {id, platform, reason} of exclusions) {
+      lines.push(`- \`${id}\` (${platform}): ${reason}`);
     }
   }
   return `${lines.join("\n")}\n`;

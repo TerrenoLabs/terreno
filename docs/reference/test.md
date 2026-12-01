@@ -494,18 +494,18 @@ against a demo web build. The CircleCI `demo-web-checks` job runs it, with no `-
 
 ### Demo story health
 
-`bun run demo:story-health [--web-dir=<dir>] [--snapshots-dir=<dir>] [--out=<file>] [--junit=<file>] [--summary=<file>]`
+`bun run demo:story-health [--web-dir=<dir>] [--snapshots-dir=<dir>] [--android-dir=<dir>] [--out=<file>] [--junit=<file>] [--summary=<file>]`
 (`scripts/demo/writeStoryHealth.ts`, logic in `scripts/demo/storyHealthReport.ts`) merges every
-`report.json` and `report-<i>-of-<n>.json` in `demo/web-checks-output/` and
-`demo/demo-snapshots-output/` into `demo/story-health.json`. The component page
+`report.json` and `report-<i>-of-<n>.json` in `demo/web-checks-output/`,
+`demo/demo-snapshots-output/`, and `demo/android-checks-output/` into `demo/story-health.json`. The component page
 (`demo/app/demo/[component].tsx`, `demo/components/StoryHealth.tsx`) shows that file as one row
 per story: the four checks on web and Android, each `pass`, `fail`, or `not-run`.
 
 - **Schema** (`demo/storyHealth.ts`). `{version: 1, commit?, stories}`. `stories` maps a story id
   (`<Component> / <story>`) to a platform (`web`, `android`) to
   `{render, interaction, accessibility, visual, axeWarnings?, excludedReason?, failures?}`.
-  A missing file, story, or platform reads as `not-run`. Android stays `not-run` until the
-  Android runner feeds the writer.
+  A missing file, story, or platform reads as `not-run`. A run with no Android report leaves
+  every Android cell `not-run`.
 - **Web sources.**
 
   | Check | Source | Pass | Fail | Not-run |
@@ -519,7 +519,22 @@ per story: the four checks on web and Android, each `pass`, `fail`, or `not-run`
   every story in the Bun renderer but writes no per-story results, so it cannot feed the file.
   `axeWarnings` counts moderate and no-impact axe findings. An excluded story has every check
   `not-run` and its `excludedReason`.
-- **Exit code.** 1 when any check failed or no web report exists, after writing every file.
+- **Android sources.** Every Android check comes from `demo:android-checks`
+  ([Android report](#android-report)). `failures` holds the story's report `errors`.
+
+  | Check | Pass | Fail | Not-run |
+  | --- | --- | --- | --- |
+  | Render | The story root showed: the flow passed, or it wrote its story root screenshot | The flow stopped before the story root showed | The story is excluded, Maestro could not start, or the report has no `render` |
+  | Accessibility | Every tree-checked `expectRole` has its Android class | A role check failed, or the story never opened | The story has no tree-checked `expectRole`, or is excluded |
+  | Interaction | The Maestro flow exited 0 | The flow failed, or Maestro or adb could not start | The story is excluded |
+  | Visual | The cropped PNG matches its golden | Missing screenshot or golden, or a mismatch | The story is excluded, or Maestro could not start |
+
+  Render reads the screenshot because every generated flow waits for `demo-preview-root` and
+  then takes the cropped screenshot before its first step. A PNG on disk means the root
+  rendered. An Android-excluded story (`androidExcludeReason`) has its reason only on the
+  Android cells; its web cells come from the web reports.
+- **Exit code.** 1 when any check failed or there is neither a web nor an Android report, after
+  writing every file.
   The writer uses only Node built-ins, so CI runs it without `bun install`.
 - **Committed stub.** `demo/story-health.json` is committed as `{"stories": {}, "version": 1}`,
   so a build without CI results shows every check as `not-run`. Running the writer locally
@@ -532,6 +547,18 @@ per story: the four checks on web and Android, each `pass`, `fail`, or `not-run`
   summary is JUnit (`store_test_results`), one testcase per story and check: the job's Tests tab
   lists each failed story id and check. The job does not comment on the pull request
   (`scripts/ci/demoStoryHealth.test.ts` asserts the config has no `gh pr comment`).
+- **Android fan-in.** `demo-story-health` cannot require `demo-android-checks`: CircleCI
+  `requires` only names jobs in the same workflow. `demo-story-health` is in the `ui` workflow
+  (`run-ui`). `demo-android-checks` is in `maestro-demo` (`run-maestro-demo`), and the two
+  start on different paths (`blocks/**` only starts `ui`, `.maestro/flows/demo/**` only starts
+  `maestro-demo`). So `maestro-demo` has its own fan-in, `demo-android-story-health`. It requires
+  `demo-android-checks` with `[success, failed]` and runs the same writer with `--android-dir`.
+  It stores the same three outputs under `story-health-android/` and JUnit with an `android`
+  testsuite. Each file fills its own platform and leaves the other `not-run`. For both in one
+  file, download both jobs' report folders and run `demo:story-health` with `--web-dir`,
+  `--snapshots-dir`, and `--android-dir`. A shard that fails before its checks run (emulator
+  boot, APK install) persists no report, so its stories are missing from the Android file and
+  read as `not-run` while the shard is red.
 - **Production.** `deploy-demo` runs in a separate master pipeline and cannot reach the pull
   request workspace, so the production demo builds with the committed stub and shows every
   check as `not-run` until a deploy job writes the health file before its export.
@@ -610,11 +637,19 @@ container and runs the whole catalog, one `--shard` per container. How to run it
   (`findScreenshot` in `scripts/demo/androidReport.ts`).
 - **Result.** The command exits 1 when any story fails or no stable story ran. Stories with
   `stability: "exclude"` print as `SKIP <id>: <reason>`. Stories with an `androidExcludeReason`
-  print as `SKIP <id>: Android only: <reason>`. Neither is ever in the failure list. Output goes
-  to `demo/android-checks-output/` (git-ignored): `actual/`, `diff/`, `maestro/` logs, and
-  `report.json`. CircleCI uploads that folder as the `demo-android-checks` artifact on every
-  run, pass or fail. It also persists each container's report to the workspace as
-  `demo-android-reports/shard-<i>-of-<n>.json`.
+  print as `SKIP <id>: Android only: <reason>`. Neither is ever in the failure list. When Maestro
+  or adb cannot start for a story, that story fails with `runner error: <message>` and the run
+  goes on, so the report is always written. Output goes to `demo/android-checks-output/`
+  (git-ignored): `actual/`, `diff/`, `maestro/` logs, and `report.json`
+  (`report-<i>-of-<n>.json` with `--shard`, the same naming as the web reports).
+- **CircleCI.** Each `demo-android-checks` container runs its shard with `|| status=$?` and
+  writes the exit code to `/tmp/demo-android-checks.status`, so a story failure does not stop
+  the job. It then copies its report to `/tmp/demo-health/android-checks-output/`, persists it
+  to the workspace, and uploads `demo/android-checks-output` as the `demo-android-checks`
+  artifact. A last step (`when: always`) fails the container when the status is not 0, or when
+  the file is missing because an earlier step failed. `persist_to_workspace` and
+  `store_artifacts` take no `when` key: CircleCI only allows it on `run` steps, so they run
+  only when every step before them passed.
 
 #### Android exclusions
 
@@ -641,7 +676,7 @@ excluded today: `HtmlFrame / Invoice`, and `Sidebar navigation (non-expo) / Defa
 #### Android report
 
 `demo/android-checks-output/report.json` (schema version 1, `scripts/demo/androidReport.ts`) is
-the per-run input for story health. Shards write one report each:
+the per-run input for story health. Shards write one report each, `report-<i>-of-<n>.json`:
 
 ```json
 {
@@ -656,6 +691,7 @@ the per-run input for story health. Shards write one report each:
     "Button / Variants": {
       "accessibility": "pass",
       "interaction": "pass",
+      "render": "pass",
       "visual": "pass",
       "errors": [],
       "warnings": []
@@ -663,6 +699,7 @@ the per-run input for story health. Shards write one report each:
     "HtmlFrame / Invoice": {
       "accessibility": "not-run",
       "interaction": "not-run",
+      "render": "not-run",
       "visual": "not-run",
       "excludePlatform": "android",
       "excludeReason": "the step checks testID html-frame-web, ..."
@@ -677,9 +714,10 @@ the per-run input for story health. Shards write one report each:
 | --- | --- |
 | `stories` | Keyed by catalog story id, `<Component> / <story>`. It covers every story the run selected, ran or skipped. |
 | `accessibility` | `pass` or `fail` from the `maestro hierarchy` role checks; `not-run` when the story has no tree-checked `expectRole` step. |
-| `interaction` | `pass` or `fail` from the Maestro flow's exit code: deep link, story root, and every step. |
+| `render` | `pass` when the flow passed or wrote its story root screenshot, `fail` when it stopped before the story root showed, `not-run` for skipped stories and runner errors. The health writer reads a row without it as `not-run`. |
+| `interaction` | `pass` or `fail` from the Maestro flow's exit code: deep link, story root, and every step. A runner error (Maestro or adb could not start) is `fail`. |
 | `visual` | `pass`, or `fail` on a missing screenshot, a missing golden, or a pixel or size mismatch. |
-| `excludeReason`, `excludePlatform` | Present only on skipped stories, where all three checks are `not-run`. `excludePlatform` is `android` for `androidExcludeReason` and `all` for `stability: "exclude"`. |
+| `excludeReason`, `excludePlatform` | Present only on skipped stories, where all four checks are `not-run`. `excludePlatform` is `android` for `androidExcludeReason` and `all` for `stability: "exclude"`. |
 | `errors`, `warnings` | The messages printed under `FAIL` and `WARN` for a story that ran. |
 | `failedIds` | Story ids with any error. It never contains a skipped story. |
 

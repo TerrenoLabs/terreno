@@ -1,4 +1,5 @@
 import {describe, it} from "bun:test";
+import {within} from "@testing-library/react-native";
 import {assert} from "chai";
 
 import {renderWithTheme} from "../../ui/src/test-utils";
@@ -39,6 +40,39 @@ describe("StoryHealth", () => {
     assert.include(tree, "Render: not-run", "android has no data yet");
     assert.include(tree, "1 axe warning");
     assert.notInclude(tree, ": fail");
+  });
+
+  it("shows a Button story's Android cells from the health file", () => {
+    const health: StoryHealthFile = {
+      stories: {
+        [`Button / ${FIRST}`]: {
+          android: {...allPass, accessibility: "not-run", visual: "fail"},
+          web: allPass,
+        },
+        [`Button / ${SECOND}`]: {
+          android: {
+            accessibility: "not-run",
+            excludedReason: "the target exists only on web",
+            interaction: "not-run",
+            render: "not-run",
+            visual: "not-run",
+          },
+        },
+      },
+      version: 1,
+    };
+    const {getByTestId, toJSON} = renderWithTheme(
+      <StoryHealth component="Button" health={health} stories={[FIRST, SECOND]} />
+    );
+    const slug = storyHealthSlug(FIRST);
+    const cell = (check: string, text: string): void => {
+      assert.ok(within(getByTestId(`demo-health-${slug}-android-${check}`)).getByText(text));
+    };
+    cell("render", "Render: pass");
+    cell("interaction", "Interaction: pass");
+    cell("accessibility", "Accessibility: not-run");
+    cell("visual", "Visual: fail");
+    assert.include(JSON.stringify(toJSON()), "Excluded: the target exists only on web");
   });
 
   it("shows fail for a story whose check failed", () => {

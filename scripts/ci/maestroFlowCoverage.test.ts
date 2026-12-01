@@ -44,6 +44,27 @@ describe("Maestro flow coverage in CircleCI", () => {
   });
 });
 
+interface ParsedConfig {
+  commands?: Record<string, {steps?: unknown[]}>;
+  jobs: Record<string, {steps?: unknown[]}>;
+  workflows: Record<string, {jobs?: (string | Record<string, {requires?: unknown[]}>)[]}>;
+}
+
+const parsed = Bun.YAML.parse(readFileSync(ciConfigPath, "utf8")) as ParsedConfig;
+
+/** One job's steps as {kind, body}; a bare string step (`- checkout`) has an empty body. */
+const parsedSteps = (job: string): {body: Record<string, unknown>; kind: string}[] => {
+  const steps = parsed.jobs[job]?.steps;
+  assert.isDefined(steps, `job ${job} not found`);
+  return (steps ?? []).map((step) => {
+    if (typeof step === "string") {
+      return {body: {}, kind: step};
+    }
+    const [kind, body] = Object.entries(step as Record<string, unknown>)[0] ?? ["", {}];
+    return {body: (body ?? {}) as Record<string, unknown>, kind};
+  });
+};
+
 /** The text of one top-level job in continue-config.yml. */
 const jobBlock = (config: string, job: string): string => {
   const start = config.indexOf(`\n  ${job}:\n`);
@@ -96,12 +117,89 @@ describe("demo Android CircleCI jobs", () => {
     }
   });
 
-  it("uploads the actual PNGs and the report even when the checks fail", () => {
-    const checks = jobBlock(config, "demo-android-checks");
-    assert.match(
-      checks,
-      /store_artifacts:\n {10}when: always\n {10}path: demo\/android-checks-output\n/
+  it("persists and uploads the shard report even when stories fail, then fails the shard", () => {
+    const steps = parsedSteps("demo-android-checks");
+    const runIndex = steps.findIndex(
+      (step) => step.kind === "run" && String(step.body.name) === "Run Android story checks"
     );
-    assert.match(checks, /persist_to_workspace:\n {10}when: always\n {10}root: \/tmp\n/);
+    assert.isAtLeast(runIndex, 0);
+    const runCommand = String(steps[runIndex]?.body.command);
+    // A story failure is recorded in a status file instead of failing the step, so the
+    // persist_to_workspace and store_artifacts steps below still run (they have no `when`).
+    assert.include(runCommand, "|| status=$?");
+    assert.include(runCommand, 'echo "$status" > /tmp/demo-android-checks.status');
+
+    const persistIndex = steps.findIndex((step) => step.kind === "persist_to_workspace");
+    const artifactsIndex = steps.findIndex(
+      (step) => step.kind === "store_artifacts" && step.body.path === "demo/android-checks-output"
+    );
+    assert.isAbove(persistIndex, runIndex);
+    assert.isAbove(artifactsIndex, runIndex);
+    assert.deepEqual(steps[persistIndex]?.body, {
+      paths: ["android-checks-output"],
+      root: "/tmp/demo-health",
+    });
+    const stage = steps.find(
+      (step) => step.kind === "run" && String(step.body.command).includes("report-*.json")
+    );
+    assert.include(String(stage?.body.command), "/tmp/demo-health/android-checks-output/");
+
+    const last = steps.at(-1);
+    assert.strictEqual(last?.kind, "run");
+    assert.strictEqual(last?.body.when, "always");
+    assert.include(String(last?.body.command), "cat /tmp/demo-android-checks.status");
+    assert.include(String(last?.body.command), 'test "$android" = 0');
+  });
+
+  it("puts `when` only on run steps anywhere in the config", () => {
+    const offenders: string[] = [];
+    const scan = (owner: string, steps: unknown[] | undefined): void => {
+      for (const step of steps ?? []) {
+        if (typeof step !== "object" || step === null) {
+          continue;
+        }
+        for (const [kind, body] of Object.entries(step)) {
+          // `- when:` / `- unless:` are conditional steps, not a `when` attribute.
+          if (kind === "run" || kind === "when" || kind === "unless") {
+            continue;
+          }
+          if (typeof body === "object" && body !== null && "when" in body) {
+            offenders.push(`${owner}: ${kind}`);
+          }
+        }
+      }
+    };
+    for (const [name, job] of Object.entries(parsed.jobs)) {
+      scan(`job ${name}`, job.steps);
+    }
+    for (const [name, command] of Object.entries(parsed.commands ?? {})) {
+      scan(`command ${name}`, command.steps);
+    }
+    assert.deepEqual(offenders, []);
+  });
+
+  it("fans the Android shard reports into story health in the same workflow", () => {
+    const workflowJobs = parsed.workflows["maestro-demo"]?.jobs ?? [];
+    const entry = workflowJobs.find(
+      (job): job is Record<string, {requires?: unknown[]}> =>
+        typeof job === "object" && "demo-android-story-health" in job
+    );
+    assert.deepEqual(entry?.["demo-android-story-health"]?.requires, [
+      {"demo-android-checks": ["success", "failed"]},
+    ]);
+    const steps = parsedSteps("demo-android-story-health");
+    assert.deepEqual(steps.find((step) => step.kind === "attach_workspace")?.body, {
+      at: "/tmp/demo-health",
+    });
+    const write = steps.find(
+      (step) => step.kind === "run" && String(step.body.command).includes("demo:story-health")
+    );
+    assert.include(
+      String(write?.body.command),
+      "--android-dir=/tmp/demo-health/android-checks-output"
+    );
+    assert.deepEqual(steps.find((step) => step.kind === "store_test_results")?.body, {
+      path: "/tmp/demo-health/junit",
+    });
   });
 });

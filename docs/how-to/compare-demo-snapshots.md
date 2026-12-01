@@ -125,7 +125,14 @@ yet. The first `demo-android-checks` run of the full catalog fails every story o
    warns about PNGs that match no story.
 3. Look at the PNGs (the `review-chart-visuals` skill describes how), then commit them.
 
-To refresh one changed story, download only its container's artifact and run the same command:
-it copies the PNGs it finds and leaves the other goldens alone. Running and debugging the
-Android checks: [Run Terreno tests locally](run-tests-locally.md#demo-android-checks-demo-android-checks).
+To refresh one changed story, copy only that story's PNG. `--seed-from` on a container's
+artifact would overwrite every golden in that shard. Download the one file
+`actual/<Component>/<story-slug>.png` from the container that ran the story (the job's log
+prints `FAIL <id>` in that container), then copy it over its golden:
+
+```bash
+cp "$HOME/Downloads/sizes.png" demo/rendered-snapshots/android/Button/sizes.png
+```
+
+Look at the new PNG, then commit only that file. Running and debugging the Android checks: [Run Terreno tests locally](run-tests-locally.md#demo-android-checks-demo-android-checks).
 Report format: [Android report](../reference/test.md#android-report).

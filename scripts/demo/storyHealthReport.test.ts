@@ -1,5 +1,6 @@
 import {describe, expect, it} from "bun:test";
 
+import type {AndroidChecksReport} from "./androidReport";
 import {
   buildStoryHealth,
   failedStoryChecks,
@@ -35,6 +36,44 @@ const snapshotReport: SnapshotReport = {
   skipped: [{id: "Chart / Live", reason: "animated"}],
 };
 
+// A fixture shaped like one demo-android-checks shard's report-<i>-of-<n>.json.
+const androidReport: AndroidChecksReport = {
+  device: "emulator-5554",
+  failedIds: ["Button / Sizes"],
+  only: undefined,
+  platform: "android",
+  schemaVersion: 1,
+  shard: {index: 1, total: 10},
+  stories: {
+    "Button / Sizes": {
+      accessibility: "not-run",
+      errors: ["snapshot mismatch: 40 pixels differ"],
+      interaction: "pass",
+      render: "pass",
+      visual: "fail",
+      warnings: [],
+    },
+    "Button / Variants": {
+      accessibility: "pass",
+      errors: [],
+      interaction: "pass",
+      render: "pass",
+      visual: "pass",
+      warnings: [],
+    },
+    "HtmlFrame / Invoice": {
+      accessibility: "not-run",
+      excludePlatform: "android",
+      excludeReason: "iframe is web only",
+      interaction: "not-run",
+      render: "not-run",
+      visual: "not-run",
+    },
+  },
+  summary: {failed: 1, passed: 1, skipped: 1},
+  update: false,
+};
+
 describe("buildStoryHealth", () => {
   it("merges web checks and snapshots into per-platform statuses", () => {
     const health = buildStoryHealth({
@@ -68,6 +107,58 @@ describe("buildStoryHealth", () => {
       render: "not-run",
       visual: "not-run",
     });
+  });
+
+  it("fills Button's android cells from an Android shard report", () => {
+    const health = buildStoryHealth({
+      androidReports: [androidReport],
+      snapshotReports: [snapshotReport],
+      webReports: [webReport],
+    });
+    expect(health.stories["Button / Variants"]?.android).toEqual({
+      accessibility: "pass",
+      interaction: "pass",
+      render: "pass",
+      visual: "pass",
+    });
+    expect(health.stories["Button / Sizes"]?.android).toEqual({
+      accessibility: "not-run",
+      failures: ["snapshot mismatch: 40 pixels differ"],
+      interaction: "pass",
+      render: "pass",
+      visual: "fail",
+    });
+    // The web cells of the same story are untouched by the Android report.
+    expect(health.stories["Button / Sizes"]?.web?.visual).toBe("pass");
+    expect(health.stories["HtmlFrame / Invoice"]?.android).toEqual({
+      accessibility: "not-run",
+      excludedReason: "iframe is web only",
+      interaction: "not-run",
+      render: "not-run",
+      visual: "not-run",
+    });
+    expect(health.stories["HtmlFrame / Invoice"]?.web).toBeUndefined();
+  });
+
+  it("reads render as not-run from an Android report row without it", () => {
+    const {render: _render, ...row} = androidReport.stories["Button / Variants"] ?? {
+      accessibility: "pass",
+      interaction: "pass",
+      render: "pass",
+      visual: "pass",
+    };
+    const health = buildStoryHealth({
+      androidReports: [{...androidReport, stories: {"Button / Variants": row}}],
+      snapshotReports: [],
+      webReports: [],
+    });
+    expect(health.stories["Button / Variants"]?.android?.render).toBe("not-run");
+    expect(health.stories["Button / Variants"]?.android?.interaction).toBe("pass");
+  });
+
+  it("leaves android unset (read as not-run) when no Android report exists", () => {
+    const health = buildStoryHealth({snapshotReports: [snapshotReport], webReports: [webReport]});
+    expect(health.stories["Button / Sizes"]?.android).toBeUndefined();
   });
 
   it("merges every shard's reports", () => {
@@ -114,6 +205,17 @@ describe("failedStoryChecks", () => {
       {checks: ["render", "visual"], id: "Card / Plain", platform: "web"},
     ]);
   });
+
+  it("lists failed Android checks under the android platform", () => {
+    const health = buildStoryHealth({
+      androidReports: [androidReport],
+      snapshotReports: [],
+      webReports: [],
+    });
+    expect(failedStoryChecks(health)).toEqual([
+      {checks: ["visual"], id: "Button / Sizes", platform: "android"},
+    ]);
+  });
 });
 
 describe("storyHealthJUnit", () => {
@@ -131,6 +233,15 @@ describe("storyHealthJUnit", () => {
       /classname="Chart \/ Live" name="web render"[^>]*><skipped message="animated"/
     );
     expect(xml).toContain('failures="2"');
+  });
+
+  it("writes an android testsuite from Android reports", () => {
+    const xml = storyHealthJUnit(
+      buildStoryHealth({androidReports: [androidReport], snapshotReports: [], webReports: []})
+    );
+    expect(xml).toContain('<testsuite name="demo story health (android)"');
+    expect(xml).not.toContain("(web)");
+    expect(xml).toMatch(/classname="Button \/ Sizes" name="android visual"[^>]*><failure/);
   });
 
   it("escapes XML special characters", () => {
@@ -162,7 +273,19 @@ describe("storyHealthMarkdown", () => {
     const markdown = storyHealthMarkdown(health);
     expect(markdown).toContain("1 failed");
     expect(markdown).toContain("- `Card / Plain` (web): render, visual");
-    expect(markdown).toContain("- `Chart / Live`: animated");
+    expect(markdown).toContain("- `Chart / Live` (web): animated");
+  });
+
+  it("names Android failures and Android exclusions with their platform", () => {
+    const health = buildStoryHealth({
+      androidReports: [androidReport],
+      snapshotReports: [],
+      webReports: [],
+    });
+    const markdown = storyHealthMarkdown(health);
+    expect(markdown).toContain("- `Button / Sizes` (android): visual");
+    expect(markdown).toContain("- `HtmlFrame / Invoice` (android): iframe is web only");
+    expect(markdown).toContain("3 stories, 1 failed, 1 excluded");
   });
 
   it("says when every story passed", () => {

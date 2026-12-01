@@ -439,10 +439,10 @@ registered `DemoConfig` demo and story through `renderWithTheme` from
 
 ### Demo web checks
 
-`bun run demo:web-checks [--only=<Component>] [--base-url=<url>]`
-(`scripts/demo/runWebStoryChecks.ts`) checks registered demo stories in Chromium against a
-demo web build. The CircleCI `demo-web-checks` job runs it for `ui/**` and `demo/**` pull
-requests. How to run it: [Run Terreno tests locally](../how-to/run-tests-locally.md#demo-web-checks-demo-web-checks).
+`bun run demo:web-checks [--only=<Component>] [--shard=<i>/<n>] [--concurrency=<n>] [--base-url=<url>]`
+(`scripts/demo/runWebStoryChecks.ts`) checks every stable registered demo story in Chromium
+against a demo web build. The CircleCI `demo-web-checks` job runs it, with no `--only`, for
+`ui/**` and `demo/**` pull requests. How to run it: [Run Terreno tests locally](../how-to/run-tests-locally.md#demo-web-checks-demo-web-checks).
 
 - **Catalog.** The `/dev` layout publishes `buildStoryManifest(DemoConfig)`
   (`demo/storyManifest.ts`) on `globalThis.__TERRENO_DEMO_STORY_MANIFEST__` on web. Each row is
@@ -452,6 +452,21 @@ requests. How to run it: [Run Terreno tests locally](../how-to/run-tests-locally
 - **Story selection.** Stable stories run. `stability: "exclude"` stories are skipped and
   reported with their `excludeReason`. `--only` matches a component name, ignoring case, and
   fails when nothing matches.
+- **Every stable story needs steps.** A stable story with an empty `interactions` list fails
+  the command, and `catalogIssues` (`demo/catalogContract.ts`) reports it as
+  `<Component> / <story> is stable but has no interaction steps`. `demo/catalogProof.test.ts`
+  fails while the real catalog has any such story or an exclusion with no reason. Give each
+  story at least one `expectText` or `expectRole` that proves it rendered meaningful content,
+  plus `press` and `type` steps when the story is interactive. Otherwise set
+  `stability: "exclude"` with a specific `excludeReason` (for example the axe rule it breaks,
+  a live network call, a native-only module, or random data).
+- **Speed and sharding.** One Chromium checks `--concurrency` stories at once (default 4), each
+  on a fresh page in a per-lane browser context that keeps the bundle in its HTTP cache.
+  `--shard=<i>/<n>` (1-based) checks the i-th of n slices: the selected stories are sorted by
+  id and dealt round-robin, so shard sizes differ by at most one and the split does not depend
+  on registration order. `--only` filters before the shard. The CircleCI job sets
+  `parallelism` and passes `--shard=$((CIRCLE_NODE_INDEX + 1))/$CIRCLE_NODE_TOTAL`.
+  `demo:snapshots:compare` takes the same `--shard` and `--concurrency` flags.
 - **Steps.** Each `interactions` step maps to one browser action. Targets are `targetTestID`
   (`getByTestId`) or `role` plus optional `name` (`getByRole`, exact name). Steps search the
   whole page, so modals opened through a portal are reachable.
@@ -462,10 +477,14 @@ requests. How to run it: [Run Terreno tests locally](../how-to/run-tests-locally
   | `type` | a target and `value` | Fill the first match |
   | `expectText` | `value`; optional target to scope the search | The text is visible |
   | `expectRole` | `role`; plus `targetTestID` or `name` | The testID element has that `role` attribute, or an element with that role and name is visible |
+  | `expectVisible` | `targetTestID` | The testID element is visible (for icons, images, and other content with no text or role) |
 
 - **Accessibility.** axe runs on the story root (`demo-preview-root`) before the steps, with
   `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, and `wcag22aa`. `critical` and `serious` fail,
-  `moderate` and violations with no impact warn, and `minor` is ignored.
+  `moderate` and violations with no impact warn, and `minor` is ignored. Iframe content is not
+  scanned (`.exclude("iframe")`): axe cannot inject into the sandboxed `srcdoc` frame that
+  `HtmlFrame` renders and would wait forever. A story that does not finish within 90 seconds
+  fails with `story timed out`, so one hung story cannot stall a lane.
 - **Result.** The command exits 1 when any story fails or no stable story ran. Uncaught page
   errors fail a story, except React's recoverable hydration errors. Output goes to
   `demo/web-checks-output/` (git-ignored): `report.json` and one screenshot per failing story.

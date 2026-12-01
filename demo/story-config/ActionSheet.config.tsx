@@ -23,7 +23,12 @@ export const ActionSheetConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Closed: {render: () => <ActionSheetClosed />},
+    Closed: {
+      interactions: [
+        {action: "expectText", value: "Closed until you open it from the default demo."},
+      ],
+      render: () => <ActionSheetClosed />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

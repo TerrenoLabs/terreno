@@ -29,6 +29,11 @@ export const SimpleAskCardConfiguration: DemoConfiguration = {
   },
   stories: {
     "Every fixture": {
+      interactions: [
+        {action: "expectText", value: "Every fixture"},
+        {action: "expectText", value: "Every valid ask fixture in @terreno/blocks,"},
+        {action: "expectRole", name: "Go team 🎉🎉🎉🎉🎉…", role: "button"},
+      ],
       description: "The card of every valid ask fixture in @terreno/blocks, in a 198×242 pt frame.",
       render: () => <SimpleAskCardFixtures />,
     },

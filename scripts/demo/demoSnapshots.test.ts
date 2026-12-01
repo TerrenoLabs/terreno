@@ -5,6 +5,8 @@ import {
   compareSnapshotBuffers,
   contentClip,
   goldenPath,
+  isPixelIdentical,
+  isSameClip,
   parseSnapshotArgs,
   type SnapshotResult,
   snapshotAction,
@@ -36,7 +38,9 @@ describe("parseSnapshotArgs", () => {
   it("defaults to every component, compare mode, and the local demo port", () => {
     expect(parseSnapshotArgs([])).toEqual({
       baseUrl: "http://127.0.0.1:8085",
+      concurrency: 4,
       only: undefined,
+      shard: undefined,
       update: false,
     });
   });
@@ -44,7 +48,20 @@ describe("parseSnapshotArgs", () => {
   it("reads --only, --update, and --base-url", () => {
     expect(
       parseSnapshotArgs(["--only=Button", "--update", "--base-url=http://localhost:9000/"])
-    ).toEqual({baseUrl: "http://localhost:9000", only: "Button", update: true});
+    ).toEqual({
+      baseUrl: "http://localhost:9000",
+      concurrency: 4,
+      only: "Button",
+      shard: undefined,
+      update: true,
+    });
+  });
+
+  it("reads --shard and --concurrency", () => {
+    const args = parseSnapshotArgs(["--shard=3/4", "--concurrency=2"]);
+    expect(args.shard).toEqual({index: 3, total: 4});
+    expect(args.concurrency).toBe(2);
+    expect(() => parseSnapshotArgs(["--shard=5/4"])).toThrow(/--shard/);
   });
 
   it("rejects an empty --only and unknown arguments", () => {
@@ -169,5 +186,44 @@ describe("summarizeSnapshotResults", () => {
     const summary = summarizeSnapshotResults({results: [], skipped: []});
     expect(summary.exitCode).toBe(1);
     expect(summary.lines).toContain("No stable stories ran.");
+  });
+});
+
+describe("isPixelIdentical", () => {
+  it("keeps a golden whose pixels match exactly", () => {
+    const png = solidPng({color: [10, 20, 30], height: 4, width: 4});
+    expect(isPixelIdentical({actual: png, expected: Buffer.from(png)})).toBe(true);
+  });
+
+  it("rewrites when one pixel or the size changes", () => {
+    const base = solidPng({color: [10, 20, 30], height: 4, width: 4});
+    expect(
+      isPixelIdentical({
+        actual: solidPng({color: [10, 20, 31], height: 4, width: 4}),
+        expected: base,
+      })
+    ).toBe(false);
+    expect(
+      isPixelIdentical({
+        actual: solidPng({color: [10, 20, 30], height: 5, width: 4}),
+        expected: base,
+      })
+    ).toBe(false);
+  });
+});
+
+describe("isSameClip", () => {
+  const clip = {height: 80, width: 200, x: 8, y: 8};
+
+  it("is not settled on the first read", () => {
+    expect(isSameClip({next: clip})).toBe(false);
+  });
+
+  it("treats sub-pixel jitter as the same crop", () => {
+    expect(isSameClip({next: {...clip, width: 200.3}, previous: clip})).toBe(true);
+  });
+
+  it("sees a crop that grew as content painted late", () => {
+    expect(isSameClip({next: {...clip, height: 120}, previous: clip})).toBe(false);
   });
 });

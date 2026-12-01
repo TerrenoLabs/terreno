@@ -48,17 +48,39 @@ export const TwoFactorChallengeScreenConfiguration: DemoConfiguration = {
   demoOptions: {size: "lg"},
   stories: {
     "Authenticator code": {
+      interactions: [
+        {action: "expectText", value: "Back"},
+        {action: "expectText", value: "Enter your code"},
+        {action: "expectRole", name: "Trust this device", role: "checkbox"},
+      ],
       description: "Enter the code from the authenticator app. Trust this device starts checked.",
       render: () => <TwoFactorChallengeScreenDemo />,
     },
     "Wrong code": {
+      interactions: [
+        {action: "expectText", value: "Back"},
+        {action: "expectText", value: "Enter your code"},
+        {action: "expectRole", name: "Trust this device", role: "checkbox"},
+      ],
       description: "A rejected authenticator code shows a fixed explanation under the cells.",
       render: () => <TwoFactorChallengeScreenError />,
     },
     "Backup code": {
+      interactions: [
+        {action: "expectText", value: "Back"},
+        {action: "expectText", value: "Use a backup code"},
+        {action: "expectRole", name: "Trust this device", role: "checkbox"},
+      ],
       description: "One-time backup code. Dashes and spaces are optional.",
       render: () => <TwoFactorChallengeScreenBackupCode />,
     },
-    Loading: {render: () => <TwoFactorChallengeScreenLoading />},
+    Loading: {
+      interactions: [
+        {action: "expectText", value: "Enter your code"},
+        {action: "expectText", value: "Open your authenticator app and enter the"},
+        {action: "expectRole", name: "Verify", role: "button"},
+      ],
+      render: () => <TwoFactorChallengeScreenLoading />,
+    },
   },
 };

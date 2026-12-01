@@ -67,17 +67,43 @@ export const AccountSecurityScreenConfiguration: DemoConfiguration = {
   demoOptions: {size: "lg"},
   stories: {
     "Every card": {
+      interactions: [
+        {action: "expectText", value: "Security"},
+        {action: "expectText", value: "Manage how you sign in and where you're signed in."},
+        {action: "expectRole", name: "Unlink Google (ada@example.com)", role: "button"},
+      ],
       description:
         'A fake auth client: the password is "password" and the two-factor code is "123456".',
       render: () => <AccountSecurityScreenDemo />,
     },
-    "Passkeys and two-factor off": {render: () => <AccountSecurityScreenFeaturesOff />},
+    "Passkeys and two-factor off": {
+      interactions: [
+        {action: "expectText", value: "Security"},
+        {action: "expectText", value: "Signed in as"},
+        {action: "expectRole", name: "Unlink Google (ada@example.com)", role: "button"},
+      ],
+      render: () => <AccountSecurityScreenFeaturesOff />,
+    },
     "As a page": {
+      excludeReason:
+        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+      stability: "exclude",
       description: "Without withPage={false}, the screen wraps itself in a scrolling Page.",
       render: () => <AccountSecurityScreenAsPage />,
     },
-    Loading: {render: () => <AccountSecurityScreenLoading />},
+    Loading: {
+      interactions: [
+        {action: "expectText", value: "Security"},
+        {action: "expectText", value: "Loading your security settings…"},
+      ],
+      render: () => <AccountSecurityScreenLoading />,
+    },
     Error: {
+      interactions: [
+        {action: "expectText", value: "Security"},
+        {action: "expectText", value: "We couldn't load your security settings."},
+        {action: "expectRole", name: "Try again", role: "button"},
+      ],
       description: "Try again shows the loading state, then the cards.",
       render: () => <AccountSecurityScreenError />,
     },

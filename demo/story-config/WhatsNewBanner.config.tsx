@@ -28,7 +28,13 @@ export const WhatsNewBannerConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    SingleRelease: {render: () => <WhatsNewBannerSingleRelease />},
+    SingleRelease: {
+      interactions: [
+        {action: "expectText", value: "What's new in 57.16.2"},
+        {action: "expectText", value: "See what's new"},
+      ],
+      render: () => <WhatsNewBannerSingleRelease />,
+    },
   },
   usage: {
     do: [

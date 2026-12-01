@@ -83,6 +83,9 @@ export const BannerConfiguration: DemoConfiguration = {
   },
   stories: {
     Dismissible: {
+      interactions: [
+        {action: "expectText", value: "When you click this banner, it dismisses"},
+      ],
       description: "",
       render: () => {
         return (
@@ -97,6 +100,9 @@ export const BannerConfiguration: DemoConfiguration = {
       },
     },
     Permanent: {
+      interactions: [
+        {action: "expectText", value: "This permanent banner is not clickable or"},
+      ],
       description: "",
       render: () => {
         return (
@@ -112,6 +118,9 @@ export const BannerConfiguration: DemoConfiguration = {
       },
     },
     Alert: {
+      interactions: [
+        {action: "expectText", value: "This banner has status alert and is used to"},
+      ],
       render: () => {
         return (
           <Box direction="column" display="flex" height="100%" width="100%">
@@ -125,6 +134,9 @@ export const BannerConfiguration: DemoConfiguration = {
       },
     },
     Warning: {
+      excludeReason:
+        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+      stability: "exclude",
       description: "",
       render: () => {
         return (
@@ -139,6 +151,9 @@ export const BannerConfiguration: DemoConfiguration = {
       },
     },
     Info: {
+      interactions: [
+        {action: "expectText", value: "This banner has an info status is used to"},
+      ],
       description: "",
       render: (): React.ReactElement => {
         return (
@@ -153,6 +168,9 @@ export const BannerConfiguration: DemoConfiguration = {
       },
     },
     HasIcon: {
+      interactions: [
+        {action: "expectText", value: "This banner has an icon"},
+      ],
       description: "",
       render: (): React.ReactElement => {
         return (
@@ -169,6 +187,10 @@ export const BannerConfiguration: DemoConfiguration = {
       },
     },
     Button: {
+      interactions: [
+        {action: "expectText", value: "This banner has a button. Buttons on banners"},
+        {action: "expectText", value: "Button text"},
+      ],
       description: "",
       render: (): React.ReactElement => {
         const clickFunction = () => {
@@ -190,6 +212,10 @@ export const BannerConfiguration: DemoConfiguration = {
       },
     },
     HasIconAndButton: {
+      interactions: [
+        {action: "expectText", value: "This banner has a button and an icon."},
+        {action: "expectText", value: "Resolve"},
+      ],
       description: "",
       render: (): React.ReactElement => {
         const clickFunction = () => {

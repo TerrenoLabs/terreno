@@ -49,25 +49,49 @@ export const SliderConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Basic Slider": {
+      excludeReason:
+        "axe serious aria-input-field-name: this story's Slider has no title, and Slider uses its title as the accessible name, so the slider role has no name",
+      stability: "exclude",
       render: SliderDemo,
     },
     "Slider with Box Shadow": {
+      interactions: [
+        {action: "expectText", value: "Slider with Box Shadow"},
+        {action: "expectText", value: "The slider thumb has a box shadow applied"},
+      ],
       description: "Demonstrates the box shadow styling on the slider thumb",
       render: SliderBoxShadowDemo,
     },
     "Slider with Emojis": {
+      interactions: [
+        {action: "expectText", value: "Smileys"},
+      ],
       render: SliderWithSmileysDemo,
     },
     "Slider with Value": {
+      interactions: [
+        {action: "expectText", value: "Volume"},
+      ],
       render: SliderWithValueDemo,
     },
     "Slider with Icons": {
+      interactions: [
+        {action: "expectText", value: "Volume"},
+      ],
       render: SliderWithIconsDemo,
     },
     "Slider with Labels": {
+      interactions: [
+        {action: "expectText", value: "Temperature"},
+        {action: "expectText", value: "High"},
+      ],
       render: SliderWithLabelsDemo,
     },
     "Slider with Inline Labels": {
+      interactions: [
+        {action: "expectText", value: "Temperature"},
+        {action: "expectText", value: "High"},
+      ],
       render: SliderWithInlineLabelsDemo,
     },
   },

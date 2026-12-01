@@ -47,26 +47,53 @@ export const CardConfiguration: DemoConfiguration = {
   demo: CardDemo,
   demoOptions: {},
   stories: {
-    Plain: {render: Plain},
+    Plain: {
+      excludeReason:
+        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+      stability: "exclude",
+      render: Plain,
+    },
     Display: {
+      interactions: [
+        {action: "expectText", value: "What's New in Terreno"},
+        {action: "press", name: "Learn More", role: "button"},
+      ],
       description:
         "Display cards feature a colored header, title, description, and an action button to highlight a feature or guide users into a flow.",
       render: DisplayCardDemo,
     },
     Variants: {
+      interactions: [
+        {action: "expectText", value: "Container (default)"},
+        {action: "expectText", value: "Container Card"},
+        {action: "expectRole", name: "Action", role: "button"},
+      ],
       description: "All card variants side by side.",
       render: CardVariants,
     },
     LightAndDark: {
+      excludeReason:
+        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+      stability: "exclude",
       description: "Cards adapt to both light and dark themes.",
       render: LightAndDark,
     },
     DisplaySizes: {
+      interactions: [
+        {action: "expectText", value: "Large — horizontal on desktop, vertical on mobile"},
+        {action: "expectText", value: "Mountain Vista"},
+        {action: "expectRole", name: "Explore", role: "button"},
+      ],
       description:
         "Display cards support three sizes. On desktop, large and default lay out horizontally; small is always vertical. On mobile, all sizes use a vertical layout.",
       render: DisplaySizes,
     },
     WithImage: {
+      interactions: [
+        {action: "expectText", value: "Mountain Vista"},
+        {action: "expectText", value: "On desktop, the image sits inside the card's"},
+        {action: "expectRole", name: "Explore", role: "button"},
+      ],
       description:
         "Display cards support a header image. Pass imageUri to replace the colored header with a full-width cover photo.",
       render: WithImage,

@@ -7,13 +7,14 @@
 import {join} from "node:path";
 
 import {diffPngBuffers, isChartVisualMatch} from "../charts/compareChartImages.ts";
-import type {SkippedStory} from "./webStoryChecks.ts";
+import {
+  defaultWebCheckArgs,
+  parseSharedArg,
+  type SkippedStory,
+  type WebCheckArgs,
+} from "./webStoryChecks.ts";
 
-const DEFAULT_SNAPSHOTS_BASE_URL = "http://127.0.0.1:8085";
-
-export interface SnapshotArgs {
-  baseUrl: string;
-  only: string | undefined;
+export interface SnapshotArgs extends WebCheckArgs {
   update: boolean;
 }
 
@@ -41,30 +42,21 @@ export interface SnapshotComparison {
 }
 
 export const parseSnapshotArgs = (argv: readonly string[]): SnapshotArgs => {
-  let only: string | undefined;
-  let update = false;
-  let baseUrl = process.env.DEMO_WEB_CHECKS_BASE_URL ?? DEFAULT_SNAPSHOTS_BASE_URL;
+  let args: SnapshotArgs = {...defaultWebCheckArgs(), update: false};
   for (const arg of argv) {
     if (arg === "--update") {
-      update = true;
+      args = {...args, update: true};
       continue;
     }
-    if (arg.startsWith("--only=")) {
-      only = arg.slice("--only=".length).trim();
-      if (!only) {
-        throw new Error("--only needs a component name, e.g. --only=Button");
-      }
-      continue;
+    const next = parseSharedArg({arg, args});
+    if (!next) {
+      throw new Error(
+        `Unknown argument ${arg}. Use --only=<Component>, --update, --shard=<i>/<n>, --concurrency=<n>, or --base-url=<url>.`
+      );
     }
-    if (arg.startsWith("--base-url=")) {
-      baseUrl = arg.slice("--base-url=".length);
-      continue;
-    }
-    throw new Error(
-      `Unknown argument ${arg}. Use --only=<Component>, --update, or --base-url=<url>.`
-    );
+    args = {...args, ...next};
   }
-  return {baseUrl: baseUrl.replace(/\/+$/, ""), only, update};
+  return args;
 };
 
 /** `IconPosition` -> `icon-position`; anything not alphanumeric becomes one dash. */
@@ -139,6 +131,37 @@ export const compareSnapshotBuffers = ({
     };
   } catch (error) {
     return {message: (error as Error).message, status: "mismatch"};
+  }
+};
+
+/** Two crops are the same when every edge is within half a pixel. */
+export const isSameClip = ({next, previous}: {next: Rect; previous?: Rect}): boolean => {
+  if (!previous) {
+    return false;
+  }
+  return (
+    Math.abs(next.x - previous.x) < 0.5 &&
+    Math.abs(next.y - previous.y) < 0.5 &&
+    Math.abs(next.width - previous.width) < 0.5 &&
+    Math.abs(next.height - previous.height) < 0.5
+  );
+};
+
+/**
+ * `--update` keeps a golden whose pixels did not change, so re-encoding the same render does not
+ * churn the PNG bytes in git.
+ */
+export const isPixelIdentical = ({
+  actual,
+  expected,
+}: {
+  actual: Buffer;
+  expected: Buffer;
+}): boolean => {
+  try {
+    return diffPngBuffers({actual, expected}).result.diffCount === 0;
+  } catch {
+    return false;
   }
 };
 

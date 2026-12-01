@@ -4,12 +4,17 @@ import {
   classifyViolations,
   describeStep,
   formatViolation,
+  missingStepsError,
+  parseShard,
   parseWebCheckArgs,
+  runPool,
   selectStories,
+  shardStories,
   stepToAction,
   storyUrl,
   summarizeStoryResults,
   type WebStoryManifestEntry,
+  withTimeout,
 } from "./webStoryChecks";
 
 const entry = (
@@ -29,12 +34,30 @@ describe("parseWebCheckArgs", () => {
   it("reads --only and --base-url", () => {
     expect(parseWebCheckArgs(["--only=Button", "--base-url=http://localhost:9000/"])).toEqual({
       baseUrl: "http://localhost:9000",
+      concurrency: 4,
       only: "Button",
+      shard: undefined,
     });
   });
 
-  it("defaults to every component on port 8085", () => {
-    expect(parseWebCheckArgs([])).toEqual({baseUrl: "http://127.0.0.1:8085", only: undefined});
+  it("defaults to every component on port 8085, unsharded, four pages at a time", () => {
+    expect(parseWebCheckArgs([])).toEqual({
+      baseUrl: "http://127.0.0.1:8085",
+      concurrency: 4,
+      only: undefined,
+      shard: undefined,
+    });
+  });
+
+  it("reads --shard and --concurrency", () => {
+    const args = parseWebCheckArgs(["--shard=2/3", "--concurrency=6"]);
+    expect(args.shard).toEqual({index: 2, total: 3});
+    expect(args.concurrency).toBe(6);
+  });
+
+  it("rejects a zero or non-numeric --concurrency", () => {
+    expect(() => parseWebCheckArgs(["--concurrency=0"])).toThrow(/--concurrency/);
+    expect(() => parseWebCheckArgs(["--concurrency=lots"])).toThrow(/--concurrency/);
   });
 
   it("rejects an unknown flag", () => {
@@ -66,8 +89,88 @@ describe("selectStories", () => {
     ]);
   });
 
+  it("applies --only before the shard, so a component spreads over every shard", () => {
+    const many = ["A", "B", "C", "D"].map((story) => entry("Button", story));
+    const ids = [1, 2].map((index) =>
+      selectStories({
+        manifest: [...many, entry("Badge", "Basic")],
+        only: "Button",
+        shard: {index, total: 2},
+      }).toRun.map((story) => story.id)
+    );
+    expect(ids).toEqual([
+      ["Button / A", "Button / C"],
+      ["Button / B", "Button / D"],
+    ]);
+  });
+
   it("fails when --only matches no component", () => {
     expect(() => selectStories({manifest, only: "Buton"})).toThrow(/No registered component/);
+  });
+});
+
+describe("parseShard", () => {
+  it("reads a 1-based index and a total", () => {
+    expect(parseShard("1/4")).toEqual({index: 1, total: 4});
+    expect(parseShard("4/4")).toEqual({index: 4, total: 4});
+  });
+
+  it("rejects malformed and out-of-range shards", () => {
+    for (const value of ["0/4", "5/4", "1/0", "a/b", "2", "1/2/3", "-1/2"]) {
+      expect(() => parseShard(value)).toThrow(/--shard/);
+    }
+  });
+});
+
+describe("shardStories", () => {
+  const ids = ["C / 1", "A / 2", "B / 1", "A / 1", "D / 1"];
+  const entries = ids.map((id) => {
+    const [component, story] = id.split(" / ");
+    return entry(component, story);
+  });
+
+  it("returns every story when there is no shard", () => {
+    expect(shardStories({entries}).map((item) => item.id)).toEqual(ids);
+  });
+
+  it("splits by sorted story id so every story lands in exactly one shard", () => {
+    const shards = [1, 2].map((index) =>
+      shardStories({entries, shard: {index, total: 2}}).map((item) => item.id)
+    );
+    expect(shards).toEqual([
+      ["A / 1", "B / 1", "D / 1"],
+      ["A / 2", "C / 1"],
+    ]);
+  });
+
+  it("does not depend on manifest order", () => {
+    const reversed = [...entries].reverse();
+    expect(
+      shardStories({entries: reversed, shard: {index: 2, total: 2}}).map((item) => item.id)
+    ).toEqual(["A / 2", "C / 1"]);
+  });
+
+  it("keeps shard sizes within one of each other", () => {
+    const many = Array.from({length: 23}, (_, index) => entry("Comp", `Story${index}`));
+    const sizes = [1, 2, 3, 4].map(
+      (index) => shardStories({entries: many, shard: {index, total: 4}}).length
+    );
+    expect(sizes.reduce((sum, size) => sum + size, 0)).toBe(23);
+    expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("missingStepsError", () => {
+  it("fails a stable story that declares no interaction steps", () => {
+    expect(missingStepsError(entry("Badge", "Basic"))).toMatch(/no interaction steps/);
+  });
+
+  it("passes a story with steps", () => {
+    expect(
+      missingStepsError(
+        entry("Badge", "Basic", {interactions: [{action: "expectText", value: "New"}]})
+      )
+    ).toBeUndefined();
   });
 });
 
@@ -128,6 +231,16 @@ describe("stepToAction", () => {
       role: "button",
       testID: "save",
     });
+  });
+
+  it("expects a testID to be visible, for elements with no role or text", () => {
+    expect(stepToAction({action: "expectVisible", targetTestID: "icon-heart"})).toEqual({
+      kind: "expectVisible",
+      testID: "icon-heart",
+    });
+    expect(() => stepToAction({action: "expectVisible"})).toThrow(
+      /expectVisible needs targetTestID/
+    );
   });
 
   it("rejects steps missing what they need", () => {
@@ -232,5 +345,78 @@ describe("formatViolation", () => {
         targets: ["#a", "#b"],
       })
     ).toBe("axe unknown button-name: Buttons need names (#a, #b)");
+  });
+});
+
+describe("runPool", () => {
+  it("keeps input order and never exceeds the concurrency", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const results = await runPool({
+      concurrency: 3,
+      items: [30, 5, 20, 1, 10, 2, 8],
+      work: async (delay) => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await Bun.sleep(delay);
+        inFlight -= 1;
+        return delay * 2;
+      },
+    });
+    expect(results).toEqual([60, 10, 40, 2, 20, 4, 16]);
+    expect(peak).toBe(3);
+  });
+
+  it("sets up and tears down one lane per worker, no more than there are items", async () => {
+    const events: string[] = [];
+    await runPool({
+      concurrency: 4,
+      items: ["a", "b"],
+      setupLane: async (lane) => {
+        events.push(`up ${lane}`);
+        return async () => {
+          events.push(`down ${lane}`);
+        };
+      },
+      work: async (item, lane) => `${item}${lane}`,
+    });
+    expect(events.sort()).toEqual(["down 0", "down 1", "up 0", "up 1"]);
+  });
+});
+
+describe("withTimeout", () => {
+  it("returns the result when the work finishes in time", async () => {
+    expect(await withTimeout({label: "story", ms: 200, work: Promise.resolve(3)})).toBe(3);
+  });
+
+  it("rejects a hung story and runs the cleanup", async () => {
+    let cleaned = false;
+    const hung = new Promise<number>(() => {});
+    await expect(
+      withTimeout({
+        label: "Badge / Basic",
+        ms: 20,
+        onTimeout: async () => {
+          cleaned = true;
+        },
+        work: hung,
+      })
+    ).rejects.toThrow("Badge / Basic timed out after 20ms");
+    expect(cleaned).toBe(true);
+  });
+
+  it("passes other errors through without cleanup", async () => {
+    let cleaned = false;
+    await expect(
+      withTimeout({
+        label: "story",
+        ms: 200,
+        onTimeout: async () => {
+          cleaned = true;
+        },
+        work: Promise.reject(new Error("boom")),
+      })
+    ).rejects.toThrow("boom");
+    expect(cleaned).toBe(false);
   });
 });

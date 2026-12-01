@@ -59,8 +59,25 @@ export const SelectFieldConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    "Select Field Examples": {render: SelectFieldExamples},
-    "Many options (150)": {render: SelectFieldLongListDemo},
-    "Searchable dropdown": {render: () => <SelectFieldSearchableDemo />},
+    "Select Field Examples": {
+      excludeReason:
+        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+      stability: "exclude",
+      render: SelectFieldExamples,
+    },
+    "Many options (150)": {
+      interactions: [
+        {action: "expectText", value: "options — open the menu to verify scrolling"},
+        {action: "expectText", value: "Pick one of 150 options"},
+      ],
+      render: SelectFieldLongListDemo,
+    },
+    "Searchable dropdown": {
+      interactions: [
+        {action: "expectText", value: "Searchable"},
+        {action: "expectText", value: "Pick a fruit"},
+      ],
+      render: () => <SelectFieldSearchableDemo />,
+    },
   },
 };

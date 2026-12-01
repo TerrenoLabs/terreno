@@ -94,8 +94,10 @@ describe("planPrepush", () => {
       const webChecks = plan.steps.find((step) => step.name.startsWith("demo-web-checks"));
       expect(webChecks?.command).toContain("bun test scripts/demo/");
       expect(webChecks?.command).toContain("bun run export");
-      expect(webChecks?.command).toContain("bun run demo:web-checks --only=Button");
-      expect(webChecks?.command).toContain("bun run demo:snapshots:compare --only=Button");
+      // The whole stable catalog, not one component.
+      expect(webChecks?.command).toContain("bun run demo:web-checks");
+      expect(webChecks?.command).toContain("bun run demo:snapshots:compare");
+      expect(webChecks?.command).not.toContain("--only");
     }
   });
 

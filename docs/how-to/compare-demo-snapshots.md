@@ -13,7 +13,9 @@ uses ([Compare rendered chart snapshots](compare-chart-rendered-snapshots.md)).
 2. Compare, from the repo root:
 
    ```bash
-   bun run demo:snapshots:compare --only=Button   # one component; omit --only for every story
+   bun run demo:snapshots:compare                 # every stable story, 4 pages at a time
+   bun run demo:snapshots:compare --only=Button   # one component
+   bun run demo:snapshots:compare --shard=1/4     # one CI slice (sorted story ids, round-robin)
    ```
 
    The command reuses a demo already serving on `http://127.0.0.1:8085`. If none is running,
@@ -34,6 +36,9 @@ uses ([Compare rendered chart snapshots](compare-chart-rendered-snapshots.md)).
    bun run demo:snapshots:compare --only=Button --update
    ```
 
+   `--update` rewrites only goldens whose pixels changed, so an unchanged story keeps its
+   PNG bytes and does not show up in `git status`.
+
 ## What fails
 
 - A story whose pixels differ by more than the chart tolerance (0.4% of the crop).
@@ -42,13 +47,17 @@ uses ([Compare rendered chart snapshots](compare-chart-rendered-snapshots.md)).
 - A missing golden, unless you pass `--update`.
 - A story that does not render, or no stable story at all.
 
-Stories with `stability: "exclude"` print as `SKIP` with their `excludeReason` and need no
-golden. The story slug is the story name in kebab case: `IconPosition` is `icon-position.png`.
+Every stable story needs a golden: a stable story without one fails the command, so a new
+story ships with its PNG (run `--update --only=<Component>`). Stories with
+`stability: "exclude"` print as `SKIP` with their `excludeReason` and need no golden. A story
+whose pixels cannot be made stable (live network images, random data, a running animation
+that reduced motion does not stop) must freeze that input or be excluded with that reason. The story slug is the story name in kebab case: `IconPosition` is `icon-position.png`.
 
 ## How screenshots stay deterministic
 
-Each story opens alone at `/dev/<Component>?story=<name>&theme=light&reducedMotion=1` in a
-fresh 1280x900 context with `deviceScaleFactor: 1`, `reducedMotion: "reduce"`, the light
+Each story opens alone at `/dev/<Component>?story=<name>&theme=light&reducedMotion=1` on a
+fresh page in a 1280x900 context (one context per concurrent lane, reused so the bundle stays
+cached) with `deviceScaleFactor: 1`, `reducedMotion: "reduce"`, the light
 color scheme, `en-US`, and UTC. The clock is fixed at `2026-01-15T12:00:00Z` (timers still
 run). The harness turns off CSS animations, transitions, and the caret, waits for
 `document.fonts.ready`, and screenshots before any interaction runs.
@@ -68,8 +77,8 @@ width. A label that changes width changes the crop size and always fails.
 
 ## CI and regenerating goldens
 
-The CircleCI `demo-web-checks` job runs `bun run demo:snapshots:compare --only=Button` after
-the web checks, in the same `cimg/node:22.11-browsers` image with the repo's locked Playwright
+The CircleCI `demo-web-checks` job runs `bun run demo:snapshots:compare` after the web
+checks, on the container's `--shard=<i>/<n>` slice of the catalog, in the same `cimg/node:22.11-browsers` image with the repo's locked Playwright
 Chromium. CI is the reference render. The job stores `demo/demo-snapshots-output/` as the
 `demo-snapshots` artifact.
 

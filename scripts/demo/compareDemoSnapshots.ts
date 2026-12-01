@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /**
- * `bun run demo:snapshots:compare [--only=<Component>] [--update] [--base-url=<url>]`
+ * `bun run demo:snapshots:compare [--only=<Component>] [--update] [--shard=<i>/<n>]
+ *   [--concurrency=<n>] [--base-url=<url>]`
  *
  * Opens every stable registered demo story alone in Chromium (`/dev/<Component>?story=<name>`),
  * crops a screenshot to the rendered content inside the story root, and compares it with the
@@ -11,12 +12,15 @@
  */
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {dirname, join, relative} from "node:path";
-import {type Browser, chromium, type Page} from "@playwright/test";
+import {type Browser, type BrowserContext, chromium, type Page} from "@playwright/test";
+import {DateTime} from "luxon";
 
 import {
   compareSnapshotBuffers,
   contentClip,
   goldenPath,
+  isPixelIdentical,
+  isSameClip,
   parseSnapshotArgs,
   type Rect,
   type SnapshotResult,
@@ -33,12 +37,17 @@ import {
   startServerIfNeeded,
   stopServer,
 } from "./demoWebServer.ts";
-import {selectStories, type WebStoryManifestEntry} from "./webStoryChecks.ts";
+import {runPool, selectStories, type WebStoryManifestEntry, withTimeout} from "./webStoryChecks.ts";
 
 const SNAPSHOT_ROOT = join(REPO_ROOT, "demo/rendered-snapshots");
 const OUTPUT_DIR = join(REPO_ROOT, "demo/demo-snapshots-output");
 const VIEWPORT = {height: 900, width: 1280};
 const CROP_PADDING_PX = 8;
+const STORY_TIMEOUT_MS = 90_000;
+const SETTLE_TIMEOUT_MS = 5000;
+const SETTLE_POLL_MS = 250;
+// Three equal reads in a row span 750ms, longer than Spinner's 300ms reveal delay.
+const SETTLED_READS = 3;
 // Every story renders as if it were this instant, so anything that reads the clock is stable.
 const FIXED_TIME = "2026-01-15T12:00:00.000Z";
 // Flags that make text rasterization ignore the host's fontconfig hinting and colour profile.
@@ -164,16 +173,9 @@ const readContentRects = async (page: Page): Promise<{rects: Rect[]; root: Rect}
   }, STORY_ROOT_TEST_ID);
 };
 
-const captureStory = async ({
-  baseUrl,
-  browser,
-  entry,
-}: {
-  baseUrl: string;
-  browser: Browser;
-  entry: WebStoryManifestEntry;
-}): Promise<Buffer> => {
-  const context = await browser.newContext({
+/** One deterministic context per lane: light theme, reduced motion, UTC, 1x pixels. */
+const newSnapshotContext = (browser: Browser): Promise<BrowserContext> => {
+  return browser.newContext({
     colorScheme: "light",
     deviceScaleFactor: 1,
     locale: "en-US",
@@ -181,8 +183,47 @@ const captureStory = async ({
     timezoneId: "UTC",
     viewport: VIEWPORT,
   });
-  try {
-    const page = await context.newPage();
+};
+
+/**
+ * Some stories paint late: Spinner waits 300ms before it shows, images decode after network
+ * idle, and async content lays out over a few frames. Poll until every image in the story has
+ * loaded and the crop has stayed the same across consecutive reads, so the screenshot never
+ * catches a half-rendered story.
+ */
+const waitForSettledClip = async (page: Page): Promise<Rect> => {
+  const deadline = DateTime.utc().plus({milliseconds: SETTLE_TIMEOUT_MS});
+  let previous: Rect | undefined;
+  let stableReads = 0;
+  for (;;) {
+    const {rects, root} = await readContentRects(page);
+    const imagesLoaded = await page.evaluate((testId): boolean => {
+      const images = document.querySelectorAll<HTMLImageElement>(`[data-testid="${testId}"] img`);
+      return [...images].every((image) => image.complete);
+    }, STORY_ROOT_TEST_ID);
+    const clip = contentClip({padding: CROP_PADDING_PX, rects, root});
+    stableReads =
+      isSameClip({next: clip, previous}) && imagesLoaded && rects.length > 0 ? stableReads + 1 : 0;
+    previous = clip;
+    if (stableReads >= SETTLED_READS || DateTime.utc() > deadline) {
+      return clip;
+    }
+    await Bun.sleep(SETTLE_POLL_MS);
+  }
+};
+
+const captureStory = async ({
+  baseUrl,
+  context,
+  entry,
+}: {
+  baseUrl: string;
+  context: BrowserContext;
+  entry: WebStoryManifestEntry;
+}): Promise<Buffer> => {
+  // A fresh page per story; the lane's context keeps the bundle in its HTTP cache.
+  const page = await context.newPage();
+  const capture = async (): Promise<Buffer> => {
     // Fixes Date.now/new Date without faking timers, so hydration still runs normally.
     await page.clock.setFixedTime(FIXED_TIME);
     await page.goto(snapshotStoryUrl({baseUrl, entry}), {timeout: DEMO_LOAD_TIMEOUT_MS});
@@ -191,33 +232,41 @@ const captureStory = async ({
       .waitFor({state: "visible", timeout: DEMO_LOAD_TIMEOUT_MS});
     await page.waitForLoadState("networkidle");
     await preparePage(page);
-    const {rects, root} = await readContentRects(page);
+    const clip = await waitForSettledClip(page);
     return await page.screenshot({
       animations: "disabled",
       caret: "hide",
-      clip: contentClip({padding: CROP_PADDING_PX, rects, root}),
+      clip,
       type: "png",
     });
+  };
+  try {
+    return await withTimeout({
+      label: "story",
+      ms: STORY_TIMEOUT_MS,
+      onTimeout: () => page.close(),
+      work: capture(),
+    });
   } finally {
-    await context.close();
+    await page.close();
   }
 };
 
 const snapshotStory = async ({
   baseUrl,
-  browser,
+  context,
   entry,
   update,
 }: {
   baseUrl: string;
-  browser: Browser;
+  context: BrowserContext;
   entry: WebStoryManifestEntry;
   update: boolean;
 }): Promise<SnapshotResult> => {
   const golden = goldenPath({component: entry.component, root: SNAPSHOT_ROOT, story: entry.story});
   let actual: Buffer;
   try {
-    actual = await captureStory({baseUrl, browser, entry});
+    actual = await captureStory({baseUrl, context, entry});
   } catch (error) {
     return {
       id: entry.id,
@@ -228,6 +277,9 @@ const snapshotStory = async ({
   writeFile({data: actual, path: outputPath({kind: "actual", path: golden})});
   const action = snapshotAction({exists: existsSync(golden), update});
   if (action === "write") {
+    if (existsSync(golden) && isPixelIdentical({actual, expected: readFileSync(golden)})) {
+      return {id: entry.id, message: "unchanged", status: "match"};
+    }
     writeFile({data: actual, path: golden});
     return {id: entry.id, message: `wrote ${relative(REPO_ROOT, golden)}`, status: "updated"};
   }
@@ -264,26 +316,38 @@ const assertUniqueSlugs = (entries: WebStoryManifestEntry[]): void => {
 };
 
 export const compareDemoSnapshots = async (argv: string[]): Promise<number> => {
-  const {baseUrl, only, update} = parseSnapshotArgs(argv);
+  const {baseUrl, concurrency, only, shard, update} = parseSnapshotArgs(argv);
   const server = await startServerIfNeeded({baseUrl});
   const browser = await chromium.launch({args: CHROMIUM_ARGS});
   try {
     const manifest = await readStoryManifest({baseUrl, browser});
-    const {skipped, toRun} = selectStories({manifest, only});
-    assertUniqueSlugs(toRun);
-    const results: SnapshotResult[] = [];
-    for (const entry of toRun) {
-      results.push(await snapshotStory({baseUrl, browser, entry, update}));
-    }
+    // Slugs must be unique across the whole catalog, not only within this shard.
+    assertUniqueSlugs(selectStories({manifest, only}).toRun);
+    const {skipped, toRun} = selectStories({manifest, only, shard});
+    const started = DateTime.utc();
+    const contexts: BrowserContext[] = [];
+    const results: SnapshotResult[] = await runPool({
+      concurrency,
+      items: toRun,
+      setupLane: async (lane) => {
+        contexts[lane] = await newSnapshotContext(browser);
+        return () => contexts[lane].close();
+      },
+      work: (entry, lane) => snapshotStory({baseUrl, context: contexts[lane], entry, update}),
+    });
     const summary = summarizeSnapshotResults({results, skipped});
     mkdirSync(OUTPUT_DIR, {recursive: true});
     writeFileSync(
       join(OUTPUT_DIR, "report.json"),
-      `${JSON.stringify({failedIds: summary.failedIds, only, results, skipped, update}, null, 2)}\n`
+      `${JSON.stringify({failedIds: summary.failedIds, only, results, shard, skipped, update}, null, 2)}\n`
     );
     for (const line of summary.lines) {
       console.info(line);
     }
+    const seconds = DateTime.utc().diff(started, "seconds").seconds;
+    console.info(
+      `Captured ${results.length} stories in ${seconds.toFixed(1)}s with ${concurrency} pages${shard ? ` (shard ${shard.index}/${shard.total})` : ""}.`
+    );
     if (summary.failedIds.length > 0) {
       console.info(
         "Actual and diff PNGs: demo/demo-snapshots-output/. See docs/how-to/compare-demo-snapshots.md."

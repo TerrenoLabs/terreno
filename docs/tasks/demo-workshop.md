@@ -71,7 +71,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/compare-demo-snapshots.md`, `docs/reference/ui.md`, `docs/how-to/compare-chart-rendered-snapshots.md` (pointer only)
   - Skills: `update-docs`, `review-chart-visuals`
 
-- [ ] **Task 2.3**: Web proof for every stable story
+- [x] **Task 2.3**: Web proof for every stable story
   - Delivers: every stable story has interaction steps or an exclusion reason, an axe run, and a web PNG baseline.
   - Files: `demo/story-config/*.config.tsx`, `demo/stories/*.stories.tsx`, `demo/rendered-snapshots/web/`, the web check and snapshot scripts
   - Blocked by: Task 2.1, Task 2.2

@@ -23,7 +23,12 @@ export const InfoTooltipButtonConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Long: {render: () => <InfoTooltipButtonLong />},
+    Long: {
+      interactions: [
+        {action: "press", targetTestID: "info-tooltip-button-long"},
+      ],
+      render: () => <InfoTooltipButtonLong />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

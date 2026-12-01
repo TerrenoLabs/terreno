@@ -34,8 +34,25 @@ export const TextConfiguration: DemoConfiguration = {
   },
   demoOptions: {},
   stories: {
-    Texts: {render: Texts},
-    Truncate: {render: Truncate},
-    TextLinks: {render: TextLinks},
+    Texts: {
+      excludeReason:
+        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+      stability: "exclude",
+      render: Texts,
+    },
+    Truncate: {
+      interactions: [
+        {action: "expectText", value: "normal:"},
+        {action: "expectText", value: "This is a long and"},
+      ],
+      render: Truncate,
+    },
+    TextLinks: {
+      interactions: [
+        {action: "expectText", value: "Go to google:"},
+        {action: "expectText", value: "https://google.com"},
+      ],
+      render: TextLinks,
+    },
   },
 };

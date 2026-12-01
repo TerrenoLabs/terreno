@@ -283,7 +283,13 @@ const OpenAPIContextConfiguration: DemoConfigurationBase = {
     web: "ready",
   },
   stories: {
-    "Field metadata": {render: () => OpenAPIContextStories()},
+    "Field metadata": {
+      interactions: [
+        {action: "expectText", value: "OpenAPI field metadata"},
+        {action: "press", targetTestID: "openapi-bump-parent-clickable"},
+      ],
+      render: () => OpenAPIContextStories(),
+    },
   },
   usage: {
     do: [

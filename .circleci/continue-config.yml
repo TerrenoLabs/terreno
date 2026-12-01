@@ -874,9 +874,15 @@ jobs:
   # Web interaction, axe, and visual snapshot checks for registered demo stories
   # (scripts/demo/runWebStoryChecks.ts, scripts/demo/compareDemoSnapshots.ts). Runs with ui-ci
   # on every ui/** or demo/** change.
+  # Every stable demo story: interactions + axe (demo:web-checks), then the cropped web PNG
+  # against its golden (demo:snapshots:compare). `parallelism` splits the catalog by sorted story
+  # id (`--shard=<i>/<n>`, scripts/demo/webStoryChecks.ts shardStories). Each container exports
+  # the demo itself, in parallel with the Chromium install: a separate export job would add a
+  # serial job start plus a second bun install to the PR wall clock.
   demo-web-checks:
     executor: node22_browsers
     resource_class: large
+    parallelism: 6
     environment:
       CI: "true"
       EXPO_NO_TELEMETRY: "1"
@@ -912,7 +918,7 @@ jobs:
             done
             cat /tmp/playwright-install.log
             test -f /tmp/playwright-installed
-            bun run demo:web-checks --only=Button
+            bun run demo:web-checks --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL} --concurrency=4
       # Visual goldens are rendered in this same image (cimg/node:22.11-browsers + Playwright's
       # Chromium and fonts), so CI is the reference. To regenerate after a font or rendering
       # change, copy the demo-snapshots/actual artifact over demo/rendered-snapshots
@@ -921,7 +927,7 @@ jobs:
           name: Compare demo web snapshots
           when: always
           no_output_timeout: 10m
-          command: bun run demo:snapshots:compare --only=Button
+          command: bun run demo:snapshots:compare --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL} --concurrency=4
       - store_artifacts:
           path: demo/web-checks-output
           destination: demo-web-checks

@@ -19,6 +19,9 @@ export const HtmlFrameConfiguration: DemoConfiguration = {
   related: ["BlocksView", "Card", "GPTChat"],
   stories: {
     Invoice: {
+      interactions: [
+        {action: "expectVisible", targetTestID: "html-frame-web"},
+      ],
       description: "A short invoice preview at the small height.",
       render: () => <HtmlFrameDemo />,
     },

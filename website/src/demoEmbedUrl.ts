@@ -24,7 +24,7 @@ export interface DemoVersionManifest {
   versions: DemoVersionEntry[];
 }
 
-/** What the docs build hands ComponentDemo through `siteConfig.customFields.demoEmbed`. */
+/** What the docs build hands ComponentDemo through `usePluginData("demo-embed")`. */
 export interface DemoEmbedConfig {
   /** The major this docs tree documents. */
   docsMajor: number;

@@ -293,9 +293,36 @@ describe("netlify-deploy.sh demo major freeze", (): void => {
     assert.equal(run.status, 0, run.stderr);
     const freeze = run.calls[callIndex(run, "scripts/demo/publishDemoVersions.ts freeze")];
     assert.equal(freeze?.args, "scripts/demo/publishDemoVersions.ts freeze --plan-only");
+  });
+
+  it("keeps a plan-only freeze's alias out of versions.json, since nothing was deployed to it", (): void => {
+    const run = runDemoDeploy(
+      ["demo", "production"],
+      {DEMO_FREEZE_PLAN_ONLY: "1", DEMO_VERSION_ALIASES: "v56"},
+      freezeStub
+    );
+
+    assert.equal(run.status, 0, run.stderr);
     assert.match(
       run.calls[callIndex(run, "scripts/demo/publishDemoVersions.ts --out")]?.args ?? "",
-      / --aliases v57$/
+      / --aliases v56$/
+    );
+    assert.include(run.stderr, "v57");
+  });
+
+  it("only plans the freeze in a dry run, so no old commit is checked out or built", (): void => {
+    const run = runDemoDeploy(
+      ["demo", "production"],
+      {NETLIFY_AUTH_TOKEN: undefined, NETLIFY_DEMO_SITE_ID: undefined, NETLIFY_DRY_RUN: "1"},
+      freezeStub
+    );
+
+    assert.equal(run.status, 0, run.stderr);
+    const freeze = run.calls[callIndex(run, "scripts/demo/publishDemoVersions.ts freeze")];
+    assert.equal(freeze?.args, "scripts/demo/publishDemoVersions.ts freeze --plan-only");
+    assert.notInclude(
+      run.calls[callIndex(run, "scripts/demo/publishDemoVersions.ts --out")]?.args ?? "",
+      "--aliases"
     );
   });
 

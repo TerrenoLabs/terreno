@@ -65,12 +65,17 @@ fi
 # so this deploy's versions.json lists it. A failed freeze stops the deploy: production must not
 # replace the old major before its alias exists. See docs/how-to/demo-versions.md.
 if [ "$target" = "demo" ] && [ "$mode" = "production" ] && [ -z "$prebuilt_dir" ]; then
+  # A dry run only plans the freeze: it must never check out or build an old commit.
+  freeze_plan_only="${DEMO_FREEZE_PLAN_ONLY:-$dry_run}"
   freeze_args=(scripts/demo/publishDemoVersions.ts freeze)
-  if [ -n "${DEMO_FREEZE_PLAN_ONLY:-}" ]; then
+  if [ -n "$freeze_plan_only" ]; then
     freeze_args+=(--plan-only)
   fi
   frozen_alias="$(bun "${freeze_args[@]}")"
-  if [ -n "$frozen_alias" ]; then
+  if [ -n "$frozen_alias" ] && [ -n "$freeze_plan_only" ]; then
+    # Nothing was deployed to the alias, so versions.json must not list it.
+    echo "Plan only: would freeze ${frozen_alias} and list it in versions.json" >&2
+  elif [ -n "$frozen_alias" ]; then
     DEMO_VERSION_ALIASES="${DEMO_VERSION_ALIASES:+${DEMO_VERSION_ALIASES},}${frozen_alias}"
   fi
 fi

@@ -109,7 +109,9 @@ bun scripts/demo/publishDemoVersions.ts freeze --plan-only
 bun scripts/demo/publishDemoVersions.ts freeze --plan-only --previous-major 57   # pretend production was 57
 ```
 
-`DEMO_FREEZE_PLAN_ONLY=1` passes `--plan-only` through `netlify-deploy.sh`.
+`DEMO_FREEZE_PLAN_ONLY=1` (or `NETLIFY_DRY_RUN=1`) passes `--plan-only` through
+`netlify-deploy.sh`. A plan-only freeze deploys nothing, so the script prints the alias it would
+freeze on stderr and leaves it out of `versions.json`.
 
 ## Backfill a frozen major
 
@@ -200,8 +202,8 @@ from the root `netlify.toml`, so the docs site and its previews can frame any al
 
 `NETLIFY_DRY_RUN=1` builds the publish directory, writes `versions.json` and `_headers` for a
 production demo deploy, and prints the `netlify-cli` command instead of running it. It needs no
-Netlify token and creates no GitHub deployment. A production dry run also runs the freeze; set
-`DEMO_FREEZE_PLAN_ONLY=1` so a major bump prints the frozen revision instead of building it.
+Netlify token and creates no GitHub deployment. A production dry run runs the freeze with
+`--plan-only`, so a major bump prints the frozen revision instead of building it.
 
 ```bash
 NETLIFY_DRY_RUN=1 scripts/ci/netlify-deploy.sh demo production

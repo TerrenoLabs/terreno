@@ -98,7 +98,7 @@ test.describe("Admin global skills", () => {
     await page.getByTestId("admin-save-button").waitFor({state: "visible", timeout: 15_000});
     await page.getByTestId("admin-field-name").fill("team-poster");
     await page.getByTestId("admin-field-description").fill("Make posters in the team style.");
-    await page.getByTestId("admin-field-instructions").fill("Use bold colors and big type.");
+    await page.getByTestId("admin-field-instructions-input").fill("Use bold colors and big type.");
     await page.getByTestId("admin-save-button").click();
     await expect(page.getByTestId("admin-save-button")).toBeHidden({timeout: 15_000});
 

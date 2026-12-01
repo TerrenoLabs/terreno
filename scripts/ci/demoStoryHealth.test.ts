@@ -35,6 +35,13 @@ describe("demo story health in CircleCI", () => {
     expect(commands.some((command) => command.includes("report-*.json"))).toBe(true);
   });
 
+  it("unit tests the web check logic on the first shard only", () => {
+    const unitTest = stepsOf("demo-web-checks", "run").find((step) =>
+      String(step.command).includes("bun test scripts/demo/")
+    );
+    expect(String(unitTest?.command)).toContain('[ "$CIRCLE_NODE_INDEX" = "0" ]');
+  });
+
   it("runs demo-story-health after demo-web-checks whether the shards passed or failed", () => {
     const entry = config.workflows.ui.jobs.find(
       (job) => typeof job === "object" && "demo-story-health" in job

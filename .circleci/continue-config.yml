@@ -890,7 +890,11 @@ jobs:
       - install_bun_and_deps
       - run:
           name: Unit test the web check logic
-          command: bun test scripts/demo/
+          # Every shard runs the same tests, so only the first one does.
+          command: |
+            if [ "$CIRCLE_NODE_INDEX" = "0" ]; then
+              bun test scripts/demo/
+            fi
       - run:
           name: Install Playwright Chromium
           background: true

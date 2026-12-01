@@ -20,6 +20,25 @@ Upgrade notes for consumer action live in [`mcp-server/src/docs/upgrades/`](mcp-
 
 Unreleased changes live in [`changelog/unreleased/`](changelog/unreleased/). Add one Markdown file per feature (see that directory's README) instead of editing this section.
 
+## [58.3.2] - 2026-11-29
+
+### Added
+
+- `create-terreno-app --expo` and `terreno bootstrap app --expo` set up Expo after writing the app: they install the frontend dependencies, sign in with `eas login` (or use `EXPO_TOKEN`), create the EAS project with `eas init`, and set up Android and iOS build credentials with `eas credentials:configure-build`. `--expo-account` picks the owning Expo account and `--expo-platform` limits the credentials step. `--bundle-id` writes the iOS bundle identifier and Android package into `app.json`. Generated apps now include `frontend/eas.json` with `development`, `preview`, and `production` build profiles. Without `--expo` the scaffold is unchanged apart from that file.
+- `create-terreno-app --mcp` and `terreno bootstrap mcp` scaffold a backend-only MCP server (no `frontend/`) with the `/console` operator panel. See [Create an MCP server](docs/how-to/create-an-mcp-server.md).
+- `mcpRequireAuth` on `@terreno/api`: `/mcp` answers 401 to any request without a valid credential, including `initialize` and `tools/list`.
+- `mcpOAuth.isEnabled` switches MCP OAuth on and off at runtime. While off, discovery and `/oauth/*` answer 404 and OAuth tokens are refused; service tokens keep working.
+- `clientIdMetadataDocuments.isEnabled` and `consentWhileEnabled` switch Claude's client identity on and off at runtime, with the built-in consent page restricted to admins while it is on.
+- `signUp.isOpen` on the Better Auth config opens and closes sign-up per request; a closed sign-up answers 400 `SIGN_UP_DISABLED` without revealing which emails have accounts.
+- The generated server reads these three switches from the console's Configuration screen.
+- A stored Claude-identity client is refused at authorize, token, refresh, and `/mcp` once its URL leaves `allowedClientIds`, even with the runtime switch on.
+
+## [58.3.1] - 2026-11-28
+
+### Added
+
+- `create-terreno-app` now wires error tracking: the backend calls `initErrorTracking` from `@terreno/api/sentry` (`backend/src/instrument.ts`, loaded first), the frontend calls `initErrorTracking` from `@terreno/syncdb/errorTracking`, `backend/.env.example` documents `SENTRY_DSN`, and a generated `pier.toml` carries a `public_env` stanza for the web DSN.
+
 ## [58.3.0] - 2026-11-28
 
 ### Added

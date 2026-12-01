@@ -430,7 +430,7 @@ grant in place of the plain scope list. T7 captures screenshots of both states f
 
 ## Sign-off
 
-Status: approved 2026-11-16
+Status: approved 2026-11-16; complete — shipped in #1722, e2e coverage in #1758 (verified 2026-11-30)
 Cut: 2 rounds, 16 findings (4 blocking).
 - Round 1: 8 findings, all fixed. CI wiring went into T7, and the bearer handoff became T9. The filter-vs-enable providers finding is also surfaced as Q3.
 - Round 2: 8 findings. 7 were fixed, among them the cross-site env moving into `playwright.config.ts`, the bearer `callbackURL` keeping the full href, and the `client_credentials` intersection. One moved to questions as Q7 (legal consents gate).

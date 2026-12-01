@@ -372,5 +372,5 @@ None — backend only.
 
 ## Sign-off
 
-Status: approved 2026-11-17
+Status: approved 2026-11-17; complete — shipped in #1725 (verified 2026-11-30)
 Cut: 1 round, 10 findings: 10 fixed (F1 post-hook errors match the single route; F2 PATCH 409 body; F3 update validation; F4 shared error mapper; F5 prevDoc for audit; F6 ALS seam named; F7 `*.atomic.test.ts` lane; F8 standalone case file + detection; F9 rate-limit risk listed; F10 atomic 409 keeps server doc), 0 moved, 0 rebutted. Second round skipped: fixes tightened briefs without changing the task graph.

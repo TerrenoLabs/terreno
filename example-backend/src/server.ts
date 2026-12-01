@@ -224,6 +224,9 @@ export const start = async (
               dynamicClientRegistration: true,
               enabled: true,
               grants: "readWrite",
+              // Runtime switch: Configuration > mcp.oauthEnabled, no restart. Defaults to on.
+              isEnabled: async () =>
+                (await AppConfiguration.getConfig("mcp.oauthEnabled")) !== false,
               issuer: process.env.PUBLIC_API_URL,
               ...(process.env.MCP_OAUTH_CIMD === "true"
                 ? {
@@ -232,6 +235,9 @@ export const start = async (
                         "https://claude.ai/oauth/mcp-oauth-client-metadata",
                         "https://claude.ai/oauth/claude-code-client-metadata",
                       ],
+                      // Runtime switch: Configuration > mcp.claudeIdentityEnabled. Defaults to on.
+                      isEnabled: async () =>
+                        (await AppConfiguration.getConfig("mcp.claudeIdentityEnabled")) !== false,
                     },
                     consent: {mode: "builtin", requireAdmin: true},
                   }

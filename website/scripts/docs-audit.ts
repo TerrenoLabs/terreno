@@ -22,15 +22,34 @@ const AGENT_PLUGIN_REFERENCE_PAGES: Record<string, string> = {
 };
 
 /** Package directories from `working-directory:` steps and `directory: [...]` matrices. */
-export const parsePublishWorkingDirectories = (yaml: string): string[] => {
-  const workingDirectories = [...yaml.matchAll(/working-directory:\s*([A-Za-z0-9._-]+)/g)].map(
+/**
+ * Reads every package list in the CircleCI release job: the `packages=(...)` arrays and the
+ * `for package in ...; do` master version bump loop.
+ *
+ * @param yaml - Contents of `.circleci/continue-config.yml`.
+ * @returns One sorted package directory list per release list found, in file order.
+ */
+export const parseCircleReleasePackageLists = (yaml: string): string[][] => {
+  const arrayLists = [...yaml.matchAll(/packages=\(([^)]*)\)/g)].map((match) => match[1]);
+  const loopLists = [...yaml.matchAll(/for package in ([A-Za-z0-9 _-]+); do/g)].map(
     (match) => match[1]
   );
-  const matrixDirectories = [...yaml.matchAll(/^\s*directory:\s*\[([^\]]+)\]/gm)].flatMap((match) =>
-    match[1].split(",").map((entry) => entry.trim())
+  return [...arrayLists, ...loopLists].map((list) =>
+    list
+      .split(/\s+/)
+      .filter((entry) => entry.length > 0)
+      .sort()
   );
-  return [...new Set([...workingDirectories, ...matrixDirectories])].sort();
 };
+
+/**
+ * Package directories the CircleCI tag release publishes (the union of its release lists).
+ *
+ * @param yaml - Contents of `.circleci/continue-config.yml`.
+ * @returns Unique sorted package directories.
+ */
+export const parseCircleReleasePackages = (yaml: string): string[] =>
+  [...new Set(parseCircleReleasePackageLists(yaml).flat())].sort();
 
 export const referencePageForPackage = (packageDir: string): string => {
   const pluginReference = AGENT_PLUGIN_REFERENCE_PAGES[packageDir];
@@ -225,9 +244,10 @@ const runDocsAudit = (repoRoot = REPO_ROOT): DriftItem[] => {
     }
   }
 
-  const publishYamlPath = join(repoRoot, ".github/workflows/publish-on-tag.yml");
-  const packageDirs = existsSync(publishYamlPath)
-    ? parsePublishWorkingDirectories(readFileSync(publishYamlPath, "utf8"))
+  // The CircleCI tag release is the publish path; publish-on-tag.yml is only a manual fallback.
+  const releaseConfigPath = join(repoRoot, ".circleci/continue-config.yml");
+  const packageDirs = existsSync(releaseConfigPath)
+    ? parseCircleReleasePackages(readFileSync(releaseConfigPath, "utf8"))
     : [];
   issues.push(...checkPublishedPackageDocs({packageDirs, repoRoot}));
 

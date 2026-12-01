@@ -77,12 +77,12 @@
       "default": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./expressUser": {
+      "types": "./types/expressUser.d.ts"
+    },
     "./sentry": {
       "default": "./dist/sentry.js",
       "types": "./dist/sentry.d.ts"
-    },
-    "./expressUser": {
-      "types": "./types/expressUser.d.ts"
     },
     "./testing": {
       "default": "./dist/tests.js",
@@ -163,5 +163,5 @@
     "updateSnapshot": "bun test --update-snapshots"
   },
   "types": "dist/index.d.ts",
-  "version": "58.3.0"
+  "version": "58.3.2"
 }

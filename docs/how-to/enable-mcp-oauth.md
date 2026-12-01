@@ -238,7 +238,7 @@ The client sends the user's browser to `/oauth/authorize`. Terreno checks the cl
    {"scope": "mcp:read"}
    ```
 
-   `scope` is optional: omit it to approve everything requested, or send a space-separated subset. An empty subset is 400 `Choose at least one permission`; a scope the client did not request is 400 `Scope was not requested`.
+   `scope` is optional: omit it to approve everything requested, or send a space-separated subset. An empty subset is 400 `Choose at least one permission`; a scope the client did not request is 400 `Scope was not requested`, and no code is issued. The access token and every refresh token carry only the approved subset: a refresh keeps the approved scope and ignores any wider `scope` it is sent, and `getCurrentRequestContext()?.oauthScopes` holds that subset.
 
    ```typescript
    const {data} = await approve(requestId);
@@ -334,6 +334,22 @@ To check Claude's published identity end to end, add the API's `/mcp` URL as a C
 - Tools see the approving user. `getCurrentRequestContext()?.credential` is `"oauth"`, so permission code can treat an agent's token differently from the user's own session (for example, no admin bypass). See [Request credential](../reference/api.md#request-credential).
 - With `grants` set, an OAuth token's `tools/list` holds only the tools its grants allow, and calling any other tool fails as an unknown tool. See [Choose grants](#choose-grants). Without `grants`, a token can call every tool its user can; apps on `scopesSupported` enforce their own scopes with `requireOAuthScope(scope)` in permissions. The granted scopes are in `getCurrentRequestContext()?.oauthScopes`.
 
+## Turn OAuth off at runtime
+
+Pass `mcpOAuth.isEnabled` to switch OAuth without a restart. It runs on every request, so read it from a cached setting.
+
+```typescript
+mcpOAuth: {enabled: true, isEnabled: async () => (await getConfig()).mcpOAuthOn, issuer, consentUrl},
+```
+
+While it resolves `false`:
+
+- discovery (`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`) and every `/oauth/*` route answer `404`;
+- OAuth access tokens (`mcpat_…`) on `/mcp` answer `401`, and an unauthenticated `/mcp` request gets no OAuth challenge (with `mcpRequireAuth`, a plain `401`);
+- service tokens keep working.
+
+**Connectors are cut off immediately.** Every Claude.ai or ChatGPT connection stops working the moment the switch flips, with no warning. Stored clients and tokens stay, so turning OAuth back on restores them until the tokens expire. If `isEnabled` throws, OAuth is treated as off and one `error` line is logged.
+
 ## Revoking access
 
 - The client revokes with `POST /oauth/revoke`. Revoking a refresh token ends the whole chain.
@@ -351,3 +367,25 @@ Refresh tokens rotate on every use. If an old refresh token comes back, Terreno 
 - If a browser-based client (such as the MCP Inspector) runs discovery from another origin, allow that origin in `corsOrigin`.
 
 To put `/mcp` on the public internet behind a Cloudflare Tunnel, see [Expose an MCP server safely](expose-mcp-server-safely.md).
+
+## Turn Claude's identity (CIMD) on and off at runtime
+
+Pass `clientIdMetadataDocuments.isEnabled` to switch Claude's published identity and its consent page without a restart. It runs on every request, so read it from a cached setting.
+
+```typescript
+mcpOAuth: {
+  enabled: true,
+  issuer,
+  consentUrl,
+  clientIdMetadataDocuments: {
+    allowedClientIds: ["https://claude.ai/oauth/mcp-oauth-client-metadata"],
+    isEnabled: async () => (await getConfig()).claudeIdentityOn,
+    consentWhileEnabled: {requireAdmin: true},
+  },
+},
+```
+
+- **On:** listed URL client ids are accepted, discovery has `client_id_metadata_document_supported: true`, and every client (Claude and any registered one) consents on the built-in page at `/oauth/consent/:request`, where the approver enters email, password, and an authenticator code. `requireAdmin` defaults to `true`. The console's JSON approve route refuses while on.
+- **Off:** listed URL client ids get `400 Unknown client_id` at authorize and `401 invalid_client` at the token route, even when a client row is stored, so **Claude clients that already connected are locked out**, refresh tokens included. Turning it back on restores them. Consent returns to `consentUrl` and the built-in page answers `404`.
+- **Needs TOTP:** the app must use Better Auth with `twoFactor`, or boot throws `mcpOAuth.clientIdMetadataDocuments.isEnabled needs Better Auth with twoFactor`. The admin must enrol an authenticator before turning it on, or no one can approve.
+- If `isEnabled` throws, CIMD is treated as off and one `error` line is logged.

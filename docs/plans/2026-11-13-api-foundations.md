@@ -398,5 +398,5 @@ None — no canvas.
 
 ## Sign-off
 
-Status: approved 2026-11-13
+Status: approved 2026-11-13; in progress — PR #1747 open, not merged (verified 2026-11-30)
 Cut: 2 rounds (fresh subagent each), 16 findings: 15 fixed, 1 moved to questions (round 1 C8, the install-tree gap, now stated in the brief and Q2), 0 rebutted. Blocking: 4, all fixed. Left unchecked by cut: whether one structural `TerrenoUserModel` satisfies all seven call sites without new internal casts (T3's accepting-wins rule covers it), and how publish rewrites `workspace:*` in `peerDependencies` (T10 stops and reports).

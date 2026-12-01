@@ -6,6 +6,7 @@
 import type {Response} from "express";
 
 import {APIError} from "../errors";
+import {logger} from "../logger";
 
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 const DEFAULT_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -115,6 +116,19 @@ export interface McpOAuthClientIdMetadataDocumentsOption {
   allowedClientIds: string[];
   /** Injected for tests. Defaults to the global `fetch`. */
   fetch?: McpOAuthMetadataFetch;
+  /**
+   * Runtime switch, read on every request. While it resolves `false`, URL client ids are refused
+   * at authorize and at the token route (refresh included) as if unlisted, discovery omits
+   * `client_id_metadata_document_supported`, and consent goes to `consentUrl`. While `true`, every
+   * client consents on the built-in page. Needs Better Auth with `twoFactor`. A throw counts as
+   * off and logs one `error` line. Absent means always on.
+   */
+  isEnabled?: () => boolean | Promise<boolean>;
+  /** Approval policy of the built-in consent page while `isEnabled` is true. */
+  consentWhileEnabled?: {
+    /** Only admins may approve. Default `true`. */
+    requireAdmin: boolean;
+  };
 }
 
 /** `mcpOAuth.consent`: who may approve a connection. */
@@ -143,6 +157,12 @@ export interface McpOAuthBootContext {
 export interface McpOAuthOptions {
   /** Turns the authorization server on. Every other field is ignored while false. */
   enabled: boolean;
+  /**
+   * Runtime switch, read on every request. While it resolves `false`, discovery and every
+   * `/oauth/*` route answer 404 and OAuth access tokens are refused on `/mcp`; service tokens are
+   * unaffected. Absent means always on. A throw counts as off and logs one `error` line.
+   */
+  isEnabled?: () => boolean | Promise<boolean>;
   /**
    * Public origin of this API, for example `https://api.example.com`. It is the RFC 8414
    * `issuer`, and every endpoint URL in the metadata is built from it. It must be an origin with
@@ -210,12 +230,22 @@ export interface ResolvedMcpOAuthOptions {
   authorizationCodeTtlSeconds: number;
   authorizationRequestTtlSeconds: number;
   /** Allowlisted CIMD client ids and the fetch to load them, or undefined while off. */
-  clientIdMetadataDocuments: {allowedClientIds: string[]; fetch: McpOAuthMetadataFetch} | undefined;
+  clientIdMetadataDocuments:
+    | {
+        allowedClientIds: string[];
+        /** Defaults to `{requireAdmin: true}` when absent. */
+        consentWhileEnabled?: {requireAdmin: boolean};
+        fetch: McpOAuthMetadataFetch;
+        isEnabled?: (() => boolean | Promise<boolean>) | undefined;
+      }
+    | undefined;
   /** Approval policy, enforced on the consent endpoints, and where consent happens. */
   consent: {mode: "builtin" | "url"; requireAdmin: boolean; requireTwoFactor: boolean};
   /** The app's consent page. Undefined in builtin mode without one. */
   consentUrl: string | undefined;
   dynamicClientRegistration: boolean;
+  /** Runtime on/off switch from `mcpOAuth.isEnabled`; absent means always on. */
+  isEnabled?: (() => boolean | Promise<boolean>) | undefined;
   issuer: string;
   refreshTokenTtlSeconds: number;
   resource: string;
@@ -288,13 +318,22 @@ const resolveGrants = (grants: McpOAuthOptions["grants"]): McpOAuthGrant[] => {
 };
 
 const resolveClientIdMetadataDocuments = (
-  option: McpOAuthClientIdMetadataDocumentsOption | undefined
+  option: McpOAuthClientIdMetadataDocumentsOption | undefined,
+  betterAuthTwoFactor: boolean
 ): ResolvedMcpOAuthOptions["clientIdMetadataDocuments"] => {
   const ids = option?.allowedClientIds ?? [];
   if (!Array.isArray(ids)) {
     throw misconfigured("mcpOAuth.clientIdMetadataDocuments.allowedClientIds must be an array");
   }
-  if (ids.length === 0) {
+  if (option?.isEnabled && !betterAuthTwoFactor) {
+    // The title is the error message, so it names the option rather than the generic title.
+    throw new APIError({
+      code: "mcp-oauth-misconfigured",
+      status: 500,
+      title: "mcpOAuth.clientIdMetadataDocuments.isEnabled needs Better Auth with twoFactor",
+    });
+  }
+  if (ids.length === 0 && !option?.isEnabled) {
     return undefined;
   }
   for (const id of ids) {
@@ -312,7 +351,12 @@ const resolveClientIdMetadataDocuments = (
       );
     }
   }
-  return {allowedClientIds: [...ids], fetch: option?.fetch ?? ((url, init) => fetch(url, init))};
+  return {
+    allowedClientIds: [...ids],
+    consentWhileEnabled: {requireAdmin: option?.consentWhileEnabled?.requireAdmin !== false},
+    fetch: option?.fetch ?? ((url, init) => fetch(url, init)),
+    isEnabled: option?.isEnabled,
+  };
 };
 
 /** RFC 9728 §3.1: the well-known segment goes between the host and the resource's path. */
@@ -402,11 +446,15 @@ export const resolveMcpOAuthOption = (
       DEFAULT_AUTHORIZATION_REQUEST_TTL_SECONDS,
       "authorizationRequestTtlSeconds"
     ),
-    clientIdMetadataDocuments: resolveClientIdMetadataDocuments(option.clientIdMetadataDocuments),
+    clientIdMetadataDocuments: resolveClientIdMetadataDocuments(
+      option.clientIdMetadataDocuments,
+      Boolean(context.betterAuthTwoFactor)
+    ),
     consent,
     consentUrl: option.consentUrl,
     dynamicClientRegistration,
     grants,
+    isEnabled: option.isEnabled,
     issuer,
     refreshTokenTtlSeconds: positiveInteger(
       option.refreshTokenTtlSeconds,
@@ -417,6 +465,72 @@ export const resolveMcpOAuthOption = (
     resourceMetadataUrl: `${issuer}${protectedResourceMetadataPath(resource)}`,
     scopesSupported,
   };
+};
+
+/**
+ * Whether OAuth is on for this request. A missing `isEnabled` means always on; a throwing one
+ * counts as off so a broken flag store never opens the surface.
+ */
+export const isMcpOAuthActive = async (oauth: ResolvedMcpOAuthOptions): Promise<boolean> => {
+  if (!oauth.isEnabled) {
+    return true;
+  }
+  try {
+    return (await oauth.isEnabled()) === true;
+  } catch (error) {
+    logger.error(`[mcp] mcpOAuth.isEnabled threw, treating OAuth as off: ${String(error)}`);
+    return false;
+  }
+};
+
+/**
+ * Whether Claude client identity (CIMD) is on for this request. No CIMD config means off; no
+ * `isEnabled` means always on; a throwing `isEnabled` counts as off and logs one `error` line.
+ */
+export const isCimdActive = async (oauth: ResolvedMcpOAuthOptions): Promise<boolean> => {
+  const cimd = oauth.clientIdMetadataDocuments;
+  if (!cimd) {
+    return false;
+  }
+  if (!cimd.isEnabled) {
+    return true;
+  }
+  try {
+    return (await cimd.isEnabled()) === true;
+  } catch (error) {
+    logger.error(
+      `[mcp] mcpOAuth.clientIdMetadataDocuments.isEnabled threw, treating CIMD as off: ${String(error)}`
+    );
+    return false;
+  }
+};
+
+/**
+ * Whether consent runs on the built-in page because the runtime CIMD switch is on. Always false
+ * without `isEnabled`, which keeps the static `consent.mode` behaviour.
+ */
+export const isCimdConsentActive = async (oauth: ResolvedMcpOAuthOptions): Promise<boolean> =>
+  Boolean(oauth.clientIdMetadataDocuments?.isEnabled) && (await isCimdActive(oauth));
+
+/**
+ * Whether `clientId` is a URL client id. Dynamic registration issues UUIDs, so an `https://` id is
+ * always a metadata-document client, including a stored one whose URL has left the allowlist.
+ */
+export const isCimdClientId = (clientId: string): boolean => clientId.startsWith("https://");
+
+/**
+ * Whether a URL client id is refused right now: the runtime CIMD switch is off, or the id is no
+ * longer on the allowlist. Always false for ids that are not URLs.
+ */
+export const isCimdClientRefused = async (
+  oauth: ResolvedMcpOAuthOptions,
+  clientId: string
+): Promise<boolean> => {
+  if (!isCimdClientId(clientId)) {
+    return false;
+  }
+  const allowed = oauth.clientIdMetadataDocuments?.allowedClientIds.includes(clientId) === true;
+  return !allowed || !(await isCimdActive(oauth));
 };
 
 /**
@@ -441,12 +555,13 @@ export const buildProtectedResourceMetadata = (
 
 /** RFC 8414 authorization-server metadata. */
 export const buildAuthorizationServerMetadata = (
-  oauth: ResolvedMcpOAuthOptions
+  oauth: ResolvedMcpOAuthOptions,
+  {cimdActive = Boolean(oauth.clientIdMetadataDocuments)}: {cimdActive?: boolean} = {}
 ): Record<string, unknown> => ({
   ...(oauth.dynamicClientRegistration
     ? {registration_endpoint: `${oauth.issuer}/oauth/register`}
     : {}),
-  ...(oauth.clientIdMetadataDocuments ? {client_id_metadata_document_supported: true} : {}),
+  ...(cimdActive ? {client_id_metadata_document_supported: true} : {}),
   authorization_endpoint: `${oauth.issuer}/oauth/authorize`,
   authorization_response_iss_parameter_supported: true,
   code_challenge_methods_supported: ["S256"],

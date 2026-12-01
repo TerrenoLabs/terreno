@@ -490,7 +490,7 @@ None — no new or changed screens.
 
 ## Sign-off
 
-Status: approved 2026-11-02 (revision 2, cut rounds 1–2 applied: rebased on release-58.0.0, D11–D12; T1–T11 rewritten; Q3 resolved by design: the gate fetches `/admin/config` once and shares it through the request scope)
+Status: approved 2026-11-02 (revision 2, cut rounds 1–2 applied: rebased on release-58.0.0, D11–D12; T1–T11 rewritten; Q3 resolved by design: the gate fetches `/admin/config` once and shares it through the request scope); complete — shipped in #1310 (verified 2026-11-30)
 
 ### T1 tracer result (2026-11-02, Expo SDK 57.0.14, expo-server 57.0.3)
 

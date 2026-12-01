@@ -124,6 +124,15 @@ export interface BetterAuthSignUpConfig {
    * the production server's sign-up mode: give both the same `signUp.mode`.
    */
   mode: "open" | "closed";
+  /**
+   * Decides per request whether new users may be created, so an admin console can open and
+   * close sign-up without a restart. When given, it overrides `mode`: it gates
+   * `POST {basePath}/sign-up/*` (400 `SIGN_UP_DISABLED`, before any user lookup, so an existing
+   * email gets the same answer as a new one) and every other path that creates a user (a
+   * social callback redirects with `error=signup_disabled`). `GET {basePath}/terreno/methods`
+   * reports the current value. If it throws or rejects, sign-up is treated as closed.
+   */
+  isOpen?: () => boolean | Promise<boolean>;
 }
 
 /**

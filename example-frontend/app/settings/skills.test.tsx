@@ -131,6 +131,26 @@ describe("SkillsScreen", () => {
     );
   });
 
+  it("marks a disabled skill as off, and leaves an enabled one unmarked", async () => {
+    stubFetch(() =>
+      json(200, {
+        data: [
+          {...skill("team-poster", "global", "g1"), enabled: false},
+          {...skill("house-style", "user", "u1"), enabled: true},
+        ],
+        limit: 100,
+        more: false,
+        page: 1,
+        total: 2,
+      })
+    );
+    view = renderSkills();
+
+    await waitFor(() => rendered().getByTestId("skills-item-team-poster"));
+    assert.exists(view.getByTestId("skills-disabled-badge-team-poster"));
+    assert.isNull(view.queryByTestId("skills-disabled-badge-house-style"));
+  });
+
   it("shows skills-empty when the list is empty", async () => {
     stubFetch(() => json(200, {data: [], limit: 100, more: false, page: 1, total: 0}));
     view = renderSkills();

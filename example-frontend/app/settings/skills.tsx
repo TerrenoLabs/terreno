@@ -206,6 +206,12 @@ const SkillsScreen: React.FC = () => {
                 <Badge status="info" value="For everyone" />
               </Box>
             ) : null}
+            {skill.enabled === false ? (
+              // Chat leaves a disabled skill out of the catalog and rejects its `/name`.
+              <Box testID={`skills-disabled-badge-${skill.name}`}>
+                <Badge status="neutral" value="Off" />
+              </Box>
+            ) : null}
           </Box>
           <Text color="secondaryLight" size="sm">
             {skill.description}

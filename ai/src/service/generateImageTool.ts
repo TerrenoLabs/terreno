@@ -19,6 +19,7 @@ const SKILL_REF_PATTERN = /^skill:([a-z0-9-]{1,64})\/(.+)$/;
 const ATTACHMENT_REF_PATTERN = /^attachment:(.+)$/;
 
 const IMAGE_ERRORS = {
+  failed: "Image generation failed",
   limitReached: "Image limit reached for this turn",
   noImage: "The image model returned no image",
   unknownReference: (ref: string): string => `Unknown reference: ${ref}`,
@@ -197,44 +198,55 @@ export const createGenerateImageTool = ({
       }
       // Counted before any await, so parallel calls in one step cannot all pass the limit.
       callCount += 1;
-      const referenceImages: ReferenceImage[] = [];
-      for (const ref of references) {
-        const image = await resolveReference({fileStorageService, ref, userId});
-        if (!image) {
-          return {error: IMAGE_ERRORS.unknownReference(ref)};
+      const makeImage = async (): Promise<GenerateImageResult> => {
+        const referenceImages: ReferenceImage[] = [];
+        for (const ref of references) {
+          const image = await resolveReference({fileStorageService, ref, userId});
+          if (!image) {
+            return {error: IMAGE_ERRORS.unknownReference(ref)};
+          }
+          referenceImages.push(image);
         }
-        referenceImages.push(image);
-      }
 
-      const style = await resolveStylePrompt({req, stylePrompt: imageGeneration.stylePrompt});
-      const result = await generateText({
-        messages: [
-          {
-            content: [
-              {text: style ? `${style}\n\n${prompt}` : prompt, type: "text"},
-              ...referenceImages.map((image) => ({
-                image: image.bytes,
-                mediaType: image.mimeType,
-                type: "image" as const,
-              })),
-            ],
-            role: "user",
-          },
-        ],
-        model,
-      });
-      const file = result.files.find((candidate) => isImageType(candidate.mediaType));
-      if (!file) {
-        return {error: IMAGE_ERRORS.noImage};
+        const style = await resolveStylePrompt({req, stylePrompt: imageGeneration.stylePrompt});
+        const result = await generateText({
+          messages: [
+            {
+              content: [
+                {text: style ? `${style}\n\n${prompt}` : prompt, type: "text"},
+                ...referenceImages.map((image) => ({
+                  image: image.bytes,
+                  mediaType: image.mimeType,
+                  type: "image" as const,
+                })),
+              ],
+              role: "user",
+            },
+          ],
+          model,
+        });
+        const file = result.files.find((candidate) => isImageType(candidate.mediaType));
+        if (!file) {
+          return {error: IMAGE_ERRORS.noImage};
+        }
+        const {id, ...image} = await saveImage({
+          base64: file.base64,
+          fileStorageService,
+          mimeType: file.mediaType,
+          userId,
+        });
+        onImage(image);
+        return {images: [{id, mimeType: image.mimeType}]};
+      };
+      try {
+        return await makeImage();
+      } catch (error) {
+        // A provider, download, or storage error ends this call only; the turn keeps going.
+        logger.warn("generate_image failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return {error: IMAGE_ERRORS.failed};
       }
-      const {id, ...image} = await saveImage({
-        base64: file.base64,
-        fileStorageService,
-        mimeType: file.mediaType,
-        userId,
-      });
-      onImage(image);
-      return {images: [{id, mimeType: image.mimeType}]};
     },
     inputSchema: zodSchema(generateImageInputSchema),
   });

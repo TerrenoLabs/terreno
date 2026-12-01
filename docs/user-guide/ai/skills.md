@@ -56,3 +56,5 @@ Use skills for instructions you would otherwise repeat in many chats. Your skill
 private to you. You cannot delete a skill marked **For everyone**; ask an admin. When an
 admin installs a skill for everyone with the same name as one of yours, the assistant uses
 theirs, and yours shows "Hidden by a skill for everyone".
+A skill marked **Off** is turned off: the assistant does not offer it, and typing its
+`/name` shows an error.

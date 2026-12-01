@@ -28,6 +28,8 @@ export class AIAdminApp implements TerrenoPlugin {
           admin: {
             adminFilter: () => ({scope: "global"}),
             displayName: "Skills",
+            // Instructions are markdown up to 50,000 characters; a single-line field cannot edit them.
+            fieldOverrides: {instructions: {widget: "prompt"}},
             group: "AI",
             hiddenFields: ["scope", "userId", "files"],
             listFields: ["name", "description", "scope", "enabled", "updated"],

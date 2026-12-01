@@ -490,6 +490,31 @@ describe("generate_image tool", () => {
       expect(events.some((event) => event.done !== undefined)).toBe(true);
     });
 
+    it("returns an error when the image model throws, and the turn completes", async () => {
+      imageModel.doGenerate.mockImplementation(async () => {
+        throw new Error("Vertex quota exceeded");
+      });
+      const warn = spyOn(logger, "warn");
+      const {events, model, status} = await runTurn();
+      expect(status).toBe(200);
+      expect(toolOutputsOf(model)).toEqual([{error: "Image generation failed"}]);
+      expect(imageEvents(events)).toHaveLength(0);
+      expect(events.some((event) => event.done !== undefined)).toBe(true);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("returns an error when saving the image fails, and the turn completes", async () => {
+      upload.mockImplementation(async () => {
+        throw new Error("GCS unavailable");
+      });
+      const {events, model, status} = await runTurn({storage: true});
+      expect(status).toBe(200);
+      expect(toolOutputsOf(model)).toEqual([{error: "Image generation failed"}]);
+      expect(imageEvents(events)).toHaveLength(0);
+      expect(events.some((event) => event.done !== undefined)).toBe(true);
+    });
+
     it("rejects the 5th call in one turn with the default limit", async () => {
       const {events, model} = await runTurn({
         maxSteps: 10,

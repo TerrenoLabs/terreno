@@ -60,6 +60,13 @@ describe("AIAdminApp skills admin", () => {
     expect(await skills?.admin.adminFilter?.({} as express.Request)).toEqual({scope: "global"});
   });
 
+  it("edits skill instructions with the multi-line prompt widget", () => {
+    const contribution = new AIAdminApp().adminContribution();
+    const skills = contribution.models?.find((model) => model.routePath === "/gpt/skills");
+
+    expect(skills?.admin.fieldOverrides).toEqual({instructions: {widget: "prompt"}});
+  });
+
   it("keeps the AI Requests screen alongside the skills model", () => {
     expect(new AIAdminApp().adminContribution().customScreens).toEqual([
       {displayName: "AI Requests", icon: "robot", name: "ai-requests"},

@@ -385,6 +385,7 @@ The tool calls `generateText` on the model with one user message: the style prom
 | `{error: "Unknown reference: <ref>"}` | A reference did not resolve. |
 | `{error: "The image model returned no image"}` | `result.files` held no image. The turn continues. |
 | `{error: "Image limit reached for this turn"}` | The call is over `maxCallsPerTurn`. |
+| `{error: "Image generation failed"}` | The image model, a reference download, or saving the image threw. The error is logged with `logger.warn` and the turn continues. |
 
 Each image is sent as an SSE `{image: {mimeType, url}}` event and saved on the assistant reply as an `image` content part. With a `fileStorageService` that can upload, the image is stored under `generated/<userId>/…` with a `FileAttachment` owned by the chat user; the saved part carries `gcsKey`, the event `url` is a 1-hour signed URL, and the owner's history reads re-sign it (when `addGptHistoryRoutes` gets `chat` with that storage, as `AiApp` does). Without storage, `url` is a `data:` URL saved as is.
 

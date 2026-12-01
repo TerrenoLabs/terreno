@@ -2299,6 +2299,9 @@ jobs:
             adb shell settings put global window_animation_scale 0
             adb shell settings put global transition_animation_scale 0
             adb shell settings put global animator_duration_scale 0
+            # A slow swiftshader emulator can raise a "System UI isn't responding" dialog that
+            # covers every later story in the shard; suppress ANR and crash dialogs.
+            adb shell settings put global hide_error_dialogs 1
             adb shell 'getprop ro.build.version.sdk; getprop ro.product.model; wm size; wm density'
             adb install -r /tmp/demo-apk/app-release.apk
             # The checks call Maestro with --no-reinstall-driver; install its driver once here.

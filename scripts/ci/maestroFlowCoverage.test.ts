@@ -97,6 +97,13 @@ describe("demo Android CircleCI jobs", () => {
     assert.isBelow(generate, script.indexOf("expo prebuild"));
   });
 
+  it("hides ANR dialogs so one System UI stall cannot cover a whole shard", () => {
+    const checks = jobBlock(config, "demo-android-checks");
+    const hide = checks.indexOf("adb shell settings put global hide_error_dialogs 1");
+    assert.isAbove(hide, -1);
+    assert.isBelow(hide, checks.indexOf("bun run demo:android-checks"));
+  });
+
   it("runs the whole stable catalog sharded across parallel emulators", () => {
     const checks = jobBlock(config, "demo-android-checks");
     assert.match(checks, /\n {4}parallelism: \d+\n/);

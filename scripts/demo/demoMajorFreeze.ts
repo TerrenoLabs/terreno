@@ -159,6 +159,14 @@ const parseInteger = (flag: string, value: string | undefined): number => {
   return parsed;
 };
 
+/** Keeps a flag-shaped value (`--upload-pack=...`) from reaching git as an option. */
+const parseRevision = (flag: string, value: string | undefined): string => {
+  if (!value || value.startsWith("-")) {
+    throw new Error(`${flag} must be a git revision, got "${value ?? ""}"`);
+  }
+  return value;
+};
+
 const parseDemoMajorArgs = (argv: string[]): DemoMajorArgs => {
   const [command = "", ...rest] = argv;
   const args: DemoMajorArgs = {
@@ -178,9 +186,9 @@ const parseDemoMajorArgs = (argv: string[]): DemoMajorArgs => {
     } else if (flag === "--previous-major") {
       args.previousMajor = parseInteger(flag, rest[++index]);
     } else if (flag === "--ref") {
-      args.ref = rest[++index];
+      args.ref = parseRevision(flag, rest[++index]);
     } else if (flag === "--commit") {
-      args.commit = rest[++index];
+      args.commit = parseRevision(flag, rest[++index]);
     } else {
       throw new Error(`Unknown flag for ${command}: ${flag}`);
     }

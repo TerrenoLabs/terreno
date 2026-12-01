@@ -377,6 +377,24 @@ describe("runDemoMajorCommand backfill", (): void => {
     }
     assert.match(String(caught), /--major/);
   });
+
+  it("rejects a --commit or --ref value that looks like a flag", async (): Promise<void> => {
+    for (const argv of [
+      ["backfill", "--major", "57", "--commit", "--upload-pack=touch /tmp/x"],
+      ["backfill", "--major", "57", "--ref", "-q"],
+      ["freeze", "--ref", "--plan-only"],
+    ]) {
+      const fake = makeFakeDeps({productionMajor: 58});
+      let caught: unknown;
+      try {
+        await runDemoMajorCommand({argv, deps: fake.deps});
+      } catch (error) {
+        caught = error;
+      }
+      assert.match(String(caught), /must be a git revision/, argv.join(" "));
+      assert.deepEqual(fake.gitCalls, [], `${argv.join(" ")} runs no git command`);
+    }
+  });
 });
 
 describe("runDemoMajorCommand freeze", (): void => {

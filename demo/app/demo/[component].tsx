@@ -33,7 +33,7 @@ import {controlDefault, storiesForDemo} from "../../catalogContract";
 import {formatPropComment, formatPropType} from "../../formatPropType";
 import {parseStoryHealth} from "../../storyHealth";
 
-// CI overwrites the committed empty stub with real results before a build (see demo/README.md).
+// Committed as an empty stub; CI writes real results into its own build (see demo/README.md).
 const STORY_HEALTH = parseStoryHealth(require("../../story-health.json"));
 
 export const generateStaticParams = () => DemoConfig.map((c) => ({component: c.name}));

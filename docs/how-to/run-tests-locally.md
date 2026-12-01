@@ -79,7 +79,7 @@ bun test --only-failures <path>
 | `smoke` | `bun run smoke` (see [Package smokes](#package-smokes-smoke)) |
 | `example-frontend-ci` | `bun run frontend:test` |
 | `ui-demo-ci` | `cd demo && bun run test:ci` then `bun run check:demo-coverage` |
-| `demo-web-checks` | `bun test scripts/demo/`, `(cd demo && bun run export)`, then `bun run demo:web-checks --only=Button` (see [Demo web checks](#demo-web-checks-demo-web-checks)) |
+| `demo-web-checks` | `bun test scripts/demo/`, `(cd demo && bun run export)`, `bun run demo:web-checks --only=Button`, then `bun run demo:snapshots:compare --only=Button` (see [Demo web checks](#demo-web-checks-demo-web-checks)) |
 | `new-file-coverage` | `bun run check:new-file-coverage --base=origin/master --threshold=90` |
 | `repo-policies` | `bun run prepush` (runs every repo-policies step) |
 
@@ -134,6 +134,10 @@ running, it serves `demo/dist` itself. Point it elsewhere with `--base-url=<url>
 `DEMO_WEB_CHECKS_BASE_URL`. Each failing story leaves a screenshot, and every run leaves a
 `report.json`, in `demo/web-checks-output/`. Unit tests for the argument parsing, step
 mapping, and axe classification: `bun test scripts/demo/`.
+
+The same job then runs `bun run demo:snapshots:compare --only=Button`, which diffs a cropped
+PNG of each stable story against `demo/rendered-snapshots/web/`. See
+[Compare demo story snapshots](compare-demo-snapshots.md).
 
 ## Playwright (example-frontend e2e)
 

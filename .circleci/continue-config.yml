@@ -871,8 +871,9 @@ jobs:
           package: ui
       - demo_lint_and_typecheck
 
-  # Web interaction and axe checks for registered demo stories
-  # (scripts/demo/runWebStoryChecks.ts). Runs with ui-ci on every ui/** or demo/** change.
+  # Web interaction, axe, and visual snapshot checks for registered demo stories
+  # (scripts/demo/runWebStoryChecks.ts, scripts/demo/compareDemoSnapshots.ts). Runs with ui-ci
+  # on every ui/** or demo/** change.
   demo-web-checks:
     executor: node22_browsers
     resource_class: large
@@ -912,9 +913,21 @@ jobs:
             cat /tmp/playwright-install.log
             test -f /tmp/playwright-installed
             bun run demo:web-checks --only=Button
+      # Visual goldens are rendered in this same image (cimg/node:22.11-browsers + Playwright's
+      # Chromium and fonts), so CI is the reference. To regenerate after a font or rendering
+      # change, copy the demo-snapshots/actual artifact over demo/rendered-snapshots
+      # (docs/how-to/compare-demo-snapshots.md).
+      - run:
+          name: Compare demo web snapshots
+          when: always
+          no_output_timeout: 10m
+          command: bun run demo:snapshots:compare --only=Button
       - store_artifacts:
           path: demo/web-checks-output
           destination: demo-web-checks
+      - store_artifacts:
+          path: demo/demo-snapshots-output
+          destination: demo-snapshots
 
   admin-backend-ci:
     executor: node22_mongo

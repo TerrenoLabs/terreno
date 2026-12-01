@@ -62,7 +62,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/run-tests-locally.md`, `docs/reference/test.md`
   - Skills: `update-docs`, `verify-ui-changes`
 
-- [ ] **Task 2.2**: Web visual harness for Button
+- [x] **Task 2.2**: Web visual harness for Button
   - Delivers: one cropped web PNG baseline for each stable Button story, compared with the chart pixel matcher.
   - Files: `scripts/demo/compareDemoSnapshots.ts`, `demo/rendered-snapshots/web/`, `scripts/charts/compareChartImages.ts` (reuse only), `docs/how-to/compare-demo-snapshots.md`, `docs/reference/ui.md`
   - Blocked by: Task 1.1

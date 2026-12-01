@@ -269,6 +269,17 @@ and diffs each fixture against `demo/rendered-snapshots/<id>.png`.
 `demo/chartVisual/fixtureCatalog.ts`. Operator steps:
 [Compare rendered chart snapshots](../how-to/compare-chart-rendered-snapshots.md).
 
+### Demo story visual regression
+
+`bun run demo:snapshots:compare [--only=<Component>] [--update] [--base-url=<url>]` opens each
+stable demo story at `/dev/<Component>?story=<name>`, crops a screenshot to the rendered
+content inside the story root, and diffs it against
+`demo/rendered-snapshots/web/<Component>/<story-slug>.png` with the chart pixel matcher
+(`scripts/charts/compareChartImages.ts`). A missing golden fails unless `--update` writes it;
+excluded stories are skipped. Actual and diff PNGs go to `demo/demo-snapshots-output/`
+(git-ignored). The CircleCI `demo-web-checks` job runs it for Button. Operator steps:
+[Compare demo story snapshots](../how-to/compare-demo-snapshots.md).
+
 ## Notification components
 
 Presentational only — no syncdb import. Wire data from your app's sync layer.

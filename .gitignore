@@ -87,6 +87,7 @@ website/node_modules/
 .roast-probe/
 demo/chart-visual-output/
 demo/web-checks-output/
+demo/demo-snapshots-output/
 .terreno/brewery/
 
 # Vercel CLI link and build output (credential-bearing; never commit)

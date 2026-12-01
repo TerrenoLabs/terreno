@@ -1,0 +1,206 @@
+/**
+ * Pure logic for `bun run demo:snapshots:compare`: argument parsing, golden paths, the crop
+ * rectangle, the pixel comparison verdict, and the summary. The Playwright driver lives in
+ * `compareDemoSnapshots.ts`. Pixel matching reuses the chart matcher
+ * (`scripts/charts/compareChartImages.ts`) so both harnesses share one tolerance.
+ */
+import {join} from "node:path";
+
+import {diffPngBuffers, isChartVisualMatch} from "../charts/compareChartImages.ts";
+import type {SkippedStory} from "./webStoryChecks.ts";
+
+const DEFAULT_SNAPSHOTS_BASE_URL = "http://127.0.0.1:8085";
+
+export interface SnapshotArgs {
+  baseUrl: string;
+  only: string | undefined;
+  update: boolean;
+}
+
+export interface Rect {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
+}
+
+type SnapshotStatus = "match" | "updated" | "missing" | "mismatch" | "error";
+
+export interface SnapshotResult {
+  diffCount?: number;
+  id: string;
+  message?: string;
+  status: SnapshotStatus;
+}
+
+export interface SnapshotComparison {
+  diffCount?: number;
+  diffPng?: Buffer;
+  message?: string;
+  status: "match" | "mismatch";
+}
+
+export const parseSnapshotArgs = (argv: readonly string[]): SnapshotArgs => {
+  let only: string | undefined;
+  let update = false;
+  let baseUrl = process.env.DEMO_WEB_CHECKS_BASE_URL ?? DEFAULT_SNAPSHOTS_BASE_URL;
+  for (const arg of argv) {
+    if (arg === "--update") {
+      update = true;
+      continue;
+    }
+    if (arg.startsWith("--only=")) {
+      only = arg.slice("--only=".length).trim();
+      if (!only) {
+        throw new Error("--only needs a component name, e.g. --only=Button");
+      }
+      continue;
+    }
+    if (arg.startsWith("--base-url=")) {
+      baseUrl = arg.slice("--base-url=".length);
+      continue;
+    }
+    throw new Error(
+      `Unknown argument ${arg}. Use --only=<Component>, --update, or --base-url=<url>.`
+    );
+  }
+  return {baseUrl: baseUrl.replace(/\/+$/, ""), only, update};
+};
+
+/** `IconPosition` -> `icon-position`; anything not alphanumeric becomes one dash. */
+export const storySlug = (story: string): string => {
+  return story
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .replaceAll(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-+|-+$/g, "");
+};
+
+/** Goldens live at `<root>/web/<Component>/<story-slug>.png`. */
+export const goldenPath = ({
+  component,
+  root,
+  story,
+}: {
+  component: string;
+  root: string;
+  story: string;
+}): string => {
+  return join(root, "web", component, `${storySlug(story)}.png`);
+};
+
+/** The single-story dev route, pinned to the light theme with reduced motion. */
+export const snapshotStoryUrl = ({
+  baseUrl,
+  entry,
+}: {
+  baseUrl: string;
+  entry: {component: string; story: string};
+}): string => {
+  return `${baseUrl}/dev/${encodeURIComponent(entry.component)}?story=${encodeURIComponent(entry.story)}&theme=light&reducedMotion=1`;
+};
+
+export const snapshotAction = ({
+  exists,
+  update,
+}: {
+  exists: boolean;
+  update: boolean;
+}): "compare" | "missing" | "write" => {
+  if (update) {
+    return "write";
+  }
+  if (!exists) {
+    return "missing";
+  }
+  return "compare";
+};
+
+export const compareSnapshotBuffers = ({
+  actual,
+  expected,
+}: {
+  actual: Buffer;
+  expected: Buffer;
+}): SnapshotComparison => {
+  try {
+    const {diffPng, result} = diffPngBuffers({actual, expected});
+    if (
+      isChartVisualMatch({diffCount: result.diffCount, pixelCount: result.width * result.height})
+    ) {
+      return {diffCount: result.diffCount, status: "match"};
+    }
+    return {
+      diffCount: result.diffCount,
+      diffPng,
+      message: `${result.diffCount} pixels differ (${result.width}x${result.height})`,
+      status: "mismatch",
+    };
+  } catch (error) {
+    return {message: (error as Error).message, status: "mismatch"};
+  }
+};
+
+/**
+ * The story root fills the viewport, so crop to the padded union of the rendered content
+ * inside it. The pixel tolerance is a ratio, so a tight crop keeps small changes visible.
+ */
+export const contentClip = ({
+  padding,
+  rects,
+  root,
+}: {
+  padding: number;
+  rects: Rect[];
+  root: Rect;
+}): Rect => {
+  const sized = rects.filter((rect) => rect.width > 0 && rect.height > 0);
+  if (sized.length === 0) {
+    return root;
+  }
+  const left = Math.max(root.x, Math.floor(Math.min(...sized.map((rect) => rect.x)) - padding));
+  const top = Math.max(root.y, Math.floor(Math.min(...sized.map((rect) => rect.y)) - padding));
+  const right = Math.min(
+    root.x + root.width,
+    Math.ceil(Math.max(...sized.map((rect) => rect.x + rect.width)) + padding)
+  );
+  const bottom = Math.min(
+    root.y + root.height,
+    Math.ceil(Math.max(...sized.map((rect) => rect.y + rect.height)) + padding)
+  );
+  return {height: bottom - top, width: right - left, x: left, y: top};
+};
+
+const FAILING_STATUSES = new Set<SnapshotStatus>(["missing", "mismatch", "error"]);
+
+export const summarizeSnapshotResults = ({
+  results,
+  skipped,
+}: {
+  results: SnapshotResult[];
+  skipped: SkippedStory[];
+}): {exitCode: number; failedIds: string[]; lines: string[]} => {
+  const lines: string[] = [];
+  const failedIds: string[] = [];
+  for (const result of results) {
+    const suffix = result.message ? `: ${result.message}` : "";
+    if (FAILING_STATUSES.has(result.status)) {
+      failedIds.push(result.id);
+      lines.push(`FAIL ${result.id}${suffix}`);
+      continue;
+    }
+    lines.push(`${result.status === "updated" ? "UPDATED" : "PASS"} ${result.id}${suffix}`);
+  }
+  for (const story of skipped) {
+    lines.push(`SKIP ${story.id}: ${story.reason}`);
+  }
+  if (results.length === 0) {
+    lines.push("No stable stories ran.");
+  }
+  lines.push(
+    `${results.length - failedIds.length} passed, ${failedIds.length} failed, ${skipped.length} skipped.`
+  );
+  const exitCode = failedIds.length > 0 || results.length === 0 ? 1 : 0;
+  return {exitCode, failedIds, lines};
+};

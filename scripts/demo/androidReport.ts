@@ -75,8 +75,8 @@ export const renderStatus = ({
 };
 
 /**
- * A story whose run threw (Maestro or adb could not start): it fails on interaction so the run
- * goes on and still writes report.json. Render, accessibility, and visual never ran.
+ * A story whose run threw (Maestro or adb could not start, or a later step threw): it fails on
+ * interaction so the run goes on and still writes report.json. The other checks read not-run.
  */
 export const failedStoryOutcome = ({
   error,
@@ -95,6 +95,32 @@ export const failedStoryOutcome = ({
     visual: "not-run",
     warnings: [],
   };
+};
+
+/**
+ * Runs `check` for each story in order. A story whose run throws (Maestro or adb could not
+ * start, or a later step threw) becomes `failedStoryOutcome` and the rest still run, so the
+ * caller always gets an outcome per story and can write report.json.
+ */
+export const checkStoriesSafely = <Plan extends {id: string}>({
+  check,
+  onOutcome,
+  plans,
+}: {
+  check: (plan: Plan) => AndroidStoryOutcome;
+  onOutcome?: ({index, outcome}: {index: number; outcome: AndroidStoryOutcome}) => void;
+  plans: Plan[];
+}): AndroidStoryOutcome[] => {
+  return plans.map((plan, index) => {
+    let outcome: AndroidStoryOutcome;
+    try {
+      outcome = check(plan);
+    } catch (error) {
+      outcome = failedStoryOutcome({error, id: plan.id});
+    }
+    onOutcome?.({index, outcome});
+    return outcome;
+  });
 };
 
 export const buildAndroidReport = ({

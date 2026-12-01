@@ -34,7 +34,7 @@ import {
   type AndroidStoryOutcome,
   buildAndroidReport,
   checkStatus,
-  failedStoryOutcome,
+  checkStoriesSafely,
   findScreenshot,
   planGoldenSeed,
   renderStatus,
@@ -319,19 +319,15 @@ export const runAndroidStoryChecks = (argv: string[]): number => {
     return seedGoldens({manifest, seedFrom});
   }
   const {plans, skipped} = selectAndroidStories({manifest, only, shard});
-  // One line per story keeps CI's no-output timeout from killing a long shard.
-  const outcomes = plans.map((plan, index) => {
-    // A story whose Maestro or adb call cannot start fails alone; the rest still run and
-    // report.json is still written.
-    let outcome: AndroidStoryOutcome;
-    try {
-      outcome = checkStory({device, plan, update});
-    } catch (error) {
-      outcome = failedStoryOutcome({error, id: plan.id});
-    }
-    const status = outcome.errors.length > 0 ? "FAIL" : "PASS";
-    console.info(`[${index + 1}/${plans.length}] ${status} ${plan.id}`);
-    return outcome;
+  // One line per story keeps CI's no-output timeout from killing a long shard. A story whose
+  // Maestro or adb call cannot start fails alone; the rest still run and the report is written.
+  const outcomes = checkStoriesSafely({
+    check: (plan) => checkStory({device, plan, update}),
+    onOutcome: ({index, outcome}) => {
+      const status = outcome.errors.length > 0 ? "FAIL" : "PASS";
+      console.info(`[${index + 1}/${plans.length}] ${status} ${outcome.id}`);
+    },
+    plans,
   });
   const summary = summarizeStoryResults({
     results: outcomes,

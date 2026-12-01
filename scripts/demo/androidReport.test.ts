@@ -2,8 +2,10 @@ import {describe, expect, it} from "bun:test";
 
 import {
   ANDROID_REPORT_SCHEMA_VERSION,
+  type AndroidStoryOutcome,
   buildAndroidReport,
   checkStatus,
+  checkStoriesSafely,
   failedStoryOutcome,
   findScreenshot,
   planGoldenSeed,
@@ -61,6 +63,47 @@ describe("failed story outcome", () => {
     expect(failedStoryOutcome({error: "boom", id: "A / one"}).errors).toEqual([
       "runner error: boom",
     ]);
+  });
+});
+
+describe("checking every story", () => {
+  const passed = (id: string): AndroidStoryOutcome => ({
+    accessibility: "not-run",
+    errors: [],
+    id,
+    interaction: "pass",
+    render: "pass",
+    visual: "pass",
+    warnings: [],
+  });
+
+  it("records a story whose run throws as failed and keeps checking the rest", () => {
+    const plans = [{id: "A / one"}, {id: "B / two"}, {id: "C / three"}];
+    const checked: string[] = [];
+    const reported: number[] = [];
+    const outcomes = checkStoriesSafely({
+      check: (plan) => {
+        checked.push(plan.id);
+        if (plan.id === "B / two") {
+          throw new Error("maestro failed to start: spawn maestro ENOENT");
+        }
+        return passed(plan.id);
+      },
+      onOutcome: ({index}) => {
+        reported.push(index);
+      },
+      plans,
+    });
+    expect(checked).toEqual(["A / one", "B / two", "C / three"]);
+    expect(reported).toEqual([0, 1, 2]);
+    expect(outcomes[0]).toEqual(passed("A / one"));
+    expect(outcomes[1]).toEqual(
+      failedStoryOutcome({
+        error: new Error("maestro failed to start: spawn maestro ENOENT"),
+        id: "B / two",
+      })
+    );
+    expect(outcomes[2]).toEqual(passed("C / three"));
   });
 });
 

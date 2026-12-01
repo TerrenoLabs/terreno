@@ -524,10 +524,10 @@ per story: the four checks on web and Android, each `pass`, `fail`, or `not-run`
 
   | Check | Pass | Fail | Not-run |
   | --- | --- | --- | --- |
-  | Render | The story root showed: the flow passed, or it wrote its story root screenshot | The flow stopped before the story root showed | The story is excluded, Maestro could not start, or the report has no `render` |
+  | Render | The story root showed: the flow passed, or it wrote its story root screenshot | The flow stopped before the story root showed | The story is excluded, its run threw, or the report has no `render` |
   | Accessibility | Every tree-checked `expectRole` has its Android class | A role check failed, or the story never opened | The story has no tree-checked `expectRole`, or is excluded |
-  | Interaction | The Maestro flow exited 0 | The flow failed, or Maestro or adb could not start | The story is excluded |
-  | Visual | The cropped PNG matches its golden | Missing screenshot or golden, or a mismatch | The story is excluded, or Maestro could not start |
+  | Interaction | The Maestro flow exited 0 | The flow failed, or the story's run threw (Maestro or adb could not start) | The story is excluded |
+  | Visual | The cropped PNG matches its golden | Missing screenshot or golden, or a mismatch | The story is excluded, or its run threw |
 
   Render reads the screenshot because every generated flow waits for `demo-preview-root` and
   then takes the cropped screenshot before its first step. A PNG on disk means the root
@@ -637,9 +637,10 @@ container and runs the whole catalog, one `--shard` per container. How to run it
   (`findScreenshot` in `scripts/demo/androidReport.ts`).
 - **Result.** The command exits 1 when any story fails or no stable story ran. Stories with
   `stability: "exclude"` print as `SKIP <id>: <reason>`. Stories with an `androidExcludeReason`
-  print as `SKIP <id>: Android only: <reason>`. Neither is ever in the failure list. When Maestro
-  or adb cannot start for a story, that story fails with `runner error: <message>` and the run
-  goes on, so the report is always written. Output goes to `demo/android-checks-output/`
+  print as `SKIP <id>: Android only: <reason>`. Neither is ever in the failure list. When a story's
+  run throws (Maestro or adb cannot start, or a later step throws), that story fails with
+  `runner error: <message>` (interaction `fail`, the other checks `not-run`) and the run goes
+  on, so the report is always written (`checkStoriesSafely` in `scripts/demo/androidReport.ts`). Output goes to `demo/android-checks-output/`
   (git-ignored): `actual/`, `diff/`, `maestro/` logs, and `report.json`
   (`report-<i>-of-<n>.json` with `--shard`, the same naming as the web reports).
 - **CircleCI.** Each `demo-android-checks` container runs its shard with `|| status=$?` and
@@ -715,7 +716,7 @@ the per-run input for story health. Shards write one report each, `report-<i>-of
 | `stories` | Keyed by catalog story id, `<Component> / <story>`. It covers every story the run selected, ran or skipped. |
 | `accessibility` | `pass` or `fail` from the `maestro hierarchy` role checks; `not-run` when the story has no tree-checked `expectRole` step. |
 | `render` | `pass` when the flow passed or wrote its story root screenshot, `fail` when it stopped before the story root showed, `not-run` for skipped stories and runner errors. The health writer reads a row without it as `not-run`. |
-| `interaction` | `pass` or `fail` from the Maestro flow's exit code: deep link, story root, and every step. A runner error (Maestro or adb could not start) is `fail`. |
+| `interaction` | `pass` or `fail` from the Maestro flow's exit code: deep link, story root, and every step. A runner error (the story's run threw) is `fail`. |
 | `visual` | `pass`, or `fail` on a missing screenshot, a missing golden, or a pixel or size mismatch. |
 | `excludeReason`, `excludePlatform` | Present only on skipped stories, where all four checks are `not-run`. `excludePlatform` is `android` for `androidExcludeReason` and `all` for `stability: "exclude"`. |
 | `errors`, `warnings` | The messages printed under `FAIL` and `WARN` for a story that ran. |

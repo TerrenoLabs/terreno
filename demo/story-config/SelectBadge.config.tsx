@@ -62,13 +62,13 @@ export const SelectBadgeConfiguration: DemoConfiguration = {
   stories: {
     "Badge vs SelectBadge": {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Badge\"",
       stability: "exclude",
       render: () => <BadgeSelectBadgeComparison />,
     },
     SelectBadges: {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Option 1\"",
       stability: "exclude",
       description: "",
       render: () => <SelectBadgeStories />,

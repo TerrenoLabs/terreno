@@ -871,14 +871,11 @@ jobs:
           package: ui
       - demo_lint_and_typecheck
 
-  # Web interaction, axe, and visual snapshot checks for registered demo stories
-  # (scripts/demo/runWebStoryChecks.ts, scripts/demo/compareDemoSnapshots.ts). Runs with ui-ci
-  # on every ui/** or demo/** change.
-  # Every stable demo story: interactions + axe (demo:web-checks), then the cropped web PNG
-  # against its golden (demo:snapshots:compare). `parallelism` splits the catalog by sorted story
-  # id (`--shard=<i>/<n>`, scripts/demo/webStoryChecks.ts shardStories). Each container exports
-  # the demo itself, in parallel with the Chromium install: a separate export job would add a
-  # serial job start plus a second bun install to the PR wall clock.
+  # Every stable demo story, with ui-ci on every ui/** or demo/** change: interactions + axe
+  # (scripts/demo/runWebStoryChecks.ts), then the cropped web PNG against its golden
+  # (scripts/demo/compareDemoSnapshots.ts). `parallelism` splits the catalog by sorted story id
+  # (`--shard=<i>/<n>`). Each container exports the demo itself, in parallel with the Chromium
+  # install: a separate export job would add a serial job start plus a second bun install.
   demo-web-checks:
     executor: node22_browsers
     resource_class: large

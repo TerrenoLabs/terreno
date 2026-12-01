@@ -14,6 +14,6 @@ describe("registered story proof", () => {
   it("keeps most of the catalog stable rather than excluded", () => {
     const stories = DemoConfig.flatMap((config) => Object.values(config.stories));
     const excluded = stories.filter((story) => story.stability === "exclude");
-    assert.isBelow(excluded.length / stories.length, 0.25);
+    assert.isAtMost(excluded.length / stories.length, 0.21);
   });
 });

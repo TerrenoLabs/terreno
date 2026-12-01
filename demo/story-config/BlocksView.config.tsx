@@ -49,7 +49,7 @@ export const BlocksViewConfiguration: DemoConfiguration = {
     },
     Display: {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Seats renew on Friday.\"",
       stability: "exclude",
       description: "A warning callout, a receipt image, and invoice notes in an accordion.",
       render: () => <BlocksViewDisplay />,

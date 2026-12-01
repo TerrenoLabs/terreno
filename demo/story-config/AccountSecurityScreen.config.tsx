@@ -86,7 +86,7 @@ export const AccountSecurityScreenConfiguration: DemoConfiguration = {
     },
     "As a page": {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\"",
       stability: "exclude",
       description: "Without withPage={false}, the screen wraps itself in a scrolling Page.",
       render: () => <AccountSecurityScreenAsPage />,

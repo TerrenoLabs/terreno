@@ -61,7 +61,7 @@ export const SelectFieldConfiguration: DemoConfiguration = {
   stories: {
     "Select Field Examples": {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1)",
       stability: "exclude",
       render: SelectFieldExamples,
     },

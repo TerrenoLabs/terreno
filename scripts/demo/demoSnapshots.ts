@@ -5,6 +5,7 @@
  * (`scripts/charts/compareChartImages.ts`) so both harnesses share one tolerance.
  */
 import {join} from "node:path";
+import {PNG} from "pngjs";
 
 import {diffPngBuffers, isChartVisualMatch} from "../charts/compareChartImages.ts";
 import {
@@ -158,8 +159,11 @@ export const isPixelIdentical = ({
   actual: Buffer;
   expected: Buffer;
 }): boolean => {
+  // Exact, not the chart matcher: pixelmatch's threshold treats small colour changes as equal.
   try {
-    return diffPngBuffers({actual, expected}).result.diffCount === 0;
+    const a = PNG.sync.read(actual);
+    const b = PNG.sync.read(expected);
+    return a.width === b.width && a.height === b.height && a.data.equals(b.data);
   } catch {
     return false;
   }

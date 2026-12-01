@@ -49,7 +49,7 @@ export const CardConfiguration: DemoConfiguration = {
   stories: {
     Plain: {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"JG\"",
       stability: "exclude",
       render: Plain,
     },
@@ -73,7 +73,7 @@ export const CardConfiguration: DemoConfiguration = {
     },
     LightAndDark: {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1) in \"Light mode\"",
       stability: "exclude",
       description: "Cards adapt to both light and dark themes.",
       render: LightAndDark,
@@ -81,7 +81,7 @@ export const CardConfiguration: DemoConfiguration = {
     DisplaySizes: {
       interactions: [
         {action: "expectText", value: "Large — horizontal on desktop, vertical on mobile"},
-        {action: "expectText", value: "Mountain Vista"},
+        {action: "expectText", value: "Sunday Table"},
         {action: "expectRole", name: "Explore", role: "button"},
       ],
       description:
@@ -90,7 +90,7 @@ export const CardConfiguration: DemoConfiguration = {
     },
     WithImage: {
       interactions: [
-        {action: "expectText", value: "Mountain Vista"},
+        {action: "expectText", value: "Sunday Table"},
         {action: "expectText", value: "On desktop, the image sits inside the card's"},
         {action: "expectRole", name: "Explore", role: "button"},
       ],

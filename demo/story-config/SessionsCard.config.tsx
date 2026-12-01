@@ -70,20 +70,20 @@ export const SessionsCardConfiguration: DemoConfiguration = {
   stories: {
     "Sign out sessions": {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\"",
       stability: "exclude",
       description: "Signing out updates the list after a short delay.",
       render: () => <SessionsCardDemo />,
     },
     "Only this device": {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\"",
       stability: "exclude",
       render: () => <SessionsCardOnlyThisDevice />,
     },
     Error: {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\"",
       stability: "exclude",
       render: () => <SessionsCardError />,
     },

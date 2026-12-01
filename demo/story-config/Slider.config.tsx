@@ -49,9 +49,10 @@ export const SliderConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Basic Slider": {
-      excludeReason:
-        "axe serious aria-input-field-name: this story's Slider has no title, and Slider uses its title as the accessible name, so the slider role has no name",
-      stability: "exclude",
+      interactions: [
+        {action: "expectText", value: "Brightness"},
+        {action: "expectRole", name: "Brightness", role: "slider"},
+      ],
       render: SliderDemo,
     },
     "Slider with Box Shadow": {

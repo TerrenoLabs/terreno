@@ -42,7 +42,7 @@ export const GPTChatConfiguration: DemoConfiguration = {
   stories: {
     Transcript: {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\"",
       stability: "exclude",
       description:
         "User bubbles, plain assistant text, one row per tool, and image actions beside ratings.",
@@ -83,7 +83,7 @@ export const GPTChatConfiguration: DemoConfiguration = {
     },
     Streaming: {
       excludeReason:
-        "axe serious color-contrast: text in this story renders below the WCAG AA 4.5:1 contrast ratio against its background (theme color tokens; not a small ui fix)",
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\"",
       stability: "exclude",
       description: "Assistant reply in progress.",
       render: () => <GPTChatStreaming />,

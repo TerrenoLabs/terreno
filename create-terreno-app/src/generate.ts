@@ -1353,7 +1353,7 @@ export type UserDocument = DefaultDoc &
 `;
 };
 
-const generateBackendTerrenoRegister = (): string => {
+export const generateBackendTerrenoRegister = (): string => {
   return `import type {UserDocument} from "./models/userTypes";
 
 // Tells @terreno/api the app's user type, so \`user\` in actions, permissions and query

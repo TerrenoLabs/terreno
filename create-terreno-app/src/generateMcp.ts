@@ -14,6 +14,7 @@ import {
   generateBackendOrganizationSettings,
   generateBackendOrganizationSettingsTypes,
   generateBackendSeed,
+  generateBackendTerrenoRegister,
   generateBackendTsConfig,
   generateBackendTypes,
   generateBackendTypesModels,
@@ -830,6 +831,10 @@ export const generateMcpServerFiles = (input: BootstrapArgs): GeneratedFile[] =>
     {content: generateBackendModelsIndex(), path: `${backendDir}/src/models/index.ts`},
     {content: mcpUserRoutes(), path: `${backendDir}/src/api/users.ts`},
     {content: generateBackendTypes(), path: `${backendDir}/src/types/index.ts`},
+    {
+      content: generateBackendTerrenoRegister(),
+      path: `${backendDir}/src/types/terrenoRegister.ts`,
+    },
     {content: generateBackendTypesModels(), path: `${backendDir}/src/types/models/index.ts`},
     {content: generateBackendUserTypes(), path: `${backendDir}/src/types/models/userTypes.ts`},
     {

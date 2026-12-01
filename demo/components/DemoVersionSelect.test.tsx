@@ -94,7 +94,7 @@ describe("DemoVersionSelect", () => {
   });
 
   it("opens the chosen major's deploy through Linking on native by default", async () => {
-    const openURL = spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openURL = spyOn(Linking, "openURL").mockResolvedValue(undefined);
     try {
       const {getByTestId, UNSAFE_getAllByType} = renderWithTheme(
         <DemoVersionSelect bundleMajor={57} fetchImpl={okFetch} url="x" />
@@ -121,7 +121,7 @@ describe("DemoVersionSelect", () => {
     const globals = globalThis as {window?: unknown};
     const originalWindow = globals.window;
     const assigned: string[] = [];
-    const openURL = spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openURL = spyOn(Linking, "openURL").mockResolvedValue(undefined);
     try {
       const {getByTestId, UNSAFE_getAllByType} = renderWithTheme(
         <DemoVersionSelect bundleMajor={57} fetchImpl={okFetch} url="x" />

@@ -1,22 +1,13 @@
-import {beforeEach, describe, expect, it, mock} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it} from "bun:test";
 import {act, fireEvent, waitFor} from "@testing-library/react-native";
+import {router} from "expo-router";
 import React from "react";
 import {renderWithTheme} from "../../../../ui/src/test-utils";
 import {AdminWidgetContext} from "../../adminContext";
 import type {AdminRequestArgs} from "../../adminRequest";
 import type {AdminProviderValue} from "../../types";
-
-const pushed: string[] = [];
-
-// Keep every real export (other modules in the graph import them); spy only on push.
-const actualRouter = await import("expo-router");
-mock.module("expo-router", () => ({
-  ...actualRouter,
-  router: {...actualRouter.router, push: (href: string) => pushed.push(href)},
-}));
-
-const {HARNESS_ADMIN_WIDGETS} = await import("./HarnessApprovalsScreenWidget");
-const {HarnessRunsScreenWidget} = await import("./HarnessRunsScreenWidget");
+import {HARNESS_ADMIN_WIDGETS} from "./HarnessApprovalsScreenWidget";
+import {HarnessRunsScreenWidget} from "./HarnessRunsScreenWidget";
 
 const RUN = {
   _id: "r1",
@@ -28,6 +19,13 @@ const RUN = {
   traceId: "trace-9",
   version: 1,
 };
+
+type RouterPush = (href: unknown) => void;
+
+// Spy on the real router's push (shared suites may not mock.module expo-router).
+const routerWithPush = router as unknown as {push: RouterPush};
+let originalPush: RouterPush;
+let pushed: unknown[];
 
 const renderScreen = (routeBase: string) => {
   const urls: string[] = [];
@@ -49,7 +47,15 @@ const renderScreen = (routeBase: string) => {
 
 describe("HarnessRunsScreenWidget", () => {
   beforeEach(() => {
-    pushed.length = 0;
+    pushed = [];
+    originalPush = routerWithPush.push;
+    routerWithPush.push = (href: unknown): void => {
+      pushed.push(href);
+    };
+  });
+
+  afterEach(() => {
+    routerWithPush.push = originalPush;
   });
 
   it("is the harness widget for the harness-runs custom screen", () => {

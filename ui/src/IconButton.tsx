@@ -160,7 +160,7 @@ const IconButtonComponent: FC<IconButtonProps> = ({
       testID={testID}
     >
       {loading ? (
-        <ActivityIndicator color={color} size="small" />
+        <ActivityIndicator accessibilityLabel="Loading" color={color} size="small" />
       ) : CustomIcon ? (
         <CustomIcon color={color} size={size === "sm" ? 12 : variant === "navigation" ? 20 : 16} />
       ) : (

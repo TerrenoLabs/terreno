@@ -81,7 +81,7 @@ export const BannerButton = ({
         </View>
         {Boolean(loading) && (
           <Box marginLeft={2}>
-            <ActivityIndicator size="small" />
+            <ActivityIndicator accessibilityLabel="Loading" size="small" />
           </Box>
         )}
       </View>

@@ -19,7 +19,13 @@ export const Body = ({
     return (
       <Box avoidKeyboard height="100%" scroll={scroll}>
         <Box height={height || "100%"} padding={padding !== undefined ? padding : 5}>
-          {loading === true && <ActivityIndicator color={theme.text.primary} size="large" />}
+          {loading === true && (
+            <ActivityIndicator
+              accessibilityLabel="Loading"
+              color={theme.text.primary}
+              size="large"
+            />
+          )}
           {children}
         </Box>
       </Box>

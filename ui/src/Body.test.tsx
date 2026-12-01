@@ -41,6 +41,15 @@ describe("Body", () => {
     expect(toJSON()).toMatchSnapshot();
   });
 
+  it("names the loading indicator for screen readers", () => {
+    const {getByLabelText} = renderWithTheme(
+      <Body loading>
+        <Text>Content</Text>
+      </Body>
+    );
+    expect(getByLabelText("Loading")).toBeTruthy();
+  });
+
   it("renders with custom padding", () => {
     const {toJSON} = renderWithTheme(
       <Body padding={10}>

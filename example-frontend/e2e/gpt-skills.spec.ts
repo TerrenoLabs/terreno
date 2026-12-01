@@ -125,6 +125,8 @@ test.describe("Skills screen", () => {
     test.slow();
     // Switching from the admin to the user re-keys syncdb's local store, which logs this once.
     consoleGuard.allow(/\[syncdb\] persisted data for ".*" could not be decrypted/);
+    // Signing the admin out stops syncdb mid-request; its in-flight sync calls answer 401.
+    consoleGuard.allow("Failed to load resource: the server responded with a status of 401");
     await ensureLoggedOut(page);
     await loginAsAdmin(page);
     await openSkills(page);

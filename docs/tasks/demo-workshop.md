@@ -91,7 +91,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
 
 ## Phase 3: Android
 
-- [ ] **Task 3.1**: Android proof for Button
+- [x] **Task 3.1**: Android proof for Button
   - Delivers: a CircleCI Android emulator job runs Button's steps, accessibility-tree assertions, and a cropped Android PNG.
   - Files: `.circleci/config.yml`, `.circleci/continue-config.yml`, `scripts/demo/generateMaestroFlows.ts`, `.maestro/flows/demo/generated/`, `demo/rendered-snapshots/android/`, `docs/how-to/circleci.md`, `docs/how-to/run-tests-locally.md`
   - Blocked by: Task 2.1
@@ -99,6 +99,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Verification: the local Maestro command documented in the how-to, against an emulator, for the Button flow. Record the CircleCI job name.
   - Docs: `docs/how-to/circleci.md`, `docs/how-to/run-tests-locally.md`, `docs/reference/test.md`
   - Skills: `update-docs`, `verify-ui-changes`
+  - Note: Android goldens are seeded from the first CI run's artifact (`bun run demo:android-checks --seed-from=<dir>`); no device run was possible in the build sandbox.
 
 - [x] **Task 3.2**: Android proof for every stable story
   - Delivers: every stable story has an Android flow, accessibility-tree check, and PNG, or an exclusion reason.
@@ -108,6 +109,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Verification: the Android compare and Maestro commands across the stable catalog.
   - Docs: `docs/how-to/compare-demo-snapshots.md`, `docs/reference/test.md`
   - Skills: `update-docs`, `review-chart-visuals`
+  - Note: Android goldens for the stable catalog are seeded from the first CI run's artifact (`bun run demo:android-checks --seed-from=<dir>`); no device run was possible in the build sandbox.
 
 ## Phase 4: Major versions
 

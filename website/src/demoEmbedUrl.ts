@@ -96,7 +96,10 @@ const majorOf = (version: string): number => {
   return Number.parseInt(version.split(".")[0] ?? "", 10);
 };
 
-/** Archived docs document their release's major; the root build documents the workspace's. */
+/**
+ * @public Read by docusaurus.config.ts, which production-mode Knip does not scan.
+ * Archived docs document their release's major; the root build documents the workspace's.
+ */
 export const docsDemoMajor = ({
   archiveVersion,
   packageVersion,

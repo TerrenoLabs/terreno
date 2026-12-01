@@ -1,4 +1,4 @@
-import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
+import {usePluginData} from "@docusaurus/useGlobalData";
 import {type ReactElement, useEffect, useState} from "react";
 
 import {
@@ -29,8 +29,7 @@ const loadManifest = (url: string): Promise<DemoVersionManifest | null> => {
 };
 
 const ComponentDemo = ({name, height = 420}: ComponentDemoProps): ReactElement => {
-  const {siteConfig} = useDocusaurusContext();
-  const demoEmbed = siteConfig.customFields?.demoEmbed as DemoEmbedConfig | undefined;
+  const demoEmbed = usePluginData("demo-embed") as DemoEmbedConfig | undefined;
   const [baseUrl, setBaseUrl] = useState<string>(demoEmbed?.baseUrl ?? DEMO_PRODUCTION_URL);
 
   // Archived docs are built once at release, so re-check the live manifest: a major frozen after

@@ -158,8 +158,7 @@ Each docs version's live component previews (`<ComponentDemo>` iframes, `?embed=
 
 | Docs build | Docs major | Embeds |
 | --- | --- | --- |
-| Archived current-major docs, such as `/58.3.0/` | 58 | Production |
-| Archived older-major docs, such as `/57.2.0/` | 57 | `https://v57--terreno-demo.netlify.app` once `versions.json` lists `57`, otherwise production |
+| Archived docs of the current major, such as a future `/58.4.0/` | 58 | Production until master moves to 59, then `https://v58--terreno-demo.netlify.app` once `versions.json` lists `58` |
 | `/` from master (`ui/package.json` 58) | 58 | Production |
 | A docs preview built from `preview/59` (`ui/package.json` 59) | 59 | `https://v59--terreno-demo.netlify.app` while `versions.json` lists `59 preview`, otherwise production |
 
@@ -170,14 +169,19 @@ root build. The code is `website/src/demoEmbedUrl.ts`.
 
 The choice runs twice:
 
-1. **Build time.** `website/docusaurus.config.ts` fetches `versions.json` (5 second timeout),
-   resolves the URL, and passes it to pages as `customFields.demoEmbed`. The static HTML embeds
+1. **Build time.** The `demo-embed` plugin in `website/docusaurus.config.ts` fetches
+   `versions.json` (5 second timeout), resolves the URL, and hands it to pages as plugin global
+   data (`usePluginData("demo-embed")`). The static HTML embeds
    that URL, so the page works without any request to the demo origin.
 2. **View time.** `ComponentDemo` fetches `versions.json` again after it mounts and switches the
    iframe if the answer changed. Archived docs are built once at release and never rebuilt, so
-   without this check the 58 docs would embed production, and with it the 59 demo, after master
-   moves to 59. The live check moves them to `v58` once that alias is frozen. If the fetch fails,
+   without this check a 58 archive would embed production, and with it the 59 demo, after master
+   moves to 59. The live check moves it to `v58` once that alias is frozen. If the fetch fails,
    the build-time URL stays. `versions.json` is served with `Access-Control-Allow-Origin: *`.
+
+Only archives built from this code onward have the live check. The 58.0.0 through 58.3.0
+archives are prebuilt tarballs on immutable GitHub releases from the older `ComponentDemo`,
+which always embedded production. They keep doing that, so they show the 59 demo after 59 ships.
 
 `DEMO_URL` still sets the production origin (and the navbar "Component Demo" link).
 `DEMO_VERSIONS_URL` points both checks at another manifest. To check the choice locally, serve a

@@ -1,7 +1,7 @@
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import type * as Preset from "@docusaurus/preset-classic";
-import type {Config} from "@docusaurus/types";
+import type {Config, Plugin} from "@docusaurus/types";
 import {themes as prismThemes} from "prism-react-renderer";
 
 import {
@@ -85,11 +85,17 @@ const searchTheme: [string, Record<string, unknown>] = [
   },
 ];
 
-const createConfig = async (): Promise<Config> => ({
-  baseUrl: archiveVersion ? `/${archiveVersion}/` : "/",
-  customFields: {
-    demoEmbed: await resolveDemoEmbed(),
+// Resolved once per build and read by ComponentDemo with usePluginData("demo-embed").
+const demoEmbedPlugin = (): Plugin<unknown> => ({
+  contentLoaded: async ({actions, content}): Promise<void> => {
+    actions.setGlobalData(content);
   },
+  loadContent: resolveDemoEmbed,
+  name: "demo-embed",
+});
+
+const config: Config = {
+  baseUrl: archiveVersion ? `/${archiveVersion}/` : "/",
   favicon: "img/favicon.png",
   future: {
     faster: true,
@@ -108,8 +114,9 @@ const createConfig = async (): Promise<Config> => ({
   onBrokenMarkdownLinks: "warn",
   organizationName: "TerrenoLabs",
   plugins: archiveVersion
-    ? []
+    ? [demoEmbedPlugin]
     : [
+        demoEmbedPlugin,
         [
           "@docusaurus/plugin-client-redirects",
           {
@@ -227,6 +234,6 @@ const createConfig = async (): Promise<Config> => ({
   themes: isPreview ? [] : [searchTheme],
   title: "Terreno",
   url: docsUrl,
-});
+};
 
-export default createConfig;
+export default config;

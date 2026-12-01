@@ -322,7 +322,7 @@ AI resolution order: `x-ai-api-key` header + `createModelFn` → `createServerMo
 `defaultSystemPrompt` (on `addGptRoutes` and `AiApp`) is an app-wide system prompt for every chat turn, on `/gpt/prompt` and the headless `turn` action. It is a string, or a function `({req}) => string | undefined | Promise<string | undefined>` called once per turn with the signed-in `req.user`. The system prompt order is:
 
 1. the default system prompt
-2. the Langfuse prompt (`langfuseSystemPromptName`)
+2. the observability registry prompt (`systemPromptName`)
 3. project context and memories
 4. the request's `systemPrompt`
 5. the `## Skills` catalog, when `skills` is on ([Skills in chat](#skills-in-chat))

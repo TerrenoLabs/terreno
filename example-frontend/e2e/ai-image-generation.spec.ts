@@ -1,17 +1,18 @@
+import type {Page} from "@playwright/test";
 import {expect, test} from "./fixtures/test";
+import {TEST_USER} from "./fixtures/testUsers";
 import {loginAs} from "./helpers/login";
 import {
   assistantImageRow,
   mockGptTurns,
-  mockSavedHistory,
   PIXEL_PNG_DATA_URL,
-  savedHistory,
   toolCallEvents,
   toolCallRow,
   toolResultRow,
   unmockGptStream,
   userRow,
 } from "./helpers/mockGpt";
+import {type SeededHistory, seedGptHistory} from "./helpers/seedGptHistory";
 
 const SKILL_RESULT = {
   description: "How we style every image",
@@ -21,6 +22,20 @@ const SKILL_RESULT = {
 };
 
 test.describe("AI image generation", () => {
+  let seeded: SeededHistory | undefined;
+
+  /** Saves a conversation over REST; it reaches the app over sync, as a real turn's does. */
+  const seedAndOpen = async (
+    page: Page,
+    title: string,
+    prompts: Record<string, unknown>[]
+  ): Promise<void> => {
+    seeded = await seedGptHistory({prompts, title, user: TEST_USER});
+    await page.reload();
+    await page.getByTestId("gpt-input").waitFor({state: "visible"});
+    await page.getByLabel(`Select chat: ${title}`).click();
+  };
+
   test.beforeEach(async ({page}) => {
     await loginAs(page);
     await page.goto("/ai");
@@ -29,6 +44,8 @@ test.describe("AI image generation", () => {
 
   test.afterEach(async ({page}) => {
     await unmockGptStream(page);
+    await seeded?.remove();
+    seeded = undefined;
   });
 
   test("user sees the skill load and the generated image in the chat", async ({page}) => {
@@ -68,22 +85,14 @@ test.describe("AI image generation", () => {
   });
 
   test("user sees Generating image… while the image call has no result", async ({page}) => {
-    const history = savedHistory({
-      historyId: "mock-history-pending-image",
-      prompts: [
-        userRow("Make a poster"),
-        toolCallRow({
-          args: {prompt: "A poster"},
-          toolCallId: "call_image",
-          toolName: "generate_image",
-        }),
-      ],
-      title: "Pending poster",
-    });
-    await mockSavedHistory(page, history);
-    await page.reload();
-    await page.getByTestId("gpt-input").waitFor({state: "visible"});
-    await page.getByText("Pending poster").click();
+    await seedAndOpen(page, `Pending poster ${Date.now()}`, [
+      userRow("Make a poster"),
+      toolCallRow({
+        args: {prompt: "A poster"},
+        toolCallId: "call_image",
+        toolName: "generate_image",
+      }),
+    ]);
 
     await expect(page.getByTestId("gpt-tool-call-generate_image")).toContainText(
       "Generating image…"
@@ -91,24 +100,16 @@ test.describe("AI image generation", () => {
   });
 
   test("user still sees the generated image after reload from saved history", async ({page}) => {
-    const history = savedHistory({
-      historyId: "mock-history-saved-image",
-      prompts: [
-        userRow("/house-style a poster for a bake sale"),
-        toolCallRow({
-          args: {name: "house-style"},
-          toolCallId: "call_skill",
-          toolName: "load_skill",
-        }),
-        toolResultRow({result: SKILL_RESULT, toolCallId: "call_skill", toolName: "load_skill"}),
-        assistantImageRow("Here is your poster.", PIXEL_PNG_DATA_URL),
-      ],
-      title: "Saved poster",
-    });
-    await mockSavedHistory(page, history);
-    await page.reload();
-    await page.getByTestId("gpt-input").waitFor({state: "visible"});
-    await page.getByText("Saved poster").click();
+    await seedAndOpen(page, `Saved poster ${Date.now()}`, [
+      userRow("/house-style a poster for a bake sale"),
+      toolCallRow({
+        args: {name: "house-style"},
+        toolCallId: "call_skill",
+        toolName: "load_skill",
+      }),
+      toolResultRow({result: SKILL_RESULT, toolCallId: "call_skill", toolName: "load_skill"}),
+      assistantImageRow("Here is your poster.", PIXEL_PNG_DATA_URL),
+    ]);
 
     await expect(page.getByTestId("gpt-tool-call-load_skill")).toContainText(
       "Used skill house-style"

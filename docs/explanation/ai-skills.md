@@ -13,7 +13,7 @@ Each layer has one owner, and the broadest comes first:
 | # | Layer | Owner |
 | --- | --- | --- |
 | 1 | Default system prompt (`defaultSystemPrompt`) | App operator, edited on Admin → Configuration |
-| 2 | Langfuse prompt | Prompt engineer |
+| 2 | Observability prompt registry (`systemPromptName`) | Prompt engineer |
 | 3 | Project context and memories | The user's project |
 | 4 | Request `systemPrompt` | The client screen |
 | 5 | `## Skills` catalog | Visible skills |

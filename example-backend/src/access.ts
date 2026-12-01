@@ -39,7 +39,7 @@ const appStatementDescriptions = {
     list: "List the audit log in the admin panel",
     read: "View an audit log entry in the admin panel",
   },
-  adminGptSkill: adminModelDescriptions("GPT skills"),
+  adminGptSkill: adminModelDescriptions("global AI skills"),
   adminMcpOAuthClient: adminModelDescriptions("MCP OAuth clients"),
   adminMcpOAuthConnection: adminModelDescriptions("MCP OAuth connections"),
   adminMcpRequestLog: adminModelDescriptions("MCP request logs"),

@@ -22,6 +22,7 @@ import {
   toolNamesOf,
 } from "../tests/chatHarness";
 import {authAsUser, authAsUserWithCredentials, ensureTestUsers, UserModel} from "../tests/helpers";
+import type {ImageContentPart} from "../types/index";
 
 const OTHER_USER = {admin: false, email: "other@example.com", name: "Other", password: "password"};
 const MODEL_ID = "gemini-3-pro-image";
@@ -84,7 +85,7 @@ describe("generate_image tool", () => {
   });
 
   afterEach(async () => {
-    await GptHistory.deleteMany({});
+    await GptHistory.collection.deleteMany({});
   });
 
   const seedGlobal = async (name: string, extra: Record<string, unknown> = {}) =>
@@ -187,7 +188,11 @@ describe("generate_image tool", () => {
   const assistantOf = async (events: Record<string, unknown>[]) => {
     const done = events.find((event) => event.done !== undefined);
     const history = await GptHistory.findById(String(done?.historyId));
-    return history?.prompts.find((prompt) => prompt.type === "assistant");
+    const prompt = history?.prompts.find((row) => row.type === "assistant");
+    // Assistant rows saved by generate_image hold image parts only.
+    return prompt
+      ? {...prompt, content: prompt.content as ImageContentPart[] | undefined}
+      : undefined;
   };
 
   describe("tool offering", () => {
@@ -312,7 +317,8 @@ describe("generate_image tool", () => {
       const done = events.find((event) => event.done !== undefined);
       const history = await GptHistory.findById(String(done?.historyId));
       const assistant = history?.prompts.find((prompt) => prompt.type === "assistant");
-      expect(assistant?.content?.[0]?.url).toBe("data:image/png;base64,aGVsbG8=");
+      const [part] = (assistant?.content ?? []) as ImageContentPart[];
+      expect(part?.url).toBe("data:image/png;base64,aGVsbG8=");
     });
 
     it("replays an image with reply text as the text then [Generated image]", async () => {

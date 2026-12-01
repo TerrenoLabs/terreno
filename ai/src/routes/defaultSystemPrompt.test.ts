@@ -28,7 +28,7 @@ const loadConfigModel = async (): Promise<{
     path: string
   ) => (args: {req: never}) => Promise<unknown>;
 }> => {
-  const {aiConfigurationSchema, configurationPromptGetter} = await import("../configuration");
+  const {aiConfigurationSchema, configurationPromptGetter} = await import("../configuration.js");
   const appConfigSchema = new mongoose.Schema<TestAppConfig>({ai: aiConfigurationSchema});
   appConfigSchema.plugin(configurationPlugin);
   const AppConfig =
@@ -72,7 +72,7 @@ describe("defaultSystemPrompt on chat turns", () => {
   afterEach(async () => {
     resetObservabilityApp();
     await Project.deleteMany({});
-    await GptHistory.deleteMany({});
+    await GptHistory.collection.deleteMany({});
   });
 
   it("puts a string default first in the system prompt", async () => {

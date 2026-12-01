@@ -132,14 +132,14 @@ describe("AiApp", () => {
   });
 
   it("passes defaultSystemPrompt to the gpt routes, so it leads the system prompt", async () => {
-    const {AIService} = await import("./service/aiService");
+    const {AIService} = await import("./service/aiService.js");
     const model = createScriptedModel({steps: [textStep("ok")]});
     const aiService = new AIService({model: model as unknown as LanguageModel});
     const plugin = new AiApp({aiService, defaultSystemPrompt: "Answer in French."});
     const app = new TerrenoApp({
       configureApp: (router) => plugin.register(router as unknown as express.Application),
       skipListen: true,
-      userModel: UserModel,
+      userModel: terrenoUserModel,
     }).build();
     const agent = await authAsUser(app);
 
@@ -150,13 +150,13 @@ describe("AiApp", () => {
   });
 
   const buildSkillsApp = async (options: Record<string, unknown>, model = createMockModel()) => {
-    const {AIService} = await import("./service/aiService");
+    const {AIService} = await import("./service/aiService.js");
     const aiService = new AIService({model: model as unknown as LanguageModel});
     const plugin = new AiApp({aiService, ...options} as never);
     const app = new TerrenoApp({
       configureApp: (router) => plugin.register(router as unknown as express.Application),
       skipListen: true,
-      userModel: UserModel,
+      userModel: terrenoUserModel,
     }).build();
     return {agent: await authAsUser(app), model};
   };

@@ -21,7 +21,7 @@ describe("useConfigurationApi over admin RPC", () => {
           requestId: "r1",
         }),
         {headers: {"Content-Type": "application/json"}, status: 200}
-      )) as typeof fetch;
+      )) as unknown as typeof fetch;
 
     let values: unknown;
     const Harness: React.FC = () => {

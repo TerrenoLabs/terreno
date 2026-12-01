@@ -13,7 +13,10 @@ import {addSkillRoutes} from "./skills";
 
 // In-memory @google-cloud/storage, so the real FileStorageService can run in one case below.
 const gcs = registerGcsMock();
-const {FileStorageService} = await import("../service/fileStorage");
+let FileStorageService: typeof import("../service/fileStorage.js").FileStorageService;
+beforeAll(async () => {
+  ({FileStorageService} = await import("../service/fileStorage.js"));
+});
 
 const SKILL_MD = "---\nname: poster-style\ndescription: Poster look\n---\n# Steps";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

@@ -45,7 +45,7 @@ describe("skills in chat turns", () => {
   });
 
   afterEach(async () => {
-    await GptHistory.deleteMany({});
+    await GptHistory.collection.deleteMany({});
   });
 
   const seedGlobal = async (name: string, extra: Record<string, unknown> = {}) =>

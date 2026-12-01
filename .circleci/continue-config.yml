@@ -3587,7 +3587,11 @@ workflows:
           filters:
             branches:
               # ci-bench/* are benchmark replays (scripts/ci/bench); they never need a preview.
-              ignore: [master, /ci-bench\/.*/]
+              # preview/<major> publishes v<major> (deploy-demo-major-preview), not pr-<N>.
+              ignore:
+                - master
+                - /ci-bench\/.*/
+                - /^preview\/[0-9]+$/
             tags:
               ignore: /.*/
       - vercel-deploy:

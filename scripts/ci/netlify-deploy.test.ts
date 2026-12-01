@@ -388,6 +388,22 @@ describe("demo major preview deploy in CircleCI", (): void => {
     assert.include(continueConfig, "only: /^preview\\/[0-9]+$/");
   });
 
+  it("keeps preview/<major> branches out of the pr-<N> demo preview", (): void => {
+    const config = Bun.YAML.parse(continueConfig) as {
+      workflows: Record<
+        string,
+        {jobs: (string | Record<string, {filters?: {branches?: {ignore?: string[]}}}>)[]}
+      >;
+    };
+    const entry = config.workflows["deploy-demo-preview"]?.jobs.find(
+      (job) => typeof job === "object" && "deploy-demo-preview" in job
+    ) as Record<string, {filters?: {branches?: {ignore?: string[]}}}> | undefined;
+    assert.include(
+      entry?.["deploy-demo-preview"]?.filters?.branches?.ignore ?? [],
+      "/^preview\\/[0-9]+$/"
+    );
+  });
+
   it("publishes a v<major> alias without a versions.json", (): void => {
     const run = runDemoDeploy(["demo", "preview", "v59"], {NETLIFY_DRY_RUN: "1"});
 

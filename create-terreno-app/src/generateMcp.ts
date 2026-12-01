@@ -619,6 +619,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
   const terraApp = new TerrenoApp({
     accessControl: access,
     corsOrigin: getWebOrigins(),
+    legacyAuth: false,
     loggingOptions: {
       disableConsoleColors: isDeployed,
       level: "debug",

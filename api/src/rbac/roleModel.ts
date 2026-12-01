@@ -1,4 +1,5 @@
 import isEqual from "lodash/isEqual";
+import {DateTime} from "luxon";
 import type {Document} from "mongoose";
 import mongoose, {type Connection, type Model} from "mongoose";
 import type {APIErrorConstructor} from "../errors";
@@ -355,7 +356,7 @@ rbacRoleSchema.statics = {
     }
 
     // bulkWrite bypasses createdUpdatedPlugin's save hooks, so timestamps are set here.
-    const now = new Date();
+    const now = DateTime.now().toJSDate();
     await this.bulkWrite(
       ops.map((op) =>
         op.kind === "insert"

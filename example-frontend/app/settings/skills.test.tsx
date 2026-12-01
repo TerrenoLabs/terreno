@@ -100,6 +100,27 @@ describe("SkillsScreen", () => {
     assert.exists(view.getByTestId("skills-global-badge-house-style"));
   });
 
+  it("marks a disabled global skill as off and leaves the user's copy visible", async () => {
+    stubFetch(() =>
+      json(200, {
+        data: [
+          {...skill("house-style", "global", "g1"), enabled: false},
+          skill("house-style", "user", "u1"),
+        ],
+        limit: 100,
+        more: false,
+        page: 1,
+        total: 2,
+      })
+    );
+    view = renderSkills();
+
+    await waitFor(() => rendered().getByTestId("skills-disabled-note-house-style"));
+    assert.isNull(rendered().queryByTestId("skills-hidden-note-house-style"));
+    assert.lengthOf(rendered().getAllByTestId("skills-item-house-style"), 2);
+    assert.exists(rendered().getByText("Off for everyone"));
+  });
+
   it("shows the API error title in skills-form-error when saving fails", async () => {
     stubFetch((request) => {
       if (request.method === "POST") {

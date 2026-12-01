@@ -179,6 +179,7 @@ const SkillsScreen: React.FC = () => {
 
   const renderSkill = (skill: SkillRow): React.ReactElement => {
     const isGlobalSkill = skill.scope === "global";
+    const isDisabledGlobal = isGlobalSkill && skill.enabled === false;
     const isHidden = !isGlobalSkill && globalNames.has(skill.name);
     return (
       <Box
@@ -195,7 +196,10 @@ const SkillsScreen: React.FC = () => {
             <Text bold>{skill.name}</Text>
             {isGlobalSkill ? (
               <Box testID={`skills-global-badge-${skill.name}`}>
-                <Badge status="info" value="For everyone" />
+                <Badge
+                  status={isDisabledGlobal ? "neutral" : "info"}
+                  value={isDisabledGlobal ? "Off for everyone" : "For everyone"}
+                />
               </Box>
             ) : null}
           </Box>
@@ -205,6 +209,11 @@ const SkillsScreen: React.FC = () => {
           {isHidden ? (
             <Text color="secondaryLight" size="sm" testID={`skills-hidden-note-${skill.name}`}>
               Hidden by a skill for everyone
+            </Text>
+          ) : null}
+          {isDisabledGlobal ? (
+            <Text color="secondaryLight" size="sm" testID={`skills-disabled-note-${skill.name}`}>
+              Turned off by an admin, so chat does not use it
             </Text>
           ) : null}
         </Box>

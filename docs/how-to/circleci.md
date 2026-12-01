@@ -116,7 +116,8 @@ Actions twins run that script with `working-directory: .` so a package-level
 `new-file-coverage` job skips those packages and only reruns tests for
 workspaces without a coverage job in the same pipeline (example apps). Reruns
 prefer colocated `*.test.ts` files and compile `@terreno/*` dist deps only
-when the package imports them. Coverage-script unit tests run in the cheap
+when the package imports them. It generates `demo/ui-types-documentation.json` first,
+because demo tests load it through `demoConfig.tsx`. Coverage-script unit tests run in the cheap
 `coverage-scripts` job.
 
 Playwright runs seven shards after `e2e-prepare` (`auth`, `app-todos`, `app-shell`,

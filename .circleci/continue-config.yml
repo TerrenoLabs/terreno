@@ -1100,6 +1100,10 @@ jobs:
       - compile_packages:
           packages: api blocks jobs ai api-health comms admin-backend feature-flags ui syncdb admin-frontend admin-spa announcements create-terreno-app mcp-server
       - run:
+          # demo/demoConfig.tsx requires this gitignored file; the demo catalog test loads it.
+          name: Generate demo UI type documentation
+          command: bun run --cwd demo generate-types
+      - run:
           name: Check new source file coverage
           command: |
             set -euo pipefail
@@ -2192,7 +2196,9 @@ jobs:
   demo-android-build:
     machine:
       image: android:2026.10.1
-    resource_class: large
+    # xlarge: on large (15 GB) the parallel NDK/CMake builds plus a 6 GB Gradle heap were killed
+    # mid-build with no Gradle error.
+    resource_class: xlarge
     environment:
       CI: "true"
       EXPO_NO_TELEMETRY: "1"

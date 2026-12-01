@@ -69,46 +69,36 @@ const taskResponseHandler: NonNullable<
   return withoutLease(value) as never;
 };
 
+/** Removes every `lease` property from a JSON schema, at any depth (read and list shapes). */
+const stripLeaseFromSchema = (schema: unknown): unknown => {
+  if (Array.isArray(schema)) {
+    return schema.map((item) => stripLeaseFromSchema(item));
+  }
+  if (!schema || typeof schema !== "object") {
+    return schema;
+  }
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema as Record<string, unknown>)) {
+    if (key === "properties" && value && typeof value === "object") {
+      const {lease: _lease, ...rest} = value as Record<string, unknown>;
+      next[key] = stripLeaseFromSchema(rest);
+      continue;
+    }
+    if (key === "required" && Array.isArray(value)) {
+      next[key] = value.filter((field) => field !== "lease");
+      continue;
+    }
+    next[key] = stripLeaseFromSchema(value);
+  }
+  return next;
+};
+
 const stripLeaseFromOpenApiSpec = (spec: unknown): unknown => {
   if (!spec || typeof spec !== "object" || !("responses" in spec)) {
     return spec;
   }
   const responses = (spec as {responses?: unknown}).responses;
-  if (!responses || typeof responses !== "object") {
-    return spec;
-  }
-  const nextResponses: Record<string, unknown> = {};
-  for (const [status, response] of Object.entries(responses as Record<string, unknown>)) {
-    const content =
-      response && typeof response === "object"
-        ? (response as {content?: Record<string, unknown>}).content
-        : undefined;
-    const json = content?.["application/json"] as {schema?: Record<string, unknown>} | undefined;
-    const properties = json?.schema?.properties as Record<string, unknown> | undefined;
-    if (!properties || !("lease" in properties)) {
-      nextResponses[status] = response;
-      continue;
-    }
-    const {lease: _lease, ...rest} = properties;
-    const required = json?.schema?.required;
-    nextResponses[status] = {
-      ...(response as Record<string, unknown>),
-      content: {
-        ...content,
-        "application/json": {
-          ...json,
-          schema: {
-            ...json?.schema,
-            properties: rest,
-            ...(Array.isArray(required)
-              ? {required: required.filter((field) => field !== "lease")}
-              : {}),
-          },
-        },
-      },
-    };
-  }
-  return {...(spec as Record<string, unknown>), responses: nextResponses};
+  return {...(spec as Record<string, unknown>), responses: stripLeaseFromSchema(responses)};
 };
 
 /** Task OpenAPI schemas must not publish `lease`, including its fencing token. */
@@ -137,8 +127,9 @@ const openApiWithoutTaskLease = (openApi: unknown): unknown => {
 };
 
 /**
- * Mount `{basePath}/tasks`: read (owner or admin), plus the `abort` (owner or admin) and
- * `resolveInterrupted` (admin) instance actions. Tasks are not listed or edited over HTTP.
+ * Mount `{basePath}/tasks`: list (admin; filter by `status`, `rootTaskId`, `name`), read
+ * (owner or admin), plus the `abort` (owner or admin) and `resolveInterrupted` (admin)
+ * instance actions. Tasks are not created or edited over HTTP.
  */
 export const addHarnessTaskRoutes = (
   router: express.Application,
@@ -231,11 +222,14 @@ export const addHarnessTaskRoutes = (
       permissions: {
         create: [],
         delete: [],
-        list: [],
+        // Task input and state can hold PHI: only admins list across owners.
+        list: [Permissions.IsAdmin],
         read: [Permissions.IsAuthenticated, ownerOrAdmin],
         update: [],
       },
+      queryFields: ["_id", "name", "rootTaskId", "status"],
       responseHandler: taskResponseHandler,
+      sort: "-created",
     })
   );
 };

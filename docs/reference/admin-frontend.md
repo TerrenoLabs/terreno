@@ -1052,3 +1052,43 @@ approvals with the admin script `startHarnessApprovalDemo` (args `count`, defaul
 from the admin Scripts screen or `bun run script startHarnessApprovalDemo --wet`. It needs Mongo
 running as a replica set; without one the backend logs `Harness disabled` and skips the routes.
 `example-frontend/e2e/harness-approvals.spec.ts` approves one and rejects one.
+
+### AI Harness runs
+
+`HarnessApp` also contributes custom screen `harness-runs` (`group: "AI Harness"`, label
+**Runs**). `HARNESS_ADMIN_WIDGETS["harness-runs"]` (`HarnessRunsScreenWidget`) is in the
+built-in screen registry, so `/admin/harness-runs` works with no app code. It reads the
+admin-only task list `GET /harness/tasks` (see
+[task routes](ai-harness.md#task-routes)), newest 100 first.
+
+| Part | Behavior |
+| --- | --- |
+| Status filter | All, or one of `pending`, `running`, `waiting`, `interrupted`, `completed`, `failed`, `aborted`; adds `&status=<s>` to the list request. |
+| Tree | Each root (or a task whose owner is not on the page) in list order, its subtasks indented under it. A row shows the status badge, `name@version`, phase, and start time. |
+| Detail | Opens above the list on row press: task id, phase, attempt, outcome error, **Open trace**. |
+| Open trace | Goes to `<routeBase>/ai-trace-detail?id=<traceId>` (the AI observability trace waterfall). |
+| Abort run | Non-terminal, non-interrupted tasks. `POST /harness/tasks/:id/abort` with `{reason}`; reason required. |
+| Resolve | `interrupted` tasks. Action **Retry the phase**, **Abort the task**, or **Mark complete with a result** (optional JSON). `POST /harness/tasks/:id/resolveInterrupted` with `{action, reason, result?}`; reason required. |
+| Errors | The server's `title` shows under the detail, which stays open. |
+
+Test ids: `harness-runs` (root), `harness-runs-list`, `harness-runs-loading`,
+`harness-runs-empty`, `harness-runs-error`, `harness-runs-retry`, `harness-runs-more`, `harness-runs-refresh`,
+`harness-runs-status-filter`, `harness-runs-row-<id>-clickable`, `harness-runs-status-<id>`,
+`harness-runs-detail`, `harness-runs-trace-link`, `harness-runs-reason-input`,
+`harness-runs-reason-error`, `harness-runs-abort-button`, `harness-runs-resolve-action`,
+`harness-runs-resolve-result`, `harness-runs-resolve-submit`, `harness-runs-action-error`.
+
+`HarnessRuns` and `useHarnessRuns({baseUrl, request?, status?})` are exported for hosts that
+mount `HarnessApp` at another `basePath` or show runs outside admin chrome:
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `request` | `(args: AdminRequestArgs) => Promise<unknown>` | `AdminProvider` client | Request client. |
+| `baseUrl` | `string` | `/harness` | Where `HarnessApp` is mounted. |
+| `onOpenTrace` | `(traceId: string) => void` | — | Called by **Open trace**; the button is hidden without it. |
+| `showHeading` | `boolean` | `true` | Show the **Runs** heading. |
+| `testID` | `string` | `harness-runs` | Root test id. |
+
+`example-frontend/e2e/harness-runs.spec.ts` parks a clinical intake run `interrupted` in its
+`write` phase (an expired lease, as after a crash), resolves it with **Retry** on this
+screen, and checks that exactly one note is filed.

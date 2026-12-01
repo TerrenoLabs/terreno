@@ -487,7 +487,54 @@ against a demo web build. The CircleCI `demo-web-checks` job runs it, with no `-
   fails with `story timed out`, so one hung story cannot stall a lane.
 - **Result.** The command exits 1 when any story fails or no stable story ran. Uncaught page
   errors fail a story, except React's recoverable hydration errors. Output goes to
-  `demo/web-checks-output/` (git-ignored): `report.json` and one screenshot per failing story.
+  `demo/web-checks-output/` (git-ignored): `report.json` (`report-<i>-of-<n>.json` with
+  `--shard`) and one screenshot per failing story. Each result carries per-check verdicts
+  (`checks: {render, interaction, accessibility}`, each `pass`, `fail`, or `not-run`) for the
+  story health file.
+
+### Demo story health
+
+`bun run demo:story-health [--web-dir=<dir>] [--snapshots-dir=<dir>] [--out=<file>] [--junit=<file>] [--summary=<file>]`
+(`scripts/demo/writeStoryHealth.ts`, logic in `scripts/demo/storyHealthReport.ts`) merges every
+`report.json` and `report-<i>-of-<n>.json` in `demo/web-checks-output/` and
+`demo/demo-snapshots-output/` into `demo/story-health.json`. The component page
+(`demo/app/demo/[component].tsx`, `demo/components/StoryHealth.tsx`) shows that file as one row
+per story: the four checks on web and Android, each `pass`, `fail`, or `not-run`.
+
+- **Schema** (`demo/storyHealth.ts`). `{version: 1, commit?, stories}`. `stories` maps a story id
+  (`<Component> / <story>`) to a platform (`web`, `android`) to
+  `{render, interaction, accessibility, visual, axeWarnings?, excludedReason?, failures?}`.
+  A missing file, story, or platform reads as `not-run`. Android stays `not-run` until the
+  Android runner feeds the writer.
+- **Web sources.**
+
+  | Check | Source | Pass | Fail | Not-run |
+  | --- | --- | --- | --- | --- |
+  | Render | `demo:web-checks` | The story root (`demo-preview-root`) appeared in Chromium and no unexpected page error fired | The root never appeared, or a page error fired | The stable story has no steps |
+  | Accessibility | `demo:web-checks` | axe found no `serious` or `critical` violation | axe found one, or did not finish | The story did not render |
+  | Interaction | `demo:web-checks` | Every step ran | A step failed or timed out, or the stable story has no steps | The story did not render |
+  | Visual | `demo:snapshots:compare` | `match` or `updated` | `missing`, `mismatch`, or `error` | No snapshot report has the story |
+
+  Render comes from the browser run, not from `demo/storiesSmoke.test.tsx`. That test mounts
+  every story in the Bun renderer but writes no per-story results, so it cannot feed the file.
+  `axeWarnings` counts moderate and no-impact axe findings. An excluded story has every check
+  `not-run` and its `excludedReason`.
+- **Exit code.** 1 when any check failed or no web report exists, after writing every file.
+  The writer uses only Node built-ins, so CI runs it without `bun install`.
+- **Committed stub.** `demo/story-health.json` is committed as `{"stories": {}, "version": 1}`,
+  so a build without CI results shows every check as `not-run`. Running the writer locally
+  overwrites it; restore the stub before you commit.
+- **CircleCI.** Each `demo-web-checks` shard copies its reports, failure screenshots, and PNG
+  diffs to `/tmp/demo-health` and persists them to the workspace, then fails at the end if its
+  checks failed. `demo-story-health` requires `demo-web-checks` with `[success, failed]`, so it
+  runs after failing shards too. It attaches the workspace, runs `demo:story-health`, and stores
+  `story-health.json`, `story-health/summary.md`, and the PNG diffs as artifacts. The check
+  summary is JUnit (`store_test_results`), one testcase per story and check: the job's Tests tab
+  lists each failed story id and check. The job does not comment on the pull request
+  (`scripts/ci/demoStoryHealth.test.ts` asserts the config has no `gh pr comment`).
+- **Production.** `deploy-demo` runs in a separate master pipeline and cannot reach the pull
+  request workspace, so the production demo builds with the committed stub and shows every
+  check as `not-run` until a deploy job writes the health file before its export.
 
 ### Demo Android checks
 

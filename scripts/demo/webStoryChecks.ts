@@ -64,10 +64,34 @@ export interface ClassifiedViolation {
   targets: string[];
 }
 
+type CheckStatus = "pass" | "fail" | "not-run";
+
+/** Per-check verdicts that `scripts/demo/writeStoryHealth.ts` merges into story health. */
+export interface StoryCheckStatuses {
+  accessibility: CheckStatus;
+  interaction: CheckStatus;
+  render: CheckStatus;
+}
+
 export interface StoryCheckResult {
+  checks?: StoryCheckStatuses;
   errors: string[];
   id: string;
   warnings: string[];
+}
+
+/** How far a story got in the browser; `storyCheckStatuses` turns it into verdicts. */
+export interface StoryCheckProgress {
+  axeDone: boolean;
+  /** Axe reported serious or critical violations. */
+  axeFailed: boolean;
+  missingSteps: boolean;
+  pageErrorCount: number;
+  /** The story root became visible: the bundle hydrated and mounted the story. */
+  rendered: boolean;
+  stepFailed: boolean;
+  stepsDone: boolean;
+  stepsStarted: boolean;
 }
 
 export interface SkippedStory {
@@ -420,4 +444,32 @@ export const withTimeout = async <T>({
   } finally {
     clearTimeout(timer);
   }
+};
+
+/**
+ * Render passes when the story root appeared with no unexpected page error; accessibility and
+ * interaction are not-run when the story never got that far, and fail when they started but did
+ * not finish (a timeout mid-way).
+ */
+export const storyCheckStatuses = (progress: StoryCheckProgress): StoryCheckStatuses => {
+  if (progress.missingSteps) {
+    return {accessibility: "not-run", interaction: "fail", render: "not-run"};
+  }
+  const render: CheckStatus = progress.rendered && progress.pageErrorCount === 0 ? "pass" : "fail";
+  let accessibility: CheckStatus = "not-run";
+  if (progress.axeDone) {
+    accessibility = progress.axeFailed ? "fail" : "pass";
+  } else if (progress.rendered) {
+    accessibility = "fail";
+  }
+  let interaction: CheckStatus = "not-run";
+  if (progress.stepsStarted) {
+    interaction = progress.stepFailed || !progress.stepsDone ? "fail" : "pass";
+  }
+  return {accessibility, interaction, render};
+};
+
+/** A sharded run names its report after the shard, so CI shards can be merged without clashing. */
+export const reportFileName = (shard: Shard | undefined): string => {
+  return shard ? `report-${shard.index}-of-${shard.total}.json` : "report.json";
 };

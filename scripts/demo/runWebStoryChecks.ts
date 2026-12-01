@@ -32,11 +32,14 @@ import {
   formatViolation,
   missingStepsError,
   parseWebCheckArgs,
+  reportFileName,
   runPool,
   type StepTarget,
+  type StoryCheckProgress,
   type StoryCheckResult,
   selectStories,
   stepToAction,
+  storyCheckStatuses,
   storyUrl,
   summarizeStoryResults,
   type WebStepAction,
@@ -116,9 +119,20 @@ const checkStory = async ({
   entry: WebStoryManifestEntry;
 }): Promise<StoryCheckResult> => {
   const result: StoryCheckResult = {errors: [], id: entry.id, warnings: []};
+  const progress: StoryCheckProgress = {
+    axeDone: false,
+    axeFailed: false,
+    missingSteps: false,
+    pageErrorCount: 0,
+    rendered: false,
+    stepFailed: false,
+    stepsDone: false,
+    stepsStarted: false,
+  };
   const missingSteps = missingStepsError(entry);
   if (missingSteps) {
     result.errors.push(missingSteps);
+    result.checks = storyCheckStatuses({...progress, missingSteps: true});
     return result;
   }
   // A fresh page per story keeps listeners, portals, and timers from leaking between stories;
@@ -133,6 +147,7 @@ const checkStory = async ({
     await page
       .getByTestId(STORY_ROOT_TEST_ID)
       .waitFor({state: "visible", timeout: LOAD_TIMEOUT_MS});
+    progress.rendered = true;
     await page.waitForLoadState("networkidle");
 
     // Iframe content is skipped: axe waits forever to inject into a sandboxed srcdoc frame
@@ -146,16 +161,21 @@ const checkStory = async ({
     const {failures, warnings} = classifyViolations(axe.violations);
     result.errors.push(...failures.map(formatViolation));
     result.warnings.push(...warnings.map(formatViolation));
+    progress.axeDone = true;
+    progress.axeFailed = failures.length > 0;
 
+    progress.stepsStarted = true;
     for (const step of entry.interactions) {
       try {
         await runAction({action: stepToAction(step), page});
       } catch (error) {
         const message = (error as Error).message.split("\n")[0];
         result.errors.push(`step "${describeStep(step)}" failed: ${message}`);
+        progress.stepFailed = true;
         break;
       }
     }
+    progress.stepsDone = true;
   };
   try {
     // A story that hangs (an iframe axe cannot enter, a busy loop) fails instead of stalling
@@ -169,9 +189,12 @@ const checkStory = async ({
   } catch (error) {
     result.errors.push(`story did not load: ${(error as Error).message.split("\n")[0]}`);
   } finally {
-    for (const message of unexpectedPageErrors(pageErrors)) {
+    const unexpected = unexpectedPageErrors(pageErrors);
+    for (const message of unexpected) {
       result.errors.push(`page error: ${message}`);
     }
+    progress.pageErrorCount = unexpected.length;
+    result.checks = storyCheckStatuses(progress);
     if (result.errors.length > 0) {
       mkdirSync(OUTPUT_DIR, {recursive: true});
       const name = entry.id.replaceAll(/[^a-zA-Z0-9]+/g, "-");
@@ -205,7 +228,7 @@ export const runWebStoryChecks = async (argv: string[]): Promise<number> => {
     const summary = summarizeStoryResults({results, skipped});
     mkdirSync(OUTPUT_DIR, {recursive: true});
     writeFileSync(
-      join(OUTPUT_DIR, "report.json"),
+      join(OUTPUT_DIR, reportFileName(shard)),
       `${JSON.stringify({failedIds: summary.failedIds, only, results, shard, skipped}, null, 2)}\n`
     );
     for (const line of summary.lines) {

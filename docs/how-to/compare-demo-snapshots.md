@@ -28,7 +28,8 @@ uses ([Compare rendered chart snapshots](compare-chart-rendered-snapshots.md)).
    - `demo/demo-snapshots-output/actual/web/<Component>/<story-slug>.png`: this checkout
    - `demo/demo-snapshots-output/diff/web/<Component>/<story-slug>.png`: pixel highlight
      (only for a same-size mismatch)
-   - `demo/demo-snapshots-output/report.json`: every story's status and failed ids
+   - `demo/demo-snapshots-output/report.json` (`report-<i>-of-<n>.json` with `--shard`): every
+     story's status and failed ids
 
 4. If the new render is the intended design, rewrite the goldens and commit them:
 

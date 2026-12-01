@@ -52,6 +52,26 @@ search text and category. The Form category is the input fields (text, select, c
 address, signature, markdown, and the login and consent screens). There is no separate Data Entry filter. Preview query params are documented in
 [preview-demo.md](../docs/how-to/preview-demo.md).
 
+## Story health
+
+Each component page has a Story health section: one row per story, with render, interaction,
+accessibility, and visual results on web and Android, each pass, fail, or not-run (testIDs
+`demo-health-<story-slug>` and `demo-health-<story-slug>-<platform>-<check>`). It reads
+`demo/story-health.json`, bundled into the build. The committed file is an empty stub, so every
+check shows not-run until results are written. To see real results locally, from the repo root:
+
+```bash
+(cd demo && bun run export)
+bun run demo:web-checks --only=Button
+bun run demo:snapshots:compare --only=Button
+bun run demo:story-health          # writes demo/story-health.json
+(cd demo && bun run export)        # rebuild with the results
+```
+
+Restore the stub (`{"stories": {}, "version": 1}`) before you commit. CI writes the file in the
+`demo-story-health` job; the production demo does not include it yet. See
+[Demo story health](../docs/reference/test.md#demo-story-health).
+
 ## Versions
 
 The navigation header has a version dropdown (`demo-version-select`) on the home, demo, and dev

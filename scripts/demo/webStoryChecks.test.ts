@@ -7,10 +7,12 @@ import {
   missingStepsError,
   parseShard,
   parseWebCheckArgs,
+  reportFileName,
   runPool,
   selectStories,
   shardStories,
   stepToAction,
+  storyCheckStatuses,
   storyUrl,
   summarizeStoryResults,
   type WebStoryManifestEntry,
@@ -418,5 +420,82 @@ describe("withTimeout", () => {
       })
     ).rejects.toThrow("boom");
     expect(cleaned).toBe(false);
+  });
+});
+
+describe("storyCheckStatuses", () => {
+  const base = {
+    axeDone: false,
+    axeFailed: false,
+    missingSteps: false,
+    pageErrorCount: 0,
+    rendered: false,
+    stepFailed: false,
+    stepsDone: false,
+    stepsStarted: false,
+  };
+
+  it("passes every check for a story that rendered, had no serious axe findings, and ran its steps", () => {
+    expect(
+      storyCheckStatuses({
+        ...base,
+        axeDone: true,
+        rendered: true,
+        stepsDone: true,
+        stepsStarted: true,
+      })
+    ).toEqual({accessibility: "pass", interaction: "pass", render: "pass"});
+  });
+
+  it("fails render and leaves the rest not-run when the story root never appeared", () => {
+    expect(storyCheckStatuses(base)).toEqual({
+      accessibility: "not-run",
+      interaction: "not-run",
+      render: "fail",
+    });
+  });
+
+  it("fails render on a page error even when the root appeared", () => {
+    expect(
+      storyCheckStatuses({
+        ...base,
+        axeDone: true,
+        pageErrorCount: 1,
+        rendered: true,
+        stepsDone: true,
+        stepsStarted: true,
+      }).render
+    ).toBe("fail");
+  });
+
+  it("fails accessibility on serious findings and interaction on a failed or unfinished step", () => {
+    expect(
+      storyCheckStatuses({
+        ...base,
+        axeDone: true,
+        axeFailed: true,
+        rendered: true,
+        stepFailed: true,
+        stepsStarted: true,
+      })
+    ).toEqual({accessibility: "fail", interaction: "fail", render: "pass"});
+    expect(
+      storyCheckStatuses({...base, axeDone: true, rendered: true, stepsStarted: true}).interaction
+    ).toBe("fail");
+  });
+
+  it("fails interaction and runs nothing else for a stable story with no steps", () => {
+    expect(storyCheckStatuses({...base, missingSteps: true})).toEqual({
+      accessibility: "not-run",
+      interaction: "fail",
+      render: "not-run",
+    });
+  });
+});
+
+describe("reportFileName", () => {
+  it("names a shard's report after its shard so CI shards never collide", () => {
+    expect(reportFileName(undefined)).toBe("report.json");
+    expect(reportFileName({index: 2, total: 6})).toBe("report-2-of-6.json");
   });
 });

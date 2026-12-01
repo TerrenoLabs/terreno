@@ -915,7 +915,11 @@ jobs:
             done
             cat /tmp/playwright-install.log
             test -f /tmp/playwright-installed
-            bun run demo:web-checks --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL} --concurrency=4
+            # Story failures are recorded, not raised, so the shard report is still persisted for
+            # demo-story-health; "Fail on demo story failures" fails the shard at the end.
+            status=0
+            bun run demo:web-checks --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL} --concurrency=4 || status=$?
+            echo "$status" > /tmp/demo-web-checks.status
       # Visual goldens are rendered in this same image (cimg/node:22.11-browsers + Playwright's
       # Chromium and fonts), so CI is the reference. To regenerate after a font or rendering
       # change, copy the demo-snapshots/actual artifact over demo/rendered-snapshots
@@ -924,13 +928,85 @@ jobs:
           name: Compare demo web snapshots
           when: always
           no_output_timeout: 10m
-          command: bun run demo:snapshots:compare --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL} --concurrency=4
+          command: |
+            status=0
+            bun run demo:snapshots:compare --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL} --concurrency=4 || status=$?
+            echo "$status" > /tmp/demo-snapshots.status
+      # Each shard writes report-<i>-of-<n>.json, and screenshot and diff names are per story, so
+      # the shards' files never collide in the workspace.
+      - run:
+          name: Stage shard reports for demo-story-health
+          when: always
+          command: |
+            set -euo pipefail
+            mkdir -p /tmp/demo-health/web-checks-output /tmp/demo-health/demo-snapshots-output
+            cp demo/web-checks-output/report-*.json demo/web-checks-output/*.png /tmp/demo-health/web-checks-output/ 2>/dev/null || true
+            cp demo/demo-snapshots-output/report-*.json /tmp/demo-health/demo-snapshots-output/ 2>/dev/null || true
+            if [ -d demo/demo-snapshots-output/diff ]; then
+              cp -R demo/demo-snapshots-output/diff /tmp/demo-health/demo-snapshots-output/
+            fi
+      - persist_to_workspace:
+          root: /tmp/demo-health
+          paths:
+            - web-checks-output
+            - demo-snapshots-output
       - store_artifacts:
           path: demo/web-checks-output
           destination: demo-web-checks
       - store_artifacts:
           path: demo/demo-snapshots-output
           destination: demo-snapshots
+      - run:
+          name: Fail on demo story failures
+          when: always
+          command: |
+            web="$(cat /tmp/demo-web-checks.status 2>/dev/null || echo 1)"
+            snapshots="$(cat /tmp/demo-snapshots.status 2>/dev/null || echo 1)"
+            echo "demo:web-checks exit ${web}, demo:snapshots:compare exit ${snapshots}"
+            test "$web" = 0 && test "$snapshots" = 0
+
+  # Fan-in after every demo-web-checks shard, passed or failed: merges the shard reports into
+  # demo/story-health.json (scripts/demo/writeStoryHealth.ts) and stores it, the PNG diffs, and
+  # the Markdown summary as artifacts. The check summary is JUnit through store_test_results:
+  # the job's Tests tab, linked from its GitHub status, lists each failed story id and check.
+  # It never comments on the pull request. The writer uses only node built-ins, so no install.
+  demo-story-health:
+    executor: node22
+    resource_class: small
+    steps:
+      - checkout
+      - node/install-bun:
+          version: "1.4.4"
+      - attach_workspace:
+          at: /tmp/demo-health
+      - run:
+          name: Write story health and the check summary
+          command: |
+            status=0
+            bun run demo:story-health \
+              --web-dir=/tmp/demo-health/web-checks-output \
+              --snapshots-dir=/tmp/demo-health/demo-snapshots-output \
+              --out=/tmp/demo-health/story-health.json \
+              --junit=/tmp/demo-health/junit/story-health.xml \
+              --summary=/tmp/demo-health/story-health-summary.md || status=$?
+            echo "$status" > /tmp/demo-story-health.status
+            mkdir -p /tmp/demo-health/junit /tmp/demo-health/demo-snapshots-output/diff
+            touch /tmp/demo-health/story-health.json /tmp/demo-health/story-health-summary.md
+      - store_test_results:
+          path: /tmp/demo-health/junit
+      - store_artifacts:
+          path: /tmp/demo-health/story-health.json
+          destination: story-health/story-health.json
+      - store_artifacts:
+          path: /tmp/demo-health/story-health-summary.md
+          destination: story-health/summary.md
+      - store_artifacts:
+          path: /tmp/demo-health/demo-snapshots-output/diff
+          destination: story-health/diff
+      - run:
+          name: Fail when a demo story failed
+          when: always
+          command: test "$(cat /tmp/demo-story-health.status 2>/dev/null || echo 1)" = 0
 
   admin-backend-ci:
     executor: node22_mongo
@@ -3068,6 +3144,9 @@ workflows:
     jobs:
       - ui-ci
       - demo-web-checks
+      - demo-story-health:
+          requires:
+            - demo-web-checks: [success, failed]
 
   # Mirror GHA ui-demo-ci: only when demo changed and ui did not.
   ui-demo:

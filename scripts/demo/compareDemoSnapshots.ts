@@ -37,7 +37,13 @@ import {
   startServerIfNeeded,
   stopServer,
 } from "./demoWebServer.ts";
-import {runPool, selectStories, type WebStoryManifestEntry, withTimeout} from "./webStoryChecks.ts";
+import {
+  reportFileName,
+  runPool,
+  selectStories,
+  type WebStoryManifestEntry,
+  withTimeout,
+} from "./webStoryChecks.ts";
 
 const SNAPSHOT_ROOT = join(REPO_ROOT, "demo/rendered-snapshots");
 const OUTPUT_DIR = join(REPO_ROOT, "demo/demo-snapshots-output");
@@ -338,7 +344,7 @@ export const compareDemoSnapshots = async (argv: string[]): Promise<number> => {
     const summary = summarizeSnapshotResults({results, skipped});
     mkdirSync(OUTPUT_DIR, {recursive: true});
     writeFileSync(
-      join(OUTPUT_DIR, "report.json"),
+      join(OUTPUT_DIR, reportFileName(shard)),
       `${JSON.stringify({failedIds: summary.failedIds, only, results, shard, skipped, update}, null, 2)}\n`
     );
     for (const line of summary.lines) {

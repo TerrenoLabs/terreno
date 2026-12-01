@@ -80,7 +80,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/compare-demo-snapshots.md`, `docs/reference/test.md`
   - Skills: `update-docs`, `review-chart-visuals`
 
-- [ ] **Task 2.4**: Story health and CI summary
+- [x] **Task 2.4**: Story health and CI summary
   - Delivers: the component page shows render, interaction, accessibility, and visual status from `demo/story-health.json`. CI stores that file and writes a check summary.
   - Files: `demo/app/demo/[component].tsx`, `scripts/demo/writeStoryHealth.ts`, `.circleci/continue-config.yml`, `docs/reference/test.md`
   - Blocked by: Task 2.3

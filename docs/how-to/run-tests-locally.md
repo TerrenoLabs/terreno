@@ -136,7 +136,9 @@ bun run demo:web-checks --shard=2/4      # the second of four CI slices
 The command reuses a demo that is already serving on `http://127.0.0.1:8085`. If none is
 running, it serves `demo/dist` itself. Point it elsewhere with `--base-url=<url>` or
 `DEMO_WEB_CHECKS_BASE_URL`. Each failing story leaves a screenshot, and every run leaves a
-`report.json`, in `demo/web-checks-output/`. Unit tests for the argument parsing, step
+`report.json` (`report-<i>-of-<n>.json` with `--shard`), in `demo/web-checks-output/`. Merge
+the reports into `demo/story-health.json` with `bun run demo:story-health` (see
+[Demo story health](../reference/test.md#demo-story-health)). Unit tests for the argument parsing, step
 mapping, and axe classification: `bun test scripts/demo/`.
 
 The same job then runs `bun run demo:snapshots:compare` on the same shard, which diffs a cropped

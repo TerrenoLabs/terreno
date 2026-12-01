@@ -1,6 +1,7 @@
 import {afterEach, beforeAll, describe, expect, it} from "bun:test";
 import {type ConfigurationModel, configurationPlugin} from "@terreno/api";
 import mongoose from "mongoose";
+import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
 import {Project} from "../models/project";
 import {MemoryTraceSink} from "../observability/local/traceStore";
@@ -28,7 +29,7 @@ const loadConfigModel = async (): Promise<{
     path: string
   ) => (args: {req: never}) => Promise<unknown>;
 }> => {
-  const {aiConfigurationSchema, configurationPromptGetter} = await import("../configuration");
+  const {aiConfigurationSchema, configurationPromptGetter} = await import("../configuration.js");
   const appConfigSchema = new mongoose.Schema<TestAppConfig>({ai: aiConfigurationSchema});
   appConfigSchema.plugin(configurationPlugin);
   const AppConfig =
@@ -71,8 +72,9 @@ describe("defaultSystemPrompt on chat turns", () => {
 
   afterEach(async () => {
     resetObservabilityApp();
+    await AIRequest.deleteMany({});
     await Project.deleteMany({});
-    await GptHistory.deleteMany({});
+    await GptHistory.collection.deleteMany({});
   });
 
   it("puts a string default first in the system prompt", async () => {

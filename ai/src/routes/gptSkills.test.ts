@@ -3,6 +3,7 @@ import {logger} from "@terreno/api";
 import {expectAPIError} from "@terreno/test";
 import type mongoose from "mongoose";
 
+import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
 import {GptSkill} from "../models/gptSkill";
 import {
@@ -45,7 +46,8 @@ describe("skills in chat turns", () => {
   });
 
   afterEach(async () => {
-    await GptHistory.deleteMany({});
+    await AIRequest.deleteMany({});
+    await GptHistory.collection.deleteMany({});
   });
 
   const seedGlobal = async (name: string, extra: Record<string, unknown> = {}) =>

@@ -1,7 +1,7 @@
-import {existsSync} from "node:fs";
 import {readFile} from "node:fs/promises";
 import {isAbsolute, join} from "node:path";
 import {
+  checkUiBlocks,
   generateFormFields,
   generateInstallAdmin,
   generateModel,
@@ -9,7 +9,12 @@ import {
   generateScreen,
   validateModelSchema,
 } from "@terreno/mcp/tools";
-import {generateSyncDbSdk, loadConfigFile, parseCollectionsFlag} from "@terreno/syncdb/codegen";
+import {
+  generateApiSdk,
+  generateSyncDbSdk,
+  loadConfigFile,
+  parseCollectionsFlag,
+} from "@terreno/syncdb/codegen";
 
 import type {CliIo} from "../io";
 import {printJson} from "../io";
@@ -46,24 +51,33 @@ const parseAdminModel = (
   };
 };
 
-const generateSdk = async (parsed: ParsedArgs, io: CliIo): Promise<number> => {
-  const config = flagString(parsed.flags, "config");
-  if (!config) {
-    io.stderr("Usage: terreno generate sdk --config <openapi-config.ts>");
+const generateSdk = async (parsed: ParsedArgs, io: CliIo, json: boolean): Promise<number> => {
+  if (flagString(parsed.flags, "config") && !flagString(parsed.flags, "schema")) {
+    io.stderr(
+      "terreno generate sdk no longer runs an RTK openapi-config.ts (removed in Terreno 58). " +
+        "Use: terreno generate sdk --schema <url|path> --out store/apiSdk.ts [--config <json>]"
+    );
     return 1;
   }
-  const abs = resolveFromCwd(io.cwd, config);
-  if (!existsSync(abs)) {
-    io.stderr(`SDK config not found: ${abs}`);
+  const schema = flagString(parsed.flags, "schema");
+  const out = flagString(parsed.flags, "out");
+  if (!schema || !out) {
+    io.stderr("Usage: terreno generate sdk --schema <url|path> --out <file> [--config <json>]");
     return 1;
   }
-  const proc = Bun.spawn(["bunx", "@rtk-query/codegen-openapi", abs], {
-    cwd: io.cwd,
-    stderr: "inherit",
-    stdout: "inherit",
+  const configPath = flagString(parsed.flags, "config");
+  await generateApiSdk({
+    config: await loadConfigFile(configPath ? resolveFromCwd(io.cwd, configPath) : undefined),
+    format: !flagBoolean(parsed.flags, "no-format"),
+    out: resolveFromCwd(io.cwd, out),
+    schema: resolveFromCwd(io.cwd, schema),
   });
-  const code = await proc.exited;
-  return code === 0 ? 0 : 1;
+  if (json) {
+    printJson(io, {ok: true, path: out});
+  } else {
+    io.stdout(`Wrote ${out}`);
+  }
+  return 0;
 };
 
 const loadSpecLiteral = async (source: string, io: CliIo): Promise<string> => {
@@ -207,7 +221,7 @@ export const runGenerateCommand = async (
   }
 
   if (target === "sdk") {
-    return generateSdk(parsed, io);
+    return generateSdk(parsed, io, json);
   }
 
   if (target === "rest-cli") {
@@ -248,21 +262,32 @@ export const runValidateCommand = async (
   json: boolean
 ): Promise<number> => {
   const target = parsed.positionals[1];
-  if (target !== "schema") {
-    io.stderr("Usage: terreno validate schema --file <path>");
+  const usage = "Usage: terreno validate <schema|blocks> --file <path>";
+  if (target !== "schema" && target !== "blocks") {
+    io.stderr(usage);
     return 1;
   }
   const file = flagString(parsed.flags, "file");
   if (!file) {
-    io.stderr("Usage: terreno validate schema --file <path>");
+    io.stderr(usage);
     return 1;
   }
-  const schema = await readFile(resolveFromCwd(io.cwd, file), "utf8");
-  const result = validateModelSchema({schema});
-  if (json) {
-    printJson(io, {ok: true, result});
-  } else {
-    io.stdout(result);
+  const text = await readFile(resolveFromCwd(io.cwd, file), "utf8");
+  if (target === "schema") {
+    const result = validateModelSchema({schema: text});
+    if (json) {
+      printJson(io, {ok: true, result});
+    } else {
+      io.stdout(result);
+    }
+    return 0;
   }
-  return 0;
+  // Like `terreno-blocks validate`: an invalid document is a failure, warnings are not.
+  const {ok, report} = checkUiBlocks({document: text});
+  if (json) {
+    printJson(io, {ok, result: report});
+  } else if (report) {
+    io.stdout(report.trimEnd());
+  }
+  return ok ? 0 : 1;
 };

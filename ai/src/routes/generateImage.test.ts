@@ -2,6 +2,7 @@ import {afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn} fro
 import {logger} from "@terreno/api";
 import type mongoose from "mongoose";
 
+import {AIRequest} from "../models/aiRequest";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {GptSkill} from "../models/gptSkill";
@@ -22,6 +23,7 @@ import {
   toolNamesOf,
 } from "../tests/chatHarness";
 import {authAsUser, authAsUserWithCredentials, ensureTestUsers, UserModel} from "../tests/helpers";
+import type {ImageContentPart} from "../types";
 
 const OTHER_USER = {admin: false, email: "other@example.com", name: "Other", password: "password"};
 const MODEL_ID = "gemini-3-pro-image";
@@ -84,7 +86,8 @@ describe("generate_image tool", () => {
   });
 
   afterEach(async () => {
-    await GptHistory.deleteMany({});
+    await AIRequest.deleteMany({});
+    await GptHistory.collection.deleteMany({});
   });
 
   const seedGlobal = async (name: string, extra: Record<string, unknown> = {}) =>
@@ -240,7 +243,9 @@ describe("generate_image tool", () => {
 
       const assistant = await assistantOf(events);
       expect(assistant?.content?.[0]?.type).toBe("image");
-      expect(assistant?.content?.[0]?.url).toBe("data:image/png;base64,aGVsbG8=");
+      expect((assistant?.content?.[0] as ImageContentPart | undefined)?.url).toBe(
+        "data:image/png;base64,aGVsbG8="
+      );
 
       const output = toolOutputsOf(model)[0] as {images: {id: string; mimeType: string}[]};
       expect(output.images).toHaveLength(1);
@@ -266,7 +271,7 @@ describe("generate_image tool", () => {
       expect(params.userId.toString()).toBe(userAId.toString());
 
       const assistant = await assistantOf(events);
-      const part = assistant?.content?.[0];
+      const part = assistant?.content?.[0] as ImageContentPart | undefined;
       expect(part?.type).toBe("image");
       expect(part?.gcsKey?.startsWith(`generated/${userAId.toString()}/`)).toBe(true);
       const attachment = await FileAttachment.findOne({gcsKey: part?.gcsKey});
@@ -289,7 +294,7 @@ describe("generate_image tool", () => {
     it("saves the unsigned storage url, and an admin read of the history signs nothing", async () => {
       const {app, events} = await runTurn({storage: true});
       const assistant = await assistantOf(events);
-      const part = assistant?.content?.[0];
+      const part = assistant?.content?.[0] as ImageContentPart | undefined;
       expect(part?.url).toBe(`https://storage.example/${part?.gcsKey}`);
 
       getSignedUrl.mockClear();
@@ -312,7 +317,9 @@ describe("generate_image tool", () => {
       const done = events.find((event) => event.done !== undefined);
       const history = await GptHistory.findById(String(done?.historyId));
       const assistant = history?.prompts.find((prompt) => prompt.type === "assistant");
-      expect(assistant?.content?.[0]?.url).toBe("data:image/png;base64,aGVsbG8=");
+      expect((assistant?.content?.[0] as ImageContentPart | undefined)?.url).toBe(
+        "data:image/png;base64,aGVsbG8="
+      );
     });
 
     it("replays an image with reply text as the text then [Generated image]", async () => {

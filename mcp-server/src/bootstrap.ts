@@ -35,7 +35,7 @@ export const bootstrapTools: Tool[] = [
         },
         packages: {
           description:
-            'Optional list of Terreno packages to include in merged guidelines (e.g. ["api","ui","rtk","syncdb"]). Use names like `api`, `ui`, `rtk`, `syncdb`, `admin-backend`, `admin-frontend`, or `@terreno/api`. Omit admin packages if the app does not use the admin panel.',
+            'Optional list of Terreno packages to include in merged guidelines (e.g. ["api","ui","syncdb"]). Use names like `api`, `ui`, `syncdb`, `admin-backend`, `admin-frontend`, or `@terreno/api`. Omit admin packages if the app does not use the admin panel.',
           items: {type: "string"},
           type: "array",
         },
@@ -118,7 +118,7 @@ ${appDescription}
 
 ## Project Structure
 
-- **frontend/** - Expo/React Native frontend using @terreno/ui, @terreno/syncdb, and @terreno/rtk (SDK + Better Auth)
+- **frontend/** - Expo/React Native frontend using @terreno/ui and @terreno/syncdb (data, request client, generated API hooks, Better Auth session)
 - **backend/** - Express/Mongoose backend using @terreno/api
 
 ## Development
@@ -135,7 +135,7 @@ cd backend && bun run dev    # Start backend on port 4000
 
 # Frontend
 cd frontend && bun run web   # Start web frontend on port 8082
-cd frontend && bun run sdk   # Regenerate SDK after backend changes
+cd frontend && bun run sdk   # Regenerate store/apiSdk.ts after backend changes
 \`\`\`
 
 ## Adding Features
@@ -156,10 +156,10 @@ cd frontend && bun run sdk   # Regenerate SDK after backend changes
 ## Frontend Conventions
 
 - Use \`@terreno/syncdb/react\` hooks (\`useQuery\`, \`useMutate\`) for synced collection CRUD
-- Use generated SDK hooks from \`@/store/openApiSdk\` for non-synced routes only
+- Use generated hooks from \`@/store/apiSdk\` (\`useGetAuthMeQuery\`, \`usePatchAuthMeMutation\`, ...) for non-synced routes only
 - Use @terreno/ui components (Box, Page, Button, TextField, etc.)
-- Never modify \`openApiSdk.ts\` manually - regenerate with \`bun run sdk\`
-- Use Redux Toolkit for state management (Better Auth session and the RTK Query SDK)
+- Never modify \`apiSdk.ts\` manually - regenerate with \`bun run sdk\`
+- Session: \`SessionProvider\` / \`useSession()\` from \`@terreno/syncdb/auth\` (no Redux)
 
 ## AI Assistance
 
@@ -300,24 +300,25 @@ globs: ["**/*"]
 
 # ${appDisplayName} Frontend
 
-Expo/React Native frontend using @terreno/ui, @terreno/syncdb, and @terreno/rtk.
+Expo/React Native frontend using @terreno/ui and @terreno/syncdb.
 
 ## Development
 
 \`\`\`bash
 bun run web      # Start web frontend on port 8082
-bun run sdk      # Regenerate SDK from backend OpenAPI spec
+bun run sdk      # Regenerate store/apiSdk.ts from the backend OpenAPI spec
 bun run lint     # Lint code
 \`\`\`
 
 ## Frontend Conventions
 
 - Use \`@terreno/syncdb/react\` hooks (\`useQuery\`, \`useMutate\`) for synced collection CRUD
-- Use generated SDK hooks from \`@/store/openApiSdk\` for non-synced routes only
+- Use generated hooks from \`@/store/apiSdk\` (\`useGetAuthMeQuery\`, \`usePatchAuthMeMutation\`, ...) for non-synced routes only
 - Use @terreno/ui components (Box, Page, Button, TextField, etc.)
-- Never modify \`openApiSdk.ts\` manually - regenerate with \`bun run sdk\`
+- Never modify \`apiSdk.ts\` manually - regenerate with \`bun run sdk\`
 - Use Luxon for date operations
-- Better Auth session: \`generateBetterAuthSlice\` + \`lib/betterAuth.ts\`
+- Session: \`SessionProvider\` / \`useSession()\` from \`@terreno/syncdb/auth\` + \`lib/betterAuth.ts\` (no Redux)
+- Request client: \`store/apiClient.ts\` (\`createApiClient\` from \`@terreno/syncdb/api\`, \`baseUrl\` from \`@terreno/syncdb/config\`)
 ${admin}## Expo SDK upgrades
 
 - For Expo/React Native dependency upgrades, install and use the official \`upgrading-expo\` skill from \`expo/skills\` (\`bunx skills add expo/skills\` when using the Skills CLI). It covers \`expo install\`, doctor, caches, and SDK breaking changes.
@@ -326,16 +327,16 @@ ${admin}## Expo SDK upgrades
 ## MCP servers (dev)
 
 - **terreno** (HTTP): codegen, docs search, bootstrap tools.
-- **terreno-local** (stdio): Mongo introspection, dev logs, RTK state (via \`registerTerrenoDevStore\`).
+- **terreno-local** (stdio): Mongo introspection, dev logs, and runtime syncdb state for a client created with \`debug: true\`.
 - **expo** (HTTP): Expo docs + local simulator automation when \`EXPO_UNSTABLE_MCP_SERVER=1\` dev server is running.
 - **playwright**: web UI automation for \`expo start --web\`.
 
 ## Adding a New Screen
 
-1. Regenerate SDK if backend changed: \`bun run sdk\`
+1. Regenerate API hooks if backend changed: \`bun run sdk\`
 2. Create screen in \`app/\` directory
 3. Use @terreno/ui components for layout
-4. Use SDK hooks for non-synced routes; use syncdb hooks for synced collections
+4. Use \`@/store/apiSdk\` hooks for non-synced routes; use syncdb hooks for synced collections
 `;
 };
 
@@ -536,10 +537,21 @@ The application should include:
 - Better Auth login (email/password via \`@terreno/ui\` LoginScreen)
 - Tab-based navigation with Home and Profile screens
 - \`@terreno/syncdb\` client wired in the root layout (empty \`SYNC_COLLECTIONS\` until you add synced models)
-- Redux with Better Auth session + RTK Query SDK for non-synced routes
-- OpenAPI SDK generation from backend spec
+- Better Auth session via \`SessionProvider\` / \`useSession()\` from \`@terreno/syncdb/auth\` (no Redux)
+- Request client (\`store/apiClient.ts\`) plus generated hooks in \`store/apiSdk.ts\` for non-synced routes (\`bun run sdk\` runs \`terreno-syncdb-codegen --api-out\`)
 - Cursor rules for AI assistance
 - MCP integration for development assistance
+
+**The starter is not the finished app.** Before you finish, make the app the user asked for real and safe to hand over. Do not stop at the empty starter, and do not end by asking whether to build something: choose the sensible default and do it.
+
+1. **The feature.** Build the core feature of the request: a Mongoose model with \`syncPlugin\` (every field has a \`description\`), a \`modelRouter\` route registered in the server, the collection in the frontend \`SYNC_COLLECTIONS\`, and a Home-tab screen to list, create, edit, complete and delete its records, owner-scoped so it works offline. For a todo app that means a \`dueDate\` (Luxon, never \`Date\`) and an all/active/done filter on the list, plus backend tests for owner scoping and \`dueDate\`.
+2. **Auth.** Better Auth is the sign-in path with a minimum password length of 8. Generate real values for \`BETTER_AUTH_SECRET\`, \`TOKEN_SECRET\`, \`REFRESH_TOKEN_SECRET\` and \`SESSION_SECRET\` into the untracked \`backend/.env\`, and list the names with placeholder values in \`backend/.env.example\`. Keep the default rate limit on. Every route except auth and health requires a signed-in user (\`GET /todos\` without a session returns 401).
+3. **Admin and seed.** Register \`AdminApp\` (\`IsAdmin\` only) with the users and the feature's model, mount the admin screens under \`/admin\` and show an Admin link to admins only. \`bun run seed\` in \`backend/\` creates \`admin@example.com\` (\`admin: true\`) and the member \`test@example.com\`; the passwords come from \`ADMIN_PASSWORD\` and \`SEED_PASSWORD\` with the documented dev default \`testpassword123\`, and running the seed twice is safe.
+4. **Roles.** Call \`access.roles.seedDefaults()\` at startup (roles \`operator\` and \`org-admin\`) and have the seed give the admin the \`org-admin\` role. A member gets 403 or 404 on admin routes and on another user's records; an admin can reach both. Add a backend test for each rule.
+5. **Consent.** Add Terms of Service and Privacy consent forms with the template's consent support and short placeholder text. A fresh user sees them before the main screen, and accepting records a consent response. Add a backend test for the response.
+6. **Theme and polish.** Replace the template palette in \`frontend/constants/theme.ts\` with a distinct brand palette (primary, secondary, accent) that has accessible contrast. Polish login, the main screen and the admin screens so they look designed, not like bare forms: a header with the app name, content in a \`Card\` inside a centered max-width column so wide screens have no large empty areas, summary counts, brand-colored primary buttons that are enabled and obviously clickable (never grey), short placeholders that are fully visible at 390px, spacing from the Terreno scale, an empty state and loading states. The layout must work at 1280x800 and 390x844 with no horizontal scroll. Use \`@terreno/ui\` components only, and add a \`testID\` to every screen root, button and input.
+7. **Checklist.** Write \`CHECKLIST.md\` at the app root: unchecked \`- [ ]\` items for the owner covering every secret and where to set it, changing the admin password, reviewing the consent text, the deploy and its URL, and the CI repository settings.
+8. Run \`bun run compile\` in \`backend/\` and \`frontend/\` and fix what you broke. Never commit secrets.
 
 **IMPORTANT: After the CLI writes the app, also run the \`terreno_bootstrap_ai_rules\` tool** with the same appName and appDisplayName to set up AI coding assistant rules for Cursor, Claude Code, GitHub Copilot, and AGENTS.md readers. This will create:
 - \`.rulesync/rules/00-root.md\`, the root rule source for every editor

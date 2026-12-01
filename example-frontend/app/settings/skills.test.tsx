@@ -1,15 +1,12 @@
 import {afterEach, beforeEach, describe, it, spyOn} from "bun:test";
-import {configureStore} from "@reduxjs/toolkit";
-import {setTokenSource} from "@terreno/rtk";
+import {createApiClient} from "@terreno/syncdb/api";
+import {ApiClientProvider} from "@terreno/syncdb/react";
 import {FilePickerButton, Modal, TerrenoProvider} from "@terreno/ui";
 import {act, fireEvent, type RenderResult, render, waitFor} from "@testing-library/react-native";
 import {assert} from "chai";
 import type React from "react";
 import type {ReactNode} from "react";
 import {SafeAreaProvider} from "react-native-safe-area-context";
-import {Provider} from "react-redux";
-
-import {terrenoApi} from "@/store/sdk";
 
 import SkillsScreen from "./skills";
 
@@ -44,24 +41,17 @@ const json = (status: number, body: unknown): Response =>
     status,
   });
 
-const makeStore = (): ReturnType<typeof configureStore> =>
-  configureStore({
-    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(terrenoApi.middleware),
-    reducer: {
-      betterAuth: (state: {userId: string | null} = {userId: null}): {userId: string | null} =>
-        state,
-      [terrenoApi.reducerPath]: terrenoApi.reducer,
-    },
-  });
-
 const renderSkills = (): RenderResult => {
-  const store = makeStore();
+  const client = createApiClient({
+    authProvider: {getToken: async (): Promise<string | null> => "test-token"},
+    baseUrl: "http://localhost:4000",
+  });
   const Wrapper: React.FC<{children: ReactNode}> = ({children}) => (
-    <Provider store={store}>
+    <ApiClientProvider client={client}>
       <TerrenoProvider>
         <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>{children}</SafeAreaProvider>
       </TerrenoProvider>
-    </Provider>
+    </ApiClientProvider>
   );
   return render(<SkillsScreen />, {wrapper: Wrapper});
 };
@@ -85,17 +75,9 @@ describe("SkillsScreen", () => {
 
   beforeEach(() => {
     view = undefined;
-    // The app registers its Better Auth source in store/index; without one, rtk's JWT source
-    // finds no stored token and the request never reaches fetch.
-    setTokenSource({
-      getToken: async (): Promise<string | null> => "test-token",
-      getUserId: async (): Promise<string | null> => "user-1",
-      onAuthChange: (): (() => void) => (): void => {},
-    });
   });
 
   afterEach(() => {
-    setTokenSource(undefined);
     view?.unmount();
     (globalThis.fetch as unknown as {mockRestore?: () => void}).mockRestore?.();
   });

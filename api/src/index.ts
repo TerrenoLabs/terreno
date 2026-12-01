@@ -71,6 +71,7 @@ export {
 } from "./consentStatus";
 export * from "./envConfigurationPlugin";
 export * from "./errors";
+export {type ErrorTrackingOptions, initErrorTracking, redactSensitiveEvent} from "./errorTracking";
 export * from "./expressServer";
 export {
   FRAMEWORK_MODEL_PUBLIC_NAMES,
@@ -82,16 +83,29 @@ export * from "./githubAuth";
 export * from "./httpClient";
 export * from "./logger";
 export {
+  type McpRequestLogAppOption,
+  type ResolvedMcpRequestLogOptions,
+  resolveMcpRequestLogOption,
+} from "./mcp/adminTracking";
+export {
   extractAuthFromHeaders,
   extractUserFromHeaders,
   type MCPAuthContext,
   type MCPAuthResult,
 } from "./mcp/auth";
+export {type CanUseMcpToolOptions, canUseMcpTool} from "./mcp/grantAccess";
 export {addMcpOAuthRoutes, type McpOAuthRoutesOptions} from "./mcp/oauth";
 export {
   buildAuthorizationServerMetadata,
   buildProtectedResourceMetadata,
+  MCP_OAUTH_GRANT_PRESETS,
   type McpOAuthAppOption,
+  type McpOAuthClientIdMetadataDocumentsOption,
+  type McpOAuthConsentOption,
+  type McpOAuthGrant,
+  type McpOAuthGrantAccess,
+  type McpOAuthGrantPreset,
+  type McpOAuthMetadataFetch,
   type McpOAuthOptions,
   type ResolvedMcpOAuthOptions,
   resolveMcpOAuthOption,
@@ -109,10 +123,14 @@ export {generateInputSchema, generateToolDescription} from "./mcp/schemaGenerato
 export {type MCPServerOptions, mountMCPServer} from "./mcp/server";
 export {
   addMcpServiceTokenRoutes,
+  createMcpServiceTokenRouter,
   MAX_ACTIVE_MCP_SERVICE_TOKENS,
+  MCP_SERVICE_TOKENS_ROUTE_PATH,
+  MCP_SERVICE_TOKENS_SYNC_COLLECTION,
   type McpServiceTokenRoutesOptions,
   type McpServiceTokensAppOption,
   resolveMcpServiceTokensOption,
+  toPublicMcpServiceToken,
 } from "./mcp/serviceTokens";
 export {
   generateAllTools,
@@ -125,10 +143,12 @@ export type {
   MCPMethod,
   MCPRegistryEntry,
   MCPRequest,
+  MCPToolAccess,
   MCPToolArgs,
   MCPToolResult,
 } from "./mcp/types";
 export * from "./middleware";
+export * from "./migrations/builtin/mcpServiceTokenStringIds";
 export * from "./migrations/generate";
 export * from "./migrations/load";
 export * from "./migrations/lock";
@@ -139,9 +159,12 @@ export * from "./models/consentForm";
 export * from "./models/consentResponse";
 export {McpOAuthAuthorization} from "./models/mcpOAuthAuthorization";
 export {McpOAuthClient} from "./models/mcpOAuthClient";
+export {McpOAuthConsentAttempt} from "./models/mcpOAuthConsentAttempt";
 export {McpOAuthRevokedFamily} from "./models/mcpOAuthRevokedFamily";
 export {McpOAuthFamilyRevokedError, McpOAuthToken} from "./models/mcpOAuthToken";
+export {McpRequestLog} from "./models/mcpRequestLog";
 export * from "./models/mcpServiceToken";
+export {McpToolSetting} from "./models/mcpToolSetting";
 export * from "./models/notification";
 export * from "./models/notificationPreference";
 export * from "./models/versionConfig";
@@ -247,30 +270,10 @@ export {
 } from "./realtime/changeStreamWatcher";
 export {matchesQuery} from "./realtime/queryMatcher";
 export {
-  addQuerySubscription,
-  clearQueryStore,
-  computeQueryId,
-  getQuerySubscriptionsForCollection,
-  removeAllSocketQueries,
-  removeQuerySubscription,
-} from "./realtime/queryStore";
-export {
   installRealtimeSocketHandlers,
-  MAX_DOCUMENT_SUBSCRIPTIONS,
-  MAX_MODEL_SUBSCRIPTIONS,
-  MAX_QUERY_SUBSCRIPTIONS,
   RealtimeApp,
   type RealtimeSocketLike,
 } from "./realtime/realtimeApp";
-export {
-  clearRealtimeRegistry,
-  findRegistryEntryByCollection,
-  findRegistryEntryByRoutePath,
-  getRealtimeRegistry,
-  type RealtimeRegistryEntry,
-  registerRealtime,
-  updateRealtimeRegistryOptions,
-} from "./realtime/registry";
 export {
   DEFAULT_SESSION_REVALIDATION_INTERVAL_MS,
   loadFullUserForSocket,
@@ -297,14 +300,7 @@ export {
   type SocketDataBag,
   type SocketWithDecodedToken,
 } from "./realtime/socketUser";
-export type {
-  ChangeStreamConfig,
-  DocumentSubscription,
-  QuerySubscription,
-  RealtimeAppOptions,
-  RealtimeConfig,
-  RealtimeEvent,
-} from "./realtime/types";
+export type {ChangeStreamConfig, RealtimeAppOptions} from "./realtime/types";
 export * from "./requestContext";
 export {
   type DescribeModelForRouterOptions,
@@ -347,11 +343,15 @@ export * from "./terrenoPlugin";
 export * from "./transformers";
 export * from "./types/consentForm";
 export * from "./types/consentResponse";
+export type * from "./types/mcpAdmin";
 export type {
   McpOAuthAuthorizationDocument,
   McpOAuthAuthorizationStatus,
   McpOAuthClientDocument,
   McpOAuthConfidentialClientOptions,
+  McpOAuthConsentAttemptDocument,
+  McpOAuthConsentAttemptKind,
+  McpOAuthMetadataDocumentClient,
   McpOAuthRevokedFamilyDocument,
   McpOAuthTokenDocument,
   McpOAuthTokenEndpointAuthMethod,

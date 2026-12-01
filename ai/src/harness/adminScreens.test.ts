@@ -1,14 +1,21 @@
 import {afterAll, beforeAll, describe, expect, it} from "bun:test";
 
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
-import {AI_HARNESS_GROUP, HARNESS_APPROVALS_SCREEN, harnessAdminScreens} from "./adminScreens";
+import {
+  AI_HARNESS_GROUP,
+  HARNESS_APPROVALS_SCREEN,
+  HARNESS_RUNS_SCREEN,
+  harnessAdminScreens,
+} from "./adminScreens";
 import {Harness, HarnessApp} from "./harness";
 
 describe("harnessAdminScreens", () => {
-  it("lists the approvals inbox in the AI Harness group", () => {
+  it("lists the approvals inbox and runs screen in the AI Harness group", () => {
     expect(harnessAdminScreens()).toEqual([
       {displayName: "Approvals", group: AI_HARNESS_GROUP, name: HARNESS_APPROVALS_SCREEN},
+      {displayName: "Runs", group: AI_HARNESS_GROUP, name: "harness-runs"},
     ]);
+    expect(HARNESS_RUNS_SCREEN).toBe("harness-runs");
     expect(HARNESS_APPROVALS_SCREEN).toBe("harness-approvals");
     expect(AI_HARNESS_GROUP).toBe("AI Harness");
   });

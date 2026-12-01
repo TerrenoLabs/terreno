@@ -1,6 +1,7 @@
 const {getDefaultConfig} = require("expo/metro-config");
 const path = require("path");
 const fs = require("fs");
+const {applyCiMetroWorkerCap, resolveMetroFromSource} = require("../scripts/ci/metroFromSource");
 
 // Find the project and monorepo workspace directories
 const projectRoot = __dirname;
@@ -15,7 +16,6 @@ const config = getDefaultConfig(projectRoot);
 const monorepoPackages = {
   "@terreno/ui": path.resolve(monorepoRoot, "ui"),
   "@terreno/admin-frontend": path.resolve(monorepoRoot, "admin-frontend"),
-  "@terreno/rtk": path.resolve(monorepoRoot, "rtk"),
 };
 
 // 1. Watch the local app folder, and only the shared packages (limiting the scope and speeding it
@@ -106,6 +106,11 @@ const backendOnlyModules = [
 const jspdfNativeStub = path.resolve(__dirname, "jspdf-native-stub.js");
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  const fromSource = resolveMetroFromSource({moduleName, monorepoRoot});
+  if (fromSource) {
+    return {type: "sourceFile", filePath: fromSource};
+  }
+
   // jspdf uses browser/node APIs (latin1 encoding, Buffer) unavailable in Hermes —
   // stub it on native, force ESM build on web (CJS entry uses AMD require() Metro can't parse).
   if (moduleName === "jspdf") {
@@ -198,5 +203,9 @@ config.server.rewriteRequestUrl = (requestUrl) => {
 
   return rewrittenUrl;
 };
+
+// CI containers report the host's CPU count, so Metro would start far more transform workers than
+// the executor has cores and cold exports run out of memory. Cap the pool at the executor's size.
+applyCiMetroWorkerCap(config);
 
 module.exports = config;

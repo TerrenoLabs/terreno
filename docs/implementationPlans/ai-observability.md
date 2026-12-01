@@ -1,9 +1,9 @@
 # Implementation Plan: AI observability (Langfuse replacement, pluggable)
 
-**Status:** Approved  
+**Status:** In progress — Phases 1, 2 (except live-sampling execution) and 4 shipped incl. feedback (#1726); Phase 3 analytics screens, Langfuse adapter and OTel sink not started (verified 2026-11-30)  
 **Roadmap:** Area=`ai`, Target=`Future`, Impact=`Feature`  
 **Created:** 2026-08-24  
-**Updated:** 2026-10-02 (domain-neutral RBAC and prompt relationship hub approved)
+**Updated:** 2026-10-17 (review batches and judge agreement shipped)
 **Owner:** unassigned  
 **Branch:** `cursor/ai-observability-ip-64ca`  
 **Task list:** [docs/tasks/ai-observability.md](../tasks/ai-observability.md)  
@@ -11,9 +11,23 @@
 **Linear:** none  
 **Roadmap issue:** none yet (handoff after Approved)
 
-**Depends on:** current `@terreno/ai` (`AIService`, `AIRequest`, `LangfuseApp`, `AIAdminApp`).
+**Depends on:** current `@terreno/ai` (`AIService`, `AIRequest`, `AIAdminApp`).
 
-**Related:** [terreno-langfuse-integration.md](./terreno-langfuse-integration.md) (`LangfuseApp` stays). [FH-48](https://linear.app/flourish-health/issue/FH-48/ai-improvements).
+**Related:** [FH-48](https://linear.app/flourish-health/issue/FH-48/ai-improvements).
+
+> **Amended 2026-10-20:** Langfuse support was removed from `@terreno/ai` ([#1601](https://github.com/TerrenoLabs/terreno/pull/1601)).
+> `LangfuseApp`, the `langfuse` primary, Langfuse sinks and adapters, and **Open in Langfuse** are
+> dropped. Every Langfuse mention below is superseded; the local plane is the only prompt, dataset,
+> experiment, and review primary, and OTel stays the optional extra sink.
+
+> **Amended 2026-10-24:** Review batches and judge agreement shipped on top of the Phase 1 review
+> queue. A batch (`ObsReviewBatch`) groups recent traces against one human question set;
+> `ObsReviewItem.batchId` links its items (indexed with `status`). Routes:
+> `GET/POST /review/batches`, `GET /review/batches/:id`, and
+> `POST /review/batches/:id/judgeRuns`, which runs an LLM judge (`ObsJudgeRun`) over the batch and
+> reports overall and per-question agreement with the human answers. `GET /review` accepts
+> `batchId`. The review item screen walks a batch's pending and in-progress items with Y / N /
+> Enter / S shortcuts. See [AI observability](../explanation/ai-observability.md).
 
 ## Goal
 
@@ -36,7 +50,6 @@ schema or route is rewritten later.
 
 ## Non-goals
 
-- Removing or rewriting `LangfuseApp`.
 - `admin-spa` screens (spa already embeds `admin-frontend` widgets).
 - First-class Braintrust, Helicone, LangSmith, Weave, Opik, Portkey adapters (document how they fit; do not code stubs).
 - Langfuse **annotation queues** as `reviewQueue.primary` (local Mongo queue only).
@@ -108,7 +121,7 @@ schema or route is rewritten later.
 | Q64 | Existing roles | Auditor receives read/list through the existing read-only sentinel; Super Admin receives all; Admin is seeded with full observability access |
 | Q65 | Existing admin users | Legacy `admin: true` remains a full-access fallback. RBAC-only users receive exactly their granted observability actions |
 | Q66 | Prompt description | Prompt metadata gains an optional consumer-authored description. Folder remains consumer-defined |
-| Q67 | Prompt hub | Prompt detail shows description plus related traces and experiments. Live relationships are derived from stored prompt name/version evidence rather than manually maintained usage records |
+| Q67 | Prompt hub | Prompt detail shows description, related traces and experiments, and `usedBy` (other prompts whose saved text contains `{{> this name}}`, capped like those relationships). The version editor inserts `{{> name}}` from a modal. Live relationships are derived from stored prompt name/version evidence rather than manually maintained usage records |
 
 ### Competitor coverage (why the SDK is split)
 
@@ -408,7 +421,7 @@ RBAC, the legacy `admin: true` check remains the compatibility path.
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| POST | `/traces/:id/feedback` | **IsAuthenticated** (owner or admin). Thumbs / outcome / flag-for-dataset → ScoreSinks; optional review enqueue |
+| POST | `/traces/:id/feedback` | **IsAuthenticated**, trace owner only (admins score through `/traces/:id/scores`; changed in `docs/plans/2026-11-17-ai-user-feedback.md`, Q6). Thumbs + comment / outcome / passive signal / flag-for-dataset → ScoreSinks; review enqueue with `feedbackReview` |
 | POST | `/traces/add-to-dataset` | `{datasetId, traceIds[]}`. Copies I/O; `origin: "trace"`; sensitive traces forced to `proofread: false` (Q43) |
 | CRUD | `/datasets` + `/datasets/:id/items` | Item PATCH for expectedOutput / tags / outcomeClass / proofread |
 | POST | `/datasets/:id/import` | JSON or CSV upload; validates against `inputSchemaPromptName` when set. CSV: `text/csv` body or `{format: "csv", content}` |
@@ -487,7 +500,7 @@ not authorization.
 
 The prompt detail screen is the relationship hub:
 
-- Overview shows folder, tags, optional description, and current production/latest versions.
+- Overview shows folder, tags, optional description, current production/latest versions, and the prompts that reference this one.
 - Versions keeps the immutable editor and history.
 - Traces lists calls related to this prompt and supports version filtering.
 - Experiments lists runs related to this prompt without loading unrelated experiments.
@@ -495,6 +508,23 @@ The prompt detail screen is the relationship hub:
 
 Folders, descriptions, tags, and role names remain consumer-defined. Terreno introduces no
 clinical, finance, or other domain vocabulary.
+
+### Review batches and judge agreement (shipped)
+
+Human evaluators can carry a reviewer-facing `question` per dimension; the review item screen
+renders them as segmented **Yes** / **No** controls in a fixed left column, with web shortcuts (`Y`, `N`, `Enter`, `S`).
+
+| Screen | Name | Behavior |
+| --- | --- | --- |
+| Review batches | `ai-review-batches` | Pick a question set (human evaluator) and optional prompt; **Grab 10 recent traces** creates a fixed batch of successful traces not yet batched for that question set |
+| Review batch | `ai-review-batch` | Answered count; **Answer N remaining** opens the next pending or in-progress item; run an LLM judge over the batch; per-judge overall and per-question agreement with human answers; disagreement list |
+
+Batch items set `batchId` on the review item screen, which then walks only that batch's pending
+and in-progress items and returns to the batch at zero. Routes: `GET/POST
+/ai/observability/review/batches`, `GET /ai/observability/review/batches/:id`, `POST
+/ai/observability/review/batches/:id/judgeRuns`, and `batchId` on `GET /ai/observability/review`.
+Models: `ObsReviewBatch`, `ObsJudgeRun`, and `ObsReviewItem.batchId` (indexed with `status`).
+Behavior is documented in `docs/explanation/ai-observability.md` and `docs/reference/ai.md`.
 
 ## Example app
 
@@ -624,7 +654,7 @@ the traces and experiments that use it.
 - [ ] Import JSON and add-from-trace (single and bulk) validate against the bound prompt's `inputSchema` and retain `sourceTraceId`.
 - [ ] An experiment compares 2–3 versions on a dataset, always via `BackgroundTask` locally (even for one item), reports gate pass/fail plus outliers and low-confidence items, and floats failed items to the top of the side-by-side table.
 - [ ] Promote returns 409 and renders disabled while any gate fails; with gates passing it moves the production label after an explicit confirm.
-- [ ] Owner `POST feedback` (thumbs down + flagDataset) writes a `user-feedback` score and sets `flaggedForDataset`; a non-owner non-admin gets 403.
+- [x] Owner `POST feedback` (thumbs down + flagDataset) writes a `user-feedback` score and sets `flaggedForDataset`; a non-owner gets 403 (shipped by `docs/plans/2026-11-17-ai-user-feedback.md`).
 - [ ] The wizard's pre-run estimate reports generation count and USD before the run starts.
 
 ### Phase 3

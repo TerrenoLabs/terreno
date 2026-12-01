@@ -95,7 +95,6 @@ Published together from [`.github/workflows/publish-on-tag.yml`](.github/workflo
 - **api/** — REST API framework for Express/Mongoose (modelRouter, auth, OpenAPI) (published as `@terreno/api`)
 - **test/** — Shared Bun test helpers, MongoDB preload utilities, and HTTP fixtures (published as `@terreno/test`)
 - **ui/** — React Native UI component library for iOS, Android, and web (published as `@terreno/ui`)
-- **rtk/** — OpenAPI SDK, Better Auth Redux, and feature flags for Terreno frontends (published as `@terreno/rtk`; **deprecated for collection data sync**)
 - **admin-backend/** — Admin panel backend plugin for `@terreno/api` (published as `@terreno/admin-backend`)
 - **admin-frontend/** — Admin panel frontend screens for `@terreno/api` backends (published as `@terreno/admin-frontend`)
 - **admin-spa/** — Standalone admin SPA (Expo Router web) plus Express serve plugin (published as `@terreno/admin-spa`)
@@ -107,7 +106,7 @@ Published together from [`.github/workflows/publish-on-tag.yml`](.github/workflo
 - **jobs/** — Durable background jobs plugin for `@terreno/api` (published as `@terreno/jobs`)
 - **create-terreno-app/** — Scaffold CLI for a deployable full-stack Terreno app (published as unscoped `create-terreno-app`)
 - **mcp-server/** — MCP server that gives coding agents Terreno docs, codegen tools, and prompts (published as `@terreno/mcp`)
-- **syncdb/** — Local-first data layer with TinyBase, durable outbox, and delta sync (published as `@terreno/syncdb`)
+- **syncdb/** — Frontend data layer: local-first collections (TinyBase, durable outbox, delta sync), request client with generated API hooks, auth session, and feature flags (published as `@terreno/syncdb`)
 
 Workspace apps (not published): **example-backend/**, **example-frontend/**, **demo/**.
 
@@ -124,21 +123,21 @@ Workspace apps (not published): **example-backend/**, **example-frontend/**, **d
               |                               |
      /openapi.json                    sync protocol
               |                               |
-     RTK Query SDK Codegen            @terreno/syncdb
-     (non-synced routes)              (collection CRUD)
+     terreno-syncdb-codegen            terreno-syncdb-codegen
+     --api-out (non-synced routes)    --out (synced collections)
               |                               |
                            FRONTEND
-  @terreno/rtk                         @terreno/syncdb
-  - Generated hooks (auth, admin, AI)  - useQuery / useMutate (local-first)
-  - Better Auth session Redux          - Offline outbox + conflict UI
-  - Feature flags + sockets
+                       @terreno/syncdb
+  - Request client + generated hooks   - useQuery / useMutate (local-first)
+  - SessionProvider / useSession       - Offline outbox + conflict UI
+  - Feature flags on the sync socket
                               +
   @terreno/ui
   - React Native components (Box, Button, TextField, etc.)
   - TerrenoProvider for theming
 ```
 
-New collection CRUD uses `@terreno/syncdb`. Keep `@terreno/rtk` for the generated OpenAPI SDK (non-synced routes), Better Auth session Redux, feature flags, and sockets. Migration: [migrate-rtk-to-syncdb.md](docs/how-to/migrate-rtk-to-syncdb.md).
+`@terreno/syncdb` is the only frontend data layer. Terreno 58 removed `@terreno/rtk` and Redux; upgrade with [migrate-rtk-to-syncdb.md](docs/how-to/migrate-rtk-to-syncdb.md).
 
 ## Live examples
 
@@ -218,12 +217,17 @@ If you still call `GET …/feature-flags/evaluate`, migrate using [Add feature f
 Shipped vs planned work is tracked in [ROADMAP.md](ROADMAP.md). Web SSR and
 consumer-installable `/terreno-*` packaging are not shipped yet.
 
-## Contributing
+## How to contribute
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, and pull request expectations.
-Read our [Code of Conduct](CODE_OF_CONDUCT.md) and report security issues via
-[SECURITY.md](SECURITY.md) (do not open public issues for vulnerabilities).
-Community: [GitHub Discussions](https://github.com/TerrenoLabs/terreno/discussions).
+1. **Talk first.** Quick questions and half-formed ideas go in Slack `#terreno`. Anything worth tracking moves to GitHub.
+2. **Need something for an upcoming feature?** Open an [Idea discussion](https://github.com/TerrenoLabs/terreno/discussions/new?category=ideas) with the problem, the feature it unblocks, and when you need it. If it changes a public API or package, open an [RFC](https://github.com/TerrenoLabs/terreno/discussions/new?category=rfcs) instead.
+3. **Check what's coming.** [ROADMAP.md](ROADMAP.md) is generated from the [roadmap board](https://github.com/orgs/TerrenoLabs/projects/1). Comment on the existing tracking issue instead of starting a new thread.
+4. **Bigger changes get an IP first.** A new package, new public API, cross-package change, or breaking change needs an [implementation plan](docs/implementationPlans/README.md) that's reviewed before coding starts. Discuss it on the IP's PR.
+5. **Small, clear work goes straight to code.** File a [work item](https://github.com/TerrenoLabs/terreno/issues/new?template=work_item.yml) or open a draft PR from `master`. Include tests (the coverage gate is 95%) and a `changelog/unreleased/<feature>.md` file.
+6. **Bugs** go in a [bug report](https://github.com/TerrenoLabs/terreno/issues/new?template=bug_report.yml). **Security issues** follow [SECURITY.md](SECURITY.md) and never go in a public issue.
+7. **Agent pipeline.** `npx skills add TerrenoLabs/terreno-skills` installs Grow → Pick ⇄ Roast → Brew → Taste. Changes to those skills go in [terreno-skills](https://github.com/TerrenoLabs/terreno-skills).
+
+Setup, commands, and conventions are in [CONTRIBUTING.md](CONTRIBUTING.md). Please follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

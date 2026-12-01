@@ -1,6 +1,7 @@
 # Test isolation in Bun suites
 
-`bun test` runs every test file of a package in one process. `mock.module` replaces a
+`bun test` runs every test file of a package, or of one [shard](test-sharding.md) of it,
+in one process. `mock.module` replaces a
 module for that whole process, and `mock.restore()` does not undo it. A test that
 mocks a module can pass on its own, then break other files, or be broken by them,
 when the whole package runs. CI always runs the whole package, so this kind of
@@ -29,6 +30,17 @@ bun run check:test-isolation            # vs merge-base with origin/master
    example `src/tests/bunSetup.ts`) so every file sees the same module.
 4. **Mark an identical mock.** When the call matches the preload exactly, put
    `// isolation-safe: <reason>` on the line above it.
+
+## Tests that need a specific Mongo topology
+
+The api preload connects to whatever Mongo the environment provides: a standalone server
+on CircleCI, and often a replica set on a dev machine. A test that depends on the
+topology (Mongo transactions need a replica set; a "transactions unsupported" path needs a
+standalone) goes in `api/src/isolated/<name>.isolated.ts` and calls
+`useMongoTopology({topology: "replicaSet" | "standalone"})` from
+`api/src/tests/mongoTopology.ts`. It swaps the default mongoose connection to a fresh
+in-memory server for that process only. `bun run test`, `test:ci`, `test:agent`, and
+`test:coverage` all run isolated files.
 
 ## Why a ratchet
 

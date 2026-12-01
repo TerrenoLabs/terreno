@@ -7,7 +7,7 @@
     "url": "https://github.com/TerrenoLabs/terreno/issues"
   },
   "dependencies": {
-    "@modelcontextprotocol/express": "^2.0.0",
+    "@modelcontextprotocol/express": "^2.0.1",
     "@modelcontextprotocol/node": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "@sentry/bun": "catalog:",
@@ -43,10 +43,20 @@
       "default": "./dist/bootstrap.js",
       "types": "./dist/bootstrap.d.ts"
     },
+    "./local-tool-names": {
+      "bun": "./dist/local/localToolNames.js",
+      "default": "./dist/local/localToolNames.js",
+      "types": "./dist/local/localToolNames.d.ts"
+    },
     "./local-tools": {
       "bun": "./dist/local/localTools.js",
       "default": "./dist/local/localTools.js",
       "types": "./dist/local/localTools.d.ts"
+    },
+    "./project-root": {
+      "bun": "./dist/local/projectRoot.js",
+      "default": "./dist/local/projectRoot.js",
+      "types": "./dist/local/projectRoot.d.ts"
     },
     "./search": {
       "bun": "./dist/search/docIndex.js",
@@ -93,19 +103,21 @@
     "compile": "NODE_OPTIONS=--max-old-space-size=8192 tsc",
     "compile:watch": "tsc -w",
     "dev": "bun --watch src/index.ts",
-    "lint": "biome check src/",
-    "lint:fix": "biome check --write src/",
-    "lint:unsafefix": "biome check --fix --unsafe src/",
+    "lint": "biome check src/ e2e/",
+    "lint:fix": "biome check --write src/ e2e/",
+    "lint:unsafefix": "biome check --fix --unsafe src/ e2e/",
     "prepublishOnly": "bun run build",
+    "smoke": "bun e2e/smoke.ts",
     "start": "bun dist/index.js",
     "sync-package-guidelines": "bun run scripts/sync-package-guidelines.ts",
     "sync-ui-docs": "cp ../demo/ui-types-documentation.json src/docs/ 2>/dev/null || true",
     "sync-versioned-docs": "bun run scripts/sync-versioned-docs.ts",
-    "test": "bun test --max-concurrency=1 src/",
-    "test:agent": "AGENT=1 bun test --only-failures --max-concurrency=1 src/",
-    "test:ci": "bun test --max-concurrency=1 src/",
-    "test:coverage": "bun run ../scripts/check-coverage.ts"
+    "test": "bun ../scripts/test-shards.ts -- --max-concurrency=1 src/",
+    "test:agent": "AGENT=1 bun ../scripts/test-shards.ts -- --only-failures --max-concurrency=1 src/",
+    "test:ci": "bun ../scripts/test-shards.ts -- --max-concurrency=1 src/",
+    "test:coverage": "bun run ../scripts/check-coverage.ts",
+    "typecheck": "NODE_OPTIONS=--max-old-space-size=8192 tsc -p tsconfig.typecheck.json"
   },
   "type": "module",
-  "version": "57.20.0"
+  "version": "58.3.2"
 }

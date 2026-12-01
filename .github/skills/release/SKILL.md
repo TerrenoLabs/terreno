@@ -6,6 +6,7 @@ description: >-
   changelog pull request that the Bot merge workflow lands and tags once CI is
   green (or merge and tag it by hand when it cannot), and monitor the CircleCI
   publish until every package is on npm. Trigger with /release.
+disable-model-invocation: true
 ---
 # Release Terreno
 
@@ -15,7 +16,7 @@ One `/release` finishes the release. Do not stop after opening a pull request or
 
 - Pushing a tag matching `X.Y.Z` (no `v` prefix, e.g. `57.10.0`) triggers CircleCI `publish-release` (`.circleci/continue-config.yml`). That job checks upgrade notes, compiles once, publishes in parallel, bumps package versions on master, and notifies Zoom. For stable `X.Y.Z` tags it also runs `deploy-demo`.
 - `.github/workflows/publish-on-tag.yml` is `workflow_dispatch` only. Do not dispatch it after CircleCI has published: npm versions are immutable, so a second publish of the same version fails.
-- CircleCI publishes these packages, all at the same version: `@terreno/api`, `@terreno/test`, `@terreno/blocks`, `@terreno/ui`, `@terreno/rtk`, `@terreno/admin-backend`, `@terreno/admin-frontend`, `@terreno/admin-spa`, `@terreno/ai`, `@terreno/api-health`, `@terreno/announcements`, `@terreno/comms`, `@terreno/feature-flags`, `@terreno/jobs`, `create-terreno-app`, `@terreno/mcp`, `@terreno/syncdb`. (`demo`, the example apps, and `@terreno/cli` are not in that job.)
+- CircleCI publishes these packages, all at the same version: `@terreno/api`, `@terreno/test`, `@terreno/blocks`, `@terreno/ui`, `@terreno/admin-backend`, `@terreno/admin-frontend`, `@terreno/admin-spa`, `@terreno/ai`, `@terreno/api-health`, `@terreno/announcements`, `@terreno/comms`, `@terreno/feature-flags`, `@terreno/jobs`, `create-terreno-app`, `@terreno/mcp`, `@terreno/syncdb`. (`demo`, the example apps, and `@terreno/cli` are not in that job.)
 - `publish-release` runs `bun run check:upgrade-docs` against the tag first. That check fails the release when the tag's `CHANGELOG.md` has a `### Breaking`, `### Changed`, `### Deprecated`, or `### Removed` section for the version but `mcp-server/src/docs/upgrades/<version>.md` is missing. The assembled changelog and the upgrade note must already be on master.
 - Prerelease tags (`-beta`, `-alpha`) publish to their prerelease npm dist-tag and skip the master version bump. `deploy-demo` runs only for tags with no prerelease suffix.
 - GitHub releases start as **drafts**. This repo has immutable releases on, so publishing a release locks its assets and GitHub answers `422` to any later upload. For `X.Y.0` tags, CircleCI `archive-docs-version` attaches `docs-site.tar.gz` to the draft, publishes the release, then commits the docs snapshot (`chore: cut docs version X.Y.0`) to master. For patch and prerelease tags, `publish-github-release` publishes the draft after `publish-release`. Never publish the draft yourself: that locks the release before the archive is attached. Do not dispatch the GitHub publish workflow to cut docs.
@@ -60,7 +61,7 @@ Scan the diff and PR bodies for anything a consumer must act on:
 - Removed or renamed exports — check the export surface directly:
 
   ```bash
-  git diff <last-tag>..HEAD -- api/src/index.ts ui/src/index.tsx rtk/src/index.ts blocks/src/index.ts ai/src/index.ts
+  git diff <last-tag>..HEAD -- api/src/index.ts ui/src/index.tsx syncdb/src/index.ts blocks/src/index.ts ai/src/index.ts
   ```
 
 - Changed function signatures or component prop types in published packages.
@@ -102,7 +103,7 @@ Rules:
 
 - Lead with breaking changes, then features, then fixes. Omit empty sections.
 - `[coverage]`, `[alignRules]`, lockfile updates, `update-dependencies` bumps, and similar mechanical commits go in the collapsed **Tests & housekeeping** section, one line each.
-- Expo SDK, React Native, and other `isFingerprintSkip` packages are **not** bumped by `update-dependencies`. Include those native upgrades in this release (see `upgrading-expo`).
+- Expo SDK, React Native, and other `isFingerprintSkip` packages are **not** bumped by `update-dependencies`. Include those native upgrades in this release (see the upstream `upgrading-expo` skill: `npx skills add expo/skills`).
 - Merge commits that belong to one feature (e.g. an IP/plan commit plus its implementation) into a single bullet.
 - Describe user-facing impact, not implementation detail. Keep `(#123)` PR references — GitHub autolinks them.
 - Save the notes to `/tmp/release-notes.md`. They are posted in Step 6, after the changelog pull request is on master.
@@ -117,7 +118,7 @@ Before creating the tag:
 2. Run `bun run changelog:assemble X.Y.Z`. That command uses today's ISO date via Luxon (`DateTime.now().toISODate()`), folds fragments into a new `## [X.Y.Z] - YYYY-MM-DD` section in [`CHANGELOG.md`](../../CHANGELOG.md), leaves `## [Unreleased]` as a pointer at `changelog/unreleased/`, and deletes the assembled fragment files. It also regenerates the example app's what's new data (`example-frontend/constants/whatsNew.generated.json`); if you edit `CHANGELOG.md` afterwards (for example to add an upgrade note line), rerun `bun run whats-new:generate`. Commit it with `CHANGELOG.md`, or `bun run check:whats-new` fails in CI.
 3. Confirm the new version section is **non-empty** and grouped under Keep a Changelog headings.
 4. If the new section has a `### Breaking`, `### Changed`, `### Deprecated`, or `### Removed` heading, write `mcp-server/src/docs/upgrades/X.Y.Z.md` **in the same commit as the assembled changelog**, using the template in [`mcp-server/src/docs/upgrades/README.md`](../../mcp-server/src/docs/upgrades/README.md). Add a changelog line `Upgrade note: [\`mcp-server/src/docs/upgrades/X.Y.Z.md\`](mcp-server/src/docs/upgrades/X.Y.Z.md).` under the version heading. The tag-time upgrade-docs check fails the release without the file. Verify locally with `bun run check:upgrade-docs X.Y.Z`.
-5. If this skill (or another `.rulesync/` source) needs to change, prefer a separate pull request so **Bot merge** can land the release; otherwise edit `.rulesync/` in this same commit, run `bun run rules`, then run `bun run skills:sync` so `skills/release/SKILL.md` matches. `bun run rules:check` must pass. Commit the generated copies in the changelog pull request.
+5. If this skill (or another `.rulesync/` source) needs to change, prefer a separate pull request so **Bot merge** can land the release; otherwise edit `.rulesync/` in this same commit, run `bun run rules`. `bun run rules:check` must pass. Commit the generated copies in the changelog pull request.
 
 ## Step 5c: Open the changelog pull request and merge it when CI is green (required)
 
@@ -224,7 +225,7 @@ Create the draft right after the tag push. The CI jobs that need it wait up to 1
 2. Verify every package CircleCI publishes is live on npm (allow a couple of minutes of registry lag):
 
    ```bash
-   for p in @terreno/api @terreno/test @terreno/blocks @terreno/ui @terreno/rtk @terreno/admin-backend @terreno/admin-frontend @terreno/admin-spa @terreno/ai @terreno/api-health @terreno/announcements @terreno/comms @terreno/feature-flags @terreno/jobs create-terreno-app @terreno/mcp @terreno/syncdb; do
+   for p in @terreno/api @terreno/test @terreno/blocks @terreno/ui @terreno/admin-backend @terreno/admin-frontend @terreno/admin-spa @terreno/ai @terreno/api-health @terreno/announcements @terreno/comms @terreno/feature-flags @terreno/jobs create-terreno-app @terreno/mcp @terreno/syncdb; do
      echo "$p: $(npm view "$p" version)"
    done
    ```
@@ -235,7 +236,7 @@ Create the draft right after the tag push. The CI jobs that need it wait up to 1
 
 4. **Announce breaking changes or deprecations** — post a [Discussions → Announcements](https://github.com/TerrenoLabs/terreno/discussions/categories/announcements) thread summarizing what changed, linking the `## Breaking changes` section of the release notes, the matching `CHANGELOG.md` entry, and the upgrade note in `mcp-server/src/docs/upgrades/$VERSION.md` when one exists.
 
-5. After editing this skill or other `.rulesync/` sources, run `bun run rules` and `bun run skills:sync`, and confirm `bun run rules:check` passes. That edit belongs in the Step 5c pull request, before the tag.
+5. After editing this skill or other `.rulesync/` sources, run `bun run rules`, and confirm `bun run rules:check` passes. That edit belongs in the Step 5c pull request, before the tag.
 
 ## Step 8: If a publish job fails
 

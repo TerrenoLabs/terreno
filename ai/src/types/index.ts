@@ -122,6 +122,8 @@ export type GptHistoryPromptStatus = "streaming" | "complete" | "error";
 export interface GptHistoryPrompt {
   model?: string;
   rating?: "up" | "down";
+  /** Observability trace id of an assistant reply (written by the chat turn). */
+  traceId?: string;
   /** Set on assistant replies produced by /gpt/prompt. "streaming" while partial text is persisted. */
   status?: GptHistoryPromptStatus;
   /** Identifies one /gpt/prompt reply so resume clients can follow it. */
@@ -154,6 +156,10 @@ interface GptHistoryPendingAskState {
 /** The ask a history is waiting on. At most one per history. */
 export type GptHistoryPendingAsk = Ask & GptHistoryPendingAskState;
 
+/**
+ * Synced through @terreno/syncdb with the default ObjectId `_id`; sync clients that create
+ * histories configure `idFormats: {"gpt/histories": "objectId"}`.
+ */
 export interface GptHistoryDocument extends mongoose.Document<mongoose.Types.ObjectId> {
   created: Date;
   deleted: boolean;
@@ -215,6 +221,8 @@ export interface GenerateObservabilityOptions {
   sensitive?: boolean;
   sessionId?: string;
   skipTrace?: boolean;
+  /** Id to store the trace under (from `createTraceId()`), so the caller can return it for feedback. */
+  traceId?: string;
 }
 
 export interface GenerateTextOptions extends GenerateObservabilityOptions {
@@ -484,7 +492,7 @@ export interface GptRouteOptions {
   uiBlocks?: boolean | UiBlocksOptions;
   /**
    * App-wide default system prompt, put first in every chat turn's system prompt (before the
-   * Langfuse prompt, project context, and the request's `systemPrompt`). An admin `promptName`
+   * registry prompt, project context, and the request's `systemPrompt`). An admin `promptName`
    * override replaces it. A function that throws is logged and the turn continues without it.
    */
   defaultSystemPrompt?: DefaultSystemPrompt;
@@ -499,9 +507,14 @@ export interface GptRouteOptions {
    * emits an SSE `{image}` event, and saves it on the assistant reply. Off by default.
    */
   imageGeneration?: ImageGenerationOptions;
-  /** Langfuse prompt name to load and use as the system prompt. Compiled with no variables.
-   * Falls back gracefully if Langfuse is not configured or the prompt is not found. */
-  langfuseSystemPromptName?: string;
+  /**
+   * Observability prompt registry name used as a system prompt layer, prepended after
+   * `defaultSystemPrompt`. The trace records the version. Skipped when no registry is registered,
+   * the label has no version, or an admin request selects `promptName`.
+   */
+  systemPromptName?: string;
+  /** Registry label read for `systemPromptName`. Defaults to `production`. */
+  systemPromptLabel?: string;
   /**
    * When `false` or the function returns `false`, prompts that include attachments are rejected.
    * Omit or pass `true` to leave uploads enabled.

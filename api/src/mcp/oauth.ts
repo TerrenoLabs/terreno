@@ -12,7 +12,15 @@ import mongoose from "mongoose";
 
 import {asyncHandler, type OpenApiMiddleware} from "../api";
 import {authenticateMiddleware, type User, type UserModel} from "../auth";
-import {BadRequestError, ConflictError, NotFoundError, UnauthorizedError} from "../errors";
+import type {BetterAuthInstance} from "../betterAuthSetup";
+import {isBetterAuthTwoFactorEnabled} from "../betterAuthTwoFactor";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+} from "../errors";
 import {logger} from "../logger";
 import {McpOAuthAuthorization} from "../models/mcpOAuthAuthorization";
 import {McpOAuthClient} from "../models/mcpOAuthClient";
@@ -25,6 +33,7 @@ import {
 } from "../models/mcpOAuthToken";
 import {MCP_SERVICE_TOKEN_PREFIX} from "../models/mcpServiceToken";
 import {createOpenApiBuilder} from "../openApiBuilder";
+import {createRouteRateLimitMiddleware} from "../rateLimit/routeRateLimit";
 import type {
   McpOAuthAuthorizationDocument,
   McpOAuthClientDocument,
@@ -33,12 +42,27 @@ import type {
 } from "../types/mcpOAuth";
 import {bearerFromHeaders, isCredentialEpochStale, userTokenEpoch} from "./auth";
 import {
+  ClientMetadataDocumentError,
+  type ClientMetadataDocumentResolver,
+  createClientMetadataDocumentResolver,
+} from "./oauthClientMetadataDocument";
+import {
   buildAuthorizationServerMetadata,
   buildProtectedResourceMetadata,
+  builtinConsentPath,
+  isCimdActive,
+  isCimdClientId,
+  isCimdClientRefused,
+  isCimdConsentActive,
+  isMcpOAuthActive,
   LOOPBACK_HOSTS,
+  MAX_CLIENT_NAME_LENGTH,
+  MAX_REDIRECT_URIS,
+  type McpOAuthGrant,
   PUBLIC_CLIENT_GRANT_TYPES,
   protectedResourceMetadataPath,
   type ResolvedMcpOAuthOptions,
+  redirectUriSchemeProblem,
   SUPPORTED_RESPONSE_TYPES,
   sendProtocolJson,
 } from "./oauthMetadata";
@@ -48,10 +72,10 @@ const USED_CODE_RETENTION_SECONDS = 60 * 60;
 
 const CODE_CHALLENGE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const CODE_VERIFIER_PATTERN = /^[A-Za-z0-9._~-]{43,128}$/;
-const MAX_CLIENT_NAME_LENGTH = 200;
-const MAX_REDIRECT_URIS = 10;
 
 export interface McpOAuthRoutesOptions {
+  /** The app's Better Auth instance, for the two-factor approval policy and the built-in page. */
+  betterAuth?: BetterAuthInstance;
   oauth: ResolvedMcpOAuthOptions;
   openApi?: OpenApiMiddleware;
   userModel: UserModel;
@@ -120,23 +144,11 @@ const hostMatches = (hostname: string, pattern: string): boolean => {
 
 /** Returns why a redirect URI is not acceptable, or undefined when it is. */
 const redirectUriProblem = (uri: unknown, allowedHosts: string[]): string | undefined => {
-  if (typeof uri !== "string") {
-    return "redirect_uris must be strings";
+  const schemeProblem = redirectUriSchemeProblem(uri);
+  if (schemeProblem) {
+    return schemeProblem;
   }
-  let parsed: URL;
-  try {
-    parsed = new URL(uri);
-  } catch {
-    return `${uri} is not an absolute URL`;
-  }
-  if (parsed.hash) {
-    return `${uri} must not contain a fragment`;
-  }
-  const hostname = parsed.hostname.toLowerCase();
-  const isLoopback = LOOPBACK_HOSTS.has(hostname);
-  if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
-    return `${uri} must use https (http is allowed only for loopback hosts)`;
-  }
+  const hostname = new URL(uri as string).hostname.toLowerCase();
   if (!allowedHosts.some((pattern) => hostMatches(hostname, pattern))) {
     return `${hostname} is not an allowed redirect host`;
   }
@@ -153,6 +165,74 @@ const parseScope = (scope: string | undefined, supported: string[]): string => {
     throw new OAuthProtocolError("invalid_scope", `Unsupported scope: ${unknown.join(" ")}`);
   }
   return requested.join(" ");
+};
+
+const splitScope = (scope: string | undefined | null): string[] => {
+  return (scope ?? "").split(" ").filter((value) => value.length > 0);
+};
+
+/** The consent-screen view of one grant. */
+export interface McpOAuthConsentGrant {
+  access: McpOAuthGrant["access"];
+  description: string | null;
+  label: string;
+  scope: string;
+}
+
+/**
+ * Describe each requested scope for the consent screen, in requested order. Without configured
+ * grants a scope is shown by name and treated as full access, since nothing narrows it.
+ */
+export const consentGrantsFor = (
+  scope: string | undefined | null,
+  grants: McpOAuthGrant[] | undefined
+): McpOAuthConsentGrant[] => {
+  return splitScope(scope).map((value) => {
+    const grant = grants?.find((candidate) => candidate.scope === value);
+    if (!grant) {
+      return {access: "write", description: null, label: value, scope: value};
+    }
+    return {
+      access: grant.access,
+      description: grant.description ?? null,
+      label: grant.label,
+      scope: grant.scope,
+    };
+  });
+};
+
+/**
+ * The scope the user approved: the full requested scope when the consent screen sends none, or a
+ * non-empty subset of it. Approval can narrow a request but never widen it.
+ */
+const approvedScope = (body: unknown, requested: string | undefined | null): string | undefined => {
+  const narrowed = (body as {scope?: unknown} | null | undefined)?.scope;
+  if (narrowed === undefined) {
+    return requested ?? undefined;
+  }
+  if (typeof narrowed !== "string") {
+    throw new BadRequestError({
+      detail: "scope must be a space-separated string",
+      title: "Invalid scope",
+    });
+  }
+  const chosen = [...new Set(splitScope(narrowed))];
+  if (chosen.length === 0) {
+    throw new BadRequestError({
+      detail: "Approve at least one of the requested permissions",
+      title: "Choose at least one permission",
+    });
+  }
+  const requestedScopes = splitScope(requested);
+  const extra = chosen.filter((value) => !requestedScopes.includes(value));
+  if (extra.length > 0) {
+    throw new BadRequestError({
+      detail: `Not requested by the client: ${extra.join(" ")}`,
+      title: "Scope was not requested",
+    });
+  }
+  // Keep the client's requested order so the issued scope string is stable.
+  return requestedScopes.filter((value) => chosen.includes(value)).join(" ");
 };
 
 const normalizeResource = (resource: string): string => resource.replace(/\/$/, "");
@@ -188,6 +268,9 @@ const rejectDelegatedCredentials = (req: Request, _res: Response, next: NextFunc
 
 const consentGuards = [rejectDelegatedCredentials, authenticateMiddleware()];
 
+/** Per-IP limit on the approve endpoint, on top of the app-wide limiter. Per process. */
+const MCP_OAUTH_APPROVE_RATE_LIMIT = {max: 30, windowMs: 60_000};
+
 const requireUser = (req: Request): User => {
   const user = req.user as unknown as User | undefined;
   if (!user?._id) {
@@ -197,7 +280,7 @@ const requireUser = (req: Request): User => {
 };
 
 /** Load a pending request for the consent endpoints, or explain why it cannot be decided. */
-const loadPendingAuthorization = async (
+export const loadPendingAuthorization = async (
   requestId: string
 ): Promise<McpOAuthAuthorizationDocument> => {
   const authorization = await McpOAuthAuthorization.findOneOrNone({requestId});
@@ -219,6 +302,147 @@ const loadPendingAuthorization = async (
   return authorization;
 };
 
+/** The client of a pending request, refusing one that was revoked or removed after authorize. */
+export const loadActiveClient = async (clientId: string): Promise<McpOAuthClientDocument> => {
+  const client = await McpOAuthClient.findOneOrNone({clientId});
+  if (!client || client.revokedAt) {
+    throw new BadRequestError({
+      code: "mcp-oauth-client-revoked",
+      title: "The client was revoked",
+    });
+  }
+  return client;
+};
+
+/** Whether the user's linked Better Auth account has two-factor turned on. */
+const hasTwoFactorEnabled = async (
+  user: User,
+  betterAuth: BetterAuthInstance | undefined
+): Promise<boolean> => {
+  const betterAuthId = (user as {betterAuthId?: unknown}).betterAuthId;
+  if (!betterAuth || typeof betterAuthId !== "string") {
+    return false;
+  }
+  return isBetterAuthTwoFactorEnabled(betterAuth, betterAuthId);
+};
+
+/** Why `mcpOAuth.consent` refuses this user as an approver, or undefined when it allows them. */
+export const approvalPolicyProblem = async (
+  user: User,
+  oauth: ResolvedMcpOAuthOptions,
+  betterAuth: BetterAuthInstance | undefined,
+  cimdConsent: boolean
+): Promise<string | undefined> => {
+  // While the runtime CIMD switch is on, its policy replaces the static one. The caller resolves
+  // the switch once per request so the page and its policy cannot disagree mid-request.
+  const requireAdmin = cimdConsent
+    ? oauth.clientIdMetadataDocuments?.consentWhileEnabled?.requireAdmin !== false
+    : oauth.consent.requireAdmin;
+  if (requireAdmin && (user as {admin?: unknown}).admin !== true) {
+    return "Only an admin can approve this connection";
+  }
+  if (oauth.consent.requireTwoFactor && !(await hasTwoFactorEnabled(user, betterAuth))) {
+    return "Turn on two-factor authentication to approve this connection";
+  }
+  return undefined;
+};
+
+/**
+ * Approve a pending request as `user` and return the client redirect carrying the code. Shared
+ * by the JSON approve endpoint and the built-in consent page, which check the approval policy
+ * first. Refuses a client revoked since authorize.
+ */
+export const approveAuthorization = async ({
+  oauth,
+  pending,
+  scope,
+  user,
+}: {
+  oauth: ResolvedMcpOAuthOptions;
+  pending: McpOAuthAuthorizationDocument;
+  scope: string | undefined;
+  user: User;
+}): Promise<string> => {
+  await loadActiveClient(pending.clientId);
+  const code = generateMcpOAuthSecret();
+  const now = DateTime.now();
+  const codeExpiresAt = now.plus({seconds: oauth.authorizationCodeTtlSeconds});
+  const expiresAt = DateTime.max(
+    DateTime.fromJSDate(pending.expiresAt),
+    codeExpiresAt.plus({seconds: USED_CODE_RETENTION_SECONDS})
+  );
+  const approved = await McpOAuthAuthorization.findOneAndUpdate(
+    {_id: pending._id, status: "pending"},
+    {
+      $set: {
+        codeExpiresAt: codeExpiresAt.toJSDate(),
+        codeHash: hashMcpOAuthSecret(code),
+        expiresAt: expiresAt.toJSDate(),
+        ...(scope === undefined ? {} : {scope}),
+        status: "approved",
+        tokenEpoch: userTokenEpoch(user),
+        userId: new mongoose.Types.ObjectId(String(user._id)),
+      },
+    },
+    {returnDocument: "after"}
+  );
+  if (!approved) {
+    throw new ConflictError({
+      code: "mcp-oauth-request-decided",
+      title: "Authorization request was already decided",
+    });
+  }
+  logger.info("[MCPOAuth] Authorization approved", {
+    clientId: approved.clientId,
+    userId: String(user._id),
+  });
+  return appendParams(approved.redirectUri, {code, iss: oauth.issuer, state: approved.state});
+};
+
+/**
+ * Deny a pending request and return the client redirect carrying `error=access_denied`. The
+ * built-in consent page denies without a signed-in user, so `userId` is optional.
+ */
+export const denyAuthorization = async ({
+  oauth,
+  pending,
+  userId,
+}: {
+  oauth: ResolvedMcpOAuthOptions;
+  pending: McpOAuthAuthorizationDocument;
+  userId?: string;
+}): Promise<string> => {
+  const denied = await McpOAuthAuthorization.findOneAndUpdate(
+    {_id: pending._id, status: "pending"},
+    {
+      $set: {
+        status: "denied",
+        ...(userId ? {userId: new mongoose.Types.ObjectId(userId)} : {}),
+      },
+    },
+    {returnDocument: "after"}
+  );
+  if (!denied) {
+    throw new ConflictError({
+      code: "mcp-oauth-request-decided",
+      title: "Authorization request was already decided",
+    });
+  }
+  return appendParams(denied.redirectUri, {
+    error: "access_denied",
+    error_description: "The user denied the request",
+    iss: oauth.issuer,
+    state: denied.state,
+  });
+};
+
+// Mounted with `app.use` so it matches paths the way the routes below do (Express ignores case).
+const OAUTH_SURFACE_PATHS = [
+  "/oauth",
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-protected-resource",
+];
+
 const addDiscoveryRoutes = (app: Application, oauth: ResolvedMcpOAuthOptions): void => {
   const protectedResource = (_req: Request, res: Response): void => {
     sendProtocolJson(res, 200, buildProtectedResourceMetadata(oauth));
@@ -228,9 +452,17 @@ const addDiscoveryRoutes = (app: Application, oauth: ResolvedMcpOAuthOptions): v
   if (resourcePath !== "/.well-known/oauth-protected-resource") {
     app.get(resourcePath, protectedResource);
   }
-  app.get("/.well-known/oauth-authorization-server", (_req: Request, res: Response) => {
-    sendProtocolJson(res, 200, buildAuthorizationServerMetadata(oauth));
-  });
+  app.get(
+    "/.well-known/oauth-authorization-server",
+    async (_req: Request, res: Response, next: NextFunction) => {
+      try {
+        const cimdActive = await isCimdActive(oauth);
+        sendProtocolJson(res, 200, buildAuthorizationServerMetadata(oauth, {cimdActive}));
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
 };
 
 const addRegistrationRoute = (app: Application, oauth: ResolvedMcpOAuthOptions): void => {
@@ -348,7 +580,57 @@ const redirectUriMatchesRegistered = (requested: string, registered: string[]): 
   });
 };
 
-const addAuthorizeRoute = (app: Application, oauth: ResolvedMcpOAuthOptions): void => {
+/**
+ * The client an authorization request names. An allowlisted metadata-document id is fetched (or
+ * served from cache) and stored as a public client; a revoked one is refused before any fetch.
+ * Every other id must already be a stored client.
+ */
+const resolveAuthorizeClient = async (
+  clientId: string,
+  metadataDocuments: ClientMetadataDocumentResolver | undefined,
+  cimdActive: boolean
+): Promise<McpOAuthClientDocument> => {
+  const stored = await McpOAuthClient.findOneOrNone({clientId});
+  if (stored?.revokedAt) {
+    throw new OAuthProtocolError("invalid_request", "Unknown client_id");
+  }
+  // A URL client is refused while the switch is off or its URL is off the allowlist, even with
+  // a stored row; only an allowlisted one is fetched.
+  if (isCimdClientId(clientId)) {
+    if (!cimdActive || !metadataDocuments?.isAllowed(clientId)) {
+      throw new OAuthProtocolError("invalid_request", "Unknown client_id");
+    }
+  } else {
+    if (!stored) {
+      throw new OAuthProtocolError("invalid_request", "Unknown client_id");
+    }
+    return stored;
+  }
+  let document: Awaited<ReturnType<ClientMetadataDocumentResolver["load"]>>;
+  try {
+    document = await metadataDocuments.load(clientId);
+  } catch (error) {
+    if (error instanceof ClientMetadataDocumentError) {
+      logger.warn("[MCPOAuth] Refused a client metadata document", {
+        clientId,
+        reason: error.message,
+      });
+      throw new OAuthProtocolError("invalid_request", error.message);
+    }
+    throw error;
+  }
+  const client = await McpOAuthClient.upsertFromMetadataDocument(document);
+  if (!client) {
+    throw new OAuthProtocolError("invalid_request", "Unknown client_id");
+  }
+  return client;
+};
+
+const addAuthorizeRoute = (
+  app: Application,
+  oauth: ResolvedMcpOAuthOptions,
+  metadataDocuments: ClientMetadataDocumentResolver | undefined
+): void => {
   app.get(
     "/oauth/authorize",
     oauthHandler(async (req, res) => {
@@ -357,10 +639,8 @@ const addAuthorizeRoute = (app: Application, oauth: ResolvedMcpOAuthOptions): vo
       if (!clientId) {
         throw new OAuthProtocolError("invalid_request", "client_id is required");
       }
-      const client = await McpOAuthClient.findOneOrNone({clientId});
-      if (!client || client.revokedAt) {
-        throw new OAuthProtocolError("invalid_request", "Unknown client_id");
-      }
+      const cimdActive = await isCimdActive(oauth);
+      const client = await resolveAuthorizeClient(clientId, metadataDocuments, cimdActive);
       // RFC 6749 §4.1.2.1: never redirect to an unverified URI, so these two fail in place.
       const requestedRedirect = stringParam(query.redirect_uri);
       const redirectUri =
@@ -424,7 +704,14 @@ const addAuthorizeRoute = (app: Application, oauth: ResolvedMcpOAuthOptions): vo
         state,
         status: "pending",
       });
-      res.redirect(302, appendParams(oauth.consentUrl, {request: requestId}));
+      res.redirect(
+        302,
+        oauth.consent.mode === "builtin" ||
+          !oauth.consentUrl ||
+          (cimdActive && Boolean(oauth.clientIdMetadataDocuments?.isEnabled))
+          ? `${oauth.issuer}${builtinConsentPath(requestId)}`
+          : appendParams(oauth.consentUrl, {request: requestId})
+      );
     })
   );
 };
@@ -432,7 +719,8 @@ const addAuthorizeRoute = (app: Application, oauth: ResolvedMcpOAuthOptions): vo
 const addConsentRoutes = (
   app: Application,
   oauth: ResolvedMcpOAuthOptions,
-  openApi?: OpenApiMiddleware
+  openApi: OpenApiMiddleware | undefined,
+  betterAuth: BetterAuthInstance | undefined
 ): void => {
   const openApiOptions = {openApi};
 
@@ -454,6 +742,18 @@ const addConsentRoutes = (
               clientId: {type: "string"},
               clientName: {type: "string"},
               expiresAt: {type: "string"},
+              grants: {
+                items: {
+                  properties: {
+                    access: {enum: ["read", "write"], type: "string"},
+                    description: {nullable: true, type: "string"},
+                    label: {type: "string"},
+                    scope: {type: "string"},
+                  },
+                  type: "object",
+                },
+                type: "array",
+              },
               redirectHost: {type: "string"},
               redirectUri: {type: "string"},
               requestId: {type: "string"},
@@ -468,12 +768,13 @@ const addConsentRoutes = (
     asyncHandler(async (req, res) => {
       requireUser(req);
       const authorization = await loadPendingAuthorization(String(req.params.request));
-      const client = await McpOAuthClient.findOneOrNone({clientId: authorization.clientId});
+      const client = await loadActiveClient(authorization.clientId);
       return res.json({
         data: {
           clientId: authorization.clientId,
-          clientName: client?.clientName ?? null,
+          clientName: client.clientName ?? null,
           expiresAt: authorization.expiresAt.toISOString(),
+          grants: consentGrantsFor(authorization.scope, oauth.grants),
           redirectHost: new URL(authorization.redirectUri).host,
           redirectUri: authorization.redirectUri,
           requestId: authorization.requestId,
@@ -484,7 +785,10 @@ const addConsentRoutes = (
     })
   );
 
-  const decisionOpenApi = (operationId: string, summary: string): RequestHandler =>
+  const decisionOpenApiBuilder = (
+    operationId: string,
+    summary: string
+  ): ReturnType<typeof createOpenApiBuilder> =>
     createOpenApiBuilder(openApiOptions)
       .withTags(["mcp"])
       .withOperationId(operationId)
@@ -498,58 +802,47 @@ const addConsentRoutes = (
           properties: {redirectUrl: {type: "string"}},
           type: "object",
         },
-      })
-      .build();
+      });
+
+  const decisionOpenApi = (operationId: string, summary: string): RequestHandler =>
+    decisionOpenApiBuilder(operationId, summary).build();
 
   app.post(
     "/oauth/authorize/:request/approve",
     [
+      createRouteRateLimitMiddleware({name: "mcp-oauth-approve", ...MCP_OAUTH_APPROVE_RATE_LIMIT}),
       ...consentGuards,
-      decisionOpenApi("approveMcpOAuthRequest", "Approve a pending MCP OAuth request"),
+      decisionOpenApiBuilder("approveMcpOAuthRequest", "Approve a pending MCP OAuth request")
+        .withRequestBody<{scope: string}>(
+          {
+            scope: {
+              description:
+                "Space-separated subset of the requested scope the user approved. Omit to approve the full requested scope.",
+              type: "string",
+            },
+          },
+          {required: false}
+        )
+        .build(),
     ],
     asyncHandler(async (req, res) => {
       const user = requireUser(req);
-      const pending = await loadPendingAuthorization(String(req.params.request));
-      const code = generateMcpOAuthSecret();
-      const now = DateTime.now();
-      const codeExpiresAt = now.plus({seconds: oauth.authorizationCodeTtlSeconds});
-      const expiresAt = DateTime.max(
-        DateTime.fromJSDate(pending.expiresAt),
-        codeExpiresAt.plus({seconds: USED_CODE_RETENTION_SECONDS})
-      );
-      const approved = await McpOAuthAuthorization.findOneAndUpdate(
-        {_id: pending._id, status: "pending"},
-        {
-          $set: {
-            codeExpiresAt: codeExpiresAt.toJSDate(),
-            codeHash: hashMcpOAuthSecret(code),
-            expiresAt: expiresAt.toJSDate(),
-            status: "approved",
-            tokenEpoch: userTokenEpoch(user),
-            userId: new mongoose.Types.ObjectId(String(user._id)),
-          },
-        },
-        {returnDocument: "after"}
-      );
-      if (!approved) {
-        throw new ConflictError({
-          code: "mcp-oauth-request-decided",
-          title: "Authorization request was already decided",
+      // Builtin mode asks for a password and code on every approval; a session must not skip it.
+      const cimdConsent = await isCimdConsentActive(oauth);
+      if (oauth.consent.mode === "builtin" || cimdConsent) {
+        throw new ForbiddenError({
+          code: "mcp-oauth-builtin-consent",
+          title: "Approve on the built-in consent page",
         });
       }
-      logger.info("[MCPOAuth] Authorization approved", {
-        clientId: approved.clientId,
-        userId: String(user._id),
-      });
-      return res.json({
-        data: {
-          redirectUrl: appendParams(approved.redirectUri, {
-            code,
-            iss: oauth.issuer,
-            state: approved.state,
-          }),
-        },
-      });
+      const pending = await loadPendingAuthorization(String(req.params.request));
+      const scope = approvedScope(req.body, pending.scope);
+      const problem = await approvalPolicyProblem(user, oauth, betterAuth, cimdConsent);
+      if (problem) {
+        throw new ForbiddenError({code: "mcp-oauth-approver-not-allowed", title: problem});
+      }
+      const redirectUrl = await approveAuthorization({oauth, pending, scope, user});
+      return res.json({data: {redirectUrl}});
     })
   );
 
@@ -559,32 +852,8 @@ const addConsentRoutes = (
     asyncHandler(async (req, res) => {
       const user = requireUser(req);
       const pending = await loadPendingAuthorization(String(req.params.request));
-      const denied = await McpOAuthAuthorization.findOneAndUpdate(
-        {_id: pending._id, status: "pending"},
-        {
-          $set: {
-            status: "denied",
-            userId: new mongoose.Types.ObjectId(String(user._id)),
-          },
-        },
-        {returnDocument: "after"}
-      );
-      if (!denied) {
-        throw new ConflictError({
-          code: "mcp-oauth-request-decided",
-          title: "Authorization request was already decided",
-        });
-      }
-      return res.json({
-        data: {
-          redirectUrl: appendParams(denied.redirectUri, {
-            error: "access_denied",
-            error_description: "The user denied the request",
-            iss: oauth.issuer,
-            state: denied.state,
-          }),
-        },
-      });
+      const redirectUrl = await denyAuthorization({oauth, pending, userId: String(user._id)});
+      return res.json({data: {redirectUrl}});
     })
   );
 };
@@ -855,9 +1124,17 @@ const exchangeClientCredentials = async (
   if (!user || userIsDisabled(user)) {
     throw new OAuthProtocolError("invalid_grant", "The user cannot be granted a token");
   }
+  // A client stored before the app switched to grants may hold scopes the server no longer
+  // supports; only the supported ones can be issued.
   const allowed = client.scope
-    ? client.scope.split(" ").filter((scope) => scope.length > 0)
+    ? splitScope(client.scope).filter((value) => oauth.scopesSupported.includes(value))
     : oauth.scopesSupported;
+  if (allowed.length === 0) {
+    throw new OAuthProtocolError(
+      "invalid_scope",
+      "The client's scope has no scope this server supports"
+    );
+  }
   const scope = parseScope(stringParam(body.scope), allowed);
   const issued = await issueOrInvalidGrant({
     accessTokenTtlSeconds: oauth.accessTokenTtlSeconds,
@@ -896,6 +1173,9 @@ const addTokenRoutes = (
       }
       const client = await McpOAuthClient.findOneOrNone({clientId});
       if (!client || client.revokedAt) {
+        throw new OAuthProtocolError("invalid_client", "Unknown client_id", 401);
+      }
+      if (await isCimdClientRefused(oauth, clientId)) {
         throw new OAuthProtocolError("invalid_client", "Unknown client_id", 401);
       }
       const grantType = stringParam(body.grant_type);
@@ -958,12 +1238,27 @@ const addTokenRoutes = (
  * `dynamicClientRegistration`), authorize + consent decision, token, and revocation endpoints.
  */
 export const addMcpOAuthRoutes = (app: Application, options: McpOAuthRoutesOptions): void => {
-  const {oauth, openApi, userModel} = options;
+  const {betterAuth, oauth, openApi, userModel} = options;
+  // Registered first so it also gates the built-in consent page mounted after these routes.
+  app.use(OAUTH_SURFACE_PATHS, async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (await isMcpOAuthActive(oauth)) {
+        next();
+        return;
+      }
+      res.status(404).json({status: 404, title: "Not Found"});
+    } catch (error) {
+      next(error);
+    }
+  });
   addDiscoveryRoutes(app, oauth);
   if (oauth.dynamicClientRegistration) {
     addRegistrationRoute(app, oauth);
   }
-  addAuthorizeRoute(app, oauth);
-  addConsentRoutes(app, oauth, openApi);
+  const metadataDocuments = oauth.clientIdMetadataDocuments
+    ? createClientMetadataDocumentResolver(oauth.clientIdMetadataDocuments)
+    : undefined;
+  addAuthorizeRoute(app, oauth, metadataDocuments);
+  addConsentRoutes(app, oauth, openApi, betterAuth);
   addTokenRoutes(app, oauth, userModel);
 };

@@ -26,6 +26,7 @@ export interface TraceListItem {
   spanCount: number;
   startedAt: string;
   status: "error" | "ok";
+  tags?: string[];
   usage?: TraceUsage;
   userId?: string;
 }
@@ -72,14 +73,32 @@ export interface TraceListResponse {
   total: number;
 }
 
+/** Passive feedback signals the backend records as `user-signal` scores. */
+export const TRACE_FEEDBACK_SIGNALS = [
+  "accepted",
+  "dismissed",
+  "copied",
+  "edited",
+  "regenerated",
+] as const;
+export type TraceFeedbackSignal = (typeof TRACE_FEEDBACK_SIGNALS)[number];
+
 export interface TraceListFilters {
   flaggedForDataset?: boolean;
   from: string;
+  /** Traces with (or without) an end-user comment. */
+  hasComment?: boolean;
   hasScore?: boolean;
-  prompt: string;
+  /** Prompt names; a trace matches when it used any of them. */
+  prompts: string[];
   sensitive?: boolean;
   sessionId: string;
+  /** A passive signal the user sent, e.g. `dismissed`. */
+  signal?: TraceFeedbackSignal;
   status: "" | "error" | "ok";
+  tag: string;
+  /** End-user thumbs direction. */
+  thumbs?: "down" | "up";
   to: string;
   userId: string;
 }
@@ -97,14 +116,163 @@ export interface EvaluatorOption {
 
 export const TRACE_PAGE_SIZE = 20;
 
+/** Sort keys accepted by `GET /ai/observability/traces?sort=`; `-` prefix sorts descending. */
+export type TraceSortKey =
+  | "cost"
+  | "latency"
+  | "name"
+  | "scores"
+  | "spans"
+  | "startedAt"
+  | "status"
+  | "tokens";
+
+/** Newest first. */
+export const DEFAULT_TRACE_SORT = "-startedAt";
+
+/** DataTable filter field keys used by the Traces screen. */
+export const TRACE_FILTER_FIELDS = {
+  hasComment: "hasComment",
+  hasScore: "hasScore",
+  prompt: "prompt",
+  sensitive: "sensitive",
+  sessionId: "sessionId",
+  signal: "signal",
+  startedAt: "startedAt",
+  status: "status",
+  tag: "tag",
+  thumbs: "thumbs",
+  userId: "userId",
+} as const;
+
 export const emptyTraceFilters = (): TraceListFilters => ({
   from: "",
-  prompt: "",
+  prompts: [],
   sessionId: "",
   status: "",
+  tag: "",
   to: "",
   userId: "",
 });
+
+const stringList = (value: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value.map((entry) => String(entry).trim()).filter((entry) => entry !== "");
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    return [value.trim()];
+  }
+  return [];
+};
+
+const trimmedString = (value: unknown): string => {
+  return typeof value === "string" ? value.trim() : "";
+};
+
+const optionalBoolean = (value: unknown): boolean | undefined => {
+  if (value === true || value === "true") {
+    return true;
+  }
+  if (value === false || value === "false") {
+    return false;
+  }
+  return undefined;
+};
+
+/** Maps list filters to the DataTable's controlled `filterValues`. */
+export const traceFiltersToFilterValues = (filters: TraceListFilters): Record<string, unknown> => {
+  const values: Record<string, unknown> = {};
+  const fields = TRACE_FILTER_FIELDS;
+  if (filters.status) {
+    values[fields.status] = [filters.status];
+  }
+  if (filters.prompts.length > 0) {
+    values[fields.prompt] = filters.prompts;
+  }
+  if (filters.from) {
+    values[`${fields.startedAt}_gte`] = filters.from;
+  }
+  if (filters.to) {
+    values[`${fields.startedAt}_lte`] = filters.to;
+  }
+  if (filters.sensitive !== undefined) {
+    values[fields.sensitive] = filters.sensitive;
+  }
+  if (filters.hasScore !== undefined) {
+    values[fields.hasScore] = filters.hasScore;
+  }
+  if (filters.thumbs) {
+    values[fields.thumbs] = [filters.thumbs];
+  }
+  if (filters.signal) {
+    values[fields.signal] = [filters.signal];
+  }
+  if (filters.hasComment !== undefined) {
+    values[fields.hasComment] = filters.hasComment;
+  }
+  if (filters.userId) {
+    values[fields.userId] = filters.userId;
+  }
+  if (filters.sessionId) {
+    values[fields.sessionId] = filters.sessionId;
+  }
+  if (filters.tag) {
+    values[fields.tag] = filters.tag;
+  }
+  return values;
+};
+
+/**
+ * Maps DataTable `filterValues` back to list filters. Picking both statuses means no status
+ * filter. Filters the table does not show (`flaggedForDataset`) carry over from `previous`.
+ */
+export const filterValuesToTraceFilters = (
+  values: Record<string, unknown>,
+  previous?: TraceListFilters
+): TraceListFilters => {
+  const fields = TRACE_FILTER_FIELDS;
+  const statuses = stringList(values[fields.status]).filter(
+    (entry): entry is "error" | "ok" => entry === "error" || entry === "ok"
+  );
+  const filters: TraceListFilters = {
+    from: trimmedString(values[`${fields.startedAt}_gte`]),
+    prompts: stringList(values[fields.prompt]),
+    sessionId: trimmedString(values[fields.sessionId]),
+    status: statuses.length === 1 ? (statuses[0] ?? "") : "",
+    tag: trimmedString(values[fields.tag]),
+    to: trimmedString(values[`${fields.startedAt}_lte`]),
+    userId: trimmedString(values[fields.userId]),
+  };
+  const sensitive = optionalBoolean(values[fields.sensitive]);
+  if (sensitive !== undefined) {
+    filters.sensitive = sensitive;
+  }
+  const hasScore = optionalBoolean(values[fields.hasScore]);
+  if (hasScore !== undefined) {
+    filters.hasScore = hasScore;
+  }
+  // Choice filters: one picked value narrows; none (Any) or several means no filter.
+  const thumbs = stringList(values[fields.thumbs]).filter(
+    (entry): entry is "down" | "up" => entry === "down" || entry === "up"
+  );
+  if (thumbs.length === 1) {
+    filters.thumbs = thumbs[0];
+  }
+  const signals = stringList(values[fields.signal]).filter((entry): entry is TraceFeedbackSignal =>
+    (TRACE_FEEDBACK_SIGNALS as readonly string[]).includes(entry)
+  );
+  if (signals.length === 1) {
+    filters.signal = signals[0];
+  }
+  const hasComment = optionalBoolean(values[fields.hasComment]);
+  if (hasComment !== undefined) {
+    filters.hasComment = hasComment;
+  }
+  if (previous?.flaggedForDataset !== undefined) {
+    filters.flaggedForDataset = previous.flaggedForDataset;
+  }
+  return filters;
+};
 
 export const unwrapTraceList = (raw: unknown): TraceListResponse => {
   if (Array.isArray(raw)) {

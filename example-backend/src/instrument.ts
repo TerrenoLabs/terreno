@@ -56,24 +56,21 @@ if (isTracingEnabled) {
   });
 }
 
-// Initialize Sentry after trace agent
-import * as Sentry from "@sentry/bun";
-
-const sentryDsn = process.env.SENTRY_DSN;
+// Initialize Sentry after trace agent. `@terreno/api/sentry` loads neither express nor mongoose,
+// so they are still unloaded when Sentry starts and it can patch them.
+import {initErrorTracking} from "@terreno/api/sentry";
 
 const IGNORE_TRACES = ["health"];
 
-if (!sentryDsn && process.env.NODE_ENV === "production") {
+if (!process.env.SENTRY_DSN && process.env.NODE_ENV === "production") {
   process.stderr.write("SENTRY_DSN is not set; Sentry initialization skipped.\n");
 }
 
-if (sentryDsn) {
-  Sentry.init({
+initErrorTracking({
+  environment: process.env.APP_ENV ?? "development",
+  sentryOptions: {
     // @sentry/bun's default integrations call Bun.serve, which does not exist on Vercel's Node runtime.
     defaultIntegrations: isVercel ? false : undefined,
-    dsn: sentryDsn,
-    enableLogs: true,
-    environment: process.env.APP_ENV ?? "development",
     ignoreErrors: [/^.*ECONNRESET*$/, /^.*socket hang up*$/],
     integrations: [],
     tracesSampler: (samplingContext) => {
@@ -85,5 +82,5 @@ if (sentryDsn) {
         ? Number.parseFloat(process.env.SENTRY_TRACES_SAMPLE_RATE)
         : 0.1;
     },
-  });
-}
+  },
+});

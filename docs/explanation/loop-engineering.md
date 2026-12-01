@@ -111,7 +111,7 @@ UI, and real-app verification knowledge in consumer projects.
 
 ### Terreno's bundled skill layer
 
-Reusable framework skills are canonical inside `plugins/terreno-planning/skills/`.
+Reusable framework skills are canonical in [TerrenoLabs/terreno-skills](https://github.com/TerrenoLabs/terreno-skills).
 Repository-only skills remain under `.rulesync/skills/`. High-value composition points
 include:
 
@@ -119,9 +119,9 @@ include:
 | --- | --- |
 | Backend/API/data | `terreno-backend-api`, `mongoose-schema-safety`, `backend-test-env`, `generate-sdk`, `terreno-data-fetching` |
 | UI/app | `terreno-ui`, `building-terreno-apps`, `verify-ui-changes` |
-| Testing | `terreno-test-setup`, `terreno-backend-tests`, `terreno-frontend-tests`, `terreno-mobile-tests` |
+| Testing | `terreno-test-setup`, `terreno-backend-tests`, `terreno-frontend-tests`, `terreno-mobile-tests`, `backfill-regression` |
 | AI/prompts | `ai-prompt-governance` — new features also follow [Develop an AI feature](../how-to/ai-feature-development.md) |
-| Docs/submission | `update-docs`, Brew, `fix-conflicts` |
+| Docs/submission | `update-docs`, `backfill-user-guide`, Brew, `fix-conflicts` |
 | GitHub issues | `create-github-issue`, `work-github-issues`, `implement-ready-for-dev` (Pick plan comment is the Roast contract; unattended Grow may also write an IP) |
 | Deployment/runtime | `deploy-gcp`, Expo deployment/workflow skills |
 
@@ -191,5 +191,5 @@ starts Taste as its next stage instead of exiting.
   terminal/non-failing, no conflicts, and no actionable review findings.
 
 The detailed contract, schemas, and three execution scenarios live under
-[`plugins/terreno-planning/references/`](https://github.com/TerrenoLabs/terreno/tree/master/plugins/terreno-planning/references).
+[`plugins/terreno-planning/references/`](https://github.com/TerrenoLabs/terreno-skills/tree/master/plugins/terreno-planning/references) in terreno-skills.
 

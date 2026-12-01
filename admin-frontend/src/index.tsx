@@ -23,7 +23,15 @@ export {
 } from "./AdminProvider";
 export {AdminRefField, type AdminRefFieldProps} from "./AdminRefField";
 export {AdminRolesField} from "./AdminRolesField";
-export {AdminRolesList} from "./AdminRolesList";
+export {
+  AdminRolesList,
+  type AdminRolesListProps,
+  descriptionFor,
+  PermissionActionLabel,
+  type PermissionActionLabelProps,
+  type RoleActionVisibility,
+  type RoleActionVisibilityArgs,
+} from "./AdminRolesList";
 export {AdminScreenPage, type AdminScreenPageProps} from "./AdminScreenPage";
 export {AdminScreenRouter, type AdminScreenRouterProps} from "./AdminScreenRouter";
 export {AdminScriptList} from "./AdminScriptList";
@@ -45,6 +53,9 @@ export {
   ANNOUNCEMENTS_ADMIN_WIDGETS,
   AnnouncementOverviewScreenWidget,
 } from "./AnnouncementOverviewScreenWidget";
+export {buildAdminApiListQueryRequest} from "./adminApiQueryParams";
+export {buildAdminListQueryParams} from "./adminModelListQueryParams";
+export {buildAdminReadUrl} from "./adminModelUrls";
 export {isAdminPageForbiddenError} from "./adminPageAccess";
 export {
   AdminAPIError,
@@ -54,6 +65,8 @@ export {
   bindAdminRequest,
   DEFAULT_ADMIN_REQUEST_TIMEOUT_MS,
 } from "./adminRequest";
+export {withQueryString} from "./adminRpc";
+export {AdminRpcSeed, type AdminRpcSeedProps, adminRpcSeedKey} from "./adminRpcSeed";
 export {buildAdminSidebarGroups, groupAdminModelsByGroup} from "./adminShellNav";
 export {CheckboxListEditor} from "./CheckboxListEditor";
 export {ConfigurationScreen} from "./ConfigurationScreen";
@@ -74,6 +87,7 @@ export {
   type CommsDashboardFilters,
   parseCommsDashboardSearchParams,
   serializeCommsDashboardSearchParams,
+  withDefaultCommsDashboardDates,
 } from "./comms/commsDashboardParams";
 export {DocumentStorageBrowser} from "./DocumentStorageBrowser";
 export {generateConsentHistoryPdf} from "./generateConsentHistoryPdf";
@@ -112,6 +126,7 @@ export {
 export {OrgMembersScreen, type OrgMembersScreenProps} from "./orgs/OrgMembersScreen";
 export {OrgSettingsScreen, type OrgSettingsScreenProps} from "./orgs/OrgSettingsScreen";
 export {OrgSwitcher, type OrgSwitcherProps} from "./orgs/OrgSwitcher";
+export {adminOrganizationHeaders} from "./orgs/organizationHeaders";
 export {
   type OrganizationSettings,
   organizationSettingsOf,
@@ -142,6 +157,7 @@ export type {
   AdminConfigResponse,
   AdminCustomScreen,
   AdminFieldConfig,
+  AdminFieldValue,
   AdminFieldWidgetProps,
   AdminGetAuthHeaders,
   AdminHomeWidgetProps,
@@ -173,9 +189,24 @@ export {
   type UserSecurityScreenProps,
   userSecurityRoute,
 } from "./UserSecurityScreen";
-export {useAdminApi} from "./useAdminApi";
 export {useAdminConfig} from "./useAdminConfig";
-export {useAdminRpc, useAdminRpcMutation, useAdminRpcQuery} from "./useAdminRpc";
+export {
+  type AdminModelApi,
+  type AdminModelMutation,
+  type AdminModelQueryOptions,
+  useAdminModelApi,
+} from "./useAdminModelApi";
+export {
+  normalizeStatementDescriptions,
+  type StatementDescriptions,
+} from "./useAdminRoles";
+export {
+  type AdminRpcQueryState,
+  unwrapAdminEnvelope,
+  useAdminRpc,
+  useAdminRpcMutation,
+  useAdminRpcQuery,
+} from "./useAdminRpc";
 export {useAdminScripts} from "./useAdminScripts";
 export {useConfigurationApi} from "./useConfigurationApi";
 export * from "./useConsentHistory";
@@ -188,6 +219,8 @@ export {
   AI_OBSERVABILITY_WIDGETS,
   AiPromptEditorScreenWidget,
   AiPromptsScreenWidget,
+  AiReviewBatchesScreenWidget,
+  AiReviewBatchScreenWidget,
   AiReviewItemScreenWidget,
   AiReviewScreenWidget,
   AiTraceDetailScreenWidget,
@@ -218,7 +251,15 @@ export {
   HARNESS_ADMIN_WIDGETS,
   HarnessApprovalsScreenWidget,
 } from "./widgets/harness/HarnessApprovalsScreenWidget";
+export {HarnessRuns, type HarnessRunsProps} from "./widgets/harness/HarnessRuns";
+export {HarnessRunsScreenWidget} from "./widgets/harness/HarnessRunsScreenWidget";
 export type {HarnessApprovalRow} from "./widgets/harness/harnessApprovalTypes";
+export {
+  type HarnessResolveAction,
+  type HarnessRunRow,
+  useHarnessRuns,
+} from "./widgets/harness/useHarnessRuns";
+export {homeWidgetUrls} from "./widgets/homeWidgetUrls";
 export {ModelsGridWidget} from "./widgets/ModelsGridWidget";
 export {RecentActivityWidget} from "./widgets/RecentActivityWidget";
 export {ScriptRunnerWidget} from "./widgets/ScriptRunnerWidget";

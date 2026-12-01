@@ -1,5 +1,6 @@
 # Research: Admin Improvements (post–Admin UI v2 gap)
 
+**Status:** Complete — research input to [admin-improvements](./admin-improvements.md) (verified 2026-11-30)  
 **Date:** 2026-08-20  
 **PRD:** Implement what did not ship in Admin UI v2 — finish the `admin-improvements` architectural overhaul on top of the landed `admin-ui-v2-django-parity` work.
 

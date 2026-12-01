@@ -23,6 +23,7 @@ const CROSS_SITE_SPEC_FILES = [
   "crossSiteLogin.spec.ts",
   "account-linking.spec.ts",
   "account-security.spec.ts",
+  "crossSiteMcpOAuthConsent.spec.ts",
 ];
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const CROSS_SITE_SPECS = new RegExp(
@@ -32,6 +33,12 @@ if (process.argv.some((arg) => CROSS_SITE_SPECS.test(arg))) {
   process.env.E2E_CROSS_SITE_BEARER = "true";
 }
 const isCrossSiteBearerRun = process.env.E2E_CROSS_SITE_BEARER === "true";
+
+/**
+ * The package smoke (e2e/smoke.spec.ts) drives its own web export and backend through
+ * `bun run smoke`, so the main suite never collects it.
+ */
+const PACKAGE_SMOKE = /e2e\/smoke\.spec\.ts$/;
 /**
  * `E2E_ACCOUNT_LINKING=explicit` (or `never`) starts the backend with that
  * `AUTH_ACCOUNT_LINKING` mode, for account-linking.spec.ts's backend-mode cases, which skip
@@ -91,6 +98,7 @@ const localProjects: Project[] = [
       /provisionalConsent\.spec\.ts/,
       /syncdb-.*\.spec\.ts/,
       CROSS_SITE_SPECS,
+      PACKAGE_SMOKE,
     ],
     use: chromium,
   },
@@ -119,7 +127,7 @@ const ciProjects: Project[] = [
   {
     dependencies: ["setup"],
     name: "chromium",
-    testIgnore: CROSS_SITE_SPECS,
+    testIgnore: [CROSS_SITE_SPECS, PACKAGE_SMOKE],
     use: chromium,
   },
 ];
@@ -198,9 +206,18 @@ export default defineConfig({
           ? {
               BETTER_AUTH_OAUTH_HANDOFF: "true",
               BETTER_AUTH_URL: CROSS_SITE_API_URL,
+              // crossSiteMcpOAuthConsent.spec.ts: social sign-in from the consent screen.
+              MCP_OAUTH_CONSENT_URL: "http://localhost:8082/oauth/consent",
+              MCP_OAUTH_ENABLED: "true",
               MOCK_OIDC_ISSUER,
+              PUBLIC_API_URL: CROSS_SITE_API_URL,
             }
-          : {}),
+          : {
+              // mcpOAuthConsent.spec.ts: MCP OAuth with consent on this app's /oauth/consent route.
+              MCP_OAUTH_CONSENT_URL: "http://localhost:8082/oauth/consent",
+              MCP_OAUTH_ENABLED: "true",
+              PUBLIC_API_URL: "http://localhost:4000",
+            }),
       },
       port: 4000,
       // The cross-site run needs the backend's OAuth settings above, so it never reuses one.

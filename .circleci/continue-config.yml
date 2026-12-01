@@ -18,9 +18,6 @@ parameters:
   run-blocks:
     type: boolean
     default: false
-  run-rtk:
-    type: boolean
-    default: false
   run-ui:
     type: boolean
     default: false
@@ -37,6 +34,9 @@ parameters:
     type: boolean
     default: false
   run-jobs:
+    type: boolean
+    default: false
+  run-bootstrap-loop:
     type: boolean
     default: false
   run-mcp-server:
@@ -61,6 +61,12 @@ parameters:
     type: boolean
     default: false
   run-admin-spa-integration:
+    type: boolean
+    default: false
+  run-admin-spa-image-smoke:
+    type: boolean
+    default: false
+  run-smoke:
     type: boolean
     default: false
   run-repo-policies:
@@ -159,44 +165,113 @@ parameters:
 executors:
   # Docker Performance credits/min: small 5, medium 10, medium+ 15, large 20.
   # Sidecar mongo shares the class. Keep large for in-job Expo export / compile+Playwright.
+  #
+  # Package tests run as concurrent `bun test --shard` processes (scripts/test-shards.ts).
+  # A container reports the host's cores, so each job states its shard count in
+  # TERRENO_TEST_SHARDS: 1 on medium (2 vCPU, which one backend shard already fills).
+  # api-ci overrides this to 2 on large. Its tests leave TERRENO_TEST_MONGODB_URI
+  # unset, so each shard starts its own memory server instead of sharing the sidecar.
   node22:
     docker:
       - image: cimg/node:22.11
     resource_class: medium
+    environment:
+      TERRENO_TEST_SHARDS: "1"
   # Knip (oxc-parser) needs Node 22.14; 22.11 throws ERR_REQUIRE_ESM.
   node22_knip:
     docker:
       - image: cimg/node:22.14
     resource_class: medium
+    environment:
+      TERRENO_TEST_SHARDS: "1"
   node22_mongo:
     docker:
       - image: cimg/node:22.11
       - image: mongo:6.0
     resource_class: medium
+    environment:
+      TERRENO_TEST_SHARDS: "1"
   node22_mongo_rs:
     docker:
       - image: cimg/node:22.11
       - image: mongo:6.0
         command: ["--replSet", "rs0", "--bind_ip_all"]
     resource_class: large
+    environment:
+      TERRENO_TEST_SHARDS: "1"
   node22_browsers:
     docker:
       - image: cimg/node:22.11-browsers
     resource_class: medium
+    environment:
+      TERRENO_TEST_SHARDS: "1"
   node22_browsers_mongo_rs:
     docker:
       - image: cimg/node:22.11-browsers
       - image: mongo:6.0
         command: ["--replSet", "rs0", "--bind_ip_all"]
     resource_class: medium+
+    environment:
+      TERRENO_TEST_SHARDS: "1"
   node22_browsers_mongo_rs_heavy:
     docker:
       - image: cimg/node:22.11-browsers
       - image: mongo:6.0
         command: ["--replSet", "rs0", "--bind_ip_all"]
     resource_class: large
+    environment:
+      TERRENO_TEST_SHARDS: "1"
 
 commands:
+  maestro_web_setup:
+    description: Install Maestro, wrap Chrome for CI, and start Xvfb on :99 when the image has none
+    steps:
+      - run:
+          name: Install Maestro
+          command: |
+            set -euo pipefail
+            curl -fsSL "https://get.maestro.mobile.dev" | bash
+            echo 'export PATH="$HOME/.maestro/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Wrap Chrome for CI
+          command: |
+            set -euo pipefail
+            CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable || true)"
+            if [ -z "$CHROME_BIN" ]; then
+              echo "google-chrome is not on PATH after install"
+              exit 1
+            fi
+            if [ ! -e "${CHROME_BIN}.real" ]; then
+              sudo mv "$CHROME_BIN" "${CHROME_BIN}.real"
+              printf '#!/bin/bash\nexec "%s.real" "$@" --no-sandbox --disable-dev-shm-usage\n' "$CHROME_BIN" | sudo tee "$CHROME_BIN" > /dev/null
+              sudo chmod 0755 "$CHROME_BIN"
+            fi
+            "$CHROME_BIN" --version
+      - run:
+          name: Start Xvfb fallback
+          background: true
+          command: |
+            set -euo pipefail
+            echo 'export DISPLAY=:99' >> "$BASH_ENV"
+            if xdpyinfo -display :99 > /dev/null 2>&1; then
+              echo "Xvfb already on :99"
+              exec sleep infinity
+            fi
+            exec Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp
+      - run:
+          name: Wait for Xvfb
+          command: |
+            set -euo pipefail
+            echo 'export DISPLAY=:99' >> "$BASH_ENV"
+            for i in $(seq 1 30); do
+              if xdpyinfo -display :99 > /dev/null 2>&1; then
+                echo "Xvfb ready after ${i}s"
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "Xvfb did not start"
+            exit 1
   install_terraform:
     description: Install the Terraform version used by production
     steps:
@@ -210,9 +285,12 @@ commands:
             sudo install /tmp/terraform/terraform /usr/local/bin/terraform
 
   install_bun_and_deps:
-    description: Install Bun (latest) and workspace deps with frozen lockfile (no package cache)
+    description: Install pinned Bun and workspace deps with frozen lockfile (no package cache)
     steps:
-      - node/install-bun
+      # Pinned to the local toolchain's Bun. `bun test --shard` (scripts/test-shards.ts)
+      # needs 1.4.4 or newer. Bump both together and re-run each package's test:coverage.
+      - node/install-bun:
+          version: "1.4.4"
       - node/install-packages:
           pkg-manager: bun
           with-cache: false
@@ -249,10 +327,10 @@ commands:
             done
 
   demo_lint_and_typecheck:
-    description: Compile blocks and ui, then lint, typecheck, and smoke-test demo, then check story coverage
+    description: Compile blocks, ui, and test, then lint, typecheck, and smoke-test demo, then check story coverage
     steps:
       - compile_packages:
-          packages: blocks ui
+          packages: blocks ui test
       - run:
           name: Lint and typecheck demo
           command: |
@@ -386,6 +464,10 @@ commands:
             export TOKEN_ISSUER=terreno-e2e
             # harness-intake asserts the deterministic demo summarizer, never a real provider.
             export CLINIC_DEMO_MODEL=true
+            # mcpOAuthConsent drives MCP OAuth consent on the example app's /oauth/consent route.
+            export MCP_OAUTH_ENABLED=true
+            export PUBLIC_API_URL=http://localhost:4000
+            export MCP_OAUTH_CONSENT_URL=http://localhost:8082/oauth/consent
             bun run src/index.ts
       - run:
           name: Wait for backend health
@@ -453,10 +535,12 @@ commands:
             source "$BASH_ENV"
             shard="<< parameters.spec >>"
             case "$shard" in
-              auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor" ;;
-              app) specs="todos todo-windows todo-browser profile realtime ai-chat ai-image-generation gpt-skills pdf notifications" ;;
+              auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor error-tracking" ;;
+              app-todos) specs="todos todo-windows todo-browser" ;;
+              app-shell) specs="profile realtime pdf notifications socket-flags" ;;
+              app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent ai-image-generation gpt-skills" ;;
               admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security admin-ai-configuration" ;;
-              admin-table) specs="admin-table-search-filter admin-table-bulk-actions admin-custom-screens admin-comms-back harness-approvals harness-intake" ;;
+              admin-table) specs="admin-table-search-filter admin-table-bulk-actions admin-custom-screens admin-comms-back harness-approvals harness-intake harness-runs" ;;
               syncdb) specs="syncdb-load-delta syncdb-offline syncdb-conflicts syncdb-storage syncdb-chaos" ;;
               *) specs="$shard" ;;
             esac
@@ -685,6 +769,11 @@ jobs:
 
   api-ci:
     executor: node22_mongo
+    resource_class: large
+    environment:
+      # Two shards on 4 vCPU. Each process starts its own memory server
+      # (TERRENO_TEST_MONGODB_URI is unset), so they do not share the sidecar database.
+      TERRENO_TEST_SHARDS: "2"
     working_directory: ~/project
     steps:
       - checkout
@@ -697,9 +786,23 @@ jobs:
             CI: "true"
           command: |
             set -euo pipefail
-            bun run lint
             bun run compile
+            # Lint only reads source. Run it beside the coverage shards.
+            bun run lint > /tmp/api-lint.txt 2>&1 &
+            lint_pid=$!
+            set +e
             bun run test:coverage
+            test_status=$?
+            set -e
+            lint_status=0
+            wait "$lint_pid" || lint_status=$?
+            cat /tmp/api-lint.txt
+            if [ "$test_status" -ne 0 ]; then
+              exit "$test_status"
+            fi
+            if [ "$lint_status" -ne 0 ]; then
+              exit "$lint_status"
+            fi
             bash ../scripts/upload-codecov.sh api
       - check_new_file_lcov:
           package: api
@@ -744,27 +847,6 @@ jobs:
             bash ../scripts/upload-codecov.sh blocks
       - check_new_file_lcov:
           package: blocks
-
-  rtk-ci:
-    executor: node22
-    steps:
-      - checkout
-      - install_bun_and_deps
-      - compile_packages:
-          packages: blocks syncdb ui
-      - run:
-          name: Lint / compile / test rtk
-          working_directory: ~/project/rtk
-          environment:
-            CI: "true"
-          command: |
-            set -euo pipefail
-            bun run lint
-            bun run compile
-            bun run test:coverage
-            bash ../scripts/upload-codecov.sh rtk
-      - check_new_file_lcov:
-          package: rtk
 
   ui-ci:
     executor: node22
@@ -817,7 +899,7 @@ jobs:
       - checkout
       - install_bun_and_deps
       - compile_packages:
-          packages: blocks ui
+          packages: blocks ui syncdb
       - run:
           name: Lint / compile / test admin-frontend
           working_directory: ~/project/admin-frontend
@@ -836,6 +918,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - compile_packages:
+          packages: blocks ui
       - run:
           name: Lint / compile / test syncdb
           working_directory: ~/project/syncdb
@@ -858,7 +942,7 @@ jobs:
       - run:
           name: Test coverage gate scripts
           command: |
-            bun test scripts/check-new-file-coverage.test.ts scripts/check-coverage.test.ts scripts/check-demo-coverage.test.ts scripts/check-package-coverage-ci.test.ts scripts/upload-codecov.test.ts
+            bun test scripts/check-new-file-coverage.test.ts scripts/check-coverage.test.ts scripts/check-demo-coverage.test.ts scripts/check-package-coverage-ci.test.ts scripts/upload-codecov.test.ts scripts/admin-spa-image-smoke.test.ts
 
   new-file-coverage:
     executor: node22_mongo
@@ -871,7 +955,7 @@ jobs:
           name: Fetch coverage base
           command: git fetch origin master
       - compile_packages:
-          packages: api blocks jobs ai api-health comms admin-backend feature-flags ui syncdb rtk admin-frontend admin-spa announcements create-terreno-app mcp-server
+          packages: api blocks jobs ai api-health comms admin-backend feature-flags ui syncdb admin-frontend admin-spa announcements create-terreno-app mcp-server
       - run:
           name: Check new source file coverage
           command: |
@@ -894,7 +978,6 @@ jobs:
             add_skip "<< pipeline.parameters.run-feature-flags >>" feature-flags
             add_skip "<< pipeline.parameters.run-jobs >>" jobs
             add_skip "<< pipeline.parameters.run-mcp-server >>" mcp-server
-            add_skip "<< pipeline.parameters.run-rtk >>" rtk
             add_skip "<< pipeline.parameters.run-syncdb >>" syncdb
             add_skip "<< pipeline.parameters.run-test-package >>" test
             add_skip "<< pipeline.parameters.run-ui >>" ui
@@ -963,6 +1046,21 @@ jobs:
       - check_new_file_lcov:
           package: jobs
 
+  bootstrap-loop-ci:
+    # The job runs knip, which needs the newer Node that node22_knip pins.
+    executor: node22_knip
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Compile packages (the local-prompt tests read their dist)
+          command: bun run compile
+      - run:
+          name: Test the bootstrap loop harness (fakes only, no network)
+          environment:
+            CI: "true"
+          command: bun run test:bootstrap-loop
+
   mcp-server-ci:
     executor: node22
     resource_class: medium
@@ -995,6 +1093,9 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      # generatedApp.compile.test.ts type-checks a scaffolded app against these packages' dist.
+      - compile_packages:
+          packages: api blocks jobs api-health admin-backend ui syncdb admin-frontend
       - run:
           name: Lint / compile / test create-terreno-app
           working_directory: ~/project/create-terreno-app
@@ -1049,7 +1150,7 @@ jobs:
       - checkout
       - install_bun_and_deps
       - compile_packages:
-          packages: blocks ui syncdb rtk admin-frontend
+          packages: blocks ui syncdb admin-frontend
       - run:
           name: Lint / test example-frontend
           working_directory: ~/project/example-frontend
@@ -1134,7 +1235,7 @@ jobs:
       - install_bun_and_deps
       - wait_for_mongo
       - compile_packages:
-          packages: api blocks jobs ai api-health comms admin-backend feature-flags ui syncdb rtk admin-frontend admin-spa announcements example-backend
+          packages: api blocks jobs ai api-health comms admin-backend feature-flags ui syncdb admin-frontend admin-spa announcements example-backend
       - run:
           name: List admin scripts
           working_directory: ~/project/example-backend
@@ -1178,8 +1279,111 @@ jobs:
               exit 1
             fi
 
+  admin-spa-image-smoke:
+    # A machine executor runs Docker locally, so the built image's port is reachable on
+    # localhost (remote Docker would hide it from the job's own container).
+    machine:
+      image: ubuntu-2204:current
+    resource_class: large
+    environment:
+      # Throwaway values for an isolated smoke container; not secrets.
+      SMOKE_IMAGE: terreno-example-backend:admin-spa-smoke
+      SMOKE_SESSION_SECRET: admin-spa-image-smoke-session-secret
+      ADMIN_SPA_SMOKE_BRAND: Terreno Example
+    steps:
+      - checkout
+      - run:
+          name: Validate required environment
+          command: |
+            missing=()
+            if [ -z "$SMOKE_IMAGE" ]; then missing+=("SMOKE_IMAGE"); fi
+            if [ -z "$SMOKE_SESSION_SECRET" ]; then missing+=("SMOKE_SESSION_SECRET"); fi
+            if [ -z "$ADMIN_SPA_SMOKE_BRAND" ]; then missing+=("ADMIN_SPA_SMOKE_BRAND"); fi
+            if [ ${#missing[@]} -ne 0 ]; then
+              echo "Missing required environment: ${missing[*]}"
+              exit 1
+            fi
+      - run:
+          name: Build example-backend Docker image
+          no_output_timeout: 30m
+          command: docker build --file example-backend/Dockerfile --tag "$SMOKE_IMAGE" .
+      - run:
+          name: Start a Mongo replica set
+          command: |
+            set -euo pipefail
+            docker network create admin-spa-smoke
+            docker run -d --name mongo --network admin-spa-smoke mongo:6.0 --replSet rs0 --bind_ip_all
+            for i in $(seq 1 60); do
+              if docker exec mongo mongosh --quiet --eval \
+                'try { rs.status().ok } catch (e) { rs.initiate({_id: "rs0", members: [{_id: 0, host: "mongo:27017"}]}).ok }' \
+                | grep -q 1; then
+                echo "replica set ready"
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "replica set failed to start"
+            exit 1
+      - run:
+          name: Run the image with the admin SPA enabled, and a copy without its bundle
+          command: |
+            set -euo pipefail
+            run_backend() {
+              docker run -d --name "$1" --network admin-spa-smoke -p "$2:3000" \
+                -e MONGO_URI="mongodb://mongo:27017/terreno-admin-spa-smoke?replicaSet=rs0" \
+                -e ADMIN_SPA_ENABLED=true -e AUTH_PROVIDER=better-auth \
+                -e BETTER_AUTH_URL="http://localhost:$2" -e BETTER_AUTH_SECRET="$SMOKE_SESSION_SECRET" \
+                -e TOKEN_SECRET="$SMOKE_SESSION_SECRET" -e TOKEN_ISSUER=terreno-admin-spa-smoke \
+                -e REFRESH_TOKEN_SECRET="$SMOKE_SESSION_SECRET" -e SESSION_SECRET="$SMOKE_SESSION_SECRET" \
+                "${@:3}" "$SMOKE_IMAGE"
+            }
+            run_backend backend 4000
+            # Without its export root the image must answer 503 for the SPA, never a broken page.
+            run_backend backend-no-bundle 4001 -e ADMIN_SPA_DIST_DIR=/nonexistent
+            for port in 4000 4001; do
+              for i in $(seq 1 90); do
+                if curl -sf "http://localhost:$port/health" | grep -q '"healthy":true'; then
+                  echo "backend on $port healthy"
+                  break
+                fi
+                if [ "$i" = 90 ]; then
+                  echo "backend on $port failed to become healthy"
+                  if [ "$port" = 4000 ]; then name=backend; else name=backend-no-bundle; fi
+                  docker logs "$name" --tail 100 || true
+                  exit 1
+                fi
+                sleep 2
+              done
+            done
+      - run:
+          name: Smoke-check server-rendered admin SPA
+          command: bash scripts/admin-spa-image-smoke.sh http://localhost:4000
+      - run:
+          name: Smoke check fails without the bundle
+          command: |
+            if output="$(bash scripts/admin-spa-image-smoke.sh http://localhost:4001 2>&1)"; then
+              echo "Expected the smoke check to fail when the image has no admin SPA bundle"
+              exit 1
+            fi
+            echo "$output"
+            # The image without its bundle must answer 503, not crash or 404.
+            if ! echo "$output" | grep -q "answered 503"; then
+              echo "Expected /console/login to answer 503 without the bundle"
+              exit 1
+            fi
+            echo "smoke check failed as expected without the bundle"
+      - run:
+          name: Container logs
+          when: on_fail
+          command: |
+            for name in backend backend-no-bundle mongo; do
+              echo "== $name"
+              docker logs "$name" --tail 200 || true
+            done
+
   example-backend-docker:
     executor: node22
+    resource_class: large
     steps:
       - skip_if_not_pull_request
       - checkout
@@ -1204,9 +1408,9 @@ jobs:
       - run:
           name: Compile admin-spa dependencies
           command: |
-            bun run --filter '@terreno/blocks' --filter '@terreno/ui' --filter '@terreno/syncdb' --filter '@terreno/rtk' --filter '@terreno/admin-frontend' --filter '@terreno/api' compile
+            bun run --filter '@terreno/blocks' --filter '@terreno/ui' --filter '@terreno/syncdb' --filter '@terreno/admin-frontend' --filter '@terreno/api' compile
       - run:
-          name: Lint / compile / types / unit / build / smoke
+          name: Lint / compile / types / unit / build
           working_directory: ~/project/admin-spa
           no_output_timeout: 20m
           environment:
@@ -1219,7 +1423,6 @@ jobs:
             bun run test:coverage
             bash ../scripts/upload-codecov.sh admin-spa
             bun run build:web
-            bun run smoke
       - check_new_file_lcov:
           package: admin-spa
       - run:
@@ -1239,6 +1442,119 @@ jobs:
       - store_artifacts:
           path: admin-spa/test-results
           destination: admin-spa-playwright-results
+
+  # Package dists for the smoke scripts. The three web exports run in sibling
+  # jobs so a 4-core container is not asked to Metro-bundle three apps at once.
+  smoke-compile:
+    executor: node22
+    resource_class: large
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Compile workspace
+          command: bun run compile
+      - run:
+          name: Archive package dists
+          command: |
+            set -euo pipefail
+            # Keep admin-spa/src/dist (compiled AdminSpaServeApp). Drop only the
+            # web export at admin-spa/dist; smoke-export-admin-spa writes that.
+            find . -type d -name dist \
+              -not -path './node_modules/*' \
+              -not -path './website/*' \
+              -not -path './demo/*' \
+              -not -path './admin-spa/dist' \
+              -not -path './admin-spa/dist/*' \
+              -not -path './example-frontend/*' \
+              -print0 | tar -czf smoke-dists.tgz --null -T -
+      - persist_to_workspace:
+          root: .
+          paths:
+            - smoke-dists.tgz
+
+  # One Expo web export per container. TERRENO_METRO_FROM_SOURCE bundles
+  # @terreno/* from src, so this job does not wait on smoke-compile. Demo and
+  # example-frontend still need narrow prerequisites that only the full compile
+  # used to provide: generated UI types (typedoc needs blocks dist) and the
+  # @terreno/test dist that the example-frontend smoke driver imports.
+  smoke-export:
+    executor: node22
+    resource_class: large
+    parameters:
+      target:
+        type: string
+      output:
+        type: string
+    environment:
+      CI: "true"
+      EXPO_NO_TELEMETRY: "1"
+      NODE_OPTIONS: "--max-old-space-size=3072"
+      TERRENO_METRO_FROM_SOURCE: "1"
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Export << parameters.target >> web
+          no_output_timeout: 20m
+          command: |
+            set -euo pipefail
+            case "<< parameters.target >>" in
+              admin-spa)
+                cd admin-spa
+                bun run build:web
+                ;;
+              demo)
+                bun run --filter '@terreno/blocks' compile
+                bun run --cwd demo generate-types
+                cd demo
+                bun run export
+                ;;
+              example-frontend)
+                bun run --filter '@terreno/blocks' --filter '@terreno/ui' --filter '@terreno/test' compile
+                cd example-frontend
+                bun run export:smoke
+                ;;
+              *)
+                echo "unknown smoke export target: << parameters.target >>"
+                exit 1
+                ;;
+            esac
+      - persist_to_workspace:
+          root: .
+          paths:
+            - << parameters.output >>
+
+  # Every workspace `smoke` script (docs/how-to/run-tests-locally.md). Web builds
+  # come from the smoke-export jobs; Chromium is installed here.
+  smoke:
+    executor: node22_browsers_mongo_rs
+    resource_class: large
+    environment:
+      CI: "true"
+      TERRENO_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - attach_workspace:
+          at: .
+      - run:
+          name: Restore package dists and web exports
+          command: |
+            set -euo pipefail
+            tar -xzf smoke-dists.tgz
+            test -f admin-spa/src/dist/index.js
+            test -d admin-spa/dist
+            test -d demo/dist
+            test -d example-frontend/dist-smoke
+      - init_mongo_replica
+      - run:
+          name: Install Playwright Chromium
+          command: bunx playwright install --with-deps chromium
+      - run:
+          name: Smoke every package
+          no_output_timeout: 20m
+          command: bun run smoke
 
   packages-ci:
     parameters:
@@ -1282,6 +1598,23 @@ jobs:
 
   # One container for the former eight policy jobs. Each used to checkout + bun
   # install on its own small/medium class and then sit in the queue behind e2e.
+  # Repo-wide typecheck: every package's tsconfig.typecheck.json covers src and
+  # tests. Compiles all packages first because typecheck reads workspace dist types.
+  typecheck:
+    executor: node22
+    resource_class: large
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Compile all packages
+          no_output_timeout: 20m
+          command: bun run compile
+      - run:
+          name: Typecheck all packages (src + tests)
+          no_output_timeout: 20m
+          command: bun run typecheck
+
   repo-policies:
     executor: node22_knip
     steps:
@@ -1311,11 +1644,20 @@ jobs:
           path: explicit-any-inventory.json
           destination: explicit-any-inventory
       - run:
-          name: Lifecycle contracts and release tooling
+          name: Release tooling
           command: |
-            bun run check:lifecycle-skills
             bun test scripts/planning/
             bun run test:ci-tools
+      - run:
+          name: Regression suites
+          command: |
+            bun run check:regression-suites
+            bun test scripts/regression/
+      - run:
+          name: User guide
+          command: |
+            bun run check:user-guide
+            bun test scripts/userGuide/
       - run:
           name: License coverage
           command: bun run check:licenses
@@ -1469,7 +1811,7 @@ jobs:
     environment:
       # A commit of joshgachnang/brewery. This job holds the App key, so the code it runs
       # is pinned; bump the sha deliberately (brewery has no release tag yet).
-      BREWERY_REF: 3e160cc6a8dbdf45fc255a399855bf32154a2ac4
+      BREWERY_REF: 969a713eb7936bce084b209f2d8b977744cf990f
     steps:
       - skip_if_fork_pull_request
       - run:
@@ -1533,58 +1875,28 @@ jobs:
 
   maestro-e2e:
     executor: node22_browsers_mongo_rs_heavy
-    parameters:
-      include-demo:
-        type: boolean
-        default: false
     steps:
       - checkout
       - install_bun_and_deps
       - init_mongo_replica
       - resolve_e2e_secrets
       - run:
-          name: Install Maestro system deps (Java 17, xvfb, Chrome)
-          command: |
-            set -euo pipefail
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends \
-              openjdk-17-jre-headless xvfb xauth x11-utils
-            # cimg browsers images do not ship a google-chrome binary.
-            if ! command -v google-chrome > /dev/null 2>&1; then
-              curl -fsSL -o /tmp/google-chrome.deb \
-                https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-              sudo apt-get install -y /tmp/google-chrome.deb
-            fi
-            google-chrome --version
-      - run:
-          name: Compile workspace
-          no_output_timeout: 15m
-          command: bun run compile
-      - when:
-          condition: << parameters.include-demo >>
-          steps:
-            - run:
-                name: Generate UI types
-                working_directory: ~/project/ui
-                command: bun run types
-            - run:
-                name: Export demo for web
-                working_directory: ~/project/demo
-                no_output_timeout: 15m
-                command: bun run export
-      # Exported before the backend starts: this executor shares its memory with the mongo
-      # service container, and bundling alongside a running backend gets the export
-      # OOM-killed. The export is static, so it only bakes in EXPO_PUBLIC_API_URL.
-      - run:
-          name: Export example-frontend web
-          working_directory: ~/project/example-frontend
-          no_output_timeout: 15m
+          name: Install Maestro deps, compile, and export web
+          no_output_timeout: 20m
           environment:
             CI: "true"
             EXPO_NO_TELEMETRY: "1"
             EXPO_PUBLIC_API_URL: http://localhost:4000
             NODE_OPTIONS: "--max-old-space-size=3072"
-          command: bun expo export --platform web
+            TERRENO_METRO_FROM_SOURCE: "1"
+          command: |
+            set -euo pipefail
+            # Java, compile, and the web exports do not share files. The exports
+            # read src (TERRENO_METRO_FROM_SOURCE); compile writes dist for the backend.
+            sh scripts/ci/run-logged-parallel.sh \
+              "java=sh scripts/ci/install-maestro-java-chrome.sh" \
+              "compile=bun run compile" \
+              "frontend=cd example-frontend && bun expo export --platform web"
       - run:
           name: Seed example-backend
           working_directory: ~/project/example-backend
@@ -1645,44 +1957,7 @@ jobs:
             done
             echo "static web failed to become ready"
             exit 1
-      - when:
-          condition: << parameters.include-demo >>
-          steps:
-            - run:
-                name: Serve demo static build
-                background: true
-                command: bunx serve demo/dist -l 8085
-            - run:
-                name: Wait for demo
-                command: |
-                  set -euo pipefail
-                  for i in $(seq 1 30); do
-                    curl -s http://localhost:8085/demo > /dev/null && exit 0
-                    sleep 2
-                  done
-                  echo "Demo failed to start"
-                  exit 1
-      - run:
-          name: Install Maestro
-          command: |
-            set -euo pipefail
-            curl -fsSL "https://get.maestro.mobile.dev" | bash
-            echo 'export PATH="$HOME/.maestro/bin:$PATH"' >> "$BASH_ENV"
-      - run:
-          name: Wrap Chrome for CI
-          command: |
-            set -euo pipefail
-            CHROME_BIN="$(command -v google-chrome || command -v google-chrome-stable || true)"
-            if [ -z "$CHROME_BIN" ]; then
-              echo "google-chrome is not on PATH after install"
-              exit 1
-            fi
-            if [ ! -e "${CHROME_BIN}.real" ]; then
-              sudo mv "$CHROME_BIN" "${CHROME_BIN}.real"
-              printf '#!/bin/bash\nexec "%s.real" "$@" --no-sandbox --disable-dev-shm-usage\n' "$CHROME_BIN" | sudo tee "$CHROME_BIN" > /dev/null
-              sudo chmod 0755 "$CHROME_BIN"
-            fi
-            "$CHROME_BIN" --version
+      - maestro_web_setup
       - run:
           name: Verify login API
           command: |
@@ -1699,47 +1974,70 @@ jobs:
               exit 1
             fi
       - run:
-          name: Start Xvfb fallback
-          background: true
-          command: |
-            set -euo pipefail
-            echo 'export DISPLAY=:99' >> "$BASH_ENV"
-            if xdpyinfo -display :99 > /dev/null 2>&1; then
-              echo "Xvfb already on :99"
-              exec sleep infinity
-            fi
-            exec Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp
-      - run:
-          name: Wait for Xvfb
-          command: |
-            set -euo pipefail
-            echo 'export DISPLAY=:99' >> "$BASH_ENV"
-            for i in $(seq 1 30); do
-              if xdpyinfo -display :99 > /dev/null 2>&1; then
-                echo "Xvfb ready after ${i}s"
-                exit 0
-              fi
-              sleep 1
-            done
-            echo "Xvfb did not start"
-            exit 1
-      - run:
           name: Run Maestro E2E tests
           no_output_timeout: 20m
           command: |
             set -euo pipefail
             # shellcheck disable=SC1090
             source "$BASH_ENV"
-            if [ "<< parameters.include-demo >>" = "true" ]; then
-              maestro test .maestro/flows/
-            else
-              maestro test \
-                .maestro/flows/login.yaml \
-                .maestro/flows/create-todo.yaml
-            fi
+            maestro test \
+              .maestro/flows/login.yaml \
+              .maestro/flows/create-todo.yaml \
+              .maestro/flows/todo-browser.yaml
       - store_artifacts:
           path: /home/circleci/.maestro/tests
           destination: maestro-screenshots
+
+  maestro-demo:
+    executor: node22_browsers
+    resource_class: large
+    environment:
+      CI: "true"
+      EXPO_NO_TELEMETRY: "1"
+      NODE_OPTIONS: "--max-old-space-size=3072"
+      TERRENO_METRO_FROM_SOURCE: "1"
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Install Java and Chrome
+          no_output_timeout: 15m
+          command: sh scripts/ci/install-maestro-java-chrome.sh
+      - run:
+          name: Export demo web
+          no_output_timeout: 20m
+          command: |
+            set -euo pipefail
+            bun run --filter '@terreno/blocks' compile
+            bun run --cwd demo generate-types
+            cd demo
+            bun run export
+      - run:
+          name: Serve demo static build
+          background: true
+          command: bunx serve demo/dist -l 8085
+      - run:
+          name: Wait for demo
+          command: |
+            set -euo pipefail
+            for i in $(seq 1 30); do
+              curl -s http://localhost:8085/demo > /dev/null && exit 0
+              sleep 2
+            done
+            echo "Demo failed to start"
+            exit 1
+      - maestro_web_setup
+      - run:
+          name: Run Maestro demo tests
+          no_output_timeout: 20m
+          command: |
+            set -euo pipefail
+            # shellcheck disable=SC1090
+            source "$BASH_ENV"
+            maestro test .maestro/flows/demo/
+      - store_artifacts:
+          path: /home/circleci/.maestro/tests
+          destination: maestro-demo-screenshots
 
   e2e-prepare:
     executor: node22
@@ -1750,17 +2048,20 @@ jobs:
       - install_bun_and_deps
       - resolve_affected_e2e_shards
       - run:
-          name: Compile workspace
-          command: bun run compile
-      - run:
-          name: Export example-frontend web
-          working_directory: ~/project/example-frontend
-          no_output_timeout: 15m
+          name: Compile workspace and export web
+          no_output_timeout: 20m
           environment:
             CI: "true"
             EXPO_NO_TELEMETRY: "1"
             NODE_OPTIONS: "--max-old-space-size=3072"
-          command: bun expo export --platform web
+            TERRENO_METRO_FROM_SOURCE: "1"
+          command: |
+            set -euo pipefail
+            # The export bundles @terreno/* from src. Compile writes dist for the
+            # backend shards. They do not touch the same files.
+            sh scripts/ci/run-logged-parallel.sh \
+              "compile=bun run compile" \
+              "export=cd example-frontend && bun expo export --platform web"
       - run:
           name: Archive dist trees
           command: |
@@ -1912,14 +2213,16 @@ jobs:
       - install_bun_and_deps
       - init_mongo_replica
       - run:
-          name: Compile workspace
-          command: bun run compile
-      - run:
-          name: Build admin-spa web
-          working_directory: ~/project/admin-spa
+          name: Compile workspace and build admin-spa web
+          no_output_timeout: 20m
           environment:
             CI: "true"
-          command: bun run build:web
+            TERRENO_METRO_FROM_SOURCE: "1"
+          command: |
+            set -euo pipefail
+            sh scripts/ci/run-logged-parallel.sh \
+              "compile=bun run compile" \
+              "export=cd admin-spa && bun run build:web"
       - resolve_e2e_secrets
       - run:
           name: Start example-backend (admin spa + better-auth)
@@ -1932,6 +2235,8 @@ jobs:
             export PORT=4000
             export MONGO_URI="mongodb://127.0.0.1/terreno-admin-spa-e2e?replicaSet=rs0"
             export ADMIN_SPA_ENABLED=true
+            export MCP_OAUTH_ENABLED=true
+            export PUBLIC_API_URL=http://localhost:4000
             export AUTH_PROVIDER=better-auth
             export BETTER_AUTH_URL=http://localhost:4000
             export BETTER_AUTH_SECRET="${SESSION_SECRET}"
@@ -1962,7 +2267,8 @@ jobs:
           command: |
             set -euo pipefail
             curl -sf http://localhost:4000/console/app-config.json
-            curl -sf http://localhost:4000/console/ | grep -q "__ADMIN_SPA_BASE__"
+            # The server gate redirects an anonymous /console/ to login; the login page is server-rendered.
+            curl -sf http://localhost:4000/console/login | grep -q "__ADMIN_SPA_BASE__"
       - run:
           name: Install Playwright Chromium
           working_directory: ~/project/admin-spa
@@ -2343,8 +2649,8 @@ jobs:
           command: |
             set -euo pipefail
             packages=(
-              api test blocks ui rtk admin-backend admin-frontend admin-spa ai
-              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb
+              api test blocks ui admin-backend admin-frontend admin-spa ai
+              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli
             )
             filters=()
             for package in "${packages[@]}"; do
@@ -2352,6 +2658,16 @@ jobs:
             done
             # bun --filter runs compile in workspace dependency order.
             TERRENO_SKIP_WORKSPACE_DEPS=1 bun run "${filters[@]}" compile
+      # compile is tsc only. admin-spa also ships its static web export (files: dist/**), which
+      # publish-package.sh refuses to publish without. Build it before the publish step pins
+      # workspace dependencies, so metro resolves the local workspace sources.
+      - run:
+          name: Build admin-spa web export
+          command: |
+            set -euo pipefail
+            (cd admin-spa && bun run build:web)
+            test -f admin-spa/dist/server/_expo/routes.json
+            test -d admin-spa/dist/client/_expo
       - run:
           name: Publish packages
           no_output_timeout: 10m
@@ -2365,14 +2681,14 @@ jobs:
               npm_tag=latest
             fi
             packages=(
-              api test blocks ui rtk admin-backend admin-frontend admin-spa ai
-              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb
+              api test blocks ui admin-backend admin-frontend admin-spa ai
+              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli
             )
             export TERRENO_PUBLISH_PREBUILT=1
             # npm does not resolve dependencies at publish time, so order does not
             # matter; xargs exits non-zero if any package fails.
             printf '%s\n' "${packages[@]}" | xargs -P 8 -I{} bash -c \
-              'scripts/ci/publish-package.sh "$1" "$2" "$3" release 2>&1 | sed "s/^/[$1] /"; exit "${PIPESTATUS[0]}"' \
+              'scripts/ci/publish-package.sh "$1" "$2" "$3" release 2>&1 | sed "s|^|[$1] |"; exit "${PIPESTATUS[0]}"' \
               _ {} "$version" "$npm_tag"
       - run:
           name: Update stable package versions on master
@@ -2388,7 +2704,7 @@ jobs:
             # Publish rewrites catalog:/workspace:* specifiers in the working tree;
             # --force drops those edits so only the version bump is committed.
             git checkout --force -B release-master origin/master
-            for package in api test blocks ui rtk admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb; do
+            for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli; do
               [ -d "$package" ] || continue
               node -e "
                 const fs=require('fs');
@@ -2570,11 +2886,6 @@ workflows:
     jobs:
       - blocks-ci
 
-  rtk:
-    when: << pipeline.parameters.run-rtk >>
-    jobs:
-      - rtk-ci
-
   ui:
     when: << pipeline.parameters.run-ui >>
     jobs:
@@ -2598,6 +2909,11 @@ workflows:
     when: << pipeline.parameters.run-jobs >>
     jobs:
       - jobs-ci
+
+  bootstrap-loop:
+    when: << pipeline.parameters.run-bootstrap-loop >>
+    jobs:
+      - bootstrap-loop-ci
 
   mcp-server:
     when: << pipeline.parameters.run-mcp-server >>
@@ -2652,7 +2968,7 @@ workflows:
     jobs:
       - packages-ci:
           package: admin-frontend
-          compile-deps: blocks ui
+          compile-deps: blocks ui syncdb
 
   api-health:
     when: << pipeline.parameters.run-api-health >>
@@ -2679,13 +2995,14 @@ workflows:
     when: << pipeline.parameters.run-repo-policies >>
     jobs:
       - repo-policies
+      - typecheck
 
   e2e:
     when: << pipeline.parameters.run-e2e >>
     jobs:
       - e2e-prepare
       # Grouped shards keep Playwright coverage while cutting ~19 medium+
-      # containers down to 5 so package CI is not stuck behind e2e-prepare.
+      # containers down to 7 so package CI is not stuck behind e2e-prepare.
       - e2e:
           requires:
             - e2e-prepare
@@ -2693,7 +3010,9 @@ workflows:
             parameters:
               shard:
                 - auth
-                - app
+                - app-todos
+                - app-shell
+                - app-ai
                 - admin-core
                 - admin-table
                 - syncdb
@@ -2716,11 +3035,43 @@ workflows:
     jobs:
       - admin-spa-integration
 
+  admin-spa-image-smoke:
+    when: << pipeline.parameters.run-admin-spa-image-smoke >>
+    jobs:
+      - admin-spa-image-smoke
+
+  smoke:
+    when: << pipeline.parameters.run-smoke >>
+    jobs:
+      - smoke-compile
+      - smoke-export:
+          name: smoke-export-admin-spa
+          target: admin-spa
+          output: admin-spa/dist
+      - smoke-export:
+          name: smoke-export-demo
+          target: demo
+          output: demo/dist
+      - smoke-export:
+          name: smoke-export-example-frontend
+          target: example-frontend
+          output: example-frontend/dist-smoke
+      - smoke:
+          requires:
+            - smoke-compile
+            - smoke-export-admin-spa
+            - smoke-export-demo
+            - smoke-export-example-frontend
+
   maestro:
     when: << pipeline.parameters.run-maestro >>
     jobs:
-      - maestro-e2e:
-          include-demo: << pipeline.parameters.run-maestro-demo >>
+      - maestro-e2e
+
+  maestro-demo:
+    when: << pipeline.parameters.run-maestro-demo >>
+    jobs:
+      - maestro-demo
 
   # Path-filter `run-circleci-config` is set for `.circleci/**`. On config-only
   # PRs, dual-run the documented representative slice (not every ported job).

@@ -68,32 +68,42 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "reset-password",
       "verify-email",
       "two-factor",
+      "error-tracking",
     ],
   },
   {
     blocksPullRequest: true,
-    name: "app",
+    name: "app-todos",
+    routes: [`${APP}/todo-windows/**`, `${APP}/todo-browser/**`],
+    specs: ["todos", "todo-windows", "todo-browser"],
+  },
+  {
+    blocksPullRequest: true,
+    name: "app-shell",
     routes: [
       `${APP}/(tabs)/profile.tsx`,
-      `${APP}/(tabs)/ai.tsx`,
       `${APP}/(tabs)/documents.tsx`,
       `${APP}/notifications.tsx`,
-      `${APP}/settings/security.tsx`,
-      `${APP}/todo-windows/**`,
-      `${APP}/todo-browser/**`,
+      `${APP}/settings/**`,
+    ],
+    specs: ["profile", "realtime", "pdf", "notifications", "socket-flags"],
+  },
+  {
+    blocksPullRequest: true,
+    name: "app-ai",
+    routes: [
+      `${APP}/(tabs)/ai.tsx`,
+      `${APP}/settings/mcp/**`,
       `${APP}/settings/skills.tsx`,
+      `${APP}/oauth/**`,
     ],
     specs: [
-      "todos",
-      "todo-windows",
-      "todo-browser",
-      "profile",
-      "realtime",
       "ai-chat",
+      "ai-feedback",
+      "mcp-tokens",
+      "mcpOAuthConsent",
       "ai-image-generation",
       "gpt-skills",
-      "pdf",
-      "notifications",
     ],
   },
   {
@@ -122,6 +132,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "admin-comms-back",
       "harness-approvals",
       "harness-intake",
+      "harness-runs",
     ],
   },
   {
@@ -149,6 +160,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       `${APP}/(tabs)/profile.tsx`,
       `${APP}/(tabs)/ai.tsx`,
       `${APP}/settings/security.tsx`,
+      `${APP}/oauth/consent.tsx`,
     ],
     specs: [
       "crossSiteBearer",
@@ -158,7 +170,16 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "crossSiteLogin",
       "account-linking",
       "account-security",
+      "crossSiteMcpOAuthConsent",
     ],
+  },
+  {
+    // The package smoke: CircleCI's `smoke` job runs it through `bun run --cwd example-frontend
+    // smoke`, which builds its own web export and backend, so no e2e shard job runs it.
+    blocksPullRequest: false,
+    name: "smoke",
+    routes: [`${APP}/login.tsx`],
+    specs: ["smoke"],
   },
   {
     blocksPullRequest: false,

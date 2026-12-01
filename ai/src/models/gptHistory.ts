@@ -1,4 +1,10 @@
-import {createdUpdatedPlugin, findExactlyOne, findOneOrNone, isDeletedPlugin} from "@terreno/api";
+import {
+  createdUpdatedPlugin,
+  findExactlyOne,
+  findOneOrNone,
+  isDeletedPlugin,
+  syncPlugin,
+} from "@terreno/api";
 import {ASK_KINDS} from "@terreno/blocks";
 import mongoose from "mongoose";
 
@@ -141,6 +147,11 @@ const gptHistoryPromptSchema = new mongoose.Schema(
       type: String,
     },
     toolName: {description: "Name of the tool that was invoked", type: String},
+    traceId: {
+      description:
+        "Observability trace id of this assistant reply; feedback on the reply is recorded against it",
+      type: String,
+    },
     type: {
       description: "Role of this message in the conversation",
       enum: ["user", "assistant", "system", "tool-call", "tool-result"],
@@ -185,6 +196,8 @@ gptHistorySchema.plugin(createdUpdatedPlugin);
 gptHistorySchema.plugin(isDeletedPlugin);
 gptHistorySchema.plugin(findOneOrNone);
 gptHistorySchema.plugin(findExactlyOne);
+// Stamps a per-stream _syncSeq on every write; required by the /gpt/histories sync config.
+gptHistorySchema.plugin(syncPlugin);
 
 // Virtual ownerId alias so Permissions.IsOwner works with userId field
 gptHistorySchema.virtual("ownerId").get(function () {

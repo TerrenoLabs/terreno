@@ -8,6 +8,7 @@ import {
   type StyleProp,
   TextInput,
   type TextInputChangeEvent,
+  type TextInputInstance,
   type TextInputProps,
   View,
 } from "react-native";
@@ -133,6 +134,8 @@ export const TextField: FC<TextFieldProps> = ({
   type = "text",
   showVisibilityToggle = true,
   autoComplete,
+  spellCheck,
+  autoCorrect,
   inputRef,
   multiline,
   rows = 1,
@@ -162,7 +165,7 @@ export const TextField: FC<TextFieldProps> = ({
   const [focused, setFocused] = useState(false);
   const [height, setHeight] = useState(rows * 40);
   const [isValueRevealed, setIsValueRevealed] = useState(false);
-  const textInputRef = useRef<TextInput | null>(null);
+  const textInputRef = useRef<TextInputInstance | null>(null);
 
   // Clear stale measured height so the next typed character starts at the default row height.
   useEffect(() => {
@@ -213,11 +216,11 @@ export const TextField: FC<TextFieldProps> = ({
   const visibilityToggleWebProps =
     Platform.OS === "web" ? {onMouseDown: preventVisibilityToggleBlur} : {};
 
-  let borderColor = focused ? theme.border.focus : theme.border.dark;
+  let borderColor = focused ? theme.field.borderFocus : theme.field.border;
   if (disabled) {
-    borderColor = theme.border.activeNeutral;
+    borderColor = theme.field.borderDisabled;
   } else if (errorText && !focused) {
-    borderColor = theme.border.error;
+    borderColor = theme.field.borderError;
   }
   const borderWidth = focused ? 3 : errorText ? 2 : 1;
 
@@ -258,12 +261,10 @@ export const TextField: FC<TextFieldProps> = ({
     console.warn(`${type} is not yet supported`);
   }
 
-  // RN Web browser autocorrect/spellcheck fights controlled `value` and can oscillate
-  // between variants (e.g. "reachthreshold" vs "reach threshold"), firing onChangeText forever.
-  const shouldAutocorrect =
-    Platform.OS !== "web" &&
-    ["text", "textarea"].includes(type) &&
-    (!autoComplete || autoComplete === "on");
+  const isProseField =
+    ["text", "textarea"].includes(type) && (!autoComplete || autoComplete === "on");
+  const shouldSpellCheck = spellCheck ?? isProseField;
+  const shouldAutocorrect = autoCorrect ?? (Platform.OS !== "web" && isProseField);
 
   const valueRef = useRef(value);
   const onChangeRef = useRef(onChange);
@@ -313,6 +314,12 @@ export const TextField: FC<TextFieldProps> = ({
 
   const autofillProps = getAutofillProps({autoComplete, type: type || "text"});
   const keyboardType = keyboardMap[type];
+  const spellCheckProps =
+    Platform.OS === "web"
+      ? {spellCheck: shouldSpellCheck}
+      : spellCheck !== undefined
+        ? {spellCheck}
+        : {};
 
   return (
     <View
@@ -327,7 +334,7 @@ export const TextField: FC<TextFieldProps> = ({
       )}
       <View
         style={{
-          backgroundColor: disabled ? theme.surface.neutralLight : theme.surface.base,
+          backgroundColor: disabled ? theme.field.backgroundDisabled : theme.field.background,
           borderColor,
           borderRadius: 4,
           borderWidth,
@@ -351,7 +358,7 @@ export const TextField: FC<TextFieldProps> = ({
           }}
         >
           <TextInput
-            {...(Platform.OS === "web" ? {spellCheck: false} : {})}
+            {...spellCheckProps}
             {...autofillProps}
             accessibilityHint="Enter text here"
             accessibilityState={{disabled}}

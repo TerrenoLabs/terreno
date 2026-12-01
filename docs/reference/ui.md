@@ -99,7 +99,7 @@ const AppearanceSetting = () => {
 };
 ``````
 
-Dark `surface.warningLight` uses `warning200`. The lighter warning orange, `warning100`, is 2.52:1 against warning text and misses WCAG AA. Striped `DataTable` rows use `neutral900` in dark mode instead of `surface.neutralLight`, which is too light for ghost and link text. Highlighted `DataTable` cells switch to `text.inverted` when `text.primary` is below 4.5:1 on that fill. Inverted `MarkdownView` code uses `surface.neutralDark` when `surface.neutralLight` is below 4.5:1 against that text, and blockquotes do the same with `surface.baseAlternate`. Primary `Button` labels use `text.secondaryDark` when that pair meets 4.5:1 on `surface.primary`, and `text.inverted` otherwise, so `setTheme(darkThemeConfig)` stays readable without changing `colorScheme`. The demo palette generator emits status `050` steps so custom palettes update those dark error, success, and warning surfaces.
+Dark `surface.warningLight` uses `warning200`. The lighter warning orange, `warning100`, is 2.52:1 against warning text and misses WCAG AA. Striped `DataTable` rows use `neutral900` in dark mode instead of `surface.neutralLight`, which is too light for ghost and link text. Highlighted `DataTable` cells switch to `text.inverted` when `text.primary` is below 4.5:1 on that fill. Inverted `MarkdownView` code uses `surface.neutralDark` when `surface.neutralLight` is below 4.5:1 against that text, and blockquotes do the same with `surface.baseAlternate`. Primary `Button` fills use `surface.primaryDark`: `primary500` (`#0C80A7`) in light mode and `primary300` (`#40B8E0`) in dark mode. Labels stay `text.inverted`. Light-mode `surface.primary` stays `primary400` (`#0E9DCD`). A custom `SurfaceThemeConfig` may omit `primaryDark`; theme resolution and `Button` then use that config's `primary` role. `IconButton`, `Slider`, and highlighted `DataTable` cells still use `surface.primary`. Applying `setTheme(darkThemeConfig)` keeps those labels on the dark primary fill without changing `colorScheme`. The demo palette generator emits status `050` steps so custom palettes update those dark error, success, and warning surfaces.
 
 `themeColorSchemeOptions` labels those values Light, Dark, and Follow system.
 `useTheme()` also returns the resolved `colorScheme` (`"light"` or `"dark"`)
@@ -111,6 +111,33 @@ The public `lightThemeConfig`, `darkThemeConfig`, and
 Figma AI surface/border roles and the dark status ramps. Custom overrides set
 through `useTheme()` are layered over the active mode; `resetTheme()` removes
 those overrides without changing the provider's selected mode.
+
+### Field theme
+
+The `field` section colors the input box of `TextField` (and the fields built on it, such as
+`TextArea`, `EmailField`, `NumberField`, and `PasswordField`), `SelectField`, `DateTimeField`,
+`HeightField`, and `OtpField`. Each token maps to a primitive key:
+
+| Token | Used for | Light | Dark |
+|---|---|---|---|
+| `background` | Enabled input background | `neutral000` | `neutral800` |
+| `backgroundDisabled` | Disabled input background | `neutral300` | `neutral600` |
+| `border` | Border at rest | `neutral500` | `neutral300` |
+| `borderFocus` | Border while focused | `primary200` | `primary200` |
+| `borderError` | Border when the field has an error | `error100` | `error050` |
+| `borderDisabled` | Border when disabled | `neutral700` | `neutral100` |
+
+```tsx
+const {setTheme} = useTheme();
+setTheme({field: {background: "neutral050", border: "neutral300", borderFocus: "primary500"}});
+```
+
+The defaults equal the `surface` and `border` tokens fields used before, so fields look the
+same unless you set `field`. Fields no longer follow `surface.base`, `surface.neutralLight`,
+`border.dark`, `border.focus`, `border.error`, or `border.activeNeutral`; restyle them through
+`field` instead. `DateTimeField` keeps `surface.disabled` for its disabled time picker.
+`MarkdownEditorField` and the native address autocomplete keep their own `border.default`
+styling.
 
 ### DashboardGrid and DashboardGridItem
 
@@ -378,6 +405,22 @@ Steps: [Show release notes with WhatsNewBanner](../how-to/whats-new-banner.md).
 
 ## Component Behaviors
 
+### DraggableList row height
+
+`itemHeight` is the height of every row. The list places the next row one stride below the previous one.
+
+Pass `variableHeight` when rows are not the same height. Each row stays in normal flow and is as tall as its content. `itemHeight` is only the placeholder until that row is measured, and it is the fallback if measurement has not arrived before a drag. Admin arrays of subdocuments set `variableHeight`, so a row that grows (a long user list, a nested group) does not cover the fields under it.
+
+```tsx
+<DraggableList
+  callbackNewDataIds={setIds}
+  dataIDs={ids}
+  itemHeight={76}
+  renderItem={renderItem}
+  variableHeight
+/>
+```
+
 ### Button Layout Behavior
 
 Buttons automatically size to their content unless `fullWidth` is specified:
@@ -498,6 +541,24 @@ Passkey autofill (`"username webauthn"`) is web only; native gets the plain user
 - `"username webauthn"` asks the browser to offer saved passkeys in the field's autofill;
   `LoginScreen` sets it on the email field when `passkeyAutofill` is on.
 
+### TextField spell check
+
+Prose fields (`type="text"`, multiline `TextArea`, or `Field type="textarea"`) turn browser spell
+check on by default when `autoComplete` is unset or `"on"`. Misspelled words show the usual red
+underline. Picking a suggestion runs `onChange` with the corrected text. A replacement that flips
+the value straight back within 500ms is ignored, so spell check cannot loop a controlled field
+between two spellings (for example `reachthreshold` and `reach threshold`). Autocorrect stays off
+on web.
+
+| Prop | Web default | Native default |
+| --- | --- | --- |
+| `spellCheck` | `true` for prose | unset (platform default) |
+| `autoCorrect` | `false` for prose | `true` for prose |
+
+Pass `spellCheck={false}` to hide underlines on a specific field. Pass `autoCorrect={false}` on
+native when autocorrect is unwanted. Specialized types such as `email` and `password` do not enable
+spell check unless you set `spellCheck` explicitly.
+
 ### FormContainer
 
 Groups a form's fields. On web it renders a real `<form>` around them, so browsers and password
@@ -580,9 +641,9 @@ pickers, sort menus).
 </DropdownPanel>
 ``````
 
-> `Filter` is the former name and stays exported as a deprecated alias (with `FilterProps`)
-> until Terreno 58. The `FilterSelectMenu` / `FilterBoolean` / `FilterAccordion` /
-> `FilterChangesBadge` controls keep their names.
+> `Filter` and `FilterProps`, the former names, were removed in Terreno 58. The
+> `FilterSelectMenu` / `FilterBoolean` / `FilterAccordion` / `FilterChangesBadge` controls
+> keep their names.
 
 #### Positioning
 
@@ -622,13 +683,46 @@ cover:
 `variant` still sets both the trigger and the Apply button; `triggerVariant` and
 `applyButtonVariant` override each independently.
 
+### ThumbsUpDownFeedback and FeedbackCommentField
+
+`ThumbsUpDownFeedback` takes an optional comment. Pass `onCommentSubmit` and, once a value is
+selected, a multiline field and a **Send** button render under the thumbs. Send is disabled
+while the trimmed text is empty or a send is running, calls `onCommentSubmit` with the trimmed
+text, then shows "Thanks for the feedback" in place of the field. A rejection keeps the text
+for a retry. Clearing the selection hides the field; changing it remounts the field with empty
+text, so clear `comment` in `onChange` when a new vote should get a new comment.
+
+| Prop | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `onCommentSubmit` | `(comment: string) => void \| Promise<void>` | unset | No comment field without it |
+| `commentPlaceholder` | `string` | `"Tell us more (optional)"` | |
+| `comment` | `string` | unset | A comment already sent; shows the sent state |
+
+Test IDs: `{testID}-comment-input`, `{testID}-comment-send`, `{testID}-comment-sent`.
+
+```tsx
+<ThumbsUpDownFeedback
+  comment={sentComment}
+  onChange={setVote}
+  onCommentSubmit={(comment) => sendFeedback({thumbs, comment})}
+  testID="summary-feedback"
+  value={vote}
+/>
+```
+
+`FeedbackCommentField` is the same field on its own (`{onSubmit, placeholder?, sentComment?,
+testID}`, test IDs `{testID}-input`, `-send`, `-sent`), for rating controls that are not
+`ThumbsUpDownFeedback`, such as GPTChat's rating buttons.
+
 ### GPTChat
 
 Streaming chat surface for `@terreno/ai`. Histories, messages, submit, and optional MCP/tools stay under consumer control.
 
 Pass `mascot` when the app owns a character. Terreno ships none. The node renders only while `currentMessages` is empty, centered in the chat panel above the suggested prompts. The empty hero uses the message viewport height as a minimum so short content stays centered, while taller mascots still scroll. Streaming feedback shares that centered hero instead of creating a second pane. Omit the prop for the default empty chat.
 
-The composer row (attachment picker, tools, input, Send) is vertically centered, so controls stay aligned with the input as it grows. The composer input grows with its text up to 200px, then scrolls. The attachment cell is omitted when `onAttachFiles` is not provided.
+The transcript sits in a 760px column. A message with no text, content parts, or blocks renders nothing, so an empty placeholder reply shows no action row. A user message is a light rounded bubble. An assistant message is plain text on the page background, with copy, download, and rating controls in one row underneath. Tool calls are a single expandable line: the call and its result open together, and the body scrolls inside a 240px cap.
+
+The composer row (attachment picker, Tools, input, Send) is vertically centered, so controls stay aligned with the input as it grows. The composer input grows with its text up to 200px, then scrolls. The attachment cell is omitted when `onAttachFiles` is not provided. **Tools** sits beside the attachment control when `mcpTools` has entries, and opens a large modal listing every tool and what it does. Arguments stay hidden until **Show arguments** is checked; then each argument shows its name, type, whether it is required, and its description. The list scrolls, and its height stays inside the window. Pass `inputSchema` (a JSON Schema object) for the arguments. The button is omitted when `mcpTools` is empty or omitted.
 
 The history sidebar (model selector, toolbar, New chat, and the history list) is a 250px-minimum column. Pass `showHistory={false}` to leave it out so the chat panel takes the full width, as on a phone. The host then owns history navigation and the sidebar's controls. `showHistory` defaults to `true`.
 
@@ -636,7 +730,14 @@ Each history row keeps rename and delete in a three-dot overflow menu (`gpt-hist
 
 "Scroll to bottom" appears only when content sits more than 100px below the viewport. It never shows in an empty chat.
 
-Image content parts render copy-image and (web) download actions. The message copy button on an image-only reply copies the image, not text. On web the image is written to the clipboard as PNG; on native it uses `expo-clipboard` `setImageAsync` for `data:` URLs.
+Image replies keep one copy control and, on web, one download control. They sit in the same row as thumbs up and thumbs down, and use the same muted icon button. An image-only reply copies the image. A reply that also has text copies the text. On web the image is written to the clipboard as PNG; on native it uses `expo-clipboard` `setImageAsync` for `data:` URLs.
+
+Ratings and feedback: `onRateFeedback(promptIndex, rating)` shows thumbs under each stored
+assistant message. Pass `onRateComment(promptIndex, comment)` too and a rated message shows a
+`FeedbackCommentField` (`gpt-rating-comment-{index}-input` / `-send` / `-sent`) under those
+thumbs; set `GPTChatMessage.ratingComment` to show the sent state. `onMessageSignal(promptIndex,
+"copied")` fires after **Copy message** succeeds (never on a clipboard failure). `promptIndex` is
+the stored `prompts` row, so hidden ask rows keep it aligned with the history.
 
 Each `tool-call` message renders a collapsible tool row with testID `gpt-tool-call-{toolName}`. Pass `toolLabel` to replace the default "Tool: {toolName}" text, which is also the row's accessibility label. It receives `{toolName, args, result?}`; `result` is set once the call's `tool-result` message is in `currentMessages`, so a label can read "Generating image…" until then. Return `undefined` (or an empty string) to keep the default. When the result is an object with an `error` string, the row shows that error text (`gpt-tool-call-error-{toolName}`).
 
@@ -1253,18 +1354,87 @@ On web, that container is portaled to `document.body` (`position: fixed`, `z-ind
 
 Only the visible toast takes clicks. Every full-width layer around it (the container, its safe area, and the `Toast` layout wrapper) uses `pointerEvents: "box-none"`, so a button at the same height as an open toast stays clickable. Declare that style through `StyleSheet.create`; react-native-web drops `pointerEvents` from inline styles.
 
-## Consent components
+## Consent and announcement navigators
 
-Client side of `ConsentApp` ([API reference](api.md#consent-forms-consentapp),
-[concepts](../explanation/consent-forms.md)). Lazily exported from the package root.
+`ConsentNavigator` and `AnnouncementNavigator` gate authenticated app content on the
+consent (`@terreno/api` consents) and announcement (`@terreno/announcements`) routes.
+Both take a request `client` instead of an RTK Query api (the `api` prop was removed in
+Terreno 58). Pass the app's `@terreno/syncdb/api` client:
 
-### ConsentNavigator and ConsentFormScreen
+```tsx
+import {AnnouncementNavigator, ConsentNavigator} from "@terreno/ui";
+import {apiClient} from "@/store/apiClient"; // createApiClient({authProvider, baseUrl, ...})
 
-`ConsentNavigator` wraps app content, fetches `GET /consents/pending` through
-`useConsentForms(api, baseUrl)`, and renders `ConsentFormScreen` for each pending form until
-the list is empty. `ConsentFormScreen` shows the form's markdown (with `{{variable}}`
-substitution), required checkboxes, an optional signature, the scroll-to-bottom gate, and the
-agree and decline buttons.
+<ConsentNavigator client={apiClient}>
+  <AnnouncementNavigator client={apiClient} frequency={{userId}}>
+    <AppTabs />
+  </AnnouncementNavigator>
+</ConsentNavigator>
+```
+
+### `TerrenoRequestClient`
+
+`client` is any object with a `request` method of this shape. A syncdb `ApiClient` satisfies
+it structurally; `@terreno/ui` does not depend on `@terreno/syncdb`.
+
+```typescript
+interface TerrenoRequestArgs {
+  url: string;                       // relative paths resolve against the client's base URL
+  method?: string;                   // default "GET"
+  params?: Record<string, unknown>;  // query string; undefined values are omitted
+  body?: Record<string, unknown> | null;
+  headers?: Record<string, string>;
+  unwrap?: boolean;                  // unwrap {data} envelopes (default true)
+}
+
+interface TerrenoRequestClient {
+  request: <T = unknown>(args: TerrenoRequestArgs) => Promise<T>;
+}
+```
+
+A failed request must reject with an error carrying the HTTP `status` (syncdb's `ApiError`
+does). On `401` / `403` both navigators render `children` so the app's auth handling runs;
+any other error shows a **Retry** screen and calls `onError`.
+
+### `ConsentNavigator` props
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `client` | `TerrenoRequestClient` | Required. Sends `GET /consents/pending` and `POST /consents/respond`. |
+| `baseUrl` | `string` | Optional path prefix for the consent routes. |
+| `children` | `ReactNode` | Rendered once no consent forms are pending. |
+| `extraScreens` | `ReactNode[]` | Shown in order after the forms; each element receives an `onNext` prop. |
+| `onError` | `(error: unknown) => void` | Called for non-auth load errors and failed submissions. |
+| `variables` | `Record<string, string>` | Substituted into consent form markdown. |
+
+### `AnnouncementNavigator` props
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `client` | `TerrenoRequestClient` | Required. Sends `GET /announcements/pending`, `GET /announcements/feed`, and the acknowledge / impression / click events. |
+| `baseUrl` | `string` | Optional path prefix for the announcement routes. |
+| `children` | `ReactNode` | App content; hidden behind a modal announcement, kept mounted under a banner. |
+| `frequency` | `AnnouncementFrequencyConfig` | Client-side interrupt caps (`maxInterruptionsPerSession`, `cooldownHours`, `skipFirstLaunch`, `userId`). |
+| `onError` | `(error: unknown) => void` | Called for non-auth load errors and failed acknowledgements. |
+
+### Hooks
+
+The navigators are built on hooks you can call directly. Each takes `(client, baseUrl?)` and
+keeps loading, error, and data in React state.
+
+| Hook | Returns |
+|------|---------|
+| `useConsentForms(client, baseUrl?)` | `{forms, isLoading, error, refetch}` |
+| `useSubmitConsent(client, baseUrl?)` | `{submit, isSubmitting, error}` |
+| `useAnnouncements(client, baseUrl?, {page, limit}?)` | `{pending, feed, isLoading, error, refetch, isFeedLoading, feedError, refetchFeed}` |
+| `useAcknowledgeAnnouncement(client, baseUrl?)` | `{acknowledge, recordImpression, recordClick, isSubmitting, error, ...}` |
+
+Queries fetch on mount and when `client`, `baseUrl`, or feed paging change. `refetch()` joins
+a request already in flight. A successful `submit` refetches every mounted `useConsentForms`
+on the same client, and a successful `acknowledge` refetches every mounted pending
+announcement on the same client.
+
+### Provisional signatures on consent forms
 
 When staff signed the form provisionally, the pending form carries
 `provisionalSignature: {signedAt, signedByName}` (`ConsentFormPublic`), and the screen shows
@@ -1286,12 +1456,12 @@ For staff who record consent on a user's behalf. The server must grant the viewe
 ```tsx
 import {ProvisionalConsentSigner} from "@terreno/ui";
 
-<ProvisionalConsentSigner api={terrenoApi} userId={memberId} />
+<ProvisionalConsentSigner client={apiClient} userId={memberId} />
 ```
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `api` | RTK Query api | The consumer api, as passed to `ConsentNavigator` |
+| `client` | `TerrenoRequestClient` | The app's request client, as passed to `ConsentNavigator` |
 | `baseUrl` | `string` | Optional prefix for consent routes |
 | `userId` | `string` | The user being signed for |
 | `onSigned` | `(response) => void` | Called with the stored `ConsentResponse` after a provisional signature |
@@ -1320,14 +1490,14 @@ the signer, date, and note. Provisional rows also have "Void". It opens a dialog
 a required reason, sends it to `POST /consent-responses/:id/void`, and refetches, so the row
 returns to "Pending". A void error shows in the dialog and calls `onError`.
 
-`useProvisionalConsent({api, baseUrl?, userId})` returns `{statuses, isLoading, error,
+`useProvisionalConsent({client, baseUrl?, userId})` returns `{statuses, isLoading, error,
 refetch, sign, isSigning, voidSignature, isVoiding}`. `statuses` are `ProvisionalConsentStatusRow`s
 (`{form, status, isConsented, respondedAt?, provisional?}`). `sign({consentFormId, note,
 locale?})` signs for the hook's `userId` and resolves to the `ConsentResponse`, or rejects
-with the RTK error. `voidSignature({responseId, reason})` voids a provisional signature the
-same way. The hook injects `getConsentStatus`, `signConsentProvisionally`, and
-`voidProvisionalConsent` once per `(api, baseUrl)`. Signing and voiding invalidate the
-`ConsentStatus` and `PendingConsents` tags.
+with the request error. `voidSignature({responseId, reason})` voids a provisional signature the
+same way. The hook requests `GET /consent-responses/status`, `POST /consent-responses/provisional`,
+and `POST /consent-responses/:id/void` on the client. Signing and voiding refetch every mounted
+`useProvisionalConsent` and `useConsentForms` on the same client.
 
 testIDs: `provisional-consent-signer`, `provisional-consent-loading`,
 `provisional-consent-error`, `provisional-consent-retry-button`, `provisional-consent-empty`,
@@ -2393,6 +2563,21 @@ describe("MyComponent", () => {
 
 **Why:** Most @terreno/ui components require ThemeProvider context to access theme values.
 
+### createFakeRequestClient
+
+In-repo test helper (`ui/src/test-utils.tsx`) for components that take a
+`TerrenoRequestClient`. Routes are `"METHOD /path/:param"` keys; unmatched requests reject
+with a 404-shaped error. `fakeHttpError(status)` builds an error carrying `status`.
+
+``````typescript
+const {client, callsTo} = createFakeRequestClient({
+  "GET /consents/pending": () => ({data: [form]}),
+  "POST /consents/respond": () => ({agreed: true}),
+});
+renderWithTheme(<ConsentNavigator client={client}>{children}</ConsentNavigator>);
+expect(callsTo("POST /consents/respond")).toHaveLength(1);
+``````
+
 ### TapToEdit testIDs
 
 Pass `testID` on `TapToEdit`. The Field input uses that id. Action controls suffix it:
@@ -2824,6 +3009,35 @@ for that type:
 
 A value that is already formatted, such as "Oct 8, 2026, 3:00 PM", is not ISO, so a `date`
 column shows it unchanged.
+
+## DataTable column widths
+
+`width` on a `DataTableColumn` is optional. A column with a `width` is always that many
+pixels. A column without one is sized automatically:
+
+1. Its natural width is the wider of its header (title plus the sort, info, and filter icons)
+   and its content, plus cell padding, clamped to 80–360px. Content is read from at most 50
+   rows, spread evenly across `data`. Dates are measured as formatted; boolean cells are a
+   fixed icon width; custom cells whose value is not a string or number count as 120px.
+2. When the table body is wider than the sum of all columns, auto-sized columns grow to fill
+   it, in proportion to their natural widths. When the columns are wider than the body, they
+   keep their natural widths and the table scrolls horizontally.
+
+Text is measured with one shared canvas on web and estimated from font size on native, so
+sizing never renders or lays out extra cells. Measurement reruns only when `columns`, `data`,
+`defaultTextSize`, or `customColumnComponentMap` change; a container resize only reruns the
+fill step. Keep `columns` and `data` referentially stable between renders.
+
+```typescript
+const columns: DataTableColumn[] = [
+  {columnType: "text", title: "Name"},            // auto
+  {columnType: "text", title: "Email"},           // auto
+  {columnType: "number", title: "Visits"},        // auto
+  {columnType: "custom", title: "", width: 60},   // fixed
+];
+```
+
+Custom cell components receive the column with its resolved `width`.
 
 ## DataTable server-side filtering
 

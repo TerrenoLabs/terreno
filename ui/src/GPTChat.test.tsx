@@ -4,15 +4,24 @@ import {act, fireEvent, render, waitFor, within} from "@testing-library/react-na
 import {assert} from "chai";
 import {setImageAsync, setStringAsync} from "expo-clipboard";
 import React from "react";
-import {AccessibilityInfo, ActivityIndicator, Platform, Pressable, ScrollView} from "react-native";
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  type ScaledSize,
+  ScrollView,
+  type TextProps,
+  useWindowDimensions,
+} from "react-native";
 
-import type {AskSubmission, ChatAsk} from "./asks/askTypes";
+import type {AskSubmission, ChatAsk, ChatAskState} from "./asks/askTypes";
 import type {SelectedFile} from "./FilePickerButton";
 import type {GPTChatHistory, GPTChatMessage, GPTChatProps, MessageContentPart} from "./GPTChat";
 import {GPTChat} from "./GPTChat";
 import {Text} from "./Text";
 import {ThemeProvider} from "./Theme";
-import {renderWithTheme} from "./test-utils";
+import {elementProps, findAllByHostType, renderWithTheme} from "./test-utils";
 
 const mockedSetImageAsync = setImageAsync as unknown as ReturnType<typeof mock>;
 const mockedSetStringAsync = setStringAsync as unknown as ReturnType<typeof mock>;
@@ -41,6 +50,12 @@ mock.module("./IconButton", () => ({
 // Module mocks are global, so restore the bunSetup stub for test files that run after this one.
 afterAll(() => {
   mock.module("./IconButton", () => ({IconButton: mock(() => null)}));
+});
+
+// The clipboard mocks come from bunSetup.ts and are shared, so later files must not see these calls.
+afterEach(() => {
+  mockedSetImageAsync.mockClear();
+  mockedSetStringAsync.mockClear();
 });
 
 // Box and IconButton presses run through an async haptic call, so state updates land in a
@@ -323,22 +338,103 @@ describe("GPTChat", () => {
     assert.isOk(getByText("0/1 MCP"));
   });
 
-  it("lists the available MCP tools in a modal", async () => {
-    const {getByTestId, getByText} = renderChat({
-      mcpTools: [{description: "Reads files", name: "readFile"}, {name: "writeFile"}],
+  it("lists each tool, what it does, and the arguments it accepts", async () => {
+    const {getByTestId, getByText, queryByText} = renderChat({
+      mcpTools: [
+        {
+          description: "Reads files",
+          inputSchema: {
+            properties: {
+              path: {description: "File to read", type: "string"},
+            },
+            required: ["path"],
+            type: "object",
+          },
+          name: "readFile",
+        },
+        {name: "writeFile"},
+      ],
     });
 
     await press(getByTestId("gpt-tools-button"));
 
+    assert.isOk(getByText(/assistant can call these tools/));
     assert.isOk(getByText("readFile"));
     assert.isOk(getByText("Reads files"));
     assert.isOk(getByText("writeFile"));
+    assert.isNull(queryByText("path (string) · required"));
+    assert.isNull(queryByText("None. The assistant calls it with an empty input."));
+
+    await press(getByTestId("gpt-tools-arguments-toggle"));
+
+    assert.isOk(getByText("path (string) · required"));
+    assert.isOk(getByText("File to read"));
+    assert.isOk(getByText("None. The assistant calls it with an empty input."));
   });
 
-  it("hides the tools button when there are no tools", () => {
-    const {queryByTestId} = renderChat({mcpTools: []});
+  it("toggles arguments with Space and keeps the list inside a short window", async () => {
+    const setWindow = useWindowDimensions as (() => ScaledSize) & {
+      mockImplementation: (impl: () => ScaledSize) => void;
+    };
+    setWindow.mockImplementation(() => ({fontScale: 1, height: 500, scale: 2, width: 375}));
+    try {
+      const {getByTestId, getByText} = renderChat({
+        mcpTools: [
+          {
+            inputSchema: {
+              properties: {path: {type: "string"}},
+              required: ["path"],
+              type: "object",
+            },
+            name: "readFile",
+          },
+        ],
+      });
 
-    assert.isNull(queryByTestId("gpt-tools-button"));
+      await press(getByTestId("gpt-tools-button"));
+      assert.equal(getByTestId("gpt-tools-scroll").props.style.maxHeight, 280);
+      fireEvent(getByTestId("gpt-tools-arguments-toggle"), "keyDown", {
+        key: " ",
+        preventDefault: () => {},
+      });
+      assert.isOk(getByText("path (string) · required"));
+    } finally {
+      setWindow.mockImplementation(() => ({fontScale: 1, height: 812, scale: 2, width: 375}));
+    }
+  });
+
+  it("reopens the tools list with arguments hidden", async () => {
+    const {getByLabelText, getByTestId, queryByText} = renderChat({
+      mcpTools: [
+        {
+          inputSchema: {properties: {path: {type: "string"}}, required: ["path"], type: "object"},
+          name: "readFile",
+        },
+      ],
+    });
+
+    await press(getByTestId("gpt-tools-button"));
+    await press(getByTestId("gpt-tools-arguments-toggle"));
+    assert.isOk(queryByText("path (string) · required"));
+
+    await press(getByLabelText("Close modal"));
+    await press(getByTestId("gpt-tools-button"));
+
+    assert.isNull(queryByText("path (string) · required"));
+  });
+
+  it("renders no action row for an empty assistant message", () => {
+    const {queryByTestId} = renderChat({
+      currentMessages: [{content: "   ", role: "assistant"}],
+      onRateFeedback: () => {},
+    });
+
+    assert.isNull(queryByTestId("gpt-message-actions-0"));
+  });
+
+  it("hides the tools button when no tools are published", () => {
+    assert.isNull(renderChat().queryByTestId("gpt-tools-button"));
+    assert.isNull(renderChat({mcpTools: []}).queryByTestId("gpt-composer-tools"));
   });
 
   it("omits the mascot when the consumer does not pass one", () => {
@@ -548,11 +644,41 @@ describe("GPTChat", () => {
     ];
     const {getByLabelText, getByText} = renderChat({currentMessages: messages});
 
-    await press(getByLabelText("Result: readFile"));
-    await press(getByLabelText("Result: writeFile"));
+    await press(getByLabelText("Tool: readFile"));
+    await press(getByLabelText("Tool: writeFile"));
 
     assert.isOk(getByText("done"));
     assert.isOk(getByText(/"ok": true/));
+  });
+
+  it("combines a tool call and its result into one scrolling row", async () => {
+    const longResult = `row\n${"patient\n".repeat(80)}`;
+    const messages: GPTChatMessage[] = [
+      {
+        content: "",
+        role: "tool-call",
+        toolCall: {args: {limit: 50}, toolCallId: "users-1", toolName: "users_list"},
+      },
+      {
+        content: "",
+        role: "tool-result",
+        toolResult: {result: longResult, toolCallId: "users-1", toolName: "users_list"},
+      },
+    ];
+    const {getAllByLabelText, getByLabelText, getByTestId, getByText, queryByLabelText} =
+      renderChat({
+        currentMessages: messages,
+      });
+
+    assert.lengthOf(getAllByLabelText("Tool: users_list"), 1);
+    assert.isNull(queryByLabelText("Result: users_list"));
+    await press(getByLabelText("Tool: users_list"));
+
+    const body = getByTestId("gpt-tool-body-users-1");
+    const style = [body.props.style].flat(Infinity);
+    assert.isTrue(style.some((entry) => entry?.maxHeight === 240));
+    assert.isOk(getByText(/"limit": 50/));
+    assert.isOk(getByText(/patient/));
   });
 
   it("renders image and file content parts", () => {
@@ -588,7 +714,7 @@ describe("GPTChat", () => {
     const link = {click: () => clicked.push("click"), download: "", href: ""};
     const appended: unknown[] = [];
     const removed: unknown[] = [];
-    const domGlobals = globalThis as typeof globalThis & {
+    const domGlobals = globalThis as unknown as {
       document?: unknown;
       window?: unknown;
     };
@@ -626,7 +752,7 @@ describe("GPTChat", () => {
         role: "assistant",
       },
     ];
-    const domGlobals = globalThis as typeof globalThis & {window?: unknown};
+    const domGlobals = globalThis as unknown as {window?: unknown};
     const originalWindow = domGlobals.window;
     domGlobals.window = undefined;
 
@@ -697,9 +823,10 @@ describe("GPTChat", () => {
     assert.equal(mockedSetStringAsync.mock.calls.length, 0);
   });
 
-  it("offers a copy-image action on generated images", async () => {
+  it("keeps a single copy button when a reply includes text and an image", async () => {
+    mockedSetStringAsync.mockClear();
     mockedSetImageAsync.mockClear();
-    const {getByTestId} = renderChat({
+    const {getByTestId, queryByTestId} = renderChat({
       currentMessages: [
         {
           content: "Here you go",
@@ -709,9 +836,39 @@ describe("GPTChat", () => {
       ],
     });
 
-    await press(getByTestId("gpt-copy-image"));
+    assert.isNull(queryByTestId("gpt-copy-image"));
+    await press(getByTestId("gpt-copy-msg-0"));
 
-    assert.deepEqual(mockedSetImageAsync.mock.calls, [["BBBB"]]);
+    assert.deepEqual(mockedSetStringAsync.mock.calls, [["Here you go"]]);
+    assert.equal(mockedSetImageAsync.mock.calls.length, 0);
+  });
+
+  it("puts image copy and download on the same row as the ratings", () => {
+    const originalOS = Platform.OS;
+    Platform.OS = "web";
+    try {
+      const {getByTestId, queryByTestId} = renderChat({
+        currentMessages: [
+          {
+            content: "",
+            contentParts: [
+              {mimeType: "image/png", type: "image", url: "data:image/png;base64,AAAA"},
+            ],
+            role: "assistant",
+          },
+        ],
+        onRateFeedback: () => {},
+      });
+      const actions = getByTestId("gpt-message-actions-0");
+
+      assert.isOk(within(actions).getByTestId("gpt-copy-msg-0"));
+      assert.isOk(within(actions).getByTestId("gpt-download-image-0"));
+      assert.isOk(within(actions).getByTestId("gpt-rate-up-0"));
+      assert.isOk(within(actions).getByTestId("gpt-rate-down-0"));
+      assert.isNull(queryByTestId("gpt-copy-image"));
+    } finally {
+      Platform.OS = originalOS;
+    }
   });
 
   it("grows the composer up to a maximum height and resets after sending", async () => {
@@ -1021,7 +1178,7 @@ describe("GPTChat asks", () => {
     title: "Choose a plan",
   };
 
-  const planAsk = (state: Partial<ChatAsk> = {}): ChatAsk => ({
+  const planAsk = (state: Partial<ChatAskState> & {input?: ChoiceAskInput} = {}): ChatAsk => ({
     input: PLAN_INPUT,
     kind: "choice",
     status: "pending",
@@ -1300,7 +1457,7 @@ describe("GPTChat asks", () => {
   });
 
   it("still shows tool results that do not belong to an ask", () => {
-    const {getByText} = renderChat({
+    const {getByLabelText, getByText} = renderChat({
       currentMessages: [
         askMessage(planAsk({status: "answered"})),
         askResultMessage({action: "decline"}),
@@ -1313,7 +1470,7 @@ describe("GPTChat asks", () => {
     });
 
     assert.isOk(getByText("You skipped this question."));
-    assert.isOk(getByText("Result: lookup"));
+    assert.isOk(getByLabelText("Tool: lookup"));
   });
 
   it("shows the errors for the matching ask inline", () => {
@@ -1407,8 +1564,9 @@ describe("GPTChat asks", () => {
 
       rerender(chatWith({historyId: "h2", onAskSubmit, toolCallId: "call_second"}));
 
-      const spinners = getByTestId("gpt-ask-call_second-submit").findAll(
-        (node) => node.type === "ActivityIndicator"
+      const spinners = findAllByHostType(
+        getByTestId("gpt-ask-call_second-submit"),
+        "ActivityIndicator"
       );
       assert.lengthOf(spinners, 0);
       assert.isFalse(isDisabled(getByTestId("gpt-ask-call_second-button-skip")));
@@ -1429,8 +1587,8 @@ describe("GPTChat asks", () => {
       />,
       {
         createNodeMock: (element) =>
-          element.props.accessibilityRole === "header" &&
-          element.props.children === PLAN_INPUT.prompt
+          elementProps<TextProps>(element).accessibilityRole === "header" &&
+          elementProps<TextProps>(element).children === PLAN_INPUT.prompt
             ? 42
             : scrollable,
         wrapper: ThemeProvider,
@@ -1480,7 +1638,7 @@ describe("GPTChat asks", () => {
 
   it("leaves assistant markdown in place when uiBlocks is off", async () => {
     const {queryByTestId, toJSON} = renderChat({
-      currentMessages: [{content: BLOCKS_REPLY, id: "m1", role: "assistant"}],
+      currentMessages: [{content: BLOCKS_REPLY, id: "m1", role: "assistant" as const}],
     });
     assert.isNull(queryByTestId("gpt-blocks-m1"));
     await waitFor(() => {
@@ -1492,7 +1650,7 @@ describe("GPTChat asks", () => {
     const onSubmit = mock(() => {});
     const onBlockAction = mock(() => {});
     const {getByText} = renderChat({
-      currentMessages: [{content: BLOCKS_REPLY, id: "m1", role: "assistant"}],
+      currentMessages: [{content: BLOCKS_REPLY, id: "m1", role: "assistant" as const}],
       onBlockAction,
       onSubmit,
       uiBlocks: true,
@@ -1526,7 +1684,7 @@ describe("GPTChat asks", () => {
         })
     );
     const {getByTestId, getByText, queryByText} = renderChat({
-      currentMessages: [{content: BLOCKS_REPLY, id: "m1", role: "assistant"}],
+      currentMessages: [{content: BLOCKS_REPLY, id: "m1", role: "assistant" as const}],
       hostActions: ["export_csv"],
       onBlockCallback,
       uiBlocks: true,
@@ -1558,7 +1716,7 @@ describe("GPTChat asks", () => {
   it("appends an assistant message when a callback returns text", async () => {
     const onBlockCallback = mock(async () => ({text: "Export started"}));
     const {getByText} = renderChat({
-      currentMessages: [{content: BLOCKS_REPLY, id: "m1", role: "assistant"}],
+      currentMessages: [{content: BLOCKS_REPLY, id: "m1", role: "assistant" as const}],
       hostActions: ["export_csv"],
       onBlockCallback,
       uiBlocks: true,
@@ -1613,7 +1771,7 @@ describe("GPTChat asks", () => {
         })
     );
     const props = {
-      currentMessages: [{content: BLOCKS_REPLY, id: "m1", role: "assistant"}],
+      currentMessages: [{content: BLOCKS_REPLY, id: "m1", role: "assistant" as const}],
       histories,
       hostActions: ["export_csv"],
       onBlockCallback,
@@ -1719,6 +1877,169 @@ blocks:
   });
 });
 
+describe("GPTChat rating comments and copy signal", () => {
+  // The clipboard mock is shared through the preload; leave it clean for later suites.
+  afterEach(() => {
+    mockedSetStringAsync.mockClear();
+    mockedSetStringAsync.mockImplementation(async () => undefined);
+  });
+
+  const ratedDown: GPTChatMessage[] = [
+    {content: "It is Monday", rating: "down", role: "assistant"},
+  ];
+
+  it("shows the comment field for a message rated down and sends the comment with its index", async () => {
+    const onRateComment = mock((_index: number, _comment: string) => {});
+    const {getByTestId} = renderChat({
+      currentMessages: ratedDown,
+      onRateComment,
+      onRateFeedback: () => {},
+    });
+
+    fireEvent.changeText(getByTestId("gpt-rating-comment-0-input"), "Wrong date");
+    await press(getByTestId("gpt-rating-comment-0-send"));
+
+    assert.deepEqual(onRateComment.mock.calls, [[0, "Wrong date"]]);
+  });
+
+  it("shows the comment field for a message rated up", () => {
+    const {getByTestId} = renderChat({
+      currentMessages: [{content: "Nice", rating: "up", role: "assistant"}],
+      onRateComment: () => {},
+      onRateFeedback: () => {},
+    });
+
+    assert.isOk(getByTestId("gpt-rating-comment-0-input"));
+  });
+
+  it("keeps the existing rating buttons next to the comment field", () => {
+    const {getByTestId} = renderChat({
+      currentMessages: ratedDown,
+      onRateComment: () => {},
+      onRateFeedback: () => {},
+    });
+
+    assert.isOk(getByTestId("gpt-rate-up-0"));
+    assert.isOk(getByTestId("gpt-rate-down-0"));
+  });
+
+  it("shows no comment field on an unrated message", () => {
+    const {queryByTestId} = renderChat({
+      currentMessages: [{content: "Unrated", role: "assistant"}],
+      onRateComment: () => {},
+      onRateFeedback: () => {},
+    });
+
+    assert.isNull(queryByTestId("gpt-rating-comment-0-input"));
+  });
+
+  it("shows the sent state when the message already has a rating comment", () => {
+    const {getByTestId, queryByTestId} = renderChat({
+      currentMessages: [
+        {content: "It is Monday", rating: "down", ratingComment: "Wrong date", role: "assistant"},
+      ],
+      onRateComment: () => {},
+      onRateFeedback: () => {},
+    });
+
+    assert.isOk(getByTestId("gpt-rating-comment-0-sent"));
+    assert.isNull(queryByTestId("gpt-rating-comment-0-input"));
+  });
+
+  it("shows no comment field without onRateComment", () => {
+    const {queryByTestId} = renderChat({currentMessages: ratedDown, onRateFeedback: () => {}});
+
+    assert.isNull(queryByTestId("gpt-rating-comment-0-input"));
+  });
+
+  it("does not send an empty comment", async () => {
+    const onRateComment = mock((_index: number, _comment: string) => {});
+    const {getByTestId} = renderChat({
+      currentMessages: ratedDown,
+      onRateComment,
+      onRateFeedback: () => {},
+    });
+
+    fireEvent.changeText(getByTestId("gpt-rating-comment-0-input"), "   ");
+    await press(getByTestId("gpt-rating-comment-0-send"));
+
+    assert.equal(onRateComment.mock.calls.length, 0);
+  });
+
+  it("uses the stored prompt index when a hidden ask result row precedes the rated message", async () => {
+    const onRateComment = mock((_index: number, _comment: string) => {});
+    const messages: GPTChatMessage[] = [
+      {
+        content: "Tool result: ask_choice",
+        role: "tool-result",
+        toolResult: {result: {ok: true}, toolCallId: "c1", toolName: "ask_choice"},
+      },
+      {content: "Answer", rating: "down", role: "assistant"},
+    ];
+    const {getByTestId, queryByTestId} = renderChat({
+      currentMessages: messages,
+      onRateComment,
+      onRateFeedback: () => {},
+    });
+
+    assert.isNull(queryByTestId("gpt-rating-comment-0-input"));
+    fireEvent.changeText(getByTestId("gpt-rating-comment-1-input"), "Off");
+    await press(getByTestId("gpt-rating-comment-1-send"));
+
+    assert.deepEqual(onRateComment.mock.calls, [[1, "Off"]]);
+  });
+
+  it("calls onMessageSignal with copied once after Copy message succeeds", async () => {
+    mockedSetStringAsync.mockClear();
+    const onMessageSignal = mock((_index: number, _signal: "copied") => {});
+    const {getByTestId} = renderChat({
+      currentMessages: [{content: "Copy me", role: "assistant"}],
+      onMessageSignal,
+    });
+
+    await press(getByTestId("gpt-copy-msg-0"));
+
+    assert.deepEqual(mockedSetStringAsync.mock.calls, [["Copy me"]]);
+    assert.deepEqual(onMessageSignal.mock.calls, [[0, "copied"]]);
+  });
+
+  it("does not call onMessageSignal when the clipboard write fails", async () => {
+    mockedSetStringAsync.mockClear();
+    mockedSetStringAsync.mockImplementationOnce(async () => {
+      throw new Error("clipboard denied");
+    });
+    const onMessageSignal = mock((_index: number, _signal: "copied") => {});
+    const {getByTestId} = renderChat({
+      currentMessages: [{content: "Copy me", role: "assistant"}],
+      onMessageSignal,
+    });
+
+    try {
+      await press(getByTestId("gpt-copy-msg-0"));
+    } catch (error) {
+      // The failed copy may surface its rejection; only the signal matters here.
+      assert.instanceOf(error, Error);
+    }
+    assert.equal(onMessageSignal.mock.calls.length, 0);
+
+    // A later successful copy still signals, so the failure did not just disable the prop.
+    await press(getByTestId("gpt-copy-msg-0"));
+    assert.deepEqual(onMessageSignal.mock.calls, [[0, "copied"]]);
+  });
+
+  it("copies without onMessageSignal and shows no comment field", async () => {
+    mockedSetStringAsync.mockClear();
+    const {getByTestId, queryByTestId} = renderChat({
+      currentMessages: [{content: "Copy me", role: "assistant"}],
+    });
+
+    await press(getByTestId("gpt-copy-msg-0"));
+
+    assert.deepEqual(mockedSetStringAsync.mock.calls, [["Copy me"]]);
+    assert.isNull(queryByTestId("gpt-rating-comment-0-input"));
+  });
+});
+
 describe("GPTChat tool row labels and status", () => {
   const loadSkillCall = (): GPTChatMessage => ({
     content: "",
@@ -1726,10 +2047,19 @@ describe("GPTChat tool row labels and status", () => {
     toolCall: {args: {name: "house-style"}, toolCallId: "call_1", toolName: "load_skill"},
   });
 
-  it("shows 'Tool: load_skill' when no toolLabel is given", () => {
-    const {getByLabelText, getByText} = renderChat({currentMessages: [loadSkillCall()]});
+  const loadSkillDone = (): GPTChatMessage[] => [
+    loadSkillCall(),
+    {
+      content: "",
+      role: "tool-result",
+      toolResult: {result: {name: "house-style"}, toolCallId: "call_1", toolName: "load_skill"},
+    },
+  ];
 
-    assert.isOk(getByText("Tool: load_skill"));
+  it("shows the tool name when no toolLabel is given", () => {
+    const {getByLabelText, getByText} = renderChat({currentMessages: loadSkillDone()});
+
+    assert.isOk(getByText("load_skill"));
     assert.isOk(getByLabelText("Tool: load_skill"));
   });
 
@@ -1747,7 +2077,7 @@ describe("GPTChat tool row labels and status", () => {
 
     assert.isOk(getByText("Used skill house-style"));
     assert.isOk(getByLabelText("Used skill house-style"));
-    assert.isNull(queryByText("Tool: load_skill"));
+    assert.isNull(queryByText("load_skill"));
   });
 
   it("passes toolName and args to toolLabel", () => {
@@ -1760,13 +2090,13 @@ describe("GPTChat tool row labels and status", () => {
     assert.isOk(getByText("load_skill:house-style"));
   });
 
-  it("falls back to 'Tool: …' when toolLabel returns undefined", () => {
+  it("falls back to the tool name when toolLabel returns undefined", () => {
     const {getByLabelText, getByText} = renderChat({
-      currentMessages: [loadSkillCall()],
+      currentMessages: loadSkillDone(),
       toolLabel: () => undefined,
     });
 
-    assert.isOk(getByText("Tool: load_skill"));
+    assert.isOk(getByText("load_skill"));
     assert.isOk(getByLabelText("Tool: load_skill"));
   });
 
@@ -1839,8 +2169,8 @@ describe("GPTChat tool row labels and status", () => {
       ],
     });
 
-    const row = getByTestId("gpt-tool-call-generate_image");
-    assert.isOk(within(row).getByText("Image limit reached for this turn"));
+    assert.isOk(getByTestId("gpt-tool-call-error-generate_image"));
+    assert.isOk(getByTestId("gpt-tool-call-generate_image"));
   });
 
   it("gives each image part gpt-message-image-{messageIndex}-{partIndex}", () => {

@@ -47,6 +47,21 @@ list pipelines on the slug above.
 | `.circleci/config.yml` | Setup workflow + `path-filtering` (this is the live config) |
 | `.circleci/continue-config.yml` | Real jobs/workflows gated by those params |
 
+## Bun version is pinned
+
+`install_bun_and_deps` pins Bun with `node/install-bun` `version`, currently 1.4.4, the
+same version as the local toolchain and the GitHub workflows. Package tests run through
+`bun test --shard`, which needs 1.4.4 or newer. Bump the pin together with the local
+toolchain and re-run `bun run test:coverage` in each package first: coverage numbers move
+between Bun releases.
+
+## Test shards
+
+Each executor sets `TERRENO_TEST_SHARDS`, the number of concurrent `bun test --shard`
+processes a package's tests use. Medium executors set 1. `api-ci`, the longest test
+job, overrides it to 2 and runs on `large`. See
+[Test sharding](../explanation/test-sharding.md).
+
 ## Bun install is uncached
 
 `install_bun_and_deps` runs `bun install --frozen-lockfile` with
@@ -87,8 +102,8 @@ The example-backend Docker job runs only when its image recipe changes
 (`Dockerfile`, `.dockerignore`, package manifests, or `bun.lock`). API/source
 changes are covered by preview CD builds and do not start a duplicate image job.
 
-UI, RTK, and admin-frontend changes do **not** start `example-backend-ci`.
-Those packages are covered by `ui-ci` / `rtk-ci` / `packages-ci` plus e2e and
+UI, syncdb, and admin-frontend changes do **not** start `example-backend-ci`.
+Those packages are covered by `ui-ci` / `syncdb-ci` / `packages-ci` plus e2e and
 admin-spa. `new-file-coverage` starts on package `src/` (and example app
 runtime paths including `example-frontend/components/`), not on every `*.ts`
 file in the repo (Playwright specs no longer compile the world). Package CI
@@ -103,19 +118,33 @@ prefer colocated `*.test.ts` files and compile `@terreno/*` dist deps only
 when the package imports them. Coverage-script unit tests run in the cheap
 `coverage-scripts` job.
 
-Playwright runs five shards after `e2e-prepare` (`auth`, `app`, `admin-core`,
-`admin-table`, `syncdb`) instead of one container per spec file. Each shard
-first checks the [affected gate](#e2e-affected-gate) and halts when no changed
-file can reach it. The cross-site bearer specs run beside them in `e2e-cross-site`,
+Playwright runs seven shards after `e2e-prepare` (`auth`, `app-todos`, `app-shell`,
+`app-ai`, `admin-core`, `admin-table`, `syncdb`) instead of one container per spec file.
+`e2e-prepare` compiles the workspace and exports the web app at the same time: the export
+bundles `@terreno/*` from source (`TERRENO_METRO_FROM_SOURCE`), and compile writes `dist`
+for the backend. Smoke does the same split across jobs: `smoke-compile` and one
+`smoke-export-*` job per web app run together, then `smoke` runs the package scripts.
+`smoke-compile` archives package `dist` trees, including `admin-spa/src/dist` (the
+`AdminSpaServeApp` plugin). It leaves `admin-spa/dist` out so the web export from
+`smoke-export-admin-spa` is the bundle the admin-spa smoke serves. The demo export
+compiles `@terreno/blocks` and generates `demo/ui-types-documentation.json` first, and the
+example-frontend export compiles `@terreno/test`, because those two need dist output that only
+a full compile produced before. The example-backend Docker build compiles the same packages
+through `scripts/ci/docker-compile-and-export.sh`, including `@terreno/test`, which `api` and
+`admin-backend` type-check against.
+A GCP preview builds the example-backend image once and deploys the backend and tasks
+services together. Each shard first checks the [affected gate](#e2e-affected-gate)
+and halts when no changed file can reach it. The cross-site bearer specs run beside them in `e2e-cross-site`,
 which builds its own web bundle and backend (`playwright.config.ts` with
 `E2E_CROSS_SITE_BEARER=true`), has no affected gate, and is not a required check. Repository
 policy checks share one `repo-policies` job so eight small checkouts do not
 sit in the concurrency queue. `repo-policies` uses Node 22.14 because Knip's
 oxc-parser throws `ERR_REQUIRE_ESM` on the shared 22.11 executor.
-Require `repo-policies` in branch protection. Require `e2e-auth` /
-`e2e-app` / … only as path-filtered checks; config-only PRs post `e2e-auth`
-as the smoke shard and do not run the other four. Do not require the old
-`no-barrel-imports` / `e2e-login` names.
+The `typecheck` job runs in the same workflow: it compiles every package, then
+runs `bun run typecheck`. Require `repo-policies` and `typecheck` in branch protection. Require `e2e-auth` /
+`e2e-app-todos` / `e2e-app-shell` / `e2e-app-ai` / … only as path-filtered checks; config-only PRs post `e2e-auth`
+as the smoke shard and do not run the other shards. Do not require the old
+`no-barrel-imports` / `e2e-login` / `e2e-app` names.
 
 ## E2E affected gate
 
@@ -168,13 +197,13 @@ non-PR branch builds.
 | Path (examples) | Parameter | PR job | `master` job |
 | --- | --- | --- | --- |
 | `demo/**`, `ui/**` | `run-deploy-demo` | `deploy-demo-preview` | `deploy-demo` |
-| `example-frontend/**`, `admin-frontend/**`, `rtk/**`, `ui/**`, `ai/**`, `blocks/**`, `syncdb/**`, `bun.lock` | `run-deploy-frontend` | `deploy-frontend-preview` | `deploy-frontend` |
+| `example-frontend/**`, `admin-frontend/**`, `ui/**`, `ai/**`, `blocks/**`, `syncdb/**`, `bun.lock` | `run-deploy-frontend` | `deploy-frontend-preview` | `deploy-frontend` |
 | `docs/**`, `website/**` | `run-deploy-docs` | `deploy-docs-preview` | `deploy-docs` |
 | `example-backend/**`, `api/**`, `comms/**`, `jobs/**`, `admin-spa/**`, `feature-flags/**`, `announcements/**`, plus every frontend path above | `run-cd-backend` | `gcp-cd-preview` | `gcp-cd-prod` |
 | `terraform/**`, `infra/**` | `run-cd-terraform` | `gcp-cd-preview` | `gcp-cd-prod` |
 | `mcp-server/**`, `ui/**` | `run-cd-mcp` | _(none)_ | `gcp-cd-prod` (runs `mcp-server` `test:ci` first) |
 
-The backend image bundles the admin SPA (ui, rtk, admin-frontend, syncdb), so
+The backend image bundles the admin SPA (ui, admin-frontend, syncdb), so
 those paths redeploy the backend too. Every frontend PR preview therefore gets
 an isolated `pr-N` backend: `deploy-frontend-preview` always points
 `EXPO_PUBLIC_API_URL` at it (the prod backend rejects preview CORS) and waits
@@ -282,7 +311,7 @@ ambient OIDC token for GCP impersonation.
 Branch protection must require the CircleCI job names below. Remove disabled
 GitHub check names or pull requests will wait for checks that can no longer run.
 
-Dedicated package jobs (`api-ci`, `ai-ci`, `blocks-ci`, `rtk-ci`, `ui-ci`, `syncdb-ci`,
+Dedicated package jobs (`api-ci`, `ai-ci`, `blocks-ci`, `ui-ci`, `syncdb-ci`,
 `comms-ci`, `mcp-server-ci`, `admin-spa-ci`) run `bun run test:coverage`
 (`scripts/check-coverage.ts`, 95% functions and lines). Isolated `syncdb` tests
 are included by that script. Published packages without a dedicated workflow
@@ -296,6 +325,7 @@ the same commands through the parameterized `packages-ci` job, gated by
 |----------------------------|--------------|
 | Repository policies (barrels, source rules, explicit any, licenses, changelog, parity, lifecycle, static analysis) | `repo-policies` |
 | Verify rules are in sync | `rulesync-check` |
+| (none) — every package's `typecheck` (src + tests) | `typecheck` (runs with `run-repo-policies`) |
 | `dco` | `dco` |
 | (none) | `approve` |
 | Run all tests (API CI) | `api-ci` |
@@ -303,7 +333,6 @@ the same commands through the parameterized `packages-ci` job, gated by
 | Admin frontend lint, compile, coverage | `packages-ci` (`admin-frontend`) |
 | Run all tests (AI CI) | `ai-ci` |
 | Lint, compile, and test blocks | `blocks-ci` |
-| RTK Lint and Build | `rtk-ci` |
 | Syncdb Lint, Build, and Tests | `syncdb-ci` |
 | UI Lint, Build, Types, and Tests + demo typecheck | `ui-ci` |
 | Demo Lint and TypeScript Check | `ui-demo-ci` (demo-only PRs) |
@@ -316,14 +345,16 @@ the same commands through the parameterized `packages-ci` job, gated by
 | Run admin script CLI (when backend CI did not already run) | `example-backend-script-runner` |
 | Build backend Docker image | `example-backend-docker` |
 | Admin SPA Build and E2E | `admin-spa-ci` |
+| (none) | `smoke` (every workspace `smoke` script; any package change) |
 | Lint, compile, and coverage (matrix package) | `packages-ci` (`admin-backend`, `admin-frontend`, `api-health`, `feature-flags`, `test`) |
 | E2E · `<shard>` | `e2e` (matrix `shard`: `auth`, `app`, `admin-core`, `admin-table`, `syncdb`) |
 | _(cross-site bearer specs, not required)_ | `e2e-cross-site` (after `e2e-prepare`; also the explicit-linking pass) |
 | E2E Load · syncdb-loadlab | `e2e-load` (trigger-gated, see below) |
 | Admin SPA Backend Integration E2E | `admin-spa-integration` |
 | _(e2e compile+export once)_ | `e2e-prepare` |
-| Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets) |
-| Maestro E2E Tests | `maestro-e2e` (`include-demo` when ui/demo Maestro flows change) |
+| Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets). Also flags plan drift: a plan in `docs/implementationPlans/`, `docs/plans/`, or `docs/tasks/` that the PR changes or names whose Status line or checklist no longer matches the code after merge |
+| Maestro E2E Tests | `maestro-e2e` (app flows: login, create-todo, todo-browser) |
+| Maestro demo smokes | `maestro-demo` (only when ui/demo Maestro flows change; exports demo and serves it on 8085) |
 | New file coverage | `new-file-coverage` |
 | Coverage gate scripts | `coverage-scripts` |
 | Netlify production | `deploy-demo`, `deploy-frontend`, `deploy-docs` |
@@ -411,9 +442,12 @@ Semver git tags (`57.3.0`, `57.3.0-beta.1`) automatically start
 `publish-release` first requires the tag to be on `master` with its assembled
 `CHANGELOG.md` section ([release automation](release-automation.md)), then
 compiles the lockstep packages once with
-`bun run --filter ... compile` (dependency order), then runs
+`bun run --filter ... compile` (dependency order), builds the admin-spa web
+export (`build:web`, since `compile` is tsc only and the package ships `dist/`), then runs
 `scripts/ci/publish-package.sh` for all of them in parallel with
-`TERRENO_PUBLISH_PREBUILT=1`. It does not rerun tests: the tagged commit
+`TERRENO_PUBLISH_PREBUILT=1`. `publish-package.sh` refuses to publish a package with a
+`build:web` script when `dist/server/_expo/routes.json` or `dist/client/_expo` is missing, so
+admin-spa can't ship without the export that `AdminSpaServeApp` serves. It does not rerun tests: the tagged commit
 already passed CI on master, and rerunning every suite per package made
 releases take 20+ minutes. The job has no Mongo sidecar. Each publish writes
 its own temporary npmrc (`NPM_CONFIG_USERCONFIG`) so parallel publishes do not
@@ -493,7 +527,8 @@ compile+export jobs (`maestro-e2e`, `admin-spa-integration`, `e2e-load`) stay
 on `large`. Chaos e2e treats a hidden Offline banner after `goOnline` as
 reconnect — a `client.stop()`/`start()` handshake hung 30s on the static
 export. `maestro-e2e` follows the same static-export rule: it exports
-example-frontend and serves the static `dist`. If the browsers image has no
+example-frontend and serves the static `dist`. The demo flows run in their own
+`maestro-demo` job, so they do not wait behind the app export or the backend. If the browsers image has no
 Xvfb on `:99`, a `background: true` fallback starts one and keeps it alive
 for later steps.
 

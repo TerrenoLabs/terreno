@@ -32,6 +32,9 @@ import type {
 
 type HistoryRouterOptions = Partial<ModelRouterOptions<GptHistoryDocument>>;
 
+/** Route path of the history CRUD; the sync collection tag is this path without the slash. */
+const GPT_HISTORIES_PATH = "/gpt/histories";
+
 /**
  * Only the chat turn writes `pendingAsk`: it holds messages replayed verbatim to the model, so a
  * client must not be able to plant or edit one, including through dotted paths.
@@ -147,6 +150,56 @@ const withoutClientGcsKeys = async (
       }
       const kept = promptsEntryWithKnownGcsKeys(key, value, knownKeys);
       return kept === undefined ? [] : [[key, kept]];
+    })
+  ) as Partial<GptHistoryDocument>;
+};
+
+/** The trace ids the chat turn stored on a history's assistant rows. */
+const storedTraceIds = async (historyId: unknown): Promise<Set<string>> => {
+  if (typeof historyId !== "string") {
+    return new Set();
+  }
+  const history = await GptHistory.findById(historyId).select({"prompts.traceId": 1}).lean();
+  return new Set(
+    (history?.prompts ?? []).flatMap((prompt) => (prompt.traceId ? [prompt.traceId] : []))
+  );
+};
+
+const rowWithKnownTraceId = (row: unknown, known: Set<string>): unknown => {
+  if (!isFragment(row) || row.traceId === undefined || known.has(String(row.traceId))) {
+    return row;
+  }
+  const {traceId: _dropped, ...rest} = row;
+  return rest;
+};
+
+/**
+ * Only the chat turn writes a row's `traceId` (feedback is recorded against it), so a client may
+ * round-trip ids the server stored but never plant a new one, including through dotted paths.
+ */
+const withoutClientTraceIds = async (
+  body: Partial<GptHistoryDocument>,
+  historyId?: unknown
+): Promise<Partial<GptHistoryDocument>> => {
+  const entries = Object.entries(body);
+  if (!entries.some(([key]) => isPromptsKey(key))) {
+    return body;
+  }
+  const known = await storedTraceIds(historyId);
+  return Object.fromEntries(
+    entries.flatMap(([key, value]) => {
+      if (key === "prompts") {
+        return [
+          [key, Array.isArray(value) ? value.map((row) => rowWithKnownTraceId(row, known)) : value],
+        ];
+      }
+      if (/^prompts\.\d+\.traceId$/.test(key)) {
+        return [];
+      }
+      if (/^prompts\.\d+$/.test(key)) {
+        return [[key, rowWithKnownTraceId(value, known)]];
+      }
+      return [[key, value]];
     })
   ) as Partial<GptHistoryDocument>;
 };
@@ -364,62 +417,66 @@ export const addGptHistoryRoutes = (
   if (headlessChat) {
     assertNoReservedToolNames(headlessChat.tools);
   }
-  router.use(
-    "/gpt/histories",
-    modelRouter(GptHistory, {
-      ...openApiOptions,
-      ...routerOptions,
-      ...(headlessChat ? headlessActions({chat: headlessChat, routerOptions}) : {}),
-      openApiExtraModelProperties: {
-        ...routerOptions.openApiExtraModelProperties,
-        pendingAsk: clientPendingAskSchema(),
-      },
-      openApiOverwrite: {
-        ...routerOptions.openApiOverwrite,
-        create: mergeFragments(READ_ONLY_PENDING_ASK, routerOptions.openApiOverwrite?.create),
-        update: mergeFragments(READ_ONLY_PENDING_ASK, routerOptions.openApiOverwrite?.update),
-      },
-      permissions: {
-        create: [Permissions.IsAuthenticated],
-        delete: [Permissions.IsOwner],
-        list: [Permissions.IsAuthenticated],
-        read: [Permissions.IsOwner],
-        update: [Permissions.IsOwner],
-      },
-      preCreate: async (body, req): Promise<GptHistoryDocument> => {
-        return {
-          ...(await withoutClientGcsKeys(withoutPendingAsk(body))),
-          userId: (req.user as {_id: unknown})?._id,
-        } as GptHistoryDocument;
-      },
-      preUpdate: async (body, req): Promise<GptHistoryDocument> => {
-        const update = await withoutClientGcsKeys(withoutPendingAsk(body), req.params.id);
-        // A host hook that returns null still refuses the update; modelRouter checks the value.
-        return (
-          routerOptions.preUpdate ? await routerOptions.preUpdate(update, req) : update
-        ) as GptHistoryDocument;
-      },
-      queryFields: ["userId", "projectId"],
-      queryFilter: (user) => ({userId: user?.id}),
-      responseHandler: async (value, method, req, handlerOptions) => {
-        const hostHandler = routerOptions.responseHandler ?? defaultResponseHandler;
-        const serialized = await hostHandler(
-          value,
-          method as Parameters<typeof defaultResponseHandler>[1],
-          req,
-          handlerOptions
-        );
-        if (Array.isArray(serialized)) {
-          return serialized.map(withClientPendingAsk) as JSONValue;
-        }
-        const resigned =
-          method === "read"
-            ? await withResignedUrls({chat, history: value as GptHistoryDocument, req, serialized})
-            : serialized;
-        return withClientPendingAsk(resigned) as JSONValue;
-      },
-      sort: "-updated",
-      validation: withCallerUserId(routerOptions.validation),
-    })
-  );
+  // The three-argument form registers the collection, so SyncApp serves it to @terreno/syncdb
+  // clients as the `gpt/histories` collection on the caller's owner stream.
+  const registration = modelRouter(GPT_HISTORIES_PATH, GptHistory, {
+    ...openApiOptions,
+    ...routerOptions,
+    ...(headlessChat ? headlessActions({chat: headlessChat, routerOptions}) : {}),
+    openApiExtraModelProperties: {
+      ...routerOptions.openApiExtraModelProperties,
+      pendingAsk: clientPendingAskSchema(),
+    },
+    openApiOverwrite: {
+      ...routerOptions.openApiOverwrite,
+      create: mergeFragments(READ_ONLY_PENDING_ASK, routerOptions.openApiOverwrite?.create),
+      update: mergeFragments(READ_ONLY_PENDING_ASK, routerOptions.openApiOverwrite?.update),
+    },
+    permissions: {
+      create: [Permissions.IsAuthenticated],
+      delete: [Permissions.IsOwner],
+      list: [Permissions.IsAuthenticated],
+      read: [Permissions.IsOwner],
+      update: [Permissions.IsOwner],
+    },
+    preCreate: async (body, req): Promise<GptHistoryDocument> => {
+      return {
+        ...(await withoutClientTraceIds(await withoutClientGcsKeys(withoutPendingAsk(body)))),
+        userId: (req.user as {_id: unknown})?._id,
+      } as GptHistoryDocument;
+    },
+    preUpdate: async (body, req): Promise<GptHistoryDocument> => {
+      const update = await withoutClientTraceIds(
+        await withoutClientGcsKeys(withoutPendingAsk(body), req.params.id),
+        req.params.id
+      );
+      // A host hook that returns null still refuses the update; modelRouter checks the value.
+      return (
+        routerOptions.preUpdate ? await routerOptions.preUpdate(update, req) : update
+      ) as GptHistoryDocument;
+    },
+    queryFields: ["userId", "projectId"],
+    queryFilter: (user) => ({userId: user?.id}),
+    responseHandler: async (value, method, req, handlerOptions) => {
+      const hostHandler = routerOptions.responseHandler ?? defaultResponseHandler;
+      const serialized = await hostHandler(
+        value,
+        method as Parameters<typeof defaultResponseHandler>[1],
+        req,
+        handlerOptions
+      );
+      if (Array.isArray(serialized)) {
+        return serialized.map(withClientPendingAsk) as JSONValue;
+      }
+      const resigned =
+        method === "read"
+          ? await withResignedUrls({chat, history: value as GptHistoryDocument, req, serialized})
+          : serialized;
+      return withClientPendingAsk(resigned) as JSONValue;
+    },
+    sort: "-updated",
+    sync: {scope: {field: "userId", type: "owner"}},
+    validation: withCallerUserId(routerOptions.validation),
+  });
+  router.use(registration.path, registration.router);
 };

@@ -49,9 +49,10 @@ events, waits, and approvals with the admin inbox, the SSE event stream, and ver
 pinning. The example backend's `clinic.intakeSummary` runs all of it end to end, including
 a crash drill: [Build a durable workflow](../how-to/build-a-durable-workflow.md).
 
-Phase 2 so far: `InProcessRunner` concurrency (up to 8 tasks at once by
-default) and the `JobsRunner`, which runs each phase as a `@terreno/jobs` job across many
-instances. The Runs admin screen is still to come.
+Phase 2: `InProcessRunner` concurrency (up to 8 tasks at once by
+default), the `JobsRunner`, which runs each phase as a `@terreno/jobs` job across many
+instances, and the admin **Runs** screen, where an operator sees the task tree, aborts a
+live run, and resolves an interrupted one.
 
 ## Why the audit span shares the checkpoint transaction
 
@@ -69,7 +70,7 @@ transaction:
 
 Either all three land or none do. This is why `Harness.open` refuses to start without a
 replica set (transactions need one) or without the local observability models. Planned
-Langfuse and OTel exports will stay best-effort, after the transaction.
+exports to other trace sinks will stay best-effort, after the transaction.
 
 ```
 createTask ──tx──> HarnessTask(pending) + ObsTrace + root CHAIN span
@@ -452,6 +453,15 @@ The approver's side is an inbox in `@terreno/admin-frontend`, not a bespoke scre
 clinician-facing screen. It lists only what the viewer may decide, so the inbox and the
 approve route answer the same permission question. See
 [the inbox reference](../reference/admin-frontend.md#ai-harness-approvals-inbox).
+
+The operator's side is the **Runs** screen, also contributed by `HarnessApp`. A phase with
+`replay: "never"` (an EHR write) that a crash cut off parks `interrupted`, because the
+harness cannot know whether the side effect happened. Someone has to check the outside
+system and decide. Runs lists tasks as a tree with status filters, so the operator finds the
+interrupted task, opens its trace, and picks retry, abort, or complete with a required
+reason. That reason and the operator's id land on a `resolveInterrupted` span in the same
+trace. Listing tasks is admin-only: task input and state can hold PHI, and the list crosses
+owners. See [the Runs reference](../reference/admin-frontend.md#ai-harness-runs).
 
 ### Approvers are code, looked up by name
 

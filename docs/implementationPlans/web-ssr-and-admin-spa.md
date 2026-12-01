@@ -1,6 +1,6 @@
 # Implementation Plan: Server-Side Rendering for Universal Web (and Admin SPA)
 
-**Status:** Approved
+**Status:** In progress — admin-spa `server` output shipped in #1310; app-level opt-in SSR, rendering-modes docs and enable-web-ssr how-to remain
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1017
 **Priority:** Medium
 **Effort:** Epic

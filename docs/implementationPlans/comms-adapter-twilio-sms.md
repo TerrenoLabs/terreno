@@ -1,6 +1,6 @@
 # Implementation Plan: Comms adapter — Twilio SMS
 
-**Status:** In progress — Phase 1 send path shipped; Phase 2 (status callbacks, STOP/START opt-out) open
+**Status:** Complete — Phase 1 send path plus Phase 2 status callbacks and STOP/START opt-out shipped (Phase 2 in #1251; verified 2026-11-30)
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1020
 **Priority:** Medium
 **Effort:** Small batch

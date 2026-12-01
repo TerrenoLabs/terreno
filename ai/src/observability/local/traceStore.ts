@@ -1,4 +1,4 @@
-import {APIError} from "@terreno/api";
+import {APIError, logger} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
@@ -7,18 +7,51 @@ import {registerObsScore} from "./models/obsScore";
 import {registerObsSpan} from "./models/obsSpan";
 import {registerObsTrace} from "./models/obsTrace";
 
+/** Columns the trace list can sort by. Prefix with `-` for descending. */
+export const TRACE_LIST_SORT_KEYS = [
+  "cost",
+  "latency",
+  "name",
+  "scores",
+  "spans",
+  "startedAt",
+  "status",
+  "tokens",
+] as const;
+
+export type TraceListSortKey = (typeof TRACE_LIST_SORT_KEYS)[number];
+
+export interface TraceListSort {
+  direction: 1 | -1;
+  key: TraceListSortKey;
+}
+
+/** Newest first, matching the admin Traces screen default. */
+export const DEFAULT_TRACE_LIST_SORT = "-startedAt";
+
 export interface TraceListQuery {
   flaggedForDataset?: boolean;
   from?: string;
   hasScore?: boolean;
   limit?: number;
   page?: number;
-  prompt?: string;
+  /** One prompt name, or several to match traces that used any of them. */
+  prompt?: string | string[];
   promptVersion?: number;
   scope?: string;
   sensitive?: boolean;
   sessionId?: string;
+  /** One of `TRACE_LIST_SORT_KEYS`, optionally prefixed with `-` for descending. */
+  sort?: string;
   status?: "error" | "ok";
+  /** Traces carrying this tag, e.g. `model:glm-5.3`. */
+  tag?: string;
+  /** Traces with a live end-user `thumbs_up` score in that direction. */
+  thumbs?: "down" | "up";
+  /** Traces with a live `user-signal` score of this name. */
+  signal?: string;
+  /** Traces with (or without) a live `user-feedback` score carrying a non-empty comment. */
+  hasComment?: boolean;
   to?: string;
   userId?: string;
 }
@@ -129,6 +162,137 @@ const usageWithoutUndefinedCost = (
   return usage;
 };
 
+const isTraceListSortKey = (value: string): value is TraceListSortKey => {
+  return (TRACE_LIST_SORT_KEYS as readonly string[]).includes(value);
+};
+
+export const parseTraceListSort = (value?: string): TraceListSort => {
+  const raw = value?.trim() || DEFAULT_TRACE_LIST_SORT;
+  const descending = raw.startsWith("-");
+  const key = descending ? raw.slice(1) : raw;
+  if (!isTraceListSortKey(key)) {
+    throw new APIError({
+      detail: `Use one of ${TRACE_LIST_SORT_KEYS.join(", ")}, optionally prefixed with "-".`,
+      status: 400,
+      title: "Unknown trace sort key",
+    });
+  }
+  return {direction: descending ? -1 : 1, key};
+};
+
+/** Rejects non-string query values so an operator object never reaches a Mongo filter. */
+const optionalString = (value: unknown, label: string): string | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== "string") {
+    throw new APIError({status: 400, title: `${label} must be a string`});
+  }
+  return value;
+};
+
+const promptNames = (prompt?: string | string[]): string[] => {
+  const values: unknown[] = Array.isArray(prompt) ? prompt : prompt === undefined ? [] : [prompt];
+  const names: string[] = [];
+  for (const entry of values) {
+    if (typeof entry !== "string") {
+      throw new APIError({status: 400, title: "prompt must be a string or a list of strings"});
+    }
+    const trimmed = entry.trim();
+    if (trimmed !== "") {
+      names.push(trimmed);
+    }
+  }
+  return names;
+};
+
+/** Count rows in `from` whose traceId matches the trace, for span and score sorts. */
+const countLookupStages = (from: string): mongoose.PipelineStage[] => {
+  return [
+    {
+      $lookup: {
+        as: "_sortCounts",
+        from,
+        let: {traceId: "$_id"},
+        pipeline: [
+          // Soft-deleted rows (e.g. a cleared thumbs vote) do not count.
+          {$match: {$expr: {$eq: ["$traceId", "$$traceId"]}, deleted: {$ne: true}}},
+          {$count: "n"},
+        ],
+      },
+    },
+    {$addFields: {_sortValue: {$ifNull: [{$arrayElemAt: ["$_sortCounts.n", 0]}, 0]}}},
+  ];
+};
+
+const missingAware = (expression: unknown): mongoose.PipelineStage[] => {
+  return [
+    {$addFields: {_sortValue: expression}},
+    {$addFields: {_sortMissing: {$cond: [{$eq: ["$_sortValue", null]}, 1, 0]}}},
+  ];
+};
+
+const isMissing = (path: string): Record<string, unknown> => {
+  return {$eq: [{$type: path}, "missing"]};
+};
+
+/**
+ * Stages that compute `_sortValue` (and `_sortMissing` for usage-derived values, so traces
+ * without usage or an end time always list last) before the sort runs.
+ */
+const sortValueStages = (key: TraceListSortKey): mongoose.PipelineStage[] => {
+  if (key === "cost") {
+    return missingAware({$ifNull: ["$usage.costUsd", null]});
+  }
+  if (key === "tokens") {
+    return missingAware({
+      $cond: [
+        {$and: [isMissing("$usage.inputTokens"), isMissing("$usage.outputTokens")]},
+        null,
+        {$add: [{$ifNull: ["$usage.inputTokens", 0]}, {$ifNull: ["$usage.outputTokens", 0]}]},
+      ],
+    });
+  }
+  if (key === "latency") {
+    return missingAware({
+      $cond: [
+        {$or: [{$eq: [{$ifNull: ["$endedAt", null]}, null]}, {$eq: ["$startedAt", null]}]},
+        null,
+        {$subtract: ["$endedAt", "$startedAt"]},
+      ],
+    });
+  }
+  if (key === "spans") {
+    return countLookupStages(registerObsSpan().collection.name);
+  }
+  if (key === "scores") {
+    return countLookupStages(registerObsScore().collection.name);
+  }
+  return [];
+};
+
+/** `$sort` keys are order-significant, so the spec is built from an ordered entry list. */
+const sortSpec = (sort: TraceListSort): Record<string, 1 | -1> => {
+  const dir = sort.direction;
+  if (sort.key === "startedAt" || sort.key === "name" || sort.key === "status") {
+    return Object.fromEntries([
+      [sort.key, dir],
+      ["_id", dir],
+    ]);
+  }
+  if (sort.key === "spans" || sort.key === "scores") {
+    return Object.fromEntries([
+      ["_sortValue", dir],
+      ["_id", dir],
+    ]);
+  }
+  return Object.fromEntries([
+    ["_sortMissing", 1],
+    ["_sortValue", dir],
+    ["_id", dir],
+  ]);
+};
+
 const countByTraceId = async (
   model: mongoose.Model<mongoose.Document>,
   ids: mongoose.Types.ObjectId[]
@@ -138,7 +302,7 @@ const countByTraceId = async (
     return counts;
   }
   const grouped = (await model.aggregate([
-    {$match: {traceId: {$in: ids}}},
+    {$match: {deleted: {$ne: true}, traceId: {$in: ids}}},
     {$group: {_id: "$traceId", n: {$sum: 1}}},
   ])) as Array<{_id: mongoose.Types.ObjectId; n: number}>;
   for (const row of grouped) {
@@ -147,12 +311,51 @@ const countByTraceId = async (
   return counts;
 };
 
+/** Score sources written by end users; the local store keeps one live score per name. */
+const USER_SCORE_SOURCES: ReadonlySet<string> = new Set(["user-feedback", "user-signal"]);
+
+let obsScoreIndexes: Promise<unknown> | undefined;
+
+/** Builds ObsScore indexes once, so the unique user-score index exists before the first upsert. */
+const ensureObsScoreIndexes = (): Promise<unknown> => {
+  // A database that already holds duplicate live end-user scores (written through the admin
+  // scores route before these indexes existed) cannot build them. Feedback must keep working:
+  // log once and upsert without the uniqueness guarantee until the duplicates are removed.
+  obsScoreIndexes ??= registerObsScore()
+    .init()
+    .catch((error: unknown) => {
+      // Only existing duplicates are tolerated; any other failure retries on the next write.
+      if ((error as {code?: number}).code !== 11000) {
+        obsScoreIndexes = undefined;
+        throw error;
+      }
+      logger.error(
+        "ObsScore indexes failed to build; remove duplicate live user-feedback/user-signal scores per trace and name",
+        {error}
+      );
+    });
+  return obsScoreIndexes;
+};
+
+/**
+ * Forgets the index build so a test can simulate a failed build.
+ * @internal Test seam. Production builds the indexes once per process.
+ */
+export const resetObsScoreIndexBuild = (): void => {
+  obsScoreIndexes = undefined;
+};
+
 export class LocalTraceStore {
   async exportTrace(trace: TraceRecord): Promise<{id: string}> {
     const ObsTrace = registerObsTrace();
     const ObsSpan = registerObsSpan();
     const userId = objectIdOrUndefined(trace.userId);
+    // Only a 24-hex id is a caller-chosen trace id; other ids (uuids from older callers) are ignored.
+    const traceId = /^[0-9a-f]{24}$/i.test(trace.id ?? "")
+      ? new mongoose.Types.ObjectId(trace.id)
+      : undefined;
     const created = await ObsTrace.create({
+      ...(traceId ? {_id: traceId} : {}),
       endedAt: parseDate(trace.endedAt),
       errorSummary: firstErrorSummary(trace),
       flaggedForDataset: trace.flaggedForDataset ?? false,
@@ -201,6 +404,10 @@ export class LocalTraceStore {
     }
     const spanId = objectIdOrUndefined(score.spanId);
     const evaluatorId = objectIdOrUndefined(score.evaluatorId);
+    if (USER_SCORE_SOURCES.has(score.source)) {
+      await this.upsertUserScore({...score, traceId: String(traceId)});
+      return;
+    }
     await registerObsScore().create({
       comment: score.comment,
       confidence: score.confidence,
@@ -214,36 +421,115 @@ export class LocalTraceStore {
     });
   }
 
+  /**
+   * Keeps one live score per (trace, source, name) for end-user sources, so a changed vote
+   * replaces the old one. One atomic upsert backed by a partial unique index, so concurrent
+   * taps cannot leave two live scores.
+   */
+  private async upsertUserScore(score: ScoreRecord): Promise<void> {
+    const ObsScore = registerObsScore();
+    await ensureObsScoreIndexes();
+    const filter = {
+      deleted: false,
+      name: score.name,
+      source: score.source,
+      traceId: new mongoose.Types.ObjectId(score.traceId),
+    };
+    const set: Record<string, unknown> = {
+      dataType: score.dataType,
+      updated: DateTime.utc().toJSDate(),
+      value: score.value,
+    };
+    const unset: Record<string, ""> = {};
+    if (score.comment) {
+      set.comment = score.comment;
+    } else {
+      unset.comment = "";
+    }
+    const update = {
+      $set: set,
+      $setOnInsert: {created: DateTime.utc().toJSDate()},
+      ...(Object.keys(unset).length > 0 ? {$unset: unset} : {}),
+    };
+    try {
+      await ObsScore.collection.updateOne(filter, update, {upsert: true});
+    } catch (error) {
+      // A concurrent upsert may insert first; the retry then matches and updates that row.
+      if ((error as {code?: number}).code !== 11000) {
+        throw error;
+      }
+      await ObsScore.collection.updateOne(filter, update, {upsert: true});
+    }
+  }
+
+  /** Soft-deletes the live end-user score for (trace, source, name), e.g. a cleared thumbs vote. */
+  async deleteFeedbackScore(params: {
+    name: string;
+    source: ScoreRecord["source"];
+    traceId: string;
+  }): Promise<void> {
+    await registerObsScore().collection.updateMany(
+      {
+        deleted: false,
+        name: params.name,
+        source: params.source,
+        traceId: new mongoose.Types.ObjectId(params.traceId),
+      },
+      {$set: {deleted: true, updated: DateTime.utc().toJSDate()}}
+    );
+  }
+
   async list(
     query: TraceListQuery
   ): Promise<{data: TraceListItem[]; meta: {limit: number; page: number; total: number}}> {
     const page = query.page && query.page > 0 ? query.page : 1;
     const limit = query.limit && query.limit > 0 ? Math.min(query.limit, 100) : 20;
     const filter: Record<string, unknown> = {};
-    if (query.status) {
-      filter.status = query.status;
+    // LocalTraceStore is exported, so library callers get the same guards the route applies.
+    const status = optionalString(query.status, "status");
+    if (status) {
+      filter.status = status;
     }
-    if (query.sessionId) {
-      filter.sessionId = query.sessionId;
+    const sessionId = optionalString(query.sessionId, "sessionId");
+    if (sessionId) {
+      filter.sessionId = sessionId;
     }
-    if (query.scope) {
-      filter.scope = query.scope;
+    const scope = optionalString(query.scope, "scope");
+    if (scope) {
+      filter.scope = scope;
     }
-    if (query.promptVersion !== undefined && !query.prompt) {
+    const tag = optionalString(query.tag, "tag");
+    if (tag) {
+      filter.tags = tag;
+    }
+    const sort = parseTraceListSort(query.sort);
+    const prompts = promptNames(query.prompt);
+    if (
+      query.promptVersion !== undefined &&
+      (typeof query.promptVersion !== "number" || !Number.isInteger(query.promptVersion))
+    ) {
+      throw new APIError({status: 400, title: "promptVersion must be an integer"});
+    }
+    if (query.promptVersion !== undefined && prompts.length === 0) {
       throw new APIError({status: 400, title: "prompt is required when promptVersion is set"});
     }
-    if (query.prompt && query.promptVersion !== undefined) {
+    if (query.promptVersion !== undefined && prompts.length > 1) {
+      throw new APIError({status: 400, title: "promptVersion needs exactly one prompt"});
+    }
+    if (prompts.length === 1 && query.promptVersion !== undefined) {
       filter.prompts = {
-        $elemMatch: {name: query.prompt, version: query.promptVersion},
+        $elemMatch: {name: prompts[0], version: query.promptVersion},
       };
-    } else if (query.prompt) {
-      filter["prompts.name"] = query.prompt;
+    } else if (prompts.length === 1) {
+      filter["prompts.name"] = prompts[0];
+    } else if (prompts.length > 1) {
+      filter["prompts.name"] = {$in: prompts};
     }
     if (query.sensitive !== undefined) {
-      filter.sensitive = query.sensitive;
+      filter.sensitive = query.sensitive === true;
     }
     if (query.flaggedForDataset !== undefined) {
-      filter.flaggedForDataset = query.flaggedForDataset;
+      filter.flaggedForDataset = query.flaggedForDataset === true;
     }
     const userId = objectIdOrUndefined(query.userId);
     if (query.userId) {
@@ -260,21 +546,54 @@ export class LocalTraceStore {
         ...(to ? {$lte: to} : {}),
       };
     }
+    // Score-based filters each narrow the trace ids; `$and` lets several apply at once.
+    const idConstraints: Array<Record<string, unknown>> = [];
+    const scoredTraceIds = (scoreFilter: Record<string, unknown>): Promise<unknown[]> => {
+      return registerObsScore().distinct("traceId", {deleted: {$ne: true}, ...scoreFilter});
+    };
     if (query.hasScore !== undefined) {
-      const scoredIds = await registerObsScore().distinct("traceId");
-      if (query.hasScore) {
-        filter._id = {$in: scoredIds};
-      } else {
-        filter._id = {$nin: scoredIds};
-      }
+      const scoredIds = await scoredTraceIds({});
+      idConstraints.push({_id: query.hasScore ? {$in: scoredIds} : {$nin: scoredIds}});
+    }
+    if (query.thumbs) {
+      const ids = await scoredTraceIds({
+        name: "thumbs_up",
+        source: "user-feedback",
+        value: query.thumbs === "up",
+      });
+      idConstraints.push({_id: {$in: ids}});
+    }
+    if (query.signal) {
+      const ids = await scoredTraceIds({name: query.signal, source: "user-signal"});
+      idConstraints.push({_id: {$in: ids}});
+    }
+    if (query.hasComment !== undefined) {
+      const ids = await scoredTraceIds({comment: {$nin: [null, ""]}, source: "user-feedback"});
+      idConstraints.push({_id: query.hasComment ? {$in: ids} : {$nin: ids}});
+    }
+    if (idConstraints.length > 0) {
+      filter.$and = [...((filter.$and as unknown[] | undefined) ?? []), ...idConstraints];
     }
     const ObsTrace = registerObsTrace();
     const total = await ObsTrace.countDocuments(filter);
-    const rows = await ObsTrace.find(filter)
-      .sort({created: -1})
-      .skip((page - 1) * limit)
-      .limit(limit);
-    const ids = rows.map((row) => row._id);
+    // Sort in Mongo before skip/limit so derived columns (latency, counts) order every page.
+    const aggregate = ObsTrace.aggregate<{_id: mongoose.Types.ObjectId}>([
+      {$match: {deleted: {$ne: true}, ...filter}},
+      ...sortValueStages(sort.key),
+      {$sort: sortSpec(sort)},
+      {$skip: (page - 1) * limit},
+      {$limit: limit},
+      {$project: {_id: 1}},
+    ]);
+    if (sort.key === "name") {
+      aggregate.collation({locale: "en"});
+    }
+    const ordered = await aggregate.exec();
+    const ids = ordered.map((row) => row._id);
+    const position = new Map(ids.map((id, index) => [String(id), index]));
+    const rows = (await ObsTrace.find({_id: {$in: ids}})).sort((a, b) => {
+      return (position.get(String(a._id)) ?? 0) - (position.get(String(b._id)) ?? 0);
+    });
     const spanCountById = await countByTraceId(registerObsSpan(), ids);
     const scoreCountById = await countByTraceId(registerObsScore(), ids);
     return {

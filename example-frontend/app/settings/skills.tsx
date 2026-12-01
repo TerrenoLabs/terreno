@@ -1,3 +1,5 @@
+import type {ApiRequestArgs} from "@terreno/syncdb/api";
+import {useApiMutation} from "@terreno/syncdb/react";
 import {
   Badge,
   BooleanField,
@@ -22,12 +24,13 @@ import {Platform} from "react-native";
 
 import {
   type GetGptSkillsRes,
+  type GptskillsUploadRes,
+  gptskillsUploadRequest,
   useDeleteGptSkillsByIdMutation,
+  useGetAuthMeQuery,
   useGetGptSkillsQuery,
-  useGetMeQuery,
   usePostGptSkillsMutation,
-  usePostGptSkillsUploadMutation,
-} from "@/store/sdk";
+} from "@/store/apiSdk";
 
 type SkillRow = NonNullable<GetGptSkillsRes["data"]>[number];
 
@@ -67,11 +70,15 @@ const skillUploadFormData = async (file: SelectedFile, isGlobal: boolean): Promi
  */
 const SkillsScreen: React.FC = () => {
   const router = useRouter();
-  const {data: profile} = useGetMeQuery();
+  const {data: profile} = useGetAuthMeQuery();
   const isAdmin = profile?.admin === true;
   const {data: skillsResponse, error: listError, isLoading} = useGetGptSkillsQuery({limit: 200});
   const [createSkill, {isLoading: isCreating}] = usePostGptSkillsMutation();
-  const [uploadSkill, {isLoading: isUploading}] = usePostGptSkillsUploadMutation();
+  // The generated upload hook sends no body, so the multipart form is attached to the generated request.
+  const [uploadSkill, {isLoading: isUploading}] = useApiMutation<FormData, GptskillsUploadRes>(
+    (body: FormData): ApiRequestArgs => ({...gptskillsUploadRequest(), body}),
+    {invalidatesTags: ["gptskills"]}
+  );
   const [deleteSkill] = useDeleteGptSkillsByIdMutation();
 
   const [isFormOpen, setIsFormOpen] = useState(false);

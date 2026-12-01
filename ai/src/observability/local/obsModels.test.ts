@@ -6,6 +6,7 @@ import {registerObsExperiment} from "./models/obsExperiment";
 import {registerObsPrompt} from "./models/obsPrompt";
 import {registerObsPromptLabel} from "./models/obsPromptLabel";
 import {registerObsPromptVersion} from "./models/obsPromptVersion";
+import {registerObsReviewItem} from "./models/obsReviewItem";
 import {registerObsScore} from "./models/obsScore";
 import {registerObsTrace} from "./models/obsTrace";
 
@@ -93,12 +94,20 @@ describe("local observability models", () => {
     expect(missing).toBeNull();
   });
 
-  it("does not declare a unique index on scores", () => {
+  // Updated for T2 (ai-user-feedback): judge, human, and code scores may still repeat on a trace;
+  // only live end-user scores are unique per (trace, source, name).
+  it("declares unique score indexes only for live end-user sources", () => {
     const ObsScore = registerObsScore();
     const uniqueIndexes = ObsScore.schema
       .indexes()
       .filter((entry) => Boolean((entry[1] as {unique?: boolean} | undefined)?.unique));
-    expect(uniqueIndexes.length).toBe(0);
+    expect(uniqueIndexes.map((entry) => entry[1].partialFilterExpression)).toEqual([
+      {deleted: false, source: "user-feedback"},
+      {deleted: false, source: "user-signal"},
+    ]);
+    for (const entry of uniqueIndexes) {
+      expect(entry[0]).toEqual({name: 1, source: 1, traceId: 1});
+    }
   });
 
   it("declares ObsTrace compound indexes in IP key order", () => {
@@ -111,9 +120,21 @@ describe("local observability models", () => {
     expect(serialized).toContain('{"flaggedForDataset":1,"created":-1}');
   });
 
+  it("declares an ObsReviewItem batch index for batch queues and counts", () => {
+    const ObsReviewItem = registerObsReviewItem();
+    const serialized = ObsReviewItem.schema.indexes().map(([fields]) => JSON.stringify(fields));
+    expect(serialized).toContain('{"batchId":1,"status":1}');
+  });
+
   it("declares ObsExperiment promptName list index", () => {
     const ObsExperiment = registerObsExperiment();
     const serialized = ObsExperiment.schema.indexes().map(([fields]) => JSON.stringify(fields));
     expect(serialized).toContain('{"promptName":1,"created":-1}');
+  });
+
+  it("declares an ObsReviewItem batchId index for batch reads", () => {
+    const ObsReviewItem = registerObsReviewItem();
+    const serialized = ObsReviewItem.schema.indexes().map(([fields]) => JSON.stringify(fields));
+    expect(serialized).toContain('{"batchId":1,"status":1}');
   });
 });

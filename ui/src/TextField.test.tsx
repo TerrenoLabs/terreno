@@ -5,6 +5,7 @@ import type {ReactElement} from "react";
 import type {TextInput} from "react-native";
 import type {TextFieldProps} from "./Common";
 import {TextField} from "./TextField";
+import {defaultThemePrimitives, useTheme} from "./Theme";
 import {renderWithTheme} from "./test-utils";
 
 describe("TextField", () => {
@@ -399,21 +400,25 @@ describe("TextField", () => {
         const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
         const originalSetTimeout = globalThis.setTimeout;
         let scheduledRefocus: (() => void) | undefined;
-        const setTimeoutSpy = spyOn(globalThis, "setTimeout").mockImplementation(
-          (handler, timeout, ...args) => {
-            scheduledRefocus = handler as unknown as () => void;
-            return originalSetTimeout(() => {}, timeout, ...args);
-          }
-        );
+        const setTimeoutSpy = spyOn(globalThis, "setTimeout").mockImplementation(((
+          handler: () => void,
+          timeout?: number,
+          ...args: unknown[]
+        ) => {
+          scheduledRefocus = handler;
+          return originalSetTimeout(() => {}, timeout, ...args);
+        }) as unknown as typeof setTimeout);
         reactNative.Platform.OS = "web";
-        globalThis.requestAnimationFrame = undefined;
+        (
+          globalThis as {requestAnimationFrame?: typeof requestAnimationFrame}
+        ).requestAnimationFrame = undefined;
 
         try {
           const {getByDisplayValue, getByTestId} = renderWithTheme(
             <TextField onChange={mockOnChange} testID="pw" type="password" value="hunter2" />
           );
           const input = getByDisplayValue("hunter2");
-          const webInput = {focus: () => void 0};
+          const webInput = {focus: (): void => {}};
           const ref = (input.props as unknown as {ref?: (value: TextInput | null) => void}).ref;
           assert.isFunction(ref);
           const focusSpy = mock(() => {});
@@ -770,8 +775,10 @@ describe("TextField", () => {
 
     it("warns for not-yet-supported field types", () => {
       const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+      // TextFieldProps excludes numberRange; untyped callers can still pass it.
+      const unsupportedType = "numberRange" as unknown as TextFieldProps["type"];
       try {
-        renderWithTheme(<TextField onChange={mockOnChange} type="numberRange" value="" />);
+        renderWithTheme(<TextField onChange={mockOnChange} type={unsupportedType} value="" />);
         expect(warnSpy).toHaveBeenCalledWith("numberRange is not yet supported");
       } finally {
         warnSpy.mockRestore();
@@ -897,7 +904,7 @@ describe("TextField", () => {
       }
     });
 
-    it("disables browser autocorrect and spellcheck on web", () => {
+    it("enables spellcheck but keeps autocorrect off on web prose fields", () => {
       const savedOS = PlatformModule.OS;
       try {
         PlatformModule.OS = "web";
@@ -906,8 +913,133 @@ describe("TextField", () => {
         );
         const input = getByDisplayValue("controlled title");
         expect(input.props.autoCorrect).toBe(false);
-        expect(input.props.spellCheck).toBe(false);
+        expect(input.props.spellCheck).toBe(true);
       } finally {
+        PlatformModule.OS = savedOS;
+      }
+    });
+
+    it("turns spellcheck off on web when spellCheck is false", () => {
+      const savedOS = PlatformModule.OS;
+      try {
+        PlatformModule.OS = "web";
+        const {getByDisplayValue} = renderWithTheme(
+          <TextField onChange={mockOnChange} spellCheck={false} type="text" value="no spell" />
+        );
+        expect(getByDisplayValue("no spell").props.spellCheck).toBe(false);
+      } finally {
+        PlatformModule.OS = savedOS;
+      }
+    });
+
+    it("does not enable spellcheck on web for specialized field types by default", () => {
+      const savedOS = PlatformModule.OS;
+      try {
+        PlatformModule.OS = "web";
+        const {getByDisplayValue} = renderWithTheme(
+          <TextField onChange={mockOnChange} type="email" value="user@example.com" />
+        );
+        const input = getByDisplayValue("user@example.com");
+        expect(input.props.spellCheck).toBe(false);
+        expect(input.props.autoCorrect).toBe(false);
+      } finally {
+        PlatformModule.OS = savedOS;
+      }
+    });
+
+    it("applies spellCheck and autoCorrect overrides on native", () => {
+      const savedOS = PlatformModule.OS;
+      try {
+        PlatformModule.OS = "ios";
+        const {getByDisplayValue, rerender} = renderWithTheme(
+          <TextField onChange={mockOnChange} type="text" value="prose" />
+        );
+        const prose = getByDisplayValue("prose");
+        expect(prose.props.spellCheck).toBeUndefined();
+        expect(prose.props.autoCorrect).toBe(true);
+
+        rerender(
+          <TextField
+            autoCorrect={false}
+            onChange={mockOnChange}
+            spellCheck={true}
+            type="text"
+            value="prose"
+          />
+        );
+        const overridden = getByDisplayValue("prose");
+        expect(overridden.props.spellCheck).toBe(true);
+        expect(overridden.props.autoCorrect).toBe(false);
+      } finally {
+        PlatformModule.OS = savedOS;
+      }
+    });
+
+    it("forwards a spellcheck replacement on web when spellcheck is enabled", async () => {
+      const savedOS = PlatformModule.OS;
+      try {
+        PlatformModule.OS = "web";
+        let value = "teh";
+        const onChange = mock((next: string) => {
+          value = next;
+        });
+        const renderField = (): ReactElement => (
+          <TextField onChange={onChange} spellCheck type="text" value={value} />
+        );
+        const view = renderWithTheme(renderField());
+        const input = view.getByDisplayValue(value);
+        await act(async () => {
+          fireEvent(input, "change", {
+            nativeEvent: {inputType: "insertReplacementText", text: "the"},
+          });
+          fireEvent.changeText(input, "the");
+        });
+        expect(onChange).toHaveBeenCalledWith("the");
+      } finally {
+        PlatformModule.OS = savedOS;
+      }
+    });
+
+    it("drops a spellcheck replacement that flips a prose field back and forth", async () => {
+      const savedOS = PlatformModule.OS;
+      const originalNow = performance.now.bind(performance);
+      let fakeNow = 30_000;
+      const withoutSpace = "reachthreshold";
+      const withSpace = "reach threshold";
+
+      try {
+        PlatformModule.OS = "web";
+        performance.now = () => fakeNow;
+
+        let value = withoutSpace;
+        const onChange = mock((next: string) => {
+          value = next;
+        });
+        const renderField = (): ReactElement => (
+          <TextField onChange={onChange} type="text" value={value} />
+        );
+        const view = renderWithTheme(renderField());
+
+        const replace = async (text: string): Promise<void> => {
+          const input = view.getByDisplayValue(value);
+          await act(async () => {
+            fireEvent(input, "change", {
+              nativeEvent: {inputType: "insertReplacementText", text},
+            });
+            fireEvent.changeText(input, text);
+          });
+          view.rerender(renderField());
+          fakeNow += 10;
+        };
+
+        await replace(withSpace);
+        await replace(withoutSpace);
+        await replace(withSpace);
+
+        expect(onChange.mock.calls.map((call) => call[0])).toEqual([withSpace]);
+        expect(value).toBe(withSpace);
+      } finally {
+        performance.now = originalNow;
         PlatformModule.OS = savedOS;
       }
     });
@@ -1165,6 +1297,72 @@ describe("TextField", () => {
       } finally {
         setOS(originalOS);
       }
+    });
+  });
+
+  describe("field theming", () => {
+    type ThemeContextValue = ReturnType<typeof useTheme>;
+
+    const renderWithFieldTheme = (
+      props: Partial<TextFieldProps> = {}
+    ): {captured: () => ThemeContextValue | undefined; findBox: (color: string) => unknown[]} => {
+      let captured: ThemeContextValue | undefined;
+      const Capture = (): null => {
+        captured = useTheme();
+        return null;
+      };
+      const view = renderWithTheme(
+        <>
+          <Capture />
+          <TextField onChange={() => {}} testID="themed-field" value="" {...props} />
+        </>
+      );
+      const findBox = (color: string): unknown[] =>
+        view.UNSAFE_root.findAll(
+          (node) =>
+            typeof node.type === "string" &&
+            node.props.style?.backgroundColor === color &&
+            node.props.style?.borderRadius === 4
+        );
+      return {captured: () => captured, findBox};
+    };
+
+    it("paints the input box from field.background and field.border", () => {
+      const {captured, findBox} = renderWithFieldTheme();
+      act(() => {
+        captured()?.setTheme({field: {background: "primary000", border: "primary500"}});
+      });
+      const boxes = findBox(defaultThemePrimitives.primary000) as {
+        props: {style: {borderColor: string}};
+      }[];
+      assert.isAbove(boxes.length, 0);
+      assert.equal(boxes[0].props.style.borderColor, defaultThemePrimitives.primary500);
+    });
+
+    it("paints a disabled input from field.backgroundDisabled and field.borderDisabled", () => {
+      const {captured, findBox} = renderWithFieldTheme({disabled: true});
+      act(() => {
+        captured()?.setTheme({
+          field: {backgroundDisabled: "accent050", borderDisabled: "accent700"},
+        });
+      });
+      const boxes = findBox(defaultThemePrimitives.accent050) as {
+        props: {style: {borderColor: string}};
+      }[];
+      assert.isAbove(boxes.length, 0);
+      assert.equal(boxes[0].props.style.borderColor, defaultThemePrimitives.accent700);
+    });
+
+    it("paints an error border from field.borderError", () => {
+      const {captured, findBox} = renderWithFieldTheme({errorText: "Required"});
+      act(() => {
+        captured()?.setTheme({field: {borderError: "warning200"}});
+      });
+      const boxes = findBox(defaultThemePrimitives.neutral000) as {
+        props: {style: {borderColor: string}};
+      }[];
+      assert.isAbove(boxes.length, 0);
+      assert.equal(boxes[0].props.style.borderColor, defaultThemePrimitives.warning200);
     });
   });
 });

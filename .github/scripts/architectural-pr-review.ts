@@ -35,7 +35,7 @@ const REPOSITORY_ARCHITECTURE_CONTEXT = `
 Terreno is a monorepo of shared packages for building full-stack React Native + Express/Mongoose applications. The top-level workspaces are:
 - api/: @terreno/api — REST API framework on Express/Mongoose (modelRouter, permissions, auth, OpenAPI generation, logging).
 - ui/: @terreno/ui — React Native component library (Box, Button, TextField, theming via TerrenoProvider) that must support React Native Web.
-- rtk/: @terreno/rtk — Redux Toolkit Query utilities (generateAuthSlice, emptyApi, token storage) for api backends.
+- syncdb/: @terreno/syncdb — local-first data layer plus the frontend request client, generated API hooks, auth session, feature flags, and app utilities for api backends.
 - ai/: @terreno/ai — provider-agnostic AI service layer (AIService, GPT routes, request logging).
 - admin-backend/ and admin-frontend/: @terreno/admin-backend and @terreno/admin-frontend — admin panel plugin and screens for api backends.
 - admin-spa/: @terreno/admin-spa — standalone admin SPA plus an Express plugin to serve it.
@@ -43,20 +43,31 @@ Terreno is a monorepo of shared packages for building full-stack React Native + 
 - demo/: UI component demo app. example-frontend/ and example-backend/: example apps that double as integration tests and documentation.
 
 Important repo conventions:
-- The example-frontend SDK files (example-frontend/store/openApiSdk.ts) are generated from the backend OpenAPI spec via "bun run sdk" and are never edited by hand.
+- The example-frontend SDK files (example-frontend/store/apiSdk.ts and store/syncDbSdk.ts) are generated from the backend OpenAPI spec by syncdb codegen ("bun run sdk" / "bun run sync-sdk") and are never edited by hand.
 - Backend (api) model or route changes usually require matching interface/OpenAPI/SDK follow-through and updates to the example apps.
 - Frontend packages must use functional React (React.FC), import hooks directly, and always support React Native Web.
 - Backend code uses logger.info/warn/error/debug (never console.log) and throws APIError with explicit status codes.
 - Prefer conservative, explicit patterns over clever abstractions. Flag duplication when it creates maintenance risk, not merely stylistic repetition.
-- Focus on architectural boundaries between api/ui/rtk/ai/admin packages, ownership of responsibilities, coupling, rollout risk, missing follow-through (e.g. SDK regeneration, example app updates), and plan drift.
+- Focus on architectural boundaries between api/ui/syncdb/ai/admin packages, ownership of responsibilities, coupling, rollout risk, missing follow-through (e.g. SDK regeneration, example app updates), and plan drift.
 `.trim();
 const IMPLEMENTATION_PLAN_CONTEXT = `
-Implementation plans live in docs/implementationPlans/.
+Implementation plans live in docs/implementationPlans/ and docs/plans/; their task checklists live in docs/tasks/.
+Plan content below is read from the PR head, so it shows the plan as it will be after merge.
 When a PR appears to implement a plan, compare the changed code against:
 - required scope and explicitly excluded scope,
 - "changed from original plan" sections,
 - acceptance criteria or rollout notes,
 - migrations, follow-up docs, and test commitments called out in the plan.
+
+Plan status must match the code after this PR merges. Each plan has a Status line
+("**Status:** Draft | Approved | In progress | Complete | Deferred | Superseded", or
+"Status: approved <date>" in docs/plans/). Report a "plan" finding, and list it under
+planComparison.discrepancies, when:
+- the PR delivers the plan's remaining required scope but the Status line still reads Draft, Proposed, Approved, approved <date>, or In progress (it should read Complete and name the PR),
+- the PR delivers part of the plan but the Status line still reads Draft, Proposed, Approved, or approved <date> (it should read In progress and say what shipped),
+- the Status line or a task checklist claims work is done (Complete, checked tasks) that the diff and plan show is still missing,
+- the PR checks off tasks in docs/tasks/ that the diff does not implement, or implements tasks it leaves unchecked.
+Recommend the exact Status text to use.
 
 Only report confirmed discrepancies that are grounded in the diff and referenced plan content.
 `.trim();
@@ -64,7 +75,7 @@ const ARCHITECTURAL_REVIEW_PROMPT = `
 You are Terreno's architectural pull request reviewer.
 
 Review this PR holistically, looking for the kinds of issues a narrow bug-finding bot might miss:
-- architectural boundary violations between the api/ui/rtk/ai/admin packages and the example apps,
+- architectural boundary violations between the api/ui/syncdb/ai/admin packages and the example apps,
 - duplicated logic or schema/config patterns that should be shared,
 - responsibilities placed in the wrong module or layer,
 - partial implementations that missed required follow-through in adjacent layers,
@@ -346,6 +357,18 @@ export const pullRequestEventFromApi = (pullRequest: GitHubPullRequestApi): Pull
   };
 };
 
+const PLAN_DIRECTORIES = ["docs/implementationPlans/", "docs/plans/", "docs/tasks/"] as const;
+const PLAN_PATH_IN_TEXT_PATTERN = /docs\/(?:implementationPlans|plans|tasks)\/[A-Za-z0-9._/-]+\.md/g;
+
+/**
+ * Whether a repository path is an implementation plan or plan task checklist.
+ *
+ * @param filename - Repository-relative path.
+ * @returns True for Markdown files under a plan directory.
+ */
+export const isPlanPath = (filename: string): boolean =>
+  filename.endsWith(".md") && PLAN_DIRECTORIES.some((directory) => filename.startsWith(directory));
+
 /**
  * Collects implementation plan paths either directly changed in the PR or
  * explicitly referenced in the PR body.
@@ -364,13 +387,13 @@ export const selectImplementationPlanPaths = ({
   const referencedPlanPaths = new Set<string>();
 
   for (const changedFile of changedFiles) {
-    if (changedFile.filename.startsWith("docs/implementationPlans/") && changedFile.filename.endsWith(".md")) {
+    if (isPlanPath(changedFile.filename)) {
       referencedPlanPaths.add(changedFile.filename);
     }
   }
 
   const normalizedPrBody = prBody ?? "";
-  const planPathMatches = normalizedPrBody.matchAll(/docs\/implementationPlans\/[A-Za-z0-9._/-]+\.md/g);
+  const planPathMatches = normalizedPrBody.matchAll(PLAN_PATH_IN_TEXT_PATTERN);
   for (const match of planPathMatches) {
     referencedPlanPaths.add(match[0]);
   }
@@ -638,8 +661,8 @@ export const buildFileDiffContext = (
 ): string => {
   const maxCharacters = options.maxCharacters ?? MAX_DIFF_SECTION_CHARACTERS;
   const prioritizedFiles = [...changedFiles].sort((left, right) => {
-    const leftIsPlan = left.filename.startsWith("docs/implementationPlans/") ? 1 : 0;
-    const rightIsPlan = right.filename.startsWith("docs/implementationPlans/") ? 1 : 0;
+    const leftIsPlan = isPlanPath(left.filename) ? 1 : 0;
+    const rightIsPlan = isPlanPath(right.filename) ? 1 : 0;
     if (leftIsPlan !== rightIsPlan) {
       return rightIsPlan - leftIsPlan;
     }

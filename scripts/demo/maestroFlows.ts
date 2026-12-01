@@ -7,8 +7,11 @@
  */
 import {storySlug} from "./demoSnapshots.ts";
 import {
+  parseShard,
+  type Shard,
   type SkippedStory,
   selectStories,
+  shardStories,
   type WebInteractionStep,
   type WebStoryManifestEntry,
 } from "./webStoryChecks.ts";
@@ -57,8 +60,13 @@ export interface AndroidStoryPlan {
   story: string;
 }
 
+/** `platform: "android"` marks a story skipped on Android only (`androidExcludeReason`). */
+export interface AndroidSkippedStory extends SkippedStory {
+  platform?: "android";
+}
+
 export interface AndroidFlowManifest {
-  skipped: SkippedStory[];
+  skipped: AndroidSkippedStory[];
   stories: AndroidStoryPlan[];
 }
 
@@ -69,12 +77,14 @@ export interface HierarchyNode {
 
 export interface GenerateArgs {
   check: boolean;
-  only: string | undefined;
 }
 
 export interface AndroidCheckArgs {
   device: string | undefined;
   only: string | undefined;
+  /** Copy goldens from a downloaded CI artifact folder instead of running on a device. */
+  seedFrom: string | undefined;
+  shard: Shard | undefined;
   update: boolean;
 }
 
@@ -87,7 +97,6 @@ const readOnly = (arg: string): string => {
 };
 
 export const parseGenerateArgs = (argv: readonly string[]): GenerateArgs => {
-  let only: string | undefined;
   let check = false;
   for (const arg of argv) {
     if (arg === "--check") {
@@ -95,12 +104,13 @@ export const parseGenerateArgs = (argv: readonly string[]): GenerateArgs => {
       continue;
     }
     if (arg.startsWith("--only=")) {
-      only = readOnly(arg);
-      continue;
+      throw new Error(
+        "--only is gone: the generated flows and manifest.json cover the whole stable catalog. Run `bun run demo:maestro:generate`."
+      );
     }
-    throw new Error(`Unknown argument ${arg}. Use --only=<Component> or --check.`);
+    throw new Error(`Unknown argument ${arg}. Use --check.`);
   }
-  return {check, only};
+  return {check};
 };
 
 export const parseAndroidCheckArgs = (
@@ -109,6 +119,8 @@ export const parseAndroidCheckArgs = (
 ): AndroidCheckArgs => {
   let only: string | undefined;
   let update = false;
+  let shard: Shard | undefined;
+  let seedFrom: string | undefined;
   let device = env.ANDROID_SERIAL || undefined;
   for (const arg of argv) {
     if (arg === "--update") {
@@ -123,11 +135,24 @@ export const parseAndroidCheckArgs = (
       device = arg.slice("--device=".length) || undefined;
       continue;
     }
+    if (arg.startsWith("--shard=")) {
+      shard = parseShard(arg.slice("--shard=".length));
+      continue;
+    }
+    if (arg.startsWith("--seed-from=")) {
+      seedFrom = arg.slice("--seed-from=".length).trim();
+      if (!seedFrom) {
+        throw new Error(
+          "--seed-from needs a folder, e.g. --seed-from=$HOME/Downloads/demo-android-checks"
+        );
+      }
+      continue;
+    }
     throw new Error(
-      `Unknown argument ${arg}. Use --only=<Component>, --update, or --device=<serial>.`
+      `Unknown argument ${arg}. Use --only=<Component>, --shard=<i>/<n>, --update, --device=<serial>, or --seed-from=<dir>.`
     );
   }
-  return {device, only, update};
+  return {device, only, seedFrom, shard, update};
 };
 
 /** The native twin of the web `/dev/<Component>?story=<name>` route. */
@@ -273,8 +298,9 @@ const renderCommand = (command: MaestroCommand | string): string[] => {
 /**
  * One flow per story: cold-start the app on the story's deep link, wait for the story root,
  * capture the root before any step runs (the same state the web golden records), then run the
- * steps. Maestro only writes screenshots inside the run's output folder, so the path is relative:
- * the PNG lands at `<test-output-dir>/<run>/<flow name>/takeScreenshot/<Component>/<slug>.png`.
+ * steps. Maestro only writes screenshots inside the run's output folder, so the path is relative.
+ * Maestro 2.11 writes it to `<test-output-dir>/<session>/<flow name, "/" -> "_">/takeScreenshot/`
+ * `<Component>/<slug>.png`; `findScreenshot` (androidReport.ts) also accepts the other layouts.
  */
 export const renderStoryFlow = (entry: WebStoryManifestEntry): string => {
   const plan = buildAndroidStoryPlan(entry);
@@ -311,12 +337,18 @@ export const buildGeneratedFlows = ({
 }: {
   manifest: WebStoryManifestEntry[];
   only?: string;
-}): {files: Record<string, string>; skipped: SkippedStory[]} => {
-  const {skipped, toRun} = selectStories({manifest, only});
+}): {files: Record<string, string>; skipped: AndroidSkippedStory[]} => {
+  const {skipped: webSkipped, toRun} = selectStories({manifest, only});
   const files: Record<string, string> = {};
   const owners = new Map<string, string>();
   const stories: AndroidStoryPlan[] = [];
+  const androidSkipped: AndroidSkippedStory[] = [];
   for (const entry of toRun) {
+    const androidReason = entry.androidExcludeReason?.trim();
+    if (androidReason) {
+      androidSkipped.push({id: entry.id, platform: "android", reason: androidReason});
+      continue;
+    }
     const plan = buildAndroidStoryPlan(entry);
     const previous = owners.get(plan.flow);
     if (previous) {
@@ -328,6 +360,7 @@ export const buildGeneratedFlows = ({
     files[plan.flow] = renderStoryFlow(entry);
     stories.push(plan);
   }
+  const skipped = [...androidSkipped, ...webSkipped];
   const flowManifest: AndroidFlowManifest = {skipped, stories};
   files[GENERATED_MANIFEST] = `${JSON.stringify(flowManifest, null, 2)}\n`;
   return {files, skipped};
@@ -392,28 +425,38 @@ export const findRoleCheckFailure = ({
   return `no ${check.className} named "${name}" (role "${check.role}") on screen`;
 };
 
-/** The stories one Android run covers; `only` matches a component name case-insensitively. */
+/**
+ * The stories one Android run covers. `only` matches a component name case-insensitively; then
+ * `shard` deals the runnable and the skipped stories round-robin by sorted id, each list on its
+ * own, so run time spreads evenly and every story (and skip reason) lands in exactly one shard.
+ */
 export const selectAndroidStories = ({
   manifest,
   only,
+  shard,
 }: {
   manifest: AndroidFlowManifest;
   only?: string;
-}): {plans: AndroidStoryPlan[]; skipped: SkippedStory[]} => {
-  if (only === undefined) {
-    return {plans: manifest.stories, skipped: manifest.skipped};
+  shard?: Shard;
+}): {plans: AndroidStoryPlan[]; skipped: AndroidSkippedStory[]} => {
+  let plans = manifest.stories;
+  let skipped = manifest.skipped;
+  if (only !== undefined) {
+    const wanted = only.trim().toLowerCase();
+    const matches = (id: string, component?: string): boolean =>
+      (component ?? id.split(" / ")[0] ?? "").toLowerCase() === wanted;
+    plans = plans.filter((plan) => matches(plan.id, plan.component));
+    skipped = skipped.filter((story) => matches(story.id));
+    if (plans.length === 0 && skipped.length === 0) {
+      throw new Error(
+        `No generated flows for "${only}". Run \`bun run demo:maestro:generate\` after registering its stories.`
+      );
+    }
   }
-  const wanted = only.trim().toLowerCase();
-  const matches = (id: string, component?: string): boolean =>
-    (component ?? id.split(" / ")[0] ?? "").toLowerCase() === wanted;
-  const plans = manifest.stories.filter((plan) => matches(plan.id, plan.component));
-  const skipped = manifest.skipped.filter((story) => matches(story.id));
-  if (plans.length === 0 && skipped.length === 0) {
-    throw new Error(
-      `No generated flows for "${only}". Run \`bun run demo:maestro:generate --only=${only}\`.`
-    );
-  }
-  return {plans, skipped};
+  return {
+    plans: shardStories({entries: plans, shard}),
+    skipped: shardStories({entries: skipped, shard}),
+  };
 };
 
 /** `maestro hierarchy` prints log lines, then the tree as JSON. */

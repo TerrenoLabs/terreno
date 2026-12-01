@@ -17,6 +17,8 @@ export interface WebInteractionStep {
 
 /** Mirrors `StoryManifestEntry` in `demo/storyManifest.ts`, read from the running demo. */
 export interface WebStoryManifestEntry {
+  /** Skips the story on Android only (`scripts/demo/maestroFlows.ts`); the web checks ignore it. */
+  androidExcludeReason?: string;
   component: string;
   excludeReason?: string;
   id: string;

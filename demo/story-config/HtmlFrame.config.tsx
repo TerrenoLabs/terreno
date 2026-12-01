@@ -19,6 +19,8 @@ export const HtmlFrameConfiguration: DemoConfiguration = {
   related: ["BlocksView", "Card", "GPTChat"],
   stories: {
     Invoice: {
+      androidExcludeReason:
+        "the step checks testID html-frame-web, the web iframe; Android renders a WebView under html-frame-native (ui/src/HtmlFrame.tsx)",
       interactions: [
         {action: "expectVisible", targetTestID: "html-frame-web"},
       ],

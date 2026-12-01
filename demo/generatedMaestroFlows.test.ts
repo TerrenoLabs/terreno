@@ -1,9 +1,9 @@
 /**
  * Keeps `.maestro/flows/demo/generated/` in step with the registered story catalog. The catalog
  * only loads under the Bun test runner (the preload mocks native modules), so this test is also
- * the generator: `bun run demo:maestro:generate [--only=<Component>]` runs it with
- * MAESTRO_FLOWS_WRITE=1. Without that flag it fails when a committed flow no longer matches its
- * story's `interactions`. It covers every component that already has generated flows.
+ * the generator: `bun run demo:maestro:generate` runs it with MAESTRO_FLOWS_WRITE=1. Without that
+ * flag it fails when a committed flow no longer matches its story's `interactions`, when a stable
+ * story has no flow, or when a flow is left over from a removed story or component.
  */
 import {describe, it} from "bun:test";
 import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -52,35 +52,20 @@ const committedFiles = (components: string[]): Record<string, string> => {
   return files;
 };
 
-const resolveComponents = ({
-  manifest,
-  only,
-}: {
-  manifest: WebStoryManifestEntry[];
-  only: string | undefined;
-}): string[] => {
-  const components = new Set(generatedComponents());
-  if (only) {
-    const match = manifest.find(
-      (entry) => entry.component.toLowerCase() === only.trim().toLowerCase()
-    );
-    if (!match) {
-      throw new Error(`No registered component named "${only}".`);
-    }
-    components.add(match.component);
-  }
+/** Every registered component, plus folders left over from components no longer registered. */
+const resolveComponents = (manifest: WebStoryManifestEntry[]): string[] => {
+  const components = new Set([
+    ...manifest.map((entry) => entry.component),
+    ...generatedComponents(),
+  ]);
   return [...components].sort();
 };
 
 describe("generated Maestro flows", () => {
   it("match the registered stories' interactions", () => {
     const manifest = registeredManifest();
-    const components = resolveComponents({manifest, only: process.env.MAESTRO_FLOWS_ONLY});
-    if (components.length === 0) {
-      return;
-    }
-    const selected = manifest.filter((entry) => components.includes(entry.component));
-    const {files} = buildGeneratedFlows({manifest: selected});
+    const components = resolveComponents(manifest);
+    const {files, skipped} = buildGeneratedFlows({manifest});
     const committed = committedFiles(components);
 
     if (process.env.MAESTRO_FLOWS_WRITE === "1") {
@@ -89,11 +74,20 @@ describe("generated Maestro flows", () => {
           rmSync(join(GENERATED_DIR, path));
         }
       }
+      for (const component of generatedComponents()) {
+        const dir = join(GENERATED_DIR, component);
+        if (readdirSync(dir).length === 0) {
+          rmSync(dir, {recursive: true});
+        }
+      }
       for (const [path, content] of Object.entries(files)) {
         mkdirSync(dirname(join(GENERATED_DIR, path)), {recursive: true});
         writeFileSync(join(GENERATED_DIR, path), content);
       }
-      console.info(`Wrote ${Object.keys(files).length} files for ${components.join(", ")}.`);
+      const flows = Object.keys(files).length - 1;
+      console.info(
+        `Wrote ${flows} flows and ${GENERATED_MANIFEST} (${skipped.length} stories skipped on Android).`
+      );
       return;
     }
 

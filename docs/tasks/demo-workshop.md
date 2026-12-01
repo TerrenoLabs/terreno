@@ -100,7 +100,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/circleci.md`, `docs/how-to/run-tests-locally.md`, `docs/reference/test.md`
   - Skills: `update-docs`, `verify-ui-changes`
 
-- [ ] **Task 3.2**: Android proof for every stable story
+- [x] **Task 3.2**: Android proof for every stable story
   - Delivers: every stable story has an Android flow, accessibility-tree check, and PNG, or an exclusion reason.
   - Files: generated Maestro flows, `demo/rendered-snapshots/android/`, `demo/story-health.json` writer
   - Blocked by: Task 3.1, Task 2.3

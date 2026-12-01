@@ -491,18 +491,29 @@ against a demo web build. The CircleCI `demo-web-checks` job runs it, with no `-
 
 ### Demo Android checks
 
-`bun run demo:android-checks [--only=<Component>] [--update] [--device=<serial>]`
+`bun run demo:android-checks [--only=<Component>] [--shard=<i>/<n>] [--update] [--device=<serial>]`
 (`scripts/demo/runAndroidStoryChecks.ts`) runs the stable demo stories on an Android device
-that has the standalone demo APK installed (`scripts/ci/build-demo-android-apk.sh`). The
-CircleCI `demo-android-checks` job runs it on a Pixel 6 API 34 emulator for `ui/**` and
-`demo/**` pull requests. How to run it: [Run Terreno tests locally](../how-to/run-tests-locally.md#demo-android-checks-demo-android-checks).
+that has the standalone demo APK installed (`scripts/ci/build-demo-android-apk.sh`). For
+`ui/**` and `demo/**` pull requests, CircleCI's `demo-android-build` job builds the APK once.
+The `demo-android-checks` job then installs it on a Pixel 6 API 34 emulator in each `parallelism`
+container and runs the whole catalog, one `--shard` per container. How to run it:
+[Run Terreno tests locally](../how-to/run-tests-locally.md#demo-android-checks-demo-android-checks).
 
-- **Flows.** `bun run demo:maestro:generate [--only=<Component>] [--check]` writes one flow per
-  stable story to `.maestro/flows/demo/generated/<Component>/<story-slug>.yaml`. It also writes
-  `manifest.json`, which lists each story's flow, golden, role checks, and warnings, plus the
-  skipped stories. `demo/generatedMaestroFlows.test.ts` builds the same files from `DemoConfig`
-  in the Bun test runner and fails when the committed files differ. It covers every component
-  that has a generated directory.
+| Flag | Effect |
+| --- | --- |
+| `--only=<Component>` | Run one component's stories (case-insensitive). |
+| `--shard=<i>/<n>` | Run the i-th of n slices. Runnable and skipped stories are each sorted by id and dealt round-robin, so every story and every skip reason lands in exactly one shard. This is the same split as `demo:web-checks`. |
+| `--update` | Write a missing or changed golden from this device. Use it only to bootstrap; goldens come from CI. |
+| `--device=<serial>` | adb serial. Defaults to `ANDROID_SERIAL`. |
+| `--seed-from=<dir>` | Needs no device. Copies `actual/<Component>/<story-slug>.png` from a downloaded `demo-android-checks` artifact folder into `demo/rendered-snapshots/android/`. It only copies PNGs whose story has a generated flow, and copies each golden once (first path in sorted order) when several containers' artifacts sit in the folder. It ignores `diff/` and Maestro's copies, and exits 1 when it copies nothing. |
+
+- **Flows.** `bun run demo:maestro:generate [--check]` writes one flow per stable story to
+  `.maestro/flows/demo/generated/<Component>/<story-slug>.yaml`, except stories with an
+  `androidExcludeReason`. It also writes `manifest.json`, which lists each story's flow, golden,
+  role checks, and warnings, plus the skipped stories. It deletes flows of removed stories.
+  `demo/generatedMaestroFlows.test.ts` builds the same files from `DemoConfig` in the Bun test
+  runner. It fails when a committed file differs, a stable story has no flow, or a flow is left
+  over from a removed story.
 - **Story.** Each flow stops the app and opens
   `terreno://dev/<Component>?story=<name>&theme=light&reducedMotion=1`. This is the native twin
   of the web `/dev` route. The flow waits for `demo-preview-root` and takes the cropped
@@ -541,9 +552,89 @@ CircleCI `demo-android-checks` job runs it on a Pixel 6 API 34 emulator for `ui/
 - **Snapshots.** The cropped PNG is compared with
   `demo/rendered-snapshots/android/<Component>/<story-slug>.png` using the chart matcher and the
   same tolerance as web. A missing golden fails unless `--update` writes it. Goldens must come
-  from the CI emulator.
-- **Result.** The command exits 1 when any story fails or no stable story ran. Excluded stories
-  print as `SKIP` with their reason. Output goes to `demo/android-checks-output/` (git-ignored).
+  from the CI emulator: seed them with `--seed-from`.
+- **Screenshot location.** Maestro 2.11 writes a `takeScreenshot` with
+  `path: "<Component>/<slug>"` to
+  `<test-output-dir>/<session>/<flow name, "/" as "_">/takeScreenshot/<Component>/<slug>.png`.
+  `--flatten-debug-output` drops `<session>`, and a repeated flow name adds `-2` to the folder.
+  Without an artifacts bundle, Maestro writes `<Component>/<slug>.png` relative to its working
+  directory. The runner starts Maestro inside the story's output folder and takes the
+  `takeScreenshot/<Component>/<slug>.png` match, or else any `<Component>/<slug>.png`
+  (`findScreenshot` in `scripts/demo/androidReport.ts`).
+- **Result.** The command exits 1 when any story fails or no stable story ran. Stories with
+  `stability: "exclude"` print as `SKIP <id>: <reason>`. Stories with an `androidExcludeReason`
+  print as `SKIP <id>: Android only: <reason>`. Neither is ever in the failure list. Output goes
+  to `demo/android-checks-output/` (git-ignored): `actual/`, `diff/`, `maestro/` logs, and
+  `report.json`. CircleCI uploads that folder as the `demo-android-checks` artifact on every
+  run, pass or fail. It also persists each container's report to the workspace as
+  `demo-android-reports/shard-<i>-of-<n>.json`.
+
+#### Android exclusions
+
+A stable story that cannot run on Android sets `androidExcludeReason` next to its
+`interactions`. Use it for a web-only component or markup, a step whose target exists only on
+web, or a native module the emulator lacks. Name the code that differs:
+
+```tsx
+Invoice: {
+  androidExcludeReason:
+    "the step checks testID html-frame-web, the web iframe; Android renders a WebView under html-frame-native (ui/src/HtmlFrame.tsx)",
+  interactions: [{action: "expectVisible", targetTestID: "html-frame-web"}],
+  render: () => <HtmlFrameDemo />,
+},
+```
+
+The story stays `stable`, so `demo:web-checks` and `demo:snapshots:compare` still run it. The
+generator writes no flow for it and lists it in `manifest.json` `skipped` with
+`platform: "android"`. A blank reason is a catalog issue (`demo/catalogContract.ts`). Stories
+excluded today: `HtmlFrame / Invoice`, and `Sidebar navigation (non-expo) / Default`,
+`Minimal`, and `ManyItems`. The native sidebar keeps its items in a sheet behind
+"Open navigation menu".
+
+#### Android report
+
+`demo/android-checks-output/report.json` (schema version 1, `scripts/demo/androidReport.ts`) is
+the per-run input for story health. Shards write one report each:
+
+```json
+{
+  "platform": "android",
+  "schemaVersion": 1,
+  "device": "emulator-5554",
+  "shard": {"index": 1, "total": 10},
+  "update": false,
+  "failedIds": ["Button / Sizes"],
+  "summary": {"passed": 27, "failed": 1, "skipped": 8},
+  "stories": {
+    "Button / Variants": {
+      "accessibility": "pass",
+      "interaction": "pass",
+      "visual": "pass",
+      "errors": [],
+      "warnings": []
+    },
+    "HtmlFrame / Invoice": {
+      "accessibility": "not-run",
+      "interaction": "not-run",
+      "visual": "not-run",
+      "excludePlatform": "android",
+      "excludeReason": "the step checks testID html-frame-web, ..."
+    }
+  }
+}
+```
+
+`only` and `device` are left out of the JSON when unset. `shard` is `null` without `--shard`.
+
+| Field | Meaning |
+| --- | --- |
+| `stories` | Keyed by catalog story id, `<Component> / <story>`. It covers every story the run selected, ran or skipped. |
+| `accessibility` | `pass` or `fail` from the `maestro hierarchy` role checks; `not-run` when the story has no tree-checked `expectRole` step. |
+| `interaction` | `pass` or `fail` from the Maestro flow's exit code: deep link, story root, and every step. |
+| `visual` | `pass`, or `fail` on a missing screenshot, a missing golden, or a pixel or size mismatch. |
+| `excludeReason`, `excludePlatform` | Present only on skipped stories, where all three checks are `not-run`. `excludePlatform` is `android` for `androidExcludeReason` and `all` for `stability: "exclude"`. |
+| `errors`, `warnings` | The messages printed under `FAIL` and `WARN` for a story that ran. |
+| `failedIds` | Story ids with any error. It never contains a skipped story. |
 
 Pull requests also run the `New file coverage` workflow. Every newly added workspace
 `.ts` or `.tsx` implementation file must have at least 90% function coverage and 90%

@@ -101,3 +101,30 @@ The project slug is in [CircleCI](circleci.md).
 
 Agents reviewing a failure should look at the PNGs, as the `review-chart-visuals` skill
 describes for charts, not only at the code diff.
+
+## Android goldens
+
+The Android checks compare a cropped PNG of each stable story with
+`demo/rendered-snapshots/android/<Component>/<story-slug>.png`. They use the same matcher and
+tolerance as web. Stories with an `androidExcludeReason` have no Android golden. The reference
+device is the CircleCI emulator (Pixel 6, API 34, 1080x2400 at 420 dpi). Another device crops
+the story root to a different size and fails on the size. No Android goldens are committed
+yet. The first `demo-android-checks` run of the full catalog fails every story on
+`golden ... is missing` and uploads every PNG for seeding.
+
+1. Open the `demo-android-checks` job and download the **Artifacts** of every parallel
+   container into one folder, such as `~/Downloads/demo-android-checks`.
+2. Seed the goldens, which needs no device:
+
+   ```bash
+   bun run demo:android-checks --seed-from="$HOME/Downloads/demo-android-checks"
+   ```
+
+   It copies each `actual/<Component>/<story-slug>.png` whose story has a generated flow, and
+   warns about PNGs that match no story.
+3. Look at the PNGs (the `review-chart-visuals` skill describes how), then commit them.
+
+To refresh one changed story, download only its container's artifact and run the same command:
+it copies the PNGs it finds and leaves the other goldens alone. Running and debugging the
+Android checks: [Run Terreno tests locally](run-tests-locally.md#demo-android-checks-demo-android-checks).
+Report format: [Android report](../reference/test.md#android-report).

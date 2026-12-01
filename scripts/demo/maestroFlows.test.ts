@@ -16,7 +16,7 @@ import {
   stepToMaestroCommands,
   storyDeepLink,
 } from "./maestroFlows.ts";
-import type {WebStoryManifestEntry} from "./webStoryChecks.ts";
+import {selectStories, type WebStoryManifestEntry} from "./webStoryChecks.ts";
 
 const variants: WebStoryManifestEntry = {
   component: "Button",
@@ -31,12 +31,16 @@ const variants: WebStoryManifestEntry = {
 };
 
 describe("generate arguments", () => {
-  it("reads --only and --check", () => {
-    expect(parseGenerateArgs(["--only=Button", "--check"])).toEqual({check: true, only: "Button"});
+  it("reads --check", () => {
+    expect(parseGenerateArgs(["--check"])).toEqual({check: true});
   });
 
   it("defaults to writing every component", () => {
-    expect(parseGenerateArgs([])).toEqual({check: false, only: undefined});
+    expect(parseGenerateArgs([])).toEqual({check: false});
+  });
+
+  it("rejects --only, since the flows and manifest always cover the whole catalog", () => {
+    expect(() => parseGenerateArgs(["--only=Button"])).toThrow("whole stable catalog");
   });
 
   it("rejects an unknown argument", () => {
@@ -47,7 +51,13 @@ describe("generate arguments", () => {
 describe("android check arguments", () => {
   it("reads --only, --update, and --device", () => {
     expect(parseAndroidCheckArgs(["--only=Button", "--update", "--device=127.0.0.1:5555"])).toEqual(
-      {device: "127.0.0.1:5555", only: "Button", update: true}
+      {
+        device: "127.0.0.1:5555",
+        only: "Button",
+        seedFrom: undefined,
+        shard: undefined,
+        update: true,
+      }
     );
   });
 
@@ -55,8 +65,22 @@ describe("android check arguments", () => {
     expect(parseAndroidCheckArgs([], {ANDROID_SERIAL: "emulator-5554"})).toEqual({
       device: "emulator-5554",
       only: undefined,
+      seedFrom: undefined,
+      shard: undefined,
       update: false,
     });
+  });
+
+  it("reads --shard like the web checks", () => {
+    expect(parseAndroidCheckArgs(["--shard=2/8"], {}).shard).toEqual({index: 2, total: 8});
+    expect(() => parseAndroidCheckArgs(["--shard=9/8"], {})).toThrow("--shard needs");
+  });
+
+  it("reads --seed-from and needs a folder", () => {
+    expect(parseAndroidCheckArgs(["--seed-from=/tmp/artifacts"], {}).seedFrom).toBe(
+      "/tmp/artifacts"
+    );
+    expect(() => parseAndroidCheckArgs(["--seed-from="], {})).toThrow("--seed-from needs");
   });
 
   it("needs a component name after --only", () => {
@@ -235,6 +259,28 @@ describe("generated flow set", () => {
     expect(manifest.skipped).toEqual([{id: "Button / Spin", reason: "animates forever"}]);
   });
 
+  it("leaves an Android-excluded story out of the flows and lists it as skipped on Android", () => {
+    const webOnly: WebStoryManifestEntry = {
+      ...variants,
+      androidExcludeReason: "the iframe only renders on web",
+      id: "Button / Frame",
+      story: "Frame",
+    };
+    const {files, skipped} = buildGeneratedFlows({manifest: [variants, webOnly, excluded]});
+    expect(Object.keys(files).sort()).toEqual(["Button/variants.yaml", "manifest.json"]);
+    expect(skipped).toEqual([
+      {id: "Button / Frame", platform: "android", reason: "the iframe only renders on web"},
+      {id: "Button / Spin", reason: "animates forever"},
+    ]);
+    const manifest = JSON.parse(files["manifest.json"] ?? "{}");
+    expect(manifest.skipped).toEqual(skipped);
+  });
+
+  it("keeps an Android-excluded story in the web run", () => {
+    const webOnly: WebStoryManifestEntry = {...variants, androidExcludeReason: "web only"};
+    expect(selectStories({manifest: [webOnly]}).toRun).toEqual([webOnly]);
+  });
+
   it("fails when two stories of a component share a slug", () => {
     expect(() =>
       buildGeneratedFlows({
@@ -324,9 +370,33 @@ describe("android story selection", () => {
   });
 
   it("points at the generator when a component has no flows", () => {
-    expect(() => selectAndroidStories({manifest, only: "Card"})).toThrow(
-      "demo:maestro:generate --only=Card"
+    expect(() => selectAndroidStories({manifest, only: "Card"})).toThrow("demo:maestro:generate");
+  });
+
+  it("splits generated and skipped stories into disjoint shards that cover the catalog", () => {
+    const stories = ["A", "B", "C", "D", "E"].map((story) =>
+      buildAndroidStoryPlan({...variants, id: `Button / ${story}`, story})
     );
+    const skipped = [
+      {id: "Badge / Pulse", reason: "animates forever"},
+      {id: "Card / Frame", platform: "android" as const, reason: "web only"},
+    ];
+    const shards = [1, 2, 3].map((index) =>
+      selectAndroidStories({manifest: {skipped, stories}, shard: {index, total: 3}})
+    );
+    const ids = shards.flatMap(({plans, skipped: shardSkipped}) => [
+      ...plans.map((plan) => plan.id),
+      ...shardSkipped.map((story) => story.id),
+    ]);
+    expect(ids.sort()).toEqual(
+      [...stories.map((plan) => plan.id), "Badge / Pulse", "Card / Frame"].sort()
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(shards.map(({plans}) => plans.length)).toEqual([2, 2, 1]);
+    // The same shard always gets the same stories.
+    expect(
+      selectAndroidStories({manifest: {skipped, stories}, shard: {index: 2, total: 3}})
+    ).toEqual(shards[1]);
   });
 });
 

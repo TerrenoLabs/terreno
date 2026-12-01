@@ -80,7 +80,8 @@ bun test --only-failures <path>
 | `example-frontend-ci` | `bun run frontend:test` |
 | `ui-demo-ci` | `cd demo && bun run test:ci` then `bun run check:demo-coverage` |
 | `demo-web-checks` | `bun test scripts/demo/`, `(cd demo && bun run export)`, `bun run demo:web-checks`, then `bun run demo:snapshots:compare` (see [Demo web checks](#demo-web-checks-demo-web-checks)) |
-| `demo-android-checks` | build and install the demo APK on an emulator, then `bun run demo:android-checks --only=Button` (see [Demo Android checks](#demo-android-checks-demo-android-checks)) |
+| `demo-android-build` | `bash scripts/ci/build-demo-android-apk.sh` (see [Demo Android checks](#demo-android-checks-demo-android-checks)) |
+| `demo-android-checks` | install the demo APK on an emulator, then `bun run demo:android-checks` (`--only=<Component>` for one component; see [Demo Android checks](#demo-android-checks-demo-android-checks)) |
 | `new-file-coverage` | `bun run check:new-file-coverage --base=origin/master --threshold=90` |
 | `repo-policies` | `bun run prepush` (runs every repo-policies step) |
 
@@ -145,9 +146,11 @@ PNG of each stable story against `demo/rendered-snapshots/web/`. See
 
 ## Demo Android checks (`demo-android-checks`)
 
-The CircleCI `demo-android-checks` job runs beside `maestro-demo` on every `ui/**`, `demo/**`,
-or `scripts/demo/**` change. It builds a standalone demo APK, boots a Pixel 6 API 34 emulator,
-and runs one generated Maestro flow per stable story. Each story must pass three checks:
+The CircleCI `demo-android-build` and `demo-android-checks` jobs run beside `maestro-demo` on
+every `ui/**`, `demo/**`, or `scripts/demo/**` change. `demo-android-build` builds a standalone
+demo APK once. `demo-android-checks` installs it on a Pixel 6 API 34 emulator in each of its
+parallel containers and runs one generated Maestro flow per stable story. Each story must pass
+three checks:
 
 1. **Accessibility tree.** Each `expectRole` step before the first press must have the matching
    Android class in `maestro hierarchy`.
@@ -155,7 +158,17 @@ and runs one generated Maestro flow per stable story. Each story must pass three
 3. **Cropped PNG.** A screenshot cropped to the story root (`demo-preview-root`) must match
    `demo/rendered-snapshots/android/<Component>/<story-slug>.png`. A missing golden fails.
 
-CI runs `--only=Button` for now.
+CI runs the whole stable catalog, split across the job's `parallelism` containers with
+`--shard=<i>/<n>` (sorted story ids, dealt round-robin). Each container needs about 5 minutes
+of setup and 20 to 35 seconds per story. A container runs about 28 of the 275 flows, so expect
+roughly 15 to 20 minutes per container. `demo-android-build` takes 10 to 25 minutes before it,
+depending on the Gradle cache. These are estimates, because no Android run of the full catalog
+has finished yet. The job does not fit the PR wall-clock target.
+
+A stable story that cannot run on Android carries an `androidExcludeReason` (see
+[Android exclusions](../reference/test.md#android-exclusions)). It has no flow, prints as
+`SKIP <id>: Android only: <reason>`, and is never in the failure list. The web checks still run
+it.
 
 ### Run it against an emulator (about 40 minutes cold, 2 minutes warm)
 
@@ -191,27 +204,31 @@ CI runs `--only=Button` for now.
 4. Run the checks:
 
    ```bash
-   bun run demo:android-checks --only=Button --device=127.0.0.1:5555
+   bun run demo:android-checks --only=Button --device=127.0.0.1:5555   # one component
+   bun run demo:android-checks --shard=1/10 --device=127.0.0.1:5555    # one CI shard
    ```
 
    To run one flow by hand, use
    `maestro --device 127.0.0.1:5555 test --test-output-dir /tmp/maestro-out .maestro/flows/demo/generated/Button/variants.yaml`.
-   Maestro writes the cropped PNG under `/tmp/maestro-out/<run>/<flow name>/takeScreenshot/`.
+   Maestro 2.11 writes the cropped PNG to
+   `/tmp/maestro-out/<session>/<flow name with "/" as "_">/takeScreenshot/Button/variants.png`.
+   The runner searches its output folder for that file name, so other Maestro layouts also work.
 
 Output goes to `demo/android-checks-output/` (git-ignored): `actual/` and `diff/` PNGs, one
-Maestro log per story under `maestro/`, and `report.json`.
+Maestro log per story under `maestro/`, and `report.json`
+([schema](../reference/test.md#android-report)).
 
 ### Regenerate the flows
 
 The flows in `.maestro/flows/demo/generated/` are committed. They are generated from each
 story's `interactions`, so never edit them by hand. The catalog only loads under the Bun test
 runner, so the generator runs `demo/generatedMaestroFlows.test.ts` with `MAESTRO_FLOWS_WRITE=1`.
-The same test runs in `cd demo && bun run test:ci` and fails when a committed flow drifts from its
-story.
+The same test runs in `cd demo && bun run test:ci`. It fails when a committed flow drifts from
+its story, when a stable story has no flow, or when a flow is left over from a removed story.
 
 ```bash
-bun run demo:maestro:generate --only=Button   # add a component; existing ones are regenerated
-bun run demo:maestro:generate --check         # fail on drift without writing
+bun run demo:maestro:generate           # every stable story; deletes flows of removed stories
+bun run demo:maestro:generate --check   # fail on drift without writing
 ```
 
 ### Update the Android goldens
@@ -219,13 +236,24 @@ bun run demo:maestro:generate --check         # fail on drift without writing
 CI is the reference device: Pixel 6, API 34, 1080x2400 at 420 dpi. Other devices crop the story
 root to a different size, and the matcher then fails on a size mismatch. To update the goldens:
 
-1. Download the `demo-android-checks/actual/` artifact from the CircleCI job.
-2. Copy it over `demo/rendered-snapshots/android/`.
+1. Download the `demo-android-checks` artifacts from each container of the CircleCI job into
+   one folder. Keep each container's files in its own subfolder, or merge them, since each
+   story's PNG comes from only one shard.
+2. Copy the PNGs into the goldens. This needs no device:
+
+   ```bash
+   bun run demo:android-checks --seed-from="$HOME/Downloads/demo-android-checks"
+   ```
+
+   It copies each `actual/<Component>/<story-slug>.png` whose story has a generated flow into
+   `demo/rendered-snapshots/android/`. It ignores `diff/` and Maestro's own copies, and it warns
+   about PNGs that match no story. You can also point it at the `actual/` folder itself.
 3. Review the images and commit them.
 
-A component with no goldens fails its first CI run with `golden ... is missing`. That run still
-uploads `demo-android-checks/actual/`, so copy it in as described above. Button's goldens are
-seeded this way.
+A story with no golden fails with `golden ... is missing`. The job uploads
+`demo-android-checks/actual/` even when every story fails, so the first CI run of a new story
+gives you its PNG. No Android goldens are committed yet, Button's included: the first CI run of
+the full catalog provides them.
 
 `--update` writes goldens from the device you are on. Use it only to bootstrap a component, and
 then replace those goldens with the CI artifact.

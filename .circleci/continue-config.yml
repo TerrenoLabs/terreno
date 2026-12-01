@@ -2104,39 +2104,24 @@ jobs:
           path: /home/circleci/.maestro/tests
           destination: maestro-demo-screenshots
 
-  # Android proof for registered demo stories (scripts/demo/runAndroidStoryChecks.ts): builds the
-  # standalone demo APK, boots a Pixel 6 API 34 emulator, runs the generated Maestro flows in
-  # .maestro/flows/demo/generated/ (accessibility-tree role checks, interaction steps, cropped
-  # story PNG), and compares the PNGs with demo/rendered-snapshots/android/. A missing golden
-  # fails. Goldens come from this emulator: regenerate them from the demo-android-checks/actual
-  # artifact (docs/how-to/run-tests-locally.md). Runs with maestro-demo on ui/** or demo/**.
-  demo-android-checks:
+  # Builds the standalone demo APK once (scripts/ci/build-demo-android-apk.sh) and hands it to the
+  # sharded demo-android-checks job through the workspace, so its containers do not each spend a
+  # Gradle build. Runs with maestro-demo on ui/** or demo/**.
+  demo-android-build:
     machine:
       image: android:2026.10.1
     resource_class: large
     environment:
-      AVD_NAME: pixel6-api34
-      AVD_SYSTEM_IMAGE: system-images;android-34;google_apis;x86_64
       CI: "true"
       EXPO_NO_TELEMETRY: "1"
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx6g -Dorg.gradle.workers.max=4"
       TERRENO_METRO_FROM_SOURCE: "1"
     steps:
       - checkout
-      - run:
-          name: Boot Pixel 6 API 34 emulator
-          background: true
-          command: |
-            set -euo pipefail
-            yes | sdkmanager --licenses > /dev/null || true
-            sdkmanager "emulator" "platform-tools" "$AVD_SYSTEM_IMAGE" > /tmp/emulator-sdk.log
-            echo no | avdmanager create avd --force -n "$AVD_NAME" -k "$AVD_SYSTEM_IMAGE" -d pixel_6
-            "$ANDROID_HOME/emulator/emulator" -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim \
-              -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none
       - install_bun_and_deps
       - run:
           name: Unit test the generator and Android check logic
-          command: bun test scripts/demo/maestroFlows.test.ts scripts/demo/demoSnapshots.test.ts
+          command: bun test scripts/demo/maestroFlows.test.ts scripts/demo/androidReport.test.ts scripts/demo/demoSnapshots.test.ts
       - run:
           name: Install the SDK packages react-native pins
           command: |
@@ -2159,11 +2144,55 @@ jobs:
             set -euo pipefail
             bun run --filter '@terreno/blocks' compile
             bash scripts/ci/build-demo-android-apk.sh | tee /tmp/apk-build.log
+            mkdir -p /tmp/demo-apk
+            cp demo/android/app/build/outputs/apk/release/app-release.apk /tmp/demo-apk/
       - save_cache:
           key: demo-android-gradle-v1-{{ checksum "bun.lock" }}-{{ checksum "demo/app.json" }}
           paths:
             - ~/.gradle/caches
             - ~/.gradle/wrapper
+      - persist_to_workspace:
+          root: /tmp/demo-apk
+          paths:
+            - app-release.apk
+
+  # Android proof for every stable demo story (scripts/demo/runAndroidStoryChecks.ts): boots a
+  # Pixel 6 API 34 emulator, installs the APK from demo-android-build, runs the generated Maestro
+  # flows in .maestro/flows/demo/generated/ (accessibility-tree role checks, interaction steps,
+  # cropped story PNG), and compares the PNGs with demo/rendered-snapshots/android/. A missing
+  # golden fails. Stories with `androidExcludeReason` print as SKIP with their reason.
+  # `parallelism` splits the catalog by sorted story id (`--shard=<i>/<n>`). Goldens come from
+  # this emulator: seed them from the demo-android-checks/actual artifact with
+  # `bun run demo:android-checks --seed-from=<dir>` (docs/how-to/run-tests-locally.md).
+  demo-android-checks:
+    machine:
+      image: android:2026.10.1
+    resource_class: large
+    parallelism: 10
+    environment:
+      AVD_NAME: pixel6-api34
+      AVD_SYSTEM_IMAGE: system-images;android-34;google_apis;x86_64
+      CI: "true"
+    steps:
+      - checkout
+      # sdkmanager holds a lock on the SDK, so every install runs in the foreground before the
+      # emulator starts in the background.
+      - run:
+          name: Install the emulator and create the Pixel 6 API 34 AVD
+          command: |
+            set -euo pipefail
+            yes | sdkmanager --licenses > /dev/null || true
+            sdkmanager "emulator" "platform-tools" "$AVD_SYSTEM_IMAGE" > /tmp/emulator-sdk.log
+            echo no | avdmanager create avd --force -n "$AVD_NAME" -k "$AVD_SYSTEM_IMAGE" -d pixel_6
+      - run:
+          name: Boot Pixel 6 API 34 emulator
+          background: true
+          command: |
+            "$ANDROID_HOME/emulator/emulator" -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim \
+              -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none
+      - install_bun_and_deps
+      - attach_workspace:
+          at: /tmp/demo-apk
       - run:
           name: Install Maestro
           command: |
@@ -2183,20 +2212,38 @@ jobs:
             adb shell settings put global transition_animation_scale 0
             adb shell settings put global animator_duration_scale 0
             adb shell 'getprop ro.build.version.sdk; getprop ro.product.model; wm size; wm density'
-            adb install -r demo/android/app/build/outputs/apk/release/app-release.apk
+            adb install -r /tmp/demo-apk/app-release.apk
             # The checks call Maestro with --no-reinstall-driver; install its driver once here.
             # shellcheck disable=SC1090
             source "$BASH_ENV"
+            maestro --version
             maestro hierarchy > /dev/null
       - run:
           name: Run Android story checks
-          no_output_timeout: 20m
+          no_output_timeout: 30m
           command: |
             set -euo pipefail
             # shellcheck disable=SC1090
             source "$BASH_ENV"
-            bun run demo:android-checks --only=Button
+            bun run demo:android-checks --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL}
+      # One report per container for the story health fan-in (docs/reference/test.md).
+      - run:
+          name: Keep this shard's Android report
+          when: always
+          command: |
+            mkdir -p /tmp/demo-android-reports
+            if [ -f demo/android-checks-output/report.json ]; then
+              cp demo/android-checks-output/report.json \
+                "/tmp/demo-android-reports/shard-$((CIRCLE_NODE_INDEX + 1))-of-${CIRCLE_NODE_TOTAL}.json"
+            fi
+      - persist_to_workspace:
+          when: always
+          root: /tmp
+          paths:
+            - demo-android-reports
+      # Always upload, so a run where every story fails on a missing golden still ships actual/.
       - store_artifacts:
+          when: always
           path: demo/android-checks-output
           destination: demo-android-checks
 
@@ -3250,7 +3297,10 @@ workflows:
     when: << pipeline.parameters.run-maestro-demo >>
     jobs:
       - maestro-demo
-      - demo-android-checks
+      - demo-android-build
+      - demo-android-checks:
+          requires:
+            - demo-android-build
 
   # Path-filter `run-circleci-config` is set for `.circleci/**`. On config-only
   # PRs, dual-run the documented representative slice (not every ported job).

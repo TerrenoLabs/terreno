@@ -111,7 +111,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
 
 ## Phase 4: Major versions
 
-- [ ] **Task 4.1**: Version manifest and dropdown
+- [x] **Task 4.1**: Version manifest and dropdown
   - Delivers: production stays on the current major, `versions.json` lists released majors and a `preview/<major>` branch, and the top bar dropdown navigates there. The default is the highest released major.
   - Files: `scripts/demo/publishDemoVersions.ts`, `scripts/ci/netlify-deploy.sh`, `demo/components/DemoChrome.tsx`, `docs/how-to/demo-versions.md`, `.circleci/continue-config.yml`
   - Blocked by: Task 1.4
@@ -120,7 +120,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/demo-versions.md`, `demo/README.md`
   - Skills: `update-docs`, `verify-ui-changes`
 
-- [ ] **Task 4.2**: Freeze the previous major and backfill 56
+- [x] **Task 4.2**: Freeze the previous major and backfill 56
   - Delivers: moving master from 57 to a later major freezes 57 on alias `v57`. Alias `v56` serves the last master commit whose package major is 56.
   - Files: `scripts/demo/publishDemoVersions.ts`, `.circleci/continue-config.yml`, `docs/how-to/demo-versions.md`
   - Blocked by: Task 4.1
@@ -129,7 +129,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/demo-versions.md`
   - Skills: `update-docs`
 
-- [ ] **Task 4.3**: Docs embeds follow the demo major
+- [x] **Task 4.3**: Docs embeds follow the demo major
   - Delivers: a 57 docs page embeds the 57 demo. The next docs version embeds the 58 preview when the manifest lists it.
   - Files: `website/docusaurus.config.ts`, `website/src/components/ComponentDemo/index.tsx`, `docs/how-to/demo-versions.md`, the docs reference page that describes component embeds
   - Blocked by: Task 4.1
@@ -140,7 +140,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
 
 ## Phase 5: MCP catalog
 
-- [ ] **Task 5.1**: Public demo catalog tools
+- [x] **Task 5.1**: Public demo catalog tools
   - Delivers: `terreno_list_demo_stories` and `terreno_get_demo_story` return Button's snippet, route, story ids, and the version manifest URL.
   - Files: `demo/demo-catalog.json`, `demo/package.json`, `mcp-server/src/tools.ts`, MCP tests, `docs/reference/mcp-server.md`
   - Blocked by: Task 1.3, Task 4.1

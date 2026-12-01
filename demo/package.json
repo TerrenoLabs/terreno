@@ -103,6 +103,7 @@
     "android": "NODE_OPTIONS=--openssl-legacy-provider expo start --android --port 8085",
     "build-preview": "NODE_OPTIONS=--openssl-legacy-provider bun run build-web",
     "build-web": "NODE_OPTIONS=--openssl-legacy-provider bunx expo export",
+    "catalog": "DEMO_CATALOG_WRITE=1 bun test demoCatalog.test.tsx",
     "compile": "tsc",
     "compile:watch": "tsc -w",
     "doctor": "bunx expo-doctor",

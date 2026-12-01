@@ -1720,6 +1720,10 @@ jobs:
             bun run check:user-guide
             bun test scripts/userGuide/
       - run:
+          name: Website unit tests
+          working_directory: ~/project/website
+          command: bun run test:ci
+      - run:
           name: License coverage
           command: bun run check:licenses
       - run:
@@ -2348,6 +2352,9 @@ jobs:
           destination: admin-spa-integration-test-results
 
   deploy-demo:
+    # When master's ui major is above production's versions.json currentMajor, the deploy first
+    # builds the last commit of the old major and freezes it onto alias v<old> (needs the full
+    # git history that checkout clones). See docs/how-to/demo-versions.md.
     executor: node22
     resource_class: large
     steps:
@@ -2356,7 +2363,7 @@ jobs:
       - checkout
       - install_bun_and_deps
       - run:
-          name: Build and deploy demo to Netlify
+          name: Freeze the previous demo major if it changed, then deploy demo to Netlify
           command: scripts/ci/netlify-deploy.sh demo production
 
   deploy-frontend:
@@ -2454,6 +2461,19 @@ jobs:
       - run:
           name: Deploy demo preview to Netlify
           command: scripts/ci/netlify-deploy.sh demo preview "pr-${PR_NUMBER}"
+
+  deploy-demo-major-preview:
+    # preview/<major> deploys to alias v<major>; production versions.json lists it as "<major> preview".
+    executor: node22
+    resource_class: large
+    steps:
+      - require_netlify_context:
+          site-id-var: NETLIFY_DEMO_SITE_ID
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Deploy demo major preview to Netlify
+          command: scripts/ci/netlify-deploy.sh demo preview "v${CIRCLE_BRANCH#preview/}"
 
   deploy-frontend-preview:
     # The browsers image carries Chromium's system libraries for the deployed smoke.
@@ -3260,6 +3280,21 @@ workflows:
           filters:
             branches:
               only: master
+            tags:
+              ignore: /.*/
+
+  deploy-demo-major-preview:
+    when:
+      and:
+        - << pipeline.parameters.run-deploy-demo >>
+        - matches: {pattern: "^preview/[0-9]+$", value: << pipeline.git.branch >>}
+    jobs:
+      - deploy-demo-major-preview:
+          context: [terreno-netlify, terreno-github-deployments]
+          serial-group: << pipeline.project.slug >>/netlify-demo-major-preview-<< pipeline.git.branch >>
+          filters:
+            branches:
+              only: /^preview\/[0-9]+$/
             tags:
               ignore: /.*/
 

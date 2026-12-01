@@ -10,6 +10,7 @@ Problem-oriented, practical steps. Use these when you know what you want to do.
 - [Deploy backend to Cloud Run](deploy-backend-to-cloud-run.md) — container + Secret Manager + Cloud Run
 - [Deploy web to GCS + CDN](deploy-web-to-gcs-cdn.md) — static hosting with SPA routing
 - [Deploy to Vercel](deploy-to-vercel.md) — web on Vercel, backend on Cloud Run or Vercel Functions; previews, CORS, CI
+- [Switch between demo versions](demo-versions.md) — `versions.json`, frozen `v<major>` aliases, `preview/<major>` deploys, and the header dropdown
 - [Run WebSockets on Vercel Functions](vercel-function-websockets.md) — Socket.IO and syncdb on Vercel's WebSocket beta: transports, reconnects, state
 
 ## Contents

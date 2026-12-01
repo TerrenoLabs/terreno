@@ -24,6 +24,8 @@ describe("tools", () => {
     expect(toolNames).toContain("terreno_bootstrap_ai_rules");
     expect(toolNames).toContain("terreno_search_docs");
     expect(toolNames).toContain("terreno_get_component_docs");
+    expect(toolNames).toContain("terreno_list_demo_stories");
+    expect(toolNames).toContain("terreno_get_demo_story");
     expect(toolNames).toContain("terreno_get_upgrade_guide");
     expect(toolNames).toContain("terreno_search_update_notes");
     expect(toolNames).toContain("terreno_get_update_note");

@@ -21,6 +21,8 @@ Code generation tools:
 
 - `terreno_search_docs` - Search bundled Terreno documentation (call before guessing APIs). Optional `version` selects a retained docs snapshot; omit for current `next` docs.
 - `terreno_get_component_docs` - Full `@terreno/ui` props table for one component
+- `terreno_list_demo_stories` - List demo catalog components, filtered by `category` and/or `query`
+- `terreno_get_demo_story` - One demo component's usage snippet, route, story ids, and the demo `versions.json` URL
 - `terreno_get_upgrade_guide` - Lockstep upgrade notes between two `@terreno/*` versions
 - `terreno_search_update_notes` - Search bundled upgrade markdown and optional backend announcement help API
 - `terreno_get_update_note` - Fetch one full update note by id (`upgrade:<semver>` or `announcement:<mongoId>`)
@@ -91,10 +93,11 @@ Restart the editor, then ask the agent to call `terreno_search_docs` or `applica
 
 ## What's included
 
-- Hosted `terreno-mcp` tools (14): `terreno_bootstrap_ai_rules`, `terreno_search_docs`,
-  `terreno_get_component_docs`, `terreno_get_upgrade_guide`, `terreno_search_update_notes`,
-  `terreno_get_update_note`, `terreno_ask_update_help`, `terreno_generate_model`,
-  `terreno_generate_route`, `terreno_generate_screen`, `terreno_generate_form_fields`,
+- Hosted `terreno-mcp` tools (16): `terreno_bootstrap_ai_rules`, `terreno_search_docs`,
+  `terreno_get_component_docs`, `terreno_list_demo_stories`, `terreno_get_demo_story`,
+  `terreno_get_upgrade_guide`, `terreno_search_update_notes`, `terreno_get_update_note`,
+  `terreno_ask_update_help`, `terreno_generate_model`, `terreno_generate_route`,
+  `terreno_generate_screen`, `terreno_generate_form_fields`,
   `terreno_validate_model_schema`, `terreno_validate_ui_blocks`, `terreno_install_admin`
 - Local `terreno-mcp-local` tools (16): `application_info`, `database_schema`, `database_query`,
   `read_logs`, `last_error`, `get_syncdb_state`, `syncdb_snapshot`, `syncdb_action`, `evaluate`,

@@ -333,7 +333,8 @@ skips it, so no deployed revision holds those accounts. The exception is a PR pr
 | `ANDROID_APP_PATH`, `ANDROID_DEVICE_NAME` | mobile e2e | tooling |
 | `IOS_APP_PATH`, `IOS_DEVICE_NAME`, `IOS_DEVICE_UDID`, `IOS_PLATFORM_VERSION` | mobile e2e | tooling |
 | `EXPO_OS` | Expo tooling | tooling |
-| `DEMO_URL`, `DOCS_URL` | link checkers | tooling |
+| `DEMO_URL`, `DOCS_URL` | docs build (`website/docusaurus.config.ts`), link checkers | tooling |
+| `DEMO_VERSIONS_URL` | docs build: demo manifest that picks the component embed URL | tooling |
 | `DEBUG_BILLING` | debug | tooling |
 | `TZ` | tests | tooling |
 | `X` | debug flag | tooling |

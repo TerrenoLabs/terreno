@@ -13,6 +13,8 @@
       "chartVisual/**/*.ts",
       "chartVisual/**/*.tsx",
       "demoConfig.tsx",
+      "demoCatalog.ts",
+      "demoCatalog.test.tsx",
       "collectRegisteredStoryRenders.ts",
       "collectRegisteredStoryRenders.test.tsx",
       "storiesSmoke.test.tsx",

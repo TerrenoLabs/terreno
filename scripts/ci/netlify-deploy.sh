@@ -3,6 +3,8 @@ set -euo pipefail
 
 if [ "$#" -lt 2 ]; then
   echo "Usage: $0 <demo|frontend|docs> <production|preview> [alias]" >&2
+  echo "Set NETLIFY_DRY_RUN=1 to build and print the deploy without credentials or publishing." >&2
+  echo "Set NETLIFY_PREBUILT_DIR=<abs dir> to publish an already built directory without building." >&2
   exit 2
 fi
 
@@ -46,12 +48,37 @@ if [ "$mode" != "production" ] && [ "$mode" != "preview" ]; then
   exit 2
 fi
 
+dry_run="${NETLIFY_DRY_RUN:-}"
 export NETLIFY_SITE_ID="$site_id"
-if [ -z "${NETLIFY_AUTH_TOKEN:-}" ] || [ -z "${NETLIFY_SITE_ID:-}" ]; then
+if [ -z "$dry_run" ] && { [ -z "${NETLIFY_AUTH_TOKEN:-}" ] || [ -z "${NETLIFY_SITE_ID:-}" ]; }; then
   echo "Cannot run Netlify ${target} ${mode} deploy: terreno-netlify is missing NETLIFY_AUTH_TOKEN or the site id." >&2
   exit 1
 fi
 
+prebuilt_dir="${NETLIFY_PREBUILT_DIR:-}"
+if [ -n "$prebuilt_dir" ] && [ ! -d "$prebuilt_dir" ]; then
+  echo "NETLIFY_PREBUILT_DIR is not a directory: $prebuilt_dir" >&2
+  exit 2
+fi
+
+# Moving master to a new major freezes the previous production major onto alias v<major> first,
+# so this deploy's versions.json lists it. A failed freeze stops the deploy: production must not
+# replace the old major before its alias exists. See docs/how-to/demo-versions.md.
+if [ "$target" = "demo" ] && [ "$mode" = "production" ] && [ -z "$prebuilt_dir" ]; then
+  freeze_args=(scripts/demo/publishDemoVersions.ts freeze)
+  if [ -n "${DEMO_FREEZE_PLAN_ONLY:-}" ]; then
+    freeze_args+=(--plan-only)
+  fi
+  frozen_alias="$(bun "${freeze_args[@]}")"
+  if [ -n "$frozen_alias" ]; then
+    DEMO_VERSION_ALIASES="${DEMO_VERSION_ALIASES:+${DEMO_VERSION_ALIASES},}${frozen_alias}"
+  fi
+fi
+
+if [ -n "$prebuilt_dir" ]; then
+  # The demo backfill builds an old commit in its own worktree and only deploys through here.
+  publish_dir="$prebuilt_dir"
+else
 case "$target" in
   demo)
     bun run --filter '@terreno/blocks' --filter '@terreno/ui' compile
@@ -61,6 +88,17 @@ case "$target" in
     # Fixture messages are real files via generateStaticParams. Any other id, such as a
     # removed message, still has to load the client so it can show the missing-message screen.
     printf '/*    /index.html   200\n' > demo/dist/_redirects
+    if [ "$mode" = "production" ]; then
+      # Every demo major reads versions.json from production for its version dropdown, so it
+      # must be cross-origin readable from the v<major> aliases. It is public and credential-free.
+      manifest_args=(scripts/demo/publishDemoVersions.ts --out demo/dist/versions.json --probe --discover-branches)
+      if [ -n "${DEMO_VERSION_ALIASES:-}" ]; then
+        manifest_args+=(--aliases "$DEMO_VERSION_ALIASES")
+      fi
+      bun "${manifest_args[@]}"
+      printf '/versions.json\n  Access-Control-Allow-Origin: *\n  Cache-Control: public, max-age=300\n' \
+        > demo/dist/_headers
+    fi
     publish_dir="demo/dist"
     ;;
   frontend)
@@ -101,9 +139,10 @@ case "$target" in
     publish_dir="website/build"
     ;;
 esac
+fi
 
 # gcp-cd-preview runs in a separate workflow; publish only once its backend answers.
-if [ -n "${NETLIFY_WAIT_FOR_HEALTH_URL:-}" ]; then
+if [ -z "$dry_run" ] && [ -n "${NETLIFY_WAIT_FOR_HEALTH_URL:-}" ]; then
   scripts/ci/wait-cloud-run-health.sh "$NETLIFY_WAIT_FOR_HEALTH_URL" 1200
 fi
 
@@ -111,7 +150,11 @@ fi
 # Absolute --dir keeps the publish path independent of the filtered package's base dir.
 # --no-build: this script already built publish_dir. Without it netlify-cli runs the root
 # netlify.toml docs build (wipe node_modules, reinstall, full Docusaurus) on every deploy.
-args=(deploy --no-build --filter "$netlify_filter" --dir "$repo_root/$publish_dir" --site "$NETLIFY_SITE_ID" --auth "$NETLIFY_AUTH_TOKEN")
+publish_path="$publish_dir"
+if [[ "$publish_path" != /* ]]; then
+  publish_path="$repo_root/$publish_dir"
+fi
+args=(deploy --no-build --filter "$netlify_filter" --dir "$publish_path" --site "$NETLIFY_SITE_ID" --auth "${NETLIFY_AUTH_TOKEN:-}")
 if [ "$mode" = "production" ]; then
   args+=(--prod)
   deployment_url="https://${site_name}.netlify.app"
@@ -119,9 +162,27 @@ if [ "$mode" = "production" ]; then
 else
   args+=(--alias "$alias_name")
   # Aliases are pr-N (docs: docs-pr-N); GitHub environments are <env>-preview-pr-N.
-  deployment_env="${deployment_env}-preview-pr-${alias_name##*pr-}"
+  # A preview/<major> branch deploys alias v<major> and gets environment <env>-v<major>.
+  if [[ "$alias_name" == *pr-* ]]; then
+    deployment_env="${deployment_env}-preview-pr-${alias_name##*pr-}"
+  else
+    deployment_env="${deployment_env}-${alias_name}"
+  fi
   deployment_url="https://${alias_name}--${site_name}.netlify.app"
   deployment_description="${target} preview ${alias_name}"
+fi
+
+if [ -n "$dry_run" ]; then
+  # Never echo the token; a dry run shows what would publish, from which directory, to where.
+  printf 'Dry run: netlify-cli@latest'
+  for arg in "${args[@]}"; do
+    if [ "$arg" = "${NETLIFY_AUTH_TOKEN:-}" ] && [ -n "$arg" ]; then
+      arg="<redacted>"
+    fi
+    printf ' %s' "$arg"
+  done
+  printf '\nDry run: would publish %s to %s\n' "$publish_dir" "$deployment_url"
+  exit 0
 fi
 
 # shellcheck source=scripts/ci/github-deployment-lib.sh

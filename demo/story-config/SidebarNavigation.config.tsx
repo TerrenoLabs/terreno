@@ -84,6 +84,8 @@ export const SidebarNavigationConfiguration: DemoConfiguration = {
   },
   stories: {
     Default: {
+      androidExcludeReason:
+        "SidebarNavigation.native.tsx keeps the items in a bottom sheet that opens from the \"Open navigation menu\" button, so \"Dashboard\" is not on screen until it opens; the web sidebar always shows it",
       interactions: [
         {action: "expectText", value: "Main Content"},
         {action: "press", name: "Dashboard", role: "button"},
@@ -92,6 +94,8 @@ export const SidebarNavigationConfiguration: DemoConfiguration = {
       render: () => <SidebarNavigationDemo />,
     },
     Minimal: {
+      androidExcludeReason:
+        "SidebarNavigation.native.tsx keeps the items in a bottom sheet that opens from the \"Open navigation menu\" button, so \"Home\" is not on screen until it opens; the web sidebar always shows it",
       interactions: [
         {action: "expectText", value: "Active:"},
         {action: "expectText", value: "index"},
@@ -101,6 +105,8 @@ export const SidebarNavigationConfiguration: DemoConfiguration = {
       render: () => <SidebarNavigationMinimal />,
     },
     ManyItems: {
+      androidExcludeReason:
+        "SidebarNavigation.native.tsx keeps the items in a bottom sheet that opens from the \"Open navigation menu\" button, so \"Analytics\" is not on screen until it opens; the web sidebar always shows it",
       interactions: [
         {action: "expectText", value: "Admin Panel"},
         {action: "expectText", value: "Viewing:"},

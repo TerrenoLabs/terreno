@@ -8,6 +8,7 @@ import {exposeStoryManifest} from "./storyManifest";
 const STORY_MANIFEST_GLOBAL = "__TERRENO_DEMO_STORY_MANIFEST__";
 
 interface ManifestRow {
+  androidExcludeReason?: string;
   component: string;
   excludeReason?: string;
   id: string;
@@ -52,6 +53,22 @@ describe("story manifest", () => {
         story: "Flaky",
       },
     ]);
+  });
+
+  it("carries an Android-only exclusion reason without changing the story's stability", () => {
+    const [entry] = buildStoryManifest([
+      {
+        name: "HtmlFrame",
+        stories: {
+          Invoice: {
+            androidExcludeReason: "the iframe renders on web only",
+            interactions: [{action: "expectVisible", targetTestID: "html-frame-web"}],
+          },
+        },
+      },
+    ]);
+    assert.strictEqual(entry?.stability, "stable");
+    assert.strictEqual(entry?.androidExcludeReason, "the iframe renders on web only");
   });
 
   it("treats a story with no stability as stable", () => {

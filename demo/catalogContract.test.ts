@@ -76,4 +76,25 @@ describe("catalog contract", () => {
       ["Badge / Basic is stable but has no interaction steps"]
     );
   });
+
+  it("reports an Android exclusion with a blank reason", () => {
+    const issues = catalogIssues([
+      {
+        name: "HtmlFrame",
+        related: [],
+        stories: {
+          Blank: {
+            androidExcludeReason: "  ",
+            interactions: [{action: "expectText", value: "Invoice"}],
+          },
+          Reasoned: {
+            androidExcludeReason: "iframe is web only",
+            interactions: [{action: "expectText", value: "Invoice"}],
+          },
+        },
+        usageExample: "<HtmlFrame />",
+      },
+    ]);
+    assert.deepEqual(issues, ["HtmlFrame / Blank has an empty androidExcludeReason"]);
+  });
 });

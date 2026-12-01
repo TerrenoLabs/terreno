@@ -50,7 +50,12 @@ export const catalogIssues = (
     related: string[];
     stories: Record<
       string,
-      {excludeReason?: string; interactions?: DemoInteractionStep[]; stability?: string}
+      {
+        androidExcludeReason?: string;
+        excludeReason?: string;
+        interactions?: DemoInteractionStep[];
+        stability?: string;
+      }
     >;
     usageExample?: string;
   }[]
@@ -65,6 +70,9 @@ export const catalogIssues = (
       issues.push(`${config.name} related "${missing}" does not match a component`);
     }
     for (const [storyName, story] of Object.entries(config.stories)) {
+      if (story.androidExcludeReason !== undefined && !story.androidExcludeReason.trim()) {
+        issues.push(`${config.name} / ${storyName} has an empty androidExcludeReason`);
+      }
       if (story.stability === "exclude") {
         if (!story.excludeReason?.trim()) {
           issues.push(`${config.name} / ${storyName} is excluded without a reason`);

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /**
- * `bun run demo:android-checks [--only=<Component>] [--update] [--device=<serial>]`
+ * `bun run demo:android-checks [--only=<Component>] [--shard=<i>/<n>] [--update] [--device=<serial>]`
+ * `bun run demo:android-checks --seed-from=<downloaded artifact folder>`
  *
  * Runs the generated Maestro flow of every stable demo story (`.maestro/flows/demo/generated/`)
  * against the demo app installed on an Android device or emulator. Per story it:
@@ -10,13 +11,31 @@
  * 3. compares the cropped PNG with `demo/rendered-snapshots/android/<Component>/<slug>.png`
  *    using the chart pixel matcher. A missing golden fails unless `--update` writes it.
  * Output (actual and diff PNGs, Maestro logs, report.json) lands in `demo/android-checks-output/`.
+ * `--shard` runs one deterministic slice for CircleCI parallelism. `--seed-from` needs no device:
+ * it copies the `actual/` PNGs of a downloaded `demo-android-checks` artifact into the goldens.
  * Install the app first (docs/how-to/run-tests-locally.md).
  */
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
-import {dirname, join, relative, sep} from "node:path";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import {basename, dirname, join, relative, resolve} from "node:path";
 import {DateTime} from "luxon";
 
+import {
+  type AndroidStoryOutcome,
+  buildAndroidReport,
+  checkStatus,
+  findScreenshot,
+  planGoldenSeed,
+} from "./androidReport.ts";
 import {compareSnapshotBuffers, snapshotAction} from "./demoSnapshots.ts";
 import {REPO_ROOT} from "./demoWebServer.ts";
 import {
@@ -31,7 +50,7 @@ import {
   selectAndroidStories,
   storyDeepLink,
 } from "./maestroFlows.ts";
-import {type StoryCheckResult, summarizeStoryResults} from "./webStoryChecks.ts";
+import {summarizeStoryResults} from "./webStoryChecks.ts";
 
 const GENERATED_DIR = join(REPO_ROOT, ".maestro/flows/demo/generated");
 const GOLDEN_ROOT = join(REPO_ROOT, "demo/rendered-snapshots/android");
@@ -42,11 +61,13 @@ const STORY_LOAD_TIMEOUT_SECONDS = 60;
 const run = ({
   args,
   command,
+  cwd = REPO_ROOT,
 }: {
   args: string[];
   command: string;
+  cwd?: string;
 }): {output: string; status: number} => {
-  const result = spawnSync(command, args, {cwd: REPO_ROOT, encoding: "utf8"});
+  const result = spawnSync(command, args, {cwd, encoding: "utf8"});
   if (result.error) {
     throw new Error(`${command} failed to start: ${result.error.message}`);
   }
@@ -121,54 +142,60 @@ const writeFile = ({data, path}: {data: Buffer; path: string}): void => {
   writeFileSync(path, data);
 };
 
-/** Maestro nests screenshots under `<run>/<flow name>/takeScreenshot/`; copy it to `actual/`. */
+/** Copies the PNG the flow's `takeScreenshot` wrote (see `findScreenshot`) to `actual/`. */
 const collectScreenshot = ({logDir, plan}: {logDir: string; plan: AndroidStoryPlan}): void => {
   const actualPath = join(OUTPUT_DIR, "actual", plan.golden);
   rmSync(actualPath, {force: true});
-  const suffix = `takeScreenshot/${plan.golden}`;
-  const found = readdirSync(logDir, {recursive: true})
-    .map(String)
-    .find((path) => path.split(sep).join("/").endsWith(suffix));
+  const found = findScreenshot({
+    files: readdirSync(logDir, {recursive: true}).map(String),
+    golden: plan.golden,
+  });
   if (found) {
     writeFile({data: readFileSync(join(logDir, found)), path: actualPath});
   }
 };
 
+/** Returns the visual check's errors and warnings. */
 const compareScreenshot = ({
   plan,
-  result,
   update,
 }: {
   plan: AndroidStoryPlan;
-  result: StoryCheckResult;
   update: boolean;
-}): void => {
+}): {errors: string[]; warnings: string[]} => {
   const actualPath = join(OUTPUT_DIR, "actual", plan.golden);
   const goldenPath = join(GOLDEN_ROOT, plan.golden);
   if (!existsSync(actualPath)) {
-    result.errors.push(`flow wrote no screenshot at ${relative(REPO_ROOT, actualPath)}`);
-    return;
+    return {
+      errors: [`flow wrote no screenshot at ${relative(REPO_ROOT, actualPath)}`],
+      warnings: [],
+    };
   }
   const actual = readFileSync(actualPath);
   const action = snapshotAction({exists: existsSync(goldenPath), update});
   if (action === "write") {
     writeFile({data: actual, path: goldenPath});
-    result.warnings.push(`wrote ${relative(REPO_ROOT, goldenPath)}`);
-    return;
+    return {errors: [], warnings: [`wrote ${relative(REPO_ROOT, goldenPath)}`]};
   }
   if (action === "missing") {
-    result.errors.push(
-      `golden ${relative(REPO_ROOT, goldenPath)} is missing; run with --update to create it`
-    );
-    return;
+    return {
+      errors: [
+        `golden ${relative(REPO_ROOT, goldenPath)} is missing; run with --update, or --seed-from=<CI artifact folder>`,
+      ],
+      warnings: [],
+    };
   }
   const comparison = compareSnapshotBuffers({actual, expected: readFileSync(goldenPath)});
   if (comparison.diffPng) {
     writeFile({data: comparison.diffPng, path: join(OUTPUT_DIR, "diff", plan.golden)});
   }
   if (comparison.status === "mismatch") {
-    result.errors.push(`snapshot mismatch: ${comparison.message ?? "differs from golden"}`);
+    return {
+      errors: [`snapshot mismatch: ${comparison.message ?? "differs from golden"}`],
+      warnings: [],
+    };
   }
+  return {errors: [], warnings: []};
 };
 
 const checkStory = ({
@@ -179,25 +206,27 @@ const checkStory = ({
   device: string | undefined;
   plan: AndroidStoryPlan;
   update: boolean;
-}): StoryCheckResult => {
-  const result: StoryCheckResult = {errors: [], id: plan.id, warnings: [...plan.roleWarnings]};
+}): AndroidStoryOutcome => {
+  const accessibilityErrors: string[] = [];
   if (plan.roleChecks.length > 0) {
     try {
       const tree = openStoryTree({device, plan});
       for (const check of plan.roleChecks) {
         const failure = findRoleCheckFailure({check, tree});
         if (failure) {
-          result.errors.push(`accessibility tree: ${failure}`);
+          accessibilityErrors.push(`accessibility tree: ${failure}`);
         }
       }
     } catch (error) {
-      result.errors.push(`accessibility tree: ${(error as Error).message}`);
+      accessibilityErrors.push(`accessibility tree: ${(error as Error).message}`);
     }
   }
 
   const logDir = join(OUTPUT_DIR, "maestro", plan.golden.replace(/\.png$/, ""));
   rmSync(logDir, {force: true, recursive: true});
   mkdirSync(logDir, {recursive: true});
+  // Maestro runs inside logDir so a screenshot written relative to its working directory (no
+  // artifacts bundle) still lands where collectScreenshot looks.
   const flow = run({
     args: [
       ...maestroArgs(device),
@@ -208,33 +237,101 @@ const checkStory = ({
       join(GENERATED_DIR, plan.flow),
     ],
     command: "maestro",
+    cwd: logDir,
   });
   writeFileSync(join(logDir, "maestro.log"), flow.output);
-  if (flow.status !== 0) {
-    result.errors.push(`flow failed (maestro exit ${flow.status}):\n${lastLines(flow.output)}`);
-  }
+  const interactionErrors =
+    flow.status === 0
+      ? []
+      : [`flow failed (maestro exit ${flow.status}):\n${lastLines(flow.output)}`];
   collectScreenshot({logDir, plan});
-  compareScreenshot({plan, result, update});
-  return result;
+  const visual = compareScreenshot({plan, update});
+  return {
+    accessibility: checkStatus({errors: accessibilityErrors, ran: plan.roleChecks.length > 0}),
+    errors: [...accessibilityErrors, ...interactionErrors, ...visual.errors],
+    id: plan.id,
+    interaction: checkStatus({errors: interactionErrors, ran: true}),
+    visual: checkStatus({errors: visual.errors, ran: true}),
+    warnings: [...plan.roleWarnings, ...visual.warnings],
+  };
+};
+
+const listFiles = (dir: string): string[] => {
+  return readdirSync(dir, {recursive: true})
+    .map(String)
+    .filter((path) => statSync(join(dir, path)).isFile());
+};
+
+/** Copies a downloaded CI artifact's `actual/` PNGs into the goldens; needs no device. */
+const seedGoldens = ({
+  manifest,
+  seedFrom,
+}: {
+  manifest: AndroidFlowManifest;
+  seedFrom: string;
+}): number => {
+  const source = resolve(seedFrom);
+  if (!existsSync(source) || !statSync(source).isDirectory()) {
+    throw new Error(`--seed-from: ${seedFrom} is not a folder`);
+  }
+  const {copies, unknown} = planGoldenSeed({
+    files: listFiles(source),
+    goldens: manifest.stories.map((plan) => plan.golden),
+    root: basename(source),
+  });
+  for (const {from, to} of copies) {
+    const target = join(GOLDEN_ROOT, to);
+    mkdirSync(dirname(target), {recursive: true});
+    copyFileSync(join(source, from), target);
+  }
+  for (const path of unknown) {
+    console.warn(`Ignored ${path}: no generated story has that golden.`);
+  }
+  console.info(
+    `Copied ${copies.length} of ${manifest.stories.length} Android goldens into ${relative(REPO_ROOT, GOLDEN_ROOT)}/.`
+  );
+  if (copies.length === 0) {
+    console.error(
+      "No actual/<Component>/<slug>.png files found. Point --seed-from at the downloaded demo-android-checks folder."
+    );
+    return 1;
+  }
+  return 0;
 };
 
 export const runAndroidStoryChecks = (argv: string[]): number => {
-  const {device, only, update} = parseAndroidCheckArgs(argv);
+  const {device, only, seedFrom, shard, update} = parseAndroidCheckArgs(argv);
   const manifestPath = join(GENERATED_DIR, GENERATED_MANIFEST);
   if (!existsSync(manifestPath)) {
-    throw new Error("No generated flows. Run `bun run demo:maestro:generate --only=<Component>`.");
+    throw new Error("No generated flows. Run `bun run demo:maestro:generate`.");
   }
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as AndroidFlowManifest;
-  const {plans, skipped} = selectAndroidStories({manifest, only});
-  const results = plans.map((plan) => checkStory({device, plan, update}));
-  const summary = summarizeStoryResults({results, skipped});
+  if (seedFrom) {
+    return seedGoldens({manifest, seedFrom});
+  }
+  const {plans, skipped} = selectAndroidStories({manifest, only, shard});
+  // One line per story keeps CI's no-output timeout from killing a long shard.
+  const outcomes = plans.map((plan, index) => {
+    const outcome = checkStory({device, plan, update});
+    const status = outcome.errors.length > 0 ? "FAIL" : "PASS";
+    console.info(`[${index + 1}/${plans.length}] ${status} ${plan.id}`);
+    return outcome;
+  });
+  const summary = summarizeStoryResults({
+    results: outcomes,
+    skipped: skipped.map((story) => ({
+      id: story.id,
+      reason: story.platform === "android" ? `Android only: ${story.reason}` : story.reason,
+    })),
+  });
   mkdirSync(OUTPUT_DIR, {recursive: true});
-  writeFileSync(
-    join(OUTPUT_DIR, "report.json"),
-    `${JSON.stringify({device, failedIds: summary.failedIds, only, results, skipped, update}, null, 2)}\n`
-  );
+  const report = buildAndroidReport({device, only, outcomes, shard, skipped, update});
+  writeFileSync(join(OUTPUT_DIR, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
   for (const line of summary.lines) {
     console.info(line);
+  }
+  if (shard) {
+    console.info(`Shard ${shard.index}/${shard.total}: ${plans.length} stories ran.`);
   }
   if (summary.failedIds.length > 0) {
     console.info(

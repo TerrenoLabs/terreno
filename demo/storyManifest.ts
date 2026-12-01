@@ -4,6 +4,7 @@ import type {DemoInteractionStep} from "./catalogContract";
 const STORY_MANIFEST_GLOBAL = "__TERRENO_DEMO_STORY_MANIFEST__";
 
 interface StoryManifestEntry {
+  androidExcludeReason?: string;
   component: string;
   excludeReason?: string;
   id: string;
@@ -17,6 +18,7 @@ interface ManifestSourceConfig {
   stories: Record<
     string,
     {
+      androidExcludeReason?: string;
       excludeReason?: string;
       interactions?: DemoInteractionStep[];
       stability?: "stable" | "exclude";
@@ -38,6 +40,9 @@ const buildStoryManifest = (configs: ManifestSourceConfig[]): StoryManifestEntry
       };
       if (story.excludeReason !== undefined) {
         entry.excludeReason = story.excludeReason;
+      }
+      if (story.androidExcludeReason !== undefined) {
+        entry.androidExcludeReason = story.androidExcludeReason;
       }
       manifest.push(entry);
     }

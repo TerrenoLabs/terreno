@@ -227,7 +227,7 @@ enforces upgrade-note requirements in release CI.
 **Title:** `AI development loop (MCP Boost)`
 
 **Labels:** `area:mcp`, `type:feature`  
-**Project fields:** Area=`mcp`, Target=`Next`, Impact=`Feature`, IP=`ai-dev-loop-boost`, Status=`Planned`
+**Project fields:** Area=`mcp`, Target=`Released`, Impact=`Feature`, IP=`ai-dev-loop-boost`, Status=`Shipped`
 
 Documents Terreno's AI-native development loop: search docs, generate code, run the app,
 observe merged logs and client state, then fix and iterate. Builds on MCP Boost parity (PR
@@ -279,7 +279,7 @@ stories, extends coverage enforcement, and publishes an example-app feature matr
 **Title:** `Web SSR and admin SPA`
 
 **Labels:** `area:ui`, `type:feature`  
-**Project fields:** Area=`ui`, Target=`Future`, Impact=`Feature`, IP=`web-ssr-and-admin-spa`, Status=`Planned`
+**Project fields:** Area=`ui`, Target=`Future`, Impact=`Feature`, IP=`web-ssr-and-admin-spa`, Status=`In progress`
 
 Adds real server-side rendering for Terreno web apps so routes can be indexed and paint
 meaningful HTML before JavaScript loads. Starts with static output and admin-spa as proving
@@ -371,7 +371,7 @@ half — `getExpoPushTokenAsync` registration — already exists in example-fron
 **Title:** `Comms adapter — Twilio SMS`
 
 **Labels:** `area:api`, `type:feature`
-**Project fields:** Area=`api`, Target=`Next`, Impact=`Feature`, IP=`comms-adapter-twilio-sms`, Status=`In progress`
+**Project fields:** Area=`api`, Target=`Released`, Impact=`Feature`, IP=`comms-adapter-twilio-sms`, Status=`Shipped`
 
 Implements the `@terreno/comms` SMS provider on Twilio Programmable Messaging: send via
 messaging service or from-number, delivery status callbacks through the inbound-webhook
@@ -408,7 +408,7 @@ step-up work, without Terreno storing or rate-limiting codes itself.
 **Title:** `Comms adapter — transactional email (SendGrid)`
 
 **Labels:** `area:api`, `type:feature`
-**Project fields:** Area=`api`, Target=`Next`, Impact=`Feature`, IP=`comms-adapter-sendgrid`, Status=`In progress`
+**Project fields:** Area=`api`, Target=`Released`, Impact=`Feature`, IP=`comms-adapter-sendgrid`, Status=`Shipped`
 
 Implements the first `@terreno/comms` mail provider on Twilio SendGrid so Terreno apps can
 send transactional email (password resets, invitations, verification), sharing the Twilio
@@ -607,7 +607,7 @@ same binary. Manifest finalized 2026-08-09 (decisions D1/D3/D7); TenTap excluded
 **Title:** `create-terreno-app scaffolding CLI`
 
 **Labels:** `area:dx`, `type:feature`
-**Project fields:** Area=`dx`, Target=`Next`, Impact=`Feature`, IP=`create-terreno-app`, Status=`In progress`
+**Project fields:** Area=`dx`, Target=`Released`, Impact=`Feature`, IP=`create-terreno-app`, Status=`Shipped`
 
 Today the MCP bootstrap tool returns markdown instructions and writes no files. This ships
 a real `create-terreno-app` CLI (or template repo) that produces a running, deployable app
@@ -644,7 +644,7 @@ docs are the proof; comms admin stats consume these primitives later.
 **Title:** `Ops dashboard chart parity`
 
 **Labels:** `area:ui`, `type:feature`
-**Project fields:** Area=`ui`, Target=`Next`, Impact=`Feature`, IP=`dashboard-chart-parity`, Status=`Planned`
+**Project fields:** Area=`ui`, Target=`Next`, Impact=`Feature`, IP=`dashboard-chart-parity`, Status=`In progress`
 
 Follow-up to charts-and-dashboards: scorecards with comparison sparklines, `ChartCard`
 period badges, additive multi-series facades, donut hole labels, spanning `DashboardGrid`
@@ -1105,7 +1105,7 @@ Let consuming apps brand the GPT screen with their own mascot. Terreno does not 
 **Title:** `Agent UI Blocks — a strict YAML DSL for agent-rendered Terreno components`
 
 **Labels:** `area:ai`, `type:feature`  
-**Project fields:** Area=`ai`, Target=`Next`, Impact=`Feature`, IP=`agent-ui-blocks`, Status=`Planned`
+**Project fields:** Area=`ai`, Target=`Next`, Impact=`Feature`, IP=`agent-ui-blocks`, Status=`Declined`
 
 Let an agent answer with **components, not just prose**. When UI blocks are enabled for a chat, **every assistant reply is one YAML document**: a short, ordered list of **blocks** (heading, text, metric, chart, table, actions, columns, card, …) plus named **datasets** that charts and tables bind to. Prose is a `text` block. Terreno owns the grammar, the validator, and the renderer, so the agent can only ever produce `@terreno/ui` components painted from the app theme — never HTML, JSX, or hex colors.
 
@@ -1147,7 +1147,7 @@ Move **built-in admin model list/read/create/update/delete** for collections tha
 **Title:** `Remove legacy RTK realtime in Terreno 58`
 
 **Labels:** `area:api`, `type:feature`  
-**Project fields:** Area=`api`, Target=`58`, Impact=`Breaking`, IP=`remove-legacy-realtime`, Status=`Planned`
+**Project fields:** Area=`api`, Target=`Released`, Impact=`Breaking`, IP=`remove-legacy-realtime`, Status=`Shipped`
 
 Delete the **legacy RTK cache-patching realtime path** in Terreno 58. Collection live updates go through `@terreno/syncdb` (`sync` on `modelRouter` + `sync:delta`). This IP does **not** remove `RealtimeApp`: that plugin still hosts Socket.io, change streams, and the syncdb socket channel.
 
@@ -1161,7 +1161,7 @@ Delete the **legacy RTK cache-patching realtime path** in Terreno 58. Collection
 **Title:** `AI observability (built in, pluggable)`
 
 **Labels:** `area:ai`, `type:feature`  
-**Project fields:** Area=`ai`, Target=`Future`, Impact=`Feature`, IP=`ai-observability`, Status=`Planned`
+**Project fields:** Area=`ai`, Target=`Future`, Impact=`Feature`, IP=`ai-observability`, Status=`In progress`
 
 Ship built-in prompt versioning, nested traces (user / session / cost), multidimensional evaluators (LLM-as-judge + structured I/O), datasets, experiments, and a **local human review queue** — **inside Terreno**, as **plugins on `@terreno/ai`**, with an operator UI in **`admin-frontend` only**.
 
@@ -1311,7 +1311,7 @@ IP and tracking issue; this entry is the release checklist, not a plan.
 **Title:** `Demo workshop`
 
 **Labels:** `area:dx`, `type:feature`  
-**Project fields:** Area=`dx`, Target=`Next`, Impact=`Feature`, IP=`demo-workshop`, Status=`Planned`
+**Project fields:** Area=`dx`, Target=`Next`, Impact=`Feature`, IP=`demo-workshop`, Status=`In progress`
 
 Turn the Expo demo into the workshop for `@terreno/ui`: a person can find a component, copy a usage snippet, change theme and viewport from the URL, and see whether every stable story passes interaction, accessibility, and visual checks on web and Android.
 
@@ -1325,7 +1325,7 @@ Turn the Expo demo into the workshop for `@terreno/ui`: a person can find a comp
 **Title:** `Agent UI Asks — agents ask the user for a typed answer inside the chat`
 
 **Labels:** `area:ai`, `type:feature`  
-**Project fields:** Area=`ai`, Target=`Next`, Impact=`Feature`, IP=`agent-ui-asks`, Status=`In progress`
+**Project fields:** Area=`ai`, Target=`Released`, Impact=`Feature`, IP=`agent-ui-asks`, Status=`Shipped`
 
 Let an agent **ask the user something and get a typed answer back in the same turn**. The agent calls an ask tool: pick one, pick many, upload images or files, edit a markdown draft, confirm an action, or fill a short form. `GPTChat` renders the matching `@terreno/ui` control inline. The user answers. The answer returns to the agent as a validated tool result and the turn continues from where it paused.
 
@@ -1339,7 +1339,7 @@ Let an agent **ask the user something and get a typed answer back in the same tu
 **Title:** `Durable agent harness (@terreno/ai/harness)`
 
 **Labels:** `area:ai`, `type:feature`  
-**Project fields:** Area=`ai`, Target=`Next`, Impact=`Feature`, IP=`durable-agent-harness`, Status=`Planned`
+**Project fields:** Area=`ai`, Target=`Next`, Impact=`Feature`, IP=`durable-agent-harness`, Status=`In progress`
 
 One easy-to-use harness inside `@terreno/ai` that runs long-lived agentic work durably: deterministic multi-phase workflows, LLM agent loops, tools, subagents, human approvals, retries, and crash recovery — all audited. It must be strong enough to build an OpenClaw/Hermes-class personal agent, a coding agent, and a regulated clinical automation on the same primitives.
 
@@ -1353,7 +1353,7 @@ One easy-to-use harness inside `@terreno/ai` that runs long-lived agentic work d
 **Title:** `Agent UI Rich Replies: steppers, checklists, galleries, and copy`
 
 **Labels:** `area:dx`, `type:feature`  
-**Project fields:** Area=`dx`, Target=`Next`, Impact=`Feature`, IP=`agent-ui-rich-replies`, Status=`Planned`
+**Project fields:** Area=`dx`, Target=`Released`, Impact=`Feature`, IP=`agent-ui-rich-replies`, Status=`Shipped`
 
 - **Implementation plan:** [agent-ui-rich-replies.md](https://github.com/TerrenoLabs/terreno/blob/master/docs/implementationPlans/agent-ui-rich-replies.md)
 - **Tasks:** [agent-ui-rich-replies.md](https://github.com/TerrenoLabs/terreno/blob/master/docs/tasks/agent-ui-rich-replies.md)
@@ -1376,7 +1376,7 @@ One easy-to-use harness inside `@terreno/ai` that runs long-lived agentic work d
 **Title:** `E2E tests and manual regression cases in every plan`
 
 **Labels:** `area:dx`, `type:feature`  
-**Project fields:** Area=`dx`, Target=`Next`, Impact=`Feature`, IP=`e2e-and-regression-testing`, Status=`In review`
+**Project fields:** Area=`dx`, Target=`Released`, Impact=`Feature`, IP=`e2e-and-regression-testing`, Status=`Shipped`
 
 Today an implementation plan never says which end-to-end tests a feature needs, so bots decide alone whether a slice deserves a Playwright spec, and the manual checks a person should repeat before a release live in nobody's file. Most packages are tested only in-process.
 
@@ -1394,7 +1394,7 @@ Out of scope: running manual cases automatically, and coverage targets.
 **Title:** `An end-user guide that grows with every feature`
 
 **Labels:** `area:dx`, `type:feature`  
-**Project fields:** Area=`dx`, Target=`Next`, Impact=`Feature`, IP=`lifecycle-user-guide`, Status=`Shaping`
+**Project fields:** Area=`dx`, Target=`Released`, Impact=`Feature`, IP=`lifecycle-user-guide`, Status=`Shipped`
 
 Chat agents cannot answer "how do I…" questions about an app today, because no text describes its features in the words users see, and a guide written once drifts from the app the first time a label changes.
 
@@ -1412,7 +1412,7 @@ Open for discussion: how this relates to the support agent's `support/kb/` docs 
 **Title:** `ListDetailLayout: a route-driven list/detail layout for phone and tablet`
 
 **Labels:** `area:ui`, `type:feature`  
-**Project fields:** Area=`ui`, Target=`Next`, Impact=`Feature`, IP=`list-detail-layout`, Status=`Planned`
+**Project fields:** Area=`ui`, Target=`Next`, Impact=`Feature`, IP=`list-detail-layout`, Status=`In progress`
 
 - **Implementation plan:** [list-detail-layout.md](https://github.com/TerrenoLabs/terreno/blob/master/docs/implementationPlans/list-detail-layout.md)
 
@@ -1434,7 +1434,7 @@ Open for discussion: how this relates to the support agent's `support/kb/` docs 
 **Title:** `Remove @terreno/rtk and Redux in Terreno 58`
 
 **Labels:** `area:syncdb`, `type:feature`  
-**Project fields:** Area=`syncdb`, Target=`58`, Impact=`Breaking`, IP=`remove-rtk`, Status=`Planned`
+**Project fields:** Area=`syncdb`, Target=`Released`, Impact=`Breaking`, IP=`remove-rtk`, Status=`Shipped`
 
 Delete the `@terreno/rtk` package and every Redux dependency from the monorepo. After this change `@terreno/syncdb` is the only frontend data and session layer:
 
@@ -1489,7 +1489,7 @@ this table supplies only the issue number.
 | `feature-flags-openfeature` | https://github.com/TerrenoLabs/terreno/issues/1082 | `Shipped` | `api` | `Released` | `Feature` | `type:feature` |
 | `design-blend-skill` | https://github.com/TerrenoLabs/terreno/issues/1083 | `Shipped` | `dx` | `Released` | `Feature` | `type:feature` |
 | `ModularAPI` | https://github.com/TerrenoLabs/terreno/issues/1084 | `Shipped` | `api` | `Released` | `Feature` | `type:feature` |
-| `mcp-boost-parity` | https://github.com/TerrenoLabs/terreno/issues/1085 | `In progress` | `mcp` | `Next` | `Feature` | `type:feature` |
+| `mcp-boost-parity` | https://github.com/TerrenoLabs/terreno/issues/1085 | `Shipped` | `mcp` | `Released` | `Feature` | `type:feature` |
 | `docs-site-and-versioning` | https://github.com/TerrenoLabs/terreno/issues/1086 | `Shipped` | `docs` | `Released` | `Feature` | `type:docs` |
 | `syncdb-codegen` | https://github.com/TerrenoLabs/terreno/issues/1110 | `Shipped` | `syncdb` | `Released` | `Feature` | `type:feature` |
 | `migrate-cicd-to-circleci` | https://github.com/TerrenoLabs/terreno/issues/1088 | `In progress` | `dx` | `Next` | `Improvement` | `type:chore` |
@@ -1497,9 +1497,9 @@ this table supplies only the issue number.
 | `infra-mcp` | https://github.com/TerrenoLabs/terreno/issues/1090 | `Planned` | `mcp` | `Future` | `Feature` | `type:feature` |
 | `comms-admin-dashboard` | https://github.com/TerrenoLabs/terreno/issues/1091 | `Shipped` | `admin` | `Released` | `Feature` | `type:feature` |
 | `model-router-mcp` | https://github.com/TerrenoLabs/terreno/issues/1092 | `Shipped` | `mcp` | `Released` | `Feature` | `type:feature` |
-| `terreno-langfuse-integration` | https://github.com/TerrenoLabs/terreno/issues/1093 | `Shipped` | `ai` | `Released` | `Feature` | `type:feature` |
+| `terreno-langfuse-integration` | https://github.com/TerrenoLabs/terreno/issues/1093 | `Declined` | `ai` | `Released` | `Feature` | `type:feature` |
 | `oss-launch-program` | https://github.com/TerrenoLabs/terreno/issues/1094 | `In progress` | `dx` | `Next` | `Improvement` | `type:chore` |
-| `b2b-platform-program` | https://github.com/TerrenoLabs/terreno/issues/1095 | `Planned` | `api` | `Next` | `Feature` | `type:feature` |
+| `b2b-platform-program` | https://github.com/TerrenoLabs/terreno/issues/1095 | `In progress` | `api` | `Next` | `Feature` | `type:feature` |
 | `offline-mode` | https://github.com/TerrenoLabs/terreno/issues/1096 | `Declined` | `syncdb` | `Future` | `Feature` | `type:feature` |
 | `model-router-actions` | https://github.com/TerrenoLabs/terreno/issues/1097 | `Declined` | `api` | `Future` | `Feature` | `type:feature` |
 | `feature-flags` | https://github.com/TerrenoLabs/terreno/issues/1098 | `Declined` | `api` | `Future` | `Feature` | `type:feature` |

@@ -7,31 +7,41 @@ import {
   checkPublishedPackageDocs,
   findInternalLeakageHits,
   isNonStubReadme,
-  parsePublishWorkingDirectories,
+  parseCircleReleasePackageLists,
+  parseCircleReleasePackages,
   referencePageForPackage,
 } from "./docs-audit";
 
 describe("docs-audit helpers", () => {
-  it("parses unique working directories from publish-on-tag.yml", () => {
+  it("parses every CircleCI release package list", () => {
     const yaml = `
-publish-api:
-  defaults:
-    run:
-      working-directory: api
-publish-ui:
-  defaults:
-    run:
-      working-directory: ui
-publish-ui-types:
-  defaults:
-    run:
-      working-directory: ui
-publish-feature-flags:
-  defaults:
-    run:
-      working-directory: feature-flags
+      - run:
+          command: |
+            packages=(
+              api test blocks
+              mcp-server cli
+            )
+      - run:
+          command: |
+            packages=(
+              api test blocks mcp-server
+            )
+            for package in api test blocks mcp-server cli; do
+              echo "$package"
+            done
 `;
-    expect(parsePublishWorkingDirectories(yaml)).toEqual(["api", "feature-flags", "ui"]);
+    expect(parseCircleReleasePackageLists(yaml)).toEqual([
+      ["api", "blocks", "cli", "mcp-server", "test"],
+      ["api", "blocks", "mcp-server", "test"],
+      ["api", "blocks", "cli", "mcp-server", "test"],
+    ]);
+    expect(parseCircleReleasePackages(yaml)).toEqual([
+      "api",
+      "blocks",
+      "cli",
+      "mcp-server",
+      "test",
+    ]);
   });
 
   it("maps mcp-server and other packages to their reference pages", () => {

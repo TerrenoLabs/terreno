@@ -352,7 +352,7 @@ the same commands through the parameterized `packages-ci` job, gated by
 | E2E Load · syncdb-loadlab | `e2e-load` (trigger-gated, see below) |
 | Admin SPA Backend Integration E2E | `admin-spa-integration` |
 | _(e2e compile+export once)_ | `e2e-prepare` |
-| Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets) |
+| Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets). Also flags plan drift: a plan in `docs/implementationPlans/`, `docs/plans/`, or `docs/tasks/` that the PR changes or names whose Status line or checklist no longer matches the code after merge |
 | Maestro E2E Tests | `maestro-e2e` (app flows: login, create-todo, todo-browser) |
 | Maestro demo smokes | `maestro-demo` (only when ui/demo Maestro flows change; exports demo and serves it on 8085) |
 | New file coverage | `new-file-coverage` |

@@ -1,6 +1,6 @@
 # Implementation Plan: Offline Mode
 
-**Status:** Deferred
+**Status:** Superseded — by [@terreno/syncdb local-first](syncdb-local-first.md)
 **Closed:** 2026-08-20 — Superseded by [@terreno/syncdb](syncdb-local-first.md) local-first outbox and offline-capable sync.
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1096
 **Priority:** High

@@ -385,5 +385,5 @@ Answered by the human on 2026-11-16.
 
 ## Sign-off
 
-Status: approved 2026-11-16
+Status: approved 2026-11-16; in progress — harness, skill and single-prompt runs shipped in #1738; full loop and version-matrix runs (T10–T11) remain (verified 2026-11-30)
 Cut: 2 rounds, 23 findings: 21 fixed, 2 moved to questions or expansions, 0 rebutted, 0 blocking open; no cut after sign-off: D2 only narrowed the version list

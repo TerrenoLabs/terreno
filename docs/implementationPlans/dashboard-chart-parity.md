@@ -1,6 +1,6 @@
 # Implementation Plan: Dashboard chart parity
 
-**Status:** Approved — 2026-09-25  
+**Status:** In progress — approved 2026-09-25; scorecards, comparison series, spans and donut legends shipped in #1374; DataTable chrome (Phase 5) and docs wrap-up open (verified 2026-11-30)  
 **Branch:** `cursor/dashboard-chart-parity-8a50`  
 **Owner:** —  
 **Created:** 2026-09-24  

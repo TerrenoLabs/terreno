@@ -2,6 +2,7 @@ import {describe, it} from "bun:test";
 import {assert} from "chai";
 
 import {
+  buildArchitecturalReviewInput,
   buildFileDiffContext,
   buildFindingFingerprint,
   buildPreviousReviewContextSection,
@@ -10,6 +11,7 @@ import {
   filterNewFindings,
   getFirstDiffPosition,
   isBotUser,
+  isPlanPath,
   isStalePullRequestHead,
   parseEvidenceLineRange,
   mergeIncrementalSummaryReview,
@@ -204,6 +206,54 @@ describe("selectImplementationPlanPaths", () => {
       "docs/implementationPlans/Forgot-Password.md",
       "docs/implementationPlans/Tablet-Management-System.md",
     ]);
+  });
+});
+
+describe("plan status drift", () => {
+  it("treats docs/plans and docs/tasks Markdown files as plans", (): void => {
+    assert.isTrue(isPlanPath("docs/implementationPlans/rate-limiting.md"));
+    assert.isTrue(isPlanPath("docs/plans/2026-11-13-invitations.md"));
+    assert.isTrue(isPlanPath("docs/tasks/rate-limiting.md"));
+    assert.isFalse(isPlanPath("docs/how-to/rate-limiting.md"));
+    assert.isFalse(isPlanPath("docs/plans/diagram.png"));
+  });
+
+  it("collects changed and referenced docs/plans and docs/tasks files", (): void => {
+    const planPaths = selectImplementationPlanPaths({
+      changedFiles: [
+        {
+          additions: 3,
+          deletions: 3,
+          filename: "docs/tasks/invitations.md",
+          status: "modified",
+        },
+      ],
+      prBody: "Implements docs/plans/2026-11-13-invitations.md task T2.",
+    });
+
+    assert.deepEqual(planPaths, ["docs/plans/2026-11-13-invitations.md", "docs/tasks/invitations.md"]);
+  });
+
+  it("tells the reviewer to check plan Status lines against the code after merge", (): void => {
+    const input = buildArchitecturalReviewInput({
+      changedAreaSummary: "api",
+      changedFiles: [],
+      diffContext: "",
+      planContents: [
+        {content: "# Invitations\n\nStatus: approved 2026-11-13\n", path: "docs/plans/2026-11-13-invitations.md"},
+      ],
+      pullRequest: pullRequestEventFromApi({
+        base: {ref: "master", repo: {full_name: "o/r", name: "r", owner: {login: "o"}}, sha: "base"},
+        body: "Implements docs/plans/2026-11-13-invitations.md",
+        head: {ref: "feature", sha: "head"},
+        number: 1,
+        title: "Invitations",
+        user: {login: "dev"},
+      } as Parameters<typeof pullRequestEventFromApi>[0]).pull_request,
+    });
+
+    assert.include(input, "Plan status must match the code after this PR merges.");
+    assert.include(input, "Status: approved 2026-11-13");
   });
 });
 

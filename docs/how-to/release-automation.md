@@ -54,6 +54,11 @@ stable tag fails if any of these is true:
 
 Prerelease tags (`-beta.N`) skip the gate; they are often cut from a feature branch.
 
+`publish-release` names its packages in three lists in `.circleci/continue-config.yml`: compile,
+publish, and the master version bump. Every workspace package that is not `private` and has
+`publishConfig.access: "public"` must be in all three. `scripts/ci/publish-lockstep-packages.test.ts`
+fails when a list misses one, and the weekly docs audit reads the published set from those lists.
+
 The manual fallback `.github/workflows/publish-on-tag.yml` runs the same `check-tag` gate. It also
 fails unless it was dispatched from the tag itself, because its publish jobs build the dispatched
 ref, not the tag by name. Use **Run workflow** with the tag selected as the ref.

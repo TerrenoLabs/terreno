@@ -1,6 +1,6 @@
 # E2E tests and manual regression cases in every plan
 
-**Status:** Approved
+**Status:** Complete — shipped in #1628; only T34 (human walk of PLAN-001..005 in docs/regression/planning.md) remains
 **Roadmap:** Area=`tooling`, Target=`Next`, Impact=`Feature`
 **Branch:** e2e-and-regression-testing
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1641

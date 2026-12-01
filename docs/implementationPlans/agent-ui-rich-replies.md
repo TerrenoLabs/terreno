@@ -1,6 +1,6 @@
 # Agent UI Rich Replies: steppers, checklists, galleries, and copy
 
-**Status:** approved 2026-10-07
+**Status:** Complete — approved 2026-10-07; shipped in #1543 (AC12 real-model smoke only mock-tested; verified 2026-11-30)
 **Task list:** [`docs/tasks/agent-ui-rich-replies.md`](../tasks/agent-ui-rich-replies.md)
 **Supporting skills:** `terreno-ui`, `terreno-backend-api`, `ai-prompt-governance`, `update-docs`, `verify-ui-changes`, `backend-test-env`
 **Source:** OpenAI, "GPT-6 and Intelligent UI for everyone", the "Planning a Sunday roast" GPT-5.6 vs GPT-6 Instant comparison (fetched 2026-10-07).

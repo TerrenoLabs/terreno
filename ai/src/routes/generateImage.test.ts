@@ -491,6 +491,25 @@ describe("generate_image tool", () => {
       expect(events.some((event) => event.done !== undefined)).toBe(true);
     });
 
+    it("returns an error when the image model throws, and the turn completes", async () => {
+      const error = spyOn(logger, "error").mockImplementation((() => {}) as never);
+      try {
+        imageModel.doGenerate.mockImplementationOnce(async () => {
+          throw new Error("Vertex unavailable");
+        });
+        const {events, model, status} = await runTurn();
+        expect(status).toBe(200);
+        expect(toolOutputsOf(model)).toEqual([{error: "Image generation failed"}]);
+        expect(imageEvents(events)).toHaveLength(0);
+        expect(events.some((event) => event.done !== undefined)).toBe(true);
+        expect(error.mock.calls.some((call) => String(call[0]).includes("generate_image"))).toBe(
+          true
+        );
+      } finally {
+        error.mockRestore();
+      }
+    });
+
     it("rejects the 5th call in one turn with the default limit", async () => {
       const {events, model} = await runTurn({
         maxSteps: 10,

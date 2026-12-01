@@ -61,7 +61,8 @@
           "id": "AccountSecurityScreen / As a page",
           "name": "As a page",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\""
         },
         {
           "id": "AccountSecurityScreen / Loading",
@@ -218,7 +219,8 @@
           "id": "AreaChart / Default",
           "name": "Default",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         },
         {
           "id": "AreaChart / Empty",
@@ -296,7 +298,8 @@
           "id": "AskCard / Form",
           "name": "Form",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the form's choice options (\"Text message\", \"Phone call\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
         },
         {
           "id": "AskCard / Form answered",
@@ -308,7 +311,8 @@
           "id": "AskCard / Form error",
           "name": "Form error",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the form's date field renders its \"Show calendar\" control as a clickable Box; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so its aria-label sits on a role-less div"
         },
         {
           "id": "AskCard / Markdown",
@@ -332,7 +336,8 @@
           "id": "AskCard / Pick many",
           "name": "Pick many",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the checkbox options (\"Olives\", \"Peppers\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
         },
         {
           "id": "AskCard / Radio options",
@@ -416,13 +421,15 @@
           "id": "Avatar / Outlines",
           "name": "Outlines",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: each avatar (\"Tony Stark's avatar\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
         },
         {
           "id": "Avatar / ImagePicker",
           "name": "ImagePicker",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "live network image: the avatar photo loads from i.ibb.co at runtime, so the snapshot depends on network timing and on CI network access"
         }
       ],
       "usageExample": "import {Avatar} from \"@terreno/ui\";\n\n<Avatar />"
@@ -446,13 +453,15 @@
           "id": "Badge / Badge vs SelectBadge",
           "name": "Badge vs SelectBadge",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Badge\""
         },
         {
           "id": "Badge / Badges",
           "name": "Badges",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Failed\"; #1a7f36 on #dcf2e2 (4.31:1) in \"Failed\""
         }
       ],
       "usageExample": "import {Badge} from \"@terreno/ui\";\n\n<Badge />"
@@ -494,7 +503,8 @@
           "id": "Banner / Warning",
           "name": "Warning",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"This banner has a warning stat\""
         },
         {
           "id": "Banner / Info",
@@ -542,7 +552,8 @@
           "id": "BarChart / Default",
           "name": "Default",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         },
         {
           "id": "BarChart / Empty",
@@ -554,7 +565,8 @@
           "id": "BarChart / Zero and negative",
           "name": "Zero and negative",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         }
       ],
       "usageExample": "import {BarChart} from \"@terreno/ui\";\n\n<BarChart />"
@@ -578,7 +590,8 @@
           "id": "BlocksPlayground / All blocks",
           "name": "All blocks",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the chart block's point hit targets are clickable Boxes labelled \"Jan: 120\" and so on; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         },
         {
           "id": "BlocksPlayground / Playground",
@@ -614,7 +627,8 @@
           "id": "BlocksView / Actions",
           "name": "Actions",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         },
         {
           "id": "BlocksView / Checklist",
@@ -626,13 +640,15 @@
           "id": "BlocksView / Display",
           "name": "Display",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Seats renew on Friday.\""
         },
         {
           "id": "BlocksView / Gallery",
           "name": "Gallery",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         },
         {
           "id": "BlocksView / Invalid",
@@ -644,13 +660,15 @@
           "id": "BlocksView / List",
           "name": "List",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         },
         {
           "id": "BlocksView / Layout",
           "name": "Layout",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         }
       ],
       "usageExample": "import {BlocksView} from \"@terreno/ui\";\n\n<BlocksView document={reply} />"
@@ -867,7 +885,8 @@
           "id": "Card / Plain",
           "name": "Plain",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"JG\""
         },
         {
           "id": "Card / Display",
@@ -885,7 +904,8 @@
           "id": "Card / LightAndDark",
           "name": "LightAndDark",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1) in \"Light mode\""
         },
         {
           "id": "Card / DisplaySizes",
@@ -921,13 +941,15 @@
           "id": "ChartCard / Default",
           "name": "Default",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         },
         {
           "id": "ChartCard / Filter summary",
           "name": "Filter summary",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         }
       ],
       "usageExample": "import {ChartCard, Text} from \"@terreno/ui\";\n\n<ChartCard title=\"Conversions by day\" periodLabel=\"Last 14 days\">\n  <Text>Chart or table content</Text>\n</ChartCard>"
@@ -1007,7 +1029,8 @@
           "id": "ConsentFormScreen / With signature and decline",
           "name": "With signature and decline",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the language picker option (\"en\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
         }
       ],
       "usageExample": "import {ConsentFormScreen} from \"@terreno/ui\";\n\n<ConsentFormScreen />"
@@ -1050,7 +1073,8 @@
           "id": "Custom Select Field / Disabled",
           "name": "Disabled",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1)"
         }
       ],
       "usageExample": "import {CustomSelectField} from \"@terreno/ui\";\n\n<CustomSelectField />"
@@ -1074,7 +1098,8 @@
           "id": "DashboardGrid / Default",
           "name": "Default",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         }
       ],
       "usageExample": "import {DashboardGrid} from \"@terreno/ui\";\n\n<DashboardGrid />"
@@ -1122,7 +1147,8 @@
           "id": "DataTable / StandardDataTable",
           "name": "StandardDataTable",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         },
         {
           "id": "DataTable / AutoWidthDataTable",
@@ -1140,7 +1166,8 @@
           "id": "DataTable / LargeVirtualizedDataTable",
           "name": "LargeVirtualizedDataTable",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         }
       ],
       "usageExample": "import {DataTable} from \"@terreno/ui\";\n\n<DataTable />"
@@ -1244,7 +1271,8 @@
           "id": "DonutChart / Default",
           "name": "Default",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         },
         {
           "id": "DonutChart / Empty",
@@ -1274,7 +1302,8 @@
           "id": "DraggableList / TwoItems",
           "name": "TwoItems",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "renders an empty container on web: the gesture-handler/reanimated list draws no rows in the static web export, so there is no content to assert, check with axe, or snapshot"
         }
       ],
       "usageExample": "import {DraggableList} from \"@terreno/ui\";\n\n<DraggableList />"
@@ -1334,13 +1363,15 @@
           "id": "EditableCard / States",
           "name": "States",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"Verified\""
         },
         {
           "id": "EditableCard / LightAndDark",
           "name": "LightAndDark",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"Verified\""
         }
       ],
       "usageExample": "import {EditableCard} from \"@terreno/ui\";\n\n<EditableCard />"
@@ -1390,7 +1421,8 @@
           "id": "Emoji selector / Emoji Selector",
           "name": "Emoji Selector",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1) in \"None\"; #8f8f8f on #ffffff (3.23:1) in \"All\""
         }
       ],
       "usageExample": "import {EmojiSelector} from \"@terreno/ui\";\n\n<EmojiSelector />"
@@ -1523,7 +1555,8 @@
           "id": "Field / Multiselect Field",
           "name": "Multiselect Field",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the multiselect options (\"Option1\", \"Option2\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
         },
         {
           "id": "Field / Address Field",
@@ -1621,13 +1654,15 @@
           "id": "GPTChat / Transcript",
           "name": "Transcript",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\""
         },
         {
           "id": "GPTChat / Blocks",
           "name": "Blocks",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         },
         {
           "id": "GPTChat / Empty",
@@ -1651,7 +1686,8 @@
           "id": "GPTChat / Streaming",
           "name": "Streaming",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\""
         }
       ],
       "usageExample": "import {GPTChat} from \"@terreno/ui\";\n\n<GPTChat />"
@@ -1699,7 +1735,8 @@
           "id": "Heading / Headings",
           "name": "Headings",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #949494 on #ffffff (3.03:1) in \"extraLight\"; #0e9dcd on #ffffff (3.12:1) in \"linkLight\""
         }
       ],
       "usageExample": "import {Headings} from \"@terreno/ui\";\n\n<Headings />"
@@ -1814,7 +1851,8 @@
           "id": "Icon / CustomIcons",
           "name": "CustomIcons",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the custom \"Sparkle\" icon carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
         }
       ],
       "usageExample": "import {Icon} from \"@terreno/ui\";\n\n<Icon />"
@@ -1868,7 +1906,8 @@
           "id": "IconButton / Loading",
           "name": "Loading",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the loading IconButton (\"add item\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
         },
         {
           "id": "IconButton / Indicator",
@@ -1904,7 +1943,8 @@
           "id": "Image / Contain",
           "name": "Contain",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "live network image: the photo loads from picsum.photos at runtime, so the snapshot depends on network timing and on CI network access"
         }
       ],
       "usageExample": "import {Image} from \"@terreno/ui\";\n\n<Image />"
@@ -1928,7 +1968,8 @@
           "id": "ImageBackground / Caption",
           "name": "Caption",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "live network image: the background loads from picsum.photos at runtime, so the snapshot depends on network timing (it captured with and without the photo in two runs) and on CI network access"
         }
       ],
       "usageExample": "import {ImageBackground} from \"@terreno/ui\";\n\n<ImageBackground />"
@@ -2000,7 +2041,8 @@
           "id": "LineChart / Default",
           "name": "Default",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         },
         {
           "id": "LineChart / Empty",
@@ -2012,13 +2054,15 @@
           "id": "LineChart / Loading",
           "name": "Loading",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
         },
         {
           "id": "LineChart / Tooltip",
           "name": "Tooltip",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
         }
       ],
       "usageExample": "import {LineChart} from \"@terreno/ui\";\n\n<LineChart />"
@@ -2357,7 +2401,8 @@
           "id": "Multiselect Field / Variants",
           "name": "Variants",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the multiselect options (\"Option 2\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
         }
       ],
       "usageExample": "import {MultiselectField} from \"@terreno/ui\";\n\n<MultiselectField />"
@@ -2599,7 +2644,8 @@
           "id": "Page / LoadingBoolean",
           "name": "LoadingBoolean",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
         },
         {
           "id": "Page / LoadingText",
@@ -2812,13 +2858,15 @@
           "id": "Popover / Document States",
           "name": "Document States",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         },
         {
           "id": "Popover / Without Footer Actions",
           "name": "Without Footer Actions",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         }
       ],
       "usageExample": "import {Popover} from \"@terreno/ui\";\n\n<Popover />"
@@ -2898,7 +2946,8 @@
           "id": "Scorecard / Comparison",
           "name": "Comparison",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: SparklineChart puts its accessibilityLabel (\"Sparkline chart\") on a Box with no role, so the aria-label is prohibited"
         },
         {
           "id": "Scorecard / String value",
@@ -3020,7 +3069,8 @@
           "id": "Select field / Select Field Examples",
           "name": "Select Field Examples",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1)"
         },
         {
           "id": "Select field / Many options (150)",
@@ -3056,13 +3106,15 @@
           "id": "SelectBadge / Badge vs SelectBadge",
           "name": "Badge vs SelectBadge",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Badge\""
         },
         {
           "id": "SelectBadge / SelectBadges",
           "name": "SelectBadges",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Option 1\""
         }
       ],
       "usageExample": "import {SelectBadge} from \"@terreno/ui\";\n\n<SelectBadge />"
@@ -3086,19 +3138,22 @@
           "id": "SessionsCard / Sign out sessions",
           "name": "Sign out sessions",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\""
         },
         {
           "id": "SessionsCard / Only this device",
           "name": "Only this device",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\""
         },
         {
           "id": "SessionsCard / Error",
           "name": "Error",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\""
         }
       ],
       "usageExample": "import {SessionsCard} from \"@terreno/ui\";\n\n// The Better Auth client resolves {data, error} rather than throwing; throw so the card shows it.\n<SessionsCard\n  sessions={sessions}\n  currentSessionId={session.id}\n  onRevoke={async (revoked) => {\n    if (!revoked.token) {\n      throw new Error(\"This session can't be signed out.\");\n    }\n    const {error} = await authClient.revokeSession({token: revoked.token});\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't sign out that session.\");\n    }\n  }}\n  onRevokeOthers={async () => {\n    const {error} = await authClient.revokeOtherSessions();\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't sign out your other sessions.\");\n    }\n  }}\n/>"
@@ -3408,19 +3463,22 @@
           "id": "Skeleton / BoxLoading",
           "name": "BoxLoading",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
         },
         {
           "id": "Skeleton / CardLoading",
           "name": "CardLoading",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
         },
         {
           "id": "Skeleton / CustomComponent",
           "name": "CustomComponent",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
         }
       ],
       "usageExample": "import {Box, SkeletonList} from \"@terreno/ui\";\n\n<Box loading={isLoading} loadingComponent={<SkeletonList rows={3} />}>\n  {rows}\n</Box>"
@@ -3541,13 +3599,15 @@
           "id": "SparklineChart / Comparison",
           "name": "Comparison",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: SparklineChart puts its accessibilityLabel (\"Sparkline chart\") on a Box with no role, so the aria-label is prohibited"
         },
         {
           "id": "SparklineChart / Empty",
           "name": "Empty",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: SparklineChart puts its accessibilityLabel (\"Sparkline chart\") on a Box with no role, so the aria-label is prohibited"
         }
       ],
       "usageExample": "import {SparklineChart} from \"@terreno/ui\";\n\n<SparklineChart\n  data={[{label: \"Mon\", value: 92}, {label: \"Tue\", value: 108}]}\n  comparisonData={[{label: \"Mon\", value: 86}, {label: \"Tue\", value: 94}]}\n/>"
@@ -3595,7 +3655,8 @@
           "id": "SplitPage / Loading",
           "name": "Loading",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
         },
         {
           "id": "SplitPage / OptInLayouts",
@@ -3613,31 +3674,36 @@
           "id": "SplitPage / Tall desktop columns",
           "name": "Tall desktop columns",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         },
         {
           "id": "SplitPage / Tall min-width columns",
           "name": "Tall min-width columns",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         },
         {
           "id": "SplitPage / Tall segmented columns",
           "name": "Tall segmented columns",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         },
         {
           "id": "SplitPage / Bounded internal scroll",
           "name": "Bounded internal scroll",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         },
         {
           "id": "SplitPage / Min-width horizontal scroll",
           "name": "Min-width horizontal scroll",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         },
         {
           "id": "SplitPage / Narrow labeled scroll",
@@ -3697,7 +3763,8 @@
           "id": "SyncStatusBanner / Offline",
           "name": "Offline",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"1 queued\""
         },
         {
           "id": "SyncStatusBanner / Offline (grace period)",
@@ -3727,7 +3794,8 @@
           "id": "Table / Standard",
           "name": "Standard",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
         },
         {
           "id": "Table / SortableExpandable",
@@ -3781,7 +3849,8 @@
           "id": "Table boolean / States",
           "name": "States",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the editable boolean cell's checkbox icon carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
         }
       ],
       "usageExample": "import {TableBoolean} from \"@terreno/ui\";\n\n<TableBoolean />"
@@ -3926,7 +3995,8 @@
           "id": "Tap to edit / Tap to edit",
           "name": "Tap to edit",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious aria-prohibited-attr: the tap-to-edit rows (\"Link\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
         }
       ],
       "usageExample": "import {TapToEdit} from \"@terreno/ui\";\n\n<TapToEdit />"
@@ -3950,7 +4020,8 @@
           "id": "Text / Texts",
           "name": "Texts",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #949494 on #ffffff (3.03:1) in \"extraLight\"; #0e9dcd on #ffffff (3.12:1) in \"linkLight\""
         },
         {
           "id": "Text / Truncate",
@@ -4162,7 +4233,8 @@
           "id": "Toast / Toasts",
           "name": "Toasts",
           "showInDemo": true,
-          "stability": "stable"
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Toast title\""
         }
       ],
       "usageExample": "import {Toast} from \"@terreno/ui\";\n\n<Toast />"

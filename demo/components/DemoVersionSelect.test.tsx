@@ -1,7 +1,8 @@
-import {describe, it} from "bun:test";
+import {describe, it, spyOn} from "bun:test";
 import {SelectField} from "@terreno/ui";
 import {act, waitFor} from "@testing-library/react-native";
 import {assert} from "chai";
+import {Linking, Platform} from "react-native";
 
 import {renderWithTheme} from "../../ui/src/test-utils";
 import type {DemoVersionManifest} from "../demoVersions";
@@ -90,6 +91,64 @@ describe("DemoVersionSelect", () => {
     });
 
     assert.deepEqual(visited, ["https://v58--terreno-demo.netlify.app"]);
+  });
+
+  it("opens the chosen major's deploy through Linking on native by default", async () => {
+    const openURL = spyOn(Linking, "openURL").mockResolvedValue(true);
+    try {
+      const {getByTestId, UNSAFE_getAllByType} = renderWithTheme(
+        <DemoVersionSelect bundleMajor={57} fetchImpl={okFetch} url="x" />
+      );
+      await waitFor(() => {
+        assert.exists(getByTestId("demo-version-select"));
+      });
+
+      act(() => {
+        UNSAFE_getAllByType(SelectField)[0]?.props.onChange("56");
+      });
+
+      assert.deepEqual(
+        openURL.mock.calls.map((call) => call[0]),
+        ["https://v56--terreno-demo.netlify.app"]
+      );
+    } finally {
+      openURL.mockRestore();
+    }
+  });
+
+  it("replaces the current page with the chosen major's deploy on web by default", async () => {
+    const originalOS = Platform.OS;
+    const globals = globalThis as {window?: unknown};
+    const originalWindow = globals.window;
+    const assigned: string[] = [];
+    const openURL = spyOn(Linking, "openURL").mockResolvedValue(true);
+    try {
+      const {getByTestId, UNSAFE_getAllByType} = renderWithTheme(
+        <DemoVersionSelect bundleMajor={57} fetchImpl={okFetch} url="x" />
+      );
+      await waitFor(() => {
+        assert.exists(getByTestId("demo-version-select"));
+      });
+      (Platform as {OS: string}).OS = "web";
+      globals.window = {
+        location: {
+          assign: (url: string): void => {
+            assigned.push(url);
+          },
+        },
+      };
+
+      act(() => {
+        UNSAFE_getAllByType(SelectField)[0]?.props.onChange("58");
+      });
+
+      assert.deepEqual(assigned, ["https://v58--terreno-demo.netlify.app"]);
+      assert.equal(openURL.mock.calls.length, 0, "web does not open a new tab");
+    } finally {
+      (Platform as {OS: string}).OS = originalOS;
+      globals.window = originalWindow;
+      openURL.mockRestore();
+    }
   });
 
   it("stays hidden when versions.json cannot be fetched", async () => {

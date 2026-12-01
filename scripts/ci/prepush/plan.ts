@@ -59,7 +59,8 @@ const CI_ONLY_HINTS: Record<string, string> = {
   "run-example-backend-docker": "docker build -f example-backend/Dockerfile .",
   "run-example-backend-script": "cd example-backend && bun run script --list",
   "run-maestro": "bun run maestro:test (needs the Maestro CLI and a running example-frontend)",
-  "run-maestro-demo": "bun run demo:maestro:test",
+  "run-maestro-demo":
+    "bun run demo:maestro:test; Android: install the demo APK (scripts/ci/build-demo-android-apk.sh) on an emulator, then bun run demo:android-checks --only=Button",
   "run-mcp-server-docker": "docker build -f mcp-server/Dockerfile .",
   "run-smoke":
     "bun run smoke (after bun run compile, cd admin-spa && bun run build:web, cd demo && bun run export, cd example-frontend && bun run export:smoke); bun run smoke:local does all of it",

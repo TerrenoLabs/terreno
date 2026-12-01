@@ -1,0 +1,125 @@
+{
+  "skipped": [],
+  "stories": [
+    {
+      "component": "Button",
+      "flow": "Button/variants.yaml",
+      "golden": "Button/variants.png",
+      "id": "Button / Variants",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "testID": "button-variant-primary"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Variants"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/states.yaml",
+      "golden": "Button/states.png",
+      "id": "Button / States",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Primary default"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "States"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/sizes.yaml",
+      "golden": "Button/sizes.png",
+      "id": "Button / Sizes",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Sizes"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/icon-position.yaml",
+      "golden": "Button/icon-position.png",
+      "id": "Button / IconPosition",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Icon default"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "IconPosition"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/loading.yaml",
+      "golden": "Button/loading.png",
+      "id": "Button / Loading",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "testID": "button-loading-async"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Loading"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/confirmation.yaml",
+      "golden": "Button/confirmation.png",
+      "id": "Button / Confirmation",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Confirmation"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/full-width.yaml",
+      "golden": "Button/full-width.png",
+      "id": "Button / FullWidth",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "FullWidth"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/press-animations.yaml",
+      "golden": "Button/press-animations.png",
+      "id": "Button / PressAnimations",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "PressAnimations"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/multiline.yaml",
+      "golden": "Button/multiline.png",
+      "id": "Button / Multiline",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Multiline"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/wrap-text.yaml",
+      "golden": "Button/wrap-text.png",
+      "id": "Button / WrapText",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Save all changes now"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "WrapText"
+    }
+  ]
+}

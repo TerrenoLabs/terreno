@@ -77,17 +77,19 @@ export const storySlug = (story: string): string => {
     .replaceAll(/^-+|-+$/g, "");
 };
 
-/** Goldens live at `<root>/web/<Component>/<story-slug>.png`. */
+/** Goldens live at `<root>/<platform>/<Component>/<story-slug>.png`; platform defaults to web. */
 export const goldenPath = ({
   component,
+  platform = "web",
   root,
   story,
 }: {
   component: string;
+  platform?: "android" | "web";
   root: string;
   story: string;
 }): string => {
-  return join(root, "web", component, `${storySlug(story)}.png`);
+  return join(root, platform, component, `${storySlug(story)}.png`);
 };
 
 /** The single-story dev route, pinned to the light theme with reduced motion. */

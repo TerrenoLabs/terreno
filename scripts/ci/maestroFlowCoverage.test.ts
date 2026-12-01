@@ -27,4 +27,19 @@ describe("Maestro flow coverage in CircleCI", () => {
     assert.isTrue(statSync(demoDir).isDirectory());
     assert.include(config, "maestro test .maestro/flows/demo/");
   });
+
+  it("runs the generated Android story flows in their own emulator job", () => {
+    const config = readFileSync(ciConfigPath, "utf8");
+    const generatedDir = join(flowsDir, "demo/generated");
+    assert.isTrue(statSync(generatedDir).isDirectory());
+    // `maestro test .maestro/flows/demo/` only runs top-level flows, so the web job never picks up
+    // the Android flows; the Android job reads them through generated/manifest.json.
+    assert.isTrue(statSync(join(generatedDir, "manifest.json")).isFile());
+    assert.include(config, "  demo-android-checks:\n    machine:\n      image: android:");
+    assert.include(config, "bun run demo:android-checks");
+    assert.match(
+      config,
+      /maestro-demo:\n {4}when: << pipeline.parameters.run-maestro-demo >>\n {4}jobs:\n {6}- maestro-demo\n {6}- demo-android-checks\n/
+    );
+  });
 });

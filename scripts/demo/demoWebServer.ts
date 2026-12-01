@@ -60,7 +60,8 @@ export const startServerIfNeeded = async ({
     );
   }
   const port = new URL(baseUrl).port || "80";
-  const child = spawn("bunx", ["serve", distDir, "-l", port], {
+  // Pinned so a new serve release cannot change what the story checks load.
+  const child = spawn("bunx", ["serve@14.2.8", distDir, "-l", port], {
     cwd: REPO_ROOT,
     detached: true,
     stdio: "ignore",

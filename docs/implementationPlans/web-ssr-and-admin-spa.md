@@ -33,7 +33,7 @@ The Django/Rails positioning makes this gap conspicuous: both frameworks server-
 | S1 | **`static` first, `server` later** (SSR alpha in Expo SDK 55+) |
 | S2 | **`expo-server/adapter/express`** in `@terreno/api` as Terreno-native path; document per-provider adapters |
 | S3 | **Shell-only SSR v1** — hydrate on client |
-| S4 | **`admin-spa` moves to `static` output only** |
+| S4 | **`admin-spa` moves to `static` output only.** Superseded: admin-spa shipped with `server` output and SSR in #1310 |
 | S5 | **`static` becomes default eventually** (after component audit); `server` opt-in |
 | S6 | **Expo Router API routes narrowly** for OG images / webhooks only |
 
@@ -76,7 +76,7 @@ The last row is the one that could invalidate the plan, and it cannot be assesse
 
 ### `admin-spa` as the proving ground
 
-`@terreno/admin-spa` is an Expo Router web app already served from Express via `AdminSpaServeApp`. Moving it to `static` output is a contained experiment: no SEO requirement, one known consumer (`example-backend`), an existing integration test workflow (`admin-spa-integration.yml`), and an authenticated surface where the auth-flicker problem is bounded. If `static` output works there, the pattern generalizes.
+`@terreno/admin-spa` is an Expo Router web app already served from Express via `AdminSpaServeApp`. It moved to `server` output in #1310 (the plan originally called for `static`). It was a contained experiment: no SEO requirement, one known consumer (`example-backend`), an existing integration test workflow (`admin-spa-integration.yml`), and an authenticated surface where the auth-flicker problem is bounded. If `static` output works there, the pattern generalizes.
 
 ## Models / APIs
 
@@ -94,7 +94,7 @@ No new components. Existing `@terreno/ui` components may need SSR-safety fixes �
 
 0. **Feasibility spike** — after SDK ≥ 55 and #869, attempt `static` output on `example-frontend` and record every failure. Decide go/no-go and correct this plan. **Do not proceed without this.**
 1. **SSR-safety audit and fixes** — make `@terreno/ui` render without browser globals; add a server-render test harness.
-2. **`static` output for `admin-spa`** — prove the pattern on the contained consumer.
+2. **Server output for `admin-spa`** — done in #1310 (`server` output, not the planned `static`). Phase 2 tasks are now verification and integration-test coverage of that mode.
 3. **`static` output for `example-frontend`** — the reference implementation plus documentation.
 4. **`server` output with the Express adapter** — SSR through `@terreno/api`, route precedence, deployment implications.
 5. **Data loading design** — a separate design pass on `useLoaderData` versus local-first reconciliation. May become its own IP.
@@ -142,7 +142,7 @@ See [`docs/tasks/web-ssr-and-admin-spa.md`](../tasks/web-ssr-and-admin-spa.md).
 
 - [ ] The Phase 0 spike produced a written feasibility report listing every failure encountered with `static` output, and an explicit go/no-go with this plan corrected accordingly.
 - [ ] Every `@terreno/ui` component renders in a server-like environment without `window`, `document`, or `localStorage`, verified by an automated test.
-- [ ] `admin-spa` builds and serves correctly with `static` output through `AdminSpaServeApp`, and `admin-spa-integration.yml` passes.
+- [ ] `admin-spa` builds and serves correctly with `server` output through `AdminSpaServeApp` (changed from `static` in #1310), and `admin-spa-integration.yml` passes.
 - [ ] `AdminSpaServeApp` still serves an existing `single`-output build unchanged.
 - [ ] `example-frontend` builds with `static` output, produces per-route HTML, and every route returns HTML containing meaningful content (verified by fetching a route with JavaScript disabled).
 - [ ] No React hydration mismatch warnings in the console on any `example-frontend` route.

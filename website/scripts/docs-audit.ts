@@ -22,8 +22,9 @@ const INTERNAL_LEAKAGE_REGEX =
 const LEAKAGE_ALLOWLIST: Record<string, string[]> = {
   // The rulesync output directories are what this page documents.
   "docs/explanation/agent-guidelines.md": [".cursor/rules", ".claude/rules"],
-  "docs/how-to/set-up-terreno-mcp.md": ["mcp.terreno.flourish.health"],
   // The legacy hosted MCP hostname stays as the documented fallback until mcp.terreno.app resolves (#1561).
+  "docs/how-to/set-up-terreno-mcp.md": ["mcp.terreno.flourish.health"],
+  // Same legacy hostname and reason as above (#1561).
   "README.md": ["mcp.terreno.flourish.health"],
 };
 

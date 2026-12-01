@@ -38,7 +38,7 @@ The MCP server exposes Terreno's documentation and code generation capabilities 
 **Key concepts:**
 
 - **Resources**: Read-only documentation from `docs/` directory
-- **Tools**: Code generators that return text (AI writes files), documentation search (`terreno_search_docs`, `terreno_get_component_docs`), upgrade notes (`terreno_get_upgrade_guide`), plus local-only tools when using `terreno-mcp-local`
+- **Tools**: Code generators that return text (AI writes files), documentation search (`terreno_search_docs`, `terreno_get_component_docs`), the public demo catalog (`terreno_list_demo_stories`, `terreno_get_demo_story`), upgrade notes (`terreno_get_upgrade_guide`), plus local-only tools when using `terreno-mcp-local`
 - **Prompts**: Pre-built multi-step instructions for complex workflows
 
 ## Installation
@@ -131,6 +131,7 @@ handler. The CLI needs no MCP configuration, so prefer it for agents that have a
 | local | `navigate` / `evaluate` | `terreno navigate <path>` / `terreno eval --code <js>` |
 | local | `browser` | `terreno browser <action>` or `terreno web` |
 | hosted | `terreno_search_docs` / `terreno_get_component_docs` | `terreno docs search` / `terreno docs component` |
+| hosted | `terreno_list_demo_stories` / `terreno_get_demo_story` | `terreno tool call terreno_list_demo_stories --args '{"category":"Form"}'` / `terreno tool call terreno_get_demo_story --args '{"name":"Button"}'` |
 | hosted | `terreno_get_upgrade_guide` | `terreno docs upgrade --from --to` |
 | hosted | `terreno_search_update_notes` / `terreno_get_update_note` / `terreno_ask_update_help` | `terreno docs notes search` / `get` / `ask` |
 | hosted | `terreno_generate_model` / `_route` / `_screen` / `_form_fields` | `terreno generate model` / `route` / `screen` / `form` |
@@ -233,6 +234,44 @@ Returns the full props table for a single `@terreno/ui` component from `ui-types
 ``````
 
 When `version` matches a retained docs snapshot, the tool returns that version's generated component page (MDX chrome stripped). Snapshot filenames may be hyphenated (`text-field.mdx`) or concatenated (`userinactivity.mdx`); lookup tries both. Otherwise it uses current `ui-types-documentation.json` and notes the fallback.
+
+### terreno_list_demo_stories
+
+Lists the `@terreno/ui` components in the public demo catalog: name, categories, short
+description, demo route (`/demo/<Name>`), and story count, plus the production `versionsUrl`.
+Hidden diagnostics pages are left out unless `includeHidden` is true.
+
+**Parameters:**
+
+``````typescript
+{
+  category?: string;        // Optional, case-insensitive: "Foundation" | "Component" | "Pattern" | "Form"
+  query?: string;           // Optional text matched against names, descriptions, and story names
+  includeHidden?: boolean;  // Optional, default false
+}
+``````
+
+### terreno_get_demo_story
+
+Returns one demo component: its copyable `usageExample`, `route` and absolute `demoUrl`,
+`categories`, and every story id (`<Component> / <story>`, including the top `<Component> / demo`
+render) with `stability` (`stable` or `exclude`), `excludeReason`, and `showInDemo`. `versionsUrl`
+is the production demo `versions.json`, which lists every published major and preview; read it to
+link a reader to the demo for their `@terreno/*` major. Name matching ignores case and spaces. An
+unknown name returns `Unknown demo component "<name>"` with up to five near matches.
+
+**Parameters:**
+
+``````typescript
+{
+  name: string;             // Required, e.g. "Button", "Email field"
+}
+``````
+
+Both tools read `demo-catalog.json` from the package's bundled docs. It is generated from the
+demo's registered `DemoConfig` (`bun run demo:catalog`, committed as `demo/demo-catalog.json`)
+and copied in by `bun run sync-demo-catalog`, which `build` and the Docker image run, so the
+server never reads the demo workspace at runtime. See [demo/README.md](../../demo/README.md).
 
 ### terreno_get_upgrade_guide
 
@@ -690,6 +729,7 @@ mcp-server/
 │   ├── index.ts          # Express server + JSON-RPC handlers
 │   ├── resources.ts      # Documentation resource loader
 │   ├── tools.ts          # Code generation tools
+│   ├── demoCatalog.ts    # Demo catalog tools (reads docs/demo-catalog.json)
 │   ├── prompts.ts        # Workflow prompts
 │   └── docs/             # Inline documentation content
 ├── dist/                 # Compiled output

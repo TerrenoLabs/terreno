@@ -247,3 +247,11 @@ describe("runPublishDemoVersions", (): void => {
     );
   });
 });
+
+describe("demo catalog versions URL", (): void => {
+  it("points demo/demo-catalog.json at the production versions.json this script publishes", (): void => {
+    const catalogPath = join(import.meta.dir, "..", "..", "demo", "demo-catalog.json");
+    const catalog = JSON.parse(readFileSync(catalogPath, "utf-8")) as {versionsUrl: string};
+    assert.equal(catalog.versionsUrl, `${DEMO_PRODUCTION_URL}/versions.json`);
+  });
+});

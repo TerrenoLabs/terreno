@@ -140,7 +140,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
 
 ## Phase 5: MCP catalog
 
-- [ ] **Task 5.1**: Public demo catalog tools
+- [x] **Task 5.1**: Public demo catalog tools
   - Delivers: `terreno_list_demo_stories` and `terreno_get_demo_story` return Button's snippet, route, story ids, and the version manifest URL.
   - Files: `demo/demo-catalog.json`, `demo/package.json`, `mcp-server/src/tools.ts`, MCP tests, `docs/reference/mcp-server.md`
   - Blocked by: Task 1.3, Task 4.1

@@ -1,0 +1,4453 @@
+{
+  "components": [
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Accordion is a container that can be expanded and collapsed to show content about a single subject. Its contents can be visible at all items, or expand and collapse as an individual item or a group of items. Also called “drawer”, “collapsed section”, “expandable section”, or “dropdown section”.",
+      "hidden": false,
+      "name": "Accordion",
+      "route": "/demo/Accordion",
+      "stories": [
+        {
+          "id": "Accordion / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Accordion / Accordion Demo",
+          "name": "Accordion Demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Accordion / Accordion OnToggle Demo",
+          "name": "Accordion OnToggle Demo",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Accordion} from \"@terreno/ui\";\n\n<Accordion />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Account security screen composed from the security cards, in order: sign-in methods (LinkedAccountsCard, PasswordCard), PasskeysCard, TwoFactorSettingsCard, SessionsCard. Each card takes its props as one object and renders only when that object is given, so a feature the app turned off hides its card. Adds a \"Security\" heading, optional description and header, a loading state, and a page-level error with Try again. Wraps itself in a scrolling Page unless withPage is false. Presentational: wire each card's callbacks to the auth client, or use the connected screen from @terreno/rtk.",
+      "hidden": false,
+      "name": "AccountSecurityScreen",
+      "route": "/demo/AccountSecurityScreen",
+      "stories": [
+        {
+          "id": "AccountSecurityScreen / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AccountSecurityScreen / Every card",
+          "name": "Every card",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AccountSecurityScreen / Passkeys and two-factor off",
+          "name": "Passkeys and two-factor off",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AccountSecurityScreen / As a page",
+          "name": "As a page",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AccountSecurityScreen / Loading",
+          "name": "Loading",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AccountSecurityScreen / Error",
+          "name": "Error",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {AccountSecurityScreen, hasPasswordCredential} from \"@terreno/ui\";\n\n// Leave out a card's props to hide it: here passkeys are on and two-factor is off.\n<AccountSecurityScreen\n  isLoading={isLoading}\n  error={loadError}\n  onRetry={refetch}\n  linkedAccounts={{accounts, providers, onLink, onUnlink}}\n  password={{hasPassword: hasPasswordCredential(accounts), onSubmit: onPasswordSubmit}}\n  passkeys={{passkeys, onAdd, onRename, onRemove}}\n  sessions={{sessions, currentSessionId: session.id, onRevoke, onRevokeOthers}}\n/>"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Bottom sheet overlay opened from a ref. Open and dismiss from the default demo.",
+      "hidden": false,
+      "name": "ActionSheet",
+      "route": "/demo/ActionSheet",
+      "stories": [
+        {
+          "id": "ActionSheet / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ActionSheet / Closed",
+          "name": "Closed",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ActionSheet} from \"@terreno/ui\";\n\n<ActionSheet />"
+    },
+    {
+      "categories": [
+        "Pattern",
+        "Form"
+      ],
+      "description": "Set/Display a user's address",
+      "hidden": false,
+      "name": "AddressField",
+      "route": "/demo/AddressField",
+      "stories": [
+        {
+          "id": "AddressField / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Field} from \"@terreno/ui\";\n\n<Field />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "An AI suggestion block that renders inside TextField or TextArea. Shows AI-generated content with feedback controls and add-to-note actions. Supports multiple states: not-started, generating, ready, added, and hidden. Hidden and added suggestions condense into a collapsed row that can be re-expanded with Show.",
+      "hidden": false,
+      "name": "AI Suggestion Box",
+      "route": "/demo/AI%20Suggestion%20Box",
+      "stories": [
+        {
+          "id": "AI Suggestion Box / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AI Suggestion Box / NotStarted",
+          "name": "NotStarted",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AI Suggestion Box / Generating",
+          "name": "Generating",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AI Suggestion Box / Ready",
+          "name": "Ready",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AI Suggestion Box / Added",
+          "name": "Added",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AI Suggestion Box / Hidden",
+          "name": "Hidden",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AI Suggestion Box / AllStates",
+          "name": "AllStates",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {AiSuggestionBox} from \"@terreno/ui\";\n\n<AiSuggestionBox />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Admin table of AI requests with paging and filters.",
+      "hidden": false,
+      "name": "AIRequestExplorer",
+      "route": "/demo/AIRequestExplorer",
+      "stories": [
+        {
+          "id": "AIRequestExplorer / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AIRequestExplorer / Loading",
+          "name": "Loading",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {AIRequestExplorer} from \"@terreno/ui\";\n\n<AIRequestExplorer />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Single-series area chart drawn with owned SVG. Press or hover a point for `{label}: {value}`.",
+      "hidden": false,
+      "name": "AreaChart",
+      "route": "/demo/AreaChart",
+      "stories": [
+        {
+          "id": "AreaChart / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AreaChart / Default",
+          "name": "Default",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AreaChart / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {AreaChart} from \"@terreno/ui\";\n\n<AreaChart />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "A question an AI agent asks in the chat transcript. Pending asks show controls; answered asks collapse to a one-line summary. GPTChat renders it for messages with `ask`.",
+      "hidden": false,
+      "name": "AskCard",
+      "route": "/demo/AskCard",
+      "stories": [
+        {
+          "id": "AskCard / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Answered",
+          "name": "Answered",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Confirm",
+          "name": "Confirm",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Confirm answered",
+          "name": "Confirm answered",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Confirm destructive",
+          "name": "Confirm destructive",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Confirm read only",
+          "name": "Confirm read only",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Files",
+          "name": "Files",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Files answered",
+          "name": "Files answered",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Files error",
+          "name": "Files error",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Form",
+          "name": "Form",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Form answered",
+          "name": "Form answered",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Form error",
+          "name": "Form error",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Markdown",
+          "name": "Markdown",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Markdown answered",
+          "name": "Markdown answered",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Markdown error",
+          "name": "Markdown error",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Pick many",
+          "name": "Pick many",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Radio options",
+          "name": "Radio options",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Read only",
+          "name": "Read only",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Searchable options",
+          "name": "Searchable options",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AskCard / Server error",
+          "name": "Server error",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {AskCard} from \"@terreno/ui\";\n\n<AskCard ask={message.ask} onSubmit={handleAskSubmit} />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Thumbnails for attached files with remove.",
+      "hidden": false,
+      "name": "AttachmentPreview",
+      "route": "/demo/AttachmentPreview",
+      "stories": [
+        {
+          "id": "AttachmentPreview / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "AttachmentPreview / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {AttachmentPreview} from \"@terreno/ui\";\n\n<AttachmentPreview />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Used to represent a single user.",
+      "hidden": false,
+      "name": "Avatar",
+      "route": "/demo/Avatar",
+      "stories": [
+        {
+          "id": "Avatar / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Avatar / Initials",
+          "name": "Initials",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Avatar / Sizes",
+          "name": "Sizes",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Avatar / Outlines",
+          "name": "Outlines",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Avatar / ImagePicker",
+          "name": "ImagePicker",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Avatar} from \"@terreno/ui\";\n\n<Avatar />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Badge is a label that indicates status or importance. Badges should provide quick recognition.\n",
+      "hidden": false,
+      "name": "Badge",
+      "route": "/demo/Badge",
+      "stories": [
+        {
+          "id": "Badge / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Badge / Badge vs SelectBadge",
+          "name": "Badge vs SelectBadge",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Badge / Badges",
+          "name": "Badges",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Badge} from \"@terreno/ui\";\n\n<Badge />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Banners convey brief information related to a specific section of a page.",
+      "hidden": false,
+      "name": "Banner",
+      "route": "/demo/Banner",
+      "stories": [
+        {
+          "id": "Banner / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Banner / Dismissible",
+          "name": "Dismissible",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Banner / Permanent",
+          "name": "Permanent",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Banner / Alert",
+          "name": "Alert",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Banner / Warning",
+          "name": "Warning",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Banner / Info",
+          "name": "Info",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Banner / HasIcon",
+          "name": "HasIcon",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Banner / Button",
+          "name": "Button",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Banner / HasIconAndButton",
+          "name": "HasIconAndButton",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Banner} from \"@terreno/ui\";\n\n<Banner />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Single-series bar chart drawn with owned SVG. Press or hover a bar for `{label}: {value}`. Zero and negative values stay pressable and grow from the zero baseline.",
+      "hidden": false,
+      "name": "BarChart",
+      "route": "/demo/BarChart",
+      "stories": [
+        {
+          "id": "BarChart / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BarChart / Default",
+          "name": "Default",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BarChart / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BarChart / Zero and negative",
+          "name": "Zero and negative",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {BarChart} from \"@terreno/ui\";\n\n<BarChart />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Paste a whole-reply YAML document and see it render. Presets cover every block type and action kind: All blocks shows one of each, Block type loads one type, Invalid shows the error banner, and Sunday roast is the golden roast reply. Stepper and checklist callbacks run on the device with the same helpers as the server host actions; other actions show a toast.",
+      "hidden": false,
+      "name": "BlocksPlayground",
+      "route": "/demo/BlocksPlayground",
+      "stories": [
+        {
+          "id": "BlocksPlayground / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BlocksPlayground / All blocks",
+          "name": "All blocks",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BlocksPlayground / Playground",
+          "name": "Playground",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BlocksPlayground / Sunday roast",
+          "name": "Sunday roast",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {BlocksView} from \"@terreno/ui\";\n\n<BlocksView document={yaml} />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Renders a whole-reply YAML document of Terreno components. An invalid document shows an error banner and keeps the raw text collapsed.",
+      "hidden": false,
+      "name": "BlocksView",
+      "route": "/demo/BlocksView",
+      "stories": [
+        {
+          "id": "BlocksView / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BlocksView / Actions",
+          "name": "Actions",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BlocksView / Checklist",
+          "name": "Checklist",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BlocksView / Display",
+          "name": "Display",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BlocksView / Gallery",
+          "name": "Gallery",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BlocksView / Invalid",
+          "name": "Invalid",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BlocksView / List",
+          "name": "List",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "BlocksView / Layout",
+          "name": "Layout",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {BlocksView} from \"@terreno/ui\";\n\n<BlocksView document={reply} />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Page body primitive with optional scroll and loading spinner.",
+      "hidden": false,
+      "name": "Body",
+      "route": "/demo/Body",
+      "stories": [
+        {
+          "id": "Body / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Body / Loading",
+          "name": "Loading",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Body} from \"@terreno/ui\";\n\n<Body />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Use the Boolean field for single cell options that can be turned on and off only. Also called 'toggle fields' and 'switch fields'.",
+      "hidden": false,
+      "name": "Boolean field",
+      "route": "/demo/Boolean%20field",
+      "stories": [
+        {
+          "id": "Boolean field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Boolean field / Boolean Field",
+          "name": "Boolean Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Boolean field / Boolean Field with Title",
+          "name": "Boolean Field with Title",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Boolean field / Disabled Boolean Field",
+          "name": "Disabled Boolean Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Boolean field / Disabled Boolean Field with Title",
+          "name": "Disabled Boolean Field with Title",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Boolean field / Boolean Field without label",
+          "name": "Boolean Field without label",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Boolean field / Boolean Field with Stored State",
+          "name": "Boolean Field with Stored State",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {BooleanField} from \"@terreno/ui\";\n\n<BooleanField />"
+    },
+    {
+      "categories": [
+        "Foundation"
+      ],
+      "description": "Box is a component primitive that can be used to build the foundation of pretty much any other component.",
+      "hidden": false,
+      "name": "Box",
+      "route": "/demo/Box",
+      "stories": [
+        {
+          "id": "Box / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Box / FlexBox",
+          "name": "FlexBox",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Box / Colors",
+          "name": "Colors",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Box / Responsive",
+          "name": "Responsive",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Box} from \"@terreno/ui\";\n\n<Box />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Buttons allow users to perform actions within a surface. They can be used alone for immediate action. Also known as CTA (call to action).",
+      "hidden": false,
+      "name": "Button",
+      "route": "/demo/Button",
+      "stories": [
+        {
+          "id": "Button / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / Variants",
+          "name": "Variants",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / States",
+          "name": "States",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / Sizes",
+          "name": "Sizes",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / IconPosition",
+          "name": "IconPosition",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / Loading",
+          "name": "Loading",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / Confirmation",
+          "name": "Confirmation",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / FullWidth",
+          "name": "FullWidth",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / PressAnimations",
+          "name": "PressAnimations",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / Multiline",
+          "name": "Multiline",
+          "showInDemo": false,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / WrapText",
+          "name": "WrapText",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Button} from \"@terreno/ui\";\n\n<Button onClick={() => {}} text=\"Save\" />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "A card serves as a surface for information. It helps organize and highlight information while providing visual hierarchy.",
+      "hidden": false,
+      "name": "Card",
+      "route": "/demo/Card",
+      "stories": [
+        {
+          "id": "Card / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Card / Plain",
+          "name": "Plain",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Card / Display",
+          "name": "Display",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Card / Variants",
+          "name": "Variants",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Card / LightAndDark",
+          "name": "LightAndDark",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Card / DisplaySizes",
+          "name": "DisplaySizes",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Card / WithImage",
+          "name": "WithImage",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Card} from \"@terreno/ui\";\n\n<Card />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Card chrome for a chart or table: title, optional filter summary, and optional period badge action.",
+      "hidden": false,
+      "name": "ChartCard",
+      "route": "/demo/ChartCard",
+      "stories": [
+        {
+          "id": "ChartCard / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ChartCard / Default",
+          "name": "Default",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ChartCard / Filter summary",
+          "name": "Filter summary",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ChartCard, Text} from \"@terreno/ui\";\n\n<ChartCard title=\"Conversions by day\" periodLabel=\"Last 14 days\">\n  <Text>Chart or table content</Text>\n</ChartCard>"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "CheckBox is used for multiple choice selection.",
+      "hidden": false,
+      "name": "CheckBox",
+      "route": "/demo/CheckBox",
+      "stories": [
+        {
+          "id": "CheckBox / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "CheckBox / Sizes",
+          "name": "Sizes",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "CheckBox / Colors",
+          "name": "Colors",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {CheckBox} from \"@terreno/ui\";\n\n<CheckBox />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Modal for choosing local vs server versions of a sync conflict.",
+      "hidden": false,
+      "name": "ConflictSheet",
+      "route": "/demo/ConflictSheet",
+      "stories": [
+        {
+          "id": "ConflictSheet / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ConflictSheet / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ConflictSheet} from \"@terreno/ui\";\n\n<ConflictSheet />"
+    },
+    {
+      "categories": [
+        "Pattern",
+        "Form"
+      ],
+      "description": "The consent form screen renders consent content, required acknowledgements, signatures, and actions.",
+      "hidden": false,
+      "name": "ConsentFormScreen",
+      "route": "/demo/ConsentFormScreen",
+      "stories": [
+        {
+          "id": "ConsentFormScreen / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ConsentFormScreen / With signature and decline",
+          "name": "With signature and decline",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ConsentFormScreen} from \"@terreno/ui\";\n\n<ConsentFormScreen />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Displays a list of options using the browser’s native select and includes a custom option that renders a text field when selected and allows user to input value not included in predefined options.",
+      "hidden": false,
+      "name": "Custom Select Field",
+      "route": "/demo/Custom%20Select%20Field",
+      "stories": [
+        {
+          "id": "Custom Select Field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Custom Select Field / WithTitle",
+          "name": "WithTitle",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Custom Select Field / HelperText",
+          "name": "HelperText",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Custom Select Field / ErrorText",
+          "name": "ErrorText",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Custom Select Field / Disabled",
+          "name": "Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {CustomSelectField} from \"@terreno/ui\";\n\n<CustomSelectField />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Responsive wrapping grid for dashboard tiles. Callers supply Card children; default columns are `{sm: 1, md: 2, lg: 3}`.",
+      "hidden": false,
+      "name": "DashboardGrid",
+      "route": "/demo/DashboardGrid",
+      "stories": [
+        {
+          "id": "DashboardGrid / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DashboardGrid / Default",
+          "name": "Default",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {DashboardGrid} from \"@terreno/ui\";\n\n<DashboardGrid />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Optional child of DashboardGrid that occupies more than one column. Span is per breakpoint and plain children stay one column.",
+      "hidden": false,
+      "name": "DashboardGridItem",
+      "route": "/demo/DashboardGridItem",
+      "stories": [
+        {
+          "id": "DashboardGridItem / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DashboardGridItem / Default",
+          "name": "Default",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Card, DashboardGrid, DashboardGridItem} from \"@terreno/ui\";\n\n<DashboardGrid>\n  <DashboardGridItem span={{lg: 2, md: 2, sm: 1}}>\n    <Card>Wide dashboard tile</Card>\n  </DashboardGridItem>\n</DashboardGrid>"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "DataTable takes arrays of arrays of data and handles them correctly to build a table. It supports pinnable columns unlike Table, but is less flexible.",
+      "hidden": false,
+      "name": "DataTable",
+      "route": "/demo/DataTable",
+      "stories": [
+        {
+          "id": "DataTable / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DataTable / StandardDataTable",
+          "name": "StandardDataTable",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DataTable / AutoWidthDataTable",
+          "name": "AutoWidthDataTable",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DataTable / FilterableDataTable",
+          "name": "FilterableDataTable",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DataTable / LargeVirtualizedDataTable",
+          "name": "LargeVirtualizedDataTable",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {DataTable} from \"@terreno/ui\";\n\n<DataTable />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "This form field allows the user to select a date and a time. Used in conjunction with the date & time modal in this pattern.",
+      "hidden": false,
+      "name": "Date & Time field",
+      "route": "/demo/Date%20%26%20Time%20field",
+      "stories": [
+        {
+          "id": "Date & Time field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Date & Time field / DateTimeField",
+          "name": "DateTimeField",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Date & Time field / Date Time Types",
+          "name": "Date Time Types",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {DateTimeField} from \"@terreno/ui\";\n\n<DateTimeField />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Whole-plus-tenth picker inside an ActionSheet.",
+      "hidden": false,
+      "name": "DecimalRangeActionSheet",
+      "route": "/demo/DecimalRangeActionSheet",
+      "stories": [
+        {
+          "id": "DecimalRangeActionSheet / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DecimalRangeActionSheet / Closed",
+          "name": "Closed",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {DecimalRangeActionSheet} from \"@terreno/ui\";\n\n<DecimalRangeActionSheet />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Small X control for banners and chips.",
+      "hidden": false,
+      "name": "DismissButton",
+      "route": "/demo/DismissButton",
+      "stories": [
+        {
+          "id": "DismissButton / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DismissButton / Secondary",
+          "name": "Secondary",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {DismissButton} from \"@terreno/ui\";\n\n<DismissButton />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Single-series donut chart. One slice per point; optional per-slice color; legend is one row per slice.",
+      "hidden": false,
+      "name": "DonutChart",
+      "route": "/demo/DonutChart",
+      "stories": [
+        {
+          "id": "DonutChart / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DonutChart / Default",
+          "name": "Default",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DonutChart / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {DonutChart} from \"@terreno/ui\";\n\n<DonutChart />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Reorderable list with a drag grip. Drag is limited on some web setups.",
+      "hidden": false,
+      "name": "DraggableList",
+      "route": "/demo/DraggableList",
+      "stories": [
+        {
+          "id": "DraggableList / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DraggableList / TwoItems",
+          "name": "TwoItems",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {DraggableList} from \"@terreno/ui\";\n\n<DraggableList />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "A compositional dropdown panel: a trigger that opens an anchored panel of composed content with an optional Apply/Clear/Cancel footer. Built for filters (combine the select menu, boolean, and accordion sub-components) but usable for any panel content. The panel escapes ancestor clipping, right-aligns rather than running off screen, and flips above the trigger when there is no room below.",
+      "hidden": false,
+      "name": "DropdownPanel",
+      "route": "/demo/DropdownPanel",
+      "stories": [
+        {
+          "id": "DropdownPanel / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DropdownPanel / DropdownPanel",
+          "name": "DropdownPanel",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DropdownPanel / Without Action Buttons",
+          "name": "Without Action Buttons",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "DropdownPanel / Sub-components",
+          "name": "Sub-components",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {DropdownPanel} from \"@terreno/ui\";\n\n<DropdownPanel />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "A compact card summarizing saved information the user can edit, with an optional icon, badge, and helper text.",
+      "hidden": false,
+      "name": "EditableCard",
+      "route": "/demo/EditableCard",
+      "stories": [
+        {
+          "id": "EditableCard / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "EditableCard / States",
+          "name": "States",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "EditableCard / LightAndDark",
+          "name": "LightAndDark",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {EditableCard} from \"@terreno/ui\";\n\n<EditableCard />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Use the email field to allow a user to input a valid email.",
+      "hidden": false,
+      "name": "Email field",
+      "route": "/demo/Email%20field",
+      "stories": [
+        {
+          "id": "Email field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Email field / Email Field",
+          "name": "Email Field",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {EmailField} from \"@terreno/ui\";\n\n<EmailField />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "A grid-based emoji picker with categories, search, and recent history.",
+      "hidden": false,
+      "name": "Emoji selector",
+      "route": "/demo/Emoji%20selector",
+      "stories": [
+        {
+          "id": "Emoji selector / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Emoji selector / Emoji Selector",
+          "name": "Emoji Selector",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {EmojiSelector} from \"@terreno/ui\";\n\n<EmojiSelector />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Catches render errors and shows ErrorPage. Crash the child in the Caught story.",
+      "hidden": false,
+      "name": "ErrorBoundary",
+      "route": "/demo/ErrorBoundary",
+      "stories": [
+        {
+          "id": "ErrorBoundary / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ErrorBoundary / Caught",
+          "name": "Caught",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ErrorBoundary} from \"@terreno/ui\";\n\n<ErrorBoundary />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Full-page error recovery UI with Try again.",
+      "hidden": false,
+      "name": "ErrorPage",
+      "route": "/demo/ErrorPage",
+      "stories": [
+        {
+          "id": "ErrorPage / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ErrorPage / Network",
+          "name": "Network",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ErrorPage} from \"@terreno/ui\";\n\n<ErrorPage />"
+    },
+    {
+      "categories": [
+        "Pattern",
+        "Form"
+      ],
+      "description": "A higher level component that wraps all input fields, allowing you to pass type and get the correct field.",
+      "hidden": false,
+      "name": "Field",
+      "route": "/demo/Field",
+      "stories": [
+        {
+          "id": "Field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Text Field",
+          "name": "Text Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Boolean Field",
+          "name": "Boolean Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Email Text Field",
+          "name": "Email Text Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Text Area Field",
+          "name": "Text Area Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Number Field",
+          "name": "Number Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Select Field",
+          "name": "Select Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Password Field",
+          "name": "Password Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Phone Number Field",
+          "name": "Phone Number Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / URL Field",
+          "name": "URL Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Date And Time Fields",
+          "name": "Date And Time Fields",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Multiselect Field",
+          "name": "Multiselect Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Address Field",
+          "name": "Address Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Custom Select Field",
+          "name": "Custom Select Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Field / Field With Error Message",
+          "name": "Field With Error Message",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Field} from \"@terreno/ui\";\n\n<Field />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Paperclip control that opens an attach modal for images or documents.",
+      "hidden": false,
+      "name": "FilePickerButton",
+      "route": "/demo/FilePickerButton",
+      "stories": [
+        {
+          "id": "FilePickerButton / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "FilePickerButton / Disabled",
+          "name": "Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {FilePickerButton} from \"@terreno/ui\";\n\n<FilePickerButton />"
+    },
+    {
+      "categories": [
+        "Form",
+        "Foundation"
+      ],
+      "description": "Groups a form's fields. On web it renders a real <form> (display: contents, so layout is the inner Box's) so browsers and password managers pair a username with its password, autofill saved credentials, and offer to save new ones; without it Chrome warns \"Password field is not contained in a form\". On native it is a Box. ref.requestSubmit() submits through the form element on web, so password managers see a real submit.",
+      "hidden": false,
+      "name": "FormContainer",
+      "route": "/demo/FormContainer",
+      "stories": [
+        {
+          "id": "FormContainer / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "FormContainer / Sign in",
+          "name": "Sign in",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "FormContainer / Change password with a hidden username",
+          "name": "Change password with a hidden username",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {FormContainer, type FormContainerHandle} from \"@terreno/ui\";\n\nconst formRef = useRef<FormContainerHandle>(null);\n\n<FormContainer gap={4} onSubmit={signIn} ref={formRef}>\n  <TextField autoComplete=\"username\" ... />\n  <TextField autoComplete=\"current-password\" onEnter={() => formRef.current?.requestSubmit()} ... />\n  <Button onClick={() => formRef.current?.requestSubmit()} text=\"Log In\" />\n</FormContainer>"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Streaming chat surface for Terreno AI. This demo uses a static message list — it does not call a live backend.",
+      "hidden": false,
+      "name": "GPTChat",
+      "route": "/demo/GPTChat",
+      "stories": [
+        {
+          "id": "GPTChat / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "GPTChat / Transcript",
+          "name": "Transcript",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "GPTChat / Blocks",
+          "name": "Blocks",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "GPTChat / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "GPTChat / Mascot",
+          "name": "Mascot",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "GPTChat / NoHistory",
+          "name": "NoHistory",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "GPTChat / Streaming",
+          "name": "Streaming",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {GPTChat} from \"@terreno/ui\";\n\n<GPTChat />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "System-memory editor for GPTChat. Open it from the button; it starts closed.",
+      "hidden": false,
+      "name": "GPTMemoryModal",
+      "route": "/demo/GPTMemoryModal",
+      "stories": [
+        {
+          "id": "GPTMemoryModal / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "GPTMemoryModal / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {GPTMemoryModal} from \"@terreno/ui\";\n\n<GPTMemoryModal />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "",
+      "hidden": false,
+      "name": "Heading",
+      "route": "/demo/Heading",
+      "stories": [
+        {
+          "id": "Heading / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Heading / Headings",
+          "name": "Headings",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Headings} from \"@terreno/ui\";\n\n<Headings />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Use the Height field to allow users to input their height. The field stores the value as total inches and displays it as feet and inches. On web, two text inputs accept feet and inches separately. On iOS, tapping the field opens an action sheet for selection. On Android, two dropdowns allow selection of feet and inches. Supports optional min/max props to constrain the allowed height range.",
+      "hidden": false,
+      "name": "Height field",
+      "route": "/demo/Height%20field",
+      "stories": [
+        {
+          "id": "Height field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Height field / Basic Height Field",
+          "name": "Basic Height Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Height field / Height Field with Value",
+          "name": "Height Field with Value",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Height field / Height Field with Helper Text",
+          "name": "Height Field with Helper Text",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Height field / Height Field with Error",
+          "name": "Height Field with Error",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Height field / Disabled Height Field",
+          "name": "Disabled Height Field",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {HeightField} from \"@terreno/ui\";\n\n<HeightField />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Sandboxed preview of agent HTML. Web uses an empty iframe sandbox. Native turns JavaScript off.",
+      "hidden": false,
+      "name": "HtmlFrame",
+      "route": "/demo/HtmlFrame",
+      "stories": [
+        {
+          "id": "HtmlFrame / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "HtmlFrame / Invoice",
+          "name": "Invoice",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {HtmlFrame} from \"@terreno/ui\";\n\n<HtmlFrame height=\"md\" html=\"<h1>Invoice</h1>\" title=\"Invoice preview\" />"
+    },
+    {
+      "categories": [
+        "Foundation"
+      ],
+      "description": "Icons are used to visually communicate core actions or information to the user. They are used to represent a particular action or category of information.",
+      "hidden": false,
+      "name": "Icon",
+      "route": "/demo/Icon",
+      "stories": [
+        {
+          "id": "Icon / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Icon / SolidIcons",
+          "name": "SolidIcons",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Icon / IconStyles",
+          "name": "IconStyles",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Icon / IconSizes",
+          "name": "IconSizes",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Icon / CustomIcons",
+          "name": "CustomIcons",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Icon} from \"@terreno/ui\";\n\n<Icon />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Icon buttons allow users to take actions and make choices with a single tap.",
+      "hidden": false,
+      "name": "IconButton",
+      "route": "/demo/IconButton",
+      "stories": [
+        {
+          "id": "IconButton / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "IconButton / Variants",
+          "name": "Variants",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "IconButton / States",
+          "name": "States",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "IconButton / Sizes",
+          "name": "Sizes",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "IconButton / Confirmation",
+          "name": "Confirmation",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "IconButton / WithToolTip",
+          "name": "WithToolTip",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "IconButton / Loading",
+          "name": "Loading",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "IconButton / Indicator",
+          "name": "Indicator",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "IconButton / Navigation",
+          "name": "Navigation",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {IconButton} from \"@terreno/ui\";\n\n<IconButton />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Remote image with required width via naturalWidth or fullWidth.",
+      "hidden": false,
+      "name": "Image",
+      "route": "/demo/Image",
+      "stories": [
+        {
+          "id": "Image / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Image / Contain",
+          "name": "Contain",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Image} from \"@terreno/ui\";\n\n<Image />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "React Native ImageBackground wrapper for overlaying UI on a photo.",
+      "hidden": false,
+      "name": "ImageBackground",
+      "route": "/demo/ImageBackground",
+      "stories": [
+        {
+          "id": "ImageBackground / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ImageBackground / Caption",
+          "name": "Caption",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ImageBackground} from \"@terreno/ui\";\n\n<ImageBackground />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "ⓘ control that opens a dismissible help modal.",
+      "hidden": false,
+      "name": "InfoModalIcon",
+      "route": "/demo/InfoModalIcon",
+      "stories": [
+        {
+          "id": "InfoModalIcon / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "InfoModalIcon / WithSubtitle",
+          "name": "WithSubtitle",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {InfoModalIcon} from \"@terreno/ui\";\n\n<InfoModalIcon />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Inline help that shows tooltip copy.",
+      "hidden": false,
+      "name": "InfoTooltipButton",
+      "route": "/demo/InfoTooltipButton",
+      "stories": [
+        {
+          "id": "InfoTooltipButton / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "InfoTooltipButton / Long",
+          "name": "Long",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {InfoTooltipButton} from \"@terreno/ui\";\n\n<InfoTooltipButton />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Single-series line chart drawn with owned SVG. Press or hover a point for `{label}: {value}`. Empty data shows empty copy; loading shows a spinner.",
+      "hidden": false,
+      "name": "LineChart",
+      "route": "/demo/LineChart",
+      "stories": [
+        {
+          "id": "LineChart / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LineChart / Default",
+          "name": "Default",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LineChart / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LineChart / Loading",
+          "name": "Loading",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LineChart / Tooltip",
+          "name": "Tooltip",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {LineChart} from \"@terreno/ui\";\n\n<LineChart />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "",
+      "hidden": false,
+      "name": "Link",
+      "route": "/demo/Link",
+      "stories": [
+        {
+          "id": "Link / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Link / Link",
+          "name": "Link",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Text} from \"@terreno/ui\";\n\n<Text />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Account security card listing each sign-in provider as linked (email and linked date) or not, with Link and a confirmed Unlink. Unlink is disabled with an explanation when it would remove the user's last way to sign in. Presentational: it reports onLink(providerId) and onUnlink(providerId, account).",
+      "hidden": false,
+      "name": "LinkedAccountsCard",
+      "route": "/demo/LinkedAccountsCard",
+      "stories": [
+        {
+          "id": "LinkedAccountsCard / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LinkedAccountsCard / Link and unlink",
+          "name": "Link and unlink",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LinkedAccountsCard / Last sign-in method",
+          "name": "Last sign-in method",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LinkedAccountsCard / Generic provider",
+          "name": "Generic provider",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LinkedAccountsCard / Error",
+          "name": "Error",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {LinkedAccountsCard} from \"@terreno/ui\";\n\n// The Better Auth client resolves {data, error} rather than throwing; throw so the card shows it.\n<LinkedAccountsCard\n  accounts={accounts}\n  providers={[{id: \"google\"}, {id: \"github\"}]}\n  onLink={async (providerId) => {\n    const {error} = await authClient.linkSocial({provider: providerId, callbackURL});\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't link that account.\");\n    }\n  }}\n  onUnlink={async (_providerId, account) => {\n    const {error} = await authClient.unlinkAccount({accountId: account.id});\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't unlink that account.\");\n    }\n  }}\n/>"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "List/detail layout: stacked on phones, two panes on tablets.",
+      "hidden": false,
+      "name": "ListDetailLayout",
+      "route": "/demo/ListDetailLayout",
+      "stories": [
+        {
+          "id": "ListDetailLayout / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ListDetailIndex, ListDetailLayout} from \"@terreno/ui\";\n\n// app/mail/_layout.tsx\n<ListDetailLayout\n  detailHref={(id) => `/mail/${id}`}\n  indexHref=\"/mail\"\n  list={<MailList />}\n/>\n\n// app/mail/index.tsx\n<ListDetailIndex />"
+    },
+    {
+      "categories": [
+        "Pattern",
+        "Form"
+      ],
+      "description": "Login screen with email/password, outline method pills, a continue-as list, and one feedback banner. Presentational: it renders what it is given.",
+      "hidden": false,
+      "name": "LoginScreen",
+      "route": "/demo/LoginScreen",
+      "stories": [
+        {
+          "id": "LoginScreen / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / Returning user",
+          "name": "Returning user",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / First visit",
+          "name": "First visit",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / Sign in another way",
+          "name": "Sign in another way",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / Edit accounts",
+          "name": "Edit accounts",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / Continue with email",
+          "name": "Continue with email",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / Signing in",
+          "name": "Signing in",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / Sign-in cancelled",
+          "name": "Sign-in cancelled",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / Account not linked",
+          "name": "Account not linked",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / Wrong password",
+          "name": "Wrong password",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / With providers",
+          "name": "With providers",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / Last used passkey",
+          "name": "Last used passkey",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "LoginScreen / Continue as",
+          "name": "Continue as",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {LoginScreen} from \"@terreno/ui\";\n\n<LoginScreen />"
+    },
+    {
+      "categories": [
+        "Form"
+      ],
+      "description": "A side-by-side markdown editor with a text input on the left and a live preview on the right. Useful for editing rich text content in admin panels and forms.",
+      "hidden": false,
+      "name": "Markdown editor field",
+      "route": "/demo/Markdown%20editor%20field",
+      "stories": [
+        {
+          "id": "Markdown editor field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Markdown editor field / Default",
+          "name": "Default",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Markdown editor field / WithHelperText",
+          "name": "WithHelperText",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Markdown editor field / WithError",
+          "name": "WithError",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Markdown editor field / Disabled",
+          "name": "Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {MarkdownEditorField} from \"@terreno/ui\";\n\n<MarkdownEditorField />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Split markdown source and preview. MarkdownEditorField already demos the field wrapper.",
+      "hidden": false,
+      "name": "MarkdownEditor",
+      "route": "/demo/MarkdownEditor",
+      "stories": [
+        {
+          "id": "MarkdownEditor / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "MarkdownEditor / Disabled",
+          "name": "Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {MarkdownEditor} from \"@terreno/ui\";\n\n<MarkdownEditor />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Render markdown using the design system fonts and colors. Headings map to theme sizes (h1→xl, h2→lg, h3→md, h4→sm).",
+      "hidden": false,
+      "name": "MarkdownView",
+      "route": "/demo/MarkdownView",
+      "stories": [
+        {
+          "id": "MarkdownView / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "MarkdownView / MarkdownView",
+          "name": "MarkdownView",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {MarkdownView} from \"@terreno/ui\";\n\n<MarkdownView />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Native Places autocomplete. Without a key, stories show the fallback field.",
+      "hidden": false,
+      "name": "MobileAddressAutocomplete",
+      "route": "/demo/MobileAddressAutocomplete",
+      "stories": [
+        {
+          "id": "MobileAddressAutocomplete / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "MobileAddressAutocomplete / Disabled",
+          "name": "Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {MobileAddressAutocomplete} from \"@terreno/ui\";\n\n<MobileAddressAutocomplete />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "A Modal displays content that requires user interaction. Modals appear on a layer above the page and therefore block the content underneath",
+      "hidden": false,
+      "name": "Modal",
+      "route": "/demo/Modal",
+      "stories": [
+        {
+          "id": "Modal / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Modal / Modals",
+          "name": "Modals",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Modal} from \"@terreno/ui\";\n\n<Modal />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Also called 'checkbox field'. This component is a list of checkable items. In this case, a user can choose one, many, all, or no options.",
+      "hidden": false,
+      "name": "Multiselect Field",
+      "route": "/demo/Multiselect%20Field",
+      "stories": [
+        {
+          "id": "Multiselect Field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Multiselect Field / Variants",
+          "name": "Variants",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {MultiselectField} from \"@terreno/ui\";\n\n<MultiselectField />"
+    },
+    {
+      "categories": [
+        "Foundation"
+      ],
+      "description": "Lists the Terreno 58 native module baseline with the installed package versions and whether each native module is linked into the running binary. Use it on a fresh dev client to confirm the build carries every module.",
+      "hidden": true,
+      "name": "Native Modules",
+      "route": "/demo/Native%20Modules",
+      "stories": [
+        {
+          "id": "Native Modules / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Native Modules / Native module versions",
+          "name": "Native module versions",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "Open /demo/Native%20Modules in the demo dev client."
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Use the number field to allow a user to input numerical values.",
+      "hidden": false,
+      "name": "Number field",
+      "route": "/demo/Number%20field",
+      "stories": [
+        {
+          "id": "Number field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Number field / Basic Number Field",
+          "name": "Basic Number Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Number field / Number Field with Label",
+          "name": "Number Field with Label",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Number field / Decimal Field",
+          "name": "Decimal Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Number field / Number Field with Error Message",
+          "name": "Number Field with Error Message",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Number field / Disabled Number Field",
+          "name": "Disabled Number Field",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {NumberField} from \"@terreno/ui\";\n\n<NumberField />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Native number wheel inside an ActionSheet. Open and dismiss from the default demo.",
+      "hidden": false,
+      "name": "NumberPickerActionSheet",
+      "route": "/demo/NumberPickerActionSheet",
+      "stories": [
+        {
+          "id": "NumberPickerActionSheet / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "NumberPickerActionSheet / Closed",
+          "name": "Closed",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {NumberPickerActionSheet} from \"@terreno/ui\";\n\n<NumberPickerActionSheet />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Grouped social login buttons with a divider.",
+      "hidden": false,
+      "name": "OAuthButtons",
+      "route": "/demo/OAuthButtons",
+      "stories": [
+        {
+          "id": "OAuthButtons / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "OAuthButtons / Disabled",
+          "name": "Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {OAuthButtons} from \"@terreno/ui\";\n\n<OAuthButtons />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Offline and syncing banners. Renders nothing when online and idle.",
+      "hidden": false,
+      "name": "OfflineBanner",
+      "route": "/demo/OfflineBanner",
+      "stories": [
+        {
+          "id": "OfflineBanner / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "OfflineBanner / Idle",
+          "name": "Idle",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "OfflineBanner / Syncing",
+          "name": "Syncing",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {OfflineBanner} from \"@terreno/ui\";\n\n<OfflineBanner />"
+    },
+    {
+      "categories": [
+        "Foundation"
+      ],
+      "description": "Loads backend OpenAPI metadata and exposes model field descriptions through useOpenAPISpec.",
+      "hidden": false,
+      "name": "OpenAPI Context",
+      "route": "/demo/OpenAPI%20Context",
+      "stories": [
+        {
+          "id": "OpenAPI Context / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "OpenAPI Context / Field metadata",
+          "name": "Field metadata",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {OpenAPIProvider, useOpenAPISpec} from \"@terreno/ui\";\n\n<OpenAPIProvider url=\"/openapi.json\">{children}</OpenAPIProvider>"
+    },
+    {
+      "categories": [
+        "Form"
+      ],
+      "description": "One-time code input with a cell per digit. Pasting or autofilling a whole code fills every cell, backspace steps back a cell, and onComplete fires when every cell holds a digit.",
+      "hidden": false,
+      "name": "OtpField",
+      "route": "/demo/OtpField",
+      "stories": [
+        {
+          "id": "OtpField / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "OtpField / Six digits",
+          "name": "Six digits",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "OtpField / Four digits",
+          "name": "Four digits",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "OtpField / Error",
+          "name": "Error",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "OtpField / Disabled",
+          "name": "Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {OtpField} from \"@terreno/ui\";\n\n<OtpField autoFocus onComplete={(code) => verify(code)} />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Page is a full-screen layout container with an optional header, footer, back/close buttons, and loading state. It handles scrolling, keyboard avoidance, and max-width centering.",
+      "hidden": false,
+      "name": "Page",
+      "route": "/demo/Page",
+      "stories": [
+        {
+          "id": "Page / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Page / LoadingBoolean",
+          "name": "LoadingBoolean",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Page / LoadingText",
+          "name": "LoadingText",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Page} from \"@terreno/ui\";\n\n<Page />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Break large sets of content into smaller, manageable pages. Used primarily in the staff portal to parse large tables.",
+      "hidden": false,
+      "name": "Pagination",
+      "route": "/demo/Pagination",
+      "stories": [
+        {
+          "id": "Pagination / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Pagination / PaginationSizes",
+          "name": "PaginationSizes",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Pagination / PaginationMore",
+          "name": "PaginationMore",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Pagination} from \"@terreno/ui\";\n\n<Pagination />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Account security card listing the user's passkeys with their created and last-used dates and a \"Synced\" badge for backed-up ones. Add asks for an optional name, Rename edits it in a dialog, and Remove asks for confirmation. supported={false} hides Add and explains that the device can't create passkeys. Presentational: it reports onAdd(name?), onRename(id, name) and onRemove(passkey).",
+      "hidden": false,
+      "name": "PasskeysCard",
+      "route": "/demo/PasskeysCard",
+      "stories": [
+        {
+          "id": "PasskeysCard / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "PasskeysCard / Add, rename and remove",
+          "name": "Add, rename and remove",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "PasskeysCard / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "PasskeysCard / Unsupported device",
+          "name": "Unsupported device",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "PasskeysCard / Error",
+          "name": "Error",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {PasskeysCard} from \"@terreno/ui\";\n\n// The Better Auth client resolves {data, error} rather than throwing; throw so the card shows it.\n<PasskeysCard\n  passkeys={passkeys}\n  onAdd={async (name) => {\n    const {error} = await authClient.passkey.addPasskey({name});\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't add a passkey.\");\n    }\n  }}\n  onRename={async (id, name) => {\n    const {error} = await authClient.passkey.updatePasskey({id, name});\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't rename that passkey.\");\n    }\n  }}\n  onRemove={async (passkey) => {\n    const {error} = await authClient.passkey.deletePasskey({id: passkey.id});\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't remove that passkey.\");\n    }\n  }}\n/>"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "A form field that allows the user to enter a protected password.",
+      "hidden": false,
+      "name": "Password field",
+      "route": "/demo/Password%20field",
+      "stories": [
+        {
+          "id": "Password field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {PasswordField} from \"@terreno/ui\";\n\n<PasswordField />"
+    },
+    {
+      "categories": [
+        "Pattern",
+        "Form"
+      ],
+      "description": "Account security card for the password. With a password it shows \"Change password\" (current, new, confirm, and an optional \"Sign out of other devices\"); without one it shows \"Set a password\" (new and confirm). Validates length and confirmation inline and reports through onSubmit.",
+      "hidden": false,
+      "name": "PasswordCard",
+      "route": "/demo/PasswordCard",
+      "stories": [
+        {
+          "id": "PasswordCard / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "PasswordCard / Change password",
+          "name": "Change password",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "PasswordCard / Set a password",
+          "name": "Set a password",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "PasswordCard / Error",
+          "name": "Error",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "PasswordCard / Loading",
+          "name": "Loading",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {PasswordCard} from \"@terreno/ui\";\n\n<PasswordCard hasPassword={hasPassword} onSubmit={({mode, currentPassword, newPassword, revokeOtherSessions}) => (mode === \"change\" ? changePassword({currentPassword, newPassword, revokeOtherSessions}) : setPassword({newPassword}))} />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Checklist of password rules with met/unmet icons.",
+      "hidden": false,
+      "name": "PasswordRequirements",
+      "route": "/demo/PasswordRequirements",
+      "stories": [
+        {
+          "id": "PasswordRequirements / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "PasswordRequirements / Unmet",
+          "name": "Unmet",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {PasswordRequirements} from \"@terreno/ui\";\n\n<PasswordRequirements />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Use the phone number field to allow a user to input a valid phone number.",
+      "hidden": false,
+      "name": "Phone number field",
+      "route": "/demo/Phone%20number%20field",
+      "stories": [
+        {
+          "id": "Phone number field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Phone number field / Phone Number Field",
+          "name": "Phone Number Field",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {EmailField} from \"@terreno/ui\";\n\n<EmailField />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Popover previews a single document next to the thing that references it: a header with the document title and date, the document body, and a footer with an Open action and optional thumbs up / thumbs down feedback. It renders a loading spinner or a retryable error message based on status. Positioning is left to the consumer.",
+      "hidden": false,
+      "name": "Popover",
+      "route": "/demo/Popover",
+      "stories": [
+        {
+          "id": "Popover / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Popover / Document States",
+          "name": "Document States",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Popover / Without Footer Actions",
+          "name": "Without Footer Actions",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Popover} from \"@terreno/ui\";\n\n<Popover />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Unlabeled radio glyph used inside RadioField.",
+      "hidden": false,
+      "name": "Radio",
+      "route": "/demo/Radio",
+      "stories": [
+        {
+          "id": "Radio / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Radio / Selected",
+          "name": "Selected",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Radio} from \"@terreno/ui\";\n\n<Radio />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Radio fields are used for selecting only 1 item from a list of 2 or more items. If you have a binary choice, consider using checkboxes or toggles instead.",
+      "hidden": false,
+      "name": "Radio field",
+      "route": "/demo/Radio%20field",
+      "stories": [
+        {
+          "id": "Radio field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Radio field / Left Text",
+          "name": "Left Text",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Radio field / Right Text",
+          "name": "Right Text",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {RadioField} from \"@terreno/ui\";\n\n<RadioField />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Compact KPI tile with a formatted value and optional solid-current/dotted-comparison sparkline.",
+      "hidden": false,
+      "name": "Scorecard",
+      "route": "/demo/Scorecard",
+      "stories": [
+        {
+          "id": "Scorecard / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Scorecard / Comparison",
+          "name": "Comparison",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Scorecard / String value",
+          "name": "String value",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Scorecard} from \"@terreno/ui\";\n\n<Scorecard\n  title=\"Cost\"\n  value={569}\n  formatValue={(value) => `$${value}`}\n  sparklineData={[{label: \"Mon\", value: 92}, {label: \"Tue\", value: 108}]}\n/>"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "A horizontal divider used to separate content sections. Provides visual separation between different groups of content within a container.",
+      "hidden": false,
+      "name": "SectionDivider",
+      "route": "/demo/SectionDivider",
+      "stories": [
+        {
+          "id": "SectionDivider / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SectionDivider / Basic",
+          "name": "Basic",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SectionDivider / InCard",
+          "name": "InCard",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SectionDivider / InList",
+          "name": "InList",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SectionDivider / Spacing",
+          "name": "Spacing",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SectionDivider} from \"@terreno/ui\";\n\n<SectionDivider />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "SegmentedControl may be used to group multiple selections. The controls display the current state and related state. ",
+      "hidden": false,
+      "name": "Segmented control",
+      "route": "/demo/Segmented%20control",
+      "stories": [
+        {
+          "id": "Segmented control / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Segmented control / Default",
+          "name": "Default",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Segmented control / Large",
+          "name": "Large",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Segmented control / Overflow",
+          "name": "Overflow",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Segmented control / WithBadges",
+          "name": "WithBadges",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Segmented control / ScrollingWithBadges",
+          "name": "ScrollingWithBadges",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SegmentedControl} from \"@terreno/ui\";\n\n<SegmentedControl />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Displays a list of options. Uses a custom dropdown with optional search on web and native (centered modal on Android).",
+      "hidden": false,
+      "name": "Select field",
+      "route": "/demo/Select%20field",
+      "stories": [
+        {
+          "id": "Select field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Select field / Select Field Examples",
+          "name": "Select Field Examples",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Select field / Many options (150)",
+          "name": "Many options (150)",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Select field / Searchable dropdown",
+          "name": "Searchable dropdown",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SelectField} from \"@terreno/ui\";\n\n<SelectField />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "SelectBadge is an interactive badge that can open a dropdown with selectable options.",
+      "hidden": false,
+      "name": "SelectBadge",
+      "route": "/demo/SelectBadge",
+      "stories": [
+        {
+          "id": "SelectBadge / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SelectBadge / Badge vs SelectBadge",
+          "name": "Badge vs SelectBadge",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SelectBadge / SelectBadges",
+          "name": "SelectBadges",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SelectBadge} from \"@terreno/ui\";\n\n<SelectBadge />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Account security card listing signed-in sessions: device and browser parsed from the user agent, location and IP when known, \"Signed in\" (createdAt) and \"Last refreshed\" (updatedAt) as relative times that update every minute. Better Auth moves updatedAt only once per session.updateAge, so it is not shown as live activity. The current session comes first, marked \"This device\" and \"Active now\", and has no Sign out button. \"Sign out everywhere else\" asks for confirmation and is disabled when no other session exists. Presentational: it reports onRevoke(session) and onRevokeOthers().",
+      "hidden": false,
+      "name": "SessionsCard",
+      "route": "/demo/SessionsCard",
+      "stories": [
+        {
+          "id": "SessionsCard / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SessionsCard / Sign out sessions",
+          "name": "Sign out sessions",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SessionsCard / Only this device",
+          "name": "Only this device",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SessionsCard / Error",
+          "name": "Error",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SessionsCard} from \"@terreno/ui\";\n\n// The Better Auth client resolves {data, error} rather than throwing; throw so the card shows it.\n<SessionsCard\n  sessions={sessions}\n  currentSessionId={session.id}\n  onRevoke={async (revoked) => {\n    if (!revoked.token) {\n      throw new Error(\"This session can't be signed out.\");\n    }\n    const {error} = await authClient.revokeSession({token: revoked.token});\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't sign out that session.\");\n    }\n  }}\n  onRevokeOthers={async () => {\n    const {error} = await authClient.revokeOtherSessions();\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't sign out your other sessions.\");\n    }\n  }}\n/>"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Side drawers function like the Material navigation drawer. They open up a surface that allows the system to display information, navigation, or other content.",
+      "hidden": false,
+      "name": "Side drawer",
+      "route": "/demo/Side%20drawer",
+      "stories": [
+        {
+          "id": "Side drawer / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Side drawer / Left",
+          "name": "Left",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Side drawer / Right",
+          "name": "Right",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SideDrawer} from \"@terreno/ui\";\n\n<SideDrawer />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Custom expo-router navigator providing sidebar navigation. On web it renders a collapsed icon rail that expands on hover. On mobile it renders a hamburger-triggered slide-in drawer. Use in _layout.tsx files to get file-based routing with a sidebar.",
+      "hidden": false,
+      "name": "Sidebar navigation (expo-router)",
+      "route": "/demo/Sidebar%20navigation%20(expo-router)",
+      "stories": [
+        {
+          "id": "Sidebar navigation (expo-router) / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Sidebar navigation (expo-router) / LiveDemo",
+          "name": "LiveDemo",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SidebarNavigation} from \"@terreno/ui\";\n\n<SidebarNavigation />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Standalone sidebar panel without expo-router dependency. Renders a collapsible icon rail on web that expands on hover, and a hamburger-triggered slide-in drawer on mobile. Use this when you need sidebar navigation outside of an expo-router layout context.",
+      "hidden": false,
+      "name": "Sidebar navigation (non-expo)",
+      "route": "/demo/Sidebar%20navigation%20(non-expo)",
+      "stories": [
+        {
+          "id": "Sidebar navigation (non-expo) / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Sidebar navigation (non-expo) / Default",
+          "name": "Default",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Sidebar navigation (non-expo) / Minimal",
+          "name": "Minimal",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Sidebar navigation (non-expo) / ManyItems",
+          "name": "ManyItems",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SidebarNavigationPanel} from \"@terreno/ui\";\n\n<SidebarNavigationPanel />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Raw signature canvas used inside SignatureField.",
+      "hidden": false,
+      "name": "Signature",
+      "route": "/demo/Signature",
+      "stories": [
+        {
+          "id": "Signature / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Signature / FullWidth",
+          "name": "FullWidth",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Signature} from \"@terreno/ui\";\n\n<Signature />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Lets a user sign by drawing or by typing their name and choosing a font, chosen via a Draw/Type toggle. Works the same on web and mobile and emits a discriminated value the consumer can persist and re-render.",
+      "hidden": false,
+      "name": "Signature capture field",
+      "route": "/demo/Signature%20capture%20field",
+      "stories": [
+        {
+          "id": "Signature capture field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Signature capture field / Signature Capture Field",
+          "name": "Signature Capture Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Signature capture field / Draw Mode First",
+          "name": "Draw Mode First",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Signature capture field / Signature Capture Field With Error",
+          "name": "Signature Capture Field With Error",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Signature capture field / Signature Capture Field Disabled",
+          "name": "Signature Capture Field Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SignatureCaptureField} from \"@terreno/ui\";\n\n<SignatureCaptureField />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "The signature field allows a signature input from the user.",
+      "hidden": false,
+      "name": "Signature field",
+      "route": "/demo/Signature%20field",
+      "stories": [
+        {
+          "id": "Signature field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Signature field / Basic Signature Field",
+          "name": "Basic Signature Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Signature field / Completed Signature Field",
+          "name": "Completed Signature Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Signature field / Signature Field Disabled",
+          "name": "Signature Field Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Signature field / Error Signature Field",
+          "name": "Error Signature Field",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SignatureField} from \"@terreno/ui\";\n\n<SignatureField />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Full sign-up form. LoginScreen already covers auth chrome; this is the create-account path.",
+      "hidden": false,
+      "name": "SignUpScreen",
+      "route": "/demo/SignUpScreen",
+      "stories": [
+        {
+          "id": "SignUpScreen / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SignUpScreen / WithOauth",
+          "name": "WithOauth",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SignUpScreen} from \"@terreno/ui\";\n\n<SignUpScreen />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Any agent ask as a small-screen card: its title, its question, and up to three buttons that each send an exact answer. For watch-sized and other narrow layouts; native watch apps render the same `simple` JSON themselves.",
+      "hidden": false,
+      "name": "SimpleAskCard",
+      "route": "/demo/SimpleAskCard",
+      "stories": [
+        {
+          "id": "SimpleAskCard / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SimpleAskCard / Every fixture",
+          "name": "Every fixture",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SimpleAskCard} from \"@terreno/ui\";\n\n<SimpleAskCard card={pendingAsk.simple} onPress={handleButtonPress} />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Public ModalSheet export wrapping Modalize. Open and dismiss from the default demo.",
+      "hidden": false,
+      "name": "SimpleContent",
+      "route": "/demo/SimpleContent",
+      "stories": [
+        {
+          "id": "SimpleContent / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SimpleContent / Copy",
+          "name": "Copy",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SimpleContent} from \"@terreno/ui\";\n\n<SimpleContent />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Placeholder shapes shown while content loads.",
+      "hidden": false,
+      "name": "Skeleton",
+      "route": "/demo/Skeleton",
+      "stories": [
+        {
+          "id": "Skeleton / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Skeleton / Shapes",
+          "name": "Shapes",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Skeleton / Animations",
+          "name": "Animations",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Skeleton / BoxLoading",
+          "name": "BoxLoading",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Skeleton / CardLoading",
+          "name": "CardLoading",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Skeleton / CustomComponent",
+          "name": "CustomComponent",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Box, SkeletonList} from \"@terreno/ui\";\n\n<Box loading={isLoading} loadingComponent={<SkeletonList rows={3} />}>\n  {rows}\n</Box>"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Use the slider component to allow users to select a numeric value from a range by dragging a thumb along a track.",
+      "hidden": false,
+      "name": "Slider",
+      "route": "/demo/Slider",
+      "stories": [
+        {
+          "id": "Slider / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Slider / Basic Slider",
+          "name": "Basic Slider",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Slider / Slider with Box Shadow",
+          "name": "Slider with Box Shadow",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Slider / Slider with Emojis",
+          "name": "Slider with Emojis",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Slider / Slider with Value",
+          "name": "Slider with Value",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Slider / Slider with Icons",
+          "name": "Slider with Icons",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Slider / Slider with Labels",
+          "name": "Slider with Labels",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Slider / Slider with Inline Labels",
+          "name": "Slider with Inline Labels",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Slider} from \"@terreno/ui\";\n\n<Slider />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Branded OAuth login button for Google, GitHub, and Apple. Primary uses provider colors; outline uses a light background.",
+      "hidden": false,
+      "name": "SocialLoginButton",
+      "route": "/demo/SocialLoginButton",
+      "stories": [
+        {
+          "id": "SocialLoginButton / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SocialLoginButton / Providers",
+          "name": "Providers",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SocialLoginButton / Outline",
+          "name": "Outline",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SocialLoginButton / States",
+          "name": "States",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SocialLoginButton} from \"@terreno/ui\";\n\n<SocialLoginButton />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Plot-only line for a KPI. The solid line is the current period and the dotted line is the previous period, scaled to the data range.",
+      "hidden": false,
+      "name": "SparklineChart",
+      "route": "/demo/SparklineChart",
+      "stories": [
+        {
+          "id": "SparklineChart / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SparklineChart / Comparison",
+          "name": "Comparison",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SparklineChart / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SparklineChart} from \"@terreno/ui\";\n\n<SparklineChart\n  data={[{label: \"Mon\", value: 92}, {label: \"Tue\", value: 108}]}\n  comparisonData={[{label: \"Mon\", value: 86}, {label: \"Tue\", value: 94}]}\n/>"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "This is a microcomponent that’s used to indicate that the system is loading information. It can be used on a loading surface or on a button.",
+      "hidden": false,
+      "name": "Spinner",
+      "route": "/demo/Spinner",
+      "stories": [
+        {
+          "id": "Spinner / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Spinner / SpinnerVariations",
+          "name": "SpinnerVariations",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Spinner} from \"@terreno/ui\";\n\n<Spinner />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Master-detail layout. On large screens the list and detail sit side by side. On small screens, selecting a list item replaces the list with the detail pane. On web, opt in to a minimum column width, a labeled narrow pager, or a custom shrink width.",
+      "hidden": false,
+      "name": "SplitPage",
+      "route": "/demo/SplitPage",
+      "stories": [
+        {
+          "id": "SplitPage / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SplitPage / Loading",
+          "name": "Loading",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SplitPage / OptInLayouts",
+          "name": "OptInLayouts",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SplitPage / NarrowBelowWidth",
+          "name": "NarrowBelowWidth",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SplitPage / Tall desktop columns",
+          "name": "Tall desktop columns",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SplitPage / Tall min-width columns",
+          "name": "Tall min-width columns",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SplitPage / Tall segmented columns",
+          "name": "Tall segmented columns",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SplitPage / Bounded internal scroll",
+          "name": "Bounded internal scroll",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SplitPage / Min-width horizontal scroll",
+          "name": "Min-width horizontal scroll",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SplitPage / Narrow labeled scroll",
+          "name": "Narrow labeled scroll",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SplitPage / Narrow dotted scroll",
+          "name": "Narrow dotted scroll",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SplitPage} from \"@terreno/ui\";\n\n<SplitPage />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Onboarding page swiper used by SignUpScreen.",
+      "hidden": false,
+      "name": "Swiper",
+      "route": "/demo/Swiper",
+      "stories": [
+        {
+          "id": "Swiper / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Swiper / Empty",
+          "name": "Empty",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Swiper} from \"@terreno/ui\";\n\n<Swiper />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Compact local-first sync chrome: queue, conflicts, offline.",
+      "hidden": false,
+      "name": "SyncStatusBanner",
+      "route": "/demo/SyncStatusBanner",
+      "stories": [
+        {
+          "id": "SyncStatusBanner / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SyncStatusBanner / Offline",
+          "name": "Offline",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "SyncStatusBanner / Offline (grace period)",
+          "name": "Offline (grace period)",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {SyncStatusBanner} from \"@terreno/ui\";\n\n<SyncStatusBanner />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "In this case, Table is a pattern, not a component. Build a table by sorting the table component items into rows. Each row should have an alternating color.",
+      "hidden": false,
+      "name": "Table",
+      "route": "/demo/Table",
+      "stories": [
+        {
+          "id": "Table / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Table / Standard",
+          "name": "Standard",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Table / SortableExpandable",
+          "name": "SortableExpandable",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Table} from \"@terreno/ui\";\n\n<Table />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Use the table badges to create easily scannable tags for a record.",
+      "hidden": false,
+      "name": "Table badge",
+      "route": "/demo/Table%20badge",
+      "stories": [
+        {
+          "id": "Table badge / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Table badge / States",
+          "name": "States",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Table} from \"@terreno/ui\";\n\n<Table />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Use the table boolean to create easily scannable binary information for a user.",
+      "hidden": false,
+      "name": "Table boolean",
+      "route": "/demo/Table%20boolean",
+      "stories": [
+        {
+          "id": "Table boolean / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Table boolean / States",
+          "name": "States",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TableBoolean} from \"@terreno/ui\";\n\n<TableBoolean />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "This field displays a date. There are two kinds, annotated and default. The annotated date shows an annotation - ex, '10 days ago'.",
+      "hidden": false,
+      "name": "Table date",
+      "route": "/demo/Table%20date",
+      "stories": [
+        {
+          "id": "Table date / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Table date / Annotations",
+          "name": "Annotations",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TableDate} from \"@terreno/ui\";\n\n<TableDate />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "The table icon button is an interactive element that allows the user to edit record rows, open drawers, and close them.",
+      "hidden": false,
+      "name": "Table icon button",
+      "route": "/demo/Table%20icon%20button",
+      "stories": [
+        {
+          "id": "Table icon button / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Table icon button / States",
+          "name": "States",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TableIconButton} from \"@terreno/ui\";\n\n<TableIconButton />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Use this component to display a number on the table that’s NOT a date or a currency.",
+      "hidden": false,
+      "name": "Table number",
+      "route": "/demo/Table%20number",
+      "stories": [
+        {
+          "id": "Table number / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Table number / TableNumber",
+          "name": "TableNumber",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TableNumber} from \"@terreno/ui\";\n\n<TableNumber />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "This component adds a single line of text to the table.",
+      "hidden": false,
+      "name": "Table Text",
+      "route": "/demo/Table%20Text",
+      "stories": [
+        {
+          "id": "Table Text / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Table Text / Variants",
+          "name": "Variants",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TableText} from \"@terreno/ui\";\n\n<TableText />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "This component populates the titles for each table column. They’re ordered by width.",
+      "hidden": false,
+      "name": "Table title",
+      "route": "/demo/Table%20title",
+      "stories": [
+        {
+          "id": "Table title / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Table title / Example",
+          "name": "Example",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TableTitle} from \"@terreno/ui\";\n\n<TableTitle />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "This element allows the user to see information and interact with an icon to edit it. See the pattern here.",
+      "hidden": false,
+      "name": "Tap to edit",
+      "route": "/demo/Tap%20to%20edit",
+      "stories": [
+        {
+          "id": "Tap to edit / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Tap to edit / Tap to edit",
+          "name": "Tap to edit",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TapToEdit} from \"@terreno/ui\";\n\n<TapToEdit />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "",
+      "hidden": false,
+      "name": "Text",
+      "route": "/demo/Text",
+      "stories": [
+        {
+          "id": "Text / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text / Texts",
+          "name": "Texts",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text / Truncate",
+          "name": "Truncate",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text / TextLinks",
+          "name": "TextLinks",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Text} from \"@terreno/ui\";\n\n<Text />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Use the text area form field to allow the user to enter multiple lines of text.",
+      "hidden": false,
+      "name": "Text area",
+      "route": "/demo/Text%20area",
+      "stories": [
+        {
+          "id": "Text area / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text area / TextArea",
+          "name": "TextArea",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text area / WithLabelTextArea",
+          "name": "WithLabelTextArea",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text area / TextAreaDisabled",
+          "name": "TextAreaDisabled",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text area / TextAreaErrored",
+          "name": "TextAreaErrored",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TextArea} from \"@terreno/ui\";\n\n<TextArea />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Use the text field to allow a user to input a single line of text.",
+      "hidden": false,
+      "name": "Text field",
+      "route": "/demo/Text%20field",
+      "stories": [
+        {
+          "id": "Text field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text field / Basic Text Field",
+          "name": "Basic Text Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text field / Text Field with Label",
+          "name": "Text Field with Label",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text field / Text Field with Helper Text",
+          "name": "Text Field with Helper Text",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text field / Text Field with Error Message",
+          "name": "Text Field with Error Message",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text field / Password Text Field",
+          "name": "Password Text Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text field / Password Text Field without Show/Hide",
+          "name": "Password Text Field without Show/Hide",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Text field / Disabled Text Field",
+          "name": "Disabled Text Field",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TextField} from \"@terreno/ui\";\n\n<TextField />"
+    },
+    {
+      "categories": [
+        "Foundation"
+      ],
+      "description": "Theme",
+      "hidden": false,
+      "name": "Theme",
+      "route": "/demo/Theme",
+      "stories": [
+        {
+          "id": "Theme / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Theme / ThemeFont",
+          "name": "ThemeFont",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Theme / ThemeComponent",
+          "name": "ThemeComponent",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Theme / ThemeField",
+          "name": "ThemeField",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Box} from \"@terreno/ui\";\n\n<Box />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "ThumbsUpDownFeedback is a thumbs up / thumbs down pair for collecting a single positive or negative reaction, e.g. on an AI generated response. Pressing the selected option again clears the selection.",
+      "hidden": false,
+      "name": "ThumbsUpDownFeedback",
+      "route": "/demo/ThumbsUpDownFeedback",
+      "stories": [
+        {
+          "id": "ThumbsUpDownFeedback / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ThumbsUpDownFeedback / Binary Feedback",
+          "name": "Binary Feedback",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ThumbsUpDownFeedback / Inline Feedback Prompt",
+          "name": "Inline Feedback Prompt",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ThumbsUpDownFeedback / With Comment",
+          "name": "With Comment",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ThumbsUpDownFeedback} from \"@terreno/ui\";\n\n<ThumbsUpDownFeedback />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Toasts are brief and small messages that overlay content, but do not block the user’s flow, as they are out of the way and ephemeral.",
+      "hidden": false,
+      "name": "Toast",
+      "route": "/demo/Toast",
+      "stories": [
+        {
+          "id": "Toast / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Toast / Toasts",
+          "name": "Toasts",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Toast} from \"@terreno/ui\";\n\n<Toast />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Tooltip is a floating text label that succinctly describes the function of an interactive element, typically Icon Button. ",
+      "hidden": false,
+      "name": "Tooltip",
+      "route": "/demo/Tooltip",
+      "stories": [
+        {
+          "id": "Tooltip / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Tooltip / Positions",
+          "name": "Positions",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Tooltip / IncludeArrows",
+          "name": "IncludeArrows",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Tooltip / AroundText",
+          "name": "AroundText",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Tooltip} from \"@terreno/ui\";\n\n<Tooltip />"
+    },
+    {
+      "categories": [
+        "Pattern",
+        "Form"
+      ],
+      "description": "Second sign-in step: an authenticator code or a backup code, with Trust this device checked by default. Presentational: it reports {code, kind, trustDevice} through onSubmit.",
+      "hidden": false,
+      "name": "TwoFactorChallengeScreen",
+      "route": "/demo/TwoFactorChallengeScreen",
+      "stories": [
+        {
+          "id": "TwoFactorChallengeScreen / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "TwoFactorChallengeScreen / Authenticator code",
+          "name": "Authenticator code",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "TwoFactorChallengeScreen / Wrong code",
+          "name": "Wrong code",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "TwoFactorChallengeScreen / Backup code",
+          "name": "Backup code",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "TwoFactorChallengeScreen / Loading",
+          "name": "Loading",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TwoFactorChallengeScreen} from \"@terreno/ui\";\n\n<TwoFactorChallengeScreen onSubmit={({code, kind, trustDevice}) => verify({code, kind, trustDevice})} trustDeviceDays={30} />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Account security card that turns authenticator-app two-factor authentication on and off. Turning on walks through four steps: confirm the password, scan a QR code (or type the setup key under it), enter a code with OtpField, then save the backup codes (copy, and download on web or share on native), with Finish gated on \"I saved these backup codes\". Once on, it offers new backup codes (password, then the new codes with the same gate) and Turn off (password, then a destructive confirm), and warns when fewer than 3 backup codes remain. Presentational: it reports onStartEnroll(password?), onVerify(code), onRegenerateBackupCodes(password?) and onDisable(password?).",
+      "hidden": false,
+      "name": "TwoFactorSettingsCard",
+      "route": "/demo/TwoFactorSettingsCard",
+      "stories": [
+        {
+          "id": "TwoFactorSettingsCard / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "TwoFactorSettingsCard / Turn on, new codes and turn off",
+          "name": "Turn on, new codes and turn off",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "TwoFactorSettingsCard / Low on backup codes",
+          "name": "Low on backup codes",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "TwoFactorSettingsCard / No password yet",
+          "name": "No password yet",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "TwoFactorSettingsCard / Passwordless server",
+          "name": "Passwordless server",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TwoFactorSettingsCard, hasPasswordCredential} from \"@terreno/ui\";\n\n// The Better Auth client resolves {data, error} rather than throwing; throw so the card shows it.\n<TwoFactorSettingsCard\n  enabled={Boolean(session.data?.user.twoFactorEnabled)}\n  hasPassword={hasPasswordCredential(accounts)}\n  onStartEnroll={async (password) => {\n    const {data, error} = await authClient.twoFactor.enable({password: password ?? \"\"});\n    // enable() resolves {method: \"otp\"} for the email/SMS OTP method; only TOTP has a URI.\n    if (error || !data || !(\"totpURI\" in data)) {\n      throw new Error(error?.message ?? \"Couldn't start two-factor setup.\");\n    }\n    return {backupCodes: data.backupCodes, totpURI: data.totpURI};\n  }}\n  onVerify={async (code) => {\n    const {error} = await authClient.twoFactor.verifyTotp({code});\n    if (error) {\n      throw new Error(error.message ?? \"That code didn't work.\");\n    }\n  }}\n  onRegenerateBackupCodes={async (password) => {\n    const {data, error} = await authClient.twoFactor.generateBackupCodes({password: password ?? \"\"});\n    if (error || !data) {\n      throw new Error(error?.message ?? \"Couldn't create new backup codes.\");\n    }\n    return data.backupCodes;\n  }}\n  onDisable={async (password) => {\n    const {error} = await authClient.twoFactor.disable({password: password ?? \"\"});\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't turn off two-factor authentication.\");\n    }\n  }}\n/>"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Lets a user type their name and choose a signature font with a live preview. Works the same on web and mobile, and emits a typed name plus a stable font key for persistence.",
+      "hidden": false,
+      "name": "Typed signature field",
+      "route": "/demo/Typed%20signature%20field",
+      "stories": [
+        {
+          "id": "Typed signature field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Typed signature field / Basic Typed Signature Field",
+          "name": "Basic Typed Signature Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Typed signature field / Prefilled Typed Signature Field",
+          "name": "Prefilled Typed Signature Field",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Typed signature field / Typed Signature Field With Error",
+          "name": "Typed Signature Field With Error",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Typed signature field / Typed Signature Field Disabled",
+          "name": "Typed Signature Field Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {TypedSignatureField} from \"@terreno/ui\";\n\n<TypedSignatureField />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Address field that uses Places when a Google key is present, otherwise a text field.",
+      "hidden": false,
+      "name": "UnifiedAddressAutoCompleteField",
+      "route": "/demo/UnifiedAddressAutoCompleteField",
+      "stories": [
+        {
+          "id": "UnifiedAddressAutoCompleteField / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "UnifiedAddressAutoCompleteField / Disabled",
+          "name": "Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {UnifiedAddressAutoCompleteField} from \"@terreno/ui\";\n\n<UnifiedAddressAutoCompleteField />"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Blocking screen when the installed client is too old.",
+      "hidden": false,
+      "name": "UpgradeRequiredScreen",
+      "route": "/demo/UpgradeRequiredScreen",
+      "stories": [
+        {
+          "id": "UpgradeRequiredScreen / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "UpgradeRequiredScreen / CannotUpdate",
+          "name": "CannotUpdate",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {UpgradeRequiredScreen} from \"@terreno/ui\";\n\n<UpgradeRequiredScreen />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "A component that detects user inactivity by monitoring touch events and keyboard interactions. When the user hasn't interacted with the app for a specified duration, it triggers a callback. This is useful for implementing session timeouts, auto-logout features, or any functionality that depends on user activity state. No demo is available as this component requires app-level integration.",
+      "hidden": false,
+      "name": "UserInactivity",
+      "route": "/demo/UserInactivity",
+      "stories": [
+        {
+          "id": "UserInactivity / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {UserInactivity} from \"@terreno/ui\";\n\n<UserInactivity />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Web Places autocomplete. Without a key, stories show the fallback field.",
+      "hidden": false,
+      "name": "WebAddressAutocomplete",
+      "route": "/demo/WebAddressAutocomplete",
+      "stories": [
+        {
+          "id": "WebAddressAutocomplete / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "WebAddressAutocomplete / Disabled",
+          "name": "Disabled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {WebAddressAutocomplete} from \"@terreno/ui\";\n\n<WebAddressAutocomplete />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Non-blocking release notes banner. Shows the latest release until opened or dismissed, then hides until a newer release ships.",
+      "hidden": false,
+      "name": "WhatsNewBanner",
+      "route": "/demo/WhatsNewBanner",
+      "stories": [
+        {
+          "id": "WhatsNewBanner / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "WhatsNewBanner / SingleRelease",
+          "name": "SingleRelease",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {WhatsNewBanner} from \"@terreno/ui\";\n\n<WhatsNewBanner releases={[{version: \"1.2.0\", date: \"2026-10-13\", body: \"### Added\\n\\n- Bulk edit.\"}]} />"
+    }
+  ],
+  "schemaVersion": 1,
+  "versionsUrl": "https://terreno-demo.netlify.app/versions.json"
+}

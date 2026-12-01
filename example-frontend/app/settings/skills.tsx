@@ -1,3 +1,5 @@
+import type {ApiRequestArgs} from "@terreno/syncdb/api";
+import {useApiMutation} from "@terreno/syncdb/react";
 import {
   Badge,
   BooleanField,
@@ -22,12 +24,13 @@ import {Platform} from "react-native";
 
 import {
   type GetGptSkillsRes,
+  type GptskillsUploadRes,
+  gptskillsUploadRequest,
   useDeleteGptSkillsByIdMutation,
+  useGetAuthMeQuery,
   useGetGptSkillsQuery,
-  useGetMeQuery,
   usePostGptSkillsMutation,
-  usePostGptSkillsUploadMutation,
-} from "@/store/sdk";
+} from "@/store/apiSdk";
 
 type SkillRow = NonNullable<GetGptSkillsRes["data"]>[number];
 
@@ -37,7 +40,7 @@ const SKILL_DOCUMENT_TYPES =
     ? [".md", ".zip", "text/markdown", "application/zip"]
     : ["text/markdown", "text/plain", "application/zip", "application/octet-stream"];
 
-/** The API's `title` from a failed RTK Query call, so errors read the way the server wrote them. */
+/** The API's `title` from a failed request, so errors read the way the server wrote them. */
 const errorTitle = (error: unknown, fallback: string): string => {
   const title = (error as {data?: {title?: unknown}} | undefined)?.data?.title;
   return typeof title === "string" && title.length > 0 ? title : fallback;
@@ -61,17 +64,29 @@ const skillUploadFormData = async (file: SelectedFile, isGlobal: boolean): Promi
 };
 
 /**
+ * POST /gpt/skills/upload with the multipart body. The generated hook sends no body because the
+ * action's OpenAPI entry declares none, so this wraps its request builder.
+ */
+const toSkillUploadRequest = (body: FormData): ApiRequestArgs => ({
+  ...gptskillsUploadRequest(),
+  body,
+});
+
+/**
  * The signed-in user's GPT skills: their own skills plus the skills an admin installed for
  * everyone. Users create a skill from a form or upload a `SKILL.md` / `.zip`, and delete their
  * own. Admins can install a skill for everyone.
  */
 const SkillsScreen: React.FC = () => {
   const router = useRouter();
-  const {data: profile} = useGetMeQuery();
+  const {data: profile} = useGetAuthMeQuery();
   const isAdmin = profile?.admin === true;
   const {data: skillsResponse, error: listError, isLoading} = useGetGptSkillsQuery({limit: 200});
   const [createSkill, {isLoading: isCreating}] = usePostGptSkillsMutation();
-  const [uploadSkill, {isLoading: isUploading}] = usePostGptSkillsUploadMutation();
+  const [uploadSkill, {isLoading: isUploading}] = useApiMutation<FormData, GptskillsUploadRes>(
+    toSkillUploadRequest,
+    {invalidatesTags: ["gptskills"]}
+  );
   const [deleteSkill] = useDeleteGptSkillsByIdMutation();
 
   const [isFormOpen, setIsFormOpen] = useState(false);

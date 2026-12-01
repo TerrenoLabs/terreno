@@ -11,12 +11,66 @@ export const BSON_VERSION = "7.2.0";
 export const PACKAGE_VERSION = packageJson.version;
 const TERRENO_DEP_VERSION = `^${PACKAGE_VERSION}`;
 
+/** Better Auth client + Expo plugin, pinned together (the monorepo overrides both to 1.6.25). */
+export const BETTER_AUTH_VERSION = "^1.6.25";
+
+/**
+ * Regenerates `store/apiSdk.ts` (typed hooks for every non-synced route) from the running
+ * backend's OpenAPI spec with the `@terreno/syncdb` codegen.
+ */
+export const API_SDK_SCRIPT =
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: shell default expansion in a package.json script
+  "terreno-syncdb-codegen --schema ${OPENAPI_URL:-http://localhost:4000/openapi.json} --api-out ./store/apiSdk.ts";
+
 export interface BootstrapArgs {
   appName: string;
   appDisplayName: string;
+  /** Reverse-DNS id written as the iOS bundle identifier and the Android package. */
+  bundleId?: string;
   description?: string;
   mcpServerUrl?: string;
+  /** Encode the display name as a JSON string literal in generated source (MCP scaffold only). */
+  safeLabels?: boolean;
 }
+
+/** Explicit seed inputs so a caller never edits generated text by matching it. */
+export interface SeedOptions {
+  /** TypeScript expression for the admin email used by the organization step. */
+  adminEmailExpression: string;
+  /** Error title when that admin does not exist. */
+  missingAdminMessage: string;
+  /** Replaces the `SEED_USERS` declaration. */
+  usersBlock: string;
+}
+
+const DEFAULT_SEED_OPTIONS: SeedOptions = {
+  adminEmailExpression: '"admin@example.com"',
+  missingAdminMessage: "Default organization requires admin@example.com",
+  usersBlock: `const SEED_USERS = [
+  {
+    admin: false,
+    email: "test@example.com",
+    name: "Test User",
+    password: "testpassword123",
+  },
+  {
+    admin: true,
+    email: "admin@example.com",
+    name: "Admin User",
+    password: "testpassword123",
+  },
+];
+`,
+};
+
+const APP_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+
+/** Whether the name is the kebab-case slug every generator and the CLI require. */
+export const isValidAppName = (appName: string): boolean => APP_NAME_PATTERN.test(appName);
+
+/** The display name as a quoted source literal; the default stays the raw interpolation. */
+const quoteLabel = (args: BootstrapArgs): string =>
+  args.safeLabels ? JSON.stringify(args.appDisplayName) : `"${args.appDisplayName}"`;
 
 export interface GeneratedFile {
   path: string;
@@ -31,7 +85,7 @@ A full-stack application built with the Terreno framework.
 
 ## Project Structure
 
-- **frontend/** - Expo/React Native frontend using @terreno/ui, @terreno/syncdb, and @terreno/rtk (SDK + Better Auth)
+- **frontend/** - Expo/React Native frontend using @terreno/ui and @terreno/syncdb (data, request client, generated API hooks, Better Auth session)
 - **backend/** - Express/Mongoose backend using @terreno/api
 
 ## Development
@@ -44,7 +98,7 @@ cd backend && bun run dev    # Start backend on port 4000
 
 # Frontend
 cd frontend && bun run web   # Start web frontend
-cd frontend && bun run sdk   # Regenerate SDK after backend changes
+cd frontend && bun run sdk   # Regenerate store/apiSdk.ts after backend changes
 \`\`\`
 
 ## Code Style
@@ -69,7 +123,7 @@ cd frontend && bun run sdk   # Regenerate SDK after backend changes
 - Use functional components with \`React.FC\` type
 - Add explanatory comment above each \`useEffect\`
 - Wrap callbacks in \`useCallback\`
-- Use Redux Toolkit for state management
+- Use React context, local state, or \`useStoredState\` for app state (no Redux)
 
 ### Backend Conventions
 - Use \`modelRouter\` for CRUD endpoints
@@ -79,21 +133,32 @@ cd frontend && bun run sdk   # Regenerate SDK after backend changes
 
 ### Frontend Conventions
 - Use \`@terreno/syncdb/react\` hooks (\`useQuery\`, \`useMutate\`) for synced collection CRUD
-- Use generated SDK hooks from \`@/store/openApiSdk\` for non-synced routes only
+- Use generated hooks from \`@/store/apiSdk\` (\`useGetAuthMeQuery\`, \`usePatchAuthMeMutation\`, ...) for non-synced routes only
+- Read the session with \`useSession()\` from \`@terreno/syncdb/auth\` (\`userId\`, \`isLoading\`, \`logout\`, \`refresh\`)
 - Use @terreno/ui components (Box, Page, Button, TextField, etc.)
-- Never modify \`openApiSdk.ts\` manually - regenerate with \`bun run sdk\`
+- Never modify \`apiSdk.ts\` manually - regenerate with \`bun run sdk\`
 
 ## AI Assistance
 
-This project is configured to use the Terreno MCP server for AI-assisted development.
+This project uses Terreno MCP for docs, codegen, **and runtime debugging**.
+
+- **Hosted \`terreno\`**: search docs, generate models/routes/screens, validate schemas.
+- **Local \`terreno-local\`**: read merged logs, query Mongo, inspect client/SyncDB state, drive web
+  (\`browser\`) and native (\`navigate\`) — **standard path for bugs and verification**.
+
+Before fixing a bug: run the dev stack, enable \`terreno-local\`, follow the **debug-with-mcp**
+skill (or \`docs/how-to/debug-with-mcp.md\`). Set \`TERRENO_MCP_EVAL=1\` on the MCP server only
+when you need state-changing tools (\`navigate\`, \`syncdb_action\`, storage writes, etc.).
+
 Use the MCP tools and prompts for:
 - Generating new models and routes
 - Creating screens and forms
 - Following Terreno patterns and best practices
+- Observing logs and client state instead of pasting stack traces into chat
 `;
 };
 
-const generateMcpSettings = (args: BootstrapArgs): string => {
+export const generateEditorMcpConfig = (args: BootstrapArgs): string => {
   const mcpUrl = args.mcpServerUrl || "https://mcp.terreno.app";
   return JSON.stringify(
     {
@@ -123,7 +188,7 @@ const generateMcpSettings = (args: BootstrapArgs): string => {
   );
 };
 
-const generateRootGitignore = (): string => {
+export const generateRootGitignore = (): string => {
   return [
     "# Dependencies",
     "node_modules/",
@@ -164,7 +229,7 @@ Full-stack Terreno app generated by [\`create-terreno-app\`](https://www.npmjs.c
 ## Project structure
 
 - **backend/** — Express/Mongoose API (\`@terreno/api\`, Better Auth, admin, sync)
-- **frontend/** — Expo universal app (\`@terreno/ui\`, \`@terreno/syncdb\`, \`@terreno/rtk\`)
+- **frontend/** — Expo universal app (\`@terreno/ui\`, \`@terreno/syncdb\`)
 
 ## Local development
 
@@ -197,7 +262,7 @@ cd backend && bun run dev
 cd frontend && bun run web
 \`\`\`
 
-After backend route changes, regenerate the OpenAPI SDK:
+After backend route changes, regenerate the typed API hooks in \`frontend/store/apiSdk.ts\` (the backend must be running):
 
 \`\`\`bash
 cd frontend && bun run sdk
@@ -245,7 +310,7 @@ Full walkthrough: [Build for web](${BUILD_FOR_WEB_DOC}).
 `;
 };
 
-const generateRootDockerfile = (): string => {
+export const generateRootDockerfile = (): string => {
   return `# Consumer Terreno backend image — builds backend/ only (not the Terreno monorepo).
 # Pin 1.4.4 so the image includes the patched Brotli decoder (CVE-2026-111497).
 # Floating oven/bun:1 can resolve to an affected release.
@@ -282,7 +347,7 @@ CMD ["bun", "run", "start"]
 `;
 };
 
-const generateRootDockerignore = (): string => {
+export const generateRootDockerignore = (): string => {
   return [
     ".git",
     ".gitignore",
@@ -318,7 +383,7 @@ cd backend && bun run dev
 # Start frontend (port 8082)
 cd frontend && bun run web
 
-# Regenerate SDK after backend changes
+# Regenerate frontend/store/apiSdk.ts after backend changes (backend running)
 cd frontend && bun run sdk
 \`\`\`
 
@@ -327,7 +392,7 @@ cd frontend && bun run sdk
 1. Create model in \`backend/src/models/\`
 2. Create route in \`backend/src/api/\`
 3. Register route in \`backend/src/server.ts\`
-4. Regenerate SDK: \`cd frontend && bun run sdk\`
+4. Regenerate API hooks: \`cd frontend && bun run sdk\` (writes \`store/apiSdk.ts\`)
 5. Create screens in \`frontend/app/\`
 
 ## Code Style
@@ -387,7 +452,7 @@ const generateBackendPackageJson = (args: BootstrapArgs): string => {
   );
 };
 
-const generateBackendTsConfig = (): string => {
+export const generateBackendTsConfig = (): string => {
   return JSON.stringify(
     {
       compilerOptions: {
@@ -409,7 +474,7 @@ const generateBackendTsConfig = (): string => {
   );
 };
 
-const generateBackendBiomeJsonc = (): string => {
+export const generateBackendBiomeJsonc = (): string => {
   return `{
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "assist": {
@@ -482,8 +547,68 @@ const generateBackendBiomeJsonc = (): string => {
 `;
 };
 
-const generateBackendIndex = (): string => {
-  return `import "./server";
+export const generateBackendIndex = (): string => {
+  return `// instrument must load first: Sentry can only patch Express and Mongoose before they load.
+import "./instrument";
+import "./server";
+`;
+};
+
+export const generateBackendInstrument = (): string => {
+  return `// Starts Sentry or GlitchTip when SENTRY_DSN is set; does nothing (and never throws) without it.
+// Import it from the @terreno/api/sentry subpath, never the package root: the root loads Express
+// and Mongoose, which must not load before Sentry starts. The environment comes from NODE_ENV
+// (Pier sets it to production or staging); set SENTRY_ENVIRONMENT to override it.
+import {initErrorTracking} from "@terreno/api/sentry";
+
+initErrorTracking();
+`;
+};
+
+const generateFrontendErrorTracking = (): string => {
+  return `import {initErrorTracking} from "@terreno/syncdb/errorTracking";
+
+// Starts Sentry or GlitchTip when a DSN is configured: on web from /pier-config.js (pier.toml
+// public_env), then EXPO_PUBLIC_SENTRY_DSN; on native from EXPO_PUBLIC_SENTRY_DSN. Native also
+// needs @sentry/react-native installed. Without a DSN this does nothing.
+initErrorTracking();
+`;
+};
+
+const generatePierToml = (args: BootstrapArgs): string => {
+  const {appName} = args;
+  // Pier app names are 2-20 characters of a-z, 0-9 and -, and cannot end with a dash.
+  const trimmed = appName.slice(0, 20).replace(/-+$/, "");
+  const pierApp = trimmed.length >= 2 ? trimmed : `${trimmed}-app`;
+  return `# Pier manifest (https://github.com/joshgachnang/pier). Replace the example hostnames with
+# domains in your Pier's Cloudflare account, then deploy with Pier's deploy tool.
+app = ${JSON.stringify(pierApp)}
+domains = { production = ["${appName}.example.com"], staging = ["staging.${appName}.example.com"] }
+
+[services.api]
+root = "backend"
+kind = "bundle"
+build = "bun build src/index.ts --target bun --outdir dist"
+run = "dist/index.js"
+health = "/health"
+memory = "512M"
+# SENTRY_DSN is a backend secret: set it with Pier's env_set, not here.
+# This is one bundled file, so Sentry's automatic Express and Mongoose patching may not apply;
+# captured exceptions and the API error middleware still report. See docs/how-to/error-tracking.md.
+
+[static.web]
+root = "frontend"
+# @terreno/syncdb reads the API URL at build time, so it is set here. Use your API hostname.
+build = "EXPO_PUBLIC_API_URL=https://api.${appName}.example.com bunx expo export --platform web"
+output = "dist"
+clean_urls = true
+rewrites = [{ source = "/(.*)", destination = "/+not-found.html" }]
+# Public values the web app reads at runtime from /pier-config.js. A web DSN is public by design.
+# Fill in each environment's DSN; blank means error tracking is off for that environment.
+public_env = { staging = { EXPO_PUBLIC_SENTRY_DSN = "" }, production = { EXPO_PUBLIC_SENTRY_DSN = "" } }
+
+[database]
+mongo = true
 `;
 };
 
@@ -559,6 +684,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
     organizations: {
       settingsSchema: organizationSettingsSchema,
     },
+    rateLimit: isDeployed ? {trustProxy: 1} : false,
     skipListen,
     // noExplicitAny: User model type mismatch
     // biome-ignore lint/suspicious/noExplicitAny: User model type mismatch
@@ -633,7 +759,7 @@ start().catch((error) => {
 `;
 };
 
-const generateBackendDatabase = (args: BootstrapArgs): string => {
+export const generateBackendDatabase = (args: BootstrapArgs): string => {
   const {appName} = args;
   const dbName = appName.replace(/-/g, "_");
   return `import {logger} from "@terreno/api";
@@ -667,8 +793,10 @@ export const connectToMongoDB = async (): Promise<void> => {
 `;
 };
 
-const generateBackendSeed = (args: BootstrapArgs): string => {
-  const {appDisplayName} = args;
+export const generateBackendSeed = (
+  args: BootstrapArgs,
+  seedOptions: SeedOptions = DEFAULT_SEED_OPTIONS
+): string => {
   return `import {
   APIError,
   createBetterAuth,
@@ -688,21 +816,7 @@ import {User} from "../models/user";
 import {buildBetterAuthConfig} from "../utils/betterAuthConfig";
 import {connectToMongoDB} from "../utils/database";
 
-const SEED_USERS = [
-  {
-    admin: false,
-    email: "test@example.com",
-    name: "Test User",
-    password: "testpassword123",
-  },
-  {
-    admin: true,
-    email: "admin@example.com",
-    name: "Admin User",
-    password: "testpassword123",
-  },
-];
-
+${seedOptions.usersBlock}
 const seedSteps: SeedStep[] = [
   {
     description: "Create login-ready development users and reconcile profile fields",
@@ -758,27 +872,27 @@ const seedSteps: SeedStep[] = [
     name: "organization",
     run: async (context) => {
       await access.roles.seedDefaults();
-      const existing = await Organization.findOneOrNone({name: "${appDisplayName}"});
+      const existing = await Organization.findOneOrNone({name: ${quoteLabel(args)}});
       if (context.dryRun) {
         context.changes.push({
           change: existing ? "updated" : "created",
           count: 1,
-          key: JSON.stringify({name: "${appDisplayName}"}),
+          key: JSON.stringify({name: ${quoteLabel(args)}}),
           model: Organization.modelName,
         });
         return;
       }
-      const admin = await User.findByEmail("admin@example.com");
+      const admin = await User.findByEmail(${seedOptions.adminEmailExpression});
       if (!admin) {
         throw new APIError({
           status: 500,
-          title: "Default organization requires admin@example.com",
+          title: ${JSON.stringify(seedOptions.missingAdminMessage)},
         });
       }
       const organization =
         existing ??
         (await Organization.create({
-          name: "${appDisplayName}",
+          name: ${quoteLabel(args)},
           ownerId: admin._id,
         }));
       const membership = await Membership.findOneOrNone({
@@ -1000,7 +1114,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
 `;
 };
 
-const generateBackendModelPlugins = (): string => {
+export const generateBackendModelPlugins = (): string => {
   return `import {
   createdUpdatedPlugin,
   findExactlyOne,
@@ -1020,7 +1134,7 @@ export function addDefaultPlugins(schema: mongoose.Schema<any, any, any, any>): 
 `;
 };
 
-const generateBackendUserModel = (): string => {
+export const generateBackendUserModel = (): string => {
   return `import {rbacUserPlugin} from "@terreno/api";
 import mongoose from "mongoose";
 import passportLocalMongoose from "passport-local-mongoose";
@@ -1079,15 +1193,14 @@ User.findByEmail = async function (email: string): Promise<UserDocument | null> 
 `;
 };
 
-const generateBackendAppConfiguration = (args: BootstrapArgs): string => {
-  const {appDisplayName} = args;
+export const generateBackendAppConfiguration = (args: BootstrapArgs): string => {
   return `import {configurationPlugin, createdUpdatedPlugin} from "@terreno/api";
 import mongoose, {Schema} from "mongoose";
 
 const generalSchema = new Schema(
   {
     appName: {
-      default: "${appDisplayName}",
+      default: ${quoteLabel(args)},
       description: "Display name of the application",
       type: String,
     },
@@ -1145,7 +1258,7 @@ export const AppConfiguration = mongoose.model<AppConfigDocument>(
 `;
 };
 
-const generateBackendOrganizationSettings = (): string => {
+export const generateBackendOrganizationSettings = (): string => {
   return `import {createOrganizationSettingsSchema} from "@terreno/api";
 
 export const organizationSettingsSchema = createOrganizationSettingsSchema({
@@ -1157,7 +1270,7 @@ export const organizationSettingsSchema = createOrganizationSettingsSchema({
 `;
 };
 
-const generateBackendOrganizationSettingsTypes = (): string => {
+export const generateBackendOrganizationSettingsTypes = (): string => {
   return `export interface AppOrganizationSettings {
   timezone?: string;
 }
@@ -1168,14 +1281,14 @@ declare module "@terreno/api" {
 `;
 };
 
-const generateBackendModelsIndex = (): string => {
+export const generateBackendModelsIndex = (): string => {
   return `export * from "./appConfiguration";
 export * from "./organizationSettings";
 export * from "./user";
 `;
 };
 
-const generateBackendUserRoutes = (): string => {
+export const generateBackendUserRoutes = (): string => {
   return `import {Permissions, modelRouter} from "@terreno/api";
 import type {Model} from "mongoose";
 import {User} from "../models/user";
@@ -1195,18 +1308,18 @@ export const userRouter = modelRouter("/users", User as unknown as Model<UserDoc
 `;
 };
 
-const generateBackendTypes = (): string => {
+export const generateBackendTypes = (): string => {
   return `export * from "./models";
 `;
 };
 
-const generateBackendTypesModels = (): string => {
+export const generateBackendTypesModels = (): string => {
   return `export * from "./organizationSettingsTypes";
 export * from "./userTypes";
 `;
 };
 
-const generateBackendUserTypes = (): string => {
+export const generateBackendUserTypes = (): string => {
   return `import type {APIErrorConstructor} from "@terreno/api";
 import type mongoose from "mongoose";
 import type {Document, Model} from "mongoose";
@@ -1271,37 +1384,36 @@ const generateFrontendPackageJson = (args: BootstrapArgs): string => {
   return JSON.stringify(
     {
       dependencies: {
+        "@better-auth/expo": BETTER_AUTH_VERSION,
+        "@better-auth/passkey": BETTER_AUTH_VERSION,
         "@expo/vector-icons": "^15.1.1",
+        "@modelcontextprotocol/client": "^2.0.0",
         "@react-native-async-storage/async-storage": "2.2.0",
-        "@reduxjs/toolkit": "^2.11.1",
         "@sentry/react": "^10.29.0",
         "@terreno/admin-frontend": TERRENO_DEP_VERSION,
-        "@terreno/rtk": TERRENO_DEP_VERSION,
         "@terreno/syncdb": TERRENO_DEP_VERSION,
         "@terreno/ui": TERRENO_DEP_VERSION,
-        expo: "~57.0.14",
-        "expo-constants": "~57.0.12",
-        "expo-router": "~57.0.14",
-        "expo-sqlite": "~57.0.1",
+        "better-auth": BETTER_AUTH_VERSION,
+        expo: "~58.0.14",
+        "expo-constants": "~58.0.12",
+        "expo-network": "~58.0.3",
+        "expo-router": "~58.0.23",
+        "expo-secure-store": "~58.0.2",
+        "expo-sqlite": "~58.0.13",
         lodash: "^4.18.1",
         luxon: "^3.7.2",
-        react: "19.2.3",
-        "react-dom": "19.2.3",
-        "react-native": "0.86.2",
-        "react-native-reanimated": "4.5.1",
-        "react-redux": "^9.2.0",
-        "redux-persist": "^6.0.0",
+        react: "19.3.0",
+        "react-dom": "19.3.0",
+        "react-native": "0.88.0",
+        "react-native-reanimated": "4.7.1",
       },
       devDependencies: {
         "@biomejs/biome": "^2.3.6",
         "@playwright/test": "^1.58.2",
-        "@rtk-query/codegen-openapi": "^2.2.0",
         "@types/bun": "^1.4.0",
         "@types/lodash": "^4.17.17",
         "@types/luxon": "^3.7.1",
-        "@types/react": "~19.2.14",
-        "ts-node": "^10.9.2",
-        tsx: "^4.23.12",
+        "@types/react": "~19.3.0",
         typescript: "~6.0.3",
       },
       main: "expo-router/entry",
@@ -1309,12 +1421,13 @@ const generateFrontendPackageJson = (args: BootstrapArgs): string => {
       private: true,
       scripts: {
         android: "EXPO_UNSTABLE_MCP_SERVER=1 bun expo start --android --port 8082",
+        "api-sdk": API_SDK_SCRIPT,
         compile: "tsc",
         ios: "EXPO_UNSTABLE_MCP_SERVER=1 bun expo start --ios --port 8082",
         lint: "bun biome check .",
         "lint:fix": "bun biome check --write .",
         "lint:unsafefix": "biome check --write . --unsafe",
-        sdk: "bun scripts/generate-sdk.ts && bun biome check --write scripts/generate-sdk.ts",
+        sdk: "bun run api-sdk",
         start: "EXPO_UNSTABLE_MCP_SERVER=1 bun expo start --port 8082",
         test: "bun test",
         web: "EXPO_UNSTABLE_MCP_SERVER=1 bun expo start --web --port 8082",
@@ -1327,7 +1440,7 @@ const generateFrontendPackageJson = (args: BootstrapArgs): string => {
 };
 
 const generateFrontendAppJson = (args: BootstrapArgs): string => {
-  const {appDisplayName, appName} = args;
+  const {appDisplayName, appName, bundleId} = args;
   return JSON.stringify(
     {
       // No icon/splash/favicon keys: Expo falls back to its built-in defaults, so a freshly
@@ -1337,7 +1450,9 @@ const generateFrontendAppJson = (args: BootstrapArgs): string => {
         experiments: {
           typedRoutes: true,
         },
+        ...(bundleId ? {android: {package: bundleId}} : {}),
         ios: {
+          ...(bundleId ? {bundleIdentifier: bundleId} : {}),
           supportsTablet: true,
         },
         name: appDisplayName,
@@ -1358,6 +1473,36 @@ const generateFrontendAppJson = (args: BootstrapArgs): string => {
   );
 };
 
+const generateFrontendEasJson = (): string => {
+  // Build profiles for EAS Build. `appVersionSource: remote` lets EAS own the build number,
+  // which `autoIncrement` then bumps on every production build.
+  return JSON.stringify(
+    {
+      build: {
+        development: {
+          developmentClient: true,
+          distribution: "internal",
+        },
+        preview: {
+          distribution: "internal",
+        },
+        production: {
+          autoIncrement: true,
+        },
+      },
+      cli: {
+        appVersionSource: "remote",
+        version: ">= 27.0.0",
+      },
+      submit: {
+        production: {},
+      },
+    },
+    null,
+    2
+  );
+};
+
 const generateFrontendTsConfig = (): string => {
   // No `baseUrl`: it is deprecated as of TypeScript 6 and makes `tsc` abort with TS5101
   // before checking a single file. `paths` entries are relative to this tsconfig instead.
@@ -1368,7 +1513,6 @@ const generateFrontendTsConfig = (): string => {
         paths: {
           "@/*": ["./*"],
           "@components/*": ["./components/*"],
-          "@store": ["./store/index"],
           "@store/*": ["./store/*"],
           "@utils": ["./utils/index"],
           "@utils/*": ["./utils/*"],
@@ -1414,6 +1558,13 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     }
   }
 
+  // @sentry/react-native is not installed in this scaffold, and @terreno/syncdb/errorTracking
+  // imports it on native. An empty module makes the helper report "no SDK" instead of failing
+  // the bundle. To report from iOS and Android, install it and delete this branch.
+  if (moduleName === "@sentry/react-native" || moduleName.startsWith("@sentry/react-native/")) {
+    return {type: "empty"};
+  }
+
   return defaultResolveRequest
     ? defaultResolveRequest(context, moduleName, platform)
     : context.resolveRequest(context, moduleName, platform);
@@ -1421,22 +1572,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
 module.exports = config;
 `;
-};
-
-const generateFrontendTsConfigCodegen = (): string => {
-  return JSON.stringify(
-    {
-      compilerOptions: {
-        module: "commonjs",
-        moduleResolution: "bundler",
-        skipLibCheck: true,
-        strict: true,
-        target: "es2022",
-      },
-    },
-    null,
-    2
-  );
 };
 
 const generateFrontendBiomeJsonc = (): string => {
@@ -1523,128 +1658,151 @@ const generateFrontendBiomeJsonc = (): string => {
 `;
 };
 
-const generateFrontendOpenApiConfig = (): string => {
-  return `import type {ConfigFile} from "@rtk-query/codegen-openapi";
+const generateFrontendApiClient = (): string => {
+  return `/**
+ * Request client for every non-synced backend route (\`/auth/me\`, modelRouter actions, admin).
+ * Synced collections go through \`syncDb\` instead. Generated hooks in \`store/apiSdk.ts\` use the
+ * client that \`ApiClientProvider\` (in \`app/_layout.tsx\`) puts in context.
+ */
+import {type ApiClient, createApiClient} from "@terreno/syncdb/api";
+import {appHeaders, baseUrl} from "@terreno/syncdb/config";
+import {authProvider} from "@/store/syncdb";
 
-const config: ConfigFile = {
-  apiFile: "@terreno/rtk",
-  apiImport: "emptySplitApi",
-  argSuffix: "Args",
-  exportName: "openapi",
-  flattenArg: true,
-  hooks: true,
-  outputFile: "./store/openApiSdk.ts",
-  responseSuffix: "Res",
-  schemaFile: process.env.OPENAPI_URL ?? "http://localhost:4000/openapi.json",
-  tag: true,
+/** Failures callers already handle (signed out, missing rows) are not worth a warning. */
+const QUIET_STATUSES = new Set([401, 404]);
+
+export const apiClient: ApiClient = createApiClient({
+  authProvider,
+  baseUrl,
+  credentials: "include",
+  headers: appHeaders,
+  onError: (error, args): void => {
+    if (QUIET_STATUSES.has(error.status)) {
+      return;
+    }
+    console.warn(\`\${args.method ?? "GET"} \${args.url} failed: \${error.message}\`);
+  },
+});
+
+/** Bearer header for \`@terreno/admin-frontend\`'s \`AdminProvider\` fetch client. */
+export const getAdminAuthHeaders = async (): Promise<Record<string, string>> => {
+  const token = await authProvider.getToken();
+  if (!token) {
+    return {};
+  }
+  return {Authorization: \`Bearer \${token}\`};
 };
-
-export default config;
 `;
 };
 
-const generateFrontendGenerateSdk = (): string => {
-  return `#!/usr/bin/env bun
+/**
+ * Starter `store/apiSdk.ts`: the `/auth/me` hooks the profile screen uses, in the exact shape
+ * `terreno-syncdb-codegen --api-out` emits. `bun run sdk` replaces it with hooks for every
+ * non-synced route the running backend serves.
+ */
+const generateFrontendApiSdk = (): string => {
+  return `// GENERATED by @terreno/syncdb (terreno-syncdb-codegen --api-out). Do not edit.
+// Typed request hooks for every non-synced @terreno/api route. Synced collections use the
+// collection hooks from the sync SDK instead. Run \`bun run sdk\` with the backend running to
+// regenerate this file from its OpenAPI spec.
+// biome-ignore-all lint/suspicious/noConfusingVoidType: no-argument operations type their argument as void so callers can omit it
 
-import {execFile} from "node:child_process";
-import {existsSync, readFileSync, realpathSync, writeFileSync} from "node:fs";
-import {basename, dirname, extname, join, resolve, sep} from "node:path";
+import type {ApiRequestArgs} from "@terreno/syncdb/api";
+import {
+  type UseApiMutationOptions,
+  type UseApiMutationResult,
+  type UseApiQueryOptions,
+  type UseApiQueryResult,
+  type UseLazyApiQueryOptions,
+  type UseLazyApiQueryResult,
+  useApiMutation,
+  useApiQuery,
+  useLazyApiQuery,
+} from "@terreno/syncdb/react";
 
-const cliPath = join(
-  __dirname,
-  "..",
-  "node_modules",
-  "@rtk-query",
-  "codegen-openapi",
-  "lib",
-  "bin",
-  "cli.mjs"
-);
-const configFile = process.argv[2] ?? "openapi-config.ts";
-const sdkFile = process.argv[3] ?? "store/openApiSdk.ts";
-const projectRoot = resolve(__dirname, "..");
-const configPath = resolve(projectRoot, configFile);
-const sdkPath = resolve(projectRoot, sdkFile);
-const tsConfigPath = join(__dirname, "..", "tsconfig.codegen.json");
-const canonicalProjectRoot = realpathSync(projectRoot);
+type ApiSdkQueryOptions<T> = Omit<UseApiQueryOptions<T, T>, "providesTags" | "transformResponse">;
+type ApiSdkLazyOptions<T> = Omit<UseLazyApiQueryOptions<T, never>, "providesTags" | "toRequest">;
 
-const isProjectFile = (filePath: string): boolean => {
-  if (!filePath.startsWith(\`\${projectRoot}\${sep}\`) || extname(filePath) !== ".ts") {
-    return false;
-  }
-  try {
-    const canonicalPath = existsSync(filePath)
-      ? realpathSync(filePath)
-      : resolve(realpathSync(dirname(filePath)), basename(filePath));
-    return canonicalPath.startsWith(\`\${canonicalProjectRoot}\${sep}\`);
-  } catch {
-    return false;
-  }
+export type GetAuthMeArgs = void;
+
+export type GetAuthMeRes = {
+  admin?: boolean;
+  email: string;
+  name?: string;
+  _id: string;
+  id: string;
+  created?: string;
+  updated?: string;
 };
 
-if (!isProjectFile(configPath) || !isProjectFile(sdkPath)) {
-  console.error("SDK config and output must be TypeScript files inside frontend/");
-  process.exit(1);
-}
+export const getAuthMeRequest = (): ApiRequestArgs => ({
+  method: "GET",
+  url: \`/auth/me\`,
+});
 
-execFile(
-  "tsx",
-  [cliPath, configPath],
-  {env: {...process.env, TS_NODE_PROJECT: tsConfigPath}},
-  (error, _stdout, stderr) => {
-    if (error) {
-      console.error(\`Error: \${error.message}\`);
-      process.exit(1);
-    }
-    if (stderr) {
-      console.error(\`stderr: \${stderr}\`);
-    }
+/** Get the current user */
+export const useGetAuthMeQuery = (
+  _arg?: GetAuthMeArgs,
+  options: ApiSdkQueryOptions<GetAuthMeRes> = {}
+): UseApiQueryResult<GetAuthMeRes> =>
+  useApiQuery<GetAuthMeRes>(getAuthMeRequest(), {...options, providesTags: ["auth"]});
 
-    if (existsSync(sdkPath)) {
-      let content = readFileSync(sdkPath, "utf8");
-      content = content.replace(/^export const \\{\\} = injectedRtkApi;\\n?/m, "");
-      if (!content.startsWith("// biome-ignore-all lint/suspicious/noExplicitAny")) {
-        content =
-          "// biome-ignore-all lint/suspicious/noExplicitAny: types are generated from backend OpenAPI schemas\\n" +
-          content;
-      }
-      writeFileSync(sdkPath, content, "utf8");
-    }
+export const useLazyGetAuthMeQuery = (
+  options: ApiSdkLazyOptions<GetAuthMeRes> = {}
+): UseLazyApiQueryResult<GetAuthMeRes, GetAuthMeArgs> =>
+  useLazyApiQuery<GetAuthMeRes, GetAuthMeArgs>({
+    ...options,
+    providesTags: ["auth"],
+    toRequest: (): ApiRequestArgs => getAuthMeRequest(),
+  });
 
-    execFile(
-      "bunx",
-      ["biome", "check", "--unsafe", "--write", sdkPath],
-      {cwd: projectRoot},
-      (formatError) => {
-        if (formatError) {
-          console.error(\`Formatting error: \${formatError.message}\`);
-          process.exit(1);
-        }
-      }
-    );
-  }
-);
+export type PatchAuthMeArgs = {
+  currentPassword?: string;
+  email?: string;
+  name?: string;
+};
+
+export type PatchAuthMeRes = GetAuthMeRes;
+
+export const patchAuthMeRequest = (arg: PatchAuthMeArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "PATCH",
+  url: \`/auth/me\`,
+});
+
+/** Update the current user */
+export const usePatchAuthMeMutation = (
+  options: UseApiMutationOptions<PatchAuthMeArgs, PatchAuthMeRes> = {}
+): UseApiMutationResult<PatchAuthMeArgs, PatchAuthMeRes> =>
+  useApiMutation<PatchAuthMeArgs, PatchAuthMeRes>(patchAuthMeRequest, {
+    invalidatesTags: ["auth"],
+    ...options,
+  });
 `;
 };
 
 const generateFrontendRootLayout = (_args: BootstrapArgs): string => {
-  return `import {DefaultTheme, ThemeProvider} from "expo-router/react-navigation";
+  return `import "@/lib/errorTracking";
+import {SessionProvider, useSession} from "@terreno/syncdb/auth";
+import {baseUrl} from "@terreno/syncdb/config";
+import {ApiClientProvider, SyncDbProvider} from "@terreno/syncdb/react";
+import {Spinner, TerrenoProvider} from "@terreno/ui";
 import {Stack} from "expo-router";
+import {DefaultTheme, ThemeProvider} from "expo-router/react-navigation";
+import type React from "react";
 import {useEffect} from "react";
 import "react-native-reanimated";
-import {baseUrl, selectBetterAuthIsLoading, selectBetterAuthUserId} from "@terreno/rtk";
-import {installTerrenoDevConsoleLogger} from "@terreno/syncdb";
-import {SyncDbProvider} from "@terreno/syncdb/react";
-import {Spinner, TerrenoProvider} from "@terreno/ui";
-import {Provider, useSelector} from "react-redux";
-import {PersistGate} from "redux-persist/integration/react";
-import store, {persistor, syncBetterAuthSession} from "@/store/index";
+import {registerTerrenoDevStorage} from "@terreno/syncdb";
+import {installDevConsoleLogger} from "@terreno/syncdb/app";
+import {betterAuthClient} from "@/lib/betterAuth";
+import {apiClient} from "@/store/apiClient";
 import {setSyncDbReady, syncDb} from "@/store/syncdb";
 
 // Dev-only: forwards console errors/warnings and uncaught errors to the backend's
 // POST /__terreno/browser-logs so terreno-mcp-local \`read_logs\` / \`last_error\` can read them.
 // No-op outside __DEV__.
-installTerrenoDevConsoleLogger({baseUrl});
+installDevConsoleLogger({baseUrl});
+registerTerrenoDevStorage({asyncStorage: true});
 
 export {ErrorBoundary} from "expo-router";
 
@@ -1652,30 +1810,34 @@ export const unstable_settings = {
   initialRouteName: "(tabs)",
 };
 
+// Logging out signs syncDb out (stop + wipe) and drops cached API responses so the next
+// user never sees the previous user's data.
+const SYNC_DBS = [syncDb];
+
 // TerrenoProvider loads the Nunito/Titillium Web families @terreno/ui renders with, so this
 // app ships no font assets of its own. Add \`useFonts\` here only for extra custom faces.
-export default function RootLayout(): React.ReactElement | null {
+// SessionProvider owns the Better Auth session (\`useSession()\`); ApiClientProvider gives the
+// generated hooks in store/apiSdk.ts their request client. No Redux store.
+export default function RootLayout(): React.ReactElement {
   return (
-    <Provider store={store}>
-      <PersistGate loading={null} persistor={persistor}>
-        <TerrenoProvider openAPISpecUrl={\`\${baseUrl}/openapi.json\`}>
+    <TerrenoProvider openAPISpecUrl={\`\${baseUrl}/openapi.json\`}>
+      <ApiClientProvider client={apiClient}>
+        <SessionProvider
+          authClient={betterAuthClient}
+          onLogout={apiClient.reset}
+          syncDbs={SYNC_DBS}
+        >
           <RootLayoutNav />
-        </TerrenoProvider>
-      </PersistGate>
-    </Provider>
+        </SessionProvider>
+      </ApiClientProvider>
+    </TerrenoProvider>
   );
 }
 
 function RootLayoutNav(): React.ReactElement {
-  const userId = useSelector(selectBetterAuthUserId) ?? undefined;
-  const isAuthLoading = useSelector(selectBetterAuthIsLoading);
+  const {userId, isLoading: isAuthLoading} = useSession();
 
-  // Hydrate Better Auth session into Redux on startup.
-  useEffect(() => {
-    void syncBetterAuthSession(store.dispatch);
-  }, []);
-
-  // Start syncdb after login; stop on logout.
+  // Start syncdb after login; stop on logout or user switch.
   useEffect(() => {
     if (!userId) {
       setSyncDbReady(false);
@@ -1728,12 +1890,11 @@ function RootLayoutNav(): React.ReactElement {
 };
 
 const generateFrontendLogin = (): string => {
-  return `import {TerrenoLoginScreen} from "@terreno/rtk";
+  return `import {TerrenoLoginScreen, useSession} from "@terreno/syncdb/auth";
 import {useLocalSearchParams, useRouter} from "expo-router";
 import type React from "react";
 import {useCallback} from "react";
 import {betterAuthClient, rememberedAccounts} from "@/lib/betterAuth";
-import {syncBetterAuthSession, useAppDispatch} from "@/store/index";
 
 /**
  * Renders only the sign-in methods the server's /terreno/methods turns on. A social sign-in
@@ -1742,13 +1903,14 @@ import {syncBetterAuthSession, useAppDispatch} from "@/store/index";
  */
 const Login: React.FC = () => {
   const router = useRouter();
-  const dispatch = useAppDispatch();
+  const {refresh} = useSession();
   const {error} = useLocalSearchParams<{error?: string}>();
 
   const handleSignedIn = useCallback(async (): Promise<void> => {
-    await syncBetterAuthSession(dispatch);
+    // Resolve the new session now instead of waiting for the next session push.
+    await refresh();
     router.replace("/(tabs)");
-  }, [dispatch, router]);
+  }, [refresh, router]);
 
   const handleSignUpPress = useCallback((): void => {
     router.push("/signup");
@@ -1774,7 +1936,7 @@ export default Login;
 };
 
 const generateFrontendSettingsSecurity = (): string => {
-  return `import {TerrenoAccountSecurityScreen} from "@terreno/rtk";
+  return `import {TerrenoAccountSecurityScreen} from "@terreno/syncdb/auth";
 import {useLocalSearchParams} from "expo-router";
 import type React from "react";
 import {betterAuthClient} from "@/lib/betterAuth";
@@ -1800,16 +1962,16 @@ export default SecurityScreen;
 };
 
 const generateFrontendSignup = (): string => {
-  return `import {SignUpScreen, simplePasswordRequirements} from "@terreno/ui";
+  return `import {useSession} from "@terreno/syncdb/auth";
+import {SignUpScreen, simplePasswordRequirements} from "@terreno/ui";
 import {useRouter} from "expo-router";
 import type React from "react";
 import {useCallback, useState} from "react";
 import {betterAuthClient} from "@/lib/betterAuth";
-import {syncBetterAuthSession, useAppDispatch} from "@/store/index";
 
 const SignUp: React.FC = () => {
   const router = useRouter();
-  const dispatch = useAppDispatch();
+  const {refresh} = useSession();
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -1824,7 +1986,8 @@ const SignUp: React.FC = () => {
           setErrorMessage(result.error.message ?? "Sign up failed.");
           return;
         }
-        await syncBetterAuthSession(dispatch);
+        // Resolve the new session now instead of waiting for the next session push.
+        await refresh();
         router.replace("/(tabs)");
       } catch {
         setErrorMessage("Sign up failed. Please try again.");
@@ -1832,7 +1995,7 @@ const SignUp: React.FC = () => {
         setIsSubmitting(false);
       }
     },
-    [dispatch, router]
+    [refresh, router]
   );
 
   return (
@@ -1862,11 +2025,16 @@ import {Tabs} from "expo-router";
 import type React from "react";
 import type {ColorValue} from "react-native";
 
+type IconColor = React.ComponentProps<typeof FontAwesome>["color"];
+
 const TabBarIcon: React.FC<{
   name: React.ComponentProps<typeof FontAwesome>["name"];
   color: ColorValue;
 }> = ({name, color}) => {
-  return <FontAwesome color={color} name={name} size={24} style={{marginBottom: -3}} />;
+  // React Native 0.88's ColorValue also admits number and null; tab tints are theme strings.
+  return (
+    <FontAwesome color={color as IconColor} name={name} size={24} style={{marginBottom: -3}} />
+  );
 };
 
 const TabLayout: React.FC = () => {
@@ -1934,25 +2102,22 @@ export default HomeScreen;
 };
 
 const generateFrontendTabsProfile = (): string => {
-  return `import {Box, Button, Card, Heading, Page, Spinner, TapToEdit, Text, TextField} from "@terreno/ui";
+  return `import {useSession} from "@terreno/syncdb/auth";
+import {Box, Button, Card, Heading, Page, Spinner, TapToEdit, Text, TextField} from "@terreno/ui";
 import {useRouter} from "expo-router";
 import type React from "react";
 import {useCallback, useEffect, useMemo, useState} from "react";
-import {signOut} from "@/lib/betterAuth";
-import {logout, syncBetterAuthSession, useAppDispatch} from "@/store/index";
-import {useGetMeQuery, usePatchMeMutation} from "@/store/sdk";
+import {useGetAuthMeQuery, usePatchAuthMeMutation} from "@/store/apiSdk";
 
 const ProfileScreen: React.FC = () => {
-  const dispatch = useAppDispatch();
+  const {logout} = useSession();
   const router = useRouter();
-  const {data: profile, isLoading} = useGetMeQuery();
-  const [updateProfile] = usePatchMeMutation();
+  const {data: user, isLoading} = useGetAuthMeQuery();
+  const [updateProfile] = usePatchAuthMeMutation();
   const [name, setName] = useState<string>("");
   const [email, setEmail] = useState<string>("");
   const [currentPassword, setCurrentPassword] = useState<string>("");
   const [saveError, setSaveError] = useState<string | null>(null);
-
-  const user = profile;
 
   // Copy the server name into local state without resetting an in-progress email edit.
   useEffect(() => {
@@ -1970,11 +2135,10 @@ const ProfileScreen: React.FC = () => {
     setEmail(user.email || "");
   }, [user?.email]);
 
+  // logout signs out Better Auth, then syncDb, and clears cached API responses.
   const handleLogout = useCallback(async (): Promise<void> => {
-    await signOut();
-    dispatch(logout());
-    await syncBetterAuthSession(dispatch);
-  }, [dispatch]);
+    await logout();
+  }, [logout]);
 
   const handleOpenSecurity = useCallback((): void => {
     router.push("/settings/security");
@@ -2081,11 +2245,24 @@ export default ProfileScreen;
 };
 
 const generateFrontendAdminLayout = (): string => {
-  return `import {Stack} from "expo-router";
+  return `import {AdminProvider} from "@terreno/admin-frontend";
+import {baseUrl} from "@terreno/syncdb/config";
+import {Stack} from "expo-router";
 import type React from "react";
+import {getAdminAuthHeaders} from "@/store/apiClient";
 
+// AdminProvider binds every admin request to the API origin and the Better Auth session.
 const AdminLayout: React.FC = () => {
-  return <Stack screenOptions={{headerShown: false}} />;
+  return (
+    <AdminProvider
+      apiBase="/admin"
+      apiOrigin={baseUrl}
+      getAuthHeaders={getAdminAuthHeaders}
+      routeBase="/admin"
+    >
+      <Stack screenOptions={{headerShown: false}} />
+    </AdminProvider>
+  );
 };
 
 export default AdminLayout;
@@ -2095,16 +2272,9 @@ export default AdminLayout;
 const generateFrontendAdminIndex = (): string => {
   return `import {AdminModelList} from "@terreno/admin-frontend";
 import type React from "react";
-import {adminTerrenoApi} from "@/store/sdk";
 
 const AdminListScreen: React.FC = () => {
-  return (
-    <AdminModelList
-      api={adminTerrenoApi}
-      baseUrl="/admin"
-      configurationPath="/admin/configuration"
-    />
-  );
+  return <AdminModelList baseUrl="/admin" configurationPath="/admin/configuration" />;
 };
 
 export default AdminListScreen;
@@ -2114,10 +2284,9 @@ export default AdminListScreen;
 const generateFrontendAdminConfiguration = (): string => {
   return `import {ConfigurationScreen} from "@terreno/admin-frontend";
 import type React from "react";
-import {adminTerrenoApi} from "@/store/sdk";
 
 const ConfigurationPage: React.FC = () => {
-  return <ConfigurationScreen api={adminTerrenoApi} />;
+  return <ConfigurationScreen />;
 };
 
 export default ConfigurationPage;
@@ -2149,320 +2318,6 @@ export default NotFoundScreen;
 `;
 };
 
-const generateFrontendStoreIndex = (): string => {
-  return `import AsyncStorage from "@react-native-async-storage/async-storage";
-import {combineReducers, configureStore, type Store} from "@reduxjs/toolkit";
-import {
-  type BetterAuthClientInterface,
-  generateBetterAuthSlice,
-  registerTerrenoDevStore,
-  setTokenSource,
-} from "@terreno/rtk";
-import {DateTime} from "luxon";
-import {useDispatch} from "react-redux";
-import type {Storage} from "redux-persist";
-import {persistReducer, persistStore} from "redux-persist";
-import {betterAuthClient} from "@/lib/betterAuth";
-
-import appState from "./appState";
-import {rtkQueryErrorMiddleware} from "./errors";
-import {terrenoApi} from "./sdk";
-import {authProvider} from "./syncdb";
-
-// Registered before the store exists, so the first RTK request already reads the Better Auth
-// token instead of rtk's default JWT source.
-setTokenSource(authProvider);
-
-const betterAuth = generateBetterAuthSlice({
-  authClient: betterAuthClient as unknown as BetterAuthClientInterface,
-});
-
-export const logout = betterAuth.actions.logout;
-export const syncBetterAuthSession = betterAuth.syncSession;
-
-const createSafeStorage = (): Storage => {
-  return {
-    getItem: async (key: string): Promise<string | null> => {
-      if (typeof window !== "undefined") {
-        return AsyncStorage.getItem(key);
-      }
-      return null;
-    },
-    removeItem: async (key: string): Promise<void> => {
-      if (typeof window !== "undefined") {
-        return AsyncStorage.removeItem(key);
-      }
-    },
-    setItem: async (key: string, value: string): Promise<void> => {
-      if (typeof window !== "undefined") {
-        return AsyncStorage.setItem(key, value);
-      }
-    },
-  };
-};
-
-const persistConfig = {
-  blacklist: ["terreno-rtk", "betterAuth"],
-  key: "root",
-  storage: createSafeStorage(),
-  timeout: 0,
-  version: 1,
-};
-
-const rootReducer = combineReducers({
-  appState,
-  betterAuth: betterAuth.reducer,
-  "terreno-rtk": terrenoApi.reducer,
-});
-
-const persistedReducer = persistReducer(persistConfig, rootReducer);
-
-const store = configureStore({
-  devTools: process.env.NODE_ENV !== "production" && {
-    name: \`App-\${
-      typeof window !== "undefined"
-        // biome-ignore lint/suspicious/noAssignInExpressions: Window name assignment
-        ? window.name || ((window.name = \`Window-\${DateTime.now().toFormat("HH:mm:ss")}\`))
-        : "Unknown"
-    }\`,
-  },
-  middleware: (getDefaultMiddleware) => {
-    return getDefaultMiddleware({
-      immutableCheck: false,
-      serializableCheck: false,
-      thunk: true,
-    }).concat([
-      ...betterAuth.middleware,
-// noExplicitAny: RTK Query middleware typing
-      // biome-ignore lint/suspicious/noExplicitAny: RTK Query middleware typing
-      terrenoApi.middleware as any,
-      rtkQueryErrorMiddleware,
-// noExplicitAny: Middleware array typing
-      // biome-ignore lint/suspicious/noExplicitAny: Middleware array typing
-    ]) as any;
-  },
-  reducer: persistedReducer,
-});
-
-registerTerrenoDevStore(store as unknown as Store<Record<string, unknown>>);
-
-export const persistor = persistStore(store);
-
-export type RootState = ReturnType<typeof store.getState>;
-export type AppDispatch = typeof store.dispatch;
-
-export const useAppDispatch: () => AppDispatch = useDispatch;
-
-export default store;
-`;
-};
-
-const generateFrontendStoreAppState = (): string => {
-  return `import {createSlice, type PayloadAction} from "@reduxjs/toolkit";
-import {type TypedUseSelectorHook, useSelector} from "react-redux";
-import type {RootState} from "./index";
-
-export const useAppSelector: TypedUseSelectorHook<RootState> = useSelector;
-
-export type AppState = {
-  darkMode: boolean;
-  language: string;
-};
-
-const initialState: AppState = {
-  darkMode: false,
-  language: "en",
-};
-
-export const appStateSlice = createSlice({
-  initialState,
-  name: "appState",
-  reducers: {
-    resetAppState: () => initialState,
-    setDarkMode: (state, action: PayloadAction<boolean>) => {
-      state.darkMode = action.payload;
-    },
-    setLanguage: (state, action: PayloadAction<string>) => {
-      state.language = action.payload;
-    },
-  },
-});
-
-export const {setDarkMode, setLanguage, resetAppState} = appStateSlice.actions;
-
-export const useSelectDarkMode = (): boolean => {
-  return useAppSelector((state) => state.appState.darkMode);
-};
-
-export const useSelectLanguage = (): string => {
-  return useAppSelector((state) => state.appState.language);
-};
-
-export default appStateSlice.reducer;
-`;
-};
-
-const generateFrontendStoreErrors = (): string => {
-  return `import type {Middleware} from "@reduxjs/toolkit";
-import {useToast} from "@terreno/ui";
-
-const ignoredErrors = [
-  "Password or username is incorrect",
-  "Token refresh failed with 401",
-  "Failed to refresh token",
-];
-
-// noExplicitAny: Generic middleware
-// biome-ignore lint/suspicious/noExplicitAny: Generic middleware
-export const rtkQueryErrorMiddleware: Middleware = () => (next) => (action: any) => {
-  if (action?.error && action?.payload) {
-    const errorMessage =
-      action.payload?.data?.title ??
-      action.payload?.data?.message ??
-      action.payload?.error ??
-      JSON.stringify(action.payload);
-
-    let endpointInfo = "unknown endpoint";
-    if (action.meta?.baseQueryMeta?.request?.method && action.meta?.baseQueryMeta?.request?.url) {
-      endpointInfo = \`\${action.meta.baseQueryMeta.request.url} \${action.meta.baseQueryMeta.request.method}\`;
-    } else if (action.meta?.arg?.endpointName) {
-      endpointInfo = \`\${action.meta.arg.endpointName} rejected \${action.meta.arg.type || ""}\`;
-    }
-
-    const message = \`\${endpointInfo.trim()}: \${errorMessage}\`;
-    console.debug(message);
-
-    if (action.payload.status === 404 || action.payload.status === 401) {
-      return next(action);
-    }
-
-    const shouldIgnore = ignoredErrors.some((err) => errorMessage.includes(err));
-    if (!shouldIgnore) {
-      console.warn(message);
-    }
-  }
-
-  return next(action);
-};
-
-export const useSentryAndToast = (): ((errorMessage: string) => void) => {
-  const toast = useToast();
-  return (error: string): void => {
-    if (!error) {
-      return;
-    }
-    toast.error(error);
-    console.warn(\`Error: \${error}\`);
-  };
-};
-`;
-};
-
-const generateFrontendStoreSdk = (): string => {
-  return `import type {AdminScreenProps} from "@terreno/admin-frontend";
-import {generateTags} from "@terreno/rtk";
-import startCase from "lodash/startCase";
-
-import {addTagTypes, openapi} from "./openApiSdk";
-
-/** emptyApi unwraps the \`data\` envelope — profile fields are top-level on the response. */
-export interface ProfileResponse {
-  _id: string;
-  id: string;
-  email: string;
-  name: string;
-}
-
-export interface UpdateProfileRequest {
-  name?: string;
-  /** The app User's email; the Better Auth sign-in email does not change. */
-  email?: string;
-  /** Required by the server when \`email\` changes the mailbox. */
-  currentPassword?: string;
-}
-
-export const terrenoApi = openapi
-  .enhanceEndpoints({
-    addTagTypes: ["profile"],
-  })
-  .injectEndpoints({
-    endpoints: (builder) => ({
-      getMe: builder.query<ProfileResponse, void>({
-        providesTags: ["profile"],
-        query: () => ({
-          method: "GET",
-          url: "/auth/me",
-        }),
-      }),
-      patchMe: builder.mutation<ProfileResponse, UpdateProfileRequest>({
-        invalidatesTags: ["profile"],
-        query: (body) => ({
-          body,
-          method: "PATCH",
-          url: "/auth/me",
-        }),
-      }),
-    }),
-  })
-  .enhanceEndpoints({
-    endpoints: {
-      ...generateTags(openapi, [...addTagTypes]),
-    },
-  });
-
-/** Type-erased API instance for @terreno/admin-frontend screens. */
-export const adminTerrenoApi = terrenoApi as unknown as AdminScreenProps["api"];
-
-export const {
-  useGetMeQuery,
-  usePatchMeMutation,
-} = terrenoApi;
-export * from "./openApiSdk";
-
-type OpenApiEndpoints = Record<string, unknown>;
-
-export const getSdkHook = (
-  modelName: string,
-  type: "list" | "read" | "create" | "update" | "remove"
-): Record<string, unknown> => {
-  const modelPath = startCase(modelName).replace(/\\s/g, "");
-  const endpoints = openapi.endpoints as OpenApiEndpoints;
-  switch (type) {
-    case "list":
-      return endpoints[\`get\${modelPath}\`] as Record<string, unknown>;
-    case "read":
-      return endpoints[\`get\${modelPath}ById\`] as Record<string, unknown>;
-    case "create":
-      return endpoints[\`post\${modelPath}\`] as Record<string, unknown>;
-    case "update":
-      return endpoints[\`patch\${modelPath}ById\`] as Record<string, unknown>;
-    case "remove":
-      return endpoints[\`delete\${modelPath}ById\`] as Record<string, unknown>;
-    default:
-      throw new Error(\`Invalid SDK hook: \${modelName}/\${type}\`);
-  }
-};
-`;
-};
-
-const generateFrontendStoreOpenApiSdk = (): string => {
-  return `// THIS FILE IS AUTO-GENERATED. DO NOT EDIT.
-// Run "bun run sdk" to regenerate this file from the backend OpenAPI spec.
-
-import {emptySplitApi as api} from "@terreno/rtk";
-export const addTagTypes = ["Users", "Auth", "profile"] as const;
-const injectedRtkApi = api
-  .enhanceEndpoints({
-    addTagTypes,
-  })
-  .injectEndpoints({
-    endpoints: () => ({}),
-    overrideExisting: false,
-  });
-export {injectedRtkApi as openapi};
-`;
-};
-
 const generateFrontendTheme = (): string => {
   return `// Theme configuration for the app
 // Override these values to customize the app's appearance
@@ -2476,7 +2331,7 @@ export const primitives = {
   primary200: "#73CAE8",
   primary300: "#40B8E0",
   primary400: "#0E9DCD",
-  primary500: "#0086B3",
+  primary500: "#0C80A7",
   primary600: "#0A7092",
   primary700: "#035D7E",
   primary800: "#004B64",
@@ -2611,6 +2466,9 @@ TOKEN_SECRET=
 TOKEN_ISSUER=
 REFRESH_TOKEN_SECRET=
 SESSION_SECRET=
+# Error tracking: a Sentry or GlitchTip DSN. Blank turns it off. Backend only; the web DSN goes in
+# pier.toml public_env (EXPO_PUBLIC_SENTRY_DSN).
+SENTRY_DSN=
 PORT=8080
 NODE_ENV=production
 `;
@@ -2621,6 +2479,9 @@ const generateFrontendEnvExample = (): string => {
 # EXPO_PUBLIC_* is inlined at export time — set before \`bun expo export --platform web\`.
 
 EXPO_PUBLIC_API_URL=https://api.example.com
+# Error tracking (web): on Pier set the DSN in pier.toml public_env instead, so one build serves
+# staging and production. Native builds read it from here.
+# EXPO_PUBLIC_SENTRY_DSN=
 `;
 };
 
@@ -2644,7 +2505,8 @@ NODE_ENV=development
 
 const generateFrontendBetterAuthLib = (args: BootstrapArgs): string => {
   const {appName} = args;
-  return `import {baseUrl, createBetterAuthClient, createRememberedAccountsStore} from "@terreno/rtk";
+  return `import {createBetterAuthClient, createRememberedAccountsStore} from "@terreno/syncdb/auth";
+import {baseUrl} from "@terreno/syncdb/config";
 import Constants from "expo-constants";
 
 const getAppScheme = (): string => {
@@ -2652,8 +2514,12 @@ const getAppScheme = (): string => {
   return expoExtra?.scheme ?? "${appName}";
 };
 
-// The client features match the auth suite backend/src/utils/betterAuthConfig.ts turns on.
-// The login screen shows the two-factor step itself, so twoFactor needs no redirect.
+/**
+ * Expo-ready Better Auth client (SecureStore on native, AsyncStorage on web). Feeds
+ * \`SessionProvider\` (app/_layout.tsx) and the shared auth provider in store/syncdb.ts.
+ * The client features match the auth suite backend/src/utils/betterAuthConfig.ts turns on. The
+ * login screen shows the two-factor step itself, so twoFactor needs no redirect.
+ */
 export const betterAuthClient = createBetterAuthClient({
   baseURL: baseUrl,
   features: {
@@ -2671,57 +2537,34 @@ export const betterAuthClient = createBetterAuthClient({
  * method is kept; pass \`rememberIdentity: true\` to also keep name, masked email and avatar.
  */
 export const rememberedAccounts = createRememberedAccountsStore({rememberIdentity: false});
-
-export const signOut = async (): Promise<void> => {
-  await betterAuthClient.signOut();
-};
 `;
 };
 
 const generateFrontendSyncDb = (args: BootstrapArgs): string => {
   const {appName} = args;
-  const dbName = appName.replace(/-/g, "-");
-  return `import {baseUrl} from "@terreno/rtk";
-import {
-  type BetterAuthClientLike,
+  return `import {
   betterAuthAdapter,
+  bridgeBetterAuthReactClient,
   createSyncDb,
   type SyncDb,
 } from "@terreno/syncdb";
+import {baseUrl} from "@terreno/syncdb/config";
 import {betterAuthClient} from "@/lib/betterAuth";
 
-export const SYNC_DB_NAME = "${dbName}";
+export const SYNC_DB_NAME = "${appName}";
 
 /** Add synced collection names here as you register modelRouter sync scopes on the backend. */
 export const SYNC_COLLECTIONS: string[] = [];
 
 /**
- * The Better Auth *react* client delivers session changes through a nanostore atom
- * (\`$store.atoms.session\`), but its \`useSession\` is a React hook without \`.subscribe\`.
- * betterAuthAdapter looks for \`useSession.subscribe\`; without it, it falls back to
- * polling \`getSession()\` every 5s (constant /api/auth/get-session traffic). Bridge the
- * atom to the shape the adapter expects so auth changes are event-driven instead.
+ * Shared by the sync client and the request client (store/apiClient.ts) so both send the same
+ * Better Auth session token and refresh the same way. bridgeBetterAuthReactClient turns the
+ * Better Auth session atom into push updates; pollIntervalMs is only a fallback if that atom
+ * is unavailable, so keep it slow.
  */
-type SessionAtomLike = {subscribe: (listener: (value: unknown) => void) => () => void};
-const sessionAtom = (
-  betterAuthClient as unknown as {$store?: {atoms?: {session?: SessionAtomLike}}}
-).$store?.atoms?.session;
-
-const syncAuthClient: BetterAuthClientLike = {
-  getSession: () => betterAuthClient.getSession(),
-  ...(sessionAtom
-    ? {useSession: {subscribe: (listener): (() => void) => sessionAtom.subscribe(listener)}}
-    : {}),
-};
-
-/**
- * The app's one token source: syncdb authenticates with it, and store/index.ts registers it
- * with @terreno/rtk so RTK Query requests read the same Better Auth token.
- *
- * pollIntervalMs is only used as a fallback if the session atom bridge above is unavailable
- * (e.g. a future Better Auth client shape change); keep it slow.
- */
-export const authProvider = betterAuthAdapter(syncAuthClient, {pollIntervalMs: 60_000});
+export const authProvider = betterAuthAdapter(bridgeBetterAuthReactClient(betterAuthClient), {
+  pollIntervalMs: 60_000,
+});
 
 export const syncDb: SyncDb = createSyncDb({
   authProvider,
@@ -2730,6 +2573,10 @@ export const syncDb: SyncDb = createSyncDb({
   name: SYNC_DB_NAME,
 });
 
+/**
+ * Tracks whether \`syncDb.start()\` has resolved for the current login. Screens gate
+ * \`mutate()\` on it: \`start()\` must resolve an authenticated user before writes are safe.
+ */
 let syncDbReady = false;
 const syncDbReadyListeners = new Set<() => void>();
 
@@ -2762,14 +2609,10 @@ const generateFrontendUtilsIndex = (): string => {
 export const captureMessage = (message: string): void => {
   console.warn("Captured message:", message);
 };
-
-export const createSentryReduxEnhancer = (): unknown => {
-  return undefined;
-};
 `;
 };
 
-const generateBackendCiWorkflow = (_args: BootstrapArgs): string => {
+export const generateBackendCiWorkflow = (_args: BootstrapArgs): string => {
   return `name: Backend CI
 
 on:
@@ -2908,10 +2751,11 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generateRootGitignore(), path: ".gitignore"},
     {content: generateRootReadme(args), path: "README.md"},
     {content: generateRootDockerignore(), path: ".dockerignore"},
+    {content: generatePierToml(args), path: "pier.toml"},
     {content: generateRootDockerfile(), path: "Dockerfile"},
     {content: generateCursorRules(args), path: ".cursorrules"},
-    {content: generateMcpSettings(args), path: ".cursor/mcp.json"},
-    {content: generateMcpSettings(args), path: ".mcp.json"},
+    {content: generateEditorMcpConfig(args), path: ".cursor/mcp.json"},
+    {content: generateEditorMcpConfig(args), path: ".mcp.json"},
     {content: generateClaudeMd(args), path: "CLAUDE.md"},
 
     // Backend files
@@ -2919,6 +2763,7 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generateBackendTsConfig(), path: `${backendDir}/tsconfig.json`},
     {content: generateBackendBiomeJsonc(), path: `${backendDir}/biome.jsonc`},
     {content: generateBackendIndex(), path: `${backendDir}/src/index.ts`},
+    {content: generateBackendInstrument(), path: `${backendDir}/src/instrument.ts`},
     {content: generateBackendAccess(), path: `${backendDir}/src/access.ts`},
     {content: generateBackendServer(args), path: `${backendDir}/src/server.ts`},
     {content: generateBackendDatabase(args), path: `${backendDir}/src/utils/database.ts`},
@@ -2952,12 +2797,10 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     // Frontend files
     {content: generateFrontendPackageJson(args), path: `${frontendDir}/package.json`},
     {content: generateFrontendAppJson(args), path: `${frontendDir}/app.json`},
+    {content: generateFrontendEasJson(), path: `${frontendDir}/eas.json`},
     {content: generateFrontendTsConfig(), path: `${frontendDir}/tsconfig.json`},
-    {content: generateFrontendTsConfigCodegen(), path: `${frontendDir}/tsconfig.codegen.json`},
     {content: generateFrontendMetroConfig(), path: `${frontendDir}/metro.config.js`},
     {content: generateFrontendBiomeJsonc(), path: `${frontendDir}/biome.jsonc`},
-    {content: generateFrontendOpenApiConfig(), path: `${frontendDir}/openapi-config.ts`},
-    {content: generateFrontendGenerateSdk(), path: `${frontendDir}/scripts/generate-sdk.ts`},
     {content: generateFrontendRootLayout(args), path: `${frontendDir}/app/_layout.tsx`},
     {content: generateFrontendLogin(), path: `${frontendDir}/app/login.tsx`},
     {content: generateFrontendSignup(), path: `${frontendDir}/app/signup.tsx`},
@@ -2975,12 +2818,10 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
       content: generateFrontendAdminConfiguration(),
       path: `${frontendDir}/app/(tabs)/admin/configuration.tsx`,
     },
-    {content: generateFrontendStoreIndex(), path: `${frontendDir}/store/index.ts`},
-    {content: generateFrontendStoreAppState(), path: `${frontendDir}/store/appState.ts`},
-    {content: generateFrontendStoreErrors(), path: `${frontendDir}/store/errors.ts`},
-    {content: generateFrontendStoreSdk(), path: `${frontendDir}/store/sdk.ts`},
-    {content: generateFrontendStoreOpenApiSdk(), path: `${frontendDir}/store/openApiSdk.ts`},
+    {content: generateFrontendApiClient(), path: `${frontendDir}/store/apiClient.ts`},
+    {content: generateFrontendApiSdk(), path: `${frontendDir}/store/apiSdk.ts`},
     {content: generateFrontendBetterAuthLib(args), path: `${frontendDir}/lib/betterAuth.ts`},
+    {content: generateFrontendErrorTracking(), path: `${frontendDir}/lib/errorTracking.ts`},
     {content: generateFrontendSyncDb(args), path: `${frontendDir}/store/syncdb.ts`},
     {content: generateFrontendTheme(), path: `${frontendDir}/constants/theme.ts`},
     {content: generateFrontendUtilsIndex(), path: `${frontendDir}/utils/index.ts`},

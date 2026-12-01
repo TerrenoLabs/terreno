@@ -4,12 +4,7 @@ import {assert} from "chai";
 import type React from "react";
 import {renderWithTheme} from "../../../ui/src/test-utils";
 import {AdminProvider} from "../AdminProvider";
-import type {AdminApi} from "../types";
 import {useConfigurationApi} from "../useConfigurationApi";
-
-const api = {
-  enhanceEndpoints: () => ({injectEndpoints: () => ({})}),
-} as unknown as AdminApi;
 
 describe("useConfigurationApi over admin RPC", () => {
   const originalFetch = globalThis.fetch;
@@ -30,14 +25,13 @@ describe("useConfigurationApi over admin RPC", () => {
 
     let values: unknown;
     const Harness: React.FC = () => {
-      const {useValuesQuery} = useConfigurationApi({api, basePath: "/configuration"});
+      const {useValuesQuery} = useConfigurationApi({basePath: "/configuration"});
       values = useValuesQuery().data;
       return null;
     };
 
     renderWithTheme(
       <AdminProvider
-        api={api}
         apiBase="/admin"
         credentials="same-origin"
         getAuthHeaders={() => ({})}

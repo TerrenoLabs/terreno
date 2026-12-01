@@ -3,7 +3,7 @@ import {assert} from "chai";
 import type {DatasetItemRecord, DatasetRecord} from "./datasetTypes";
 import {
   filterDatasetItemsByTab,
-  formatProvenanceBar,
+  nextNeedsReviewItemId,
   summarizeJson,
   unwrapDatasetItems,
   unwrapDatasetList,
@@ -22,7 +22,6 @@ const dataset: DatasetRecord = {
 const item = (partial: Partial<DatasetItemRecord> & {id: string}): DatasetItemRecord => ({
   created: "2026-01-01T00:00:00.000Z",
   datasetId: "ds-1",
-  id: partial.id,
   input: {q: "hi"},
   origin: "manual",
   proofread: true,
@@ -50,18 +49,6 @@ describe("datasetTypes helpers", () => {
     assert.deepEqual(unwrapDatasetItems(rows), rows);
     assert.deepEqual(unwrapDatasetItems({data: rows}), rows);
     assert.deepEqual(unwrapDatasetItems([{bad: true}]), []);
-  });
-
-  it("formats provenance bar and handles empty totals", () => {
-    assert.equal(formatProvenanceBar({auto: 0, human: 0, needsReview: 0, total: 0}), "—");
-    assert.equal(
-      formatProvenanceBar({auto: 2, human: 1, needsReview: 0, total: 3}),
-      "33% human · 67% auto"
-    );
-    assert.equal(
-      formatProvenanceBar({auto: 1, human: 1, needsReview: 0, total: 1}),
-      "100% human · 0% auto"
-    );
   });
 
   it("filters items by tab", () => {
@@ -98,5 +85,35 @@ describe("datasetTypes helpers", () => {
     const long = "x".repeat(90);
     assert.equal(summarizeJson(long).endsWith("…"), true);
     assert.equal(summarizeJson({a: 1}).length <= 80, true);
+  });
+});
+
+describe("nextNeedsReviewItemId", () => {
+  const queue = [
+    item({id: "a", proofread: false}),
+    item({id: "b", proofread: true}),
+    item({id: "c", proofread: false}),
+    item({id: "d", proofread: false}),
+  ];
+
+  it("returns the next unproofread item after the current one in list order", () => {
+    assert.equal(nextNeedsReviewItemId(queue, "a"), "c");
+    assert.equal(nextNeedsReviewItemId(queue, "c"), "d");
+  });
+
+  it("wraps to the top when nothing after the current item needs review", () => {
+    assert.equal(nextNeedsReviewItemId(queue, "d"), "a");
+  });
+
+  it("never returns the current item, even when it is the only one left", () => {
+    assert.isUndefined(nextNeedsReviewItemId([item({id: "a", proofread: false})], "a"));
+  });
+
+  it("returns undefined when every item is proofread", () => {
+    assert.isUndefined(nextNeedsReviewItemId([item({id: "a"}), item({id: "b"})], "a"));
+  });
+
+  it("returns the first queued item when the current id is unknown", () => {
+    assert.equal(nextNeedsReviewItemId(queue, "missing"), "a");
   });
 });

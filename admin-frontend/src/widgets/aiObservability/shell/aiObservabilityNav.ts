@@ -27,8 +27,12 @@ export interface AiObservabilityScreenMeta {
 
 const AI_OBSERVABILITY_GROUP = "AI Observability";
 
+// List screens end the trail at their section; the page title already names them.
+const LIST_LEAVES = new Set(["Library", "List", "Queue"]);
+
 export const AI_OBSERVABILITY_SCREENS: Record<string, AiObservabilityScreenMeta> = {
   "ai-dataset-detail": {leaf: "Detail", section: "Datasets", title: "Dataset"},
+  "ai-dataset-item": {leaf: "Expected output", section: "Datasets", title: "Expected output"},
   "ai-datasets": {leaf: "List", section: "Datasets", title: "Datasets"},
   "ai-evaluator-detail": {leaf: "Detail", section: "Evaluators", title: "Evaluator"},
   "ai-evaluator-new": {leaf: "New", section: "Evaluators", title: "New evaluator"},
@@ -39,6 +43,8 @@ export const AI_OBSERVABILITY_SCREENS: Record<string, AiObservabilityScreenMeta>
   "ai-prompt-editor": {leaf: "Detail", section: "Prompts", title: "Prompt detail"},
   "ai-prompts": {leaf: "Library", section: "Prompts", title: "Prompts"},
   "ai-review": {leaf: "Queue", section: "Review", title: "Review queue"},
+  "ai-review-batch": {leaf: "Batch", section: "Review", title: "Review batch"},
+  "ai-review-batches": {leaf: "Batches", section: "Review", title: "Review batches"},
   "ai-review-item": {leaf: "Item", section: "Review", title: "Review item"},
   "ai-trace-detail": {leaf: "Detail", section: "Traces", title: "Trace"},
   "ai-traces": {leaf: "List", section: "Traces", title: "Traces"},
@@ -59,14 +65,9 @@ export const unwrapObservabilityStatus = (raw: unknown): ObservabilityStatusPayl
   return undefined;
 };
 
+/** Quiet status line for the chrome: whether the local observability plugin is on. */
 export const formatObservabilityStatusChip = (status: ObservabilityStatusPayload): string => {
-  const localLabel = status.localOn ? "Local on" : "Local off";
-  return [
-    localLabel,
-    `prompts:${status.primaries.prompts}`,
-    `datasets:${status.primaries.datasets}`,
-    `experiments:${status.primaries.experiments}`,
-  ].join(" · ");
+  return status.localOn ? "Local observability on" : "Local observability off";
 };
 
 const sectionHref = (section: string, routeBase: string): string => {
@@ -101,10 +102,18 @@ export const buildAiObservabilityBreadcrumbs = ({
   if (!meta) {
     return [{href: adminHref, label: "Admin"}, {label: AI_OBSERVABILITY_GROUP}];
   }
+  const sectionCrumb = {href: sectionHref(meta.section, routeBase), label: meta.section};
+  if (LIST_LEAVES.has(meta.leaf)) {
+    return [
+      {href: adminHref, label: "Admin"},
+      {label: AI_OBSERVABILITY_GROUP},
+      {label: meta.section},
+    ];
+  }
   return [
     {href: adminHref, label: "Admin"},
     {label: AI_OBSERVABILITY_GROUP},
-    {href: sectionHref(meta.section, routeBase), label: meta.section},
+    sectionCrumb,
     {label: meta.leaf},
   ];
 };

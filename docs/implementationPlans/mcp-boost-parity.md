@@ -1,7 +1,7 @@
 # Implementation Plan: MCP Server — Boost Parity (Docs Search, Local Runtime Tools, Per-Package Guidelines, Upgrade Prompts)
 
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1085  
-**Status:** In progress
+**Status:** Complete — Phases 1–6 shipped (#796, #1128, #1560): docs search, guidelines, local server, logs, upgrade prompts, app control
 
 *When an engineer is assigned to a project but before you begin coding, you should fill in the implementation plan and get feedback from the engineering team. Once you have finished or you make any changes, tag Josh with the @ symbol so he can review. Also tag anyone else that needs to be notified, has conflicting work, etc.*
 

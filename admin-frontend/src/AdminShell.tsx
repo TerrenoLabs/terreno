@@ -12,7 +12,7 @@ import {
   buildAdminSidebarGroups,
 } from "./adminShellNav";
 import {isAuditLogModel} from "./isAuditLogModel";
-import type {AdminApi, AdminConfigResponse, AdminCustomScreen, AdminModelConfig} from "./types";
+import type {AdminConfigResponse, AdminCustomScreen, AdminModelConfig} from "./types";
 import {resolveAdminBases} from "./types";
 import {useAdminConfig} from "./useAdminConfig";
 
@@ -22,7 +22,6 @@ export type AdminShellSidebarVariant = "clinical" | "colorful";
 export interface AdminShellProps {
   /** @deprecated Use `apiBase`/`routeBase`. */
   baseUrl?: string;
-  api: AdminApi;
   apiBase?: string;
   /** Breadcrumb segments for the top bar */
   breadcrumbs?: AdminBreadcrumbSegment[];
@@ -364,7 +363,6 @@ const AdminShellSidebarNav: React.FC<AdminShellSidebarNavProps> = ({
  * boilerplate in each app.
  */
 export const AdminShell: React.FC<AdminShellProps> = ({
-  api,
   apiBase,
   baseUrl,
   breadcrumbs,
@@ -393,7 +391,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     baseUrl,
     routeBase,
   });
-  const {config, error, isLoading} = useAdminConfig(api, resolvedApiBase);
+  const {config, error, isLoading} = useAdminConfig(resolvedApiBase);
 
   const navigate = useCallback(
     (path: string) => {
@@ -601,12 +599,18 @@ export const AdminShell: React.FC<AdminShellProps> = ({
                 __style: {
                   boxSizing: "border-box",
                   maxWidth: 1280,
-                  padding: "24px 28px 80px",
+                  // react-native-web drops multi-value padding ("24px 28px 80px"), which left
+                  // every admin page flush against the sidebar. Longhand values match the top bar.
+                  paddingBottom: 80,
+                  paddingLeft: 28,
+                  paddingRight: 28,
+                  paddingTop: 24,
                   width: "100%",
                 },
               }}
               flex="grow"
               minHeight={0}
+              testID="admin-shell-content"
               width="100%"
             >
               <Box flex="grow" minHeight={0}>

@@ -98,6 +98,35 @@ const notificationsSchema = new Schema(
   {_id: false}
 );
 
+const authSchema = new Schema(
+  {
+    signUpOpen: {
+      default: true,
+      description: "Let anyone create an account while AUTH_SIGN_UP is open. Off closes sign-up",
+      type: Boolean,
+    },
+  },
+  {_id: false}
+);
+
+const mcpSchema = new Schema(
+  {
+    claudeIdentityEnabled: {
+      default: true,
+      description:
+        "Let Claude connect by its published client identity (needs MCP_OAUTH_CIMD=true). Off refuses it",
+      type: Boolean,
+    },
+    oauthEnabled: {
+      default: true,
+      description:
+        "Allow OAuth connections to /mcp. Off cuts connectors off; service tokens keep working",
+      type: Boolean,
+    },
+  },
+  {_id: false}
+);
+
 const debugSchema = new Schema(
   {
     websocketsDebug: {
@@ -114,6 +143,9 @@ export interface AppConfigDocument {
     imageStylePrompt: string;
     systemPrompt: string;
   };
+  auth: {
+    signUpOpen: boolean;
+  };
   general: {
     appName: string;
     maintenanceMode: boolean;
@@ -124,6 +156,10 @@ export interface AppConfigDocument {
     openAiModel: string;
     sendgridApiKey: string;
     sendgridFromEmail: string;
+  };
+  mcp: {
+    claudeIdentityEnabled: boolean;
+    oauthEnabled: boolean;
   };
   notifications: {
     emailNotificationsEnabled: boolean;
@@ -140,6 +176,10 @@ const appConfigSchema = new Schema<AppConfigDocument>(
       description: "AI assistant defaults for every user's chat",
       type: aiConfigurationSchema,
     },
+    auth: {
+      description: "Account sign-up settings",
+      type: authSchema,
+    },
     debug: {
       description: "Debug and diagnostic settings",
       type: debugSchema,
@@ -151,6 +191,10 @@ const appConfigSchema = new Schema<AppConfigDocument>(
     integrations: {
       description: "Third-party service integrations",
       type: integrationsSchema,
+    },
+    mcp: {
+      description: "MCP server connection settings",
+      type: mcpSchema,
     },
     notifications: {
       description: "Notification preferences and channels",

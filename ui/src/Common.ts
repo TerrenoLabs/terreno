@@ -4,16 +4,16 @@ import type {CountryCode} from "libphonenumber-js";
 import type React from "react";
 import type {ComponentProps, FC, ReactElement, ReactNode} from "react";
 import type {
+  DimensionValue,
   ImageStyle,
   ListRenderItemInfo,
-  Text as NativeText,
-  ScrollView,
+  ScrollViewInstance,
   StyleProp,
-  TextInput,
+  TextInputInstance,
+  TextInstance,
   TextStyle,
   ViewStyle,
 } from "react-native";
-import type {DimensionValue} from "react-native/Libraries/StyleSheet/StyleSheetTypes";
 import type {Styles} from "react-native-google-places-autocomplete";
 import type {SvgProps} from "react-native-svg";
 
@@ -230,6 +230,8 @@ export interface SurfaceThemeConfig {
   ai: keyof ThemePrimitiveColors;
   baseHover: keyof ThemePrimitiveColors;
   primary: keyof ThemePrimitiveColors;
+  /** Action fill. Omitted custom configs resolve to `primary`. */
+  primaryDark?: keyof ThemePrimitiveColors;
   secondaryExtraLight: keyof ThemePrimitiveColors;
   secondaryLight: keyof ThemePrimitiveColors;
   secondaryDark: keyof ThemePrimitiveColors;
@@ -258,6 +260,16 @@ export interface BorderThemeConfig {
   error: keyof ThemePrimitiveColors;
   success: keyof ThemePrimitiveColors;
   warning: keyof ThemePrimitiveColors;
+}
+
+/** Maps form field (TextField, TextArea, SelectField, etc.) colors to primitives. */
+export interface FieldThemeConfig {
+  background: keyof ThemePrimitiveColors;
+  backgroundDisabled: keyof ThemePrimitiveColors;
+  border: keyof ThemePrimitiveColors;
+  borderFocus: keyof ThemePrimitiveColors;
+  borderError: keyof ThemePrimitiveColors;
+  borderDisabled: keyof ThemePrimitiveColors;
 }
 
 export interface StatusThemeConfig {
@@ -304,6 +316,7 @@ export interface SurfaceTheme {
   ai: string;
   baseHover: string;
   primary: string;
+  primaryDark: string;
   secondaryExtraLight: string;
   secondaryLight: string;
   secondaryDark: string;
@@ -332,6 +345,22 @@ export interface BorderTheme {
   error: string;
   success: string;
   warning: string;
+}
+
+/** Computed form field colors: the input box background and border in each state. */
+export interface FieldTheme {
+  /** Input background when enabled. */
+  background: string;
+  /** Input background when disabled. */
+  backgroundDisabled: string;
+  /** Input border at rest. */
+  border: string;
+  /** Input border while focused. */
+  borderFocus: string;
+  /** Input border when the field has an error. */
+  borderError: string;
+  /** Input border when disabled. */
+  borderDisabled: string;
 }
 
 export interface StatusTheme {
@@ -377,6 +406,7 @@ export interface TerrenoTheme {
   text: TextTheme;
   surface: SurfaceTheme;
   border: BorderTheme;
+  field: FieldTheme;
   status: StatusTheme;
   radius: RadiusTheme;
   spacing: SpacingTheme;
@@ -389,6 +419,7 @@ export interface TerrenoThemeConfig {
   text: TextThemeConfig;
   surface: SurfaceThemeConfig;
   border: BorderThemeConfig;
+  field: FieldThemeConfig;
   status: StatusThemeConfig;
   radius: RadiusThemeConfig;
   spacing: SpacingThemeConfig;
@@ -578,11 +609,6 @@ export interface DropdownPanelProps extends WithTestID {
    */
   maxPanelHeight?: number;
 }
-
-/**
- * @deprecated Renamed to {@link DropdownPanelProps}. Removed in Terreno 58.
- */
-export type FilterProps = DropdownPanelProps;
 
 export type AlignContent = "start" | "end" | "center" | "between" | "around" | "stretch";
 export type AlignSelf = "auto" | "start" | "end" | "center" | "baseline" | "stretch";
@@ -916,7 +942,8 @@ export interface BoxPropsBase extends WithTestID, LoadingProps {
 
   avoidKeyboard?: boolean;
   keyboardOffset?: number;
-  scrollRef?: React.RefObject<ScrollView | null>;
+  /** Native ScrollView instance (RN 0.87 `ScrollViewInstance`). */
+  scrollRef?: React.RefObject<ScrollViewInstance | null>;
   onScroll?: (offsetY: number) => void;
   onLayout?: (event: LayoutChangeEvent) => void;
 }
@@ -1159,6 +1186,18 @@ export interface TextFieldProps extends BaseFieldProps, HelperTextProps, ErrorTe
     | "one-time-code"
     | "username"
     | "username webauthn";
+  /**
+   * On web, enables browser spell check (red underlines and replacement suggestions). Prose
+   * fields (`type` `text` or multiline) default to on. Autocorrect stays off on web, and a
+   * replacement that flips the value straight back within 500ms is ignored, so a controlled
+   * value cannot loop. Pass `false` to turn spell check off.
+   */
+  spellCheck?: boolean;
+  /**
+   * Native autocorrect for prose fields. On web this stays off by default (use spell check
+   * instead). On iOS/Android prose fields default to on unless overridden.
+   */
+  autoCorrect?: boolean;
   returnKeyType?: "done" | "go" | "next" | "search" | "send";
 
   grow?: boolean;
@@ -1170,7 +1209,8 @@ export interface TextFieldProps extends BaseFieldProps, HelperTextProps, ErrorTe
   multiline?: boolean;
   rows?: number;
 
-  inputRef?: (ref: TextInput | null) => void;
+  /** Native TextInput instance (RN 0.87 `TextInputInstance`). */
+  inputRef?: (ref: TextInputInstance | null) => void;
   trimOnBlur?: boolean;
   /** Renders the value in a monospace face with tracking, for codes such as backup codes. */
   mono?: boolean;
@@ -1320,7 +1360,7 @@ export interface MetaProps {
 
 export interface ImageProps {
   alt?: string;
-  color: BoxColor;
+  color?: BoxColor;
   naturalHeight?: number;
   naturalWidth?: number;
   maxWidth?: number;
@@ -1598,36 +1638,39 @@ export interface AddressAutocompleteProps extends WithTestID {
   googlePlacesMobileStyles?: Styles;
 }
 
+/** Imperative methods exposed by an ActionSheet ref. */
+export interface ActionSheetHandle {
+  /**
+   * Open or close the ActionSheet.
+   */
+  setModalVisible(visible?: boolean): void;
+
+  /**
+   * Open the Action Sheet.
+   */
+  show(): void;
+
+  /**
+   * Close the ActionSheet.
+   */
+  hide(): void;
+
+  /**
+   * Attach this to any child ScrollView Component's onScrollEndDrag,
+   * onMomentumScrollEnd,onScrollAnimationEnd callbacks to handle the ActionSheet
+   * closing and bouncing back properly.
+   */
+  handleChildScrollEnd(): void;
+
+  /**
+   * Snap ActionSheet to given offset
+   */
+  snapToOffset(offset: number): void;
+}
+
 export interface ActionSheetProps extends WithTestID {
   children?: React.ReactNode;
-  ref?: React.MutableRefObject<{
-    /**
-     * Open or close the ActionSheet.
-     */
-    setModalVisible(visible?: boolean): void;
-
-    /**
-     * Open the Action Sheet.
-     */
-    show(): void;
-
-    /**
-     * Close the ActionSheet.
-     */
-    hide(): void;
-
-    /**
-     * Attach this to any child ScrollView Component's onScrollEndDrag,
-     * onMomentumScrollEnd,onScrollAnimationEnd callbacks to handle the ActionSheet
-     * closing and bouncing back properly.
-     */
-    handleChildScrollEnd(): void;
-
-    /**
-     * Snap ActionSheet to given offset
-     */
-    snapToOffset(offset: number): void;
-  }>;
+  ref?: React.Ref<ActionSheetHandle>;
   /**
    * Animate the opening and closing of ActionSheet.
 
@@ -2066,7 +2109,29 @@ export interface BadgeProps extends WithTestID {
 
 export type ThumbsUpDownFeedbackValue = "positive" | "negative";
 
+export interface FeedbackCommentFieldProps extends WithTestID {
+  /** Called with the trimmed comment when Send is pressed. A rejection keeps the text for a retry. */
+  onSubmit: (comment: string) => void | Promise<void>;
+  /**
+   * Placeholder for the comment input.
+   * @default "Tell us more (optional)"
+   */
+  placeholder?: string;
+  /** A comment already sent for this rating. When set, the sent state shows instead of the input. */
+  sentComment?: string;
+}
+
 export interface ThumbsUpDownFeedbackProps extends WithTestID {
+  /**
+   * A comment already sent with the current selection. When set, the sent state shows instead of
+   * the comment input.
+   */
+  comment?: string;
+  /**
+   * Placeholder for the comment input shown after a selection.
+   * @default "Tell us more (optional)"
+   */
+  commentPlaceholder?: string;
   /**
    * If true, both options are non-interactive and rendered in a muted color.
    * @default false
@@ -2081,6 +2146,11 @@ export interface ThumbsUpDownFeedbackProps extends WithTestID {
    * Called with the newly selected value, or undefined when the current value is deselected.
    */
   onChange: (value?: ThumbsUpDownFeedbackValue) => void | Promise<void>;
+  /**
+   * Called with the trimmed comment. When set, a comment input and Send button appear under the
+   * thumbs once a value is selected. When omitted, no comment input renders.
+   */
+  onCommentSubmit?: (comment: string) => void | Promise<void>;
   /**
    * Accessibility label for the positive (thumbs up) option.
    * @default "Thumbs up"
@@ -3216,7 +3286,11 @@ export interface DataTableQueryParams {
 export interface DataTableColumn {
   title: string;
   columnType: "text" | "number" | "date" | "boolean" | string;
-  width: number;
+  /**
+   * Fixed column width in pixels. Omit it to size the column from its title and a sample of its
+   * content; auto-sized columns then grow to fill the table's container.
+   */
+  width?: number;
   highlight?: SurfaceColor;
   sortable?: boolean;
   infoModalText?: string;
@@ -3259,6 +3333,11 @@ export interface DataTableProps extends WithTestID {
    * Returns a stable key for row test ids. Defaults to row index when omitted.
    */
   getRowTestID?: (row: DataTableCellData[], rowIndex: number) => string | number;
+  /**
+   * Vertical alignment of the search field and Filters button. `end` lines the button up with
+   * the search input when the field has a title.
+   */
+  toolbarAlign?: "center" | "end";
   /** Toolbar search string (controlled). Omit with `searchFields` to hide search. */
   search?: string;
   /** Fields included in generic `$or` search params. */
@@ -3391,7 +3470,7 @@ export interface TextProps extends WithTestID {
    * The native text, for example to move screen reader focus to it with
    * `AccessibilityInfo.setAccessibilityFocus`.
    */
-  ref?: React.Ref<NativeText>;
+  ref?: React.Ref<TextInstance>;
   skipLinking?: boolean;
 }
 
@@ -3875,8 +3954,8 @@ export interface SelectFieldPropsBase extends WithTestID {
   /**
    * Web only. When true, the dropdown menu renders in a fixed portal on
    * `document.body` (zIndex 9999) instead of a React Native `Modal`. Use this
-   * when the select lives inside another portaled/high-zIndex overlay (e.g. the
-   * `Filter` panel) where a `Modal` would stack behind the overlay and be
+   * when the select lives inside another portaled/high-zIndex overlay (e.g. a
+   * `DropdownPanel`) where a `Modal` would stack behind the overlay and be
    * invisible and unclickable.
    * @default false
    */
@@ -3982,7 +4061,7 @@ export interface TableNumberProps {
   /**
    * The number to display in the text field.
    */
-  value: string;
+  value: string | number;
   /**
    * Callback to save the text field value.
    */
@@ -3991,7 +4070,7 @@ export interface TableNumberProps {
    * Numbers generally should be right aligned for ease of scanability.
    * @default "right"
    */
-  align?: "left" | "right";
+  align?: "left" | "right" | "center";
 }
 
 export interface SliderProps extends HelperTextProps, ErrorTextProps {
@@ -4192,6 +4271,9 @@ export interface SidebarNavigationProps {
   onNavigate?: (route: string) => void;
   /**
    * The route to show when the navigator first renders.
+   *
+   * Expo Router 58 ignores this on `Navigator`. Set
+   * `unstable_settings.initialRouteName` on the layout file instead.
    */
   initialRouteName?: string;
   /**

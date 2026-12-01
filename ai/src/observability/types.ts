@@ -8,7 +8,7 @@ export type ObservabilityCapability =
   | "scores"
   | "traces";
 
-export type ControlPrimary = "langfuse" | "local";
+export type ControlPrimary = "local";
 
 export interface ObservabilityControlConfig {
   datasets: ControlPrimary;
@@ -50,7 +50,7 @@ export interface TraceRecord {
   metadata?: Record<string, unknown>;
   name: string;
   output?: unknown;
-  prompts: {label?: string; name: string; version: number}[];
+  prompts: {includedBy?: string; label?: string; name: string; version: number}[];
   sensitive: boolean;
   sessionId?: string;
   spans: SpanRecord[];
@@ -71,14 +71,17 @@ export interface ScoreRecord {
   dataType: "boolean" | "categorical" | "numeric";
   evaluatorId?: string;
   name: string;
-  source: "code" | "human" | "llm-judge" | "user-feedback";
+  source: "code" | "human" | "llm-judge" | "user-feedback" | "user-signal";
   spanId?: string;
   traceId: string;
   value: boolean | number | string;
 }
 
 export interface PromptVersionRef {
+  /** `body` with every prompt reference resolved. */
   body: string;
+  /** Prompt versions pulled in by references, recorded on the trace after this prompt. */
+  includes?: {includedBy?: string; label?: string; name: string; version: number}[];
   label?: string;
   name: string;
   sensitive?: boolean;
@@ -165,6 +168,11 @@ export interface ObservabilityAppOptions {
   accessControl?: AnyTerrenoAccess;
   aiService?: ObservabilityGenerateClient;
   aiServiceFactory?: ObservabilityAiServiceFactory;
+  /**
+   * When set, an end user's thumbs down queues the trace for review (`reason: "feedback"`) against
+   * this human evaluator, unless the trace already has an open item for it. Unset: no queueing.
+   */
+  feedbackReview?: {evaluatorName: string};
   control?: {
     datasets?: ControlPrimary;
     experiments?: ControlPrimary;

@@ -1,6 +1,6 @@
 # Implementation Plan: Feature Flags & A/B Testing
 
-**Status:** Deferred
+**Status:** Superseded — by [feature-flags-openfeature.md](./feature-flags-openfeature.md)
 **Closed:** 2026-08-20 — Superseded by [feature-flags-openfeature.md](./feature-flags-openfeature.md) (OpenFeature provider, live updates). This document is retained for historical context only.
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1098
 

@@ -6,15 +6,16 @@ import {
   addMcpRoutes,
   addSkillRoutes,
   configurationPromptGetter,
+  createTraceId,
   createVertexProvider,
   FileStorageService,
   GptHistory,
   getMCPTools,
+  getObservabilityApp,
   listEnabledVertexModels,
   listGeminiApiModels,
   MCPService,
   normalizeVertexModelId,
-  preparePromptForAI,
   TemperaturePresets,
   type TerrenoVertexProvider,
   verifyVertexModelsEnabled,
@@ -278,6 +279,11 @@ export const aiModelsRouter = modelRouter("/ai", GptHistory, {
   },
   permissions: disabledCrud,
 });
+
+/** Replaces the cached server AIService; `undefined` makes the next call re-read the environment. */
+export const setAiService = (service: AIService | undefined): void => {
+  aiServiceInstance = service;
+};
 
 export const getAiService = (): AIService | undefined => {
   if (aiServiceInstance) {
@@ -585,6 +591,12 @@ const createPerRequestTools = (req: express.Request): Record<string, Tool> => {
     ...createFindPhotosTool(),
   };
 
+  tools.generate_joke = createJokeGeneratorTool({
+    apiKey: req.headers["x-ai-api-key"] as string | undefined,
+    sessionId: req.header("x-ai-session-id"),
+    userId: user?._id,
+  });
+
   return tools;
 };
 
@@ -625,50 +637,64 @@ const JOKE_FALLBACK_SYSTEM_PROMPT =
   "You are a witty comedian. Tell a short, clever joke in 1-3 sentences. Be funny and concise.";
 const EXAMPLE_SUMMARIZE_PROMPT_NAME = "example-summarize";
 
-const jokeGeneratorTool = tool({
-  description:
-    "Generate a joke about any topic. Uses a Langfuse prompt template when configured, otherwise uses a built-in prompt.",
-  execute: async ({topic, style}: {topic: string; style?: string}) => {
-    const svc = getAiService();
-    if (!svc) {
-      return {joke: `Why did the developer quit? Because they couldn't find their ${topic}!`};
-    }
+const JOKE_PROMPT_NAME = "joke-generator";
 
-    let systemPrompt = JOKE_FALLBACK_SYSTEM_PROMPT;
-    try {
-      const prepared = await preparePromptForAI({
-        promptName: "joke-generator",
-        variables: {style: style ?? "witty", topic},
-      });
-      if (typeof prepared.prompt === "string") {
-        systemPrompt = prepared.prompt;
+/**
+ * Joke tool that reads the production `joke-generator` registry prompt, so its calls show up as
+ * traces for that prompt. Falls back to a built-in prompt when the registry has no version.
+ */
+export const createJokeGeneratorTool = ({
+  aiService,
+  apiKey,
+  sessionId,
+  userId,
+}: {
+  aiService?: AIService;
+  apiKey?: string;
+  sessionId?: string;
+  userId?: UserDocument["_id"];
+}): Tool => {
+  return tool({
+    description:
+      "Generate a joke about any topic. Uses the joke-generator observability prompt when it exists, otherwise a built-in prompt.",
+    execute: async ({topic, style}: {topic: string; style?: string}) => {
+      const svc =
+        aiService ??
+        getAiService() ??
+        (apiKey ? new AIService({model: createModelFromKey(apiKey)}) : undefined);
+      if (!svc) {
+        return {joke: `Why did the developer quit? Because they couldn't find their ${topic}!`};
       }
-    } catch (err) {
-      logger.debug(`Langfuse prompt skipped for joke-generator: ${(err as Error).message}`);
-    }
-
-    const joke = await svc.generateText({
-      prompt: `Tell me a ${style ?? "witty"} joke about: ${topic}`,
-      systemPrompt,
-      temperature: 1.2,
-    });
-    return {joke: joke.trim()};
-  },
-  inputSchema: zodSchema(
-    z.object({
-      style: z
-        .string()
-        .optional()
-        .describe("Style of joke: witty, pun, dad joke, dark, absurdist, etc."),
-      topic: z.string().describe("What the joke should be about"),
-    })
-  ),
-});
+      const registered = await getObservabilityApp()?.promptRegistry?.get({
+        label: "production",
+        name: JOKE_PROMPT_NAME,
+      });
+      const joke = await svc.generateText({
+        prompt: `Tell me a ${style ?? "witty"} joke about: ${topic}`,
+        sessionId,
+        temperature: 1.2,
+        userId,
+        ...(registered
+          ? {promptLabel: "production", promptName: JOKE_PROMPT_NAME}
+          : {systemPrompt: JOKE_FALLBACK_SYSTEM_PROMPT}),
+      });
+      return {joke: joke.trim()};
+    },
+    inputSchema: zodSchema(
+      z.object({
+        style: z
+          .string()
+          .optional()
+          .describe("Style of joke: witty, pun, dad joke, dark, absurdist, etc."),
+        topic: z.string().describe("What the joke should be about"),
+      })
+    ),
+  }) as Tool;
+};
 
 // Sample tools for demo purposes
 const getDemoTools = (): Record<string, Tool> => {
   return {
-    generate_joke: jokeGeneratorTool,
     generate_pdf: pdfTool,
     get_current_time: tool({
       description: "Get the current date and time",
@@ -719,6 +745,10 @@ export const addAiRoutes = (
         data: {
           properties: {
             output: {type: "string"},
+            traceId: {
+              description: "Trace id of this run, for POST /ai/observability/traces/{id}/feedback",
+              type: "string",
+            },
           },
           type: "object",
         },
@@ -726,29 +756,28 @@ export const addAiRoutes = (
       .build(),
     asyncHandler(async (req, res) => {
       const requestApiKey = req.header("x-ai-api-key");
+      // Without a server model or the user's key, the scripted demo model keeps the
+      // summarize → trace → feedback loop runnable (as chat does).
       const effectiveAiService =
         aiService ??
-        (requestApiKey ? new AIService({model: createModelFromKey(requestApiKey)}) : undefined);
-      if (!effectiveAiService) {
-        throw new APIError({
-          status: 503,
-          title:
-            "Configure GOOGLE_VERTEX_PROJECT or GEMINI_API_KEY, or save a Gemini API key in Profile",
-        });
-      }
+        (requestApiKey
+          ? new AIService({model: createModelFromKey(requestApiKey)})
+          : createDemoAgentService());
       const text = (req.body as {text?: string}).text?.trim();
       if (!text) {
         throw new APIError({status: 400, title: "text is required"});
       }
+      const traceId = createTraceId();
       const output = await effectiveAiService.generateText({
         prompt: text,
         promptLabel: "production",
         promptName: EXAMPLE_SUMMARIZE_PROMPT_NAME,
         sessionId: req.header("x-ai-session-id"),
         temperature: TemperaturePresets.LOW,
+        traceId,
         userId: req.user?._id,
       });
-      return res.json({data: {output}});
+      return res.json({data: {output, traceId}});
     }),
   ]);
 
@@ -774,11 +803,11 @@ export const addAiRoutes = (
       modelId: IMAGE_MODEL_ID,
       stylePrompt: configurationPromptGetter(AppConfiguration, "ai.imageStylePrompt"),
     },
-    langfuseSystemPromptName: "chat-assistant",
     maxSteps: 5,
     mcpService,
     openApiOptions: options,
     skills: true,
+    systemPromptName: "chat-assistant",
     toolChoice: "auto",
     tools: getDemoTools() as unknown as GptRouteOptions["tools"],
     uiBlocks: exampleUiBlocksOptions,
@@ -789,14 +818,14 @@ export const addAiRoutes = (
     ...(fileStorageService ? {fileStorageService} : {}),
     openApiOptions: options,
   });
-  if (fileStorageService) {
-    addFileRoutes(router, {
-      fileStorageService,
-      fileUploadsEnabled: fileUploadsEnabledForRequest,
-      gcsBucket: process.env.GCS_BUCKET ?? "",
-      openApiOptions: options,
-    });
-  }
+  // Always mounted so the routes are in OpenAPI and pick up GCS configured at runtime from
+  // Profile settings; they answer 503 until storage is configured.
+  addFileRoutes(router, {
+    fileStorageService: initFileStorageService,
+    fileUploadsEnabled: fileUploadsEnabledForRequest,
+    gcsBucket: process.env.GCS_BUCKET ?? "",
+    openApiOptions: options,
+  });
 
   if (mcpService) {
     addMcpRoutes(router, {mcpService, openApiOptions: options});

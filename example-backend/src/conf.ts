@@ -127,9 +127,6 @@ export const isStaging = Configuration.get<string>("APP_ENV") === "staging";
 // running locally.
 export const isDeployed = Configuration.get<string>("NODE_ENV") === "production";
 
-// A per-PR Cloud Run preview with its own throwaway database; production never sets PR_NUMBER.
-export const isPrPreview = Boolean(process.env.PR_NUMBER);
-
 export const isWebsocketService =
   Configuration.get<string>("BACKEND_SERVICE") === "websockets" ||
   Configuration.get<string>("BACKEND_SERVICE") === "all";
@@ -138,10 +135,3 @@ export const isPullRequest =
   Configuration.get<string>("PR_NUMBER") && Configuration.get<string>("PR_NUMBER") !== "staging";
 
 export const WEBSOCKETS_DEBUG = Configuration.get<boolean>("WEBSOCKETS_DEBUG");
-
-Configuration.register("LANGFUSE_BASE_URL", {
-  defaultValue: "https://cloud.langfuse.com",
-  description: "Langfuse API base URL (override for self-hosted instances)",
-  envVar: "LANGFUSE_BASE_URL",
-  type: "string",
-});

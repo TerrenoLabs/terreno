@@ -54,10 +54,10 @@ When you hit a wall, the correct response is to **record the gap and find a publ
 
 ### Stack mode
 
-Terreno's frontend data layer is mid-migration. Detect which applies before writing any client code:
+Detect which applies before writing any client code:
 
-- **syncdb + Better Auth** — the supported platform. Use `@terreno/syncdb` for data and Better Auth for auth.
-- **RTK Query + JWT** — legacy. Only if the installed Terreno version predates the syncdb release.
+- **syncdb + Better Auth** — the supported platform and the only option on Terreno 58+. Use `@terreno/syncdb` for data, requests, and session, and Better Auth for auth.
+- **RTK Query + JWT** — legacy. Only if the installed Terreno version is 57.x or older (`@terreno/rtk` was removed in 58).
 
 Determine this from the installed version and the public reference docs, not from memory. Record which mode you used in the friction log, because the log's findings are only valid for that stack.
 
@@ -140,7 +140,7 @@ Capture a screenshot or short recording for each. These are the blog post's evid
 
 ### Phase 5 — Use the AI debugging loop deliberately
 
-Introduce a realistic bug — a missing owner assignment on create, a permission that is too strict, a schema field without a description. Then find and fix it using only `last_error`, `read_logs`, `database_query`, and `get_client_state`.
+Introduce a realistic bug — a missing owner assignment on create, a permission that is too strict, a schema field without a description. Then find and fix it using only `terreno logs last-error`, `terreno logs`, `terreno db query`, and `terreno state` (MCP: `last_error`, `read_logs`, `database_query`, `get_syncdb_state`).
 
 Log how long it took and whether the tools were sufficient. If you needed to read source or add print statements, that is a **major** gap in the AI story and the single most important finding this skill can produce.
 

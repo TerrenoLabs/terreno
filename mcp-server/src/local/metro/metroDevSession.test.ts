@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it} from "bun:test";
-import {lastError, readLogs} from "../tools/readLogs";
-import {getClientState, navigate} from "../tools/runtime";
+import {lastError, readLogs} from "../tools/readLogs.js";
+import {navigate} from "../tools/runtime.js";
 import {
   cdpRuntimeEvaluate,
   ensureCdpConnected,
@@ -10,7 +10,8 @@ import {
   resetMetroDevSessionForTests,
   snapshotCdpConsoleRing,
   snapshotMetroEventsRing,
-} from "./metroDevSession";
+  snapshotNetworkRing,
+} from "./metroDevSession.js";
 
 interface FakeMessageEvent {
   data: string;
@@ -53,15 +54,7 @@ class FakeWebSocket {
       method: string;
       params?: {expression?: string};
     };
-    const evaluateValue = request.params?.expression?.includes("__TERRENO_STORE__")
-      ? {
-          ok: true,
-          state: {
-            betterAuth: {userId: "cdp-user"},
-            "terreno-rtk": {mutations: {}, queries: {}},
-          },
-        }
-      : 2;
+    const evaluateValue = 2;
     const result =
       request.method === "Runtime.evaluate"
         ? {result: {result: {value: evaluateValue}}}
@@ -99,7 +92,7 @@ describe("Metro development session", () => {
           },
         ]),
         {status: 200}
-      )) as typeof fetch;
+      )) as unknown as typeof fetch;
   });
 
   afterEach((): void => {
@@ -152,12 +145,6 @@ describe("Metro development session", () => {
     expect(entry).toMatchObject({level: "warn", message: "hello", source: "app"});
 
     expect(await cdpRuntimeEvaluate("1 + 1", true)).toEqual({value: 2});
-    const state = JSON.parse(await getClientState({slice: "auth"})) as {
-      layer?: string;
-      rtk?: {auth?: {userId?: string}};
-    };
-    expect(state.layer).toBe("rtk");
-    expect(state.rtk?.auth?.userId).toBe("cdp-user");
     const logs = JSON.parse(await readLogs({sources: ["app"]})) as {
       entries: Array<{message?: string}>;
     };
@@ -167,9 +154,88 @@ describe("Metro development session", () => {
     expect(await navigate({path: "/profile"})).toContain('"result": 2');
   });
 
+  it("redacts set-cookie and records duration without double scaling", async (): Promise<void> => {
+    expect((await ensureCdpConnected()).ok).toBe(true);
+    const socket = FakeWebSocket.instances[0];
+    socket?.emit("message", {
+      data: JSON.stringify({
+        method: "Network.responseReceived",
+        params: {
+          requestId: "2",
+          response: {
+            headers: {"Content-Type": "application/json", "Set-Cookie": "sid=secret"},
+            status: 200,
+            timing: {receiveHeadersEnd: 42},
+            url: "http://localhost:4000/api",
+          },
+        },
+      }),
+    });
+    const entry = JSON.parse(snapshotNetworkRing()[0]?.raw ?? "{}") as {
+      durationMs?: number;
+      responseHeaders?: Record<string, string>;
+    };
+    expect(entry.durationMs).toBe(42);
+    expect(entry.responseHeaders?.["Set-Cookie"]).toBe("[REDACTED]");
+  });
+
+  it("records failed requests with URL from requestWillBeSent", async (): Promise<void> => {
+    expect((await ensureCdpConnected()).ok).toBe(true);
+    const socket = FakeWebSocket.instances[0];
+    socket?.emit("message", {
+      data: JSON.stringify({
+        method: "Network.requestWillBeSent",
+        params: {
+          request: {method: "GET", url: "http://localhost:4000/missing"},
+          requestId: "fail-1",
+        },
+      }),
+    });
+    socket?.emit("message", {
+      data: JSON.stringify({
+        method: "Network.loadingFailed",
+        params: {errorText: "net::ERR_FAILED", requestId: "fail-1"},
+      }),
+    });
+    const entry = JSON.parse(snapshotNetworkRing().at(-1)?.raw ?? "{}") as {url?: string};
+    expect(entry.url).toBe("http://localhost:4000/missing");
+  });
+
+  it("captures CDP network events with redacted authorization headers", async (): Promise<void> => {
+    expect((await ensureCdpConnected()).ok).toBe(true);
+    const socket = FakeWebSocket.instances[0];
+    socket?.emit("message", {
+      data: JSON.stringify({
+        method: "Network.responseReceived",
+        params: {
+          requestId: "1",
+          response: {
+            headers: {Authorization: "secret", "Content-Type": "application/json"},
+            mimeType: "application/json",
+            status: 403,
+            url: "http://localhost:4000/todos",
+          },
+        },
+      }),
+    });
+    const entry = JSON.parse(snapshotNetworkRing()[0]?.raw ?? "{}") as {
+      message?: string;
+      responseHeaders?: Record<string, string>;
+      source?: string;
+      status?: number;
+    };
+    expect(entry.source).toBe("network");
+    expect(entry.status).toBe(403);
+    expect(entry.responseHeaders?.Authorization).toBe("[REDACTED]");
+    const logs = JSON.parse(await readLogs({sources: ["network"]})) as {
+      entries: Array<{source?: string}>;
+    };
+    expect(logs.entries[0]?.source).toBe("network");
+  });
+
   it("reports an unreachable Metro target", async (): Promise<void> => {
     globalThis.fetch = (async (): Promise<Response> =>
-      new Response("unavailable", {status: 503})) as typeof fetch;
+      new Response("unavailable", {status: 503})) as unknown as typeof fetch;
     const result = await ensureCdpConnected();
     expect(result.ok).toBe(false);
     expect(result.detail).toContain("503");

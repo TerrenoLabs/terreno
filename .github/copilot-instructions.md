@@ -21,14 +21,13 @@ deploy.
 
 - **api/** - REST API framework built on Express/Mongoose (`@terreno/api`)
 - **ui/** - React Native UI component library (`@terreno/ui`)
-- **rtk/** - Redux Toolkit Query utilities for API backends (`@terreno/rtk`)
-- **syncdb/** - Local-first data layer (TinyBase store, durable outbox, delta sync) for @terreno/api backends (`@terreno/syncdb`)
+- **syncdb/** - Frontend data layer for @terreno/api backends: local-first collections (TinyBase store, durable outbox, delta sync), request client + generated API hooks, auth session, feature flags, and app utilities (`@terreno/syncdb`)
 - **admin-backend/** - Admin panel backend plugin for @terreno/api (`@terreno/admin-backend`)
 - **admin-frontend/** - Admin panel frontend screens for @terreno/api backends (`@terreno/admin-frontend`)
 - **admin-spa/** - Standalone admin SPA (Expo Router web app) + Express plugin to serve it from a backend (`@terreno/admin-spa`)
 - **blocks/** - Shared contracts for agent-driven UI: ask schemas, answer validation, simple cards, and JSON Schemas for native clients (`@terreno/blocks`)
 - **comms/** - Pluggable transactional communications (`@terreno/comms`)
-- **cli/** - Operator CLI (`@terreno/cli`, bin `terreno`) for docs, codegen, bootstrap, and OpenAPI REST
+- **cli/** - Operator CLI (`@terreno/cli`, bin `terreno`) for docs, codegen, bootstrap, OpenAPI REST, and every MCP tool (logs, database, SyncDB, web drive) from a shell
 - **jobs/** - Durable background jobs plugin for `@terreno/api` (`@terreno/jobs`)
 - **mcp-server/** - MCP server for AI assistant integration (`@terreno/mcp`, bins `terreno-mcp` + `terreno-mcp-local`)
 - **demo/** - Demo app for showcasing and testing UI components
@@ -50,12 +49,39 @@ spawns a no-context subagent to run the root `prepush` package script when prese
 pushes and watches CI. Brew also waits until
 review bots such as Bugbot or CodeQL finish so they can react in the same invocation.
 Taste observes product CI on every discovered host (GitHub Actions, CircleCI,
-Buildkite, and similar), not only GitHub checks. See `plugins/README.md` and
-`docs/reference/lifecycle-plugin.md`.
+Buildkite, and similar), not only GitHub checks. See `docs/reference/lifecycle-plugin.md`.
+The skills live in [TerrenoLabs/terreno-skills](https://github.com/TerrenoLabs/terreno-skills),
+not in this repository.
 
 The installed planning plugin also ships the reusable Terreno app, docs, upgrade,
 deployment, and verification skills used by consumer projects. Repository-only roadmap,
 release, and maintenance workflows remain under `.rulesync/skills/`.
+
+## Standard debugging (CLI or MCP)
+
+**Default for every bug, regression, or “does it work?” check on a Terreno app:** invoke the
+**`debug-with-mcp`** skill and use the **`terreno` CLI** on a running dev stack. Do not
+guess from code alone or ask for pasted logs.
+
+The CLI reaches every MCP tool from any shell with no MCP configuration, so use it first.
+The MCP servers expose the same handlers when an editor has them loaded.
+
+| Surface | Role |
+| --- | --- |
+| **`terreno` CLI** | Everything below; `terreno tool list` / `terreno tool call <name>` reach any tool by name |
+| **`terreno`** MCP (hosted) | Docs search, codegen, validators |
+| **`terreno-local`** MCP (stdio) | Merged logs, Mongo reads, SyncDB state, web drive, native navigate |
+
+Observe with `terreno logs last-error`, `terreno logs` (`--sources network` / `native` when
+relevant), `terreno state`, and `terreno db query` (MCP: `last_error`, `read_logs`,
+`get_syncdb_state`, `database_query`). Reproduce and prove fixes with `terreno browser` or
+`terreno web` (web) or `terreno navigate` (native). State changes require
+`TERRENO_MCP_EVAL=1` on the process that runs the tool (`terreno dispatch`,
+`terreno storage write`, `terreno dev run`, `terreno syncdb action`, `terreno eval`).
+Reference: [`docs/reference/cli.md`](docs/reference/cli.md).
+SyncDB-specific workflows: **`debug-syncdb-with-mcp`**. Architecture:
+[`docs/explanation/ai-development-loop.md`](docs/explanation/ai-development-loop.md). How-to:
+[`docs/how-to/debug-with-mcp.md`](docs/how-to/debug-with-mcp.md).
 
 ## Documentation
 
@@ -63,14 +89,12 @@ Human-facing docs are the architecture source. Before changing code, read the
 explanation and reference pages for the affected area. Update those pages in the
 same slice using the `update-docs` skill. Missing docs for a user-visible or
 architectural change fails the slice. Install the published skill set with
-`npx skills add TerrenoLabs/terreno`; regenerate `skills/` with
-`bun run skills:sync`. The combined lifecycle and Terreno app skill set installs as the Cursor plugin
-`terreno-planning` from `.cursor-plugin/marketplace.json` (invoke `/terreno-1-grow`),
-as the Codex plugin `terreno-planning` from `.agents/plugins/marketplace.json`
-(invoke `$terreno-1-grow`), or as the Claude Code plugin `terreno` via
-`/plugin marketplace add TerrenoLabs/terreno` then
-`/plugin install terreno@terreno-plugins` (invoke `/terreno:1-grow`). The Claude copy under
-`plugins/terreno-claude/` is generated; never hand-edit it.
+`npx skills add TerrenoLabs/terreno-skills` (one part: `--skill lifecycle`, `scan`, `app`,
+`ship`, `design`, or `dx`). The combined skill set installs as the Cursor and Codex plugin
+`terreno-planning` (invoke `/terreno-1-grow` or `$terreno-1-grow`), or as the Claude Code
+plugin `terreno` via `/plugin marketplace add TerrenoLabs/terreno-skills` then
+`/plugin install terreno@terreno-plugins` (invoke `/terreno:1-grow`). Change those skills in
+the terreno-skills repository. Expo skills come from upstream: `npx skills add expo/skills`.
 
 ## Development
 
@@ -81,7 +105,8 @@ bun run bootstrap        # Install dependencies + compile all packages (dev-read
 bun run bootstrap:update # Reinstall + recompile after pulling changes or switching branches
 bun install              # Install dependencies
 bun run compile          # Compile all packages
-bun run lint             # Lint all packages
+bun run lint             # Lint all packages (ends with typecheck)
+bun run typecheck        # Typecheck all packages, src + tests (run compile first)
 bun run lint:fix         # Fix lint issues
 bun run test             # Run all workspace test suites
 bun run test:agent       # Run all tests with passing cases suppressed
@@ -121,6 +146,28 @@ keeps a ratcheted baseline; run `bun run analyze:dependency-baseline` only after
 an intentional repository-wide dependency-graph change. See
 `docs/explanation/static-analysis.md`.
 
+## Testing conventions
+
+Lifecycle skills read this table to find the e2e guide, the manual regression suites,
+and the smoke command. Terreno uses the planning plugin's default paths and declares
+`bun run smoke:local` as its smoke command: it builds what the smokes test, then runs `bun run smoke`.
+
+| Key | Value |
+| --- | --- |
+| E2E guide | docs/testing/e2e.md |
+| Regression suites | docs/regression/ |
+| Smoke command | bun run smoke:local |
+
+## User guide conventions
+
+Lifecycle skills read this table to find the end-user guide that chat agents read to
+answer "how do I…" questions. Terreno keeps the guide for the example app at the planning
+plugin's default path. Set the value to `none — <reason>` to opt a repository out.
+
+| Key | Value |
+| --- | --- |
+| User guide | docs/user-guide/ |
+
 ## How the Packages Work Together
 
 The three core packages form a complete full-stack framework:
@@ -136,32 +183,33 @@ The three core packages form a complete full-stack framework:
               |                               |
      /openapi.json                    sync protocol
               |                               |
-     RTK Query SDK Codegen            @terreno/syncdb
-     (non-synced routes)              (collection CRUD)
+     terreno-syncdb-codegen            terreno-syncdb-codegen
+     --api-out (non-synced routes)    --out (synced collections)
               |                               |
                            FRONTEND
-  @terreno/rtk                         @terreno/syncdb
-  - Generated hooks (auth, admin, AI)  - useQuery / useMutate (local-first)
-  - Better Auth session Redux          - Offline outbox + conflict UI
-  - Feature flags + sockets
+                       @terreno/syncdb
+  /api + /react: request client,       /react: useQuery / useMutate
+    generated hooks (auth, AI, actions)  (local-first), outbox, conflicts
+  /auth: SessionProvider, useSession   /flags: flags over the sync socket
+  /config, /app: base URLs, upgrade check, permissions, MCP tools
                               +
   @terreno/ui
   - React Native components (Box, Button, TextField, etc.)
   - TerrenoProvider for theming
 ```
 
-> **Legacy:** `@terreno/rtk` RTK Query hooks for **collection CRUD** are deprecated — use syncdb. See [migrate-rtk-to-syncdb.md](../../docs/how-to/migrate-rtk-to-syncdb.md). `modelRouter` `realtime` and RTK `realtimeList` / `realtimeDocument` are removed in Terreno 58; `RealtimeApp` stays for sync sockets.
+> **Removed in Terreno 58:** `@terreno/rtk` and Redux. Never add `@terreno/rtk`, `@reduxjs/toolkit`, `react-redux`, `redux-persist`, or `@rtk-query/codegen-openapi`. Upgrade path: [migrate-rtk-to-syncdb.md](docs/how-to/migrate-rtk-to-syncdb.md). `RealtimeApp` stays as the sync socket host.
 
 ### Integration Flow
 
 1. **Backend (api)**: Define Mongoose models with `syncPlugin` + `isDeletedPlugin`; use `modelRouter` with a `sync` config; register `SyncApp` and `RealtimeApp`
 2. **OpenAPI Generation**: `setupServer` generates `/openapi.json` for non-synced routes
-3. **SDK Codegen**: Frontend runs `bun run sdk` for auth, admin, AI, and custom endpoints — **not** for synced collections
-4. **Frontend (syncdb + ui)**: Use `useQuery` / `useMutate` for synced data; use generated SDK hooks only for non-synced routes; Better Auth via `@terreno/rtk`
+3. **SDK Codegen**: Frontend runs `bun run sdk` (`terreno-syncdb-codegen --api-out` → `store/apiSdk.ts`) for auth, AI, actions, and custom endpoints, and `bun run sync-sdk` (→ `store/syncDbSdk.ts`) for synced collections
+4. **Frontend (syncdb + ui)**: Use `useQuery` / `useMutate` for synced data; use generated `store/apiSdk.ts` hooks for non-synced routes; session via `SessionProvider` / `useSession` from `@terreno/syncdb/auth`
 
 ## Example Apps (Keep These Updated!)
 
-The `example-frontend/` and `example-backend/` directories serve as both documentation and integration tests. When adding features to api, ui, syncdb, or rtk:
+The `example-frontend/` and `example-backend/` directories serve as both documentation and integration tests. When adding features to api, ui, or syncdb:
 
 1. **Add examples** demonstrating new features
 2. **Update SDK** after backend changes: `cd example-frontend && bun run sdk`
@@ -188,7 +236,7 @@ bun run frontend:web
 - Use camelCase directories (e.g., `components/authWizard`)
 - Favor named exports
 - Use the RORO pattern (Receive an Object, Return an Object)
-- **No barrel imports** — import concrete module files, not directory `index` re-export barrels. See [no-barrel-imports.md](../docs/explanation/no-barrel-imports.md). Cross-package `@terreno/*` package roots are allowed; internal barrel `index.ts` files are banned (Biome `noBarrelFile` override) and paths like `../models`, `@/store`, or `@components` without a file are not allowed. Enforced by Biome lint and `bun run check:no-barrel-imports` in CI.
+- **No barrel imports** — import concrete module files, not directory `index` re-export barrels. See [no-barrel-imports.md](docs/explanation/no-barrel-imports.md). Cross-package `@terreno/*` package roots are allowed; internal barrel `index.ts` files are banned (Biome `noBarrelFile` override) and paths like `../models`, `@/store`, or `@components` without a file are not allowed. Enforced by Biome lint and `bun run check:no-barrel-imports` in CI.
 
 ### Dates and Time
 - Always use Luxon instead of Date or dayjs
@@ -385,37 +433,36 @@ Modals:
 - Don't use raw `View`/`Text` when `Box`/@terreno/ui `Text` are available
 - Don't forget loading and error states
 - Don't use `style` prop when equivalent props exist (`padding`, `margin`)
-- Never modify `openApiSdk.ts` manually
+- Never modify generated `store/apiSdk.ts` or `store/syncDbSdk.ts` manually
 
 ### @terreno/syncdb
 
-Local-first data layer (primary path for collection CRUD):
+The only frontend data layer: local-first collections plus every request/response call.
 
 - **createSyncDb**: Client with durable outbox, socket sync, encrypted persistence
-- **React hooks**: `useQuery`, `useEntity`, `useMutate`, `useSyncStatus`, `useConflicts`
-- **betterAuthAdapter**: Session auth for sync sockets
+- **React hooks**: `useQuery`, `useEntity`, `useMutate`, `useSyncStatus`, `useConflicts`, `useSocketEvent`
+- **Request client** (`/api` + `/react`): `createApiClient`, `ApiClientProvider`, `useApiQuery`, `useApiMutation`; generated hooks in `store/apiSdk.ts`
+- **Auth** (`/auth`): `createBetterAuthClient`, `SessionProvider`, `useSession`, `betterAuthAdapter`, `jwtAuthAdapter`
+- **Config, flags, app, MCP** (`/config`, `/flags`, `/app`, `/mcp`): `baseUrl`, `useTerrenoFeatureFlags`, `useUpgradeCheck`, `canOpenAdminPage`, `useMCPTools` (`/mcp`, needs `@modelcontextprotocol/client`)
 
 Key imports:
 ```typescript
 import {createSyncDb, betterAuthAdapter} from "@terreno/syncdb";
-import {SyncDbProvider, useQuery, useMutate} from "@terreno/syncdb/react";
+import {createApiClient} from "@terreno/syncdb/api";
+import {SessionProvider, useSession} from "@terreno/syncdb/auth";
+import {baseUrl} from "@terreno/syncdb/config";
+import {ApiClientProvider, SyncDbProvider, useMutate, useQuery} from "@terreno/syncdb/react";
 ```
 
-For running-app SyncDB bugs, invoke the `debug-syncdb-with-mcp` skill and use
-`get_syncdb_state`, `syncdb_snapshot`, and `syncdb_action` from
-`terreno-mcp-local`. Enable the client with `debug: true`; set
+One `authProvider` feeds `createSyncDb` and `createApiClient`. Use generated SDK hooks
+for non-synced routes — never use `axios` or `fetch` directly in screens.
+
+For running-app SyncDB bugs, invoke **`debug-syncdb-with-mcp`** (after **`debug-with-mcp`**
+preconditions). Use `terreno state`, `terreno syncdb snapshot`, and `terreno syncdb action`
+(MCP: `get_syncdb_state`, `syncdb_snapshot`, `syncdb_action` from `terreno-mcp-local`).
+Enable the client with `debug: true`; set
 `TERRENO_MCP_EVAL=1` only for state-changing actions. See
 `docs/how-to/debug-with-mcp.md`.
-
-### @terreno/rtk (legacy data sync; still required for SDK + auth)
-
-Redux Toolkit Query integration for **non-synced** routes and session state:
-
-- **generateBetterAuthSlice**: Better Auth session Redux (default for new apps)
-- **emptyApi**: Base RTK Query API for OpenAPI codegen
-- **useTerrenoFeatureFlags**, **useSocketConnection**: Feature flags and realtime
-
-Use generated SDK hooks for non-synced routes only — never use `axios` or `request` directly.
 
 ## React Best Practices (Frontend Packages)
 
@@ -540,7 +587,7 @@ Seed login users with `bun run backend:seed` (same env vars): creates `test@exam
 ### Tests and lint
 
 Every CircleCI test job has a local command. Map and run them with
-[`docs/how-to/run-tests-locally.md`](../../docs/how-to/run-tests-locally.md).
+[`docs/how-to/run-tests-locally.md`](docs/how-to/run-tests-locally.md).
 
 ```bash
 bun run test              # every workspace test:ci (including example-frontend)
@@ -573,7 +620,7 @@ When present, `SENTRY_CLIENT_SECRET` is injected as an environment variable hold
 When present, `CIRCLECI_TOKEN` is a CircleCI personal API token (`CIRCLE_TOKEN` is the
 CLI name). Use it to list jobs and fetch logs for Taste. Project slug:
 `circleci/6UHiK7pThPXbhnNi3umQNe/LdjghuhydHjFMyFjcEXMA2` (not `gh/TerrenoLabs/terreno`).
-See [`docs/how-to/circleci.md`](../../docs/how-to/circleci.md).
+See [`docs/how-to/circleci.md`](docs/how-to/circleci.md).
 
 ### Gotchas
 

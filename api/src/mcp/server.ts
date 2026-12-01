@@ -6,9 +6,28 @@ import type {Application, NextFunction, Request, Response} from "express";
 import type {User, UserModel} from "../auth";
 import type {BetterAuthInstance} from "../betterAuthSetup";
 import {logger} from "../logger";
+import {MCP_OAUTH_ACCESS_TOKEN_PREFIX} from "../models/mcpOAuthToken";
 import {setRequestContext} from "../requestContext";
-import {extractAuthFromHeaders, type MCPAuthContext, type MCPAuthResult} from "./auth";
-import {type ResolvedMcpOAuthOptions, sendMcpOAuthChallenge} from "./oauthMetadata";
+import {
+  filterEnabledMcpTools,
+  type McpToolCallRecord,
+  type ResolvedMcpRequestLogOptions,
+  recordMcpToolCall,
+  syncMcpToolSettings,
+} from "./adminTracking";
+import {
+  bearerFromHeaders,
+  extractAuthFromHeaders,
+  type MCPAuthContext,
+  type MCPAuthResult,
+} from "./auth";
+import {canUseMcpTool} from "./grantAccess";
+import {
+  isCimdClientRefused,
+  isMcpOAuthActive,
+  type ResolvedMcpOAuthOptions,
+  sendMcpOAuthChallenge,
+} from "./oauthMetadata";
 import {getAllMCPTools, type MCPToolDefinition} from "./toolGenerator";
 
 export interface MCPServerOptions {
@@ -20,6 +39,19 @@ export interface MCPServerOptions {
    * request without valid credentials with a 401 RFC 9728 challenge.
    */
   mcpOAuth?: ResolvedMcpOAuthOptions;
+  /**
+   * When true, a request with no valid credential is answered 401 before any MCP method runs
+   * (including `initialize` and `tools/list`). With OAuth active it gets the OAuth challenge;
+   * otherwise a plain JSON 401 with no `WWW-Authenticate` header.
+   */
+  requireAuth?: boolean;
+  /** When set, each tool call writes a metadata-only `McpRequestLog` row. */
+  requestLog?: ResolvedMcpRequestLogOptions;
+  /**
+   * When true, tools are registered in `McpToolSetting` on mount and tools an admin turned off
+   * are left out of `tools/list` and `tools/call`.
+   */
+  toolSettings?: boolean;
 }
 
 // Auth is resolved once in the Express handler (which may answer 401) and read back by the
@@ -33,12 +65,40 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
   }
   const authContext: MCPAuthContext = {
     betterAuth: options.betterAuth,
-    mcpOAuth: Boolean(options.mcpOAuth),
+    mcpOAuth: false,
     mcpServiceTokens: options.mcpServiceTokens,
     userModel: options.userModel,
   };
 
+  // The OAuth switch can flip between requests, so each request reads it fresh.
+  const contextForRequest = async (): Promise<MCPAuthContext> => ({
+    ...authContext,
+    mcpOAuth: options.mcpOAuth ? await isMcpOAuthActive(options.mcpOAuth) : false,
+  });
+
   logger.info(`Mounting MCP server with ${tools.length} tools at /mcp`);
+
+  if (options.toolSettings) {
+    void syncMcpToolSettings(tools).catch((error: unknown) => {
+      logger.warn(`[mcp] Could not register tools in McpToolSetting: ${String(error)}`);
+    });
+  }
+
+  const buildServer = async (auth: MCPAuthResult | undefined): Promise<McpServer> => {
+    const enabled = options.toolSettings ? await filterEnabledMcpTools(tools) : tools;
+    // Tools the caller's OAuth grants do not allow are left off this request's server, so
+    // tools/list hides them and tools/call fails as for an unknown tool.
+    const grants = options.mcpOAuth?.grants;
+    const served = enabled.filter((tool) =>
+      canUseMcpTool({credential: auth?.credential, grants, tokenScopes: auth?.scopes, tool})
+    );
+    const onToolCall = options.requestLog
+      ? (record: Omit<McpToolCallRecord, "auth">): void => {
+          recordMcpToolCall({...record, auth}, options.requestLog as ResolvedMcpRequestLogOptions);
+        }
+      : undefined;
+    return createMcpServerInstance(served, auth?.user, onToolCall);
+  };
 
   // The 2026-07-28 handler is stateless: it creates one server per request and also serves
   // 2025-era clients through the SDK's stateless legacy fallback.
@@ -46,15 +106,15 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
     async ({requestInfo}) => {
       const stored = mcpAuthStorage.getStore();
       if (stored) {
-        return createMcpServerInstance(tools, stored.auth?.user);
+        return buildServer(stored.auth);
       }
       const headers: Record<string, string> = {};
       requestInfo?.headers.forEach((value, key) => {
         headers[key] = value;
       });
-      const auth = await extractAuthFromHeaders(headers, authContext);
+      const auth = await extractAuthFromHeaders(headers, await contextForRequest());
       recordMcpAuth(auth);
-      return createMcpServerInstance(tools, auth?.user);
+      return buildServer(auth);
     },
     {
       legacy: "stateless",
@@ -66,16 +126,36 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
 
   app.all("/mcp", async (req: Request, res: Response, next: NextFunction) => {
     let auth: MCPAuthResult | undefined;
+    let oauthActive = false;
     try {
-      auth = await extractAuthFromHeaders(req.headers, authContext);
+      const context = await contextForRequest();
+      oauthActive = context.mcpOAuth === true;
+      auth = await extractAuthFromHeaders(req.headers, context);
     } catch (error) {
       next(error);
       return;
     }
-    if (!auth && options.mcpOAuth) {
+    // Already-issued OAuth credentials stop working when the runtime switches turn them off,
+    // even where anonymous access is allowed.
+    if (
+      options.mcpOAuth &&
+      (await isOAuthCredentialRefused(req.headers, auth, options.mcpOAuth, oauthActive))
+    ) {
+      if (oauthActive) {
+        sendMcpOAuthChallenge(res, options.mcpOAuth, {invalidToken: true});
+        return;
+      }
+      res.status(401).json({status: 401, title: "Authentication required"});
+      return;
+    }
+    if (!auth && options.mcpOAuth && oauthActive) {
       sendMcpOAuthChallenge(res, options.mcpOAuth, {
         invalidToken: Boolean(req.headers.authorization),
       });
+      return;
+    }
+    if (!auth && options.requireAuth) {
+      res.status(401).json({status: 401, title: "Authentication required"});
       return;
     }
     recordMcpAuth(auth);
@@ -84,6 +164,21 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
       void nodeHandler(req, res, req.body);
     });
   });
+};
+
+const isOAuthCredentialRefused = async (
+  headers: Record<string, string | string[] | undefined>,
+  auth: MCPAuthResult | undefined,
+  oauth: ResolvedMcpOAuthOptions,
+  oauthActive: boolean
+): Promise<boolean> => {
+  if (!oauthActive) {
+    return Boolean(bearerFromHeaders(headers).token?.startsWith(MCP_OAUTH_ACCESS_TOKEN_PREFIX));
+  }
+  if (auth?.credential !== "oauth" || !auth.oauthClientId) {
+    return false;
+  }
+  return isCimdClientRefused(oauth, auth.oauthClientId);
 };
 
 /** Permission functions and hooks read the caller's credential type from the request context. */
@@ -99,7 +194,18 @@ const recordMcpAuth = (auth: MCPAuthResult | undefined): void => {
   });
 };
 
-const createMcpServerInstance = (tools: MCPToolDefinition[], user?: User): McpServer => {
+const errorName = (error: unknown): string => {
+  if (error instanceof Error) {
+    return error.name;
+  }
+  return typeof error;
+};
+
+const createMcpServerInstance = (
+  tools: MCPToolDefinition[],
+  user?: User,
+  onToolCall?: (record: Omit<McpToolCallRecord, "auth">) => void
+): McpServer => {
   const server = new McpServer(
     {
       name: "terreno-api-mcp",
@@ -120,7 +226,29 @@ const createMcpServerInstance = (tools: MCPToolDefinition[], user?: User): McpSe
         description: tool.description,
         inputSchema: tool.zodSchema,
       },
-      async (args: unknown) => tool.handler(args as Record<string, unknown>, user)
+      async (args: unknown) => {
+        if (!onToolCall) {
+          return tool.handler(args as Record<string, unknown>, user);
+        }
+        const startedAt = performance.now();
+        try {
+          const result = await tool.handler(args as Record<string, unknown>, user);
+          onToolCall({
+            durationMs: performance.now() - startedAt,
+            outcome: result.isError ? "tool_error" : "ok",
+            toolName: tool.name,
+          });
+          return result;
+        } catch (error) {
+          onToolCall({
+            durationMs: performance.now() - startedAt,
+            errorName: errorName(error),
+            outcome: "exception",
+            toolName: tool.name,
+          });
+          throw error;
+        }
+      }
     );
   }
 

@@ -5,7 +5,7 @@ import {fireEvent} from "@testing-library/react-native";
 import React from "react";
 import type {ReactTestInstance} from "react-test-renderer";
 import {renderWithTheme} from "../../../ui/src/test-utils";
-import type {AdminApi, AdminFieldConfig} from "../types";
+import type {AdminFieldConfig} from "../types";
 
 mock.module("../AdminFieldRendererCore", () => ({
   AdminFieldRendererCore: ({
@@ -30,20 +30,26 @@ mock.module("@terreno/ui", () => {
     itemHeight,
     renderItem,
     callbackNewDataIds,
+    variableHeight,
   }: {
     dataIDs: string[];
     itemHeight: number;
     renderItem: (arg: {item: string}) => React.ReactElement;
     callbackNewDataIds: (ids: string[]) => void;
+    variableHeight?: boolean;
   }) => {
-    return ReactMod.createElement(RN.View, {itemHeight, testID: "mock-draggable-list"}, [
-      ...dataIDs.map((id) => ReactMod.cloneElement(renderItem({item: id}), {key: id})),
-      ReactMod.createElement(RN.Pressable, {
-        key: "__reorder",
-        onPress: () => callbackNewDataIds([...dataIDs].reverse()),
-        testID: "mock-reorder",
-      }),
-    ]);
+    return ReactMod.createElement(
+      RN.View,
+      {itemHeight, testID: "mock-draggable-list", variableHeight},
+      [
+        ...dataIDs.map((id) => ReactMod.cloneElement(renderItem({item: id}), {key: id})),
+        ReactMod.createElement(RN.Pressable, {
+          key: "__reorder",
+          onPress: () => callbackNewDataIds([...dataIDs].reverse()),
+          testID: "mock-reorder",
+        }),
+      ]
+    );
   };
   const Box = ({children, ...rest}: Record<string, unknown>) =>
     ReactMod.createElement(RN.View, rest, children);
@@ -69,6 +75,8 @@ mock.module("@terreno/ui", () => {
 
 import {AdminNestedArrayField} from "../AdminNestedArrayField";
 
+type NestedOnChange = React.ComponentProps<typeof AdminNestedArrayField>["onChange"];
+
 const baseItems = {
   active: {default: true, required: false, type: "boolean"},
   count: {required: false, type: "number"},
@@ -80,7 +88,6 @@ describe("AdminNestedArrayField", () => {
   it("renders empty state when no items", () => {
     const {toJSON, getByText} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         helperText="help"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
@@ -96,7 +103,6 @@ describe("AdminNestedArrayField", () => {
   it("renders items with error text", () => {
     const {toJSON} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         errorText="oops"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
@@ -114,7 +120,6 @@ describe("AdminNestedArrayField", () => {
   it("handles non-array incoming value gracefully", () => {
     const {toJSON} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
         onChange={() => {}}
@@ -126,10 +131,9 @@ describe("AdminNestedArrayField", () => {
   });
 
   it("adds a new item using buildDefaultItem for all supported types", () => {
-    const onChange = mock(() => {});
+    const onChange = mock<NestedOnChange>(() => {});
     const {getByTestId} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
         onChange={onChange}
@@ -148,10 +152,9 @@ describe("AdminNestedArrayField", () => {
   });
 
   it("builds default item for string type without default value", () => {
-    const onChange = mock(() => {});
+    const onChange = mock<NestedOnChange>(() => {});
     const {getByTestId} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={
           {description: {required: false, type: "string"}} as unknown as Record<
@@ -169,7 +172,7 @@ describe("AdminNestedArrayField", () => {
   });
 
   it("builds default item for boolean/number/array types without default values", () => {
-    const onChange = mock(() => {});
+    const onChange = mock<NestedOnChange>(() => {});
     const items = {
       enabled: {required: false, type: "boolean"},
       qty: {required: false, type: "number"},
@@ -177,7 +180,6 @@ describe("AdminNestedArrayField", () => {
     };
     const {getByTestId} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={items as unknown as Record<string, AdminFieldConfig>}
         onChange={onChange}
@@ -189,15 +191,13 @@ describe("AdminNestedArrayField", () => {
     const added = onChange.mock.calls[0][0][0];
     expect(added.enabled).toBe(false);
     expect(added.qty).toBe(0);
-    expect(Array.isArray(added.tags)).toBe(true);
-    expect(added.tags.length).toBe(0);
+    expect(added.tags).toEqual([]);
   });
 
   it("removes an item via IconButton", () => {
-    const onChange = mock(() => {});
+    const onChange = mock<NestedOnChange>(() => {});
     const {getAllByTestId} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
         onChange={onChange}
@@ -217,10 +217,9 @@ describe("AdminNestedArrayField", () => {
   });
 
   it("updates a sub-field value via AdminFieldRenderer onChange", () => {
-    const onChange = mock(() => {});
+    const onChange = mock<NestedOnChange>(() => {});
     const {getAllByTestId} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
         onChange={onChange}
@@ -240,10 +239,9 @@ describe("AdminNestedArrayField", () => {
   });
 
   it("reorders items via DraggableList callback", () => {
-    const onChange = mock(() => {});
+    const onChange = mock<NestedOnChange>(() => {});
     const {getByTestId} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
         onChange={onChange}
@@ -261,11 +259,45 @@ describe("AdminNestedArrayField", () => {
     expect(next.map((i: Record<string, unknown>) => i.name)).toEqual(["c", "b", "a"]);
   });
 
+  it("keeps the new order across re-renders so a second reorder maps to the right items", () => {
+    const onChange = mock<NestedOnChange>(() => {});
+    const items = baseItems as unknown as Record<string, AdminFieldConfig>;
+    const original = [
+      {active: true, count: 1, name: "a", tags: []},
+      {active: false, count: 2, name: "b", tags: []},
+      {active: true, count: 3, name: "c", tags: []},
+    ];
+    const {getByTestId, rerender} = renderWithTheme(
+      <AdminNestedArrayField
+        baseUrl="/admin"
+        items={items}
+        onChange={onChange}
+        title="Items"
+        value={original}
+      />
+    );
+    fireEvent.press(getByTestId("mock-reorder"));
+    const reordered = onChange.mock.calls[0][0];
+    expect(reordered.map((i: Record<string, unknown>) => i.name)).toEqual(["c", "b", "a"]);
+
+    rerender(
+      <AdminNestedArrayField
+        baseUrl="/admin"
+        items={items}
+        onChange={onChange}
+        title="Items"
+        value={reordered}
+      />
+    );
+    fireEvent.press(getByTestId("mock-reorder"));
+    const reorderedAgain = onChange.mock.calls[1][0];
+    expect(reorderedAgain.map((i: Record<string, unknown>) => i.name)).toEqual(["a", "b", "c"]);
+  });
+
   it("supports re-render with longer value array (grows itemIds)", () => {
-    const onChange = mock(() => {});
+    const onChange = mock<NestedOnChange>(() => {});
     const {rerender, toJSON} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
         onChange={onChange}
@@ -275,7 +307,6 @@ describe("AdminNestedArrayField", () => {
     );
     rerender(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
         onChange={onChange}
@@ -292,7 +323,6 @@ describe("AdminNestedArrayField", () => {
   it("supports re-render with shorter value array (shrinks itemIds)", () => {
     const {rerender, toJSON} = renderWithTheme(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
         onChange={() => {}}
@@ -305,7 +335,6 @@ describe("AdminNestedArrayField", () => {
     );
     rerender(
       <AdminNestedArrayField
-        api={{} as unknown as AdminApi}
         baseUrl="/admin"
         items={baseItems as unknown as Record<string, AdminFieldConfig>}
         onChange={() => {}}
@@ -336,7 +365,6 @@ describe("AdminNestedArrayField", () => {
     it("sizes editable rows to fit nested object groups", () => {
       const {getByTestId} = renderWithTheme(
         <AdminNestedArrayField
-          api={{} as unknown as AdminApi}
           fieldKey="servers"
           items={
             {media: mediaConfig, name: {required: false, type: "string"}} as unknown as Record<
@@ -351,12 +379,12 @@ describe("AdminNestedArrayField", () => {
       );
       // Header 44 + name 76 + media group (84 + port 76 + sonarr group (84 + 2 * 76)) + padding 24
       expect(getByTestId("mock-draggable-list").props.itemHeight).toBe(540);
+      expect(getByTestId("mock-draggable-list").props.variableHeight).toBe(true);
     });
 
     it("gives nested groups per-item test IDs in editable rows", () => {
       const {getByTestId} = renderWithTheme(
         <AdminNestedArrayField
-          api={{} as unknown as AdminApi}
           fieldKey="servers"
           items={{media: mediaConfig} as unknown as Record<string, AdminFieldConfig>}
           onChange={() => {}}
@@ -372,7 +400,6 @@ describe("AdminNestedArrayField", () => {
       const onChange = mock((_: unknown) => {});
       const {getByTestId} = renderWithTheme(
         <AdminNestedArrayField
-          api={{} as unknown as AdminApi}
           fieldKey="servers"
           items={{media: mediaConfig} as unknown as Record<string, AdminFieldConfig>}
           onChange={onChange}
@@ -388,7 +415,6 @@ describe("AdminNestedArrayField", () => {
       const onChange = mock((_: unknown) => {});
       const {getByTestId} = renderWithTheme(
         <AdminNestedArrayField
-          api={{} as unknown as AdminApi}
           items={
             {
               _id: {required: false, type: "objectid"},

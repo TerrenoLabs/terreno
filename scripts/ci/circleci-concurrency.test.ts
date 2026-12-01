@@ -31,18 +31,16 @@ const E2E_SHARDS: Record<string, string[]> = {
     "harness-approvals",
     "harness-intake",
   ],
-  app: [
-    "todos",
-    "todo-windows",
-    "todo-browser",
-    "profile",
-    "realtime",
+  "app-ai": [
     "ai-chat",
+    "ai-feedback",
     "ai-image-generation",
     "gpt-skills",
-    "pdf",
-    "notifications",
+    "mcp-tokens",
+    "mcpOAuthConsent",
   ],
+  "app-shell": ["profile", "realtime", "pdf", "notifications", "socket-flags"],
+  "app-todos": ["todos", "todo-windows", "todo-browser"],
   auth: [
     "login",
     "login-form",
@@ -53,6 +51,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "reset-password",
     "verify-email",
     "two-factor",
+    "error-tracking",
   ],
   syncdb: [
     "syncdb-load-delta",
@@ -98,6 +97,14 @@ describe("CircleCI concurrency", () => {
     assert.deepEqual(duplicates, []);
   });
 
+  it("archives the admin-spa serve plugin with smoke dists", () => {
+    const compile = jobCommandBlock(continueConfig, "smoke-compile");
+    const smoke = jobCommandBlock(continueConfig, "smoke");
+    assert.match(compile, /-not -path '\.\/admin-spa\/dist'/);
+    assert.doesNotMatch(compile, /-not -path '\.\/admin-spa\/\*'/);
+    assert.match(smoke, /test -f admin-spa\/src\/dist\/index\.js/);
+  });
+
   it("installs bun packages without a CircleCI dependency cache", () => {
     const start = continueConfig.indexOf("  install_bun_and_deps:\n");
     assert.ok(start >= 0);
@@ -118,13 +125,25 @@ describe("CircleCI concurrency", () => {
     assert.doesNotMatch(continueConfig, /\n {6}- changelog-fragments\n/);
   });
 
-  it("groups Playwright into five shards that cover every PR spec", () => {
+  it("groups Playwright into shards that cover every PR spec", () => {
     const e2eJob = jobCommandBlock(continueConfig, "e2e");
     assert.ok(e2eJob);
     assert.match(e2eJob, /parameters:\n {6}shard:/);
     assert.match(
       continueConfig,
-      /shard:\n {16}- auth\n {16}- app\n {16}- admin-core\n {16}- admin-table\n {16}- syncdb\n/
+      new RegExp(
+        [
+          "shard:",
+          " {16}- auth",
+          " {16}- app-todos",
+          " {16}- app-shell",
+          " {16}- app-ai",
+          " {16}- admin-core",
+          " {16}- admin-table",
+          " {16}- syncdb",
+          "",
+        ].join("\\n")
+      )
     );
 
     const listed = new Set<string>();
@@ -149,14 +168,14 @@ describe("CircleCI concurrency", () => {
     assert.deepEqual([...listed].sort(), [...prSpecs].sort());
   });
 
-  it("does not start example-backend CI for ui or rtk-only changes", () => {
+  it("does not start example-backend CI for ui or syncdb-only changes", () => {
     const mappings = readMappings({repoRoot});
     assert.equal(
       mappingMatches({mappings, parameter: "run-example-backend", path: "ui/src/Box.tsx"}),
       false
     );
     assert.equal(
-      mappingMatches({mappings, parameter: "run-example-backend", path: "rtk/src/index.ts"}),
+      mappingMatches({mappings, parameter: "run-example-backend", path: "syncdb/src/index.ts"}),
       false
     );
     assert.equal(

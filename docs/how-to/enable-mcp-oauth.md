@@ -1,6 +1,6 @@
 # Enable MCP OAuth for a JWT app
 
-Let Claude.ai custom connectors, ChatGPT apps, and other remote MCP clients connect to your app's `POST /mcp` through OAuth 2.1. Terreno runs the authorization server; your app hosts one consent screen. A Terreno JWT is the usual way to approve that screen. An app with its own session sets `req.user` first. See [Apps without a Terreno JWT](#apps-without-a-terreno-jwt).
+Let Claude.ai custom connectors, ChatGPT apps, and other remote MCP clients connect to your app's `POST /mcp` through OAuth 2.1. Terreno runs the authorization server; your app hosts one consent screen. The prebuilt `TerrenoOAuthConsentScreen` approves with a Better Auth session; a JWT-only app builds its own page and approves with the user's JWT. An app with its own session sets `req.user` first. See [Apps without a Terreno JWT](#apps-without-a-terreno-jwt).
 
 Use [a service token](connect-mcp-service-token.md) when the client can only hold a static Bearer key (Perplexity, Cursor, Claude Code). For a headless client that can perform a token request, use [client credentials](#headless-clients-client-credentials) instead.
 
@@ -8,7 +8,7 @@ Use [a service token](connect-mcp-service-token.md) when the client can only hol
 
 - A `TerrenoApp` backend with at least one MCP tool ([Expose MCP tools](expose-mcp-tools.md))
 - A public https origin for the API, for example `https://api.example.com`
-- A signed-in page in your app that can call the API with the user's JWT
+- A consent page in your app that can call the API as the signed-in user (step 2)
 
 ## 1. Turn on `mcpOAuth`
 
@@ -60,11 +60,163 @@ Dynamic client registration (`POST /oauth/register`) is a separate opt-in and st
   },
   ```
 
-Booting with an issuer that has a path, a consent URL that is not a URL, or registration on with no redirect hosts throws. Full option list: [API reference → MCP OAuth](../reference/api.md#mcp-oauth).
+- **Claude's published identity (CIMD).** Claude.ai's recommended connector option sends a URL as `client_id`: a Client ID Metadata Document that Anthropic hosts, listing Claude's redirect URIs. List the documents you accept, and a user can add your app by URL with no client to create and no registration endpoint.
+
+  ```typescript
+  mcpOAuth: {
+    clientIdMetadataDocuments: {
+      allowedClientIds: [
+        "https://claude.ai/oauth/mcp-oauth-client-metadata", // Claude.ai connectors
+        "https://claude.ai/oauth/claude-code-client-metadata", // Claude Code
+      ],
+    },
+    consentUrl: "https://app.example.com/oauth/consent",
+    enabled: true,
+    issuer: "https://api.example.com",
+  },
+  ```
+
+  The metadata then has `client_id_metadata_document_supported: true`. Claude picks CIMD only when that flag is set and `token_endpoint_auth_methods_supported` lists `none`, which Terreno always lists. On `/oauth/authorize`, an allowlisted id is fetched from that exact URL with no redirects followed, a 5 second timeout, and a 16 KiB cap. The document's `client_id` must equal the URL, and `redirect_uris` must be a non-empty array of https or loopback http URLs. A good document is cached for 10 minutes; a failure is not cached. It is stored as a public `McpOAuthClient` whose `clientId` is the URL, so the token, refresh, and revocation flows treat it like any other client. The Claude Code document's `http://localhost/callback` matches any port, like other loopback redirects. Any other URL `client_id` gets `400 Unknown client_id` and is never fetched: the allowlist is what stops the server being pointed at an arbitrary host. `McpOAuthClient.revoke("https://claude.ai/oauth/mcp-oauth-client-metadata")` ends its tokens, and the client stays revoked: later authorize requests get a 400.
+
+### Choose grants
+
+`grants` decides what a client can do once the user approves it. The consent screen shows one checkbox per grant, and `/mcp` enforces the grants on every tool. Without `grants`, the default `mcp` scope is accepted and not enforced.
+
+| Value | Scopes | What the user sees |
+| --- | --- | --- |
+| `"readOnly"` | `mcp:read` | **Read your data** |
+| `"readWrite"` | `mcp:read`, `mcp:write` | **Read your data** and **Change your data** |
+| `McpOAuthGrant[]` | your own | your `label` and `description` per grant |
+
+```typescript
+mcpOAuth: {
+  consentUrl: "https://app.example.com/oauth/consent",
+  enabled: true,
+  grants: "readWrite",
+  issuer: "https://api.example.com",
+},
+```
+
+A custom grant is `{scope, label, description?, access: "read" | "write"}`, for example `{scope: "todos", label: "Manage todos", access: "write"}`. Scopes cannot contain spaces or repeat.
+
+Every tool is a `read` or a `write` tool:
+
+| Tool | Access |
+| --- | --- |
+| modelRouter `list`, `read` | `read` |
+| modelRouter `create`, `update`, `delete` | `write` |
+| Action with `method: "GET"` | `read` |
+| Any other action | `write` |
+| `registerMCPTool` | `access` you pass, default `"write"` |
+
+A token sees, and can call, a `read` tool when any of its grants has `read` or `write` access, so write implies read. It can use a `write` tool only with a `write` grant. A user who unchecks **Change your data** gets a token that sees only the read tools.
+
+To require one specific grant for a tool, give the tool a `scope`: `mcp: {scopes: {delete: "todos:admin"}}` on modelRouter, `mcp: {name, scope}` on an action, or `registerMCPTool({..., scope})`. Such a tool needs exactly that scope, whatever the token's access level.
+
+```typescript
+registerMCPTool({
+  access: "read", // without it the tool is "write" and read-only grants never see it
+  description: "Look up an order by number",
+  handler,
+  name: "orders_lookup",
+  zodSchema,
+});
+```
+
+Grants limit only OAuth tokens (`mcpat_`). JWTs, Better Auth sessions, and `mcp_` service tokens still see every tool their user can call.
+
+Switching an app that already has connected clients to `grants`:
+
+- Live tokens with the old `mcp` scope match no grant and see no tools. Users reconnect their clients.
+- Confidential clients stored with `scope: "mcp"` get `invalid_scope` at `/oauth/token`. Update their stored `scope`.
+- `registerMCPTool` tools default to `write`. Add `access: "read"` to every read-only lookup, or read-only grants never see it.
+
+Booting with an issuer that has a path, a consent URL that is not a URL, registration on with no redirect hosts, both `grants` and `scopesSupported`, an empty or unknown `grants` value, a duplicate scope, or a scope with a space throws. Full option list: [API reference → MCP OAuth](../reference/api.md#mcp-oauth).
 
 ## 2. Host the consent screen
 
-The client sends the user's browser to `/oauth/authorize`. Terreno checks the client, redirect URI, and PKCE, stores a pending request, and redirects to `consentUrl?request=<id>`. Your page:
+The prebuilt screen signs users in through Better Auth. A JWT-only app uses [Build your own consent page](#build-your-own-consent-page) instead, and an app with its own session also reads [Apps without a Terreno JWT](#apps-without-a-terreno-jwt).
+
+Mount `TerrenoOAuthConsentScreen` from `@terreno/syncdb/auth` at the route `consentUrl` points to. Signed out, it shows `TerrenoLoginScreen` with your `loginProps`; after sign-in it shows the client, the redirect host, a checkbox per grant, and **Approve** and **Deny**. It reads `?request=` from the URL and sends the browser back to the client when the user decides.
+
+```tsx
+// app/oauth/consent.tsx
+import {TerrenoOAuthConsentScreen} from "@terreno/syncdb/auth";
+import type React from "react";
+
+import {betterAuthClient, rememberedAccounts} from "@/lib/betterAuth";
+
+const OAuthConsent: React.FC = () => (
+  <TerrenoOAuthConsentScreen
+    loginProps={{
+      client: betterAuthClient,
+      methods: {providers: ["google"]},
+      rememberedAccounts,
+    }}
+  />
+);
+
+export default OAuthConsent;
+```
+
+- Render it inside `SessionProvider` and an `ApiClientProvider` whose client sends the user's credentials.
+- Let the route through your layout's signed-out redirect. The screen signs the user in itself.
+- `loginProps.methods` (`{providers?, emailPassword?, passkey?}`) only narrows the sign-in methods the server already offers. Turning on Google, Apple, or GitHub is server config: `googleOAuth`, `appleOAuth`, or `githubOAuth` in `BetterAuthConfig`. A provider listed in `methods` but not configured on the server shows no button.
+- Social sign-in returns to the same URL, `?request=` included, unless `loginProps.callbackURL` says otherwise.
+- **Bearer mode** (web app and API on different sites): add the consent path to `oauthHandoff.callbackPaths`, for example `["/login", "/oauth/consent"]`. The handoff checks only the path, so `?request=` passes through. The consent page is then a handoff return page: it must run `completeBetterAuthOAuthHandoff` before anything reads the session, and must not redirect first. See [Social sign-in in bearer mode](configure-better-auth.md#social-sign-in-in-bearer-mode). Without the path, social sign-in on the consent screen fails with a 400.
+
+Props and error copy: [syncdb reference → MCP OAuth consent](../reference/syncdb.md#mcp-oauth-consent).
+
+If the backend serves `@terreno/admin-spa` (`AdminSpaServeApp`), it already has a consent page: set `consentUrl` to `${issuer}/console/oauth/consent` (use your `basePath` if it is not `/console`). It uses the Better Auth session cookie and approves every requested grant, with no checkboxes. See [admin-spa reference](../reference/admin-spa.md#mcp-oauth-consent-route).
+
+### Limit who can approve
+
+By default any signed-in user can approve a connection. For an app with one owner, or where connectors should need an admin, set `consent`:
+
+```typescript
+mcpOAuth: {
+  consent: {requireAdmin: true, requireTwoFactor: true},
+  consentUrl: "https://app.example.com/oauth/consent",
+  enabled: true,
+  issuer: "https://api.example.com",
+},
+```
+
+- `requireAdmin`: only users with `admin: true` can approve.
+- `requireTwoFactor`: only users whose Better Auth account has two-factor turned on can approve. It needs a registered `BetterAuthApp` whose config sets `twoFactor`, or the app throws at boot.
+
+A user who fails either check gets `403` from `POST /oauth/authorize/:request/approve`, and the request stays pending, so an approver who is allowed can still decide it. Anyone signed in can still deny. These checks look at who the user is. They do not ask for a second factor at approval time.
+
+### Built-in consent page
+
+An app with no consent screen of its own, for example a single-owner backend, can let the API serve one. Set `consent.mode: "builtin"` and leave out `consentUrl`:
+
+```typescript
+new TerrenoApp({
+  userModel: User,
+  mcpOAuth: {
+    clientIdMetadataDocuments: {
+      allowedClientIds: ["https://claude.ai/oauth/mcp-oauth-client-metadata"],
+    },
+    consent: {mode: "builtin", requireAdmin: true},
+    enabled: true,
+    issuer: "https://api.example.com",
+  },
+}).register(new BetterAuthApp({config: {...betterAuthConfig, twoFactor: {issuer: "My App"}}}));
+```
+
+- `/oauth/authorize` redirects to `${issuer}/oauth/consent/<request>`. The page shows the client name, the redirect host, and the requested grants, and asks for email, password, and the code from an authenticator app on every approval.
+- The user needs a Better Auth password and two-factor turned on. The app needs a `BetterAuthApp` whose config sets `twoFactor`, or it throws at boot.
+- A wrong email, password, or code shows one error and issues no code. A code can be used once. Five failures for one email within 15 minutes lock consent for that email, even with the right credentials. **Deny** sends the client `error=access_denied`.
+- With `requireAdmin`, a valid non-admin sees an error and the request stays pending.
+- The JSON `POST /oauth/authorize/:request/approve` answers 403 in this mode, so a signed-in session can't approve without the password and code. `GET /oauth/authorize/:request` and deny still work.
+- The page sends `Cache-Control: no-store` and a CSP of `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect origin>; frame-ancestors 'none'`. It counts against the `auth` rate-limit bucket, and also has its own per-IP limits: 10 form submissions and 60 page loads a minute, answered with 429. These counters are per process.
+
+The code is checked in-process: the page reads the user's Better Auth `twoFactor` record and decrypts its secret with Better Auth's `symmetricDecrypt`, because Better Auth's `verify-totp` endpoint needs a sign-in session or challenge and would create a session. No session is created.
+
+### Build your own consent page
+
+The client sends the user's browser to `/oauth/authorize`. Terreno checks the client, redirect URI, PKCE, and scope, stores a pending request, and redirects to `consentUrl?request=<id>`. Your page:
 
 1. Makes sure the user is signed in (send them through login and back if not, keeping `request`).
 2. Loads the request to show who is asking:
@@ -74,14 +226,19 @@ The client sends the user's browser to `/oauth/authorize`. Terreno checks the cl
    Authorization: Bearer <user JWT>
    ```
 
-   Response: `{data: {clientName, redirectHost, scope, expiresAt, …}}`. Show the client name and redirect host so the user can spot a client they did not start.
+   Response: `{data: {clientName, redirectHost, scope, grants, expiresAt, …}}`. `grants` is one `{scope, label, description, access}` per requested scope. Show the client name and redirect host so the user can spot a client they did not start, and a checkbox per grant.
 
-3. Posts the decision with the same JWT, then sends the browser to the returned URL:
+3. Posts the decision with the same credentials, then sends the browser to the returned URL:
 
    ```http
    POST /oauth/authorize/<request>/approve   # or /deny
    Authorization: Bearer <user JWT>
+   Content-Type: application/json
+
+   {"scope": "mcp:read"}
    ```
+
+   `scope` is optional: omit it to approve everything requested, or send a space-separated subset. An empty subset is 400 `Choose at least one permission`; a scope the client did not request is 400 `Scope was not requested`, and no code is issued. The access token and every refresh token carry only the approved subset: a refresh keeps the approved scope and ignores any wider `scope` it is sent, and `getCurrentRequestContext()?.oauthScopes` holds that subset.
 
    ```typescript
    const {data} = await approve(requestId);
@@ -147,7 +304,7 @@ curl -X POST https://api.example.com/oauth/token \
   -d grant_type=client_credentials
 ```
 
-The response is an `mcpat_…` access token and no refresh token. It acts as `userId`, with `credential: "oauth"`. Disabling that user, or bumping `tokenEpoch`, ends the token the same way it ends an authorization-code token. `McpOAuthClient.revoke(clientId)` ends every token that client holds, and a revoked client cannot start a new authorization or token grant. `deleteOne`, `findOneAndDelete`, and `deleteMany` do the same. `bulkWrite` skips those hooks, so use `revoke` when a bulk write removes clients.
+The response is an `mcpat_…` access token and no refresh token. Its scope is the client's stored `scope` limited to the scopes the server supports, or every supported scope when the client stores none. A client whose stored scopes are all unsupported, such as `mcp` after the app switches to `grants`, gets `invalid_scope`. It acts as `userId`, with `credential: "oauth"`. Disabling that user, or bumping `tokenEpoch`, ends the token the same way it ends an authorization-code token. `McpOAuthClient.revoke(clientId)` ends every token that client holds, and a revoked client cannot start a new authorization or token grant. `deleteOne`, `findOneAndDelete`, and `deleteMany` do the same. `bulkWrite` skips those hooks, so use `revoke` when a bulk write removes clients.
 
 ## 4. Check it
 
@@ -159,14 +316,39 @@ curl -i -X POST https://api.example.com/mcp \
 # HTTP/1.1 401 … WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp"
 
 curl https://api.example.com/.well-known/oauth-authorization-server
+# With clientIdMetadataDocuments: "client_id_metadata_document_supported": true
 ```
+
+To check Claude's published identity end to end, add the API's `/mcp` URL as a Claude.ai connector, choose **Use Claude's published identity**, approve on the consent page, and ask Claude to call a tool.
+
+| Regression case | Expected | Automated by |
+| --- | --- | --- |
+| Dynamic client registration flow with CIMD off | Unchanged | `api/src/mcp/oauth.test.ts` (registration and authorization code suites) |
+| SPA consent (`consentUrl`) with `consent` unset | Unchanged: any signed-in user approves | `api/src/mcp/oauth.test.ts` (consent suites, "lets any signed-in user approve when neither is set") |
+| Claude.ai connector with published identity, built-in consent | Connects after password + TOTP; tools work | Manual |
 
 ## What changes on `/mcp`
 
 - Every request that cannot be authenticated, including `initialize` and `tools/list`, gets the 401 challenge. A rejected credential adds `error="invalid_token"` so clients refresh.
 - JWTs, Better Auth sessions, and `mcp_` service tokens keep working.
 - Tools see the approving user. `getCurrentRequestContext()?.credential` is `"oauth"`, so permission code can treat an agent's token differently from the user's own session (for example, no admin bypass). See [Request credential](../reference/api.md#request-credential).
-- Scopes are not enforced for you. A token can call every tool its user can, whatever scope it was granted. If `scopesSupported` lists scopes with different meanings (for example `["read", "write"]`), add `requireOAuthScope("write")` to the permissions of the methods and actions that need it. The granted scopes are in `getCurrentRequestContext()?.oauthScopes`.
+- With `grants` set, an OAuth token's `tools/list` holds only the tools its grants allow, and calling any other tool fails as an unknown tool. See [Choose grants](#choose-grants). Without `grants`, a token can call every tool its user can; apps on `scopesSupported` enforce their own scopes with `requireOAuthScope(scope)` in permissions. The granted scopes are in `getCurrentRequestContext()?.oauthScopes`.
+
+## Turn OAuth off at runtime
+
+Pass `mcpOAuth.isEnabled` to switch OAuth without a restart. It runs on every request, so read it from a cached setting.
+
+```typescript
+mcpOAuth: {enabled: true, isEnabled: async () => (await getConfig()).mcpOAuthOn, issuer, consentUrl},
+```
+
+While it resolves `false`:
+
+- discovery (`/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`) and every `/oauth/*` route answer `404`;
+- OAuth access tokens (`mcpat_…`) on `/mcp` answer `401`, and an unauthenticated `/mcp` request gets no OAuth challenge (with `mcpRequireAuth`, a plain `401`);
+- service tokens keep working.
+
+**Connectors are cut off immediately.** Every Claude.ai or ChatGPT connection stops working the moment the switch flips, with no warning. Stored clients and tokens stay, so turning OAuth back on restores them until the tokens expire. If `isEnabled` throws, OAuth is treated as off and one `error` line is logged.
 
 ## Revoking access
 
@@ -181,5 +363,29 @@ Refresh tokens rotate on every use. If an old refresh token comes back, Terreno 
 
 - Public clients use PKCE `S256` only. `plain` PKCE is rejected. Confidential clients use `client_credentials` with `client_secret_basic` or `client_secret_post`. `private_key_jwt` is not supported. Dynamic registration cannot create a confidential client.
 - Tokens, codes, and refresh tokens are stored as SHA-256 hashes.
-- Registration, authorize, token, and revoke count against the `auth` [rate-limit](rate-limiting.md) bucket. Turn rate limiting on in production, since registration is unauthenticated.
+- Registration, authorize, the built-in consent page, token, and revoke count against the `auth` [rate-limit](rate-limiting.md) bucket. Turn rate limiting on in production, since registration is unauthenticated.
 - If a browser-based client (such as the MCP Inspector) runs discovery from another origin, allow that origin in `corsOrigin`.
+
+To put `/mcp` on the public internet behind a Cloudflare Tunnel, see [Expose an MCP server safely](expose-mcp-server-safely.md).
+
+## Turn Claude's identity (CIMD) on and off at runtime
+
+Pass `clientIdMetadataDocuments.isEnabled` to switch Claude's published identity and its consent page without a restart. It runs on every request, so read it from a cached setting.
+
+```typescript
+mcpOAuth: {
+  enabled: true,
+  issuer,
+  consentUrl,
+  clientIdMetadataDocuments: {
+    allowedClientIds: ["https://claude.ai/oauth/mcp-oauth-client-metadata"],
+    isEnabled: async () => (await getConfig()).claudeIdentityOn,
+    consentWhileEnabled: {requireAdmin: true},
+  },
+},
+```
+
+- **On:** listed URL client ids are accepted, discovery has `client_id_metadata_document_supported: true`, and every client (Claude and any registered one) consents on the built-in page at `/oauth/consent/:request`, where the approver enters email, password, and an authenticator code. `requireAdmin` defaults to `true`. The console's JSON approve route refuses while on.
+- **Off:** listed URL client ids get `400 Unknown client_id` at authorize and `401 invalid_client` at the token route, even when a client row is stored, so **Claude clients that already connected are locked out**, refresh tokens included. Turning it back on restores them. Consent returns to `consentUrl` and the built-in page answers `404`.
+- **Needs TOTP:** the app must use Better Auth with `twoFactor`, or boot throws `mcpOAuth.clientIdMetadataDocuments.isEnabled needs Better Auth with twoFactor`. The admin must enrol an authenticator before turning it on, or no one can approve.
+- If `isEnabled` throws, CIMD is treated as off and one `error` line is logged.

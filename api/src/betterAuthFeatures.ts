@@ -22,6 +22,7 @@ import type {
 } from "./betterAuth";
 import {createChallengeHeadersPlugin} from "./betterAuthChallengeHeaders";
 import {APIError} from "./errors";
+import {logger} from "./logger";
 
 const SECONDS_PER_DAY = 24 * 60 * 60;
 
@@ -165,9 +166,74 @@ export const buildFeatureOptions = (config: BetterAuthConfig): BetterAuthOptions
   return options;
 };
 
-/** Whether `signUp.mode` is `closed`. */
+/**
+ * Whether `signUp.mode` is `closed` for good. A config with `signUp.isOpen` is never statically
+ * closed: the runtime sign-up plugin decides per request instead.
+ */
 export const isSignUpClosed = (config: BetterAuthConfig): boolean =>
-  config.signUp?.mode === "closed";
+  !config.signUp?.isOpen && config.signUp?.mode === "closed";
+
+/** Runs `signUp.isOpen`; a throw or rejection counts as closed. */
+export const resolveSignUpOpen = async (
+  isOpen: () => boolean | Promise<boolean>
+): Promise<boolean> => {
+  try {
+    return (await isOpen()) === true;
+  } catch (error) {
+    logger.warn(`signUp.isOpen failed; treating sign-up as closed: ${String(error)}`);
+    return false;
+  }
+};
+
+/**
+ * The plugin `createBetterAuth` adds when `signUp.isOpen` is set. A `before` hook on
+ * `/sign-up/*` refuses with 400 `SIGN_UP_DISABLED` before Better Auth looks the email up. A
+ * `user.create.before` hook backs it up for social and other paths; its `signup_disabled` code
+ * is what a social callback puts in the redirect's `error` param. It is its own plugin, not
+ * `options.databaseHooks`, which a consumer may replace.
+ */
+export const createRuntimeSignUpPlugin = (
+  isOpen: () => boolean | Promise<boolean>
+): BetterAuthPlugin => {
+  return {
+    hooks: {
+      before: [
+        {
+          handler: createAuthMiddleware(async (): Promise<void> => {
+            if (await resolveSignUpOpen(isOpen)) {
+              return;
+            }
+            throw new BetterAuthAPIError("BAD_REQUEST", {
+              code: "SIGN_UP_DISABLED",
+              message: "Sign-up is closed",
+            });
+          }),
+          matcher: (context) => context.path?.startsWith("/sign-up/") === true,
+        },
+      ],
+    },
+    id: "terreno-sign-up-runtime",
+    init: () => ({
+      options: {
+        databaseHooks: {
+          user: {
+            create: {
+              before: async (): Promise<void> => {
+                if (await resolveSignUpOpen(isOpen)) {
+                  return;
+                }
+                throw new BetterAuthAPIError("BAD_REQUEST", {
+                  code: "signup_disabled",
+                  message: "Sign-up is closed",
+                });
+              },
+            },
+          },
+        },
+      },
+    }),
+  } satisfies BetterAuthPlugin;
+};
 
 /** The parts of a Better Auth OAuth provider the closed sign-up plugin changes. */
 interface SignUpProviderLike {

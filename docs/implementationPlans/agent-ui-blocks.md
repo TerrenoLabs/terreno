@@ -1,6 +1,6 @@
 # Agent UI Blocks — a strict YAML DSL for agent-rendered Terreno components
 
-**Status:** Folded into [Agent UI Asks](./agent-ui-asks.md) on 2026-10-01. This file remains the design record. Pick executes Phase 5 tasks B1.1–B4.2 in [`docs/tasks/agent-ui-asks.md`](../tasks/agent-ui-asks.md). Decisions D1–D20 here are BD1–BD20 there.  
+**Status:** Superseded — folded into [Agent UI Asks](./agent-ui-asks.md) on 2026-10-01; its tasks (B1.1–B4.2) shipped there in #1402 (verified 2026-11-30). This file remains the design record; decisions D1–D20 here are BD1–BD20 there.  
 **Roadmap:** Area=`ai`, Target=`Next`, Impact=`Feature`  
 **Branch:** `cursor/agent-ui-blocks-grow-e5c0`  
 **Owner:** unassigned  

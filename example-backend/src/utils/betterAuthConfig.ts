@@ -11,6 +11,7 @@ import {getCommsService, renderAuthMail} from "@terreno/comms";
 import type {BetterAuthPlugin} from "better-auth";
 import {createAuthMiddleware} from "better-auth/api";
 import {genericOAuth} from "better-auth/plugins";
+import {AppConfiguration} from "../models/appConfiguration";
 
 // Public, so only local development and tests may sign sessions with it.
 const DEV_BETTER_AUTH_SECRET = "terreno-example-better-auth-secret-dev-only-32";
@@ -34,10 +35,11 @@ const DEFAULT_WEB_ORIGINS = ["http://localhost:8082", "http://127.0.0.1:8082"];
 const APP_SCHEMES = ["frontend://", "terreno://", "exp://"];
 
 /**
- * The example frontend's page that receives the OAuth one-time token: social sign-in starts and
- * ends on the login screen, which strips the fragment at startup and never redirects first.
+ * The example frontend's pages that receive the OAuth one-time token. Social sign-in starts and
+ * ends on the login screen, or on the MCP OAuth consent screen when a signed-out user signs in
+ * there (the `?request=` query passes through). Both strip the fragment at startup.
  */
-export const OAUTH_HANDOFF_CALLBACK_PATHS = ["/login"];
+export const OAUTH_HANDOFF_CALLBACK_PATHS = ["/login", "/oauth/consent"];
 
 /** Generic OAuth provider id of the local mock OIDC provider that e2e runs sign in with. */
 export const MOCK_OIDC_PROVIDER_ID = "mock-oidc";
@@ -411,6 +413,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
 
   // The example turns on every auth feature; env tunes the policy, and oauthProxy follows
   // OAUTH_PROXY_PRODUCTION_URL, which only deploys set.
+  const signUpMode = getSignUpMode();
   const config: BetterAuthConfig = {
     accountLinking: {mode: getAccountLinkingMode()},
     baseURL: process.env.BETTER_AUTH_URL ?? DEFAULT_BETTER_AUTH_URL,
@@ -425,7 +428,12 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
     sendMail: async (message) => {
       await getCommsService().sendMail(message);
     },
-    signUp: {mode: getSignUpMode()},
+    // AUTH_SIGN_UP=closed always wins; otherwise Configuration > auth.signUpOpen decides per request.
+    signUp: {
+      isOpen: async () =>
+        signUpMode === "open" && (await AppConfiguration.getConfig("auth.signUpOpen")) !== false,
+      mode: signUpMode,
+    },
     trustedOrigins: [...APP_SCHEMES, ...getWebOrigins()],
     twoFactor: {issuer: EXAMPLE_APP_NAME},
   };

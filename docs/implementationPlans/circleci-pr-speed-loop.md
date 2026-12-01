@@ -1,10 +1,10 @@
 # Implementation Plan: CircleCI PR Speed Loop
 
-**Status:** In progress — iteration 0 (instrumentation) in review; iteration 1 picks the first lever
+**Status:** In progress — iteration 0 instrumentation (#1626) and parallelization lever (#1737) merged; ≤ 5.7 min median goal not yet met (verified 2026-11-30)
 **Owner:** Josh
 **Goal:** cut CircleCI wall-clock time for an **average PR** by **40% (≤ 5.7 min)**
 or to **under 4 min**, whichever comes first, without weakening any gate.
-**Driver:** run as a long-lived loop. `/terreno-scan:loop` with this document as
+**Driver:** run as a long-lived loop. `/terreno-loop:run` with this document as
 the charter fits. Each iteration ships one PR-sized change through Pick → Roast →
 Brew → Taste.
 

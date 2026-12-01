@@ -30,8 +30,10 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
   `Permissions.IsOrganizationMember`, `organizationSlugFromName`
 - `AuditApp`, `createAuditEventModel`, `persistRbacAuditToAuditEvent`
 - `registerMCPTool`, `getMCPRegistry`
+- MCP OAuth grants: `McpOAuthGrant`, `McpOAuthGrantAccess`, `McpOAuthGrantPreset`, `MCP_OAUTH_GRANT_PRESETS`, `canUseMcpTool`
 - `APIError`, `logger`, `asyncHandler`, `authenticateMiddleware`
 - Logging: `logger`, `createScopedLogger`, `createFeatureFlaggedLogger`, `setupLogging`, `formatLogContextSuffix`
+- Error tracking: `initErrorTracking`, `redactSensitiveEvent`, also on `@terreno/api/sentry` (see [Track errors with Sentry or GlitchTip](../how-to/error-tracking.md))
 - Correlation: `runWithRequestContext`, `getCurrentLogContext`, `requestContextMiddleware`, `REQUEST_CONTEXT_ATTRIBUTE_NAMES`
 - `createOpenApiBuilder`
 - Seeds: `runSeeds`, `runSeedCli`, `seedBetterAuthUser`
@@ -49,11 +51,16 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 
 Two patterns for building Terreno APIs:
 
-### Deprecated: modelRouter `realtime`
+### Removed: modelRouter `realtime`
 
-`modelRouter({ realtime })` (RTK cache-patching websocket events) is **deprecated** and **will be removed in Terreno 58**. Use `sync` with [`@terreno/syncdb`](syncdb.md). See [Migrate from RTK to syncdb](../how-to/migrate-rtk-to-syncdb.md).
+Terreno 58 removed `modelRouter({ realtime })` and the legacy RTK `sync` websocket event. Passing `realtime` is now a TypeScript error. Use `sync` with [`@terreno/syncdb`](syncdb.md). See [Upgrade from @terreno/rtk to @terreno/syncdb](../how-to/migrate-rtk-to-syncdb.md).
 
-`RealtimeApp` is **not** deprecated. It still hosts Socket.io, change streams, and `sync:delta`.
+Also removed: `RealtimeConfig`, `RealtimeEvent`, `DocumentSubscription`, `QuerySubscription`, the realtime registry (`registerRealtime`, `getRealtimeRegistry`, `findRegistryEntryByCollection`, `findRegistryEntryByRoutePath`, `updateRealtimeRegistryOptions`, `clearRealtimeRegistry`, `RealtimeRegistryEntry`), the query-subscription store (`addQuerySubscription`, `removeQuerySubscription`, `removeAllSocketQueries`, `getQuerySubscriptionsForCollection`, `computeQueryId`, `clearQueryStore`), and `MAX_MODEL_SUBSCRIPTIONS` / `MAX_DOCUMENT_SUBSCRIPTIONS` / `MAX_QUERY_SUBSCRIPTIONS`. The server no longer handles `subscribe:model`, `subscribe:document`, or `subscribe:query`.
+
+`RealtimeApp` stays. It hosts Socket.io, socket auth, change streams, and `sync:delta`.
+Before it sends a `sync:delta` to a socket, it runs the router's `read` permissions (or RBAC
+read access) against the change's post-image hydrated as a model document, as REST does. So a
+virtual owner field works: `GptHistory`'s `ownerId` alias of `userId` passes `Permissions.IsOwner`.
 
 Keep `admin.realtime` when you want admin `admin:model.changed` events.
 
@@ -99,14 +106,20 @@ new TerrenoApp({
 
 ### HTTP rate limiting
 
-Opt-in. Pass `rateLimit: {}` on `TerrenoApp` to enable (omitted = off; Terreno 58 defaults on).
+On by default. Omitted, `undefined`, or `{}` mounts the limiter with the memory store and the defaults below. `rateLimit: false` turns it off. On Cloud Run pass `trustProxy: 1`.
 
 ```typescript
 new TerrenoApp({
   userModel: User,
-  rateLimit: process.env.RATE_LIMIT_ENABLED === "true" ? {store: "memory"} : undefined,
+  rateLimit: {trustProxy: 1}, // or `false` to turn the limiter off
 });
 ```
+
+| `rateLimit` | Result |
+|-------------|--------|
+| omitted / `undefined` | On: memory store, default limits |
+| `{}` / `{store, limits, trustProxy, skip, betterAuthBasePath}` | On with those options |
+| `false` | Off |
 
 | Option | Default | Meaning |
 |--------|---------|---------|
@@ -137,6 +150,26 @@ new TerrenoApp({
 ```
 
 `mcpServiceTokens: true` is `{enabled: true}`. When enabled, TerrenoApp mounts the self-serve routes (passing its OpenAPI bundle) and sets `mcpServiceTokens` on MCP auth. Operator steps: [Connect an MCP client with a service token](../how-to/connect-mcp-service-token.md).
+
+### MCP request log and tool settings
+
+Both are opt-in and off by default.
+
+```typescript
+new TerrenoApp({
+  userModel: User,
+  mcpRequestLog: {enabled: true, retentionDays: 30}, // `true` is {enabled: true, retentionDays: 30}
+  mcpToolSettings: true,
+  mcpRequireAuth: true, // default false
+});
+```
+
+- `mcpRequestLog` writes one `McpRequestLog` row per `tools/call`: `toolName`, `userId`, `credential`, `serviceTokenId` or `oauthClientId` + `oauthFamilyId`, `durationMs`, `outcome` (`ok`, `tool_error`, `exception`), `errorName` (the error class only), and `expiresAt` (TTL index). Tool arguments, results, and error messages are never stored. Writes are fire-and-forget: a failed write is logged at debug level and never fails or delays the tool call. `retentionDays` must be positive; it applies to rows written after a change.
+- `mcpRequireAuth` makes `/mcp` answer `401` to any request without a valid credential, including `initialize` and `tools/list`. With `mcpOAuth` active the 401 is the OAuth challenge; otherwise it is JSON `{title: "Authentication required"}` with no `WWW-Authenticate` header. Unset or `false` keeps anonymous catalog access.
+- `mcpToolSettings` upserts one `McpToolSetting` row per tool when `/mcp` mounts (`name`, `description`, `source`: `model` or `custom`, `registered`, `lastRegisteredAt`). `enabled` is set to `true` only on insert, so a restart never undoes an admin's switch. Tools no longer registered get `registered: false`; rows are never deleted. Each `/mcp` request leaves out tools with `enabled: false`, so they are missing from `tools/list` and `tools/call` answers with an unknown-tool error. A tool without a row is served. `McpToolSetting.disabledNames()` caches the disabled set per process for 5 seconds; any write through the model clears it, so other instances see a switch within 5 seconds. A failed read reuses the last known set, or fails the request when there is none.
+- `MCPAuthResult` carries `serviceTokenId`, `oauthClientId`, and `oauthFamilyId` (identifiers, never secrets) for these rows.
+
+Admin screens for both, plus service tokens and OAuth clients and connections: [Manage MCP from the admin panel](../how-to/manage-mcp-in-admin.md).
 
 ### Audit log (`AuditApp`)
 
@@ -193,7 +226,7 @@ Both patterns create the same middleware stack (CORS, auth, logging, OpenAPI). H
 
 ## Collection catalog
 
-`modelRouter("/path", Model, options)` writes one catalog record per route path. MCP, realtime, and sync surfaces read that record; TerrenoApp calls `replaceCollectionOptions` once when access control is injected. Test helpers `clearMCPRegistry`, `clearRealtimeRegistry`, and `clearSyncRegistry` clear the entire catalog.
+`modelRouter("/path", Model, options)` writes one catalog record per route path. MCP and sync surfaces read that record; TerrenoApp calls `replaceCollectionOptions` once when access control is injected. Test helpers `clearMCPRegistry` and `clearSyncRegistry` clear the entire catalog.
 
 ## modelRouter actions
 
@@ -344,6 +377,102 @@ or unknown fields run the normal update transform and `preUpdate` hook first so 
 authorization remains authoritative, then return `400` with code
 `array-operation-field-not-array` if the hook allows the request.
 
+## modelRouter bulk writes
+
+Opt a router into `POST /<route>/bulk` with `bulk`. It runs many create, update, and delete
+operations in one request. Each one goes through the same functions as `POST /`,
+`PATCH /:id`, and `DELETE /:id`, so it gets the router's permissions (405, 404, 403 in the
+same order), transformer, `preCreate` / `preUpdate` / `preDelete`, body validation, RBAC
+write guards, Mongoose validation, population, soft delete, post hooks, audit, and
+`responseHandler`.
+
+```typescript
+modelRouter("/todos", Todo, {
+  bulk: true, // or {maxItems: 50, methods: ["update", "delete"]}
+  permissions: {...},
+});
+```
+
+`bulk: true` allows all three methods and at most 100 operations per request. A router
+cannot also define a collection action named `bulk` (registration throws).
+
+Request:
+
+```jsonc
+{
+  "atomic": true, // optional, default true
+  "operations": [
+    {"method": "create", "body": {"title": "Buy milk"}},
+    {"method": "update", "id": "<id>", "body": {"completed": true, "_updatedAt": "<iso>"}},
+    {"method": "delete", "id": "<id>"}
+  ]
+}
+```
+
+A malformed envelope (missing or empty `operations`, more than `maxItems`, an unknown or
+disallowed `method`, update/delete without `id`, create/update without an object `body`, a
+non-boolean `atomic`) is a 400 `bulk-invalid-request` and nothing is written.
+
+Response (200, one entry per operation in input order):
+
+```jsonc
+{"data": [
+  {"index": 0, "method": "create", "id": "<new id>", "status": 201, "data": {...}},
+  {"index": 1, "method": "update", "id": "<id>", "status": 200, "data": {...}},
+  {"index": 2, "method": "delete", "id": "<id>", "status": 204}
+]}
+```
+
+`data` is what `responseHandler` returns for that document. A failed entry carries
+`error`: exactly the body the single route would have sent (for a `_updatedAt` conflict,
+the `PATCH` 409 body with the server's current document).
+
+### Atomic mode (default)
+
+All operations run inside one MongoDB transaction. Writes made inside `pre*` hooks join it
+too, through Mongoose's `transactionAsyncLocalStorage`, which `bulk` turns on for the
+model's Mongoose instance. That setting is app-wide: any `connection.transaction()` the app
+runs elsewhere also joins its Mongoose operations to that transaction. Operations outside a
+transaction are unaffected.
+
+- If any operation fails, the transaction aborts and nothing is written. The response is
+  that operation's status and error body with `meta.index` set to its position. No other
+  operation's data is returned.
+- After the commit, `postCreate` / `postUpdate` / `postDelete`, audit events, and
+  `responseHandler` run for each operation in order. A post hook or `responseHandler` that
+  throws turns its entry into the single route's error (for example 400
+  `post-create-hook-error`); the writes stay committed and later entries still run.
+- There is no automatic retry, because a retry would run `pre*` hooks twice. A write
+  conflict with another request returns 409 `bulk-transaction-conflict`; nothing was
+  written, so the client can retry.
+- If the database does not confirm the commit, Terreno retries the commit once (no hooks
+  run again). If the outcome is still unknown it returns 500 `bulk-commit-unknown`: the
+  writes may or may not have landed, so read the documents before retrying.
+- A `pre*` hook that starts work without awaiting it (`void sendEmail()`) hands that work the
+  transaction's session, which ends with the request. Await it, or move it to a `post*`
+  hook, which runs after the commit outside the transaction.
+- Atomic mode needs a replica set. On a standalone MongoDB it returns 400
+  `bulk-atomic-unsupported` before running any hook. Send `"atomic": false` instead.
+- MongoDB aborts transactions that run longer than 60 seconds by default, so keep `pre*`
+  hooks fast inside bulk requests.
+
+### Partial mode (`"atomic": false`)
+
+Operations run in order, each committed on its own. A failure is recorded in its entry and
+the batch continues. The response is always 200; read each entry's `status`.
+
+### Notes
+
+- Hooks receive a per-item request: `req.body` is that operation's body and `req.params.id`
+  its id. Everything else (`req.user`, headers) is the real request. Nested objects such as
+  `req.user` are shared across items, so a hook that mutates them affects later items.
+- A request costs one rate-limit token however many operations it carries; `maxItems` is
+  the bound.
+- On synced collections the route works, but its generated SDK hook is a plain request that
+  bypasses the local store. Local-first clients should keep writing through the sync outbox.
+- OpenAPI documents the route as `{tag}_bulk` (for example `todos_bulk`), so
+  `terreno-syncdb-codegen --api-out` emits a hook for it.
+
 ## MCP tools
 
 Opt a model into Model Context Protocol tools with `mcp` on `modelRouter`. `TerrenoApp` mounts `POST /mcp` when any model has `mcp` or a custom tool is registered.
@@ -358,13 +487,13 @@ const todoRouter = modelRouter("/todos", Todo, {
 });
 ```
 
-Named operations become tools with `mcp: {name}` on a `collectionActions` / `instanceActions` entry (see [modelRouter actions](#modelrouter-actions)). Cross-model tools use `registerMCPTool` (see the example backend's `users_todo_statuses`). How-to: [Expose MCP tools](../how-to/expose-mcp-tools.md). In-process Vercel AI SDK wrappers: `getMCPTools` from `@terreno/ai`.
+Named operations become tools with `mcp: {name}` on a `collectionActions` / `instanceActions` entry (see [modelRouter actions](#modelrouter-actions)). Cross-model tools use `registerMCPTool({name, description, zodSchema, handler, access?, scope?})` (see the example backend's `users_todo_statuses`). `access` is `"read"` or `"write"` (default `"write"`), and `scope` makes an OAuth token need exactly that scope; both apply only under [MCP OAuth grants](#mcp-oauth-grants). `MCPConfig.scopes` (`Partial<Record<MCPMethod, string>>`, for example `{delete: "todos:admin"}`) and an action's `mcp.scope` set the same per-tool scope. How-to: [Expose MCP tools](../how-to/expose-mcp-tools.md). In-process Vercel AI SDK wrappers: `getMCPTools` from `@terreno/ai`.
 
 Create, update, and delete tools share REST permission, hook, and persistence semantics: they call the same `executeCreate` / `executeUpdate` / `executeDelete` pipeline. MCP error results use `APIError.title` (for example `Create not allowed`, `preCreate hook error`). User-role stripping for RBAC User writes happens in the executor after hooks; MCP supplies the registry `modelName` for that check. List and read stay MCP handlers. `excludeFields` and `mcpResponseHandler` still apply after the executor returns. Invalid ids on instance writes 404 only when the document `_id` cannot be cast, not when a populate ref fails.
 
 ### MCP service token model
 
-`McpServiceToken` stores the hashed credential records used by the optional MCP service-token feature. It is not a `modelRouter` model: consumer-facing create, list, and revoke routes are registered only when `mcpServiceTokens` is enabled on `TerrenoApp`.
+`McpServiceToken` stores the hashed credential records used by the optional MCP service-token feature. `_id` is a String (UUID for new rows; ObjectId hex for rows migrated from 57.x). The schema uses `isDeletedPlugin` and `syncPlugin`, so with `mcpServiceTokens` enabled the collection is synced read-only to its owner.
 
 ```typescript
 import {McpServiceToken} from "@terreno/api";
@@ -376,17 +505,23 @@ const {mcpServiceToken, token} = await McpServiceToken.issueFor(
 // Store or show `token` once. Only its SHA-256 hash is persisted.
 ```
 
-The token begins with `mcp_` followed by 32 random bytes encoded as hex. `issueFor` records the user's `tokenEpoch` (pass it on the user argument; default 0). `/mcp` refuses a token whose recorded epoch differs from the user's current `tokenEpoch` and sets its `revokedAt`, so a password reset, Better Auth password change, or session revocation ends every key minted before it. A row stored without `tokenEpoch` counts as epoch 0. `revokeOutdatedForUser(user)` revokes the user's keys from earlier epochs; the list and create routes call it so the list shows them as revoked. `verify(token)` returns `null` for unknown, expired, or revoked tokens. `revokeForUser(user, tokenId)` records `revokedAt`, and `countActiveForUser(userId)` excludes expired or revoked records. Document `deleteOne` (admin DELETE) also sets `revokedAt` and leaves the row for audit. Never return or log `tokenHash` or the plaintext token outside the initial issue result.
+The token begins with `mcp_` followed by 32 random bytes encoded as hex. `issueFor` records the user's `tokenEpoch` (pass it on the user argument; default 0). `/mcp` refuses a token whose recorded epoch differs from the user's current `tokenEpoch` and sets its `revokedAt`, so a password reset, Better Auth password change, or session revocation ends every key minted before it. A row stored without `tokenEpoch` counts as epoch 0. `revokeOutdatedForUser(user)` revokes the user's keys from earlier epochs; the list and create routes call it so the list shows them as revoked. `verify(token)` returns `null` for unknown, expired, or revoked tokens. `revokeForUser(user, tokenId)` records `revokedAt`, and `countActiveForUser(userId)` excludes expired or revoked records. A delete never removes or tombstones the row: document `deleteOne` and a soft delete (admin DELETE sets `deleted: true`) both set `revokedAt` and keep `deleted: false`, so the owner's synced row shows the revoke. `revokeAllForUser(userId)` revokes every active token the user holds and returns the count. Never return or log `tokenHash` or the plaintext token outside the initial issue result.
 
-Self-serve HTTP routes live at `/mcp/service-tokens`. `TerrenoApp` mounts them when `mcpServiceTokens` is enabled, passing its OpenAPI bundle. You can also call `addMcpServiceTokenRoutes(app, {publicMcpUrl, openApi})` yourself. They require session or JWT auth and **reject** `Authorization: Bearer mcp_…` so a service token cannot mint or list tokens.
+Self-serve routes are `modelRouter("/mcp/service-tokens", McpServiceToken, {sync: {scope: {type: "owner", field: "userId"}}})`. `TerrenoApp` mounts them when `mcpServiceTokens` is enabled, passing its OpenAPI bundle. You can also call `addMcpServiceTokenRoutes(app, {publicMcpUrl, openApi})` yourself, or build the registration with `createMcpServiceTokenRouter(options)`. They require session or JWT auth and **reject** `Authorization: Bearer mcp_…` so a service token cannot mint, list, or revoke tokens.
 
 | Method | Path | Body / params | Response |
 | --- | --- | --- | --- |
-| POST | `/mcp/service-tokens` | `{name, expiresAt?}` | `{data: {id, name, token, tokenPrefix, mcpUrl, expiresAt, created}}` |
-| GET | `/mcp/service-tokens` | `?page&limit` | `{data, page, limit, total, more}` — no `token` or `tokenHash` |
-| DELETE | `/mcp/service-tokens/:id` | — | `{data: {id, revokedAt}}` — owner only |
+| POST | `/mcp/service-tokens/create` | `{name, expiresAt?}` | `{data: {id, name, token, tokenPrefix, mcpUrl, expiresAt, created}}` (operation `mcpServiceTokens_create`) |
+| GET | `/mcp/service-tokens` | `?page&limit` | `{data, page, limit, more, total}` — the caller's rows, no `token` or `tokenHash` |
+| GET | `/mcp/service-tokens/:id` | — | `{data}` — owner only (`403` otherwise) |
+| POST | `/mcp/service-tokens/:id/revoke` | — | `{data}` — the revoked row without `tokenHash` (operation `mcpServiceTokens_revoke`) |
+| POST / PATCH / DELETE | `/mcp/service-tokens[/:id]` | — | `405`: client writes are disabled |
 
-`expiresAt` is an optional ISO-8601 datetime (Luxon `DateTime.fromISO`). Omit it for a token that does not expire. Create returns `mcpUrl` from `publicMcpUrl`, else `BETTER_AUTH_URL`, else the request host, with `/mcp` appended when missing. An 11th **active** token for the same user is `400`. Revoke and cross-owner access are `404`. List includes revoked rows for the owner so the UI can show history. Default page size is 100 (maximum 100).
+`expiresAt` is an optional ISO-8601 datetime (Luxon `DateTime.fromISO`). Omit it for a token that does not expire. Create returns `mcpUrl` from `publicMcpUrl`, else `BETTER_AUTH_URL`, else the request host, with `/mcp` appended when missing. An 11th **active** token for the same user is `400`. Revoking an unknown, foreign, or already revoked token is `404`. List includes revoked rows for the owner so the UI can show history. Default and maximum page size is 100.
+
+Sync: collection `mcp/service-tokens`, stream `mcp/service-tokens|owner:{userId}`. Snapshot entities, `/sync/entities` rows, and `sync:delta` payloads go through `toPublicMcpServiceToken`, which drops `tokenHash`. Sync `create`, `update`, and `delete` mutations are nacked `unauthorized`; mint and revoke through the actions above.
+
+Migration: `mcpServiceTokenStringIdsMigration.up` (slug `mcp-service-token-string-ids`) re-inserts each ObjectId row with `_id = oldId.toHexString()` and deletes the original. It is idempotent, resumes an interrupted run, and works without transactions. `migrateMcpServiceTokenStringIds(ctx)` returns `{converted, pending}`. Wire it into an app `migrations/` file as shown in [Run MongoDB migrations](../how-to/run-mongodb-migrations.md#framework-migrations).
 
 ### MCP OAuth
 
@@ -408,40 +543,82 @@ new TerrenoApp({
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `issuer` | — | Public origin of the API (no path). RFC 8414 `issuer` and base of every endpoint URL. Must be https outside localhost |
-| `consentUrl` | — | App page that hosts the consent screen; receives `?request=<id>` |
+| `consentUrl` | — | App page that hosts the consent screen; receives `?request=<id>`. Required unless `consent.mode` is `"builtin"` |
 | `enabled` | — | Turns the authorization server on. Every other option is ignored while false |
 | `dynamicClientRegistration` | `false` | Mount `POST /oauth/register` and advertise `registration_endpoint`. The endpoint is unauthenticated, so anyone who can reach the API can create a client; leave it off unless clients you cannot pre-register must connect |
 | `allowedRedirectHosts` | `[]` | Hostnames a registering client may put redirect URIs on. Required (non-empty) with `dynamicClientRegistration`, unused without it. `*.example.com` matches subdomains. Add `localhost` for loopback `http://` redirects |
 | `resource` | `${issuer}/mcp` | RFC 8707 resource identifier |
-| `scopesSupported` | `["mcp"]` | Advertised and accepted scopes. Terreno does not map scopes to tools: a token may call every tool its user can. Enforce scopes in permissions with `requireOAuthScope` (see [Request credential](#request-credential)) |
+| `grants` | — | `"readOnly"`, `"readWrite"`, or `McpOAuthGrant[]`. Enforced on every MCP tool and shown on the consent screen; sets `scopesSupported` to the grants' scopes. See [MCP OAuth grants](#mcp-oauth-grants) |
+| `scopesSupported` | `["mcp"]` | Advertised and accepted scopes, not enforced. Cannot be combined with `grants`. Without grants a token may call every tool its user can; enforce scopes in permissions with `requireOAuthScope` (see [Request credential](#request-credential)) |
+| `isEnabled` | always on | `() => boolean \| Promise<boolean>`. Runtime switch read on every request. While it resolves `false`, discovery and every `/oauth/*` route (including the built-in consent page) answer `404`, `mcpat_` access tokens are refused on `/mcp`, and `/mcp` sends no OAuth challenge. Service tokens are unaffected. A throw counts as off and logs one `error` line. See [Turn OAuth off at runtime](../how-to/enable-mcp-oauth.md#turn-oauth-off-at-runtime) |
+| `clientIdMetadataDocuments` | — | `{allowedClientIds: string[]; fetch?; isEnabled?; consentWhileEnabled?: {requireAdmin: boolean}}`. Accept these exact https URLs as Client ID Metadata Document client ids (Claude's published identity). Adds `client_id_metadata_document_supported: true` to the metadata while the list is non-empty. `fetch` is for tests. `isEnabled` (`() => boolean \| Promise<boolean>`) switches it per request: while `false`, listed URL ids are refused at authorize and at the token route (refresh included) like an unlisted client, the metadata omits the flag, and consent goes to `consentUrl`; while `true`, every client consents on the built-in page (mounted at boot) under `consentWhileEnabled.requireAdmin` (default `true`), and the JSON approve route refuses. It needs Better Auth with `twoFactor` or boot throws. A throw counts as off and logs one `error` line. See [Enable MCP OAuth](../how-to/enable-mcp-oauth.md#choose-how-clients-get-a-client_id) |
+| `consent` | — | `{mode?: "builtin" \| "url"; requireAdmin?: boolean; requireTwoFactor?: boolean}`. `mode: "builtin"` serves the consent page from the API at `/oauth/consent/:request` (email, password, and TOTP on every approval) and makes `consentUrl` optional; `"url"` (default) redirects to `consentUrl`. `requireAdmin` / `requireTwoFactor` limit who may approve: only `admin: true` users, only users with Better Auth two-factor on, or both. Builtin mode and `requireTwoFactor` throw at boot without a `BetterAuthApp` whose config sets `twoFactor` |
 | `accessTokenTtlSeconds` | 3600 | Access token lifetime |
 | `refreshTokenTtlSeconds` | 30 days | Refresh token lifetime |
 | `authorizationRequestTtlSeconds` | 600 | How long a request waits for a consent decision |
 | `authorizationCodeTtlSeconds` | 60 | How long a code can be exchanged |
 
-Misconfiguration (an issuer with a path, a non-URL `consentUrl`, registration on with no redirect hosts) throws at boot. With registration off, create public clients yourself as `McpOAuthClient` documents (`clientId`, `clientName`, `redirectUris`, `grantTypes: ["authorization_code", "refresh_token"]`, `responseTypes: ["code"]`). Create a headless client with `McpOAuthClient.issueConfidential({clientName, tokenEndpointAuthMethod, userId})`, which returns `{client, clientSecret}` once. `/oauth/register` is 404 while registration is off, and the metadata has no `registration_endpoint`.
+Misconfiguration throws at boot: an issuer with a path, a non-URL `consentUrl`, registration on with no redirect hosts, `grants` together with `scopesSupported` (`mcpOAuth: set grants or scopesSupported, not both`), an empty or unknown `grants` value, a duplicate scope, a scope with a space, a grant without a `label`, an `access` other than `read` or `write`, or an allowlisted metadata-document id that is not an https URL with a path and no query or fragment. With registration off, create public clients yourself as `McpOAuthClient` documents (`clientId`, `clientName`, `redirectUris`, `grantTypes: ["authorization_code", "refresh_token"]`, `responseTypes: ["code"]`). Create a headless client with `McpOAuthClient.issueConfidential({clientName, tokenEndpointAuthMethod, userId})`, which returns `{client, clientSecret}` once. `/oauth/register` is 404 while registration is off, and the metadata has no `registration_endpoint`.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | GET | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | none | RFC 9728 metadata: `resource`, `authorization_servers`, `bearer_methods_supported`, `scopes_supported` |
 | GET | `/.well-known/oauth-authorization-server` | none | RFC 8414 metadata: `issuer`, endpoints, `response_types_supported: ["code"]`, `grant_types_supported` (`authorization_code`, `refresh_token`, `client_credentials`), `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported` (`none`, `client_secret_basic`, `client_secret_post`) |
 | POST | `/oauth/register` | none | Only with `dynamicClientRegistration`. RFC 7591 dynamic client registration. Public clients only. 201 with `client_id`; `invalid_redirect_uri` for a redirect outside `allowedRedirectHosts`, non-https (except loopback), or with a fragment |
-| GET | `/oauth/authorize` | none | Validates `client_id`, `redirect_uri`, `response_type=code`, PKCE (`S256` only), `scope`, and `resource`, stores a pending request, and redirects to `consentUrl?request=<id>`. An unknown or revoked client, or an unregistered redirect, is a 400 in place; other errors redirect with `error` and `state`. A loopback redirect (`localhost`, `127.0.0.1`, `[::1]`) matches a registered URI with the same scheme, host, path, and query on any port (RFC 8252 §7.3). PKCE `S256` is what stops another process on that host from exchanging a code delivered to a different port. The pending request stores the redirect the client sent, so the code returns to that port. Those three hosts do not match each other. Every other redirect must match the registered string exactly |
-| GET | `/oauth/authorize/:request` | JWT, session, or `req.user` already set | What the consent screen shows: `{data: {clientId, clientName, redirectUri, redirectHost, scope, resource, expiresAt}}` |
-| POST | `/oauth/authorize/:request/approve` | JWT, session, or `req.user` already set | `{data: {redirectUrl}}` carrying `code`, `state`, and `iss`. The grant is issued to `req.user._id` |
+| GET | `/oauth/authorize` | none | Validates `client_id`, `redirect_uri`, `response_type=code`, PKCE (`S256` only), `scope`, and `resource`, stores a pending request, and redirects to `consentUrl?request=<id>` (in builtin mode, to `${issuer}/oauth/consent/<id>`). An unknown or revoked client, or an unregistered redirect, is a 400 in place; other errors redirect with `error` and `state`. An allowlisted metadata-document `client_id` is fetched (no redirects, 5 s timeout, 16 KiB cap, cached 10 minutes after a success) and upserted as a public client (`tokenEndpointAuthMethod: "none"`, `McpOAuthClient.upsertFromMetadataDocument`); a document that can't be fetched or fails validation is a 400 in place, and a revoked one stays revoked. A loopback redirect (`localhost`, `127.0.0.1`, `[::1]`) matches a registered URI with the same scheme, host, path, and query on any port (RFC 8252 §7.3). PKCE `S256` is what stops another process on that host from exchanging a code delivered to a different port. The pending request stores the redirect the client sent, so the code returns to that port. Those three hosts do not match each other. Every other redirect must match the registered string exactly |
+| GET | `/oauth/authorize/:request` | JWT, session, or `req.user` already set | What the consent screen shows: `{data: {requestId, clientId, clientName, redirectUri, redirectHost, scope, grants, resource, expiresAt}}`. `clientName` and `scope` may be `null`. `grants` is `Array<{scope, label, description: string \| null, access: "read" \| "write"}>`, one per requested scope in requested order; without `mcpOAuth.grants` each is `{scope, label: scope, description: null, access: "write"}`. 400 `The client was revoked` when the client was revoked or removed after authorize |
+| GET | `/oauth/consent/:request` | none | Only with `consent.mode: "builtin"`. HTML consent page: client name (escaped), redirect host, grants, and a form for email, password, and TOTP code. `Cache-Control: no-store`; CSP `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect origin>; frame-ancestors 'none'`. An unknown, expired, or decided request, or a revoked client, is a 400 page with no redirect |
+| POST | `/oauth/consent/:request` | email, password, TOTP in the form | Only in builtin mode. Form-encoded `decision` (`approve` or `deny`), `email`, `password`, `totp`. `deny` → 302 to the redirect with `error=access_denied`. `approve` checks lockout (5 failures per email in 15 minutes), the Better Auth password, the TOTP code (one step of drift; a used step is refused), then `consent.requireAdmin`, and answers 302 to the redirect with `code`, `state`, and `iss`. Any failure is a 400 page with no code. Records live in `McpOAuthConsentAttempt` (TTL). Per IP, per process: 10 POSTs and 60 GETs a minute, then 429 |
+| POST | `/oauth/authorize/:request/approve` | JWT, session, or `req.user` already set | Optional JSON body `{scope?: string}`: a space-separated subset of the requested scope. Omitted, the full requested scope is approved. The token and every refresh carry exactly the approved scope. 400 `Choose at least one permission` (empty), 400 `Scope was not requested` (widening), 400 `Invalid scope` (not a string); the request stays pending. Returns `{data: {redirectUrl}}` carrying `code`, `state`, and `iss`. The grant is issued to `req.user._id`. 403 `Only an admin can approve this connection` (`consent.requireAdmin`) or `Turn on two-factor authentication to approve this connection` (`consent.requireTwoFactor`); the request stays pending. 400 `The client was revoked` when the client was revoked after authorize. In builtin mode it is always 403 `Approve on the built-in consent page`, so a session can't skip the password and code. 429 after 30 calls a minute from one IP (per process) |
 | POST | `/oauth/authorize/:request/deny` | JWT, session, or `req.user` already set | `{data: {redirectUrl}}` carrying `error=access_denied` and `state` |
-| POST | `/oauth/token` | public: `client_id` in the body. confidential: `client_secret_basic` or `client_secret_post`, matching the client | `authorization_code` (with `code`, `redirect_uri`, `code_verifier`), `refresh_token`, or `client_credentials`. Authorization-code and refresh responses are `{access_token, token_type: "Bearer", expires_in, refresh_token, scope}`. `client_credentials` returns the same without `refresh_token`, and the access token acts as the client's bound user. `Cache-Control: no-store` |
+| POST | `/oauth/token` | public: `client_id` in the body. confidential: `client_secret_basic` or `client_secret_post`, matching the client | `authorization_code` (with `code`, `redirect_uri`, `code_verifier`), `refresh_token`, or `client_credentials`. Authorization-code and refresh responses are `{access_token, token_type: "Bearer", expires_in, refresh_token, scope}`. `client_credentials` returns the same without `refresh_token`, and the access token acts as the client's bound user. Its scope is the client's stored `scope` intersected with `scopesSupported` (all of `scopesSupported` when the client stores none); an empty intersection is `invalid_scope`. `Cache-Control: no-store` |
 | POST | `/oauth/revoke` | `client_id` | RFC 7009. Always 200. Revoking a refresh token revokes its whole chain |
 
 The consent endpoints are in OpenAPI (`getMcpOAuthRequest`, `approveMcpOAuthRequest`, `denyMcpOAuthRequest`) and refuse `mcp_` and `mcpat_` bearers, so an agent cannot approve its own grants. `authenticateMiddleware()` calls `next()` when `req.user` is already set, so an app with no Terreno JWT sets that user in `addMiddleware` (before these routes), from a session the app has already verified, and calls the consent routes with no bearer. The user object needs `_id`. See [Enable MCP OAuth](../how-to/enable-mcp-oauth.md#apps-without-a-terreno-jwt). A pending request that expired is 400 `Authorization request expired`; one already decided is 409. Protocol endpoints answer `{error, error_description}` per RFC 6749 and never carry the `requestId` member TerrenoApp adds to other JSON bodies. `/oauth/register`, `/oauth/authorize`, `/oauth/token`, and `/oauth/revoke` count against the `auth` rate-limit bucket.
 
 Tokens are opaque (`mcpat_` access, `mcprt_` refresh) and stored only as SHA-256 hashes in `McpOAuthToken`. Each refresh rotates the pair; reusing a rotated refresh token revokes every pair issued from that authorization (its family). Codes are single-use: a failed exchange burns the code, and replaying a used code revokes the tokens it issued. The code exchange fixes the family id when it consumes the code, so a replay can revoke the family before its tokens exist. A `client_credentials` token has no refresh token. Its document still stores a unique hash of a discarded secret so the `refreshTokenHash` unique index is unchanged, and `hasRefreshToken: false` rejects that hash if it is ever presented. `McpOAuthClient.revoke(clientId)` revokes every family issued to that client. An authorization-code exchange, a refresh, or a client_credentials grant that loses a race with that revoke is discarded instead of returned. `deleteOne`, `findOneAndDelete`, and `deleteMany` revoke those families too. A query `deleteOne` or `findOneAndDelete` whose filter matches several clients deletes one of them and revokes that client's tokens. `bulkWrite` bypasses the hooks.
 
-`McpOAuthToken.revokeFamily(familyId)` first writes an `McpOAuthRevokedFamily` tombstone, then revokes every pair in the family. `McpOAuthToken.issue` refuses a tombstoned family with `McpOAuthFamilyRevokedError` (the token endpoint answers `invalid_grant`), and checks again after creating the pair, revoking it if a revoke landed meanwhile. A request that won a rotation or code exchange before a concurrent revoke therefore cannot leave a live pair behind. Tombstones expire after the family's last refresh expiry, and at least one hour after the revoke.
+`McpOAuthToken.revokeFamily(familyId)` first writes an `McpOAuthRevokedFamily` tombstone, then revokes every pair in the family. `McpOAuthToken.issue` refuses a tombstoned family with `McpOAuthFamilyRevokedError` (the token endpoint answers `invalid_grant`), and checks again after creating the pair, revoking it if a revoke landed meanwhile. A request that won a rotation or code exchange before a concurrent revoke therefore cannot leave a live pair behind. Tombstones expire after the family's last refresh expiry, and at least one hour after the revoke. Deleting an `McpOAuthToken` row (document `deleteOne` or query `deleteOne`, as the admin panel does) calls `revokeFamily` for that row's family and keeps every row, so the connection ends and its history stays. `deleteMany` and `bulkWrite` still remove rows without revoking. `McpOAuthToken.revokeAllForUser(userId)` revokes every active family the user holds and returns how many.
 
 Models: `McpOAuthClient` (`mcpoauthclients`), `McpOAuthAuthorization` (`mcpoauthauthorizations`, TTL on `expiresAt`), `McpOAuthToken` (`mcpoauthtokens`, TTL on `refreshExpiresAt`), `McpOAuthRevokedFamily` (`mcpoauthrevokedfamilies`, unique `familyId`, TTL on `expiresAt`).
 
 With `mcpOAuth` enabled, `/mcp` resolves `mcpat_` access tokens alongside JWTs, Better Auth sessions, and `mcp_` service tokens, and answers any request it cannot authenticate (including `initialize` and `tools/list`) with `401` and `WWW-Authenticate: Bearer resource_metadata="<issuer>/.well-known/oauth-protected-resource/mcp"`, adding `error="invalid_token"` when a credential was presented. Revoked or expired tokens and disabled users are refused. Each approval, and every pair issued from it, records the user's `tokenEpoch`; after it changes (password reset, Better Auth password change, or session revocation), the code exchange and refresh answer `invalid_grant` and `/mcp` refuses the access token, and the whole family is revoked. Operator steps: [Enable MCP OAuth for a JWT app](../how-to/enable-mcp-oauth.md).
+
+#### MCP OAuth grants
+
+`mcpOAuth.grants` turns scopes into permissions the server enforces. With it set, an OAuth token (`mcpat_`) sees in `tools/list`, and can call, only the tools its scopes allow. A tool it may not use is left off that request's MCP server, so `tools/call` fails as for an unknown tool. JWTs, Better Auth sessions, `mcp_` service tokens, and apps without `grants` see every tool.
+
+```typescript
+import type {McpOAuthGrant} from "@terreno/api";
+
+interface McpOAuthGrant {
+  scope: string; // no spaces
+  label: string; // consent checkbox label
+  description?: string;
+  access: "read" | "write"; // McpOAuthGrantAccess
+}
+```
+
+`MCP_OAUTH_GRANT_PRESETS` (type `McpOAuthGrantPreset`):
+
+| Preset | Scope | Label | Description | Access |
+| --- | --- | --- | --- | --- |
+| `readOnly` | `mcp:read` | Read your data | See your records. It cannot change anything. | `read` |
+| `readWrite` | `mcp:read` | Read your data | See your records. It cannot change anything. | `read` |
+| | `mcp:write` | Change your data | Create, update, and delete records for you. | `write` |
+
+Tool access: modelRouter `list` and `read` are `read`, `create`, `update`, and `delete` are `write`. An action with `method: "GET"` is `read`, any other is `write`. `registerMCPTool` takes `access` (default `"write"`). `MCPToolDefinition` carries `access` and an optional `scope`.
+
+`canUseMcpTool({tool, credential, tokenScopes, grants}): boolean` is the rule `/mcp` applies:
+
+| Condition | Result |
+| --- | --- |
+| `credential !== "oauth"` or `grants` undefined | `true` |
+| `tool.scope` set | `true` only when `tokenScopes` contains it |
+| `read` tool | `true` when any token scope maps to a grant (`read` or `write`): write implies read |
+| `write` tool | `true` when any token scope maps to a `write` grant |
+
+Token scopes that match no grant, such as a legacy `mcp` token after an app switches to `grants`, allow nothing.
 
 ## Authentication
 
@@ -471,8 +648,7 @@ setupServer({
 - `POST /auth/refresh_token` — Refresh access token
 - `POST /auth/forgotPassword` — Always 202; mails a reset link only when the email exists (with
   `BetterAuthApp` registered, only when that user already has a JWT password)
-- `POST /auth/resetPassword` — `{token, password}`; also aliased at `POST /resetPassword` for the
-  RTK client. With `BetterAuthApp` registered, a token for a user without a JWT password gets 400
+- `POST /auth/resetPassword` — `{token, password}`; also aliased at `POST /resetPassword` (the `jwtAuthAdapter` `resetPassword` path in `@terreno/syncdb/auth`). With `BetterAuthApp` registered, a token for a user without a JWT password gets 400
   `legacy-password-reset-unavailable` and sets no password (`POST /auth/login` has no second
   factor); that user resets through Better Auth
 - `POST /auth/sendVerification` — Authenticated; 202 only after delivery succeeds; mails a verification link when `emailVerified` is not true
@@ -497,8 +673,8 @@ letter case, needs no password. `currentPassword` is never saved.
 | User has no password (for example GitHub-only or social-only) | 400 `Set a password on your account before changing your email. …` | Nothing |
 | Right `currentPassword` | 200 with the updated user | The whole body |
 
-The status is 403, not 401, so `@terreno/rtk` does not treat a wrong password as an expired
-session and log the user out.
+The status is 403, not 401, so the syncdb request client does not treat a wrong password as an
+expired session and log the user out.
 
 The password is checked against the passport-local-mongoose hash first. A wrong password
 counts toward the model's passport lockout when `limitAttempts` is on, the same counter
@@ -575,7 +751,7 @@ case instead of 202. Email lookup is case-insensitive. Successful reset calls `s
 and deletes Better Auth sessions. Better Auth password reset updates the JWT password of the
 matching app User when it already has one, and bumps its `tokenEpoch`. Access
 tokens stay valid until expiry (default 15m). `POST /resetPassword`
-matches the `@terreno/rtk` `resetPassword` mutation path (`password` or `newPassword`).
+matches the `@terreno/syncdb/auth` `jwtAuthAdapter` `resetPassword` path (`password` or `newPassword`).
 
 For any other server-side password change, such as an admin "set password" action, call
 `changeUserPassword(user, password, {adminId, app: req.app})`. It does what reset does: sets the
@@ -803,7 +979,7 @@ Endpoints it adds, under `basePath` (default `/api/auth`):
   cookie, and redirects to the provider. A link that cannot start redirects to
   `errorCallbackURL` (or `callbackURL`) with `error=session_expired`, `error=provider_not_found`,
   or `error=link_failed`. The provider callback links the account and redirects to `callbackURL`
-  with no `#ott`, since no session is created. rtk's `linkSocialWithHandoff` drives both steps;
+  with no `#ott`, since no session is created. `linkSocialWithHandoff` from `@terreno/syncdb/auth` drives both steps;
   see [Linking a provider in bearer mode](../how-to/configure-better-auth.md#linking-a-provider-in-bearer-mode).
 
 With the opt-in `rateLimit`, every path above is in the auth bucket. Better Auth's own limiter
@@ -814,7 +990,7 @@ allows three starts, three link intents, and three link starts per ten seconds p
 Every Better Auth server answers `GET {basePath}/terreno/methods` (default
 `/api/auth/terreno/methods`) with the sign-in methods it has enabled, so a login screen renders
 only those. It needs no session. Read it from a frontend with `useAuthMethods(authClient)` from
-`@terreno/rtk`.
+`@terreno/syncdb/auth`.
 
 ``````json
 {
@@ -835,7 +1011,14 @@ only those. It needs no session. Read it from a frontend with `useAuthMethods(au
   discovery failed at startup is left out.
 - `emailPassword` — Better Auth's `emailAndPassword.enabled` (on unless `options` turns it off).
 - `signUp` — `true` when email and password is on and `emailAndPassword.disableSignUp` is not set
-  (`signUp: {mode: "closed"}` sets it).
+  (`signUp: {mode: "closed"}` sets it). With `signUp.isOpen` it reports the current value of that
+  function.
+- `signUp.isOpen` — `() => boolean | Promise<boolean>` on the `signUp` config, next to `mode`. It
+  overrides `mode` and is read on every sign-up request. While it resolves `false`,
+  `POST {basePath}/sign-up/*` answers `400 {code: "SIGN_UP_DISABLED"}` before any user lookup (the
+  same body for new and existing emails), and a social callback that would create a user redirects
+  with `error=signup_disabled`. Existing users still sign in. A throw or rejection counts as
+  closed. See [Open and close sign-up at runtime](../how-to/configure-better-auth.md).
 - `accountLinking.mode` — From Better Auth's `account.accountLinking`: `"never"` when
   `enabled: false`, `"explicit"` when `disableImplicitLinking: true`, otherwise
   `"verified-email"` (Better Auth's default: a same-email sign-in links when the provider reports
@@ -852,8 +1035,7 @@ plugin-registered providers are reflected.
 
 Every Better Auth server serves `POST {basePath}/terreno/set-password` (default
 `/api/auth/terreno/set-password`) so a signed-in user who has no password, such as one who signed
-up with a provider, can add one. Better Auth's own `setPassword` is server-only. rtk's
-`useAccountSecurity` calls it from the password card's "Set a password" form.
+up with a provider, can add one. Better Auth's own `setPassword` is server-only. `useAccountSecurity` from `@terreno/syncdb/auth` calls it from the password card's "Set a password" form.
 
 | Request | Response |
 | --- | --- |
@@ -885,8 +1067,8 @@ means the cookie expired. Only values the response sets are carried. Such a sign
 answers with a two-factor challenge has no `set-auth-token`. The header is listed in
 `Access-Control-Expose-Headers`. On `{basePath}/two-factor/*`, `/passkey/*`, and `/sign-in/*`,
 the header's challenge cookies are merged into the request's cookies unless a real cookie of
-the same name is present; other names, including session cookies, are ignored. rtk's bearer mode
-uses it; see
+the same name is present; other names, including session cookies, are ignored. The
+`@terreno/syncdb/auth` bearer mode uses it; see
 [Challenges without cookies](../explanation/authentication.md#challenges-without-cookies).
 
 **Endpoints (when enabled):**
@@ -1309,8 +1491,13 @@ routes. Pass `accessControl` from `createAccess` on `ObservabilityApp` to enforc
 | `aiEvaluator` | `create`, `list`, `read`, `update`, `delete` |
 | `aiExperiment` | `list`, `read`, `create`, `promote` |
 
-Human-readable labels for the admin role editor live in `terrenoStatementDescriptions`
-(optional on `createAccess({ statementDescriptions })`).
+Human-readable labels for every framework permission live in `terrenoStatementDescriptions`.
+Each action's label is optional. `createAccess({ statementDescriptions })` merges app labels
+over those defaults: an app string replaces the framework label for that action, and a blank
+string is ignored. `adminModelDescriptions` and `modelCrudDescriptions` build the admin
+read/write/writeOwned labels and the model CRUD labels. `GET /rbac/statements` returns the
+merged map as `data.statementDescriptions` next to `data.statements`. The admin roles screen
+shows a label beside its action badge, and in the role editor under the action name.
 
 | Role | Observability grants |
 | --- | --- |
@@ -1696,12 +1883,32 @@ app.use(sentryAppVersionMiddleware);
 
 **Use case:** Filter Sentry errors by app version to identify version-specific bugs.
 
+### SENTRY_V10_DATA_COLLECTION
+
+`@sentry/bun` 11 collects more request and user data by default than 10 did. Pass this
+baseline as `dataCollection` to keep the 10.x behavior: no cookies, bodies, user info, query
+data, or AI inputs/outputs, and IP-like headers denied.
+
+Import it from the `@terreno/api/sentry` subpath, not the package root. That module loads
+neither express nor mongoose, so your instrument file can read it before `Sentry.init` without
+stopping Sentry from patching them. `initErrorTracking` is on the same subpath.
+
+``````typescript
+import * as Sentry from "@sentry/bun";
+import {SENTRY_V10_DATA_COLLECTION} from "@terreno/api/sentry";
+
+Sentry.init({dataCollection: SENTRY_V10_DATA_COLLECTION, dsn: process.env.SENTRY_DSN});
+``````
+
 ## Logging & Tracing
 
 @terreno/api ships a Winston-based logger plus two helpers — **scoped loggers** and
 **feature-flagged loggers** — and automatic **request correlation** so a single request or
 background job can be followed across many log lines, both in plain-text consoles and in structured
 transports (Google Cloud Logging, Sentry).
+
+To start Sentry or a GlitchTip server with privacy-safe defaults, call `initErrorTracking(options?)`
+once before building the app; see [Track errors with Sentry or GlitchTip](../how-to/error-tracking.md).
 
 > Never use `console.log` for permanent server logs — use `logger` or a scoped logger. Request
 > logging already redacts password, token, secret, code, note, and reason fields in bodies and
@@ -1882,10 +2089,10 @@ for REST; the MCP server sets it on `/mcp` before any tool runs. `extractAuthFro
 the same `{user, credential}` pair for custom MCP mounts, plus `scopes` for an OAuth token.
 
 For an `"oauth"` credential, `getCurrentRequestContext()?.oauthScopes` lists the scopes the
-token was granted. Terreno does not limit tools by scope on its own. With more than one entry in
-`mcpOAuth.scopesSupported`, add `requireOAuthScope(scope)` to the permissions of each action or
-method that needs it: it refuses an OAuth token without `scope` and lets every other credential
-through.
+token was granted. With `mcpOAuth.grants` set, Terreno limits tools by scope itself (see
+[MCP OAuth grants](#mcp-oauth-grants)). An app on `mcpOAuth.scopesSupported` without grants gets
+no enforcement: add `requireOAuthScope(scope)` to the permissions of each action or method that
+needs it. It refuses an OAuth token without `scope` and lets every other credential through.
 
 ``````typescript
 import {Permissions, requireOAuthScope} from "@terreno/api";

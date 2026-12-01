@@ -24,12 +24,12 @@ import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
-import {createTelemetryConfig, preparePromptForAI} from "../langfuseVercelAi";
 import {AIRequest} from "../models/aiRequest";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {getProjectModel} from "../models/project";
-import type {SpanRecord} from "../observability/types";
+import {getObservabilityApp} from "../observability/observabilityAppRegistry";
+import type {PromptVersionRef, SpanRecord} from "../observability/types";
 import type {
   AskOrigin,
   GptHistoryAskStatus,
@@ -41,7 +41,7 @@ import type {
   MessageContentPart,
   UiBlocksOptions,
 } from "../types";
-import {AIService} from "./aiService";
+import {AIService, createTraceId} from "./aiService";
 import {
   askFilesModelOutput,
   invalidAskResponseError,
@@ -260,6 +260,21 @@ const isGeneratedImageFile = (value: unknown): value is GeneratedImageFile =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/**
+ * True when a provider marks a generated file as part of the model's thinking. Gemini image models
+ * (e.g. gemini-3-pro-image) draw draft images while they reason and return them tagged
+ * `thought: true`, under the `google` or `vertex` metadata key. The final image is usually the same
+ * picture with different bytes, so showing drafts makes one image appear twice.
+ *
+ * @param providerMetadata The `providerMetadata` of a stream `file` part or step content part.
+ * @returns Whether any provider namespace flags the file as a thought.
+ */
+const isThoughtFile = (providerMetadata: unknown): boolean =>
+  isRecord(providerMetadata) &&
+  Object.values(providerMetadata).some(
+    (namespace) => isRecord(namespace) && namespace.thought === true
+  );
+
 /** The tool name an ask's rows store: the host tool for an approval ask, else `ask_<kind>`. */
 const askRowToolName = (ask: {kind: AskKind; toolName?: string}): string =>
   ask.toolName ?? askToolName(ask.kind);
@@ -418,6 +433,11 @@ const loadHistory = async ({
 }): Promise<GptHistoryDocument> => {
   if (!historyId) {
     return new GptHistory({prompts: [], userId, ...(projectId ? {projectId} : {})});
+  }
+  // The id arrives as the ObjectId's hex string. An object here would be read as a query
+  // operator, and any other string would surface as a CastError 500.
+  if (typeof historyId !== "string" || !/^[0-9a-fA-F]{24}$/.test(historyId)) {
+    throw new APIError({status: 400, title: "historyId is not valid"});
   }
   const history = await GptHistory.findById(historyId);
   if (!history) {
@@ -1174,14 +1194,37 @@ const resolveDefaultSystemPrompt = async ({
   }
 };
 
+/** The route's default registry system prompt, or undefined when it cannot be loaded. */
+const loadRegistrySystemPrompt = async (
+  options: GptRouteOptions
+): Promise<PromptVersionRef | undefined> => {
+  const registry = getObservabilityApp()?.promptRegistry;
+  if (!options.systemPromptName || !registry) {
+    return undefined;
+  }
+  try {
+    return await registry.get({
+      label: options.systemPromptLabel ?? "production",
+      name: options.systemPromptName,
+    });
+  } catch (error) {
+    logger.warn("Registry system prompt skipped", {
+      error: error instanceof Error ? error.message : String(error),
+      promptName: options.systemPromptName,
+    });
+    return undefined;
+  }
+};
+
 /**
- * The request's system prompt with project context, the Langfuse prompt, and the app-wide
+ * The request's system prompt with project context, the registry prompt, and the app-wide
  * default prepended, in that order, so the default comes first.
  */
 const buildSystemPrompt = async ({
   history,
   options,
   projectId,
+  registryPrompt,
   req,
   systemPrompt,
   userId,
@@ -1189,6 +1232,7 @@ const buildSystemPrompt = async ({
   history: GptHistoryDocument;
   options: GptRouteOptions;
   projectId: unknown;
+  registryPrompt?: string;
   req: express.Request;
   systemPrompt: unknown;
   userId: mongoose.Types.ObjectId | undefined;
@@ -1220,22 +1264,10 @@ const buildSystemPrompt = async ({
     }
   }
 
-  if (options.langfuseSystemPromptName) {
-    try {
-      const langfuseResult = await preparePromptForAI({
-        promptName: options.langfuseSystemPromptName,
-        userId: userId?.toString(),
-      });
-      const langfusePrompt =
-        typeof langfuseResult.prompt === "string" ? langfuseResult.prompt : undefined;
-      if (langfusePrompt) {
-        effectiveSystemPrompt = effectiveSystemPrompt
-          ? `${langfusePrompt}\n\n${effectiveSystemPrompt}`
-          : langfusePrompt;
-      }
-    } catch (err) {
-      logger.debug(`Langfuse system prompt skipped: ${(err as Error).message}`);
-    }
+  if (registryPrompt) {
+    effectiveSystemPrompt = effectiveSystemPrompt
+      ? `${registryPrompt}\n\n${effectiveSystemPrompt}`
+      : registryPrompt;
   }
 
   const defaultSystemPrompt = await resolveDefaultSystemPrompt({options, req});
@@ -1458,7 +1490,9 @@ const consumeStream = async ({
   const {askCalls, generatedImages} = record;
   const callOrder = new Map<string, number>();
   const askOrder = new Map<string, number>();
-  // Stream file parts and result.files report the same images; emit each data URL once.
+  // Draft (thought) images are held back; the last one is sent only if no final image arrives.
+  let lastThoughtImage: GeneratedImageFile | undefined;
+  // Stream file parts and step content report the same images; emit each data URL once.
   const sendGeneratedImage = (file: GeneratedImageFile): void => {
     const url = `data:${file.mediaType};base64,${file.base64}`;
     if (generatedImages.some((img) => img.url === url)) {
@@ -1550,8 +1584,13 @@ const consumeStream = async ({
     }
     if (part.type === "file") {
       if (isGeneratedImageFile(part.file)) {
-        sendGeneratedImage(part.file);
-        logger.debug("Sent inline image from stream");
+        if (isThoughtFile(part.providerMetadata)) {
+          lastThoughtImage = part.file;
+          logger.debug("Held back draft image from stream");
+        } else {
+          sendGeneratedImage(part.file);
+          logger.debug("Sent inline image from stream");
+        }
       }
       continue;
     }
@@ -1677,17 +1716,27 @@ const consumeStream = async ({
       (askOrder.get(a.toolCallId) ?? askOrder.size) - (askOrder.get(b.toolCallId) ?? askOrder.size)
   );
 
-  // Check for generated images (e.g. from gemini-2.5-flash-image)
+  // Pick up generated images the stream did not report (e.g. from gemini-2.5-flash-image). Read
+  // step content rather than `result.files`: only step content keeps the provider's thought flag.
   try {
-    const files = await result.files;
-    if (files && files.length > 0) {
-      for (const file of files) {
-        if (isGeneratedImageFile(file)) {
-          sendGeneratedImage(file);
+    const steps = await result.steps;
+    for (const step of steps ?? []) {
+      for (const content of step.content as StreamPart[]) {
+        if (content.type !== "file" || !isGeneratedImageFile(content.file)) {
+          continue;
+        }
+        if (isThoughtFile(content.providerMetadata)) {
+          lastThoughtImage = content.file;
+        } else {
+          sendGeneratedImage(content.file);
         }
       }
-      logger.debug("Sent generated images", {count: generatedImages.length});
     }
+    // A reply that only produced drafts still shows its last one rather than nothing.
+    if (generatedImages.length === 0 && lastThoughtImage) {
+      sendGeneratedImage(lastThoughtImage);
+    }
+    logger.debug("Sent generated images", {count: generatedImages.length});
   } catch (fileErr) {
     logger.debug("No files in response", {
       error: fileErr instanceof Error ? fileErr.message : String(fileErr),
@@ -1848,10 +1897,13 @@ export const runChatTurn = async ({
   const {answer, isNewHistory, logPrompt, messages, replayedMessages, resolvedAsk, titlePrompt} =
     turn;
   let {history} = turn;
+  // An admin-selected promptName replaces the system prompt, so the route default is skipped.
+  const registryPrompt = promptName ? undefined : await loadRegistrySystemPrompt(options);
   let effectiveSystemPrompt = await buildSystemPrompt({
     history,
     options,
     projectId,
+    registryPrompt: registryPrompt?.body,
     req,
     systemPrompt,
     userId,
@@ -1861,13 +1913,23 @@ export const runChatTurn = async ({
       ? `${effectiveSystemPrompt}\n\n${turnSkills.systemPrompt}`
       : turnSkills.systemPrompt;
   }
-  const observability = await aiService.resolveGenerateObservability({
+  // Minted up front so the assistant row carries it and feedback on the reply can find the trace.
+  const traceId = getObservabilityApp() ? createTraceId() : undefined;
+  const resolvedObservability = await aiService.resolveGenerateObservability({
     promptLabel,
     promptName,
     sensitive: body.sensitive === true ? true : undefined,
     sessionId,
     systemPrompt: effectiveSystemPrompt,
+    traceId,
   });
+  const observability = registryPrompt
+    ? {
+        ...resolvedObservability,
+        promptRef: registryPrompt,
+        sensitive: resolvedObservability.sensitive || Boolean(registryPrompt.sensitive),
+      }
+    : resolvedObservability;
   effectiveSystemPrompt = observability.systemPrompt;
 
   const record: TurnRecord = {
@@ -1988,6 +2050,7 @@ export const runChatTurn = async ({
         status: "streaming",
         streamId,
         text: "",
+        ...(traceId ? {traceId} : {}),
         type: "assistant",
       },
     ]);
@@ -2134,17 +2197,7 @@ export const runChatTurn = async ({
       sink.emit({askResolved: {action: resolvedAsk.action, toolCallId: resolvedAsk.toolCallId}});
     }
     logger.debug("Starting streamText", {model: modelId, supportsTools});
-    const telemetry = createTelemetryConfig({
-      functionId: "gpt-prompt",
-      metadata: {
-        ...(options.langfuseSystemPromptName
-          ? {langfusePromptName: options.langfuseSystemPromptName}
-          : {}),
-      },
-      userId: userId?.toString(),
-    });
     const result = streamText({
-      experimental_telemetry: telemetry,
       messages,
       model: aiService.model,
       providerOptions: !supportsTools
@@ -2243,7 +2296,12 @@ export const runChatTurn = async ({
         fullResponse: storedResponse,
         generatedImages,
         modelId: aiService.modelId,
-      }).map((row) => ({...row, status: "complete" as const, streamId})),
+      }).map((row) => ({
+        ...row,
+        status: "complete" as const,
+        streamId,
+        ...(traceId && row.type === "assistant" ? {traceId} : {}),
+      })),
       ...(ask
         ? [
             askCallRow(ask, "pending"),

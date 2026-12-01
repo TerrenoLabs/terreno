@@ -1,4 +1,4 @@
-// noExplicitAny: test mocks use type-erased RTK Query API doubles and dynamic mock returns
+// noExplicitAny: test mocks use loosely typed hook doubles and dynamic mock returns
 // biome-ignore-all lint/suspicious/noExplicitAny: test mock typing
 import {beforeEach, describe, expect, it, mock} from "bun:test";
 import {SelectField} from "@terreno/ui";
@@ -8,8 +8,12 @@ import React from "react";
 import {renderWithTheme} from "../../ui/src/test-utils";
 import {AdminRolesField} from "./AdminRolesField";
 import {AdminRolesList} from "./AdminRolesList";
-import type {AdminApi} from "./types";
-import {normalizeRoles, normalizeStatements, type RolesQueryResult} from "./useAdminRoles";
+import {
+  normalizeRoles,
+  normalizeStatementDescriptions,
+  normalizeStatements,
+  type RolesQueryResult,
+} from "./useAdminRoles";
 
 const mockUseListRolesQuery = mock(
   (_arg?: undefined, _options?: {skip?: boolean}): RolesQueryResult => ({
@@ -18,23 +22,37 @@ const mockUseListRolesQuery = mock(
     isLoading: false,
   })
 );
-const mockRefetch = mock(() => {});
-const mockCreateRole = mock(() => ({unwrap: async () => ({})}));
-const mockUpdateRole = mock(() => ({unwrap: async () => ({})}));
-const mockUseListStatementsQuery = mock(() => ({
-  data: {
-    statements: {
-      admin: ["access", "runScripts"],
-      adminTodo: ["read", "write", "writeOwned"],
-      todo: ["read", "update"],
+interface MockMutationResult {
+  unwrap: () => Promise<unknown>;
+}
+interface MockStatementsResult {
+  data?: {
+    statementDescriptions?: Record<string, Record<string, string>>;
+    statements?: Record<string, string[]>;
+  };
+  error: unknown;
+  isLoading: boolean;
+}
+const mockRefetch = mock((): void => {});
+const mockCreateRole = mock((_input: unknown): MockMutationResult => ({unwrap: async () => ({})}));
+const mockUpdateRole = mock((_input: unknown): MockMutationResult => ({unwrap: async () => ({})}));
+const mockUseListStatementsQuery = mock(
+  (): MockStatementsResult => ({
+    data: {
+      statements: {
+        admin: ["access", "runScripts"],
+        adminTodo: ["read", "write", "writeOwned"],
+        todo: ["read", "update"],
+      },
     },
-  },
-  error: null,
-  isLoading: false,
-}));
+    error: null,
+    isLoading: false,
+  })
+);
 
 mock.module("./useAdminRoles", () => ({
   normalizeRoles,
+  normalizeStatementDescriptions,
   normalizeStatements,
   useAdminRoles: () => ({
     useCreateRoleMutation: () => [mockCreateRole, {isLoading: false}],
@@ -43,8 +61,6 @@ mock.module("./useAdminRoles", () => ({
     useUpdateRoleMutation: () => [mockUpdateRole, {isLoading: false}],
   }),
 }));
-
-const mockApi = {} as unknown as AdminApi;
 
 interface RenderedNode {
   props?: {testID?: unknown};
@@ -97,7 +113,7 @@ describe("AdminRolesList", () => {
   it("renders a spinner while loading", () => {
     mockUseListRolesQuery.mockReturnValue({data: undefined, error: null, isLoading: true});
 
-    const {getByTestId} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {getByTestId} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     expect(getByTestId("admin-roles-loading")).toBeTruthy();
   });
@@ -109,7 +125,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
     });
 
-    const {getByTestId} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {getByTestId} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     expect(getByTestId("admin-roles-error")).toBeTruthy();
   });
@@ -117,9 +133,7 @@ describe("AdminRolesList", () => {
   it("renders roles returned as a bare array", () => {
     mockUseListRolesQuery.mockReturnValue({data: ROLES, error: null, isLoading: false});
 
-    const {getByTestId, getByText} = renderWithTheme(
-      <AdminRolesList api={mockApi} apiBase="/admin" />
-    );
+    const {getByTestId, getByText} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     expect(getByTestId("admin-roles-item-superadmin")).toBeTruthy();
     expect(getByTestId("admin-roles-item-todoUser")).toBeTruthy();
@@ -134,9 +148,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
       refetch: mockRefetch,
     });
-    const {getByTestId, getByText} = renderWithTheme(
-      <AdminRolesList api={mockApi} apiBase="/admin" />
-    );
+    const {getByTestId, getByText} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     expect(getByTestId("admin-permissions-list")).toBeTruthy();
     expect(getByTestId("admin-permissions-custom-admin")).toBeTruthy();
@@ -146,7 +158,7 @@ describe("AdminRolesList", () => {
 
   it("groups a role's actions into one row per resource", () => {
     mockUseListRolesQuery.mockReturnValue({data: ROLES, error: null, isLoading: false});
-    const {getByTestId} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {getByTestId} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     expect(getByTestId("admin-roles-item-todoUser-permission-model-adminTodo")).toBeTruthy();
     expect(getByTestId("admin-roles-item-todoUser-permission-adminTodo-read")).toBeTruthy();
@@ -165,7 +177,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
     });
     mockUseListRolesQuery.mockReturnValue({data: [], error: null, isLoading: false});
-    const {getByTestId} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {getByTestId} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     const sectionIDs = [
       ...new Set(
@@ -202,7 +214,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
     });
     mockUseListRolesQuery.mockReturnValue({data: [], error: null, isLoading: false});
-    const {UNSAFE_root} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {UNSAFE_root} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     const badges = UNSAFE_root.findAll(
       (node) =>
@@ -226,6 +238,52 @@ describe("AdminRolesList", () => {
     );
   });
 
+  it("shows permission descriptions beside action badges", () => {
+    mockUseListStatementsQuery.mockReturnValue({
+      data: {
+        statementDescriptions: {todo: {read: "View todos"}},
+        statements: {todo: ["read", "update"]},
+      },
+      error: null,
+      isLoading: false,
+    });
+    mockUseListRolesQuery.mockReturnValue({data: [], error: null, isLoading: false});
+    const {getByText, UNSAFE_root} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
+
+    const readBadge = UNSAFE_root.findAll(
+      (node) =>
+        node.props.testID === "admin-permissions-todo-read" && typeof node.props.value === "string"
+    );
+    assert.equal(readBadge[0]?.props.value, "read");
+    expect(getByText("View todos")).toBeTruthy();
+  });
+
+  it("hides action badges when showActionBadges is false", () => {
+    mockUseListStatementsQuery.mockReturnValue({
+      data: {
+        statementDescriptions: {todo: {read: "View todos"}},
+        statements: {signoff: ["approve"], todo: ["read", "update"]},
+      },
+      error: null,
+      isLoading: false,
+    });
+    mockUseListRolesQuery.mockReturnValue({data: [], error: null, isLoading: false});
+    const {getByText, UNSAFE_root} = renderWithTheme(
+      <AdminRolesList apiBase="/admin" showActionBadges={false} />
+    );
+
+    const badges = UNSAFE_root.findAll(
+      (node) =>
+        typeof node.props.testID === "string" &&
+        node.props.testID.startsWith("admin-permissions-") &&
+        typeof node.props.status === "string"
+    );
+    assert.equal(badges.length, 0);
+    expect(getByText("View todos")).toBeTruthy();
+    expect(getByText("update")).toBeTruthy();
+    expect(getByText("approve")).toBeTruthy();
+  });
+
   it("enables editing for non-sealed roles and disables sealed roles", () => {
     mockUseListRolesQuery.mockReturnValue({
       data: ROLES,
@@ -233,7 +291,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
       refetch: mockRefetch,
     });
-    const {getByTestId} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {getByTestId} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     expect(getByTestId("admin-roles-edit-todoUser").props.disabled).toBeFalsy();
     expect(getByTestId("admin-roles-edit-superadmin").props.disabled).toBeTruthy();
@@ -246,9 +304,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
       refetch: mockRefetch,
     });
-    const {getByTestId, UNSAFE_root} = renderWithTheme(
-      <AdminRolesList api={mockApi} apiBase="/admin" />
-    );
+    const {getByTestId, UNSAFE_root} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     await act(async () => {
       fireEvent.press(getByTestId("admin-roles-edit-todoUser"));
@@ -280,9 +336,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
       refetch: mockRefetch,
     });
-    const {getByTestId, getByText} = renderWithTheme(
-      <AdminRolesList api={mockApi} apiBase="/admin" />
-    );
+    const {getByTestId, getByText} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     await act(async () => {
       fireEvent.press(getByTestId("admin-roles-edit-todoUser"));
@@ -316,7 +370,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
       refetch: mockRefetch,
     });
-    const {getByTestId} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {getByTestId} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     const scrollArea = getByTestId("admin-roles-scroll");
     expect(scrollArea).toBeTruthy();
@@ -330,7 +384,7 @@ describe("AdminRolesList", () => {
   it("renders roles returned inside a data envelope", () => {
     mockUseListRolesQuery.mockReturnValue({data: {data: ROLES}, error: null, isLoading: false});
 
-    const {getByTestId} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {getByTestId} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     expect(getByTestId("admin-roles-item-superadmin")).toBeTruthy();
   });
@@ -338,7 +392,7 @@ describe("AdminRolesList", () => {
   it("renders an empty state when there are no roles", () => {
     mockUseListRolesQuery.mockReturnValue({data: [], error: null, isLoading: false});
 
-    const {getByText} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {getByText} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     expect(getByText("No roles found.")).toBeTruthy();
   });
@@ -356,7 +410,7 @@ describe("AdminRolesList", () => {
       isLoading: true,
     });
 
-    const {getByText} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {getByText} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     expect(getByText("locked")).toBeTruthy();
     expect(getByText("sealed")).toBeTruthy();
@@ -372,7 +426,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
       refetch: mockRefetch,
     });
-    const {getByTestId} = renderWithTheme(<AdminRolesList api={mockApi} apiBase="/admin" />);
+    const {getByTestId} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     await act(async () => {
       fireEvent.press(getByTestId("admin-roles-add-button"));
@@ -405,9 +459,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
       refetch: mockRefetch,
     });
-    const {getByTestId, getByText} = renderWithTheme(
-      <AdminRolesList api={mockApi} apiBase="/admin" />
-    );
+    const {getByTestId, getByText} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     await act(async () => {
       fireEvent.press(getByTestId("admin-roles-add-button"));
@@ -439,7 +491,7 @@ describe("AdminRolesList", () => {
       refetch: mockRefetch,
     });
     const {getByTestId, queryByTestId, UNSAFE_root} = renderWithTheme(
-      <AdminRolesList api={mockApi} apiBase="/admin" />
+      <AdminRolesList apiBase="/admin" />
     );
 
     await act(async () => {
@@ -461,9 +513,7 @@ describe("AdminRolesList", () => {
       isLoading: false,
       refetch: mockRefetch,
     });
-    const {getByTestId, UNSAFE_root} = renderWithTheme(
-      <AdminRolesList api={mockApi} apiBase="/admin" />
-    );
+    const {getByTestId, UNSAFE_root} = renderWithTheme(<AdminRolesList apiBase="/admin" />);
 
     await act(async () => {
       fireEvent.press(getByTestId("admin-roles-edit-todoUser"));
@@ -503,7 +553,7 @@ describe("AdminRolesList", () => {
       refetch: mockRefetch,
     });
     const {UNSAFE_root, getByTestId, getByText, queryByText} = renderWithTheme(
-      <AdminRolesList api={mockApi} apiBase="/admin" />
+      <AdminRolesList apiBase="/admin" />
     );
 
     await act(async () => {
@@ -527,6 +577,68 @@ describe("AdminRolesList", () => {
       modal.props.onDismiss();
     });
     expect(queryByText("Role already exists")).toBeNull();
+  });
+
+  it("hides filtered actions and writes them back unchanged", async () => {
+    mockUseListRolesQuery.mockReturnValue({
+      data: [
+        {
+          displayName: "Todo User",
+          name: "todoUser",
+          permissions: {
+            admin: ["access", "runScripts"],
+            adminTodo: ["read", "writeOwned"],
+            todo: ["read", "update"],
+          },
+        },
+      ],
+      error: null,
+      isLoading: false,
+      refetch: mockRefetch,
+    });
+    const {getByTestId, queryByTestId} = renderWithTheme(
+      <AdminRolesList
+        apiBase="/admin"
+        isActionVisible={({action, resource}) => {
+          if (resource === "adminTodo") {
+            return false;
+          }
+          if (resource === "todo" && action === "read") {
+            return false;
+          }
+          return true;
+        }}
+      />
+    );
+
+    expect(queryByTestId("admin-roles-item-todoUser-permission-adminTodo-read")).toBeNull();
+    expect(queryByTestId("admin-permissions-adminTodo-write")).toBeNull();
+    expect(queryByTestId("admin-roles-item-todoUser-permission-todo-read")).toBeNull();
+    expect(getByTestId("admin-roles-item-todoUser-permission-todo-update")).toBeTruthy();
+    expect(getByTestId("admin-permissions-admin-access")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(getByTestId("admin-roles-edit-todoUser"));
+    });
+    expect(queryByTestId("admin-role-access-adminTodo")).toBeNull();
+    expect(queryByTestId("admin-role-permission-todo-read-clickable")).toBeNull();
+    expect(getByTestId("admin-role-page-access")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(getByTestId("admin-role-permission-todo-update-clickable"));
+    });
+    await act(async () => {
+      fireEvent.press(getByTestId("admin-role-save-button"));
+    });
+
+    const updateInput = mockUpdateRole.mock.calls[0]?.[0] as {
+      changes?: {permissions?: Record<string, string[]>};
+    };
+    assert.deepEqual(updateInput.changes?.permissions, {
+      admin: ["access", "runScripts"],
+      adminTodo: ["read", "writeOwned"],
+      todo: ["read"],
+    });
   });
 });
 
@@ -554,7 +666,6 @@ describe("AdminRolesField", () => {
     const onChange = mock((_value: unknown) => undefined);
     const {getByTestId, UNSAFE_root} = renderWithTheme(
       <AdminRolesField
-        api={mockApi}
         apiBase="/admin"
         fieldConfig={fieldConfig}
         fieldKey="roles"
@@ -581,7 +692,6 @@ describe("AdminRolesField", () => {
     mockUseListRolesQuery.mockClear();
     const {getByTestId, queryByTestId} = renderWithTheme(
       <AdminRolesField
-        api={mockApi}
         apiBase="/admin"
         fieldConfig={fieldConfig}
         fieldKey="roles"
@@ -601,7 +711,6 @@ describe("AdminRolesField", () => {
     const onChange = mock((_value: unknown) => undefined);
     const {getByTestId} = renderWithTheme(
       <AdminRolesField
-        api={mockApi}
         apiBase="/admin"
         fieldConfig={fieldConfig}
         fieldKey="roles"

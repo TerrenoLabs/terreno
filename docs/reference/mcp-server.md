@@ -257,7 +257,7 @@ Returns one demo component: its copyable `usageExample`, `route` and absolute `d
 `categories`, and every story id (`<Component> / <story>`, including the top `<Component> / demo`
 render) with `stability` (`stable` or `exclude`), `excludeReason`, and `showInDemo`. `versionsUrl`
 is the production demo `versions.json`, which lists every published major and preview; read it to
-link a reader to the demo for their `@terreno/*` major. Name matching ignores case and spaces. An
+link a reader to the demo for their `@terreno/*` major. Name matching ignores case, spaces, hyphens, and underscores. An
 unknown name returns `Unknown demo component "<name>"` with up to five near matches.
 
 **Parameters:**

@@ -21,6 +21,8 @@ if [ -z "${ANDROID_HOME:-}" ]; then
 fi
 
 cd "$repo_root/demo"
+# demoConfig.tsx requires this gitignored typedoc output, so Metro cannot bundle without it.
+test -f ui-types-documentation.json || bun run generate-types
 APPIUM_CI=true CI=1 bunx expo prebuild --platform android --no-install
 cd android
 # Lint-vital and R8 are skipped: @stripe/stripe-react-native references push-provisioning classes

@@ -90,6 +90,13 @@ describe("demo Android CircleCI jobs", () => {
     assert.notInclude(checks, "build-demo-android-apk.sh");
   });
 
+  it("generates the demo typedoc JSON before Metro bundles the APK", () => {
+    const script = readFileSync(join(repoRoot, "scripts/ci/build-demo-android-apk.sh"), "utf8");
+    const generate = script.indexOf("bun run generate-types");
+    assert.isAbove(generate, -1);
+    assert.isBelow(generate, script.indexOf("expo prebuild"));
+  });
+
   it("runs the whole stable catalog sharded across parallel emulators", () => {
     const checks = jobBlock(config, "demo-android-checks");
     assert.match(checks, /\n {4}parallelism: \d+\n/);

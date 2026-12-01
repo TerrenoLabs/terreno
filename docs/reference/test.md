@@ -489,6 +489,62 @@ against a demo web build. The CircleCI `demo-web-checks` job runs it, with no `-
   errors fail a story, except React's recoverable hydration errors. Output goes to
   `demo/web-checks-output/` (git-ignored): `report.json` and one screenshot per failing story.
 
+### Demo Android checks
+
+`bun run demo:android-checks [--only=<Component>] [--update] [--device=<serial>]`
+(`scripts/demo/runAndroidStoryChecks.ts`) runs the stable demo stories on an Android device
+that has the standalone demo APK installed (`scripts/ci/build-demo-android-apk.sh`). The
+CircleCI `demo-android-checks` job runs it on a Pixel 6 API 34 emulator for `ui/**` and
+`demo/**` pull requests. How to run it: [Run Terreno tests locally](../how-to/run-tests-locally.md#demo-android-checks-demo-android-checks).
+
+- **Flows.** `bun run demo:maestro:generate [--only=<Component>] [--check]` writes one flow per
+  stable story to `.maestro/flows/demo/generated/<Component>/<story-slug>.yaml`. It also writes
+  `manifest.json`, which lists each story's flow, golden, role checks, and warnings, plus the
+  skipped stories. `demo/generatedMaestroFlows.test.ts` builds the same files from `DemoConfig`
+  in the Bun test runner and fails when the committed files differ. It covers every component
+  that has a generated directory.
+- **Story.** Each flow stops the app and opens
+  `terreno://dev/<Component>?story=<name>&theme=light&reducedMotion=1`. This is the native twin
+  of the web `/dev` route. The flow waits for `demo-preview-root` and takes the cropped
+  screenshot (`takeScreenshot` with `cropOn`) *before* any step runs. That is the same state the
+  web golden records. A screenshot taken after the steps would catch spinners, pressed states,
+  and open modals.
+- **Steps.** React Native exposes `testID` as the Android `resource-id` and `accessibilityLabel`
+  as `content-desc`. Maestro `text` selectors match either text or `content-desc`, and they are
+  full-match regexes, so catalog text is regex-escaped.
+
+  | `action` | Maestro commands |
+  | --- | --- |
+  | `press` | `tapOn` the `targetTestID` as `id`, or the role `name` as exact `text` |
+  | `type` | `tapOn` the target, then `inputText` with `value` |
+  | `expectText` | `assertVisible` with `text: ".*<value>.*"`, which is a substring match like Playwright `getByText`; a target first asserts the target is visible |
+  | `expectRole` | `assertVisible` on the target (`id` or exact `text`), plus the tree check below |
+
+- **Roles.** Maestro selectors cannot match a class, so the runner opens the story by deep link,
+  reads `maestro hierarchy`, and checks the class that React Native's accessibility delegate
+  reports for the role. A `targetTestID` must have that class. A `name` must be on a node of
+  that class, either as its own text or label or as its joined descendant text. Only
+  `expectRole` steps before the first `press` or `type` are tree-checked. Later steps, and roles
+  with no Android class, assert visibility and print a `WARN`.
+
+  | Web role | Android class |
+  | --- | --- |
+  | `button` | `android.widget.Button` |
+  | `checkbox` | `android.widget.CheckBox` |
+  | `radio` | `android.widget.RadioButton` |
+  | `switch` | `android.widget.Switch` |
+  | `slider` | `android.widget.SeekBar` |
+  | `textbox` | `android.widget.EditText` |
+  | `img` | `android.widget.ImageView` |
+  | any other (`heading`, `link`, ...) | none; visibility only |
+
+- **Snapshots.** The cropped PNG is compared with
+  `demo/rendered-snapshots/android/<Component>/<story-slug>.png` using the chart matcher and the
+  same tolerance as web. A missing golden fails unless `--update` writes it. Goldens must come
+  from the CI emulator.
+- **Result.** The command exits 1 when any story fails or no stable story ran. Excluded stories
+  print as `SKIP` with their reason. Output goes to `demo/android-checks-output/` (git-ignored).
+
 Pull requests also run the `New file coverage` workflow. Every newly added workspace
 `.ts` or `.tsx` implementation file must have at least 90% function coverage and 90%
 line coverage. Test, spec, story, generated OpenAPI SDK, `dist`, isolated-test,

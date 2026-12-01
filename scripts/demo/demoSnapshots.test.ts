@@ -86,6 +86,12 @@ describe("goldenPath", () => {
       "/snaps/web/Button/icon-position.png"
     );
   });
+
+  it("keeps Android goldens in their own platform tree", () => {
+    expect(
+      goldenPath({component: "Button", platform: "android", root: "/snaps", story: "IconPosition"})
+    ).toBe("/snaps/android/Button/icon-position.png");
+  });
 });
 
 describe("snapshotStoryUrl", () => {

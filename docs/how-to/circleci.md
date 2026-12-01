@@ -357,6 +357,7 @@ the same commands through the parameterized `packages-ci` job, gated by
 | Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets). Also flags plan drift: a plan in `docs/implementationPlans/`, `docs/plans/`, or `docs/tasks/` that the PR changes or names whose Status line or checklist no longer matches the code after merge |
 | Maestro E2E Tests | `maestro-e2e` (app flows: login, create-todo, todo-browser) |
 | Maestro demo smokes | `maestro-demo` (only when ui/demo Maestro flows change; exports demo and serves it on 8085) |
+| (none) — demo story Android checks: role checks, interactions, cropped PNGs | `demo-android-checks` (with `maestro-demo` on `ui/**`, `demo/**`, `scripts/demo/**`; Android machine image, Pixel 6 API 34 emulator) |
 | New file coverage | `new-file-coverage` |
 | Coverage gate scripts | `coverage-scripts` |
 | Netlify production | `deploy-demo`, `deploy-frontend`, `deploy-docs` |

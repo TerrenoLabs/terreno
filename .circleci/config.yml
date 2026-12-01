@@ -132,6 +132,8 @@ workflows:
             demo/.* run-ui true
             demo/.* run-ui-demo true
             scripts/demo/.* run-ui true
+            scripts/demo/.* run-maestro-demo true
+            scripts/ci/build-demo-android-apk\.sh run-maestro-demo true
             scripts/check-demo-coverage\.ts run-ui-demo true
             scripts/check-demo-coverage\.test.ts run-ui-demo true
             comms/.* run-comms true

@@ -39,7 +39,7 @@ export interface WebCheckArgs {
   shard: Shard | undefined;
 }
 
-export const DEFAULT_CONCURRENCY = 4;
+const DEFAULT_CONCURRENCY = 4;
 
 export type StepTarget = {testID: string} | {name?: string; role: string};
 
@@ -113,7 +113,7 @@ export const parseShard = (value: string): Shard => {
   return {index, total};
 };
 
-export const parseConcurrency = (value: string): number => {
+const parseConcurrency = (value: string): number => {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) {
     throw new Error(`--concurrency needs a positive integer, got "${value}"`);

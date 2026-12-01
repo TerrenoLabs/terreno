@@ -427,10 +427,17 @@ describe("GcpCloudTasksRunner execute route round trip", () => {
     });
     jobsApp.define("gcp-mounted", {handler: async () => {}});
 
-    const response = await supertest(buildApp(jobsApp))
+    const app = buildApp(jobsApp);
+    const jobId = new mongoose.Types.ObjectId().toString();
+
+    // A missing route would also answer 404, so first prove the route runs executeAuth.
+    const unauthorized = await supertest(app).post("/jobs/execute").send({jobId});
+    assert.equal(unauthorized.status, 401);
+
+    const response = await supertest(app)
       .post("/jobs/execute")
       .set("Authorization", "Bearer execute-token")
-      .send({jobId: new mongoose.Types.ObjectId().toString()});
+      .send({jobId});
 
     assert.equal(response.status, 404);
   });

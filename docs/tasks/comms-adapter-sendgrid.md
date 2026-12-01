@@ -31,12 +31,12 @@ HTTP routes and mapping land in [inbound-webhooks](../implementationPlans/inboun
 Task 3.3. The tables in the SendGrid IP remain the contract. Do not Pick these on this
 adapter branch.
 
-- [x] **Task 2.1**: Event Webhook route
+- [x] **Task 2.1**: Event Webhook route (shipped in #1251)
   - Description: ECDSA signature verification via inbound-webhooks; event mapping per the IP table → `DeliveryEvent`; `x-message-id` prefix correlation
   - Files: `comms/src/adapters/sendgrid.ts`, webhook registration
   - Depends on: inbound-webhooks Task 3.3
   - Acceptance: signed fixtures per event type update `CommsMessage.status` (+ `errorCode` for bounce/dropped); unsigned rejected 401
-- [x] **Task 2.2**: Opt-out events
+- [x] **Task 2.2**: Opt-out events (shipped in #1251)
   - Description: `spamreport`/`unsubscribe`/`group_unsubscribe` → `OptOutEvent` → consumer `onOptOut`
   - Files: `comms/src/adapters/sendgrid.ts` + tests
   - Depends on: inbound-webhooks Task 3.3

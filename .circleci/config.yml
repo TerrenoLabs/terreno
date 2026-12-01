@@ -114,6 +114,8 @@ workflows:
             knip\.jsonc run-repo-policies true
             scripts/static-analysis/.* run-repo-policies true
             scripts/check-circleci-parity/.* run-repo-policies true
+            website/(src|scripts)/.* run-repo-policies true
+            website/package\.json run-repo-policies true
             scripts/bootstrapLoop/.* run-bootstrap-loop true
             scripts/check-circleci-parity/.* run-bootstrap-loop true
             api/.* run-api true

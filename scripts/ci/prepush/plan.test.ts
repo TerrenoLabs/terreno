@@ -51,6 +51,12 @@ describe("planPrepush", () => {
     );
   });
 
+  it("runs the website unit tests when a website file changes", () => {
+    expect(stepNames(["website/src/demoEmbedUrl.ts"])).toContain(
+      "repo-policies: website unit tests"
+    );
+  });
+
   it("runs example-backend tests when api changes (OpenAPI snapshot regression)", () => {
     const names = stepNames(["api/src/api.ts"]);
     expect(names).toContain("api-ci: test:coverage");

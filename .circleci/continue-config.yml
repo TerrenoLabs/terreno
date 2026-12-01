@@ -1659,6 +1659,10 @@ jobs:
             bun run check:user-guide
             bun test scripts/userGuide/
       - run:
+          name: Website unit tests
+          working_directory: ~/project/website
+          command: bun run test:ci
+      - run:
           name: License coverage
           command: bun run check:licenses
       - run:

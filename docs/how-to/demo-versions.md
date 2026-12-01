@@ -151,6 +151,47 @@ Bundles built from commits before the version dropdown existed, including both b
 show the dropdown. They are still listed in production's `versions.json`, so the dropdown on
 production and on newer majors links to them.
 
+## Docs embeds follow the demo major
+
+Each docs version's live component previews (`<ComponentDemo>` iframes, `?embed=1`) and their
+"Open in playground" links use the demo of the major those docs document:
+
+| Docs build | Docs major | Embeds |
+| --- | --- | --- |
+| Archived current-major docs, such as `/58.3.0/` | 58 | Production |
+| Archived older-major docs, such as `/57.2.0/` | 57 | `https://v57--terreno-demo.netlify.app` once `versions.json` lists `57`, otherwise production |
+| `/` from master (`ui/package.json` 58) | 58 | Production |
+| A docs preview built from `preview/59` (`ui/package.json` 59) | 59 | `https://v59--terreno-demo.netlify.app` while `versions.json` lists `59 preview`, otherwise production |
+
+The rule is one lookup: embed the `versions.json` entry whose `major` is the docs major, and fall
+back to production when there is none or the manifest cannot be read. The docs major is the
+major of `DOCS_ARCHIVE_VERSION` for an archived build, and the `ui/package.json` major for the
+root build. The code is `website/src/demoEmbedUrl.ts`.
+
+The choice runs twice:
+
+1. **Build time.** `website/docusaurus.config.ts` fetches `versions.json` (5 second timeout),
+   resolves the URL, and passes it to pages as `customFields.demoEmbed`. The static HTML embeds
+   that URL, so the page works without any request to the demo origin.
+2. **View time.** `ComponentDemo` fetches `versions.json` again after it mounts and switches the
+   iframe if the answer changed. Archived docs are built once at release and never rebuilt, so
+   without this check the 58 docs would embed production, and with it the 59 demo, after master
+   moves to 59. The live check moves them to `v58` once that alias is frozen. If the fetch fails,
+   the build-time URL stays. `versions.json` is served with `Access-Control-Allow-Origin: *`.
+
+`DEMO_URL` still sets the production origin (and the navbar "Component Demo" link).
+`DEMO_VERSIONS_URL` points both checks at another manifest. To check the choice locally, serve a
+fake manifest and build:
+
+```bash
+DEMO_VERSIONS_URL=http://localhost:8099/versions.json DOCS_PREVIEW=true bun run website:build
+grep -o 'https://[a-z0-9-]*terreno-demo[^"]*embed=1' website/build/reference/components/button/index.html
+```
+
+The demo site (production and every alias) serves `/demo/*` with
+`Content-Security-Policy: frame-ancestors 'self' https://terreno-docs.netlify.app https://*.netlify.app`
+from the root `netlify.toml`, so the docs site and its previews can frame any alias.
+
 ## Dry-run a deploy
 
 `NETLIFY_DRY_RUN=1` builds the publish directory, writes `versions.json` and `_headers` for a

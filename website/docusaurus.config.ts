@@ -4,7 +4,20 @@ import type * as Preset from "@docusaurus/preset-classic";
 import type {Config} from "@docusaurus/types";
 import {themes as prismThemes} from "prism-react-renderer";
 
-const demoUrl = process.env.DEMO_URL ?? "https://terreno-demo.netlify.app";
+import {
+  DEMO_PRODUCTION_URL,
+  DEMO_VERSIONS_URL,
+  type DemoEmbedConfig,
+  docsDemoMajor,
+  fetchDemoVersionManifest,
+  resolveDemoBaseUrl,
+} from "./src/demoEmbedUrl";
+
+const demoUrl = process.env.DEMO_URL ?? DEMO_PRODUCTION_URL;
+// DEMO_VERSIONS_URL points the build (and the pages) at a fake manifest for local checks.
+const demoVersionsUrl = process.env.DEMO_VERSIONS_URL?.trim() || DEMO_VERSIONS_URL;
+// A docs build must never fail or hang because the demo manifest is unreachable.
+const DEMO_MANIFEST_TIMEOUT_MS = 5000;
 const docsUrl = process.env.DOCS_URL ?? "https://terreno-docs.netlify.app";
 // Search is skipped on PR previews to keep them fast.
 const isPreview = process.env.DOCS_PREVIEW === "true";
@@ -33,6 +46,24 @@ const versionDropdown = {
   type: "dropdown" as const,
 };
 
+// Component embeds show the demo of the major these docs document (docs/how-to/demo-versions.md).
+const resolveDemoEmbed = async (): Promise<DemoEmbedConfig> => {
+  const packageJson = JSON.parse(readFileSync(join(__dirname, "../ui/package.json"), "utf8")) as {
+    version: string;
+  };
+  const docsMajor = docsDemoMajor({archiveVersion, packageVersion: packageJson.version});
+  const manifest = await fetchDemoVersionManifest({
+    fetchImpl: (url) => fetch(url, {signal: AbortSignal.timeout(DEMO_MANIFEST_TIMEOUT_MS)}),
+    url: demoVersionsUrl,
+  });
+  return {
+    baseUrl: resolveDemoBaseUrl({docsMajor, manifest, productionUrl: demoUrl}),
+    docsMajor,
+    productionUrl: demoUrl,
+    versionsUrl: demoVersionsUrl,
+  };
+};
+
 const docsSource = archiveVersion
   ? {
       path: `versioned_docs/version-${archiveVersion}`,
@@ -54,8 +85,11 @@ const searchTheme: [string, Record<string, unknown>] = [
   },
 ];
 
-const config: Config = {
+const createConfig = async (): Promise<Config> => ({
   baseUrl: archiveVersion ? `/${archiveVersion}/` : "/",
+  customFields: {
+    demoEmbed: await resolveDemoEmbed(),
+  },
   favicon: "img/favicon.png",
   future: {
     faster: true,
@@ -118,9 +152,6 @@ const config: Config = {
           },
         }
       : {}),
-    customFields: {
-      demoUrl,
-    },
     footer: {
       copyright: `Copyright © ${new Date().getFullYear()} Flourish Health.`,
       links: [
@@ -196,6 +227,6 @@ const config: Config = {
   themes: isPreview ? [] : [searchTheme],
   title: "Terreno",
   url: docsUrl,
-};
+});
 
-export default config;
+export default createConfig;

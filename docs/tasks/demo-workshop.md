@@ -129,7 +129,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/demo-versions.md`
   - Skills: `update-docs`
 
-- [ ] **Task 4.3**: Docs embeds follow the demo major
+- [x] **Task 4.3**: Docs embeds follow the demo major
   - Delivers: a 57 docs page embeds the 57 demo. The next docs version embeds the 58 preview when the manifest lists it.
   - Files: `website/docusaurus.config.ts`, `website/src/components/ComponentDemo/index.tsx`, `docs/how-to/demo-versions.md`, the docs reference page that describes component embeds
   - Blocked by: Task 4.1

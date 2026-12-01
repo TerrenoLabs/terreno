@@ -91,7 +91,8 @@ the same command sequence.
 `.circleci/**` sets `run-circleci-config`. On **config-only** PRs that workflow
 runs a representative slice (`api-ci`, `ui-ci`, `example-backend-ci`, `e2e`
 shard `auth`). `repo-policies` still starts from `run-repo-policies` (also set
-for `.circleci/**`); the kitchen-sink does not start a second copy. If the same
+for `.circleci/**`, and for `website/src/**`, `website/scripts/**`, and
+`website/package.json` so the website unit tests run); the kitchen-sink does not start a second copy. If the same
 pipeline already set `run-api`, `run-ui`, `run-e2e`, `run-example-backend`, or
 `run-admin-spa`, that kitchen-sink workflow is skipped so jobs are not doubled.
 `comms/**` also sets `run-example-backend` and `run-example-backend-script`,
@@ -323,7 +324,7 @@ the same commands through the parameterized `packages-ci` job, gated by
 
 | GHA job `name:` / workflow | CircleCI job |
 |----------------------------|--------------|
-| Repository policies (barrels, source rules, explicit any, licenses, changelog, parity, lifecycle, static analysis) | `repo-policies` |
+| Repository policies (barrels, source rules, explicit any, licenses, changelog, parity, lifecycle, static analysis, website unit tests) | `repo-policies` |
 | Verify rules are in sync | `rulesync-check` |
 | (none) — every package's `typecheck` (src + tests) | `typecheck` (runs with `run-repo-policies`) |
 | `dco` | `dco` |

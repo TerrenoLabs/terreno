@@ -310,7 +310,13 @@ export const runAndroidStoryChecks = (argv: string[]): number => {
     return seedGoldens({manifest, seedFrom});
   }
   const {plans, skipped} = selectAndroidStories({manifest, only, shard});
-  const outcomes = plans.map((plan) => checkStory({device, plan, update}));
+  // One line per story keeps CI's no-output timeout from killing a long shard.
+  const outcomes = plans.map((plan, index) => {
+    const outcome = checkStory({device, plan, update});
+    const status = outcome.errors.length > 0 ? "FAIL" : "PASS";
+    console.info(`[${index + 1}/${plans.length}] ${status} ${plan.id}`);
+    return outcome;
+  });
   const summary = summarizeStoryResults({
     results: outcomes,
     skipped: skipped.map((story) => ({

@@ -949,10 +949,8 @@ export const seedDefaultData = async (): Promise<SeedRunResult> => {
  */
 export const seedDefaultDataOnBoot = async ({
   isDeployed,
-  isPrPreview = false,
 }: {
   isDeployed: boolean;
-  isPrPreview?: boolean;
 }): Promise<SeedRunResult | undefined> => {
   if (process.env.SEED_DEFAULTS !== "true") {
     return undefined;

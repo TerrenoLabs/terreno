@@ -57,6 +57,7 @@ describe("AIAdminApp skills admin", () => {
     expect(skills?.admin.hiddenFields).toEqual(
       expect.arrayContaining(["scope", "userId", "files"])
     );
+    expect(skills?.admin.fieldOverrides).toEqual({instructions: {widget: "markdown"}});
     expect(await skills?.admin.adminFilter?.({} as express.Request)).toEqual({scope: "global"});
   });
 

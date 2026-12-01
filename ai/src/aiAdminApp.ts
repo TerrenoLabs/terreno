@@ -28,6 +28,7 @@ export class AIAdminApp implements TerrenoPlugin {
           admin: {
             adminFilter: () => ({scope: "global"}),
             displayName: "Skills",
+            fieldOverrides: {instructions: {widget: "markdown"}},
             group: "AI",
             hiddenFields: ["scope", "userId", "files"],
             listFields: ["name", "description", "scope", "enabled", "updated"],

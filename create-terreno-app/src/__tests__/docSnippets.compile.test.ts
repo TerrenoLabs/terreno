@@ -207,6 +207,12 @@ describe("create-a-model.md snippets", () => {
   });
 });
 
+describe("build-a-todo-app.md snippets", () => {
+  test("yields at least three backend blocks", () => {
+    expect(backendBlocksOf("docs/tutorials/build-a-todo-app.md").length).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe.skipIf(!canCompile)("doc backend snippets compile in a generated app", () => {
   for (const page of findSnippetPages({repoRoot: REPO_ROOT})) {
     test(

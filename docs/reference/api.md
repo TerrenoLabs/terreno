@@ -33,6 +33,7 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 - `registerMCPTool`, `getMCPRegistry`
 - MCP OAuth grants: `McpOAuthGrant`, `McpOAuthGrantAccess`, `McpOAuthGrantPreset`, `MCP_OAUTH_GRANT_PRESETS`, `canUseMcpTool`
 - `APIError`, `logger`, `asyncHandler`, `authenticateMiddleware`
+- Mongo diagnosis: `describeMongoConnectionFailure({uri, error})` returns `{kind: "standalone" | "wrongSetName" | "unreachable" | "unknown", message}` (probes the server, never throws, masks `user:pass@`); `checkMongoDeployment()` returns `{isReplicaSet, setName?}` for the current mongoose connection. `TerrenoApp.start()` logs one `error` when `SyncApp` or `RealtimeApp` is registered on a standalone server (not when `skipListen` is true) and keeps starting.
 - Logging: `logger`, `createScopedLogger`, `createFeatureFlaggedLogger`, `setupLogging`, `formatLogContextSuffix`
 - Error tracking: `initErrorTracking`, `redactSensitiveEvent`, also on `@terreno/api/sentry` (see [Track errors with Sentry or GlitchTip](../how-to/error-tracking.md))
 - Correlation: `runWithRequestContext`, `getCurrentLogContext`, `requestContextMiddleware`, `REQUEST_CONTEXT_ATTRIBUTE_NAMES`

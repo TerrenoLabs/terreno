@@ -215,7 +215,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests
   - Docs: `docs/reference/cli.md` notes that a loopback address can be a tunnel to a shared database, and that `--seed` writes users with a known password to whatever is there.
 
-- [ ] **T4** — Report a non-replica-set Mongo and every missing Better Auth variable in one message
+- [x] **T4** — Report a non-replica-set Mongo and every missing Better Auth variable in one message
   - Depends on: none
   - Files: api/src/mongoDiagnosis.ts, api/src/mongoDiagnosis.test.ts, api/src/terrenoApp.ts, api/src/terrenoApp.test.ts, api/src/betterAuthSetup.ts, api/src/betterAuthSetup.test.ts, api/src/index.ts, docs/reference/api.md, docs/reference/environment-variables.md, docs/explanation/deployment-baseline.md, changelog/unreleased/startup-diagnosis.md
   - Criteria:

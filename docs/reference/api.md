@@ -25,6 +25,7 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 ## Key exports
 
 - `TerrenoApp`, `setupServer`, `modelRouter`, `Permissions`, `OwnerQueryFilter`
+- User typing: `TerrenoRegister`, `RegisteredUser`, `TerrenoUserModel`, `PassportUserModel` (and the `@terreno/api/expressUser` entry)
 - Organizations: `Organization`, `Membership`, `OrgsApp`, `orgScopedPlugin`,
   `orgContextMiddleware`, `getOrgContext`, `OrgQueryFilter`,
   `Permissions.IsOrganizationMember`, `organizationSlugFromName`
@@ -46,6 +47,63 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 - Extensibility: `TerrenoPlugin` interface
 - Notifiers: `sendToSlack`, `formatSlackUserMention`, `lookupSlackUserIdByEmail`, `createSlackPrivateChannel`, `inviteSlackUsersToChannel`, `postSlackMessage`, `findSlackChannelByName`, `sendToGoogleChat`, `sendToZoom`
 - HTTP client: `createAuthenticatedClient`, `withApiErrorHandling`, `normalizeApiError`, `markRetryUnsafe`
+
+## Registering your user type
+
+`@terreno/api` types `user` in modelRouter actions, `queryFilter`, permission functions, and the lifecycle hooks as `RegisteredUser`. Without registration that is the framework `User`. Register your own type once and every callback sees it, with no cast:
+
+```typescript
+// types/terreno.d.ts
+import type {UserDocument} from "../models/user";
+
+declare module "@terreno/api" {
+  interface TerrenoRegister {
+    user: UserDocument;
+  }
+}
+```
+
+To type `req.user` in plain Express handlers too, import the opt-in entry once for its side effect:
+
+```typescript
+import type {} from "@terreno/api/expressUser";
+```
+
+It extends `Express.User` with `RegisteredUser`, so it agrees with `@types/passport` whether or not that is installed. It is opt-in so it cannot collide with an app's own `Express.Request.user` declaration.
+
+| Export | Meaning |
+| --- | --- |
+| `TerrenoRegister` | Empty interface an app augments. The only key read is `user`. |
+| `RegisteredUser` | `TerrenoRegister["user"]` when registered, otherwise `User`. |
+| `TerrenoUserModel` | Any Mongoose model whose document has `_id`, `admin`, and optional `email`. Every `userModel` option takes it (`TerrenoApp`, `BetterAuthApp`, `createAccess`, `rbacRouter`, `AccountSecurityApp`, `RealtimeApp`, `CommsApp`). |
+| `PassportUserModel` | `TerrenoUserModel` plus the `passport-local-mongoose` methods. Only the legacy Passport helpers need it (`setupAuth`, `addAuthRoutes`, `setupGitHubAuth`, `addGitHubAuthRoutes`). |
+
+Callback signatures that use `RegisteredUser`:
+
+```typescript
+handler: async ({user}: ActionContext<T, B, Q>) => unknown        // user?: RegisteredUser
+queryFilter: (user?: RegisteredUser, query?: Record<string, unknown>) => Record<string, unknown> | null
+permission: (method: RESTMethod, user?: PermissionUser, obj?: T) => boolean // PermissionUser: admin, id, isAnonymous
+```
+
+Built-in permissions take the structural `PermissionUser`, so the registered user passes through unchanged.
+
+## Deprecated exports
+
+| Export | Replacement | Removed |
+| --- | --- | --- |
+| `UserModel` (type) | `PassportUserModel` or `TerrenoUserModel` | 59.0.0, or three minors after deprecation, whichever is later |
+| `createRouterWithAuth` | `createRouter` with `authenticateMiddleware()`, or `modelRouter` actions | same |
+| `setupEnvironment` | `TerrenoApp`, which validates its own environment | same |
+| `gooseRestRouter` | `modelRouter` | same |
+| `GooseRESTOptions` | `ModelRouterOptions` | same |
+| Omitting `legacyAuth` | Set `legacyAuth: true` or `false` | Default becomes `false` in 60.0.0 |
+
+All stay exported and behave as before until removal.
+
+## `@terreno/api/testing`
+
+`@terreno/api/testing` imports `@terreno/test`, which is an optional peer dependency of `@terreno/api`. An app that imports the testing entry installs it: `bun add -d @terreno/test`. Test files no longer ship in the `@terreno/api` tarball.
 
 ## Server Setup
 
@@ -103,6 +161,14 @@ new TerrenoApp({
   migrations: {dir: "./migrations", runOnStart: true},
 });
 ```
+
+### `legacyAuth`
+
+```typescript
+new TerrenoApp({userModel: User, legacyAuth: false}).register(new BetterAuthApp({config, userModel: User}));
+```
+
+`legacyAuth` is a boolean. `true` mounts Passport, the JWT strategies, and the legacy auth routes. `false` mounts none of them: the user model needs no Passport plugin, `TOKEN_SECRET` and `REFRESH_TOKEN_SECRET` are not read, `githubAuth` throws at `build()`, and sockets and `POST /mcp` refuse legacy JWTs. Omitted means `true` and logs one warning; the default becomes `false` in Terreno 60. Route table and details: [authentication](../explanation/authentication.md#turning-legacy-auth-off-legacyauth-false).
 
 ### HTTP rate limiting
 
@@ -232,6 +298,10 @@ Both patterns create the same middleware stack (CORS, auth, logging, OpenAPI). H
 
 Named GET/POST operations on a collection or document. Use these instead of `app.get` /
 `app.post` / `router.get` / `router.post` for application APIs.
+
+Action names are one path segment (`/<name>` or `/:id/<name>`): they start with a letter,
+are at least two characters, and use letters, digits, `_`, and `-`. A name containing `/`
+throws at boot; use kebab-case (`review-queue-next`) instead of nested paths.
 
 See [modelRouter actions](../explanation/model-router-actions.md). Example:
 
@@ -533,7 +603,7 @@ new TerrenoApp({
   mcpOAuth: {
     allowedRedirectHosts: ["claude.ai", "chatgpt.com", "localhost"],
     consentUrl: "https://app.example.com/oauth/consent",
-    dynamicClientRegistration: true, // omit to accept only clients you create
+    dynamicClientRegistration: false, // default true; false accepts only clients you create
     enabled: true,
     issuer: "https://api.example.com",
   },
@@ -545,8 +615,10 @@ new TerrenoApp({
 | `issuer` | — | Public origin of the API (no path). RFC 8414 `issuer` and base of every endpoint URL. Must be https outside localhost |
 | `consentUrl` | — | App page that hosts the consent screen; receives `?request=<id>`. Required unless `consent.mode` is `"builtin"` |
 | `enabled` | — | Turns the authorization server on. Every other option is ignored while false |
-| `dynamicClientRegistration` | `false` | Mount `POST /oauth/register` and advertise `registration_endpoint`. The endpoint is unauthenticated, so anyone who can reach the API can create a client; leave it off unless clients you cannot pre-register must connect |
-| `allowedRedirectHosts` | `[]` | Hostnames a registering client may put redirect URIs on. Required (non-empty) with `dynamicClientRegistration`, unused without it. `*.example.com` matches subdomains. Add `localhost` for loopback `http://` redirects |
+| `dynamicClientRegistration` | `true` | Mount `POST /oauth/register` and advertise `registration_endpoint`. Public PKCE clients only, capped at 20 an hour and 500 in total. Set `false` to serve only clients you create as `McpOAuthClient` documents |
+| `allowedRedirectHosts` | `[]` | Limit the hostnames a registering client may put redirect URIs on. Empty allows any host. `*.example.com` matches subdomains. When set, loopback hosts such as `localhost` must be listed, and app-scheme redirects are refused unless `allowedRedirectSchemes` is set |
+| `maxRegistrationsPerHour` / `maxRegisteredClients` | `20` / `500` | Caps on dynamic registration. At the total cap, clients over a day old that never started an authorization are deleted first |
+| `allowedRedirectSchemes` | any app scheme | Limit the app schemes (`cursor`, `vscode`) a registering client may redirect to. Needed to allow app schemes when `allowedRedirectHosts` is set. Schemes that run code (`javascript:`, `data:`, `file:`) are always refused |
 | `resource` | `${issuer}/mcp` | RFC 8707 resource identifier |
 | `grants` | — | `"readOnly"`, `"readWrite"`, or `McpOAuthGrant[]`. Enforced on every MCP tool and shown on the consent screen; sets `scopesSupported` to the grants' scopes. See [MCP OAuth grants](#mcp-oauth-grants) |
 | `scopesSupported` | `["mcp"]` | Advertised and accepted scopes, not enforced. Cannot be combined with `grants`. Without grants a token may call every tool its user can; enforce scopes in permissions with `requireOAuthScope` (see [Request credential](#request-credential)) |
@@ -564,7 +636,7 @@ Misconfiguration throws at boot: an issuer with a path, a non-URL `consentUrl`, 
 | --- | --- | --- | --- |
 | GET | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | none | RFC 9728 metadata: `resource`, `authorization_servers`, `bearer_methods_supported`, `scopes_supported` |
 | GET | `/.well-known/oauth-authorization-server` | none | RFC 8414 metadata: `issuer`, endpoints, `response_types_supported: ["code"]`, `grant_types_supported` (`authorization_code`, `refresh_token`, `client_credentials`), `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported` (`none`, `client_secret_basic`, `client_secret_post`) |
-| POST | `/oauth/register` | none | Only with `dynamicClientRegistration`. RFC 7591 dynamic client registration. Public clients only. 201 with `client_id`; `invalid_redirect_uri` for a redirect outside `allowedRedirectHosts`, non-https (except loopback), or with a fragment |
+| POST | `/oauth/register` | none | Unless `dynamicClientRegistration` is `false`. RFC 7591 dynamic client registration. Public clients only. 201 with `client_id`; `invalid_redirect_uri` for a redirect outside `allowedRedirectHosts`, plain http (except loopback), a blocked scheme, credentials or a fragment; 429 past the registration caps |
 | GET | `/oauth/authorize` | none | Validates `client_id`, `redirect_uri`, `response_type=code`, PKCE (`S256` only), `scope`, and `resource`, stores a pending request, and redirects to `consentUrl?request=<id>` (in builtin mode, to `${issuer}/oauth/consent/<id>`). An unknown or revoked client, or an unregistered redirect, is a 400 in place; other errors redirect with `error` and `state`. An allowlisted metadata-document `client_id` is fetched (no redirects, 5 s timeout, 16 KiB cap, cached 10 minutes after a success) and upserted as a public client (`tokenEndpointAuthMethod: "none"`, `McpOAuthClient.upsertFromMetadataDocument`); a document that can't be fetched or fails validation is a 400 in place, and a revoked one stays revoked. A loopback redirect (`localhost`, `127.0.0.1`, `[::1]`) matches a registered URI with the same scheme, host, path, and query on any port (RFC 8252 §7.3). PKCE `S256` is what stops another process on that host from exchanging a code delivered to a different port. The pending request stores the redirect the client sent, so the code returns to that port. Those three hosts do not match each other. Every other redirect must match the registered string exactly |
 | GET | `/oauth/authorize/:request` | JWT, session, or `req.user` already set | What the consent screen shows: `{data: {requestId, clientId, clientName, redirectUri, redirectHost, scope, grants, resource, expiresAt}}`. `clientName` and `scope` may be `null`. `grants` is `Array<{scope, label, description: string \| null, access: "read" \| "write"}>`, one per requested scope in requested order; without `mcpOAuth.grants` each is `{scope, label: scope, description: null, access: "write"}`. 400 `The client was revoked` when the client was revoked or removed after authorize |
 | GET | `/oauth/consent/:request` | none | Only with `consent.mode: "builtin"`. HTML consent page: client name (escaped), redirect host, grants, and a form for email, password, and TOTP code. `Cache-Control: no-store`; CSP `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect origin>; frame-ancestors 'none'`. An unknown, expired, or decided request, or a revoked client, is a 400 page with no redirect |
@@ -1516,6 +1588,12 @@ Re-seeding default roles does not overwrite customized unsealed roles, except se
 `admin` and `auditor`: on each `seedDefaults`, Terreno **merges** missing observability
 actions into stored permissions (`admin` — full grants; `auditor` — `list` and `read` per
 resource) without removing consumer-defined grants on other resources.
+
+`seedDefaults` is safe to call on every boot. It reads all seeded roles (Terreno defaults plus
+`defaultRoles`) in one query, compares each against what the code would write, and sends one
+`bulkWrite` with only the roles that differ. A catalog that is already seeded costs one `find` and
+no writes. New roles are upserts on `name`, so several services seeding an empty collection at once
+do not fail on the unique index.
 
 When `accessControl` is configured, each observability HTTP route checks `admin:access` and
 the mapped resource action. Callers with `user.admin === true` still receive full access

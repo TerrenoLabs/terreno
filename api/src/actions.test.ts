@@ -82,6 +82,21 @@ describe("modelRouter actions", () => {
       ).toThrow(ACTION_NAME_PATTERN.toString());
     });
 
+    it("rejects action names with a slash and suggests a single kebab-case segment", () => {
+      expect(() =>
+        modelRouter(FoodModel, {
+          collectionActions: {
+            "review-queue/next": {
+              handler: async () => ({}),
+              method: "POST",
+              permissions: [Permissions.IsAny],
+            },
+          },
+          permissions: allPermissions,
+        })
+      ).toThrow(/single path segment.*"review-queue-next"/);
+    });
+
     it("throws on invalid action name", () => {
       expect(() =>
         modelRouter(FoodModel, {

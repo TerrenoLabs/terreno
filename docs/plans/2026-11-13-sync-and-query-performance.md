@@ -109,7 +109,7 @@ Supporting skills for every task: `terreno:terreno-backend-api`, `terreno:terren
   - Test skills: terreno-backend-tests
   - Verification: `cd api && bun test src/realtime/changeStreamReopen.test.ts src/collectionRegistry.test.ts src/realtime/realtime.test.ts`
 
-- [ ] **T3** — Check and serialize once per user in delta fan-out
+- [x] **T3** — Check and serialize once per user in delta fan-out
   - Depends on: T2 (same file)
   - Files: api/src/realtime/changeStreamWatcher.ts, api/src/realtime/deltaFanOut.test.ts, changelog/unreleased/sync-delta-fan-out-per-user.md
   - Criteria:

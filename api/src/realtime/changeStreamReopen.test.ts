@@ -73,8 +73,11 @@ class MockStream extends EventEmitter {
 const createMockIo = (): {io: Server; emitted: Array<{args: unknown[]}>} => {
   const emitted: Array<{args: unknown[]}> = [];
   const io = {
-    emit: (...args: unknown[]) => {
-      emitted.push({args});
+    emit: () => {},
+    local: {
+      emit: (...args: unknown[]) => {
+        emitted.push({args});
+      },
     },
     sockets: {adapter: {rooms: new Map()}, sockets: new Map()},
     to: () => ({emit: () => {}}),

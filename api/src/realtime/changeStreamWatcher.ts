@@ -24,7 +24,7 @@ import {serializeSyncPayload} from "../sync/serialize";
 import {syncRoomForStream} from "../sync/socketHandlers";
 import {adminBroadcastStream, resolveStreamForDoc} from "../sync/streams";
 import type {SyncDelta, SyncMutationOperation, SyncResyncHint} from "../sync/types";
-import {awaitSocketFullUser, type SocketWithDecodedToken} from "./socketUser";
+import {getSocketUser, type SocketWithDecodedToken} from "./socketUser";
 import type {ChangeStreamConfig} from "./types";
 
 /**
@@ -315,10 +315,60 @@ export const ensureApiId = (data: unknown): unknown => {
 /** Returned by a buildPayload callback to send nothing to that socket. */
 const SKIP_EMISSION = Symbol("skipEmission");
 
+/** Groups of sockets checked and serialized at the same time during one fan-out. */
+const FAN_OUT_CONCURRENCY = 16;
+
 /**
- * Generalized authorized-room emitter: iterates the sockets in `room`, runs the per-socket
- * read-permission check against `fullDocument`, builds the payload per socket (so
- * responseHandlers can tailor output to the receiving user), and emits `eventName`.
+ * The authorization input of a socket, as a grouping key. Sockets share a key only when
+ * every permission check would see the same user:
+ * - a loaded user document (`socket.data.fullUser`): the user id;
+ * - token claims only (no `userModel`): the id plus the `admin` and `isAnonymous` claims,
+ *   because the synthetic user is built from that socket's own token;
+ * - no user: a key of its own.
+ * The `full:` / `token:` prefixes keep a full-user socket and a token-only socket of the
+ * same id apart.
+ */
+const authorizationGroupKey = (socket: RealtimeSocketWithAuth): string => {
+  const fullUser = socket.data?.fullUser as {_id?: unknown; id?: unknown} | undefined;
+  if (fullUser) {
+    const fullUserId = fullUser._id ?? fullUser.id;
+    if (fullUserId !== undefined && fullUserId !== null) {
+      return `full:${String(fullUserId)}`;
+    }
+    return `socket:${socket.id}`;
+  }
+  const token = socket.decodedToken;
+  if (token?.id) {
+    return `token:${token.id}:${token.admin === true}:${token.isAnonymous === true}`;
+  }
+  return `socket:${socket.id}`;
+};
+
+/** Run `task` over `items`, at most `limit` at a time; resolves when all have settled. */
+const runWithConcurrency = async <T>(
+  items: T[],
+  limit: number,
+  task: (item: T) => Promise<void>
+): Promise<void> => {
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const item = items[next];
+      next += 1;
+      await task(item);
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(limit, items.length)}, () => worker()));
+};
+
+/**
+ * Generalized authorized-room emitter: groups the sockets in `room` by authorization
+ * input (see {@link authorizationGroupKey}), runs the read-permission check against
+ * `fullDocument` and builds the payload once per group with that group's user (so
+ * responseHandlers can still tailor output to the receiving user), and emits `eventName`
+ * to every socket in the group. Groups run concurrently, {@link FAN_OUT_CONCURRENCY} at a
+ * time, and the returned promise resolves after every group has finished, so per-entity
+ * ordering in the caller is unchanged.
  *
  * The sync layer's `sync:delta` emission delegates here.
  */
@@ -337,56 +387,85 @@ export const emitPayloadToAuthorizedRoom = async ({
   entry: AuthorizedEmitEntry;
   fullDocument: Record<string, unknown> | undefined;
   /**
-   * Build the per-socket payload; a throw drops the emission for that socket only, and
-   * returning SKIP_EMISSION sends nothing to it.
+   * Build the payload for one authorization group; a throw drops the emission for that
+   * group only, and returning SKIP_EMISSION sends nothing to it.
    */
   buildPayload: (user: User | undefined) => Promise<unknown> | unknown;
   logDebug: (msg: string) => void;
 }): Promise<void> => {
   const sockets = getSocketsInRoom(io, room);
+  // Every handshake user load must finish before grouping: until then a socket only has
+  // its token claims, and the key would not match its loaded user. The room therefore
+  // waits for its slowest in-flight load (only right after a reconnect burst).
+  await Promise.all(sockets.map((socket) => socket.data?.fullUserLoad));
+  // The user is read together with the key, so a session sweep that swaps `fullUser`
+  // mid-fan-out cannot pair one moment's key with another moment's user.
+  const groups = new Map<string, {sockets: RealtimeSocketWithAuth[]; user: User | undefined}>();
   for (const socket of sockets) {
-    const user = await awaitSocketFullUser(socket);
+    const key = authorizationGroupKey(socket);
+    const group = groups.get(key);
+    if (group) {
+      group.sockets.push(socket);
+    } else {
+      groups.set(key, {sockets: [socket], user: getSocketUser(socket)});
+    }
+  }
+
+  // Hard deletes have no document context; use an empty object so object-scoped
+  // permission helpers fail closed instead of treating the check as preflight.
+  const permissionDocument = fullDocument ?? {};
+  const collectionTag = emitCollectionTag(entry);
+  const isAdminBroadcastRoom = Boolean(
+    collectionTag && isAdminBroadcastSocketRoom(room, collectionTag)
+  );
+
+  const emitToGroup = async ({
+    sockets: groupSockets,
+    user,
+  }: {
+    sockets: RealtimeSocketWithAuth[];
+    user: User | undefined;
+  }): Promise<void> => {
+    const socketIds = groupSockets.map((socket) => socket.id).join(",");
+    const emitAll = (payload: unknown): void => {
+      if (payload === SKIP_EMISSION) {
+        return;
+      }
+      for (const socket of groupSockets) {
+        socket.emit(eventName, payload);
+      }
+    };
     try {
-      // Hard deletes have no document context; use an empty object so object-scoped
-      // permission helpers fail closed instead of treating the check as preflight.
-      const permissionDocument = fullDocument ?? {};
-      const collectionTag = emitCollectionTag(entry);
-      if (collectionTag && isAdminBroadcastSocketRoom(room, collectionTag)) {
+      if (isAdminBroadcastRoom) {
         const adminDecision = await authorizeAdminBroadcastDocument({
           doc: fullDocument,
           modelName: entry.modelName,
           user,
         });
         if (adminDecision === "deny") {
-          logDebug(`[realtime] Skipped ${room} for ${socket.id}: admin broadcast scope denied`);
-          continue;
+          logDebug(`[realtime] Skipped ${room} for ${socketIds}: admin broadcast scope denied`);
+          return;
         }
         if (adminDecision === "allow") {
-          const adminPayload = await buildPayload(user);
-          if (adminPayload !== SKIP_EMISSION) {
-            socket.emit(eventName, adminPayload);
-          }
-          continue;
+          emitAll(await buildPayload(user));
+          return;
         }
       }
       const canRead = await canReadDocument(entry, user, permissionDocument);
       if (!canRead) {
-        logDebug(`[realtime] Skipped ${room} for ${socket.id}: read permission denied`);
-        continue;
+        logDebug(`[realtime] Skipped ${room} for ${socketIds}: read permission denied`);
+        return;
       }
-
-      const payload = await buildPayload(user);
-      if (payload === SKIP_EMISSION) {
-        continue;
-      }
-      socket.emit(eventName, payload);
+      emitAll(await buildPayload(user));
     } catch (error) {
       logger.error(
-        `[realtime] Failed to emit ${eventName} for ${entry.modelName} to socket ${socket.id}: ${error}`
+        `[realtime] Failed to emit ${eventName} for ${entry.modelName} to sockets ${socketIds}: ${error}`
       );
       Sentry.captureException(error);
     }
-  }
+  };
+
+  await runWithConcurrency(Array.from(groups.values()), FAN_OUT_CONCURRENCY, emitToGroup);
 };
 
 /**
@@ -496,6 +575,26 @@ export const emitSyncDeltaForChange = async ({
     method = "create";
   }
 
+  // Without a modelRouter responseHandler (or when the sync config's own handler wins),
+  // the payload cannot depend on the receiving user: serialize it once per change and
+  // reuse it for every group and for the admin-broadcast stream.
+  const isPayloadUserIndependent =
+    Boolean(entry.config.responseHandler) || !entry.options.responseHandler;
+  let sharedData: Promise<unknown> | undefined;
+  const serializeFor = (user: User | undefined): Promise<unknown> => {
+    const serialize = async (): Promise<unknown> => {
+      const syntheticReq = {params: {}, query: {}, user} as unknown as express.Request;
+      return ensureApiId(
+        await serializeSyncPayload({doc: fullDocument, entry, method, req: syntheticReq})
+      );
+    };
+    if (!isPayloadUserIndependent) {
+      return serialize();
+    }
+    sharedData ??= serialize();
+    return sharedData;
+  };
+
   const emitLiveDelta = async (targetStream: string): Promise<void> => {
     const frontierSeq = await computeStableFrontier({stream: targetStream});
     const liveDelta: SyncDelta = {
@@ -511,13 +610,7 @@ export const emitSyncDeltaForChange = async ({
       // C7: tombstone deltas carry no data (only id/seq/deleted); live deltas serialize.
       buildPayload: deleted
         ? () => liveDelta
-        : async (user) => {
-            const syntheticReq = {params: {}, query: {}, user} as unknown as express.Request;
-            const data = ensureApiId(
-              await serializeSyncPayload({doc: fullDocument, entry, method, req: syntheticReq})
-            );
-            return {...liveDelta, data};
-          },
+        : async (user) => ({...liveDelta, data: await serializeFor(user)}),
       entry,
       eventName: "sync:delta",
       fullDocument,
@@ -836,7 +929,9 @@ const openChangeStream = ({
             "clients to resync"
         );
         const hint: SyncResyncHint = {reason: "history_lost"};
-        io.emit(SYNC_RESYNC_EVENT, hint);
+        // Local sockets only: every instance runs its own stream and sends its own hint, so
+        // an app-attached Socket.IO adapter must not multiply it by the instance count.
+        io.local.emit(SYNC_RESYNC_EVENT, hint);
       } else {
         captureResumeToken(stream);
       }

@@ -1011,8 +1011,11 @@ describe("startChangeStreamWatcher", () => {
       const serverEmissions: {event: string; payload: unknown}[] = [];
       return {
         io: {
-          emit: (event: string, payload: unknown) => {
-            serverEmissions.push({event, payload});
+          emit: () => {},
+          local: {
+            emit: (event: string, payload: unknown) => {
+              serverEmissions.push({event, payload});
+            },
           },
           sockets: {adapter: {rooms: new Map()}, sockets: new Map()},
           to: () => ({emit: () => {}}),

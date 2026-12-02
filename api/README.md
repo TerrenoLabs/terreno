@@ -75,22 +75,20 @@ Assuming we have a model:
 
 We can expose this model as an API like this:
 
-    import express from "express";
     import {modelRouter, Permissions} from "@terreno/api";
 
-    const app = express();
-    app.use(
-      "/foods",
-      modelRouter(UserModel, {
-        permissions: {
-          list: [Permissions.IsAny],
-          create: [Permissions.IsAuthenticated],
-          read: [Permissions.IsAny],
-          update: [Permissions.IsOwner],
-          delete: [Permissions.IsAdmin],
-        },
-      })
-    );
+    export const foodRouter = modelRouter("/foods", FoodModel, {
+      permissions: {
+        list: [Permissions.IsAny],
+        create: [Permissions.IsAuthenticated],
+        read: [Permissions.IsAny],
+        update: [Permissions.IsOwner],
+        delete: [Permissions.IsAdmin],
+      },
+    });
+
+Register the router on your `TerrenoApp` with `.register(foodRouter)`, as the quick start below
+does for `userRouter`.
 
 Now we can perform operations on the Food model in a standard REST way. We've also added some permissioning.
 
@@ -126,21 +124,35 @@ You can create your own permissions functions. Check permissions.ts for some exa
 
 ### Email/Password Authentication
 
-Built-in email/password authentication using `passport-local-mongoose`:
+Built-in email/password authentication using `passport-local-mongoose`. This quick start is the
+whole `src/server.ts` of an app scaffolded with `create-terreno-app`, cut down to email/password
+login and one model router:
 
-```typescript
-import {setupServer} from "@terreno/api";
+```typescript title="backend/src/server.ts"
+import {logger, TerrenoApp} from "@terreno/api";
+import type express from "express";
+import {userRouter} from "./api/users";
 import {User} from "./models/user";
+import {connectToMongoDB} from "./utils/database";
 
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    // Your routes here
-  },
+export const start = async (skipListen = false): Promise<express.Application> => {
+  await connectToMongoDB();
+
+  return new TerrenoApp({
+    legacyAuth: true,
+    skipListen,
+    userModel: User,
+  })
+    .register(userRouter)
+    .start();
+};
+
+start().catch((error) => {
+  logger.error(`Fatal error starting server: ${error}`);
 });
 ```
 
-This automatically adds:
+With `legacyAuth: true`, `TerrenoApp` adds:
 - `POST /auth/signup` — User registration
 - `POST /auth/login` — Authentication
 - `POST /auth/refresh_token` — Token refresh
@@ -152,19 +164,21 @@ This automatically adds:
 Add GitHub OAuth login to your API:
 
 ```typescript
-import {githubUserPlugin, setupServer} from "@terreno/api";
+import {githubUserPlugin, TerrenoApp} from "@terreno/api";
 
 // Add GitHub fields to user schema
 userSchema.plugin(githubUserPlugin);
 
-setupServer({
-  userModel: User,
+// GitHub OAuth runs on legacy Passport/JWT auth, so it needs legacyAuth: true
+new TerrenoApp({
   githubAuth: {
+    callbackURL: process.env.GITHUB_CALLBACK_URL!,
     clientId: process.env.GITHUB_CLIENT_ID!,
     clientSecret: process.env.GITHUB_CLIENT_SECRET!,
-    callbackURL: process.env.GITHUB_CALLBACK_URL!,
   },
-});
+  legacyAuth: true,
+  userModel: User,
+}).start();
 ```
 
 **Learn more:** See the [GitHub OAuth how-to guide](https://github.com/TerrenoLabs/terreno/blob/master/docs/how-to/add-github-oauth.md) for complete setup instructions.

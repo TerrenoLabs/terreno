@@ -1100,9 +1100,9 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
-      # generatedApp.compile.test.ts type-checks a scaffolded app against these packages' dist.
+      # generatedApp.compile.test.ts and docSnippets.compile.test.ts type-check a scaffolded app against these packages' dist.
       - compile_packages:
-          packages: api blocks jobs api-health admin-backend ui syncdb admin-frontend
+          packages: api blocks jobs api-health admin-backend ui syncdb admin-frontend admin-spa
       - run:
           name: Lint / compile / test create-terreno-app
           working_directory: ~/project/create-terreno-app

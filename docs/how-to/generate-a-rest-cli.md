@@ -1,6 +1,6 @@
 # Generate a REST CLI from OpenAPI
 
-Run this from an app repo that already serves `/openapi.json` (Terreno `setupServer` does).
+Run this from an app repo that already serves `/openapi.json` (a Terreno `TerrenoApp` backend does).
 
 1. Install the CLI: `bun add -g @terreno/cli` (or `bunx @terreno/cli`).
 2. Generate the wrapper:

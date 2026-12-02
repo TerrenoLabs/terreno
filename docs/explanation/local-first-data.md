@@ -52,6 +52,15 @@ responsive. Reconnects use the same path: when nothing changed, catching up cost
 requests however many collections the app syncs. Collections too large to download whole
 belong in `queryCollections` instead.
 
+## What the server watches
+
+Each API instance with `RealtimeApp` opens one MongoDB change stream. Its `$match` lists
+only the synced collections (every `modelRouter` with a `sync` block), minus the sync
+bookkeeping collections and any `changeStream.ignoredCollections`. Writes to other
+collections (jobs, audit rows, sessions, logs) never reach the stream, so MongoDB does no
+full-document lookup for them. When no collection is synced, no stream is opened. The
+handler still checks the sync registry for every event as a second guard.
+
 ## Tradeoffs
 
 **Gains:** instant UI, offline writes with a durable outbox, simpler screen code, and one write path on the server (sync and REST share `modelRouter`).

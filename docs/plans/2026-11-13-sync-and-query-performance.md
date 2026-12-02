@@ -60,7 +60,7 @@ None — no canvas.
 
 Supporting skills for every task: `terreno:terreno-backend-api`, `terreno:terreno-backend-tests`, `terreno:update-docs`. Each task that changes behaviour adds its own `changelog/unreleased/<name>.md` fragment (format in `changelog/unreleased/README.md`) and updates the docs named in its `Docs:` line in the same commit. Use `bun run --cwd api test:ci` paths or `bun test --only-failures <path>` from `api/`.
 
-- [ ] **T1** — Scope the change stream to synced collections
+- [x] **T1** — Scope the change stream to synced collections
   - Depends on: none
   - Files: api/src/realtime/changeStreamWatcher.ts, api/src/realtime/changeStreamScope.test.ts, changelog/unreleased/change-stream-synced-collections-only.md, docs/explanation/local-first-data.md
   - Criteria:

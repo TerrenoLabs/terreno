@@ -14,7 +14,11 @@ import {
   isAdminBroadcastSocketRoom,
 } from "../sync/adminBroadcastScope";
 import {computeStableFrontier, SyncScopeMove} from "../sync/models";
-import {findSyncEntryByCollectionName, type SyncRegistryEntry} from "../sync/registry";
+import {
+  findSyncEntryByCollectionName,
+  getSyncRegistry,
+  type SyncRegistryEntry,
+} from "../sync/registry";
 import {serializeSyncPayload} from "../sync/serialize";
 import {syncRoomForStream} from "../sync/socketHandlers";
 import {adminBroadcastStream, resolveStreamForDoc} from "../sync/streams";
@@ -126,6 +130,53 @@ export const DEFAULT_IGNORED_COLLECTIONS = [
   "syncscopemoves",
   "synckeys",
 ];
+
+/**
+ * The watcher's aggregation pipeline. It matches only the synced collections (minus the
+ * ignored ones), so MongoDB never does a full-document lookup for writes no client can
+ * receive: jobs, audit rows, sessions, logs. The handler still checks the sync registry
+ * as a second guard.
+ */
+/** @internal */
+export const buildChangeStreamPipeline = ({
+  collections,
+  ignored,
+}: {
+  collections: string[];
+  ignored: string[];
+}): Record<string, unknown>[] => {
+  const ignoredSet = new Set(ignored);
+  return [
+    {
+      $match: {
+        "ns.coll": {$in: collections.filter((name) => !ignoredSet.has(name))},
+        operationType: {$in: ["insert", "update", "replace", "delete"]},
+      },
+    },
+    {
+      $project: {
+        documentKey: 1,
+        fullDocument: 1,
+        ns: 1,
+        operationType: 1,
+        updateDescription: 1,
+      },
+    },
+  ];
+};
+
+/** Collections the watcher must never follow: sync bookkeeping plus the app's own list. */
+const ignoredCollectionNames = (config: ChangeStreamConfig): string[] => [
+  ...DEFAULT_IGNORED_COLLECTIONS,
+  ...(config.ignoredCollections ?? []),
+];
+
+/** Collection names the watcher must follow: every synced collection not ignored. */
+const watchedCollectionNames = (config: ChangeStreamConfig): string[] => {
+  const ignored = new Set(ignoredCollectionNames(config));
+  const names = getSyncRegistry().map((entry) => entry.collectionName);
+  return Array.from(new Set(names)).filter((name) => !ignored.has(name));
+};
 
 /**
  * Map MongoDB change stream operation types to our method names.
@@ -559,28 +610,17 @@ const openChangeStream = ({
   try {
     logInfo("[realtime] Initializing change stream watcher...");
 
-    const ignored = new Set([...DEFAULT_IGNORED_COLLECTIONS, ...(config.ignoredCollections ?? [])]);
+    const collections = watchedCollectionNames(config);
+    if (collections.length === 0) {
+      // Nothing is synced, so no event could reach a client: watching would only cost the
+      // database a cursor.
+      logInfo("[realtime] No synced collections registered; change stream not opened");
+      return;
+    }
 
     const ignoredOps = new Set(config.ignoredOperations ?? []);
 
-    // Build the change stream pipeline
-    const pipeline = [
-      {
-        $match: {
-          "ns.coll": {$nin: Array.from(ignored)},
-          operationType: {$in: ["insert", "update", "replace", "delete"]},
-        },
-      },
-      {
-        $project: {
-          documentKey: 1,
-          fullDocument: 1,
-          ns: 1,
-          operationType: 1,
-          updateDescription: 1,
-        },
-      },
-    ];
+    const pipeline = buildChangeStreamPipeline({collections, ignored: []});
 
     const nativeDb = mongoose.connection.db;
     if (!nativeDb) {

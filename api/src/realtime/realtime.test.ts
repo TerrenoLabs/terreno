@@ -8,10 +8,14 @@
 
 import {afterEach, beforeEach, describe, expect, it, mock} from "bun:test";
 import express from "express";
-import mongoose from "mongoose";
+import mongoose, {type Model, model, Schema} from "mongoose";
 import type {Server} from "socket.io";
 
+import type {ModelRouterOptions} from "../api";
+import {createdUpdatedPlugin, isDeletedPlugin} from "../plugins";
 import {clearAdminBroadcastScopes, registerAdminBroadcastScope} from "../sync/adminBroadcastScope";
+import {clearSyncRegistry, registerSync} from "../sync/registry";
+import {syncPlugin} from "../sync/syncSeqPlugin";
 import {
   type AuthorizedEmitEntry,
   emitPayloadToAuthorizedRoom,
@@ -42,6 +46,46 @@ interface MockRoomSocket {
 
 const setConnectionDb = (db: unknown): void => {
   (mongoose.connection as unknown as {db: unknown}).db = db;
+};
+
+// The watcher only opens a stream for synced collections, so the mock-db watcher tests
+// register these two (the second stands in for a collection the config ignores).
+const makeSyncedSchema = (collection?: string): Schema => {
+  const schema = new Schema(
+    {name: {description: "Name", type: String}},
+    collection ? {collection} : {}
+  );
+  schema.plugin(isDeletedPlugin);
+  schema.plugin(createdUpdatedPlugin);
+  schema.plugin(syncPlugin);
+  return schema;
+};
+const RtWatchedModel = model("RtWatched", makeSyncedSchema());
+const RtAuditLogModel = model("RtAuditLog", makeSyncedSchema("audit_logs"));
+
+const registerWatchedModels = (): void => {
+  const options = {
+    permissions: {
+      create: [() => true],
+      delete: [() => true],
+      list: [() => true],
+      read: [() => true],
+      update: [() => true],
+    },
+  } as unknown as ModelRouterOptions<unknown>;
+  clearSyncRegistry();
+  registerSync({
+    config: {scope: {type: "broadcast"}},
+    model: RtWatchedModel as unknown as Model<unknown>,
+    options,
+    routePath: "/rtWatched",
+  });
+  registerSync({
+    config: {scope: {type: "broadcast"}},
+    model: RtAuditLogModel as unknown as Model<unknown>,
+    options,
+    routePath: "/rtAuditLogs",
+  });
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -692,10 +736,12 @@ describe("startChangeStreamWatcher", () => {
 
   beforeEach(() => {
     originalDb = mongoose.connection.db;
+    registerWatchedModels();
   });
 
   afterEach(async () => {
     setConnectionDb(originalDb);
+    clearSyncRegistry();
     // Ensure the watcher is stopped between tests
     const {stopChangeStreamWatcher: stop} = await import("./changeStreamWatcher.js");
     await stop();
@@ -819,14 +865,13 @@ describe("startChangeStreamWatcher", () => {
 
     startChangeStreamWatcher(io, {ignoredCollections: ["audit_logs"]}, true);
 
-    // Verify the pipeline passed to watch includes the ignored collections
+    // Ignored collections (defaults plus config) are subtracted from the synced list.
     const pipeline = (mockDb.watch.mock.calls[0] as unknown[])[0] as {
-      $match: {"ns.coll": {$nin: string[]}};
+      $match: {"ns.coll": {$in: string[]}};
     }[];
-    const matchStage = pipeline[0].$match;
-    expect(matchStage["ns.coll"].$nin).toContain("audit_logs");
-    expect(matchStage["ns.coll"].$nin).toContain("socketio");
-    expect(matchStage["ns.coll"].$nin).toContain("sessions");
+    expect(pipeline[0].$match["ns.coll"]).toEqual({
+      $in: [RtWatchedModel.collection.collectionName],
+    });
   });
 
   it("respects ignoredOperations config", async () => {
@@ -1094,6 +1139,14 @@ describe("startChangeStreamWatcher", () => {
 });
 
 describe("stopChangeStreamWatcher", () => {
+  beforeEach(() => {
+    registerWatchedModels();
+  });
+
+  afterEach(() => {
+    clearSyncRegistry();
+  });
+
   it("closes and nullifies the active watcher", async () => {
     const mockStream = {
       close: mock(async () => {}),

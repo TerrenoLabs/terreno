@@ -58,6 +58,7 @@ import {
   validateModelRequestBody,
   validateQueryParams,
 } from "./openApiValidator";
+import {applyOwnerListScope} from "./ownerListScope";
 import {checkPermissions, permissionMiddleware, type RESTPermissions} from "./permissions";
 import type {PopulatePath} from "./populate";
 import {resolveModelRouterAccess, validateAccessWriteBody} from "./rbac/modelRouterAccess";
@@ -198,6 +199,12 @@ export interface ModelRouterOptions<T> {
    * You can transform the given query params by returning different values.
    * If the query is acceptable as-is, return `query` as-is.
    */
+  /**
+   * When `permissions.list` contains `Permissions.IsOwner` and there is no `queryFilter` or
+   * `access`, list is scoped to the caller's own rows (admins see all). Set `false` to return
+   * every row. Defaults to `true`.
+   */
+  ownerScopedList?: boolean;
   queryFilter?: (
     user?: RegisteredUser,
     query?: Record<string, unknown>
@@ -780,6 +787,8 @@ export function modelRouter<T>(
     model = pathOrModel;
     options = modelOrOptions as ModelRouterOptions<T>;
   }
+
+  options = applyOwnerListScope(model, options);
 
   // Pathless MCP only — when a route path is present, registerCollection below
   // owns the catalog entry and MCP shares that routePath key.

@@ -154,7 +154,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: the dev JSONL log that `terreno-mcp-local` `read_logs` reads carries the same line → covered by the first case (same logger call)
   - Docs: the reference paragraph and the agent rule (`.rulesync/rules/api/02-logging-tracing.md`) are written in T16
   - Test skills: terreno-backend-tests
-- [ ] **T3** — Scope list to the owner when list uses IsOwner without a filter
+- [x] **T3** — Scope list to the owner when list uses IsOwner without a filter
   - Depends on: none
   - Files: api/src/ownerListScope.ts, api/src/ownerListScope.test.ts, api/src/api.ts, changelog/unreleased/owner-scoped-list.md
   - Criteria: when a router's `permissions.list` contains `Permissions.IsOwner`, it has no `queryFilter` and no `access`, `ownerScopedList` is not `false`, and the model has an `ownerId` path, `_buildModelRouter` sets `options.queryFilter` to the owner list filter before its `replaceCollectionOptions` call (`api/src/api.ts:805`), so the collection registry, sync and MCP read the scoped options. Registration logs one `logger.info` naming the model and the opt-out. A model with no `ownerId` path is left unscoped with one `logger.warn`. A router whose `read`, `update` or `delete` uses `IsOwner` or `IsOwnerOrReadOnly`, whose `list` is non-empty and has no owner permission, and that has no `queryFilter` or `access`, logs one `logger.warn` at registration saying list returns every owner's rows; its behaviour does not change (the audit's wider recommendation, kept as a warning because public lists are a legitimate design).

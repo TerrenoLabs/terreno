@@ -160,7 +160,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests (CLI tests follow `cli/src/commands.test.ts`: `runCli` with an injected `CliIo`)
   - Docs: `docs/reference/cli.md` gains a `dev` section.
 
-- [ ] **T2** — Start a persistent replica-set Mongo from `terreno dev` when none is reachable
+- [x] **T2** — Start a persistent replica-set Mongo from `terreno dev` when none is reachable
   - Depends on: T1, T6
   - Ordering note: T6 also writes `cli/package.json`
   - Files: cli/src/dev/mongo.ts, cli/src/dev/mongo.test.ts, cli/src/commands/dev.ts, cli/src/commands/dev.test.ts, cli/src/help.ts, cli/package.json, cli/e2e/devSmoke.ts, example-backend/package.json, .gitignore, docs/reference/cli.md, docs/testing/e2e/cli.md, docs/testing/e2e.md

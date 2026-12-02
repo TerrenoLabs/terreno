@@ -1,5 +1,7 @@
 import {spawn as nodeSpawn} from "node:child_process";
 
+import type {CliIo} from "../io";
+
 export interface SpawnOptions {
   command: string[];
   cwd: string;
@@ -13,6 +15,13 @@ export interface SpawnedProcess {
 }
 
 export interface DevDeps {
+  /** Replaces the MongoDB step; tests inject a stub so they never touch a database. */
+  ensureMongo?: (options: {
+    dataDir: string;
+    io: CliIo;
+    spawn: (options: SpawnOptions) => SpawnedProcess;
+    uri: string;
+  }) => Promise<{managed: boolean; stop: () => Promise<void>; uri: string}>;
   fetch: typeof fetch;
   onSignal: (handler: (signal: string) => void) => () => void;
   sleep: (ms: number) => Promise<void>;

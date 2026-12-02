@@ -56,7 +56,7 @@
     "build:vercel": "bun build src/app.ts --outdir ./dist-vercel --target node --define 'process.env.NODE_ENV=\"production\"' --banner '// Vercel Express preset entry marker (its detection scans for: import \"express\")'",
     "compile": "tsc",
     "compile:watch": "tsc -w",
-    "dev": "PORT=4000 bun run --watch src/index.ts",
+    "dev": "bun run --watch src/index.ts",
     "format": "biome format --write .",
     "jobs:worker": "bun run src/jobsWorker.ts",
     "lint": "biome check .",

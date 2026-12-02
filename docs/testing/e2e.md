@@ -214,7 +214,7 @@ and the smoke's measured time. Every smoke's budget is 30 s, excluding the build
 | [`@terreno/api`](e2e/api.md) | `api/e2e/smoke.ts` | http | 5–10 s |
 | [`@terreno/api-health`](e2e/api-health.md) | `api-health/e2e/smoke.ts` | http | 2 s |
 | [`@terreno/blocks`](e2e/blocks.md) | `blocks/e2e/smoke.ts` | process | 1–1.5 s |
-| [`@terreno/cli`](e2e/cli.md) | `cli/e2e/smoke.ts` | process | 2 s |
+| [`@terreno/cli`](e2e/cli.md) | `cli/e2e/smoke.ts`, `cli/e2e/devSmoke.ts` (`dev:smoke`) | process | 2 s, minutes |
 | [`@terreno/comms`](e2e/comms.md) | `comms/e2e/smoke.ts` | http | 5–6.5 s |
 | [`create-terreno-app`](e2e/create-terreno-app.md) | `create-terreno-app/e2e/smoke.ts` | process, http | ~21 s |
 | [demo](e2e/demo.md) | `demo/e2e/smoke.spec.ts` | browser | 7.5–8 s |

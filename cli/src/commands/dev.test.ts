@@ -67,6 +67,11 @@ describe("terreno dev", () => {
   };
 
   const deps = () => ({
+    ensureMongo: async (options: {uri: string}) => ({
+      managed: false,
+      stop: async (): Promise<void> => {},
+      uri: options.uri,
+    }),
     fetch: stubFetch(async (input) => {
       fetchUrls.push(String(input));
       if (healthyAfter >= 0 && fetchUrls.length >= healthyAfter) {

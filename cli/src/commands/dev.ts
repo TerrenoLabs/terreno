@@ -2,6 +2,7 @@ import {existsSync, readFileSync} from "node:fs";
 import path from "node:path";
 
 import {parseEnvFile} from "../dev/envFile";
+import {defaultMongoDeps, defaultMongoUri, ensureDevMongo, mongoHostPort} from "../dev/mongo";
 import {type DevDeps, processDeps, type SpawnedProcess} from "../dev/processes";
 import type {CliIo} from "../io";
 import {flagBoolean, flagString, type ParsedArgs} from "../parseArgs";
@@ -10,6 +11,8 @@ const DEFAULT_PORT = "4000";
 const WEB_URL = "http://localhost:8082";
 const HEALTH_INTERVAL_MS = 500;
 const HEALTH_TIMEOUT_MS = 60_000;
+const STOP_RETRY_MS = 2_000;
+const STOP_KILL_MS = 10_000;
 
 type DevEvent = {code: number; kind: "exit"} | {kind: "signal"};
 
@@ -83,7 +86,33 @@ export const runDevCommand = async (
 
   const port = io.env.PORT || readEnvFile(backendDir).PORT || DEFAULT_PORT;
   const apiUrl = `http://localhost:${port}`;
-  const baseEnv = childEnv(io.env);
+  const dataDir = path.resolve(
+    io.cwd,
+    flagString(parsed.flags, "data-dir") ?? path.join(".terreno", "dev")
+  );
+  const mongoUri =
+    io.env.MONGO_URI || readEnvFile(backendDir).MONGO_URI || defaultMongoUri(backendDir);
+
+  let mongo: Awaited<ReturnType<typeof ensureDevMongo>>;
+  try {
+    mongo = deps.ensureMongo
+      ? await deps.ensureMongo({dataDir, io, spawn: deps.spawn, uri: mongoUri})
+      : await ensureDevMongo({
+          dataDir,
+          deps: defaultMongoDeps(deps.spawn),
+          io,
+          uri: mongoUri,
+        });
+  } catch (error) {
+    io.stderr(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+  io.stdout(
+    mongo.managed
+      ? `Started MongoDB at ${mongoHostPort(mongo.uri)} (data in ${path.join(dataDir, "mongo")})`
+      : `Using MongoDB at ${mongoHostPort(mongo.uri)}`
+  );
+  const baseEnv: Record<string, string> = {...childEnv(io.env), MONGO_URI: mongo.uri};
 
   const children: Array<{exited: Promise<number>; name: string; proc: SpawnedProcess}> = [];
   const killed = new Set<SpawnedProcess>();
@@ -123,6 +152,22 @@ export const runDevCommand = async (
       }
       killed.add(proc);
       proc.kill("SIGTERM");
+    }
+    // A child can swallow SIGTERM while it boots, so repeat it, then force the exit.
+    const live = children.filter(({proc}) => killed.has(proc));
+    let allExited = false;
+    const done = Promise.all(live.map((child) => child.exited)).then(() => {
+      allExited = true;
+    });
+    for (let waited = 0; !allExited; waited += STOP_RETRY_MS) {
+      await Promise.race([done, new Promise((resolve) => setTimeout(resolve, STOP_RETRY_MS))]);
+      if (allExited) {
+        break;
+      }
+      const signal = waited + STOP_RETRY_MS >= STOP_KILL_MS ? "SIGKILL" : "SIGTERM";
+      for (const {proc} of live) {
+        proc.kill(signal);
+      }
     }
     await Promise.all(children.map((child) => child.exited));
   };
@@ -180,5 +225,6 @@ export const runDevCommand = async (
   } finally {
     cancelled = true;
     unsubscribe();
+    await mongo.stop();
   }
 };

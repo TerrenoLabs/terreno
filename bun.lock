@@ -332,6 +332,8 @@
         "@terreno/mcp": "workspace:*",
         "@terreno/syncdb": "workspace:*",
         "create-terreno-app": "workspace:*",
+        "mongodb": "catalog:",
+        "mongodb-memory-server-core": "^11.3.0",
       },
       "devDependencies": {
         "@biomejs/biome": "catalog:",

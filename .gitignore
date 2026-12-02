@@ -81,6 +81,7 @@ website/node_modules/
 
 .claude/worktrees/
 .terreno-skills-sync/
+.terreno/dev/
 .terreno/pipeline/
 .terreno/scan/
 .terreno/ci-bench/

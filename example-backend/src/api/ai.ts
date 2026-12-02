@@ -4,6 +4,7 @@ import {
   addGptHistoryRoutes,
   addGptRoutes,
   addMcpRoutes,
+  createTraceId,
   createVertexProvider,
   FileStorageService,
   GptHistory,
@@ -13,6 +14,7 @@ import {
   listGeminiApiModels,
   MCPService,
   normalizeVertexModelId,
+  resolveAiService,
   TemperaturePresets,
   type TerrenoVertexProvider,
   verifyVertexModelsEnabled,
@@ -153,6 +155,13 @@ export const configureVertexAccess = (
   check: ((req: express.Request) => Promise<boolean>) | undefined
 ): void => {
   vertexAccessCheck = check;
+};
+
+/** Clears the cached Vertex provider, AI service, and access check so a test can change env. */
+export const resetAiRouteStateForTests = (): void => {
+  vertexProviderInstance = undefined;
+  aiServiceInstance = undefined;
+  vertexAccessCheck = undefined;
 };
 
 /**
@@ -306,6 +315,11 @@ export const aiModelsRouter = modelRouter("/ai", GptHistory, {
   },
   permissions: disabledCrud,
 });
+
+/** Replaces the cached server AIService; `undefined` makes the next call re-read the environment. */
+export const setAiService = (service: AIService | undefined): void => {
+  aiServiceInstance = service;
+};
 
 export const getAiService = (): AIService | undefined => {
   if (aiServiceInstance) {
@@ -820,43 +834,39 @@ export const addAiRoutes = (
         data: {
           properties: {
             output: {type: "string"},
+            traceId: {
+              description: "Trace id of this run, for POST /ai/observability/traces/{id}/feedback",
+              type: "string",
+            },
           },
           type: "object",
         },
       })
       .build(),
     asyncHandler(async (req, res) => {
-      const requestApiKey = req.header("x-ai-api-key");
-      if (!requestApiKey && aiService && !(await canUseServerModel(req))) {
-        throw new APIError({
-          status: 403,
-          title:
-            "Server AI models are not available to this account. Send your own API key instead.",
-        });
-      }
-      const effectiveAiService = requestApiKey
-        ? new AIService({model: createModelFromKey(requestApiKey)})
-        : aiService;
-      if (!effectiveAiService) {
-        throw new APIError({
-          status: 503,
-          title:
-            "Configure GOOGLE_VERTEX_PROJECT or GEMINI_API_KEY, or save a Gemini API key in Profile",
-        });
-      }
+      // Without a server model or the user's key, the scripted demo model keeps the
+      // summarize → trace → feedback loop runnable (as chat does).
+      const effectiveAiService =
+        (await resolveAiService(req, {
+          aiService,
+          canUseServerModel,
+          createModelFn: createModelFromKey,
+        })) ?? createDemoAgentService();
       const text = (req.body as {text?: string}).text?.trim();
       if (!text) {
         throw new APIError({status: 400, title: "text is required"});
       }
+      const traceId = createTraceId();
       const output = await effectiveAiService.generateText({
         prompt: text,
         promptLabel: "production",
         promptName: EXAMPLE_SUMMARIZE_PROMPT_NAME,
         sessionId: req.header("x-ai-session-id"),
         temperature: TemperaturePresets.LOW,
+        traceId,
         userId: req.user?._id,
       });
-      return res.json({data: {output}});
+      return res.json({data: {output, traceId}});
     }),
   ]);
 

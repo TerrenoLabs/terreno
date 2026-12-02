@@ -77,4 +77,4 @@ None.
 
 ## Sign-off
 
-Status: approved 2026-10-18 (tap: #1576, #1577, #1578)
+Status: approved 2026-10-18 (tap: #1576, #1577, #1578); complete — shipped in #1592 (verified 2026-11-30)

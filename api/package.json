@@ -13,7 +13,6 @@
     "@modelcontextprotocol/node": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "@sentry/bun": "catalog:",
-    "@terreno/test": "workspace:*",
     "@thream/socketio-jwt": "catalog:",
     "@types/qs": "catalog:",
     "ajv": "8.20.0",
@@ -52,6 +51,7 @@
     "@biomejs/biome": "catalog:",
     "@modelcontextprotocol/client": "catalog:",
     "@terreno/syncdb": "workspace:*",
+    "@terreno/test": "workspace:*",
     "@types/bun": "catalog:",
     "@types/cors": "^2.8.17",
     "@types/express": "catalog:",
@@ -77,9 +77,12 @@
       "default": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./expressUser": {
+      "types": "./types/expressUser.d.ts"
+    },
     "./sentry": {
-      "default": "./dist/sentryV10DataCollection.js",
-      "types": "./dist/sentryV10DataCollection.d.ts"
+      "default": "./dist/sentry.js",
+      "types": "./dist/sentry.d.ts"
     },
     "./testing": {
       "default": "./dist/tests.js",
@@ -95,7 +98,11 @@
     "CHANGELOG.md",
     "dist/**/*",
     "src/**/*",
-    ".ai/**/*"
+    "types/**/*",
+    ".ai/**/*",
+    "!src/**/*.test.ts",
+    "!src/**/__snapshots__/**",
+    "!src/tests/fixtures/**"
   ],
   "homepage": "https://github.com/TerrenoLabs/terreno#readme",
   "keywords": [
@@ -108,12 +115,16 @@
   "main": "dist/index.js",
   "name": "@terreno/api",
   "peerDependencies": {
+    "@terreno/test": "workspace:*",
     "ioredis": "^5.11.0",
     "mongoose": "^8.0.0 || ^9.0.0",
     "passport-local-mongoose": "catalog:",
     "zod": "^4.3.6"
   },
   "peerDependenciesMeta": {
+    "@terreno/test": {
+      "optional": true
+    },
     "ioredis": {
       "optional": true
     },
@@ -141,16 +152,16 @@
     "lint:unsafefix": "biome check --fix --unsafe ./src",
     "load": "bun src/sync/loadHarness.ts",
     "smoke": "bun e2e/smoke.ts",
-    "test": "bun ../scripts/test-shards.ts -- --update-snapshots",
-    "test:agent": "AGENT=1 bun ../scripts/test-shards.ts -- --only-failures",
+    "test": "bun ../scripts/test-shards.ts --isolated -- --update-snapshots",
+    "test:agent": "AGENT=1 bun ../scripts/test-shards.ts --isolated -- --only-failures",
     "test:cache:clean": "bun ./src/tests/mongoTestSetup.ts clean",
     "test:cache:setup": "bun ./src/tests/mongoTestSetup.ts setup",
     "test:cache:status": "bun ./src/tests/mongoTestSetup.ts status",
-    "test:ci": "bun ../scripts/test-shards.ts",
+    "test:ci": "bun ../scripts/test-shards.ts --isolated --",
     "test:coverage": "bun run ../scripts/check-coverage.ts",
     "typecheck": "tsc -p tsconfig.typecheck.json",
     "updateSnapshot": "bun test --update-snapshots"
   },
   "types": "dist/index.d.ts",
-  "version": "58.0.6"
+  "version": "58.3.2"
 }

@@ -23,7 +23,15 @@ export {
 } from "./AdminProvider";
 export {AdminRefField, type AdminRefFieldProps} from "./AdminRefField";
 export {AdminRolesField} from "./AdminRolesField";
-export {AdminRolesList} from "./AdminRolesList";
+export {
+  AdminRolesList,
+  type AdminRolesListProps,
+  descriptionFor,
+  PermissionActionLabel,
+  type PermissionActionLabelProps,
+  type RoleActionVisibility,
+  type RoleActionVisibilityArgs,
+} from "./AdminRolesList";
 export {AdminScreenPage, type AdminScreenPageProps} from "./AdminScreenPage";
 export {AdminScreenRouter, type AdminScreenRouterProps} from "./AdminScreenRouter";
 export {AdminScriptList} from "./AdminScriptList";
@@ -189,6 +197,10 @@ export {
   useAdminModelApi,
 } from "./useAdminModelApi";
 export {
+  normalizeStatementDescriptions,
+  type StatementDescriptions,
+} from "./useAdminRoles";
+export {
   type AdminRpcQueryState,
   unwrapAdminEnvelope,
   useAdminRpc,
@@ -239,7 +251,14 @@ export {
   HARNESS_ADMIN_WIDGETS,
   HarnessApprovalsScreenWidget,
 } from "./widgets/harness/HarnessApprovalsScreenWidget";
+export {HarnessRuns, type HarnessRunsProps} from "./widgets/harness/HarnessRuns";
+export {HarnessRunsScreenWidget} from "./widgets/harness/HarnessRunsScreenWidget";
 export type {HarnessApprovalRow} from "./widgets/harness/harnessApprovalTypes";
+export {
+  type HarnessResolveAction,
+  type HarnessRunRow,
+  useHarnessRuns,
+} from "./widgets/harness/useHarnessRuns";
 export {homeWidgetUrls} from "./widgets/homeWidgetUrls";
 export {ModelsGridWidget} from "./widgets/ModelsGridWidget";
 export {RecentActivityWidget} from "./widgets/RecentActivityWidget";

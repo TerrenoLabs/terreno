@@ -60,6 +60,9 @@ const listParams = (args: TraceListQueryArgs): Record<string, unknown> => {
   if (args.sessionId.trim()) {
     params.sessionId = args.sessionId.trim();
   }
+  if (args.tag.trim()) {
+    params.tag = args.tag.trim();
+  }
   if (args.status) {
     params.status = args.status;
   }
@@ -74,6 +77,15 @@ const listParams = (args: TraceListQueryArgs): Record<string, unknown> => {
   }
   if (args.sensitive !== undefined) {
     params.sensitive = args.sensitive;
+  }
+  if (args.thumbs) {
+    params.thumbs = args.thumbs;
+  }
+  if (args.signal) {
+    params.signal = args.signal;
+  }
+  if (args.hasComment !== undefined) {
+    params.hasComment = args.hasComment;
   }
   return params;
 };

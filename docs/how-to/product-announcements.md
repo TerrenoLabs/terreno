@@ -37,7 +37,7 @@ new AnnouncementsApp({
 });
 ```
 
-For Flourish-style surfaces on one collection:
+For an app that shows staff and patient announcements from one collection:
 
 | Audience | Typical `displayMode` | `acknowledgementPolicy` |
 |----------|----------------------|-------------------------|

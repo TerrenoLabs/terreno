@@ -1,6 +1,6 @@
 # Implementation Plan: Durable agent harness (`@terreno/ai/harness`)
 
-**Status:** Approved  
+**Status:** In progress — Phase 1 (#1502) and Phase 2 (runners in #1516, Runs admin screen in #1768) shipped; Phases 3–5 remain  
 **Roadmap:** Area=`ai`, Target=`Next`, Impact=`Feature`  
 **Branch:** `durable-agent-harness` (stacked on `cursor/ai-observability-ip-64ca`)  
 **Owner:** unassigned  

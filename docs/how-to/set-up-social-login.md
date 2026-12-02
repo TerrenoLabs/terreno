@@ -98,9 +98,11 @@ https://<backend that owns the callbacks>/api/auth/callback/<provider>
 | Stage | Backend that owns the callbacks | Example |
 | --- | --- | --- |
 | Local dev (Google and GitHub only) | `http://localhost:4000` | `http://localhost:4000/api/auth/callback/github` |
-| Preview first ([below](#register-on-a-preview-first)) | The preview's Cloud Run tag URL | `https://pr-1613---terreno-backend-example-7knxlrnpqq-uc.a.run.app/api/auth/callback/google` |
-| Stable before the domain move | The Cloud Run URL | `https://terreno-backend-example-7knxlrnpqq-uc.a.run.app/api/auth/callback/google` |
+| Preview first ([below](#register-on-a-preview-first)) | The preview's Cloud Run tag URL | `https://pr-1613---<backend-host>/api/auth/callback/google` |
+| Stable before the domain move | The Cloud Run URL | `https://<backend-host>/api/auth/callback/google` |
 | Stable after the move | `api.<domain>` | `https://api.<domain>/api/auth/callback/google` |
+
+`<backend-host>` is the backend Cloud Run service's `*.run.app` host.
 
 - During the move, register both stable URLs, and drop the Cloud Run one afterwards
   ([below](#move-stable-onto-one-domain)).
@@ -119,9 +121,9 @@ then, let one preview own the callbacks:
 1. **Name the preview.** In CircleCI, Organization Settings → Contexts → `terreno-gcp`, add
    `OAUTH_CALLBACK_TAG` = `pr-<n>`.
 2. **Register every provider** ([below](#register-each-provider)) with the preview's backend,
-   `https://pr-<n>---terreno-backend-example-7knxlrnpqq-uc.a.run.app`, as the callback host.
+   `https://pr-<n>---<backend-host>`, as the callback host.
    For Apple, list both preview hosts under Domains:
-   `pr-<n>---terreno-backend-example-7knxlrnpqq-uc.a.run.app` and
+   `pr-<n>---<backend-host>` and
    `pr-<n>--terreno-frontend.netlify.app`.
 3. **Add the secrets** ([below](#store-the-secrets)).
 4. **Redeploy the preview.** Approve the PR's `approve` hold in CircleCI (or rerun its

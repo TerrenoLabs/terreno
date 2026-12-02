@@ -30,7 +30,6 @@ import {
   SyncApp,
   syncConsents,
   TerrenoApp,
-  type UserModel as TerrenoAuthUserModel,
   VersionCheckPlugin,
 } from "@terreno/api";
 import {HealthApp} from "@terreno/api-health";
@@ -154,7 +153,7 @@ export const start = async (
   await access.roles.seedDefaults();
   await backfillAdmins({
     access,
-    userModel: User as unknown as TerrenoAuthUserModel,
+    userModel: User,
     wetRun: process.env.RBAC_BACKFILL_ADMINS === "true",
   });
 
@@ -213,15 +212,38 @@ export const start = async (
         level: Configuration.get<string>("LOGGING_LEVEL") as "debug" | "info" | "warn" | "error",
         logRequests: Boolean(!isDeployed),
       },
-      // Opt-in OAuth for remote MCP clients; consent runs on the admin SPA's built-in screen.
+      // Opt-in OAuth for remote MCP clients with the read/write grant presets. Consent runs on
+      // MCP_OAUTH_CONSENT_URL (example-frontend's /oauth/consent in e2e), defaulting to the admin
+      // SPA's built-in screen. MCP_OAUTH_CIMD=true also accepts Claude's published identity and
+      // serves the API's own consent page (password + TOTP, admins only), which needs Better Auth.
       mcpOAuth:
         process.env.MCP_OAUTH_ENABLED === "true" && process.env.PUBLIC_API_URL
           ? {
               allowedRedirectHosts: ["claude.ai", "chatgpt.com", "localhost", "127.0.0.1"],
-              consentUrl: `${process.env.PUBLIC_API_URL}/console/oauth/consent`,
+              consentUrl:
+                process.env.MCP_OAUTH_CONSENT_URL ??
+                `${process.env.PUBLIC_API_URL}/console/oauth/consent`,
               dynamicClientRegistration: true,
               enabled: true,
+              grants: "readWrite",
+              // Runtime switch: Configuration > mcp.oauthEnabled, no restart. Defaults to on.
+              isEnabled: async () =>
+                (await AppConfiguration.getConfig("mcp.oauthEnabled")) !== false,
               issuer: process.env.PUBLIC_API_URL,
+              ...(process.env.MCP_OAUTH_CIMD === "true"
+                ? {
+                    clientIdMetadataDocuments: {
+                      allowedClientIds: [
+                        "https://claude.ai/oauth/mcp-oauth-client-metadata",
+                        "https://claude.ai/oauth/claude-code-client-metadata",
+                      ],
+                      // Runtime switch: Configuration > mcp.claudeIdentityEnabled. Defaults to on.
+                      isEnabled: async () =>
+                        (await AppConfiguration.getConfig("mcp.claudeIdentityEnabled")) !== false,
+                    },
+                    consent: {mode: "builtin", requireAdmin: true},
+                  }
+                : {}),
             }
           : undefined,
       mcpRequestLog: {enabled: true, retentionDays: 30},
@@ -239,7 +261,7 @@ export const start = async (
       // Maestro log in many times from one IP, so the limiter is off there.
       rateLimit: isDeployed ? {trustProxy: 1} : false,
       skipListen,
-      userModel: User as unknown as TerrenoAuthUserModel,
+      userModel: User,
     }).configure(AppConfiguration);
 
     registerUsersTodoStatusTool();
@@ -254,7 +276,7 @@ export const start = async (
     if (betterAuthConfig) {
       const betterAuthApp = new BetterAuthApp({
         config: betterAuthConfig,
-        userModel: User as unknown as TerrenoAuthUserModel,
+        userModel: User,
       });
       terraApp.register(betterAuthApp);
       // Vertex is limited to users signed in with a Google Workspace account on an allowed domain.
@@ -267,7 +289,7 @@ export const start = async (
     }
 
     terraApp
-      .register(rbacRouter({access, userModel: User as unknown as TerrenoAuthUserModel}))
+      .register(rbacRouter({access, userModel: User}))
       .register(createOpenApiAwareRouteRegistration(addAiRoutes))
       .register(aiModelsRouter)
       .register(settingsRouter)
@@ -319,7 +341,7 @@ export const start = async (
         debug: websocketsDebug,
         // Required by the tenant-scoped `projects` sync stream: socket authorization
         // must load the persisted user id before Membership-based tenant streams resolve.
-        userModel: User as unknown as TerrenoAuthUserModel,
+        userModel: User,
       });
       terraApp.register(realtimeApp);
     } else {
@@ -493,6 +515,8 @@ export const start = async (
             }
             return new AIService({model});
           },
+          // Thumbs-down feedback queues for the human evaluator the boot seed installs.
+          feedbackReview: {evaluatorName: "correctness-human"},
           plugins: [createLocalObservabilityPlugin()],
           priceMap: parseObservabilityPriceMap(process.env.AI_OBS_PRICE_MAP_JSON),
           requestAiServiceFactory: ({apiKey, modelId}) => {

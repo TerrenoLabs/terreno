@@ -866,16 +866,18 @@ invalidates the list it just changed. The two SSE routes are plain Express route
 
 | Method | Path | Permissions | Behavior |
 | --- | --- | --- | --- |
+| GET | `/harness/tasks` | Admin | Paginated list (`{data, limit, more, page, total}`), newest first (`sort: -created`), without `lease`. Filters: `status`, `rootTaskId` (the root and every task it owns; a root's `rootTaskId` is its own `_id`), `name`, `_id`. Non-admins get 405 with no data: task `input` and `state` can hold PHI, so owners read their own tasks by id only. |
 | GET | `/harness/tasks/:id` | Owner (`userId`) or admin | One task, without `lease` (the fencing token stays on the server). Others: 403. |
 | POST | `/harness/tasks/:id/abort` | Owner or admin | Body `{reason}` (required, non-blank). Runs `harness.abort` with the caller as `userId`; returns the aborted task. |
 | POST | `/harness/tasks/:id/resolveInterrupted` | Admin | Body `{action: "retry" \| "abort" \| "complete", reason, result?}`. Runs `harness.resolveInterrupted` with the caller as `userId`; returns the task. |
 | GET | `/harness/tasks/:id/events` | Owner or admin | SSE for the task and its descendants. See [Event stream (SSE)](#event-stream-sse). |
-| GET (list) / POST / PATCH / DELETE | `/harness/tasks[/:id]` | — | 405. |
+| POST / PATCH / DELETE | `/harness/tasks[/:id]` | — | 405. |
 
 | Status | When |
 | --- | --- |
 | 400 | Missing or blank `reason`, unknown `action`, unknown keys. |
 | 403 | abort: neither owner nor admin. resolveInterrupted: not an admin. |
+| 405 | list: not an admin. |
 | 404 | resolveInterrupted `retry`: the task's `name@version` is no longer registered (`"harness-not-registered"`). |
 | 409 | abort: the task already ended (`code: "harness-task-terminal"`). resolveInterrupted: the task is not `interrupted` (`"harness-task-not-interrupted"`), or `retry` on a task being aborted (`"harness-task-aborting"`). Either route: lost a commit race on a task that has not ended (`"harness-commit-conflict"`); retry the request. |
 

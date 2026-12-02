@@ -1,7 +1,7 @@
 # Implementation Plan: modelRouter Actions
 
-**Status:** Deferred
-**Closed:** 2026-08-20 — Not pursued; custom `endpoints` callbacks remain the supported pattern for non-CRUD routes.
+**Status:** Complete — shipped in #715 (`instanceActions` / `collectionActions` in `api/src/actions.ts`)
+**Closed:** 2026-08-20 deferral reversed — shipped in #715; actions are the preferred pattern since #1311.
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1097
 
 ## Goal

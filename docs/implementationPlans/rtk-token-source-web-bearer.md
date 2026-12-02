@@ -242,5 +242,5 @@ Open risks: the one-time token travels in a URL fragment, which servers, access 
 
 ## Sign-off
 
-Status: approved 2026-10-20
+Status: approved 2026-10-20; complete — shipped in #1604 (`@terreno/rtk` later removed in 58) (verified 2026-11-30)
 Cut: 3 rounds (the third on the D4 tasks), 28 findings: 26 fixed, 1 moved to questions then decided (social OAuth → Q5 → D4), 1 rebutted in part (round 1 F11: the slice-snippet fixes stay, because distill must resolve docs that contradict the code in the affected area)

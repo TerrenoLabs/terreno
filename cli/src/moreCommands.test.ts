@@ -1,4 +1,5 @@
 import {describe, expect, it} from "bun:test";
+import {existsSync} from "node:fs";
 import {mkdtemp, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -176,5 +177,120 @@ describe("additional command branches", () => {
     expect(code).toBe(0);
     expect(io.stdoutLines.join("\n")).toContain("ok");
     await rm(dir, {force: true, recursive: true});
+  });
+});
+
+describe("terreno bootstrap mcp", () => {
+  it("refuses the app-only Expo flags and writes nothing", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "terreno-cli-mcp-"));
+    const io = createIo(dir);
+    const out = join(dir, "mcp");
+    expect(
+      await runCli(
+        [
+          "bootstrap",
+          "mcp",
+          "--name",
+          "my-mcp",
+          "--display-name",
+          "My MCP",
+          "--dir",
+          out,
+          "--expo",
+        ],
+        io
+      )
+    ).toBe(1);
+    expect(io.stderrLines.join("\n")).toContain("--expo only apply to bootstrap app.");
+    expect(existsSync(out)).toBe(false);
+    await rm(dir, {force: true, recursive: true});
+  });
+
+  it("writes a backend-only file set and no frontend", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "terreno-cli-mcp-"));
+    const io = createIo(dir);
+    const out = join(dir, "mcp");
+    expect(
+      await runCli(
+        ["bootstrap", "mcp", "--name", "my-mcp", "--display-name", "My MCP", "--dir", out],
+        io
+      )
+    ).toBe(0);
+    expect(await Bun.file(join(out, "backend", "src", "server.ts")).exists()).toBe(true);
+    expect(existsSync(join(out, "frontend"))).toBe(false);
+    await rm(dir, {force: true, recursive: true});
+  });
+
+  it("prints the json shape with backend files only", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "terreno-cli-mcp-"));
+    const io = createIo(dir);
+    const out = join(dir, "mcp");
+    expect(
+      await runCli(
+        [
+          "bootstrap",
+          "mcp",
+          "--name",
+          "my-mcp",
+          "--display-name",
+          "My MCP",
+          "--dir",
+          out,
+          "--json",
+        ],
+        io
+      )
+    ).toBe(0);
+    const result = JSON.parse(io.stdoutLines.join("\n")) as {
+      files: string[];
+      linkedPackages: string[];
+      ok: boolean;
+      path: string;
+    };
+    expect(result.ok).toBe(true);
+    expect(result.path).toBe(out);
+    expect(result.linkedPackages).toEqual([]);
+    expect(result.files).toContain("backend/src/server.ts");
+    expect(result.files.some((file) => file.startsWith("frontend/"))).toBe(false);
+    await rm(dir, {force: true, recursive: true});
+  });
+
+  it("fails with usage naming app, mcp, and rules when --name is missing", async () => {
+    const io = createIo();
+    expect(await runCli(["bootstrap", "mcp"], io)).toBe(1);
+    expect(io.stderrLines.join("\n")).toContain("terreno bootstrap <app|mcp|rules>");
+  });
+
+  it("rejects a name outside kebab-case and writes nothing", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "terreno-cli-mcp-"));
+    const io = createIo(dir);
+    const out = join(dir, "mcp");
+    expect(
+      await runCli(
+        ["bootstrap", "mcp", "--name", 'x"; bad', "--display-name", "My MCP", "--dir", out],
+        io
+      )
+    ).toBe(1);
+    expect(io.stderrLines.join("\n")).toContain("Invalid --name");
+    expect(existsSync(out)).toBe(false);
+    await rm(dir, {force: true, recursive: true});
+  });
+
+  it("rejects an empty --terreno-path with the same message as bootstrap app", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "terreno-cli-mcp-"));
+    const appIo = createIo(dir);
+    const mcpIo = createIo(dir);
+    const common = ["--name", "my-mcp", "--display-name", "My MCP", "--terreno-path", ""];
+    expect(await runCli(["bootstrap", "app", ...common], appIo)).toBe(1);
+    expect(await runCli(["bootstrap", "mcp", ...common], mcpIo)).toBe(1);
+    expect(mcpIo.stderrLines.join("\n")).toBe(appIo.stderrLines.join("\n"));
+    expect(mcpIo.stderrLines.join("\n")).toContain("--terreno-path");
+    await rm(dir, {force: true, recursive: true});
+  });
+
+  it("lists bootstrap mcp in help", async () => {
+    const io = createIo();
+    expect(await runCli(["help", "bootstrap"], io)).toBe(0);
+    expect(io.stdoutLines.join("\n")).toContain("bootstrap mcp");
   });
 });

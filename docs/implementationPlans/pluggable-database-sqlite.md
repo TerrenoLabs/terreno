@@ -1,6 +1,6 @@
 # Pluggable database layer and SQLite adapter
 
-**Status:** Approved — decisions 2026-08-20
+**Status:** Approved (not started) — decisions 2026-08-20; [2026-11-01-sqlite-mongoose-driver](../plans/2026-11-01-sqlite-mongoose-driver.md) proposes superseding it (awaiting sign-off)
 **Branch:** `cursor/sqlite-pluggable-db-ip-4d52`
 **Owner:** —
 **Created:** 2026-08-20

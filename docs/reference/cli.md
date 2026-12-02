@@ -20,6 +20,7 @@ terreno generate rest-cli --schema http://localhost:4000/openapi.json --out ./to
 
 | Command | What it does |
 | --- | --- |
+| `dev` | Run the backend (`bun run dev`) and web app (`bun run web`) in one terminal (`--backend <dir>`, `--frontend <dir>`, `--no-web`) |
 | `docs search <query>` | Search Terreno docs (`--packages api,ui`, `--token-limit`) |
 | `docs component <Name>` | Print `@terreno/ui` component props |
 | `docs upgrade --from --to` | Lockstep upgrade notes |
@@ -80,6 +81,16 @@ are written: `bun install` in `frontend/`, Expo sign-in (or `EXPO_TOKEN`), `eas 
 build credentials when a terminal is attached. `--json` adds an `expo` array with each step's
 status and sends the output of `bun install` and eas-cli to stderr. `--expo-account` and
 `--expo-platform` are rejected without `--expo`. Steps and exit codes: [create-terreno-app](create-terreno-app.md#expo-setup).
+
+## Run the app: `terreno dev`
+
+```bash
+terreno dev [--backend <dir>] [--frontend <dir>] [--no-web]
+```
+
+Run it from the app root. It starts `bun run dev` in `./backend` and `bun run web` in `./frontend`, prefixes their output with `[api]` and `[web]`, and polls `GET http://127.0.0.1:<PORT>/health` every 500 ms for up to 60 s (`PORT` comes from `backend/.env`, else `4000`). It then prints a ready banner with the API URL and `http://localhost:8082`. The web child gets `EXPO_PUBLIC_API_URL=http://localhost:<PORT>` unless your environment already sets it.
+
+When either child exits, the other is stopped and the command returns that exit code (1 if it exited 0 on its own). Ctrl+C or SIGTERM stops both and returns 0. Native Windows is not supported; use WSL. `dev list` and `dev run <name>` still run app-registered dev commands.
 
 ## Any MCP tool by name
 

@@ -41,6 +41,7 @@ Commands:
   syncdb action <action>          Change the live SyncDB client (flush, reconcile, mutate, ...)
   syncdb snapshot <action>        Capture, list, get, compare, or delete SyncDB snapshots
   storage <read|write>            Read or write the app's dev AsyncStorage registry
+  dev [--backend d] [--frontend d] [--no-web]  Run the backend and web app together
   dev <list|run>                  List or run app-registered dev commands
   dispatch <type>                 Dispatch a dev client action
   db schema                       List Mongo collections
@@ -141,7 +142,14 @@ Examples:
   query --collection <name> --operation find|aggregate|countDocuments|distinct
         [--filter <json>] [--pipeline <json>] [--field <name>] [--limit <n>]
 `,
-    dev: `Usage: terreno dev <list|run>
+    dev: `Usage: terreno dev [--backend <dir>] [--frontend <dir>] [--no-web]
+       terreno dev <list|run>
+
+Runs the backend (bun run dev) and the web app (bun run web) in one terminal, prefixing
+output with [api] and [web], waits for GET /health, and stops both on Ctrl+C.
+  --backend <dir>    Backend directory (default ./backend; PORT read from its .env)
+  --frontend <dir>   Frontend directory (default ./frontend)
+  --no-web           Start only the backend
 
   list                         Dev commands registered with registerTerrenoDevCommand()
   run <name> [--args <json>]   Invoke one (requires TERRENO_MCP_EVAL=1)

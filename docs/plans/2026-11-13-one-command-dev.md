@@ -133,7 +133,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
 
 ## Tasks
 
-- [ ] **T1** — Add `terreno dev` to run the backend and web app in one terminal
+- [x] **T1** — Add `terreno dev` to run the backend and web app in one terminal
   - Depends on: none
   - Files: cli/src/commands/dev.ts, cli/src/commands/dev.test.ts, cli/src/dev/processes.ts, cli/src/dev/envFile.ts, cli/src/runCli.ts, cli/src/help.ts, docs/reference/cli.md, changelog/unreleased/terreno-dev-command.md
   - Criteria:

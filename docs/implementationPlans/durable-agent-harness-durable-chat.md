@@ -52,6 +52,13 @@ the same view.
   resume with `Last-Event-ID`, and `view`, which it builds from `text` / `done` frames
   when the server sends none. example-frontend's chat screen replaces its hand-written
   parser and resume code with it.
+- **Backend-neutral.** The facade maps harness events, not AI SDK streams, so a chat agent
+  on the Phase 6 Claude Code backend streams the same frames.
+- **Per-user tools and keys keep working.** Tools an app builds per user
+  (`createRequestTools(req)`) move to `createConversationTools({userId, historyId})`, which
+  any instance can rebuild from the conversation's owner after a crash. A per-request API
+  key (`x-ai-api-key`) is stored encrypted on the conversation (Q3) so a resumed turn can
+  use it.
 - **Rejected:** removing `/gpt/*` in a breaking release (D1), and dual-writing from both
   engines (the projection is written only inside the harness's own transaction).
 
@@ -65,7 +72,7 @@ the same view.
 | T4 | Attachments and file uploads | T3 | ai, harness | supertest |
 | T5 | Asks and host-tool approvals pause and resume a harness turn | T4 | ai, harness | supertest |
 | T6 | uiBlocks, prompt registry, sessions, sensitive, demo mode, trace parity | T5 | ai | supertest |
-| T7 | Durable resume from harness events, any instance | T2 | ai | supertest (two apps) |
+| T7 | Durable resume from harness events, any instance | T6 | ai | supertest (two apps) |
 | T8 | Queueing, steering and foreground/background abort | T6, T7 | ai | supertest |
 | T9 | Opt-in `{view}` frames | T8 | ai | supertest |
 | T10 | History routes on the projection: ratings, title, delete, writes, headless turn | T9 | ai | supertest |
@@ -76,9 +83,9 @@ the same view.
 | T15 | Docs, user guide, changelog | T14 | docs | docs-audit |
 
 Dependency reasons: T1 → T2 → T3 → T4 → T5 → T6 each extend
-`ai/src/service/harnessChat.ts` (the turn runner), so they land in order. T7 → T8 → T9 →
-T10 each edit `ai/src/routes/gpt.ts`. T8 needs T6's parity (it re-runs those frames on a
-steered turn) and T7's resume.
+`ai/src/service/harnessChat.ts` (the turn runner), so they land in order. T6 → T7 → T8 → T9
+→ T10 each edit `ai/src/routes/gpt.ts`. This phase builds on Phase 3 being merged (both
+edit `agentLoop.ts`, `conversation.ts` and the `finishReason` union).
 
 Tracer: T1 cuts from `POST /gpt/prompt` through a harness turn to the SSE frames and the
 `GptHistory` projection, for plain text only.
@@ -132,7 +139,7 @@ shows it.
     - Harness seam: `Harness.open({commitWriters})` where a writer is `({session, conversationId, messages}) => Promise<void>`, called inside every commit that inserts conversation messages; a throw aborts the whole commit.
     - `addGptRoutes(router, {harness, …})` / `AiApp({harness})`. With `harness`, `/gpt/prompt` finds the history's conversation (or creates one for a new chat with agent `terreno.gpt.chat`, model from the body or the AIService default), submits the prompt (`requestId` from header `x-request-id` or generated), and streams `{started, historyId, streamId}`, `{text}` per `delta`, `{done, historyId, title}` on `turn.finished`, each frame with an `id: <event seq>` line.
     - `GptHistory.conversationId` (ObjectId, description, sparse index). A history with `prompts` and no `conversationId` → 409 `history-not-migrated` (T2 replaces this with on-demand migration).
-    - `projectGptHistory` (registered as a commit writer) maps messages to `prompts[]` rows `{type, text, status, model, traceId}`, writing only appended or changed indexes.
+    - `projectGptHistory` (registered as a commit writer) maps messages to `prompts[]` rows `{type, text, status, model, traceId}`, writing only appended or changed indexes. Phase 3 boundary rows and recorded system prompts are never projected, so prompt indexes (and ratings) stay stable.
   - Seam: `POST /gpt/prompt` via supertest with a mock streaming model; `projectGptHistory`.
   - Interface: request body unchanged; frames for the text subset exactly as `chatTurn.ts:78-146` emits them, plus `id:` lines.
   - Cases:
@@ -142,6 +149,7 @@ shows it.
     - a 3-step turn performs only `$push`/`$set prompts.N` updates (spy), never a full `prompts` replace
     - commit writer throws → the turn's commit rolls back (no message, no projection) and the stream ends with `{error}`
     - unmigrated history (has `prompts`, no `conversationId`) → 409 `history-not-migrated`
+    - a compaction boundary committed between two turns → not projected; rating index 1 still targets the same prompt
     - without `harness` → the legacy engine answers; existing `gpt.test.ts` unchanged
     - E5 smoke over real HTTP
   - Blast radius: the `gpt/histories` sync collection receives projected writes → case: a sync delta for the history arrives.
@@ -158,8 +166,8 @@ shows it.
 - [ ] **T3** — Host tools, MCP tools, images and files
   - Depends on: T2
   - Files: ai/src/service/harnessChatTools.ts, ai/src/service/harnessChatTools.test.ts, ai/src/service/harnessChat.ts
-  - Build: route tools and MCP tools (`chatTurn.ts:1248-1270`) are registered as harness tools when the routes are built (`replay: "never"` unless the tool declares otherwise). Frames: `{toolCall}` on `tool.started`, `{toolResult}` on `tool.finished`, `{image}` / `{file}` for tool outputs that carry them. Projected rows `tool-call` / `tool-result` with `args` / `result`. `createRequestTools` (built per HTTP request) cannot run after a crash on another instance, so `addGptRoutes` with both `harness` and `createRequestTools` throws at startup (Q3).
-  - Cases: the model calls a host tool → frames toolCall, toolResult, text, done in that order, and 4 projected rows; a tool throws → `toolResult` with the error, the turn continues; a fake MCP tool is callable; an image tool output → `{image}` frame with its url; lease expiry during a `never` tool → the model receives the interruption error and so does the client; `harness` + `createRequestTools` → startup throws `harness-request-tools-unsupported`.
+  - Build: route tools and MCP tools (`chatTurn.ts:1248-1270`) are registered as harness tools when the routes are built (`replay: "never"` unless the tool declares otherwise). Frames: `{toolCall}` on `tool.started`, `{toolResult}` on `tool.finished`, `{image}` / `{file}` for tool outputs that carry them. Projected rows `tool-call` / `tool-result` with `args` / `result`. New option `createConversationTools({userId, historyId}) => Tool[]`, called whenever a turn step resolves tools, on any instance. `createRequestTools` (built from the HTTP request) cannot be rebuilt after a crash, so with `harness` it is ignored with a startup warning when `createConversationTools` is also set, and throws `harness-request-tools-unsupported` at startup when it is not.
+  - Cases: the model calls a host tool → frames toolCall, toolResult, text, done in that order, and 4 projected rows; a tool throws → `toolResult` with the error, the turn continues; a fake MCP tool is callable; an image tool output → `{image}` frame with its url; lease expiry during a `never` tool → the model receives the interruption error and so does the client; `harness` + only `createRequestTools` → startup throws `harness-request-tools-unsupported`; user-scoped tool from `createConversationTools` (returns the owner's id) → after a lease expiry and a new harness instance, the resumed turn's tool sees the same `userId`.
   - Skills: terreno-backend-api
 
 - [ ] **T4** — Attachments and file uploads
@@ -179,13 +187,13 @@ shows it.
 
 - [ ] **T6** — uiBlocks, prompt registry, sessions, sensitive, demo mode, trace parity
   - Depends on: T5
-  - Files: ai/src/service/harnessChat.ts, ai/src/service/harnessChatParity.test.ts, ai/src/routes/gpt.ts
-  - Build: port `uiBlocks` (prompt section, `{blocks}` validation frame, `{replace: "text"}`), `promptName` / `promptLabel` (admin only), `sessionId` / `x-ai-session-id`, `sensitive`, `surface: "compact"`, demo mode (`{text: DEMO_RESPONSE}`), and the trace (`traceId` on prompts; harness spans nest under the observability trace). `x-ai-api-key` (a per-request secret) cannot be stored for a durable resume, so on the harness engine it returns 400 `per-request-api-key-unsupported` (Q3).
-  - Cases: one table-driven supertest per behavior comparing the harness engine's frame types and projected fields with the legacy engine's for the same input; `x-ai-api-key` on the harness engine → 400.
+  - Files: ai/src/service/harnessChat.ts, ai/src/service/harnessChatParity.test.ts, ai/src/routes/gpt.ts, ai/src/service/conversationCredentials.ts, ai/src/harness/models/harnessConversation.ts
+  - Build: port `uiBlocks` (prompt section, `{blocks}` validation frame, `{replace: "text"}`), `promptName` / `promptLabel` (admin only), `sessionId` / `x-ai-session-id`, `sensitive`, `surface: "compact"`, demo mode (`{text: DEMO_RESPONSE}`), and the trace (`traceId` on prompts; harness spans nest under the observability trace). `x-ai-api-key`: stored on the conversation encrypted with AES-256-GCM under `HARNESS_CREDENTIALS_KEY` (required when the header is used; 500 `harness-credentials-key-missing` at request time otherwise), expiring 24 h after its last use, never logged or put on a span; a resumed turn decrypts it to resolve the model; a newer header replaces it (Q3).
+  - Cases: one table-driven supertest per behavior comparing the harness engine's frame types and projected fields with the legacy engine's for the same input; `x-ai-api-key: k1` → the model resolver receives `k1`; the stored value is not `k1` in plaintext; after a lease expiry and a new harness instance the resumed request still resolves with `k1`; 24 h after the last use (fake clock) → the value is gone; no `HARNESS_CREDENTIALS_KEY` → 500 `harness-credentials-key-missing`; log and span spies never contain `k1`.
   - Skills: terreno-backend-api, ai-prompt-governance
 
 - [ ] **T7** — Durable resume from harness events, any instance
-  - Depends on: T2
+  - Depends on: T6
   - Files: ai/src/routes/gpt.ts, ai/src/service/gptResume.ts, ai/src/service/gptResume.test.ts
   - Build: on a harness-backed history, `GET /gpt/histories/:id/stream` replays and tails the conversation's events. `Last-Event-ID` resumes after that event seq. `offset` keeps its legacy meaning, a character offset into the in-progress reply text: the route sends `{replace: true, text}` with the text from that offset, then live frames. A finished turn returns the remaining text and `done` at once.
   - Cases: disconnect after 2 of 5 deltas, resume on a second `TerrenoApp` on the same replica set with `Last-Event-ID` → the remaining text exactly once, then `done`; `?offset=12` → text from character 12 exactly once; after the turn finished → text + `done` immediately; runner abandoned mid-turn (expired lease), new harness started → the turn completes and the stream ends with `done`, one assistant prompt; another user → 403; no token → 401.
@@ -209,7 +217,7 @@ shows it.
   - Depends on: T9
   - Files: ai/src/routes/gptHistories.ts, ai/src/routes/gpt.ts, ai/src/service/harnessChatHistory.test.ts
   - Build: on harness-backed histories: ratings (`PATCH /gpt/histories/:id/rating`) and title work as today; delete soft-deletes the history and marks the conversation deleted; transcript fields in `PATCH /gpt/histories/:id` and sync pushes (`prompts` except `prompts.N.rating`) are dropped with a debug log, not rejected; `POST /gpt/histories` with `prompts` creates the history and migrates it at once (T2); `POST /gpt/histories/:id/turn` and `GET /gpt/histories/pendingAsks` run on the harness, buffered.
-  - Cases: rate index 1 → stored and trace feedback recorded; rename; delete, then `/gpt/prompt` with that id → 404; PATCH with `prompts` → 200, prompts unchanged; sync push with a changed prompt text → unchanged; POST with 2 prompts → conversation with 2 messages; headless turn → `{historyId, text, title?, pendingAsk?}`; non-owner on each route → 403; no token → 401.
+  - Cases: rate index 1 → stored and trace feedback recorded; rename; delete, then `/gpt/prompt` with that id → 404; PATCH with `prompts` → 200, prompts unchanged; sync push with a changed prompt text → unchanged on the server, and the pushing syncdb client (fake transport) receives a delta that restores its local `prompts` with no conflict left in its outbox; POST with 2 prompts → conversation with 2 messages; headless turn → `{historyId, text, title?, pendingAsk?}`; non-owner on each route → 403; no token → 401.
   - Skills: terreno-backend-api, model-router-actions
 
 - [ ] **T11** — `GPTChat` Stop control and send-while-streaming
@@ -229,8 +237,8 @@ shows it.
 - [ ] **T13** — example-backend chat on the harness + example-frontend on the hook
   - Depends on: T10, T11, T12
   - Files: example-backend/src/server.ts, example-backend/src/api/ai.ts, example-backend/src/ai/chatDemoModel.ts, example-frontend/app/(tabs)/ai.tsx, example-frontend/e2e/helpers/mockGpt.ts, example-frontend/e2e/ai-chat.spec.ts, example-frontend/e2e/ai-chat-harness.spec.ts, example-frontend/playwright.config.ts, scripts/ci/e2eAffected/shards.ts, scripts/ci/circleci-concurrency.test.ts, .circleci/continue-config.yml
-  - Build: example-backend passes its harness to the AI routes (it already disables the harness without a replica set, and chat then stays on the legacy engine). `CHAT_DEMO_MODEL=true` selects a deterministic chat model (scripted text, one tool call, one choice ask), set in the Playwright backend env like `CLINIC_DEMO_MODEL`. ai.tsx drops `readSseEvents`, `resumeStream` and `findStreamingReply`, renders from `useGptConversation().view`, passes `onStop` and `allowSendWhileStreaming`. `mockGpt.ts` frames gain `id:` lines. New spec added to all three shard lists.
-  - Cases: E2 and E4.
+  - Build: example-backend passes its harness to the AI routes (it already disables the harness without a replica set, and chat then stays on the legacy engine), moves `createPerRequestTools` (`example-backend/src/api/ai.ts:842`, the per-user todo tools) to `createConversationTools`, and sets `HARNESS_CREDENTIALS_KEY` in its env and the Playwright backend env so the chat screen's pasted Gemini key keeps working. `CHAT_DEMO_MODEL=true` selects a deterministic chat model (scripted text, one tool call, one choice ask), set in the Playwright backend env like `CLINIC_DEMO_MODEL`. ai.tsx drops `readSseEvents`, `resumeStream` and `findStreamingReply`, renders from `useGptConversation().view`, passes `onStop` and `allowSendWhileStreaming`. `mockGpt.ts` frames gain `id:` lines. New spec added to all three shard lists.
+  - Cases: E2 (including a todo tool call that lists only the signed-in user's todos) and E4.
   - Skills: terreno-frontend-tests, verify-ui-changes
 
 - [ ] **T14** — Crash, reconnect and multi-client proof
@@ -262,8 +270,7 @@ shows it.
 | --- | --- | --- | --- | --- | --- |
 | Q1 | Default `whenBusy` for a prompt sent mid-turn? | `queue` | Today a second prompt is also answered; queueing keeps that, steering is opt-in | Default `steer`: T8 cases flip | T8, T12 |
 | Q2 | Remove the legacy in-request engine later? | Keep it, no deprecation warning yet | Apps without a replica set cannot run a Harness | Add a deprecation log now and plan removal | T1 |
-| Q3 | Request-built tools and per-request API keys on the durable engine? | Unsupported: startup error for `createRequestTools`, 400 for `x-ai-api-key` | Neither can be rebuilt on another instance after a crash; storing a key puts a user secret at rest | Store request context or keys encrypted per turn (new security review) | T3, T6 |
-| Q4 | Run the migration automatically on deploy? | No: a migration file run by `migrate:up` (production needs `ALLOW_MIGRATIONS=true`); on-demand migration covers stragglers | Matches the repo's migration policy | `runOnStart` in example-backend | T2 |
+| Q3 | How should a per-request API key (`x-ai-api-key`) work on the durable engine? | Stored on the conversation, AES-256-GCM under `HARNESS_CREDENTIALS_KEY`, expiring 24 h after last use, never logged | The example chat sends a user's own Gemini key; a resumed turn on another instance needs it; "no breaking change" | Keep keys only in memory: a crash on another instance fails that turn with "resend your key" | T6, T13 |
 
 ## Expansions (follow up later)
 
@@ -278,10 +285,10 @@ shows it.
 | ID | Question asked | Answer | What it changes |
 | --- | --- | --- | --- |
 | D1 (durable) | What does Phase 4 do to the public `/gpt` chat API? | Keep `/gpt/*` as a facade over the harness (2026-12-02) | No breaking change; GptHistory becomes a projection |
-| D2 | GptHistory migration strategy | One-shot migration at deploy (2026-10-02) | T2 |
+| D2 | GptHistory migration strategy | One-shot migration at deploy (2026-10-02): `migrate:up` is a step of the deploy that turns the harness on; on-demand migration is only a safety net | T2 |
 | D3 | One PR per phase | Yes (2026-12-01) | This IP ships alone |
 
 ## Sign-off
 
 Status: draft
-Cut: 1 round, 12 findings: 12 fixed (P4-1–P4-12), 0 moved, 0 rebutted
+Cut: 2 rounds, 19 findings: 19 fixed, 0 moved, 0 rebutted

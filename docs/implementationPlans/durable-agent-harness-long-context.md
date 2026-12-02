@@ -47,9 +47,12 @@ deleted; the original messages stay readable and searchable.
   change and the transcript it explains commit together. `history: "rewindable"` keeps
   every version and `rewindDoc(toSeq)` restores one. A fork's copy follows
   `fork: "asOf" | "current" | "fresh"`.
-- **Other backends.** Phase 6 adds a Claude Code backend. The budget reads usage from the
-  turn's LLM span whatever the backend; a non-`api` backend must set
-  `context.compactionModel` to an API model, and detects its own overflow.
+- **Other backends.** Phase 6 adds a Claude Code backend that may run with no API key at
+  all. The summarizer is therefore a seam: an agent backend may supply
+  `summarize({prompt, signal}) => Promise<{text, usage}>`; the `api` backend uses
+  `context.compactionModel ?? agent.model`. The budget reads usage from the turn's LLM
+  span whatever the backend, and a backend reports its own overflow through
+  `isContextOverflowError`.
 - **Rejected:** deleting or rewriting old messages on compaction (breaks audit and
   search), and copying parent messages into forks (doubles storage and breaks "fork at any
   message" for long transcripts).
@@ -62,17 +65,19 @@ deleted; the original messages stay readable and searchable.
 | T2 | Compaction task, incremental summary, placement, `conversation.compact` | T1 | ai harness | bun tests |
 | T3 | Token budget and automatic background / blocking compaction | T2 | ai harness | bun tests (10k messages) |
 | T4 | Context-too-long error compacts and retries once | T3 | ai harness | bun tests |
-| T5 | `search_history` built-in tool over all original messages | T1 | ai harness | bun tests |
+| T5 | `search_history` built-in tool over all original messages | T2 | ai harness | bun tests |
 | T6 | Reset / handoff from a tool or the host | T4 | ai harness | bun tests |
 | T7 | Conversation forks by reference | T5, T6 | ai harness | bun tests |
-| T8 | `defineDoc` documents committed with the transcript | T6 | ai harness | bun tests |
+| T8 | `defineDoc` documents committed with the transcript | T7 | ai harness | bun tests |
 | T9 | Rewindable document history and `rewindDoc` | T8 | ai harness | bun tests |
 | T10 | Documents across forks and resets | T7, T9 | ai harness | bun tests |
 | T11 | Docs and changelog | T10 | docs | docs-audit |
 
 Dependency reasons: T1, T2, T3, T4, T6 and T8 each change the request phase or tool API in
-`agentLoop.ts`, so they land in that order. T7 extends T5's search to ancestors and edits
-`conversation.ts` after T6. T10 needs forks (T7) and versions (T9).
+`agentLoop.ts`, so they land in that order. T5 registers its extension in `harness.ts`
+after T2 does. T7 extends T5's search to ancestors and edits `conversation.ts` after T6.
+T8 edits `events.ts` and `types/harness.ts` after T7. T10 needs forks (T7) and versions
+(T9).
 
 Tracer: T1 cuts through history assembly in the request phase: a boundary row changes
 what the model sees, with no other feature.
@@ -131,7 +136,7 @@ None — no UI.
     - Phase `summarize` (`replay: "safe"`): start from the previous boundary's text, then fold the messages after its `coversToSeq` in chunks whose estimated size is ≤ `summarizerWindow - 4096` (window defaults to the agent's `context.contextWindow`, else 128,000), calling the summarizer once per chunk with a governed prompt plus optional `instructions`. Result `{summary, coversToSeq}`. A chunk that overflows is halved and retried once; a second overflow fails the task with `harness-compaction-overflow`.
     - Placement `placeCompaction({conversationId})`: commits the boundary for the newest completed, unplaced compaction (marks it placed in the same transaction) and appends event `context.compacted {boundarySeq, coversToSeq}`. Called by the compaction task's last phase when the conversation is idle (checked in the transaction), and at the start of every request phase.
     - `conversation.compact({instructions?, requestId?})` starts it, idempotent on `requestId`; at most one in flight per conversation (a second call returns that task).
-    - Summarizer: `context.compactionModel ?? agent.model`, through `callModelWithFallback`.
+    - Summarizer: the backend's `summarize` when it has one, else `context.compactionModel ?? agent.model` through `callModelWithFallback`. With no `context`, the window is 128,000 tokens.
   - Seam: `HarnessConversationHandle.compact` with a mock summarizer; a following turn.
   - Interface: `compact({instructions?: string; requestId?: string}): Promise<HarnessTaskDocument>`.
   - Cases:
@@ -142,6 +147,9 @@ None — no UI.
     - lease expiry during `summarize` → resumes; exactly one boundary
     - 3 chunks → 3 summarizer calls, each prompt estimated ≤ window − 4096; the second call's prompt contains the first call's summary
     - summarizer returns 503 twice then OK → one boundary
+    - an agent whose backend supplies `summarize` (a stub returning `{text: "S", usage: {inputTokens: 5, outputTokens: 1}}`) → boundary text `"S"`, no AI SDK model call
+    - a chunk that overflows twice → task fails with `harness-compaction-overflow`, no boundary
+    - after the task finishes, `compact` with the same `requestId` → the same task, still one boundary
     - spans: CHAIN `terreno.conversation.compact@1` with LLM children carrying usage
   - Blast radius: the turn's request phase now calls `placeCompaction` first → covered by the busy case; existing agentLoop suite stays green.
   - Skills: terreno-backend-api, ai-prompt-governance, backend-test-env
@@ -172,11 +180,11 @@ None — no UI.
   - Skills: terreno-backend-api
 
 - [ ] **T5** — `search_history` built-in tool over all original messages
-  - Depends on: T1
+  - Depends on: T2
   - Files: ai/src/harness/historySearch.ts, ai/src/harness/historySearch.test.ts, ai/src/harness/extensions.ts, ai/src/harness/harness.ts
   - Build: built-in extension `historySearch` (exported) with tool `search_history({query, limit?, beforeSeq?})`, `replay: "safe"`, `limit` 1–50 (default 20): case-insensitive escaped-regex match on text parts of the conversation's messages, newest first, returning `{matches: [{seq, role, text}], more}` where `text` is ≤ 500 chars around the hit. Also `conversation.searchHistory(query, {limit?, beforeSeq?})`.
   - Seam: the tool's `execute` and the handle method.
-  - Cases: a hit in a message covered by a boundary is found; `query: "a.b("` matches the literal text only; 5 hits, `limit: 2` → 2 matches and `more: true`; `beforeSeq` pages; empty `query` → the zod error is returned to the model.
+  - Cases: a hit in a message covered by a boundary is found; `query: "a.b("` matches the literal text only; 5 hits, `limit: 2` → 2 matches and `more: true`; `beforeSeq` pages; empty `query` → the zod error is returned to the model; 10,000 seeded messages → a search returns in under 2 s.
   - Blast radius: none (read-only).
   - Skills: terreno-backend-api
 
@@ -185,7 +193,7 @@ None — no UI.
   - Files: ai/src/harness/agentLoop.ts, ai/src/harness/conversation.ts, ai/src/harness/reset.test.ts, ai/src/harness/defineTool.ts, ai/src/harness/events.ts, ai/src/types/harness.ts
   - Build: `toolControl(result, {handoff: note})` marks a tool result as a handoff. When any tool in a step hands off, the turn records the tool results, commits a `reset` boundary (`text` = the notes joined by blank lines, `coversToSeq` = the last seq), appends `context.reset {boundarySeq}`, ends with `finishReason: "handoff"`, and queues input `"Continue."` with `requestId: "handoff:<turnTaskId>"`. `conversation.reset({note, requestId})` does the same from the host when idle.
   - Interface: `HarnessTurnResult.finishReason: "stop" | "max-steps" | "handoff"`; `reset({note: string; requestId: string}): Promise<HarnessMessageDocument>`; busy → throws `harness-conversation-busy`.
-  - Cases: a tool hands off → turn result `handoff`, a boundary with the note, a new turn whose prompt contains the note and none of the earlier messages; two tools hand off in one step → one boundary with both notes; host `reset` while idle → boundary + event; while busy → `harness-conversation-busy`; crash after the boundary commit → one boundary, the queued continue runs once.
+  - Cases: a tool hands off → turn result `handoff`, a boundary with the note, a new turn whose prompt contains the note and none of the earlier messages; two tools hand off in one step → one boundary with both notes; host `reset` while idle → boundary + event; while busy → `harness-conversation-busy`; `reset` twice with the same `requestId` → one boundary, one event; crash after the boundary commit → one boundary, the queued continue runs once.
   - Blast radius: `turn.finished` payload can now carry `finishReason: "handoff"` → event case.
   - Skills: terreno-backend-api, backend-test-env
 
@@ -198,7 +206,7 @@ None — no UI.
   - Skills: terreno-backend-api, mongoose-schema-safety
 
 - [ ] **T8** — `defineDoc` documents committed with the transcript
-  - Depends on: T6
+  - Depends on: T7
   - Files: ai/src/harness/documents.ts, ai/src/harness/documents.test.ts, ai/src/harness/models/harnessDoc.ts, ai/src/harness/commit.ts, ai/src/harness/runtime.ts, ai/src/harness/agentLoop.ts, ai/src/harness/harness.ts, ai/src/harness/registry.ts, ai/src/harness/events.ts, ai/src/types/harness.ts
   - Build: `defineDoc<T>({kind, version, scope: "conversation" | "task", history: "latest" | "rewindable", fork: "asOf" | "current" | "fresh", initial: () => T, schema: z.ZodType<T>})`, listed in `Harness.open({registry})`. Model `HarnessDoc {kind, version, scopeId, value, seq, updated}`, unique `(kind, scopeId)`.
     - Phases: `rt.commit({…, docs: async (tx) => {…}})`, where `tx.doc(Def, scopeId)` returns `{get(): T; set(value: T): void; update(fn: (v: T) => T): void}`. Writes validate against `schema` and land in the commit's transaction.
@@ -206,7 +214,7 @@ None — no UI.
     - Reads outside a commit: `rt.readDoc(Def, scopeId)`, `harness.docState(Def, scopeId)`, and `readDoc` on the section/hook API.
     - Event `doc.updated {kind, scopeId, seq}` in the same transaction.
   - Interface: as above. Unregistered kind → `harness-doc-not-registered`; a schema failure throws with the zod issues and nothing commits.
-  - Cases: first read → `initial()`; a phase sets the doc then a later step of the same transaction throws → neither the doc nor the task update persists; schema-invalid set → commit rejected; a tool sets a doc and its tool-result message → both visible after the turn, one `doc.updated` event; a tool that throws after `set` → doc unchanged; a section reads the latest value on each request; scope `task` keyed by task id.
+  - Cases: `tx.doc` or `api.doc` with an unregistered definition → throws `harness-doc-not-registered`, nothing commits; first read → `initial()`; a phase sets the doc then a later step of the same transaction throws → neither the doc nor the task update persists; schema-invalid set → commit rejected; a tool sets a doc and its tool-result message → both visible after the turn, one `doc.updated` event; a tool that throws after `set` → doc unchanged; a section reads the latest value on each request; scope `task` keyed by task id.
   - Blast radius: every phase commit passes through `commit.ts` → run the full harness suite.
   - Skills: terreno-backend-api, mongoose-schema-safety, backend-test-env
 
@@ -269,4 +277,4 @@ None — no UI.
 ## Sign-off
 
 Status: draft
-Cut: 1 round, 12 findings: 11 fixed (P3-1–P3-10, P3-12), 1 moved to Expansions (P3-11 → X2), 0 rebutted
+Cut: 2 rounds, 18 findings: 17 fixed, 1 moved to Expansions (round 1 P3-11 → X2), 0 rebutted

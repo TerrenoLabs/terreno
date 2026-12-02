@@ -18,8 +18,10 @@ the default and is unchanged.
 ## The idea
 
 - **Backend per agent.** `defineAgent({backend})`: `"api"` (default, today's agent loop)
-  or `claudeCode({model, auth, builtInTools?, maxTurns?})` from the new subpath
-  `@terreno/ai/harness/claudeCode` (entry file `claudeCode/claudeCode.ts`). Importing
+  or `claudeCode({auth, builtInTools?, maxTurns?})` from the new subpath
+  `@terreno/ai/harness/claudeCode` (entry file `claudeCode/claudeCode.ts`). The agent's
+  own `model` names the Claude model (`provider: "anthropic"`); `fallbackModels` are
+  rejected for this backend. Importing
   `@terreno/ai` or `@terreno/ai/harness` never loads the Agent SDK, an optional peer
   (`@anthropic-ai/claude-agent-sdk`), like `@terreno/jobs` for the JobsRunner.
 - **One session per conversation.** The SDK session id lives on the conversation
@@ -37,9 +39,13 @@ the default and is unchanged.
   durable child task, which could wait hours for an approval. The agent's harness tools
   are exposed with an in-process MCP server (`createSdkMcpServer`). Each MCP call runs the
   tool inside the request phase: `beforeTool` / `afterTool` hooks and wraps, a TOOL span,
-  and a per-`tool_use`-id record (`started` before `execute`, `result` after). On resume,
-  a recorded result is returned without running; a `never` tool that started without a
-  result returns the interruption error; a `safe` tool runs again. Tools behind an
+  and two memo keys per call, `claudeCode.tool.<id>.started` before `execute` and
+  `claudeCode.tool.<id>.result` after (memos are first-write-wins, so one key cannot hold
+  both). On resume, a recorded result is returned without running; a `never` tool that
+  started without a result returns the interruption error; a `safe` tool runs again. When
+  a turn has to reseed (a new session, so the model issues new ids), every interrupted call
+  is written into the seed as a tool call with its interruption result, so the model sees
+  it and does not re-ask. Tools behind an
   approval (`approvalGate`, `needsApproval`) are rejected for this backend at definition
   time (Q2).
 - **Built-in Claude Code tools are off unless allowlisted.** Options are `tools: []` plus
@@ -53,6 +59,10 @@ the default and is unchanged.
   built from scratch. With `subscription`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and
   the cloud-provider switches are removed (they would silently win), and `--bare` is never
   used (it ignores OAuth).
+- **Local transcripts and traffic.** Claude Code writes its own transcript under
+  `CLAUDE_CONFIG_DIR`. Each conversation gets its own directory, deleted when the
+  conversation closes or idles out, and the child env sets
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_TELEMETRY=1`.
 - **Policy and PHI guard (Q0).** Anthropic's Agent SDK docs: "Unless previously approved,
   Anthropic does not allow third party developers to offer claude.ai login or rate limits
   for their products." A personal subscription is also not covered by an organization's
@@ -133,8 +143,8 @@ None — no UI.
 
 - [ ] **T1** — `claudeCode()` backend: a text turn through an injected `query`
   - Depends on: none
-  - Files: ai/src/harness/claudeCode/backend.ts, ai/src/harness/claudeCode/backend.test.ts, ai/src/harness/claudeCode/claudeCode.ts, ai/src/harness/claudeCode/fakeQuery.ts, ai/src/harness/agentLoop.ts, ai/src/harness/defineAgent.ts, ai/src/harness/models/harnessConversation.ts, ai/src/types/harness.ts, ai/package.json, knip.jsonc
-  - Build: `HarnessAgentBackend = "api" | HarnessClaudeCodeBackend`. `claudeCode({model, auth, builtInTools?, maxTurns?, query?})`; `query` defaults to the SDK's, imported lazily from the optional peer. When the conversation's agent snapshot has a `claude-code` backend, the request phase calls `runClaudeCodeRequest` instead of the AI SDK path: prompt = rendered `loadContextHistory` + new input; consume the stream; commit assistant messages; LLM span `{provider: "claude-code", model, usage: {inputTokens, outputTokens}, costUsd: total_cost_usd}`. Package `exports` gains `./harness/claudeCode`.
+  - Files: ai/src/harness/claudeCode/backend.ts, ai/src/harness/claudeCode/backend.test.ts, ai/src/harness/claudeCode/claudeCode.ts, ai/src/harness/claudeCode/fakeQuery.ts, ai/src/harness/claudeCode/appendMessages.ts, ai/src/harness/agentLoop.ts, ai/src/harness/defineAgent.ts, ai/src/harness/conversation.ts, ai/src/harness/models/harnessConversation.ts, ai/src/types/harness.ts, ai/package.json, knip.jsonc
+  - Build: `HarnessAgentBackend = "api" | HarnessClaudeCodeBackend`. `claudeCode({auth, builtInTools?, maxTurns?, query?})`; `defineAgent` with this backend requires `model.provider === "anthropic"` and throws `harness-claude-code-model` on `fallbackModels`. Mid-stream writes go through a fenced `appendMessages({task, messages})` seam: one transaction that checks the task's lease token, allocates `seq`, and upserts on `externalId`. `query` defaults to the SDK's, imported lazily from the optional peer. When the conversation's agent snapshot has a `claude-code` backend, the request phase calls `runClaudeCodeRequest` instead of the AI SDK path: prompt = rendered `loadContextHistory` + new input; consume the stream; commit assistant messages; LLM span `{provider: "claude-code", model, usage: {inputTokens, outputTokens}, costUsd: total_cost_usd}`. Package `exports` gains `./harness/claudeCode`.
   - Seam: a turn on a conversation whose agent uses `claudeCode({query: fakeQuery(script)})`.
   - Interface: `fakeQuery(script: SDKMessage[][])` returns an async generator per call, in order, and records each call's options; turn result `{finishReason: "stop", text, steps: 1}`.
   - Cases:
@@ -143,23 +153,26 @@ None — no UI.
     - the conversation snapshot stores the backend config (`kind: "claude-code"`, model)
     - importing `@terreno/ai` and `@terreno/ai/harness` loads no module from `@anthropic-ai/claude-agent-sdk` (module-graph assertion, as the jobsRunner test does)
     - unknown message type → ignored, turn still completes
+    - `appendMessages` with a stale lease token → 0 rows written, throws `HarnessCommitConflictError`
+    - `defineAgent` with `fallbackModels` on this backend → throws `harness-claude-code-model`
+    - the installed SDK's types expose `resume`, `tools`, `strictMcpConfig`, `canUseTool`, `includePartialMessages` and `abortController` options (type-level test), so later tasks rely on real options
   - Blast radius: API-backend agents → the existing agentLoop suite unchanged.
   - Skills: terreno-backend-api, claude-api
 
 - [ ] **T2** — Auth modes, child environment and production guard
   - Depends on: T1
   - Files: ai/src/harness/claudeCode/auth.ts, ai/src/harness/claudeCode/auth.test.ts, ai/src/harness/claudeCode/backend.ts
-  - Build: `buildClaudeCodeEnv({auth, baseEnv, configDir?})`. `apiKey` requires `ANTHROPIC_API_KEY` and passes it. `subscription` requires `CLAUDE_CODE_OAUTH_TOKEN` and deletes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX`. `configDir` → `CLAUDE_CONFIG_DIR`. A missing credential fails the turn with `harness-claude-code-auth` before any SDK call. `subscription` with `NODE_ENV=production` and no `allowSubscriptionInProduction: true` throws `harness-claude-code-subscription-production` from `claudeCode()` itself. Options never include `--bare`. Tokens never appear in logs or spans.
+  - Build: `buildClaudeCodeEnv({auth, baseEnv, configDir?})`. `apiKey` requires `ANTHROPIC_API_KEY` and passes it. `subscription` requires `CLAUDE_CODE_OAUTH_TOKEN` and deletes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX`. `CLAUDE_CONFIG_DIR` is a per-conversation directory under `configRoot` (default `os.tmpdir()/terreno-claude-code`), deleted on `conversation.close()` or idle TTL; the env also sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_TELEMETRY=1`. A missing credential fails the turn with `harness-claude-code-auth` before any SDK call. `subscription` with `NODE_ENV=production` and no `allowSubscriptionInProduction: true` throws `harness-claude-code-subscription-production` from `claudeCode()` itself. Options never include `--bare`. Tokens never appear in logs or spans.
   - Seam: `buildClaudeCodeEnv` and `claudeCode()`.
-  - Cases: subscription with both vars set → env has `CLAUDE_CODE_OAUTH_TOKEN` and no `ANTHROPIC_API_KEY`; apiKey without key → turn fails `harness-claude-code-auth`, fake `query` called 0 times; subscription in production → throws; with the flag → constructs; span and logger spies contain neither secret; `configDir` → `CLAUDE_CONFIG_DIR` set.
+  - Cases: subscription with both vars set → env has `CLAUDE_CODE_OAUTH_TOKEN` and no `ANTHROPIC_API_KEY`; apiKey without key → turn fails `harness-claude-code-auth`, fake `query` called 0 times; subscription in production → throws; with the flag → constructs; span and logger spies contain neither secret; two conversations → two different `CLAUDE_CONFIG_DIR`s; `close()` → that directory is deleted; env has `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_TELEMETRY=1`.
   - Skills: terreno-backend-api
 
 - [ ] **T3** — Harness tools over in-process MCP, recorded per `tool_use` id
   - Depends on: T2
-  - Files: ai/src/harness/claudeCode/mcpTools.ts, ai/src/harness/claudeCode/mcpTools.test.ts, ai/src/harness/claudeCode/backend.ts, ai/src/harness/defineAgent.ts
-  - Build: in-process MCP server named `harness` from the agent's resolved tools (zod → JSON Schema). A handler call runs the tool inline: `beforeTool` (a block → the block text is the result), wraps, `execute`, `afterTool`; TOOL span; memo `claudeCode.tool.<tool_use id>` = `{status: "started"}` before `execute` and `{status: "done", result}` after; commits the tool-call and tool-result messages. SDK options: `tools: []`, `strictMcpConfig: true`, `mcpServers: {harness}`, `permissionMode: "default"`, `canUseTool` → allow `mcp__harness__*`, deny anything else with message `"Tool not allowed for this agent"`. `defineAgent` with a `claude-code` backend and an approval-gated tool throws `harness-claude-code-approval-unsupported`.
+  - Files: ai/src/harness/claudeCode/mcpTools.ts, ai/src/harness/claudeCode/mcpTools.test.ts, ai/src/harness/claudeCode/backend.ts, ai/src/harness/defineAgent.ts, ai/src/harness/harness.ts, ai/src/harness/conversation.ts
+  - Build: in-process MCP server named `harness` from the agent's resolved tools (zod → JSON Schema). A handler call runs the tool inline: `beforeTool` (a block → the block text is the result), wraps, `execute`, `afterTool`; TOOL span; memo `claudeCode.tool.<id>.started` before `execute` and `claudeCode.tool.<id>.result` after; commits the tool-call and tool-result messages. SDK options: `tools: []`, `strictMcpConfig: true`, `mcpServers: {harness}`, `permissionMode: "default"`, `canUseTool` → allow `mcp__harness__*`, deny anything else with message `"Tool not allowed for this agent"`. An approval-gated tool on a `claude-code` agent throws `harness-claude-code-approval-unsupported` wherever the tool set is resolved: `Harness.open` (registry resolved) and `createConversation({extensions})`.
   - Seam: a scripted turn that calls `mcp__harness__lookup`.
-  - Cases: script calls the tool → `execute` ran once, `tool.started` / `tool.finished` events, tool-call + tool-result messages committed, TOOL span under the LLM span; `beforeTool` returns `{block: "no"}` → the SDK receives `"no"`; `execute` throws → error result to the SDK, turn continues; `canUseTool("Bash")` → deny with that message; options object equals the literal above; approval-gated tool → `defineAgent` throws.
+  - Cases: script calls the tool → `execute` ran once, `tool.started` / `tool.finished` events, tool-call + tool-result messages committed, TOOL span under the LLM span; `beforeTool` returns `{block: "no"}` → the SDK receives `"no"`; `execute` throws → error result to the SDK, turn continues; `canUseTool("Bash")` → deny with that message; options object equals the literal above; approval-gated tool in the agent's extensions → `Harness.open` throws; `createConversation({extensions: [approvalGate(…)]})` on a claude-code agent → throws; after the tool finishes, reading `claudeCode.tool.<id>.result` returns its result.
   - Skills: terreno-backend-api
 
 - [ ] **T4** — Streaming deltas, steering, abort, `maxSteps` → `maxTurns`
@@ -173,7 +186,7 @@ None — no UI.
   - Depends on: T4
   - Files: ai/src/harness/claudeCode/session.ts, ai/src/harness/claudeCode/session.test.ts, ai/src/harness/claudeCode/backend.ts, ai/src/harness/models/harnessMessage.ts
   - Build: store `backendSession {kind: "claude-code", sessionId, startedAtSeq}` on the conversation from `system/init`. A turn with a session and no newer boundary passes `resume: sessionId` and only the new input. A replayed request phase (crash) also sets `CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1`. A boundary with `seq > startedAtSeq`, or the SDK reporting the session missing, starts a new session seeded with the rendered context history and sets `reseeded: true` on the span. `HarnessMessage.externalId` (SDK message `uuid`, unique partial `{conversationId, externalId}`) makes commits idempotent.
-  - Cases: turn 2 after turn 1 → options carry `resume: "s1"` and the prompt is only turn 2's input; crash after 2 assistant messages committed → resumed stream re-sends them → the conversation still has 2 (by `externalId`); crash after a tool's `done` record → re-asked tool returns the recorded result, `execute` not called again; crash between `started` and `done` of a `never` tool → interruption error to the SDK; session missing → reseed prompt contains earlier user and assistant text, span `reseeded: true`; compaction boundary after turn 3 → turn 4 has no `resume` and its prompt starts with the summary; reset handoff → same with the note.
+  - Cases: turn 2 after turn 1 → options carry `resume: "s1"` and the prompt is only turn 2's input; crash after 2 assistant messages committed → resumed stream re-sends them → the conversation still has 2 (by `externalId`); crash after a tool's result memo → re-asked tool returns the recorded result, `execute` not called again; reseed after an interrupted `never` tool → the seed contains that call with its interruption result and `execute` was called once in total; crash between `started` and `done` of a `never` tool → interruption error to the SDK; session missing → reseed prompt contains earlier user and assistant text, span `reseeded: true`; compaction boundary after turn 3 → turn 4 has no `resume` and its prompt starts with the summary; reset handoff → same with the note; a fork at seq 3 → the child has no `backendSession`, its first turn has no `resume`, and its prompt has no parent text after seq 3. Compaction for this backend: the backend supplies Phase 3's `summarize` seam as a one-shot `query()` with no tools and `maxTurns: 1`.
   - Skills: terreno-backend-api, mongoose-schema-safety, backend-test-env
 
 - [ ] **T6** — Built-in Claude Code tools on the conversation's env, opt-in
@@ -228,4 +241,4 @@ None — no UI.
 ## Sign-off
 
 Status: draft
-Cut: 1 round, 11 findings: 9 fixed (K1, K3–K10), 2 moved to open questions (K2 → Q0, K11 → Q3), 0 rebutted
+Cut: 2 rounds, 19 findings: 16 fixed, 3 moved to open questions (Q0 asked at sign-off; Q3), 0 rebutted

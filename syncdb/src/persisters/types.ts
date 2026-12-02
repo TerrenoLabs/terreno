@@ -52,6 +52,13 @@ export type SyncPersister = AnyPersister & {
   prepare?: () => Promise<void>;
 };
 
+/** An event target that reports the page being hidden (`document`, `window`, or a test double). */
+export interface PageLifecycleTarget {
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
+  visibilityState?: () => string;
+}
+
 /** The part of the Web Locks API the web persister uses (`navigator.locks`). */
 export interface LockManagerLike {
   request: (name: string, fn: () => Promise<void>) => Promise<unknown>;

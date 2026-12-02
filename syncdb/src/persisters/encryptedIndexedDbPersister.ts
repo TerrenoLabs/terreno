@@ -4,7 +4,7 @@ import {createCustomPersister, type Persister, Persists} from "tinybase/persiste
 import type {PayloadCodec} from "../crypto/types";
 import {idbGet, type idbSet, idbSetMany} from "../storage/idb";
 import {SYNC_SCHEMA_VERSION} from "../storage/schema";
-import type {LockManagerLike, SyncPersister} from "./types";
+import type {LockManagerLike, PageLifecycleTarget, SyncPersister} from "./types";
 
 /** Object-store record key holding the single encrypted blob. */
 const RECORD_KEY = "content";
@@ -88,6 +88,7 @@ export const createEncryptedIndexedDbPersister = ({
   getOwnerUserId,
   onMerged,
   locks,
+  lifecycleTarget,
 }: {
   store: MergeableStore;
   databaseName: string;
@@ -123,6 +124,12 @@ export const createEncryptedIndexedDbPersister = ({
   onMerged?: () => void;
   /** Lock manager override (default: `navigator.locks`; none: writes run unlocked). */
   locks?: LockManagerLike;
+  /**
+   * Where to listen for the page being hidden. Default: `visibilitychange` on
+   * `globalThis.document` and `pagehide` on `globalThis`, each only when present.
+   * An injected target receives both.
+   */
+  lifecycleTarget?: PageLifecycleTarget;
 }): Persister<Persists.MergeableStoreOnly> & SyncPersister => {
   // Content hashes of the last snapshot that reached IndexedDB. TinyBase keeps
   // them incrementally, so comparing is O(1) where re-serializing is O(store).
@@ -372,6 +379,47 @@ export const createEncryptedIndexedDbPersister = ({
     }
   };
 
+  /**
+   * Best-effort flush when the page is hidden or unloaded, so a write made
+   * inside the debounce window is not left waiting for a timer the browser may
+   * never run. The write is asynchronous: a page the browser discards at once
+   * can still lose it. A failure is reported through `onSaveFailure` by the
+   * save awaiting it, never thrown out of the event handler.
+   */
+  const documentTarget = (
+    globalThis as unknown as {
+      document?: Pick<PageLifecycleTarget, "addEventListener" | "removeEventListener"> & {
+        visibilityState?: string;
+      };
+    }
+  ).document;
+  const windowTarget = globalThis as Partial<PageLifecycleTarget>;
+  const visibilityTarget = lifecycleTarget ?? documentTarget;
+  const pageHideTarget =
+    lifecycleTarget ??
+    (typeof windowTarget.addEventListener === "function"
+      ? (windowTarget as PageLifecycleTarget)
+      : undefined);
+  const visibilityState = (): string | undefined =>
+    lifecycleTarget?.visibilityState?.() ?? documentTarget?.visibilityState;
+  const flushPendingOnHide = (): void => {
+    if (destroyed || !pendingSave) {
+      return;
+    }
+    flush().catch(() => {});
+  };
+  const onVisibilityChange = (): void => {
+    if (visibilityState() === "hidden") {
+      flushPendingOnHide();
+    }
+  };
+  visibilityTarget?.addEventListener?.("visibilitychange", onVisibilityChange);
+  pageHideTarget?.addEventListener?.("pagehide", flushPendingOnHide);
+  const removeLifecycleListeners = (): void => {
+    visibilityTarget?.removeEventListener?.("visibilitychange", onVisibilityChange);
+    pageHideTarget?.removeEventListener?.("pagehide", flushPendingOnHide);
+  };
+
   const persister = createCustomPersister<number, Persists.MergeableStoreOnly>(
     store,
     getPersisted,
@@ -395,6 +443,7 @@ export const createEncryptedIndexedDbPersister = ({
     ...persister,
     destroy: (): ReturnType<typeof originalDestroy> => {
       destroyed = true;
+      removeLifecycleListeners();
       if (pendingSaveTimer !== undefined) {
         clearTimeout(pendingSaveTimer);
         pendingSaveTimer = undefined;

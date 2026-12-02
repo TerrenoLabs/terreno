@@ -21,6 +21,7 @@ import {
   createBetterAuthSessionMiddleware,
   verifyBetterAuthCredentialPassword,
 } from "./betterAuthSetup";
+import {type BodyParserOptions, createJsonBodyParser} from "./bodyParsing";
 import {addTerrenoDevBrowserLogsRoute} from "./browserLogsRoute";
 import {
   ConfigurationApp,
@@ -71,7 +72,7 @@ import {
 import {ensureSyncIndexes} from "./sync/registry";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import openapi from "./vendor/wesleytodd-openapi/index";
-import {jsonBodyParserOptions, urlencodedBodyParserOptions} from "./webhooks/rawBody";
+import {urlencodedBodyParserOptions} from "./webhooks/rawBody";
 
 type CorsOrigin =
   | string
@@ -125,6 +126,12 @@ export interface TerrenoAppOptions {
    * default in Terreno 59.
    */
   secureDefaults?: SecureDefaultsMode;
+  /**
+   * JSON body size limits. `jsonLimit` applies to every path; `routeJsonLimits` overrides it per
+   * path prefix (the longest match wins). Without `jsonLimit`, `secureDefaults: "enforce"` uses
+   * `1mb`; `"warn"` keeps `50mb` and reports the first JSON body over 1 MB under each path.
+   */
+  bodyParser?: BodyParserOptions;
   /** Skip calling app.listen() in start() method (useful for testing) */
   skipListen?: boolean;
   /**
@@ -510,7 +517,7 @@ export class TerrenoApp {
       }
     }
 
-    app.use(express.json(jsonBodyParserOptions));
+    app.use(createJsonBodyParser({options: options.bodyParser, reporter: secureDefaults}));
     app.use(express.urlencoded(urlencodedBodyParserOptions) as unknown as express.RequestHandler);
 
     // JWT decode before rate limiting so authenticated keys use userId.

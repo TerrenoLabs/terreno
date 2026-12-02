@@ -19,6 +19,8 @@ export interface SecureDefaultsReporter {
 
 const MODES: SecureDefaultsMode[] = ["warn", "enforce"];
 const MIN_SECRET_LENGTH = 32;
+// Keys can come from request paths, so each code remembers a bounded number of them.
+const MAX_KEYS_PER_CODE = 50;
 const SECRET_ENV_KEYS = [
   "TOKEN_SECRET",
   "REFRESH_TOKEN_SECRET",
@@ -61,12 +63,18 @@ export const createSecureDefaultsReporter = ({
   mode: SecureDefaultsMode;
 }): SecureDefaultsReporter => {
   const warned = new Set<string>();
+  const keysPerCode = new Map<string, number>();
 
   const warnOnce = ({code, key, message}: SecureDefaultsReportArgs): void => {
     const id = `${code}:${key ?? ""}`;
     if (warned.has(id)) {
       return;
     }
+    const keyCount = keysPerCode.get(code) ?? 0;
+    if (keyCount >= MAX_KEYS_PER_CODE) {
+      return;
+    }
+    keysPerCode.set(code, keyCount + 1);
     warned.add(id);
     logger.warn(
       `[secure-defaults] ${code}: ${message} This becomes the default in Terreno 59. Set secureDefaults: "enforce" to adopt it now.`

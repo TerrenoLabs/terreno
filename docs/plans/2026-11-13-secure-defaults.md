@@ -174,7 +174,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Docs: `docs/reference/api.md` "modelRouter list queries" in T16
   - Test skills: terreno-backend-tests
   - Coordination: `api-foundations` unifies the two permission systems and also edits `permissions`. This task stays out of `api/src/permissions.ts`. Whichever lands second rebases, and the unified system must keep the rule "owner permission on list implies owner list scope".
-- [ ] **T4** — Bound JSON body size with a configurable limit
+- [x] **T4** — Bound JSON body size with a configurable limit
   - Depends on: T2
   - Files: api/src/bodyParsing.ts, api/src/bodyParsing.test.ts, api/src/webhooks/rawBody.ts, api/src/terrenoApp.ts, changelog/unreleased/json-body-limit.md
   - Criteria: `TerrenoAppOptions.bodyParser` sets the JSON limit globally and per path prefix. With no `jsonLimit`: `enforce` uses `1mb`; `warn` keeps `50mb` and reports code `json-limit` the first time a JSON body over 1 MB arrives under a path prefix. The key is the first path segment (`/todos/123` → `/todos`), and each reporter keeps at most 50 keys per code, so ids in paths cannot grow the log.

@@ -13,10 +13,12 @@ export const captureRawBody = (req: IncomingMessage, _res: OutgoingMessage, buf:
   (req as Request).rawBody = Buffer.from(buf);
 };
 
-export const jsonBodyParserOptions = {
-  limit: "50mb" as const,
+export const jsonBodyParserOptionsFor = (limit: string | number) => ({
+  limit,
   verify: captureRawBody,
-};
+});
+
+export const jsonBodyParserOptions = jsonBodyParserOptionsFor("50mb" as const);
 
 export const urlencodedBodyParserOptions = {
   extended: false as const,

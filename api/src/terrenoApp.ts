@@ -522,8 +522,12 @@ export class TerrenoApp {
 
     // JWT decode before rate limiting so authenticated keys use userId.
     // Auth routes mount after the limiter so login is in the auth bucket.
+    if (!options.authOptions) {
+      options.authOptions = {};
+    }
+    const authOptions = options.authOptions;
     if (legacyAuth) {
-      setupAuth(app, passportUserModel(options.userModel));
+      setupAuth(app, passportUserModel(options.userModel), authOptions);
     }
     app.use((req, res, next) => {
       updateRequestContextFromRequest(req, res);
@@ -553,10 +557,6 @@ export class TerrenoApp {
 
     addTerrenoDevBrowserLogsRoute(app);
 
-    if (!options.authOptions) {
-      options.authOptions = {};
-    }
-    const authOptions = options.authOptions;
     // The OpenAPI generator walks the router stack on each /openapi.json request, so the
     // instance can exist before it is mounted below. Auth routes need it to document themselves.
     const oapi = openapi({

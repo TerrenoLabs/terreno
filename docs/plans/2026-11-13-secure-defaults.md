@@ -289,7 +289,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: pages the backend serves (`AdminSpaServeApp`, OAuth consent, Swagger UI) can no longer be framed cross-origin → Q8 and the upgrade note; one case: `GET` on a static plugin route carries `X-Frame-Options: SAMEORIGIN`
   - Docs: `TerrenoApp` options in T16
   - Test skills: terreno-backend-tests
-- [ ] **T11** — Allowlist self-service user writes on PATCH /auth/me and signup
+- [x] **T11** — Allowlist self-service user writes on PATCH /auth/me and signup
   - Depends on: T2
   - Files: api/src/auth.ts, api/src/selfServiceUserFields.ts, api/src/selfServiceUserFields.test.ts, api/src/auth.selfService.test.ts, api/src/betterAuth.selfService.test.ts, api/src/betterAuthSetup.ts (only if the reproduce-first case fails), api/src/expressServer.ts, changelog/unreleased/profile-writable-fields.md
   - Criteria: with `authOptions.profileWritableFields` set, `PATCH /auth/me` saves only listed top-level fields (a dotted or nested write key counts by its root field); `SELF_SERVICE_BLOCKED_USER_FIELDS` are dropped even when listed. Signup uses `authOptions.signupWritableFields`, defaulting to `profileWritableFields`; `email` and `password` are always accepted at signup. Dropped keys log one `logger.warn` with the key names and the route, never the values. With the option unset: `warn` keeps today's behaviour and reports code `profile-writable-fields` (key: field name) once per field outside `["name", "email"]`; `enforce` applies `["name", "email"]`. The email-change password check is unchanged.

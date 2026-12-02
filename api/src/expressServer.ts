@@ -316,6 +316,14 @@ export interface AuthOptions {
    * BetterAuthApp is registered.
    */
   verifyBetterAuthPassword?: (user: User, password: string) => Promise<BetterAuthPasswordCheck>;
+  /**
+   * Top-level user fields `PATCH /auth/me` may write. A dotted key counts by its root field and
+   * `SELF_SERVICE_BLOCKED_USER_FIELDS` are dropped even when listed. Unset: `warn` mode keeps
+   * today's behaviour and warns per field outside `["name", "email"]`; `enforce` applies that list.
+   */
+  profileWritableFields?: string[];
+  /** User fields `POST /auth/signup` may write besides email and password. Defaults to `profileWritableFields`. */
+  signupWritableFields?: string[];
 }
 
 /**

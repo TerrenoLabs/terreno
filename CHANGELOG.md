@@ -8,14 +8,16 @@ These packages are versioned in lockstep and published at the same version:
 `@terreno/admin-backend`, `@terreno/admin-frontend`, `@terreno/admin-spa`, `@terreno/ai`, `@terreno/announcements`, `@terreno/api`, `@terreno/api-health`, `@terreno/blocks`, `@terreno/cli`, `@terreno/comms`, `@terreno/feature-flags`, `@terreno/jobs`, `@terreno/mcp`, `@terreno/syncdb`, `@terreno/test`, `@terreno/ui`, `create-terreno-app`
 <!-- terreno:lockstep-names:end -->
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Version numbers follow the [versioning policy](docs/explanation/versioning-policy.md):
+the major tracks the Expo SDK, and while the public API is still moving a minor may include
+breaking changes, always with an upgrade note.
 
 Unreleased changes live in [`changelog/unreleased/`](changelog/unreleased/) as one
 file per feature. `bun run changelog:assemble <version>` folds those files into a
 dated section below when cutting a release.
 
-Upgrade notes for consumer action live in [`mcp-server/src/docs/upgrades/`](mcp-server/src/docs/upgrades/). Fetch a range with the MCP tool `terreno_get_upgrade_guide`. Format: [`mcp-server/src/docs/upgrades/README.md`](mcp-server/src/docs/upgrades/README.md). The [`58.0.0` stub](mcp-server/src/docs/upgrades/58.0.0.md) is for the next major (not yet a changelog section).
+Upgrade notes for consumer action live in [`mcp-server/src/docs/upgrades/`](mcp-server/src/docs/upgrades/). Fetch a range with the MCP tool `terreno_get_upgrade_guide`. Format: [`mcp-server/src/docs/upgrades/README.md`](mcp-server/src/docs/upgrades/README.md).
 
 ## [Unreleased]
 

@@ -39,6 +39,13 @@ export interface PageRenderAudit {
 
 const AUDIT = "globalThis.__RENDER_AUDIT__";
 
+const serializeRegExp = (pattern?: RegExp): {flags: string; source: string} | undefined => {
+  if (!pattern) {
+    return undefined;
+  }
+  return {flags: pattern.flags, source: pattern.source};
+};
+
 const buildCollector = async (): Promise<string> => {
   const result = await Bun.build({
     entrypoints: [join(import.meta.dir, "pageAuditEntry.ts")],
@@ -57,7 +64,7 @@ export const attachRenderAudit = async ({
   ignore,
   loadLabel = "load",
 }: AttachRenderAuditOptions): Promise<PageRenderAudit> => {
-  const options = {ignore: ignore?.source, loadLabel, only: only?.source};
+  const options = {ignore: serializeRegExp(ignore), loadLabel, only: serializeRegExp(only)};
   const collector = await buildCollector();
   await page.addInitScript({
     content: `globalThis.__RENDER_AUDIT_OPTIONS__ = ${JSON.stringify(options)};\n${collector}`,

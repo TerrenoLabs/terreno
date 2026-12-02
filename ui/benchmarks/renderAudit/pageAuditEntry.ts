@@ -4,10 +4,15 @@
  */
 import {createRenderAudit, type RenderAudit} from "./renderAudit";
 
+interface SerializedRegExp {
+  flags: string;
+  source: string;
+}
+
 interface PageAuditOptions {
-  ignore?: string;
+  ignore?: SerializedRegExp;
   loadLabel?: string;
-  only?: string;
+  only?: SerializedRegExp;
 }
 
 interface AuditWindow {
@@ -25,9 +30,15 @@ if (sessionStorage.getItem(NAVIGATION_MARKER) === "1") {
   auditWindow.__RENDER_AUDIT_NAVIGATED__ = true;
 }
 sessionStorage.setItem(NAVIGATION_MARKER, "1");
+const toRegExp = (serialized?: SerializedRegExp): RegExp | undefined => {
+  if (!serialized) {
+    return undefined;
+  }
+  return new RegExp(serialized.source, serialized.flags);
+};
 const audit = createRenderAudit({
-  ignore: options.ignore ? new RegExp(options.ignore) : undefined,
-  only: options.only ? new RegExp(options.only) : undefined,
+  ignore: toRegExp(options.ignore),
+  only: toRegExp(options.only),
 });
 if (options.loadLabel) {
   audit.begin(options.loadLabel);

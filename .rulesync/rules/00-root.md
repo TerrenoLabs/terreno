@@ -305,7 +305,7 @@ import {
 ```typescript
 import {modelRouter, Permissions} from "@terreno/api";
 
-const router = modelRouter(YourModel, {
+const yourModelRouter = modelRouter("/your-models", YourModel, {
   permissions: {
     list: [Permissions.IsAuthenticated],
     create: [Permissions.IsAuthenticated],
@@ -316,6 +316,8 @@ const router = modelRouter(YourModel, {
   sort: "-created",
   queryFields: ["_id", "type", "name"],
 });
+
+// Register on the app: new TerrenoApp({userModel: User}).register(yourModelRouter)
 ```
 
 #### Custom endpoints (modelRouter actions)
@@ -404,7 +406,7 @@ Buttons:
 ```typescript
 <Button
   text="Submit"
-  variant="primary"  // 'primary' | 'secondary' | 'outline' | 'ghost'
+  variant="primary"  // 'primary' | 'secondary' | 'muted' | 'outline' | 'destructive' | 'ghost'
   onClick={handleSubmit}
   loading={isLoading}
   iconName="check"
@@ -414,10 +416,10 @@ Buttons:
 Forms:
 ```typescript
 <TextField
-  label="Email"
+  title="Email"
   value={email}
-  onChangeText={setEmail}
-  error={emailError}
+  onChange={setEmail}
+  errorText={emailError}
   helperText="Enter a valid email"
 />
 ```
@@ -430,7 +432,8 @@ Modals:
   primaryButtonText="Confirm"
   secondaryButtonText="Cancel"
   onDismiss={() => setIsVisible(false)}
-  onPrimaryAction={handleConfirm}
+  primaryButtonOnClick={handleConfirm}
+  secondaryButtonOnClick={() => setIsVisible(false)}
 >
   <Text>Are you sure?</Text>
 </Modal>

@@ -58,8 +58,11 @@ Each API instance with `RealtimeApp` opens one MongoDB change stream. Its `$matc
 only the synced collections (every `modelRouter` with a `sync` block), minus the sync
 bookkeeping collections and any `changeStream.ignoredCollections`. Writes to other
 collections (jobs, audit rows, sessions, logs) never reach the stream, so MongoDB does no
-full-document lookup for them. When no collection is synced, no stream is opened. The
-handler still checks the sync registry for every event as a second guard.
+full-document lookup for them. When no collection is synced, no stream is opened. A synced
+collection registered after startup closes the stream and opens a wider one, resuming from
+the driver's resume token (which advances even while the filtered stream sees no events),
+so no change is skipped or delivered twice. The handler still checks the sync registry for
+every event as a second guard.
 
 ## Tradeoffs
 

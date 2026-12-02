@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import type {Server, Socket} from "socket.io";
 
 import type {User} from "../auth";
+import {onCollectionRegistryChange} from "../collectionRegistry";
 import {APIError} from "../errors";
 import {logger} from "../logger";
 import type {PermissionMethod} from "../permissions";
@@ -60,6 +61,24 @@ let watcherStopped = true;
 let restartAttempts = 0;
 
 let restartTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Arguments of the running watcher, reused when a registry change reopens the stream. */
+let activeWatch: {config: ChangeStreamConfig; debug: boolean; io: Server} | null = null;
+
+/** Sorted collection names the current stream matches; "" when no stream is open. */
+let watchedCollectionsKey = "";
+
+/** Removes the registry listener installed by startChangeStreamWatcher. */
+let unsubscribeRegistry: (() => void) | null = null;
+
+/** True while a registry-triggered reconcile is queued, so one tick's changes reopen once. */
+let registryReconcileQueued = false;
+
+/** Streams whose resume point fell out of the oplog: their driver token must not be reused. */
+const historyLostStreams = new WeakSet<ChangeStream>();
+
+/** Resolves once the current stream's cursor is established. */
+let streamOpened: Promise<void> = Promise.resolve();
 
 /** First restart delay; doubles per consecutive attempt up to the max. */
 const CHANGE_STREAM_RESTART_BASE_DELAY_MS = 250;
@@ -532,7 +551,85 @@ export const startChangeStreamWatcher = (
   watcherStopped = false;
   restartAttempts = 0;
   lastResumeToken = undefined;
+  activeWatch = {config, debug, io};
+  unsubscribeRegistry?.();
+  unsubscribeRegistry = onCollectionRegistryChange(queueRegistryReconcile);
   openChangeStream({config, debug, io});
+};
+
+/**
+ * Resolves when the current change stream's cursor is established, or at once when no
+ * stream is needed. Lets tests write only after the stream can see the write.
+ */
+/** @internal */
+export const changeStreamOpened = async (): Promise<void> => {
+  if (registryReconcileQueued) {
+    // A registry change in this tick has queued a reopen; let it run first so the caller
+    // waits on the new stream, not the one being replaced.
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+  }
+  await streamOpened;
+};
+
+/**
+ * Keep the newest resume token: the driver's own, which advances on empty batches too, so
+ * a stream filtered to quiet collections never holds a token that has aged out of the
+ * oplog. Falls back to the last delivered event's `_id` already stored.
+ */
+const captureResumeToken = (stream: ChangeStream | null): void => {
+  // After history loss the driver still holds the rejected token; reusing it would loop.
+  if (stream && historyLostStreams.has(stream)) {
+    return;
+  }
+  const driverToken = (stream as {resumeToken?: unknown} | null)?.resumeToken;
+  if (driverToken !== undefined && driverToken !== null) {
+    lastResumeToken = driverToken;
+  }
+};
+
+/** Coalesce registry changes from one tick into a single reconcile. */
+const queueRegistryReconcile = (): void => {
+  if (watcherStopped || registryReconcileQueued) {
+    return;
+  }
+  registryReconcileQueued = true;
+  queueMicrotask(() => {
+    registryReconcileQueued = false;
+    reconcileWatchedCollections();
+  });
+};
+
+/**
+ * A synced collection registered (or the registry was cleared) while the watcher runs:
+ * when the watched list changed, close the current stream on purpose and open one for the
+ * new list, resuming from the old stream's position so nothing is skipped or replayed.
+ */
+const reconcileWatchedCollections = (): void => {
+  if (watcherStopped || !activeWatch) {
+    return;
+  }
+  const {config, debug, io} = activeWatch;
+  if (watchedCollectionNames(config).sort().join("\n") === watchedCollectionsKey) {
+    return;
+  }
+  const previous = changeWatcher;
+  captureResumeToken(previous);
+  // The reopen below supersedes any pending backoff restart.
+  if (restartTimer) {
+    clearTimeout(restartTimer);
+    restartTimer = null;
+  }
+  // An intentional close: bumping the generation makes the old stream's close/end events
+  // schedule no backoff restart and log no warning.
+  watcherGeneration += 1;
+  changeWatcher = null;
+  watchedCollectionsKey = "";
+  if (previous) {
+    previous.close().catch((error: unknown) => {
+      logger.warn(`[realtime] Failed to close the previous change stream: ${error}`);
+    });
+  }
+  openChangeStream({config, debug, io, isReopen: true});
 };
 
 /**
@@ -567,7 +664,9 @@ const scheduleChangeStreamRestart = ({
   );
   restartTimer = setTimeout(() => {
     restartTimer = null;
-    if (watcherStopped) {
+    // A registry reopen may have replaced the failed stream meanwhile; opening again would
+    // leave two live streams and emit every delta twice.
+    if (watcherStopped || generation !== watcherGeneration) {
       return;
     }
     openChangeStream({config, debug, io, isReopen: true});
@@ -615,6 +714,8 @@ const openChangeStream = ({
       // Nothing is synced, so no event could reach a client: watching would only cost the
       // database a cursor.
       logInfo("[realtime] No synced collections registered; change stream not opened");
+      watchedCollectionsKey = "";
+      streamOpened = Promise.resolve();
       return;
     }
 
@@ -648,12 +749,25 @@ const openChangeStream = ({
       throw new APIError({status: 500, title: "Failed to create change stream watcher"});
     }
     changeWatcher = stream;
+    watchedCollectionsKey = [...collections].sort().join("\n");
+
+    // The driver sets its first resume token from the initial aggregate's response, so the
+    // first resumeTokenChanged means the cursor exists. A stream that fails or closes first
+    // also settles the promise, so a waiter never hangs.
+    let markOpened: () => void = () => {};
+    streamOpened = new Promise<void>((resolve) => {
+      markOpened = resolve;
+    });
+    // Resolving twice is a no-op, so plain `on` listeners are enough.
+    stream.on("resumeTokenChanged", () => markOpened());
+    stream.on("close", () => markOpened());
+    stream.on("error", () => markOpened());
 
     stream.on("change", async (rawChange: ChangeStreamDocument) => {
       try {
-        // Task 9.16: record the resume token FIRST, for every change — including ones this
-        // watcher ignores. A token only from processed events would rewind the stream to an
-        // old position after a restart and re-deliver everything since.
+        // Task 9.16: record the resume token FIRST, for every delivered change, including ones
+        // the handler then skips. captureResumeToken prefers the driver's token on reopen,
+        // which also advances while the filtered stream sees no events.
         const token = (rawChange as {_id?: unknown})._id;
         if (token !== undefined) {
           lastResumeToken = token;
@@ -716,22 +830,34 @@ const openChangeStream = ({
         // Reopen from NOW and tell clients to re-bootstrap: their cursors may sit below
         // changes (including deletions) they will otherwise never hear about.
         lastResumeToken = undefined;
+        historyLostStreams.add(stream);
         logger.error(
           "[sync] Change stream history lost; reopening without a resume token and asking " +
             "clients to resync"
         );
         const hint: SyncResyncHint = {reason: "history_lost"};
         io.emit(SYNC_RESYNC_EVENT, hint);
+      } else {
+        captureResumeToken(stream);
       }
       scheduleChangeStreamRestart({config, debug, generation, io, reason: "errored"});
     });
 
     stream.on("close", () => {
+      if (generation !== watcherGeneration || watcherStopped) {
+        // Replaced on purpose (registry change) or stopped: not a failure.
+        return;
+      }
+      captureResumeToken(stream);
       logger.warn("[realtime] Change stream closed");
       scheduleChangeStreamRestart({config, debug, generation, io, reason: "closed"});
     });
 
     stream.on("end", () => {
+      if (generation !== watcherGeneration || watcherStopped) {
+        return;
+      }
+      captureResumeToken(stream);
       logger.warn("[realtime] Change stream ended");
       scheduleChangeStreamRestart({config, debug, generation, io, reason: "ended"});
     });
@@ -756,6 +882,12 @@ const openChangeStream = ({
  */
 export const stopChangeStreamWatcher = async (): Promise<void> => {
   watcherStopped = true;
+  unsubscribeRegistry?.();
+  unsubscribeRegistry = null;
+  activeWatch = null;
+  registryReconcileQueued = false;
+  watchedCollectionsKey = "";
+  streamOpened = Promise.resolve();
   if (restartTimer) {
     clearTimeout(restartTimer);
     restartTimer = null;

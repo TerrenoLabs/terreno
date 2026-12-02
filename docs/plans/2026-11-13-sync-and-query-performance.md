@@ -81,7 +81,7 @@ Supporting skills for every task: `terreno:terreno-backend-api`, `terreno:terren
   - Docs: one paragraph in `docs/explanation/local-first-data.md` on what the watcher watches.
   - Verification: `cd api && bun test src/realtime/changeStreamScope.test.ts src/realtime/realtime.test.ts`
 
-- [ ] **T2** — Reopen the stream when a synced collection registers late
+- [x] **T2** — Reopen the stream when a synced collection registers late
   - Depends on: T1 (same file; extends the open path T1 creates)
   - Files: api/src/realtime/changeStreamWatcher.ts, api/src/collectionRegistry.ts, api/src/collectionRegistry.test.ts, api/src/realtime/changeStreamReopen.test.ts
   - Criteria:

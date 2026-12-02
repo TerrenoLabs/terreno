@@ -66,6 +66,8 @@
     "migrate:status": "bun ../api/src/migrations/cli.ts status --dir ./migrations",
     "migrate:up": "bun ../api/src/migrations/cli.ts up --dir ./migrations",
     "photos:generate": "bun run src/scripts/generatePhotoLibrary.ts",
+    "predev": "bun run src/scripts/ensureEnv.ts",
+    "preseed": "bun run src/scripts/ensureEnv.ts",
     "script": "bun run src/scripts/runAdminScript.ts",
     "seed": "bun run src/scripts/seed-test-data.ts",
     "smoke": "bun e2e/smoke.ts",

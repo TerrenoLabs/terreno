@@ -239,6 +239,8 @@ without some secret, so on a preview (`OAUTH_PROXY_PRODUCTION_URL` on another or
 (`"unused-on-oauth-proxy-preview"`). It is never sent to a provider.
 
 For local dev, put the dev app's values in `example-backend/.env` under the same names.
+`example-backend/.env` is not tracked by git: `bun run dev` and `bun run seed` create it from
+`.env.example` on first run, and never overwrite an existing one.
 
 ## Check it
 

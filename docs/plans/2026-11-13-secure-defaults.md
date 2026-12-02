@@ -345,7 +345,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: `database_schema` uses the same URI and returns no rows → unchanged, stated in the docs
   - Docs: `docs/reference/mcp-server.md` (`database_query`, both env vars) and `docs/how-to/debug-with-mcp.md`
   - Test skills: terreno-backend-tests
-- [ ] **T14** — Untrack example-backend/.env and create it from the example on first run
+- [x] **T14** — Untrack example-backend/.env and create it from the example on first run
   - Depends on: none
   - Files: example-backend/.env (removed from the index), .gitignore, example-backend/src/scripts/ensureEnv.ts, example-backend/src/scripts/ensureEnv.test.ts, example-backend/package.json, docs/how-to/set-up-social-login.md, changelog/unreleased/example-backend-env-untracked.md
   - Criteria: `git ls-files example-backend/.env` prints nothing and `.gitignore` ignores that path. `bun run backend:dev` and `bun run backend:seed` create `example-backend/.env` from `.env.example` when it is missing and never overwrite an existing file. `example-backend/.env.example` holds no value that passes the T1 production check as a real secret (its values stay on the known-example list).

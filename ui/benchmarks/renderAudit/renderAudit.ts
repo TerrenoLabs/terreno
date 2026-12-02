@@ -381,7 +381,7 @@ export const createRenderAudit = ({only, ignore}: RenderAuditOptions = {}): Rend
     if (finished.length > 0 && total((item) => item.commits) === 0) {
       throw new Error(
         "renderAudit: no commits seen. bippy loaded after the React renderer; load " +
-          "scripts/preload.ts first (bun test --preload) or import renderAudit before React."
+          "benchmarks/renderAudit/preload.ts first (bun test --preload) or import renderAudit before React."
       );
     }
     return {

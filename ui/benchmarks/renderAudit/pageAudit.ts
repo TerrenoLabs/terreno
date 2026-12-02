@@ -74,7 +74,18 @@ export const attachRenderAudit = async ({
 
   return {
     endLoad: (): Promise<StepReport> => page.evaluate<StepReport>(`${AUDIT}.end()`),
-    report: (): Promise<AuditReport> => page.evaluate<AuditReport>(`${AUDIT}.report()`),
+    report: async (): Promise<AuditReport> => {
+      const isNavigated = await page.evaluate<boolean>(
+        "globalThis.__RENDER_AUDIT_NAVIGATED__ === true"
+      );
+      if (isNavigated) {
+        throw new Error(
+          "pageAudit: the page navigated after attachRenderAudit, which discards the audit " +
+            "collected so far. Keep the audited steps on one document, or use a fresh page per audit."
+        );
+      }
+      return page.evaluate<AuditReport>(`${AUDIT}.report()`);
+    },
     step,
   };
 };

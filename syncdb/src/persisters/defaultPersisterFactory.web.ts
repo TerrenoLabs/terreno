@@ -63,6 +63,12 @@ export const createDefaultPersisterFactory = (
     const persister = createEncryptedIndexedDbPersister({
       codec: createKeyProviderCodec({keyProvider, userId}),
       databaseName,
+      // The user the in-memory store belongs to (set by store.setLastUserId); the
+      // persister merges another tab's write only when the record on disk matches it.
+      getOwnerUserId: (): string | undefined => {
+        const userId = store.getValue("lastUserId");
+        return typeof userId === "string" && userId !== "" ? userId : undefined;
+      },
       idbGetImpl: config.idbGetImpl,
       idbSetImpl: config.idbSetImpl,
       onDecryptFailure,

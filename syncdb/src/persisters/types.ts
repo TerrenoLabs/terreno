@@ -40,12 +40,22 @@ export type PersisterFactory = ({
 export type SyncPersister = AnyPersister & {
   flush?: () => Promise<void>;
   /**
+   * Write the current in-memory content without reading or merging what is on
+   * disk. Wipes use it so an emptied store is not refilled from another tab's write.
+   */
+  overwrite?: () => Promise<void>;
+  /**
    * Resolve anything a save needs from the network (the web persister's
    * encryption key) up front, so a stop-time flush after the session has
    * ended can still write.
    */
   prepare?: () => Promise<void>;
 };
+
+/** The part of the Web Locks API the web persister uses (`navigator.locks`). */
+export interface LockManagerLike {
+  request: (name: string, fn: () => Promise<void>) => Promise<unknown>;
+}
 
 /**
  * Options accepted by `createDefaultPersisterFactory` on every platform. Each

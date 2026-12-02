@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 
-import {describe, expect, it} from "bun:test";
+import {describe, expect, it, mock} from "bun:test";
 
 import {createAesGcmCodec} from "../crypto/aesGcmCodec";
 import {createLocalKeyProvider} from "../crypto/keyProviders";
@@ -107,5 +107,60 @@ describe("wipeLocalData", () => {
     const store = makeSeededStore();
     await wipeLocalData({store});
     expect(store.raw.getTables()).toEqual({});
+  });
+});
+
+describe("wipeLocalData with a merging persister", () => {
+  it("overwrites instead of saving, never merges B's newer content back, and deletes the database", async () => {
+    const databaseName = uniqueDbName();
+    const codec = createAesGcmCodec({
+      key: await crypto.subtle.generateKey({length: 256, name: "AES-GCM"}, false, [
+        "encrypt",
+        "decrypt",
+      ]),
+    });
+    const contentReads = {count: 0};
+    const makePersister = (
+      store: SyncStore
+    ): ReturnType<typeof createEncryptedIndexedDbPersister> =>
+      createEncryptedIndexedDbPersister({
+        codec,
+        databaseName,
+        getOwnerUserId: () => store.getLastUserId(),
+        idbGetImpl: (async (args: Parameters<typeof idbGet>[0]) => {
+          if (args.key === "content") {
+            contentReads.count += 1;
+          }
+          return idbGet(args);
+        }) as typeof idbGet,
+        saveDebounceMs: 0,
+        store: store.raw,
+      });
+
+    const a = makeSeededStore();
+    const aPersister = makePersister(a);
+    await aPersister.load();
+    await aPersister.save();
+
+    // Tab B (same user) writes newer content after A's last save.
+    const b = createSyncStore({collections: ["todos"]});
+    const bPersister = makePersister(b);
+    await bPersister.load();
+    b.upsertEntity({collection: "todos", data: {title: "from B"}, id: "tB", seq: 3});
+    await bPersister.save();
+
+    const overwrite = mock(aPersister.overwrite ?? (async (): Promise<void> => {}));
+    const save = mock(aPersister.save);
+    const spied = {...aPersister, overwrite, save} as typeof aPersister;
+    contentReads.count = 0;
+
+    await wipeLocalData({databaseNames: [databaseName], persister: spied, store: a});
+
+    expect(overwrite).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(0);
+    expect(contentReads.count).toBe(0);
+    expect(a.raw.getTables()).toEqual({});
+    expect(await idbGet({databaseName, key: "content"})).toBeUndefined();
+    expect(await idbGet({databaseName, key: "writeToken"})).toBeUndefined();
   });
 });

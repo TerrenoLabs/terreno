@@ -1,4 +1,4 @@
-import {existsSync, readFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
 
 import {parseEnvFile} from "../dev/envFile";
@@ -25,6 +25,23 @@ const hasScript = (dir: string, script: string): boolean => {
   } catch {
     return false;
   }
+};
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
+
+/** Splits "host:port" or "[::1]:port" into its host and the rest of the display name. */
+const hostOf = (hostPort: string): string => {
+  const bracketed = /^\[([^\]]+)\]/.exec(hostPort);
+  if (bracketed?.[1]) {
+    return bracketed[1];
+  }
+  const index = hostPort.lastIndexOf(":");
+  return index === -1 ? hostPort : hostPort.slice(0, index);
+};
+
+const databaseName = (uri: string): string => {
+  const match = /^mongodb(?:\+srv)?:\/\/[^/]*\/([^?]*)/.exec(uri);
+  return match?.[1] || "test";
 };
 
 const readEnvFile = (dir: string): Record<string, string> => {
@@ -84,6 +101,13 @@ export const runDevCommand = async (
     }
   }
 
+  const forceSeed = flagBoolean(parsed.flags, "seed");
+  const skipSeed = flagBoolean(parsed.flags, "no-seed");
+  if (forceSeed && skipSeed) {
+    io.stderr("Pass --seed or --no-seed, not both.");
+    return 1;
+  }
+
   const port = io.env.PORT || readEnvFile(backendDir).PORT || DEFAULT_PORT;
   const apiUrl = `http://localhost:${port}`;
   const dataDir = path.resolve(
@@ -113,6 +137,31 @@ export const runDevCommand = async (
       : `Using MongoDB at ${mongoHostPort(mongo.uri)}`
   );
   const baseEnv: Record<string, string> = {...childEnv(io.env), MONGO_URI: mongo.uri};
+
+  const mongoAddress = mongoHostPort(mongo.uri);
+  const mongoHost = hostOf(mongoAddress);
+  const markerPath = path.join(dataDir, "seeded");
+  const hasSeedScript = hasScript(backendDir, "seed");
+  if (forceSeed && !LOOPBACK_HOSTS.has(mongoHost)) {
+    io.stderr(
+      `Refusing to seed a non-local database (${mongoHost}). Run the seed script yourself if you mean it.`
+    );
+    await mongo.stop();
+    return 1;
+  }
+  if (forceSeed && !hasSeedScript) {
+    io.stderr(`The backend at ${backendDir} has no "seed" script in its package.json.`);
+    await mongo.stop();
+    return 1;
+  }
+  const markerExists = existsSync(markerPath);
+  const shouldSeed = hasSeedScript && !skipSeed && (forceSeed || (mongo.managed && !markerExists));
+  if (hasSeedScript && !skipSeed && !forceSeed && !mongo.managed && !markerExists) {
+    io.stdout(
+      `Using your own MongoDB at ${mongoAddress}; not seeded. Run bun run seed (in backend/) for the test logins.`
+    );
+  }
+  let seeded = false;
 
   const children: Array<{exited: Promise<number>; name: string; proc: SpawnedProcess}> = [];
   const killed = new Set<SpawnedProcess>();
@@ -176,6 +225,32 @@ export const runDevCommand = async (
   let cancelled = false;
 
   try {
+    if (shouldSeed) {
+      io.stdout(`Seeding database ${databaseName(mongo.uri)} at ${mongoAddress}`);
+      const seedProc = deps.spawn({
+        command: ["bun", "run", "seed"],
+        cwd: backendDir,
+        env: baseEnv,
+        onLine: (line) => io.stdout(`[seed] ${line}`),
+      });
+      const outcome = await Promise.race([
+        seedProc.exited.then((code) => ({code, kind: "exit" as const})),
+        firstEvent,
+      ]);
+      if (outcome.kind === "signal") {
+        seedProc.kill("SIGTERM");
+        await seedProc.exited;
+        return 0;
+      }
+      if (outcome.code !== 0) {
+        io.stdout(`The seed script exited with code ${outcome.code}.`);
+        return outcome.code;
+      }
+      mkdirSync(dataDir, {recursive: true});
+      writeFileSync(markerPath, "");
+      seeded = true;
+    }
+
     start("backend", "api", backendDir, "dev", baseEnv);
     if (withWeb) {
       start("web", "web", frontendDir, "web", {
@@ -214,6 +289,9 @@ export const runDevCommand = async (
           ? `Ready. API ${apiUrl}  Web ${WEB_URL}  (Ctrl+C to stop)`
           : `Ready. API ${apiUrl}  (Ctrl+C to stop)`
       );
+      if (seeded) {
+        io.stdout("Seeded logins: test@example.com, admin@example.com");
+      }
       result = await firstEvent;
     } else {
       result = first;

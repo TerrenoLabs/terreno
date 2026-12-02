@@ -189,7 +189,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests, terreno-test-setup (in-memory Mongo from `@terreno/test`)
   - Docs: `docs/reference/cli.md` (`dev` flags `--data-dir`, messages), `docs/testing/e2e/cli.md` and the package table in `docs/testing/e2e.md` (new `dev:smoke`).
 
-- [ ] **T3** — Seed a database that `terreno dev` manages, once
+- [x] **T3** — Seed a database that `terreno dev` manages, once
   - Depends on: T2
   - Files: cli/src/commands/dev.ts, cli/src/commands/dev.test.ts, cli/src/help.ts, cli/e2e/devSmoke.ts, docs/reference/cli.md
   - Criteria:

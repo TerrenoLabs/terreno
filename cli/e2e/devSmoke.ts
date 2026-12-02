@@ -77,7 +77,7 @@ const runDev = async ({
   dataDir: string;
   mongoPort: number;
   work: (mongoUri: string) => Promise<void>;
-}): Promise<void> => {
+}): Promise<{seeded: boolean}> => {
   const mongoUri = `mongodb://127.0.0.1:${mongoPort}/terreno-dev-smoke?replicaSet=rs0`;
   const child = spawn(
     "bun",
@@ -93,9 +93,17 @@ const runDev = async ({
         TOKEN_ISSUER: "terreno-dev-smoke",
         TOKEN_SECRET: "dev-smoke-token",
       },
-      stdio: ["ignore", "inherit", "inherit"],
+      stdio: ["ignore", "pipe", "inherit"],
     }
   );
+  let seeded = false;
+  child.stdout?.setEncoding("utf8");
+  child.stdout?.on("data", (chunk: string) => {
+    process.stdout.write(chunk);
+    if (chunk.includes("[seed]")) {
+      seeded = true;
+    }
+  });
   const exited = new Promise<number>((resolve) => child.on("close", (code) => resolve(code ?? 1)));
   await waitFor(() => healthy(apiPort), `/health on ${apiPort}`);
   if (await isListening(4000)) {
@@ -110,6 +118,7 @@ const runDev = async ({
   if ((await isListening(apiPort)) || (await isListening(mongoPort))) {
     fail("A port is still open after SIGINT");
   }
+  return {seeded};
 };
 
 const main = async (): Promise<void> => {
@@ -117,7 +126,7 @@ const main = async (): Promise<void> => {
   const apiPort = await freePort();
   const mongoPort = await freePort();
   try {
-    await runDev({
+    const first = await runDev({
       apiPort,
       dataDir,
       mongoPort,
@@ -127,9 +136,12 @@ const main = async (): Promise<void> => {
         await client.close();
       },
     });
+    if (!first.seeded) {
+      fail("Run one printed no [seed] line: the managed database was not seeded");
+    }
     console.info("✅ run one: healthy on the free port, marker written, SIGINT closed the ports");
     let found = false;
-    await runDev({
+    const second = await runDev({
       apiPort,
       dataDir,
       mongoPort,
@@ -143,6 +155,9 @@ const main = async (): Promise<void> => {
     });
     if (!found) {
       fail("The marker written in run one is missing in run two");
+    }
+    if (second.seeded) {
+      fail("Run two printed a [seed] line: the seeded marker was ignored");
     }
     console.info("✅ run two: the marker survived in the data dir");
   } finally {

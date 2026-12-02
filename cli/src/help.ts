@@ -41,7 +41,7 @@ Commands:
   syncdb action <action>          Change the live SyncDB client (flush, reconcile, mutate, ...)
   syncdb snapshot <action>        Capture, list, get, compare, or delete SyncDB snapshots
   storage <read|write>            Read or write the app's dev AsyncStorage registry
-  dev [--backend d] [--frontend d] [--no-web] [--data-dir d]  Run the backend and web app together
+  dev [--backend d] [--frontend d] [--no-web] [--seed|--no-seed] [--data-dir d]  Run the backend and web app together
   dev <list|run>                  List or run app-registered dev commands
   dispatch <type>                 Dispatch a dev client action
   db schema                       List Mongo collections
@@ -142,7 +142,7 @@ Examples:
   query --collection <name> --operation find|aggregate|countDocuments|distinct
         [--filter <json>] [--pipeline <json>] [--field <name>] [--limit <n>]
 `,
-    dev: `Usage: terreno dev [--backend <dir>] [--frontend <dir>] [--no-web] [--data-dir <dir>]
+    dev: `Usage: terreno dev [--backend <dir>] [--frontend <dir>] [--no-web] [--seed | --no-seed] [--data-dir <dir>]
        terreno dev <list|run>
 
 Runs the backend (bun run dev) and the web app (bun run web) in one terminal, prefixing
@@ -150,7 +150,9 @@ output with [api] and [web], waits for GET /health, and stops both on Ctrl+C.
   --backend <dir>    Backend directory (default ./backend; PORT read from its .env)
   --frontend <dir>   Frontend directory (default ./frontend)
   --no-web           Start only the backend
-  --data-dir <dir>   State directory (default ./.terreno/dev); holds mongo/ and mongod.log
+  --seed             Run bun run seed in the backend (loopback databases only)
+  --no-seed          Never seed
+  --data-dir <dir>   State directory (default ./.terreno/dev); holds mongo/, mongod.log and seeded
 
 If MONGO_URI (environment, else backend/.env) is not a reachable replica set on a loopback
 host, it starts a persistent local mongod and passes MONGO_URI to both children.

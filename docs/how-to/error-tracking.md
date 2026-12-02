@@ -37,7 +37,7 @@ mirror keep working as before: they send to whatever DSN is active.
 `SENTRY_ENVIRONMENT` and `SENTRY_RELEASE` are the SDK's own variable names and win over the
 Terreno names, so an app that already sets them behaves the same after adopting the helper.
 Use `RELEASE` for the build id and `ERROR_TRACKING_ENVIRONMENT` when `NODE_ENV` is not the
-deploy environment.
+deploy environment. On Pier, see [Deploy to Pier](deploy-to-pier.md) for both, and for source maps.
 
 ### Redaction
 

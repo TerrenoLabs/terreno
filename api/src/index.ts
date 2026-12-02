@@ -321,6 +321,7 @@ export {
 export * from "./scriptRunner";
 export {adminBodyFieldsToStrip, scrubAdminFields, stripAdminBodyFields} from "./scrubAdminFields";
 export * from "./secretProviders";
+export * from "./secureDefaults";
 export * from "./seedRunner";
 export * from "./sync/adminBroadcastScope";
 export * from "./sync/adminWindowMutation";

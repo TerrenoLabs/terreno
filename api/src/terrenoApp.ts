@@ -62,6 +62,12 @@ import {
   requestContextMiddleware,
   updateRequestContextFromRequest,
 } from "./requestContext";
+import {
+  checkSecretStrength,
+  createSecureDefaultsReporter,
+  resolveSecureDefaultsMode,
+  type SecureDefaultsMode,
+} from "./secureDefaults";
 import {ensureSyncIndexes} from "./sync/registry";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import openapi from "./vendor/wesleytodd-openapi/index";
@@ -113,6 +119,12 @@ export interface TerrenoAppOptions {
    * Omitted behaves as `true` and logs a warning; the default becomes `false` in Terreno 60.
    */
   legacyAuth?: boolean;
+  /**
+   * `"warn"` logs each unsafe default once; `"enforce"` applies the strict default or throws at
+   * `build()`. Falls back to `TERRENO_SECURE_DEFAULTS`, then `"warn"`. `"enforce"` becomes the
+   * default in Terreno 59.
+   */
+  secureDefaults?: SecureDefaultsMode;
   /** Skip calling app.listen() in start() method (useful for testing) */
   skipListen?: boolean;
   /**
@@ -439,6 +451,11 @@ export class TerrenoApp {
 
     const app = express();
     const options = this.options;
+    const secureDefaults = createSecureDefaultsReporter({
+      mode: resolveSecureDefaultsMode(options.secureDefaults),
+    });
+    app.locals.secureDefaults = secureDefaults;
+    checkSecretStrength(secureDefaults);
     const legacyAuth = options.legacyAuth !== false;
     if (options.legacyAuth === undefined) {
       logger.warn(

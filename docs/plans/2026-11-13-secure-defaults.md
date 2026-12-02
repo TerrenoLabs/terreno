@@ -120,7 +120,7 @@ export const createSecureDefaultsReporter = (args: {mode: SecureDefaultsMode}): 
 
 Warning text: `[secure-defaults] <code>: <message> This becomes the default in Terreno 59. Set secureDefaults: "enforce" to adopt it now.` `build()` stores the reporter on `app.locals.secureDefaults`. "Production" means `process.env.NODE_ENV === "production"`.
 
-- [ ] **T1** — Add the secureDefaults mode and check secret strength in production
+- [x] **T1** — Add the secureDefaults mode and check secret strength in production
   - Depends on: none
   - Files: api/src/secureDefaults.ts, api/src/secureDefaults.test.ts, api/src/terrenoApp.ts, api/src/terrenoApp.secureDefaults.test.ts, api/src/index.ts, docs/explanation/secure-defaults.md, docs/reference/environment-variables.md, changelog/unreleased/secure-defaults-mode.md
   - Criteria: `TerrenoAppOptions.secureDefaults` and `TERRENO_SECURE_DEFAULTS` select the mode (option wins; an unknown env value throws at `build()`). In production, `build()` checks each of `TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `SESSION_SECRET`, `BETTER_AUTH_SECRET` that is set: shorter than 32 characters, or equal to a known example value, calls `reportOrThrow` with code `weak-secret` and the variable name as key. The secret value never appears in a log or error. Outside production nothing is checked.

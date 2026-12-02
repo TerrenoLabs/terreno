@@ -254,7 +254,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Blast radius: none (log text only)
   - Test skills: terreno-backend-tests
 
-- [ ] **T6** — Release `@terreno/cli` in lockstep and resolve every `workspace:*` dependency at publish
+- [x] **T6** — Release `@terreno/cli` in lockstep and resolve every `workspace:*` dependency at publish
   - Depends on: none
   - Files: .circleci/continue-config.yml, scripts/ci/prepare-package-publish.mjs, scripts/ci/prepare-package-publish.test.ts, scripts/ci/publish-lockstep-packages.test.ts, scripts/check-license-coverage/lib.ts, syncdb/LICENSE, syncdb/package.json (`files`), .github/workflows/publish-on-tag.yml, cli/package.json, cli/README.md, README.md, CHANGELOG.md (lockstep list line only), docs/how-to/release-automation.md, docs/explanation/versioning-policy.md, changelog/unreleased/cli-lockstep-release.md
   - Criteria:

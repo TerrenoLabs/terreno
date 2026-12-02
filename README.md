@@ -105,6 +105,7 @@ Published together from [`.github/workflows/publish-on-tag.yml`](.github/workflo
 - **feature-flags/** — Feature flags and A/B testing plugin for `@terreno/api` (published as `@terreno/feature-flags`)
 - **jobs/** — Durable background jobs plugin for `@terreno/api` (published as `@terreno/jobs`)
 - **create-terreno-app/** — Scaffold CLI for a deployable full-stack Terreno app (published as unscoped `create-terreno-app`)
+- **cli/** — Operator CLI `terreno`: docs, codegen, bootstrap, and every MCP tool from a shell (published as `@terreno/cli`)
 - **mcp-server/** — MCP server that gives coding agents Terreno docs, codegen tools, and prompts (published as `@terreno/mcp`)
 - **syncdb/** — Frontend data layer: local-first collections (TinyBase, durable outbox, delta sync), request client with generated API hooks, auth session, and feature flags (published as `@terreno/syncdb`)
 

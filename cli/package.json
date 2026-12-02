@@ -36,6 +36,7 @@
   },
   "files": [
     "LICENSE",
+    "README.md",
     "dist"
   ],
   "homepage": "https://github.com/TerrenoLabs/terreno#readme",

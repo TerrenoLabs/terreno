@@ -1597,7 +1597,7 @@ jobs:
               if (value === 'catalog:') {
                 if (!catalog[key]) throw new Error(\`Catalog entry not found for \${key}\`);
                 pkg[depType][key] = catalog[key];
-              } else if (value === 'workspace:*' && key.startsWith('@terreno/')) {
+              } else if (value === 'workspace:*' && (key.startsWith('@terreno/') || key === 'create-terreno-app')) {
                 pkg[depType][key] = version;
               }
             }

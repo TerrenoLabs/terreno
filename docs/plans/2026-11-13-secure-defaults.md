@@ -325,7 +325,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: none (log only)
   - Docs: the three pages above
   - Test skills: terreno-frontend-tests
-- [ ] **T13** — Guard the local MCP database_query tool
+- [x] **T13** — Guard the local MCP database_query tool
   - Depends on: none
   - Files: mcp-server/src/local/tools/databaseQuery.ts, mcp-server/src/local/tools/databaseQuery.test.ts, mcp-server/src/local/tools/databaseQueryGuards.ts, mcp-server/src/local/tools/databaseQueryGuards.test.ts, mcp-server/src/local/localTools.ts, docs/reference/mcp-server.md, docs/how-to/debug-with-mcp.md, changelog/unreleased/mcp-database-query-guards.md
   - Criteria: `database_query` refuses a Mongo URI with any non-loopback host, and every `mongodb+srv://` URI, unless `TERRENO_MCP_ALLOW_REMOTE_DB=1`. It refuses collections whose name, split into words on case changes and separators, has the word `session(s)`, `account(s)`, `token(s)`, `verification(s)` or `apikey(s)`, as the target collection or inside `$lookup.from`, `$graphLookup.from` or `$unionWith`, and replaces string values of credential-like keys with `<REDACTED>` at any depth (numbers, booleans and dates are never redacted), unless `TERRENO_MCP_ALLOW_SENSITIVE_DATA=1`. One operator denylist (`$where`, `$function`, `$accumulator`, `$out`, `$merge`) applies to filters and pipelines at any depth. Refusals are returned as text that names the env var; nothing connects to the database before the checks pass. The tool description states the guards.

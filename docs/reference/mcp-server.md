@@ -580,7 +580,13 @@ CLI: `terreno db schema --collection-filter todo --summary` · EVAL: no
 
 ### database_query
 
-Run a read-only Mongo query. Aggregation pipelines reject `$out`, `$merge`, and `$function`.
+Run a read-only Mongo query. Guards, all checked before any connection is opened:
+
+- `$where`, `$function`, `$accumulator`, `$out`, and `$merge` are rejected in filters and pipelines at any depth.
+- A Mongo URI with any non-loopback host, or any `mongodb+srv://` URI, is refused unless `TERRENO_MCP_ALLOW_REMOTE_DB=1`.
+- Collections whose name has the word `session(s)`, `account(s)`, `token(s)`, `verification(s)`, or `apikey(s)` are refused, as the target or in `$lookup.from`, `$graphLookup.from`, or `$unionWith`. String values of credential-like keys (`password`, `hash`, `salt`, `secret`, `token`, and similar) come back as `<REDACTED>`. `TERRENO_MCP_ALLOW_SENSITIVE_DATA=1` turns both off.
+
+`database_schema` uses the same URI but returns no rows, so it is unchanged.
 
 | Input | Type | Required | Description |
 | --- | --- | --- | --- |

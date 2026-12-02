@@ -150,6 +150,14 @@ export interface Outbox {
    */
   recoverStartupState: (args: {userId: string}) => RecoverStartupStateResult;
   /**
+   * Move back to `queued` every `inFlight` row for the user that this outbox
+   * did not send itself: rows merged in from another tab's saved store, whose
+   * send may never finish if that tab is gone. Not an attempt (`attemptCount`
+   * is unchanged); the server applies a mutation id once, so sending it again
+   * is safe. Returns the released mutationIds.
+   */
+  releaseForeignInFlight: (args: {userId: string}) => string[];
+  /**
    * Delete `acked` rows (no future value once acked — the server ledger owns
    * idempotency) and trim `failed` rows to the most recent `keepFailed`
    * (default {@link DEFAULT_KEEP_FAILED}). `conflicted` rows are never pruned
@@ -217,6 +225,10 @@ export const createOutbox = ({
   store: SyncStore;
   now?: () => string;
 }): Outbox => {
+  // Rows this outbox moved to `inFlight` and has not moved out since. A row
+  // that is `inFlight` in the store but not here came from another tab.
+  const sentHere = new Set<string>();
+
   const requireRow = (mutationId: string): Partial<OutboxRow> => {
     if (!store.raw.hasRow(OUTBOX_TABLE, mutationId)) {
       throw new Error(`Outbox mutation not found: ${mutationId}`);
@@ -231,6 +243,11 @@ export const createOutbox = ({
       throw new Error(`Illegal outbox transition "${from}" → "${to}" (mutation ${mutationId})`);
     }
     store.raw.setCell(OUTBOX_TABLE, mutationId, "status", to);
+    if (to === "inFlight") {
+      sentHere.add(mutationId);
+    } else {
+      sentHere.delete(mutationId);
+    }
     return row;
   };
 
@@ -614,6 +631,23 @@ export const createOutbox = ({
     return false;
   };
 
+  const releaseForeignInFlight = ({userId}: {userId: string}): string[] => {
+    const released: string[] = [];
+    const table = store.raw.getTable(OUTBOX_TABLE);
+    for (const [mutationId, row] of Object.entries(table)) {
+      const typedRow = row as Partial<OutboxRow>;
+      if (typedRow.status !== "inFlight" || (typedRow.userId ?? "") !== userId) {
+        continue;
+      }
+      if (sentHere.has(mutationId)) {
+        continue;
+      }
+      store.raw.setCell(OUTBOX_TABLE, mutationId, "status", "queued");
+      released.push(mutationId);
+    }
+    return released;
+  };
+
   return {
     clearForUser,
     countByStatus,
@@ -631,6 +665,7 @@ export const createOutbox = ({
     markQueuedAfterErrorNack,
     prune,
     recoverStartupState,
+    releaseForeignInFlight,
     requeue,
     restoreConflicted,
   };

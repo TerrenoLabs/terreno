@@ -72,7 +72,9 @@ What that means in practice:
   picks them up the next time it saves (any local write) or when it reloads.
 - **The same write can be sent twice.** After a merge, both tabs may hold, and send, the same
   queued write. The server applies each mutation id once, so the second send is a no-op.
-  Queued writes keep one global order across tabs.
+  Queued writes keep one global order across tabs. A write the other tab had already started
+  sending comes back to this tab marked in flight; this tab queues it again and sends it, so
+  it still reaches the server if that tab closed before the send finished.
 - **Only the same user merges.** A tab merges the record on disk only when it belongs to the
   same signed-in user (or neither has one) and was written by the same schema version.
   Otherwise the save overwrites it, as it did before. A wipe (sign-out, user switch, schema or

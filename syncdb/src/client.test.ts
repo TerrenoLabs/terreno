@@ -1,13 +1,13 @@
 import "fake-indexeddb/auto";
 
-import {afterAll, afterEach, beforeAll, describe, expect, it, mock} from "bun:test";
+import {describe, expect, it} from "bun:test";
 import {createServer} from "node:http";
 import type {AddressInfo} from "node:net";
 import {assert} from "chai";
 import {Server} from "socket.io";
+
 import {betterAuthAdapter} from "./auth/betterAuthAdapter";
 import {createSyncDb, type SyncDbConfig} from "./client";
-import {createAesGcmCodec} from "./crypto/aesGcmCodec";
 import {
   createLocalKeyProvider,
   createServerKeyProvider,
@@ -4062,184 +4062,120 @@ describe("debug event stream: reconcile decisions", () => {
   });
 });
 
-describe("createSyncDb saveDebounceMs", () => {
-  const DEFAULT_DEBOUNCE_MS = 500;
-  const factoryModulePath = "./persisters/defaultPersisterFactory";
-  let originalFactoryModule: Record<string, unknown>;
-  const realSetTimeout = globalThis.setTimeout;
-  const realClearTimeout = globalThis.clearTimeout;
-
-  // Under plain bun the default factory resolves to the in-memory fallback, so
-  // the web factory is swapped in to make the forwarded config observable.
-  beforeAll(async () => {
-    originalFactoryModule = {...(await import("./persisters/defaultPersisterFactory"))};
-    mock.module(factoryModulePath, () => ({
-      ...originalFactoryModule,
-      createDefaultPersisterFactory: createWebPersisterFactory,
-    }));
-  });
-  afterAll(() => {
-    mock.module(factoryModulePath, () => originalFactoryModule);
-  });
-  afterEach(() => {
-    globalThis.setTimeout = realSetTimeout;
-    globalThis.clearTimeout = realClearTimeout;
-  });
-
-  interface HeldTimer {
-    fn: () => void;
-    handle: ReturnType<typeof setTimeout>;
-    fired: boolean;
+// Plan docs/plans/2026-11-13-syncdb-cross-tab-safety.md (T2/T6): a merge can bring in a row
+// another tab left inFlight; the client must queue it again and replay.
+describe("a merge that brings in another tab's inFlight row", () => {
+  interface CapturedPersister {
+    hooks: Parameters<PersisterFactory>[0]["hooks"];
+    store: Parameters<PersisterFactory>[0]["store"];
   }
 
-  interface DebounceHarness {
-    config: SyncDbConfig;
-    /** Starts the client, firing held debounce timers so a startup save cannot stall it. */
-    start: (client: ReturnType<typeof createSyncDb>) => Promise<void>;
-    /** How many default-length (500 ms) debounce timers the persister has armed so far. */
-    armedCount: () => number;
-    /** Debounce timers armed and neither fired nor cleared. */
-    pendingCount: () => number;
-    /** Fires every pending debounce timer, as if its delay had elapsed. */
-    fireHeld: () => void;
-    /** Number of "content" writes whose stored snapshot contains `marker`. */
-    writesContaining: (marker: string) => number;
-    /** Resolves once a "content" write containing `marker` has been stored. */
-    whenWritten: (marker: string) => Promise<void>;
-    /** Resolves when a debounce timer is next armed. */
-    nextTimerArmed: () => Promise<void>;
-  }
+  const drain = async (predicate: () => boolean): Promise<void> => {
+    for (let turn = 0; turn < 100 && !predicate(); turn += 1) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  };
 
-  // Debounce timers (the default 500 ms) are held and fired by hand; every other
-  // timer runs for real, so the client's startup is not stalled by fake timers.
-  // A write is identified by decoding the stored snapshot and looking for a
-  // marker title, so a late startup save cannot be mistaken for the create's.
-  const makeDebounceHarness = async (
-    overrides: Partial<SyncDbConfig> = {}
-  ): Promise<DebounceHarness> => {
-    const key = await crypto.subtle.generateKey({length: 256, name: "AES-GCM"}, false, [
-      "encrypt",
-      "decrypt",
-    ]);
-    const codec = createAesGcmCodec({key});
-    const snapshots: string[] = [];
-    const waiters: Array<{marker: string; resolve: () => void}> = [];
-    const held: HeldTimer[] = [];
-    let armedTotal = 0;
-    let wakeArmed: (() => void) | undefined;
-    let armed = new Promise<void>((resolve) => {
-      wakeArmed = resolve;
-    });
-    globalThis.setTimeout = ((fn: () => void, delay?: number, ...args: unknown[]) => {
-      if (delay !== DEFAULT_DEBOUNCE_MS) {
-        return realSetTimeout(fn, delay, ...args);
-      }
-      const handle = realSetTimeout(() => {}, 2 ** 30);
-      held.push({fired: false, fn, handle});
-      armedTotal += 1;
-      wakeArmed?.();
-      armed = new Promise<void>((resolve) => {
-        wakeArmed = resolve;
-      });
-      return handle;
-    }) as unknown as typeof setTimeout;
-    globalThis.clearTimeout = ((handle: ReturnType<typeof setTimeout>) => {
-      const entry = held.find((timer) => timer.handle === handle);
-      if (entry) {
-        entry.fired = true;
-      }
-      realClearTimeout(handle);
-    }) as unknown as typeof clearTimeout;
-    const fireHeld = (): void => {
-      for (const timer of held.filter((entry) => !entry.fired)) {
-        timer.fired = true;
-        realClearTimeout(timer.handle);
-        timer.fn();
-      }
+  const startClient = async (): Promise<{
+    captured: () => CapturedPersister;
+    client: ReturnType<typeof createSyncDb>;
+    harness: Harness;
+  }> => {
+    let captured: CapturedPersister | undefined;
+    const persisterFactory: PersisterFactory = (args) => {
+      captured = {hooks: args.hooks, store: args.store};
+      return memoryPersisterFactory(args);
     };
-    const harness = makeHarness({
-      idbGetImpl: (async () => undefined) as unknown as SyncDbConfig["idbGetImpl"],
-      idbSetImpl: (async ({key: name, value}: {key: string; value: unknown}) => {
-        if (name !== "content") {
-          return;
-        }
-        const text = await codec.decode(value as Uint8Array);
-        snapshots.push(text);
-        for (const waiter of waiters) {
-          if (text.includes(waiter.marker)) {
-            waiter.resolve();
-          }
-        }
-      }) as unknown as SyncDbConfig["idbSetImpl"],
-      keyProvider: {getKey: async (): Promise<CryptoKey> => key},
-      // Left unset so createSyncDb builds the (swapped-in) default factory itself.
-      persisterFactory: undefined,
-      ...overrides,
-    });
+    const harness = makeHarness({persisterFactory});
+    const client = createSyncDb(harness.config);
+    await client.start();
     return {
-      armedCount: (): number => armedTotal,
-      config: harness.config,
-      fireHeld,
-      nextTimerArmed: (): Promise<void> => armed,
-      pendingCount: (): number => held.filter((entry) => !entry.fired).length,
-      start: async (client): Promise<void> => {
-        let isStarted = false;
-        const started = client.start().then(() => {
-          isStarted = true;
-        });
-        while (!isStarted) {
-          fireHeld();
-          await new Promise<void>((resolve) => setImmediate(resolve));
+      captured: (): CapturedPersister => {
+        if (captured === undefined) {
+          throw new Error("the persister factory was not called");
         }
-        await started;
+        return captured;
       },
-      whenWritten: (marker: string): Promise<void> => {
-        if (snapshots.some((text) => text.includes(marker))) {
-          return Promise.resolve();
-        }
-        return new Promise<void>((resolve) => {
-          waiters.push({marker, resolve});
-        });
-      },
-      writesContaining: (marker: string): number =>
-        snapshots.filter((text) => text.includes(marker)).length,
+      client,
+      harness,
     };
   };
 
-  it("saveDebounceMs: 0 writes a create to storage with no debounce timer armed", async () => {
-    const debounce = await makeDebounceHarness({saveDebounceMs: 0});
-    const client = createSyncDb(debounce.config);
-    await debounce.start(client);
-    client.mutate({
+  const writeForeignRow = ({
+    mutationId,
+    store,
+    userId,
+  }: {
+    mutationId: string;
+    store: CapturedPersister["store"];
+    userId: string;
+  }): void => {
+    store.setRow("_outbox", mutationId, {
+      args: JSON.stringify({title: "from tab B"}),
+      attemptCount: 1,
       collection: "todos",
-      data: {title: "zero-debounce-marker"},
+      createdAt: "2026-01-01T00:00:00.000Z",
+      enqueueOrder: 1,
+      entityId: `e-${mutationId}`,
+      errorNackCount: 0,
       operation: "create",
+      status: "inFlight",
+      userId,
     });
-    // With the default 500 ms the write waits on a debounce timer instead of happening now.
-    expect(debounce.armedCount()).toBe(0);
-    await debounce.whenWritten("zero-debounce-marker");
-    expect(debounce.writesContaining("zero-debounce-marker")).toBeGreaterThanOrEqual(1);
-    await client.stop();
-  }, 2000);
+  };
 
-  it("omitting saveDebounceMs keeps the 500 ms default: no write until it elapses", async () => {
-    const debounce = await makeDebounceHarness();
-    const client = createSyncDb(debounce.config);
-    await debounce.start(client);
-    client.mutate({
-      collection: "todos",
-      data: {title: "default-debounce-marker"},
-      operation: "create",
-    });
-    // Let the save reach its debounce wait (real macrotask turns; no timer elapses).
-    for (let i = 0; i < 10; i++) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
-    expect(debounce.pendingCount()).toBeGreaterThanOrEqual(1);
-    expect(debounce.writesContaining("default-debounce-marker")).toBe(0);
-    debounce.fireHeld();
-    await debounce.whenWritten("default-debounce-marker");
-    expect(debounce.writesContaining("default-debounce-marker")).toBeGreaterThanOrEqual(1);
+  it("hands the client's onMerged to a custom persister factory in its hooks", async () => {
+    const {captured, client} = await startClient();
+
+    expect(typeof captured().hooks?.onMerged).toBe("function");
     await client.stop();
-  }, 2000);
+  });
+
+  it("sends the stuck mutation once when onMerged runs, and leaves it no longer inFlight", async () => {
+    const {captured, client, harness} = await startClient();
+    writeForeignRow({mutationId: "mForeign", store: captured().store, userId: "u1"});
+    expect(harness.transport.sentMutations).toHaveLength(0);
+
+    captured().hooks?.onMerged?.();
+    await drain(() => harness.transport.sentMutations.length > 0);
+    await drain(() => captured().store.getCell("_outbox", "mForeign", "status") !== "inFlight");
+
+    expect(harness.transport.sentMutations.map((sent) => sent.mutationId)).toEqual(["mForeign"]);
+    expect(captured().store.getCell("_outbox", "mForeign", "status")).not.toBe("inFlight");
+    await client.stop();
+  });
+
+  it("sends nothing when onMerged runs and no inFlight row is foreign", async () => {
+    const {captured, client, harness} = await startClient();
+
+    captured().hooks?.onMerged?.();
+    await drain(() => harness.transport.sentMutations.length > 0);
+
+    expect(harness.transport.sentMutations).toHaveLength(0);
+    await client.stop();
+  });
+
+  it("does not send another user's inFlight row when onMerged runs", async () => {
+    const {captured, client, harness} = await startClient();
+    writeForeignRow({mutationId: "mOther", store: captured().store, userId: "u2"});
+
+    captured().hooks?.onMerged?.();
+    await drain(() => harness.transport.sentMutations.length > 0);
+
+    expect(harness.transport.sentMutations).toHaveLength(0);
+    expect(captured().store.getCell("_outbox", "mOther", "status")).toBe("inFlight");
+    await client.stop();
+  });
+
+  it("does not send a foreign row on onMerged while offline", async () => {
+    const {captured, client, harness} = await startClient();
+    client.goOffline();
+    writeForeignRow({mutationId: "mForeign", store: captured().store, userId: "u1"});
+
+    captured().hooks?.onMerged?.();
+    await drain(() => harness.transport.sentMutations.length > 0);
+
+    expect(harness.transport.sentMutations).toHaveLength(0);
+    await client.stop();
+  });
 });

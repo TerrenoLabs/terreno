@@ -427,6 +427,7 @@ export const settleSyncDbSave = async (page: Page): Promise<void> => {
   await page.evaluate(async (databaseName: string) => {
     for (let round = 0; round < 2; round++) {
       window.dispatchEvent(new Event("pagehide"));
+      // One task turn (not a timed wait) so the flush has requested the lock before we do.
       await new Promise((resolve) => setTimeout(resolve, 0));
       await navigator.locks.request(`terreno-syncdb:${databaseName}`, async () => {});
     }

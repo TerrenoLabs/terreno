@@ -29,6 +29,8 @@ export type PersisterFactory = ({
     onDecryptFailure?: () => void;
     onLoadFailure?: () => void;
     onSaveFailure?: (error: unknown) => void;
+    /** Another tab's saved write was merged into the store (web). */
+    onMerged?: () => void;
   };
 }) => SyncPersister;
 
@@ -102,6 +104,8 @@ export interface DefaultPersisterFactoryConfig {
    * this silently (web only).
    */
   onSaveFailure?: (error: unknown) => void;
+  /** Invoked after another tab's saved write was merged into the store (web only). */
+  onMerged?: () => void;
   /** Trailing save debounce in ms; 0 disables debouncing (web only). */
   saveDebounceMs?: number;
   /** SQLite table name holding the JSON-serialized store (native only). */

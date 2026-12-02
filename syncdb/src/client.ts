@@ -1557,6 +1557,20 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
       console.warn(`[syncdb] failed to persist local data for "${config.name}"`, error);
       notifyStatusChange();
     };
+    // Another tab's saved write was merged in. Its `inFlight` rows were being
+    // sent by that tab, which may be gone: queue them here so they still reach
+    // the server (it applies a mutation id once, so a second send is safe).
+    const onMerged = (): void => {
+      if (!currentUserId) {
+        return;
+      }
+      const released = outbox.releaseForeignInFlight({userId: currentUserId});
+      if (released.length === 0) {
+        return;
+      }
+      notifyStatusChange();
+      void replayOutbox().catch(warn("merged-row replay failed"));
+    };
     const factory =
       config.persisterFactory ??
       createDefaultPersisterFactory({
@@ -1565,6 +1579,7 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
         keyProvider,
         onDecryptFailure,
         onLoadFailure,
+        onMerged,
         onSaveFailure,
         saveDebounceMs: config.saveDebounceMs,
         userId,
@@ -1575,7 +1590,7 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
     // above (at creation time) and ignores this second copy.
     const created = factory({
       databaseName: config.name,
-      hooks: {onDecryptFailure, onLoadFailure, onSaveFailure},
+      hooks: {onDecryptFailure, onLoadFailure, onMerged, onSaveFailure},
       store: store.raw,
     });
     persister = created;

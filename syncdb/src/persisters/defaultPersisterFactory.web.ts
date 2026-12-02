@@ -45,6 +45,7 @@ export const createDefaultPersisterFactory = (
     const onDecryptFailure = hooks?.onDecryptFailure ?? config.onDecryptFailure;
     const onLoadFailure = hooks?.onLoadFailure ?? config.onLoadFailure;
     const onSaveFailure = hooks?.onSaveFailure ?? config.onSaveFailure;
+    const onMergedHook = hooks?.onMerged ?? config.onMerged;
     if (typeof globalThis.indexedDB === "undefined") {
       if (!hasWarnedNoIndexedDb) {
         hasWarnedNoIndexedDb = true;
@@ -75,7 +76,10 @@ export const createDefaultPersisterFactory = (
       onDecryptFailure,
       onLoadFailure,
       // Another tab's queue may carry higher orders than this tab's counter.
-      onMerged: (): void => reconcileOutboxOrder({store: {raw: store}}),
+      onMerged: (): void => {
+        reconcileOutboxOrder({store: {raw: store}});
+        onMergedHook?.();
+      },
       onSaveFailure,
       saveDebounceMs: config.saveDebounceMs,
       store,

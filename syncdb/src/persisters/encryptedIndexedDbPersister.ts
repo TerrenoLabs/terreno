@@ -4,7 +4,7 @@ import {createCustomPersister, type Persister, Persists} from "tinybase/persiste
 import type {PayloadCodec} from "../crypto/types";
 import {idbGet, type idbSet, idbSetMany} from "../storage/idb";
 import {SYNC_SCHEMA_VERSION} from "../storage/schema";
-import type {LockManagerLike, PageLifecycleTarget, SyncPersister} from "./types";
+import type {LockManagerLike, PageLifecycleTarget, SaveStats, SyncPersister} from "./types";
 
 /** Object-store record key holding the single encrypted blob. */
 const RECORD_KEY = "content";
@@ -41,6 +41,13 @@ const schemaVersionOf = (value: unknown): number =>
 
 /** Default trailing debounce applied to saves (autosave can fire per transaction). */
 const DEFAULT_SAVE_DEBOUNCE_MS = 500;
+
+/** A write larger than this logs one warning per persister (5 MiB). */
+const DEFAULT_LARGE_STORE_WARN_BYTES = 5 * 1024 * 1024;
+
+const formatMegabytes = (bytes: number): string => (bytes / (1024 * 1024)).toFixed(1);
+
+const nowMs = (): number => performance.now();
 
 const sameHashes = (a: ContentHashes, b: ContentHashes | undefined): boolean =>
   b !== undefined && a[0] === b[0] && a[1] === b[1];
@@ -89,6 +96,7 @@ export const createEncryptedIndexedDbPersister = ({
   onMerged,
   locks,
   lifecycleTarget,
+  largeStoreWarnBytes = DEFAULT_LARGE_STORE_WARN_BYTES,
 }: {
   store: MergeableStore;
   databaseName: string;
@@ -130,6 +138,11 @@ export const createEncryptedIndexedDbPersister = ({
    * An injected target receives both.
    */
   lifecycleTarget?: PageLifecycleTarget;
+  /**
+   * The first write larger than this many bytes logs one `console.warn`
+   * (default 5 MiB). 0 turns the warning off.
+   */
+  largeStoreWarnBytes?: number;
 }): Persister<Persists.MergeableStoreOnly> & SyncPersister => {
   // Content hashes of the last snapshot that reached IndexedDB. TinyBase keeps
   // them incrementally, so comparing is O(1) where re-serializing is O(store).
@@ -220,6 +233,22 @@ export const createEncryptedIndexedDbPersister = ({
    * `mayMerge`, first merge another tab's write when the token shows one, and
    * skip the write when nothing changed since this tab's last write.
    */
+  let lastSaveStats: SaveStats | undefined;
+  let warnedLargeStore = false;
+  const recordSaveStats = (stats: SaveStats): void => {
+    lastSaveStats = stats;
+    if (warnedLargeStore || largeStoreWarnBytes <= 0 || stats.bytes <= largeStoreWarnBytes) {
+      return;
+    }
+    warnedLargeStore = true;
+    console.warn(
+      `[syncdb] "${databaseName}" wrote ${formatMegabytes(stats.bytes)} MB (${stats.bytes} bytes) ` +
+        `in ${Math.round(stats.durationMs)} ms. Every save rewrites the whole store, so large ` +
+        "stores make each save slow. Move big collections to `queryCollections` and read them " +
+        "with `useWindowQuery`, or raise `saveDebounceMs` so saves happen less often."
+    );
+  };
+
   const writeSnapshot = ({mayMerge}: {mayMerge: boolean}): Promise<void> => {
     const write = writeChain.then(() =>
       runLocked(async () => {
@@ -242,11 +271,13 @@ export const createEncryptedIndexedDbPersister = ({
         if (mayMerge && !otherTabWrote && sameHashes(hashes, lastWrittenHashes)) {
           return;
         }
+        const startedAt = nowMs();
         const payload = await codec.encode(JSON.stringify(store.getMergeableContent()));
         const token = newWriteToken();
         await writeRecords(payload, token);
         knownToken = token;
         lastWrittenHashes = hashes;
+        recordSaveStats({bytes: payload.byteLength, durationMs: nowMs() - startedAt});
       })
     );
     // Keep the chain alive after a failed write; the failure still propagates
@@ -457,6 +488,7 @@ export const createEncryptedIndexedDbPersister = ({
       return originalDestroy();
     },
     flush,
+    getLastSaveStats: (): SaveStats | undefined => lastSaveStats,
     overwrite,
     prepare: async (): Promise<void> => {
       await codec.prepare?.();

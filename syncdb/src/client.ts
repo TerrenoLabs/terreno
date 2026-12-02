@@ -130,6 +130,13 @@ export interface SyncDbConfig {
    */
   idbGetImpl?: DefaultPersisterFactoryConfig["idbGetImpl"];
   idbSetImpl?: DefaultPersisterFactoryConfig["idbSetImpl"];
+  /**
+   * Trailing debounce in ms before a change is written to IndexedDB (web
+   * default persister; default 500). Every save rewrites the whole store, so a
+   * large store saves less often with a larger value. 0 writes on every change.
+   * Ignored on native and when `persisterFactory` is overridden.
+   */
+  saveDebounceMs?: number;
   /** Periodic reconcile interval in ms; 0 disables (default 5 minutes). */
   reconcileIntervalMs?: number;
   /**
@@ -1559,6 +1566,7 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
         onDecryptFailure,
         onLoadFailure,
         onSaveFailure,
+        saveDebounceMs: config.saveDebounceMs,
         userId,
       });
     // `hooks` is always passed (even to a custom persisterFactory) so a host

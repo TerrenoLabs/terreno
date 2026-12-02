@@ -50,7 +50,17 @@ export type SyncPersister = AnyPersister & {
    * ended can still write.
    */
   prepare?: () => Promise<void>;
+  /** Size and duration of the last successful write; undefined before the first. */
+  getLastSaveStats?: () => SaveStats | undefined;
 };
+
+/** What the web persister measured for one write to IndexedDB. */
+export interface SaveStats {
+  /** Bytes of the stored (encoded) record. */
+  bytes: number;
+  /** Milliseconds from serializing the store to the write completing. */
+  durationMs: number;
+}
 
 /** An event target that reports the page being hidden (`document`, `window`, or a test double). */
 export interface PageLifecycleTarget {

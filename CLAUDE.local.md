@@ -169,7 +169,7 @@ Key imports:
 ```typescript
 import {
   modelRouter,
-  setupServer,
+  TerrenoApp,
   Permissions,
   OwnerQueryFilter,
   APIError,

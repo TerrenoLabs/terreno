@@ -236,6 +236,7 @@
     "bootstrap-loop": "bun run scripts/bootstrapLoop/cli.ts",
     "check:changelog": "bun run scripts/changelog/check.ts",
     "check:circleci-parity": "bun run scripts/check-circleci-parity/check.ts",
+    "check:docs-code": "bun run scripts/check-docs-code/check.ts",
     "check:demo-coverage": "bun run scripts/check-demo-coverage.ts",
     "check:e2e-affected": "bun run scripts/ci/e2eAffected/check.ts",
     "check:explicit-any": "bun run scripts/check-explicit-any/check.ts",

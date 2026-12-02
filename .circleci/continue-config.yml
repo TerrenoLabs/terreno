@@ -78,6 +78,9 @@ parameters:
   run-rulesync:
     type: boolean
     default: false
+  run-docs-code:
+    type: boolean
+    default: false
   run-syncdb:
     type: boolean
     default: false
@@ -766,6 +769,7 @@ jobs:
             echo "run-e2e=<< pipeline.parameters.run-e2e >>"
             echo "run-repo-policies=<< pipeline.parameters.run-repo-policies >>"
             echo "run-rulesync=<< pipeline.parameters.run-rulesync >>"
+            echo "run-docs-code=<< pipeline.parameters.run-docs-code >>"
 
   api-ci:
     executor: node22_mongo
@@ -1697,6 +1701,23 @@ jobs:
               git diff
               exit 1
             fi
+
+  docs-code-check:
+    executor: node22
+    resource_class: small
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Docs name only real @terreno/* exports
+          command: |
+            set -euo pipefail
+            bun run check:docs-code
+            bun test scripts/check-docs-code/
+      - run:
+          name: Time a full-scope docs-code run (informational until the scope is widened)
+          command: |
+            time bun run check:docs-code --paths ".rulesync/rules/**/*.md,.rulesync/skills/**/*.md,plugins/terreno-planning/skills/**/*.md,*/.ai/**/*.md,README.md,*/README.md,CONTRIBUTING.md,SECURITY.md,docs/tutorials/**/*.md,docs/how-to/**/*.md,docs/reference/**/*.md,docs/explanation/**/*.md,docs/testing/**/*.md,mcp-server/src/docs/prompts/*.md,mcp-server/src/docs/templates/**/*.md" || true
 
   dco:
     executor: node22
@@ -2862,6 +2883,11 @@ workflows:
     when: << pipeline.parameters.run-rulesync >>
     jobs:
       - rulesync-check
+
+  docs-code:
+    when: << pipeline.parameters.run-docs-code >>
+    jobs:
+      - docs-code-check
 
   syncdb:
     when: << pipeline.parameters.run-syncdb >>

@@ -192,6 +192,12 @@ export const planPrepush = ({
   if (has("run-repo-policies")) {
     steps.push(...repoPolicySteps({baseSha}));
   }
+  if (has("run-docs-code")) {
+    steps.push({
+      command: "bun run check:docs-code && bun test scripts/check-docs-code/",
+      name: "docs-code-check: doc imports name real exports",
+    });
+  }
   if (has("run-ui")) {
     steps.push({command: "bun run types", cwd: "ui", name: "ui-ci: types"});
   }
@@ -269,6 +275,7 @@ export const unplannedParameters = ({mappings}: {mappings: Mapping[]}): string[]
     ...DEPLOY_PARAMETERS,
     ...EXTRA_MAPPINGS.map((mapping) => mapping.parameter),
     "run-example-backend",
+    "run-docs-code",
     "run-example-frontend",
     "run-new-file-coverage",
     "run-repo-policies",

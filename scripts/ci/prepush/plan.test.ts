@@ -51,6 +51,26 @@ describe("planPrepush", () => {
     );
   });
 
+  it("runs the docs-code check when a doc, rule, manifest or package source changes", () => {
+    const step = "docs-code-check: doc imports name real exports";
+    for (const path of [
+      "docs/how-to/create-a-model.md",
+      ".rulesync/rules/00-root.md",
+      "scripts/check-docs-code/lib.ts",
+      "api/package.json",
+      "ui/src/Button.tsx",
+    ]) {
+      expect(stepNames([path]), path).toContain(step);
+    }
+    expect(stepNames(["example-backend/Dockerfile"])).not.toContain(step);
+  });
+
+  it("does not run the full repo-policies job for a docs-only change", () => {
+    expect(stepNames(["docs/how-to/create-a-model.md"])).not.toContain(
+      "repo-policies: barrels, explicit-any, source rules"
+    );
+  });
+
   it("runs example-backend tests when api changes (OpenAPI snapshot regression)", () => {
     const names = stepNames(["api/src/api.ts"]);
     expect(names).toContain("api-ci: test:coverage");

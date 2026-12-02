@@ -110,6 +110,11 @@ workflows:
             \.github/hooks/.* run-rulesync true
             \.github/skills/.* run-rulesync true
             \.codex/.* run-rulesync true
+            .*\.md$ run-docs-code true
+            \.rulesync/rules/.* run-docs-code true
+            scripts/check-docs-code/.* run-docs-code true
+            .*/package\.json$ run-docs-code true
+            .*/src/.*\.tsx?$ run-docs-code true
             \.dependency-cruiser.* run-repo-policies true
             knip\.jsonc run-repo-policies true
             scripts/static-analysis/.* run-repo-policies true

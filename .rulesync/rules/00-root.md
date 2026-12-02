@@ -290,7 +290,7 @@ Key imports:
 ```typescript
 import {
   modelRouter,
-  setupServer,
+  TerrenoApp,
   Permissions,
   OwnerQueryFilter,
   APIError,
@@ -303,7 +303,7 @@ import {
 #### modelRouter Usage
 
 ```typescript
-import {modelRouter, modelRouterOptions, Permissions} from "@terreno/api";
+import {modelRouter, Permissions} from "@terreno/api";
 
 const router = modelRouter(YourModel, {
   permissions: {

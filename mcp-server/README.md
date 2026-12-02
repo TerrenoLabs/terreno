@@ -31,9 +31,11 @@ Code generation tools:
 - `terreno_generate_screen` - Generate a React Native screen component
 - `terreno_generate_form_fields` - Generate form field components
 - `terreno_validate_model_schema` - Validate a Mongoose schema follows conventions
+- `terreno_validate_ui_blocks` - Check a whole-reply agent UI block document (same report as `terreno-blocks validate`)
 - `terreno_install_admin` - Generate admin panel integration files and instructions
 
-Local runtime tools (`terreno-mcp-local`):
+Local runtime tools (`terreno-mcp-local`; all 16 are listed under [What's included](#whats-included)
+and documented one per section in the reference):
 
 - `get_syncdb_state` - Inspect live SyncDB entities, outbox, conflicts, cursors,
   streams, repair markers, status, and debugger events
@@ -43,6 +45,14 @@ Local runtime tools (`terreno-mcp-local`):
 
 Create the SyncDB client with `debug: true`. State changes require
 `TERRENO_MCP_EVAL=1`; reads and snapshots do not.
+
+A separately running app (Expo on web or a device) is reached over Metro's Hermes Chrome
+DevTools Protocol (CDP): the local server reads `<metro>/json/list` and connects to the Hermes
+target's `webSocketDebuggerUrl`. The Metro origin comes from `TERRENO_METRO_URL`, or the
+`--port` in `frontend/package.json` (default `http://localhost:8082`). `evaluate`, `navigate`,
+the SyncDB tools, the dev storage and command tools, and the `app` and `network` log sources all
+share that one connection. Hermes allows a single debugger, so close React Native DevTools
+before calling them. In-process apps (tests) use the in-process registry instead.
 
 Every tool on both servers is also a `terreno` command in
 [`@terreno/cli`](https://www.npmjs.com/package/@terreno/cli) (`terreno logs`, `terreno state`,

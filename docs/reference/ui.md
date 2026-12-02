@@ -65,8 +65,8 @@ const customStyle: StyleProp<ViewStyle> = {
 
 ## Theme modes
 
-`TerrenoProvider` defaults to the Flourish Health light mode exported from
-Figma. Select the matching Figma dark mode explicitly or follow the operating
+`TerrenoProvider` defaults to the light mode exported from the Terreno
+Figma file. Select the matching Figma dark mode explicitly or follow the operating
 system:
 
 ``````tsx

@@ -1,5 +1,9 @@
 import {describe, expect, it} from "bun:test";
+import {mkdirSync, mkdtempSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {
+  checkInternalLeakage,
   checkPublishedPackageDocs,
   findInternalLeakageHits,
   isNonStubReadme,
@@ -65,5 +69,24 @@ describe("docs-audit helpers", () => {
     });
     expect(issues.some((issue) => issue.message.includes("feature-flags"))).toBe(true);
     expect(issues.some((issue) => issue.message.includes("missing README.md"))).toBe(true);
+  });
+
+  it("skips allowlisted leakage hits only on the allowlisted page", () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), "docs-audit-"));
+    mkdirSync(join(repoRoot, "docs/explanation"), {recursive: true});
+    const allowedPage = join(repoRoot, "docs/explanation/agent-guidelines.md");
+    const otherPage = join(repoRoot, "docs/explanation/other.md");
+    writeFileSync(
+      allowedPage,
+      "rulesync writes .cursor/rules and .claude/rules; bucket flourish-terreno-x\n"
+    );
+    writeFileSync(otherPage, "see .cursor/rules\n");
+
+    const issues = checkInternalLeakage({filePaths: [allowedPage, otherPage], repoRoot});
+
+    expect(issues.map((issue) => issue.message)).toEqual([
+      "Internal leakage in docs/explanation/agent-guidelines.md: flourish-terreno",
+      "Internal leakage in docs/explanation/other.md: .cursor/rules",
+    ]);
   });
 });

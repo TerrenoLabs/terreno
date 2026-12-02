@@ -137,7 +137,7 @@ Supporting skills for every task: `terreno:terreno-backend-api`, `terreno:terren
   - Test skills: terreno-backend-tests
   - Verification: `cd api && bun test src/realtime/deltaFanOut.test.ts src/realtime/realtime.test.ts src/sync/`
 
-- [ ] **T4** — Make list totals cheap
+- [x] **T4** — Make list totals cheap
   - Depends on: none
   - Files: api/src/api.ts, api/src/openApi.ts, api/src/api.listTotal.test.ts, api/src/__snapshots__/openApi.test.ts.snap, example-backend/src/__snapshots__/openapi.test.ts.snap, syncdb/src/query/queryWindows.test.ts, docs/reference/api.md, docs/reference/syncdb.md, changelog/unreleased/list-total-modes.md
   - Criteria:

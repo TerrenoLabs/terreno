@@ -370,9 +370,38 @@ check, as they skip the other modelRouter permissions.
 ## modelRouter list queries
 
 `GET /{path}` accepts filters on fields listed in `queryFields` (qs syntax, so operators work:
-`?status[$in][0]=open&created[$gte]=2026-01-01`), plus the reserved `limit`, `page`, and `sort`.
-`limit` is clamped to `maxLimit` (default 500); the response echoes the applied `limit` with
-`{data, limit, more, page, total}`.
+`?status[$in][0]=open&created[$gte]=2026-01-01`), plus the reserved `limit`, `page`, `sort`
+and `totalMode`. `limit` is clamped to `maxLimit` (default 500); the response echoes the
+applied `limit` with `{data, limit, more, page, total}`.
+
+### List totals
+
+`total` costs a `countDocuments` over the whole filter. The router's `total` option and the
+request's `totalMode` choose how much of that cost to pay:
+
+| Mode | `total` in the response | Count run |
+| --- | --- | --- |
+| `"exact"` (default) | The exact count | None when the first page holds the whole result; otherwise `countDocuments(filter)` (beside the find on later pages) |
+| `"capped"` | The count, or `totalCap` with `totalCapped: true` when the result is larger | The same free path; otherwise `countDocuments(filter, {limit: totalCap + 1})` |
+| `"none"` | No `total` key | None |
+
+- **Free path.** A request with no `page` (or `page=1`) whose find returns at most `limit`
+  rows already holds the whole result, so `total` is that row count and no count runs.
+- **Router options.** `total: "exact" | "capped" | "none"` (default `"exact"`) and
+  `totalCap` (default `10000`).
+- **Request parameter.** `?totalMode=exact|capped|none` can lower the router's mode, never
+  raise it (`none` < `capped` < `exact`). Any other value is a 400 with
+  `code: "invalid-total-mode"`. `totalMode` is never treated as a filter.
+- `totalCapped` appears only when the cap was hit. `data`, `limit`, `more` and `page` do not
+  change with the mode.
+
+```typescript
+modelRouter("/events", Event, {
+  permissions: {list: [Permissions.IsAuthenticated] /* ... */},
+  total: "capped",
+  totalCap: 5000,
+});
+```
 
 A filter on a field missing from `queryFields` is rejected before query validation runs, so
 it can never be stripped and silently ignored:

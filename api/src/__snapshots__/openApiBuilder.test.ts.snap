@@ -835,6 +835,19 @@ exports[`OpenApiMiddlewareBuilder snapshot tests matches OpenAPI spec snapshot 1
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -1004,6 +1017,9 @@ exports[`OpenApiMiddlewareBuilder snapshot tests matches OpenAPI spec snapshot 1
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",

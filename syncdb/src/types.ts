@@ -205,8 +205,10 @@ export interface ListResponse {
   data: unknown[];
   /** True when more pages exist past this one. */
   more?: boolean;
-  /** Total matching documents across all pages. */
+  /** Total matching documents across all pages; absent when the route omits it. */
   total?: number;
+  /** True when `total` is the route's cap and the real count is larger. */
+  totalCapped?: boolean;
   /** The page size the server applied (lower than requested when `maxLimit` clamped it). */
   limit?: number;
 }

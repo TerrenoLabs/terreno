@@ -314,6 +314,17 @@ export const listOpenApiMiddleware = <T>(
               type: "number",
             },
           },
+          {
+            description:
+              "Lower the cost of `total`: `capped` stops counting at the router's cap, `none` " +
+              "omits it. Cannot raise the router's own mode.",
+            in: "query",
+            name: "totalMode",
+            schema: {
+              enum: ["exact", "capped", "none"],
+              type: "string",
+            },
+          },
         ],
         responses: {
           200: {
@@ -340,6 +351,9 @@ export const listOpenApiMiddleware = <T>(
                     },
                     total: {
                       type: "number",
+                    },
+                    totalCapped: {
+                      type: "boolean",
                     },
                   },
                   type: "object",

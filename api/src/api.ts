@@ -117,7 +117,43 @@ export const addPopulateToQuery = (
 // Rate limiting
 
 // These are the query params that are reserved for pagination.
-const PAGINATION_QUERY_PARAMS = ["limit", "page", "sort"];
+const PAGINATION_QUERY_PARAMS = ["limit", "page", "sort", "totalMode"];
+
+/** How a list response reports `total`: exact count, a count capped at `totalCap`, or none. */
+export type ListTotalMode = "exact" | "capped" | "none";
+
+/** Cost order of the total modes: a request may move down this list, never up. */
+const LIST_TOTAL_MODE_COST: Record<ListTotalMode, number> = {capped: 1, exact: 2, none: 0};
+
+const isListTotalMode = (value: unknown): value is ListTotalMode =>
+  typeof value === "string" && Object.hasOwn(LIST_TOTAL_MODE_COST, value);
+
+/** Default `totalCap` for `total: "capped"`. */
+const DEFAULT_LIST_TOTAL_CAP = 10_000;
+
+const checkListTotalModeParam = (value: unknown): void => {
+  if (value === undefined || isListTotalMode(value)) {
+    return;
+  }
+  throw new BadRequestError({
+    code: "invalid-total-mode",
+    detail: `Invalid totalMode: ${String(value)}. Use exact, capped or none.`,
+    source: {parameter: "totalMode"},
+    title: "Invalid totalMode",
+  });
+};
+
+/** The cheaper of the router's mode and the request's: a request can lower the cost only. */
+const effectiveListTotalMode = (
+  routerMode: ListTotalMode | undefined,
+  requestMode: unknown
+): ListTotalMode => {
+  const base = routerMode ?? "exact";
+  if (!isListTotalMode(requestMode)) {
+    return base;
+  }
+  return LIST_TOTAL_MODE_COST[requestMode] < LIST_TOTAL_MODE_COST[base] ? requestMode : base;
+};
 
 // Add support for more complex queries.
 const COMPLEX_QUERY_PARAMS = ["$and", "$or"];
@@ -257,6 +293,20 @@ export interface ModelRouterOptions<T> {
    * query, max limit,
    *  or 500. */
   maxLimit?: number; // defaults to 500
+  /**
+   * How list responses report `total`. Defaults to `"exact"`.
+   * - `"exact"`: no count when the first page holds the whole result (`total` is the page's
+   *   length); otherwise `countDocuments` runs beside the find on later pages, and after it
+   *   on a first page that overflows.
+   * - `"capped"`: the same free path; otherwise the count stops at `totalCap + 1`, and a
+   *   larger result reports `total: totalCap` with `totalCapped: true`.
+   * - `"none"`: no count and no `total` key.
+   * A request's `totalMode` query parameter can lower this mode (none < capped < exact),
+   * never raise it.
+   */
+  total?: ListTotalMode;
+  /** Upper bound counted in `total: "capped"` mode. Defaults to 10000. */
+  totalCap?: number;
   /** Custom route setup function. Receives the router and optionally the full options (including openApi). */
   endpoints?: (router: express.Router, options?: Partial<ModelRouterOptions<T>>) => void;
   /** Named instance-scoped operations at `/:id/:actionName` (GET or POST). */
@@ -956,6 +1006,7 @@ const _buildModelRouter = <T>(
         if (req.query.sort !== undefined) {
           checkListSortAllowed(req.query.sort, options, model.modelName);
         }
+        checkListTotalModeParam(req.query.totalMode);
         for (const queryParam of Object.keys(req.query)) {
           if (PAGINATION_QUERY_PARAMS.includes(queryParam)) {
             continue;
@@ -1047,7 +1098,6 @@ const _buildModelRouter = <T>(
       }
 
       let builtQuery = model.find(query).limit(limit + 1);
-      const total = await model.countDocuments(query);
       if (req.query.page) {
         if (Number(req.query.page) === 0 || Number.isNaN(Number(req.query.page))) {
           throw new BadRequestError({
@@ -1069,6 +1119,23 @@ const _buildModelRouter = <T>(
 
       const populatedQuery = addPopulateToQuery(builtQuery, options.populatePaths);
 
+      const totalMode = effectiveListTotalMode(options.total, req.query.totalMode);
+      const totalCap = options.totalCap ?? DEFAULT_LIST_TOTAL_CAP;
+      const isFirstPage = !req.query.page || Number(req.query.page) === 1;
+      // On later pages the count runs beside the find. On the first page it waits for the
+      // find, because a page that holds the whole result (the free path) needs no count.
+      const runCount = (): Promise<number> =>
+        // exec() gives a real promise: a mongoose Query re-runs on every then/catch.
+        totalMode === "capped"
+          ? model.countDocuments(query, {limit: totalCap + 1}).exec()
+          : model.countDocuments(query).exec();
+      let countPromise: Promise<number> | undefined;
+      if (totalMode !== "none" && !isFirstPage) {
+        countPromise = runCount();
+        // Settled below; this only keeps a failed find from leaving an unhandled rejection.
+        countPromise.catch(() => {});
+      }
+
       let data: (Document<unknown, unknown, unknown> & T)[];
       try {
         data = (await populatedQuery.exec()) as (Document<unknown, unknown, unknown> & T)[];
@@ -1077,6 +1144,24 @@ const _buildModelRouter = <T>(
           code: "list-error",
           title: "List error",
         });
+      }
+
+      let total: number | undefined;
+      let totalCapped = false;
+      if (totalMode !== "none") {
+        if (isFirstPage && data.length <= limit) {
+          // The find asked for limit + 1 rows from the start and got at most limit: that is
+          // the whole result, so its length is the count.
+          total = data.length;
+        } else {
+          const counted = await (countPromise ?? runCount());
+          if (totalMode === "capped" && counted > totalCap) {
+            total = totalCap;
+            totalCapped = true;
+          } else {
+            total = counted;
+          }
+        }
       }
 
       let serialized: JSONValue | Partial<T> | (Partial<T> | undefined)[] | undefined;
@@ -1113,7 +1198,8 @@ const _buildModelRouter = <T>(
             limit,
             more,
             page: req.query.page,
-            total,
+            ...(total !== undefined ? {total} : {}),
+            ...(totalCapped ? {totalCapped: true} : {}),
           });
         }
         return res.json({data: serialized});

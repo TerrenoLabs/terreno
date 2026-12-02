@@ -22,7 +22,7 @@ export const ToggleButtonConfiguration: DemoConfiguration = {
   description:
     "A small button that stays active until it is pressed again. Use it to turn a single option on or off.",
   a11yNotes: [
-    "The pressed state is exposed to assistive technology as aria-pressed, so it is not conveyed by color alone.",
+    "The pressed state is exposed to assistive technology as aria-pressed on web and as the selected accessibility state on iOS and Android, so it is not conveyed by color alone.",
     "Keep the label the same in both states. The pressed state, not the text, tells the user whether the option is on.",
     "Enter and Space activate the button on web. A disabled toggle ignores clicks and keyboard input.",
   ],
@@ -32,8 +32,8 @@ export const ToggleButtonConfiguration: DemoConfiguration = {
     figma: "ready",
     figmaLink:
       "https://www.figma.com/design/ykXj5qjjtFjOYkAvTasu9r/Terreno-Design-System?node-id=4103-547",
-    ios: "ready",
-    android: "ready",
+    ios: "inProgress",
+    android: "inProgress",
     web: "ready",
   },
   interfaceName: "ToggleButtonProps",

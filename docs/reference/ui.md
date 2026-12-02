@@ -454,7 +454,9 @@ labels come from the agent.
 ### Button pressed state and ToggleButton
 
 `Button` takes an optional `pressed` boolean. When set, the button exposes it to assistive
-technology as `aria-pressed`. When it is left undefined, the button exposes no pressed state, so
+technology as `aria-pressed` on web and as the `selected` accessibility state on iOS and Android
+(React Native has no pressed state, and native screen readers read `accessibilityState`). When it
+is left undefined, the button exposes no pressed state, so
 action buttons are unchanged. `pressed` only reports state; it does not change the button's
 appearance. Pair it with `state="active"` for the active look.
 
@@ -485,7 +487,7 @@ the confirmation props.
 
 - A controlled `ToggleButton` does not change on its own: it calls `onChange` and shows whatever
   `value` the parent passes back.
-- The pressed state is exposed as `aria-pressed`, and the label should stay the same in both states.
+- The pressed state is exposed as `aria-pressed` on web and `accessibilityState.selected` on native, and the label should stay the same in both states.
 - On web the control is a `<button type="button">`, so it never submits a form. Enter and Space
   activate it, and focus stays on it after each toggle.
 - The active fill is the `Button` active fill (`surface.secondaryDark`), so a theme change to

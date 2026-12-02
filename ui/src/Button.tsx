@@ -171,6 +171,12 @@ const ButtonVisual: React.FC<ButtonVisualProps> = ({
   ) as React.ComponentType<ButtonPressableProps>;
   const pressableInteractionProps = isPressDisabled ? {disabled: true} : {enabled: true};
   const pressedProps = pressed === undefined ? undefined : {"aria-pressed": pressed};
+  // Native screen readers read `accessibilityState`, not `aria-pressed`. `selected` is the closest
+  // native state for a toggle; on web it would render an invalid `aria-selected` on a button.
+  const accessibilityState =
+    pressed !== undefined && isNative()
+      ? {disabled: isPressDisabled, selected: pressed}
+      : {disabled: isPressDisabled};
   // `maxWidth` lets a button in a row fit the row instead of its one-line label. The fixed `sm`
   // height would clip a wrapped second line, so a wrapping `sm` button grows from 28px instead.
   const wrapBoxStyle: ViewStyle | undefined = wrapText
@@ -193,7 +199,7 @@ const ButtonVisual: React.FC<ButtonVisualProps> = ({
       }
       accessibilityLabel={accessibilityLabel ?? text}
       accessibilityRole="button"
-      accessibilityState={{disabled: isPressDisabled}}
+      accessibilityState={accessibilityState}
       {...pressedProps}
       {...pressableInteractionProps}
       onPress={onPress}

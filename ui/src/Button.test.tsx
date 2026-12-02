@@ -345,6 +345,34 @@ describe("Button", () => {
     });
   }
 
+  for (const pressed of [true, false]) {
+    it(`reports selected=${pressed} in accessibilityState on native when pressed is ${pressed}`, () => {
+      const nativeSpy = spyOn(Utilities, "isNative").mockReturnValue(true);
+      const {getByTestId} = renderWithTheme(
+        <Button onClick={() => {}} pressed={pressed} testID="toggle" text="Toggle" />
+      );
+
+      expect(getByTestId("toggle").props.accessibilityState).toEqual({
+        disabled: false,
+        selected: pressed,
+      });
+      nativeSpy.mockRestore();
+    });
+  }
+
+  it("leaves accessibilityState without selected on web and when pressed is unset", () => {
+    const nativeSpy = spyOn(Utilities, "isNative").mockReturnValue(false);
+    const web = renderWithTheme(
+      <Button onClick={() => {}} pressed testID="web-toggle" text="Toggle" />
+    );
+    expect(web.getByTestId("web-toggle").props.accessibilityState).toEqual({disabled: false});
+
+    nativeSpy.mockReturnValue(true);
+    const plain = renderWithTheme(<Button onClick={() => {}} testID="plain" text="Plain" />);
+    expect(plain.getByTestId("plain").props.accessibilityState).toEqual({disabled: false});
+    nativeSpy.mockRestore();
+  });
+
   it("defaults to scale press animation", () => {
     const tree = renderWithTheme(<Button onClick={() => {}} text="Default animation" />).toJSON();
     expect(Array.isArray(tree)).toBe(false);

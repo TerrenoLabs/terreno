@@ -154,7 +154,10 @@ describe("ToggleButton", () => {
 
     expect(onChange).not.toHaveBeenCalled();
     expect(getByTestId("toggle").props["aria-pressed"]).toBe(false);
-    expect(getByTestId("toggle").props.accessibilityState).toEqual({disabled: true});
+    expect(getByTestId("toggle").props.accessibilityState).toEqual({
+      disabled: true,
+      selected: false,
+    });
     expect(getByTestId("toggle")).toHaveStyle({backgroundColor: DISABLED_BACKGROUND});
   });
 

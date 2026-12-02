@@ -197,6 +197,10 @@ export const planPrepush = ({
       command: "bun run check:docs-code && bun test scripts/check-docs-code/",
       name: "docs-code-check: doc imports name real exports",
     });
+    steps.push({
+      command: "bun run check:package-lists && bun test scripts/package-list/",
+      name: "docs-code-check: package lists match workspace manifests",
+    });
   }
   if (has("run-ui")) {
     steps.push({command: "bun run types", cwd: "ui", name: "ui-ci: types"});

@@ -22,6 +22,7 @@
     "react": "catalog:",
     "react-dom": "catalog:"
   },
+  "description": "Terreno documentation site",
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@docusaurus/module-type-aliases": "3.10.2",

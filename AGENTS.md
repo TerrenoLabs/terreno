@@ -19,20 +19,28 @@ deploy.
 
 ## Packages
 
-- **api/** - REST API framework built on Express/Mongoose (`@terreno/api`)
-- **ui/** - React Native UI component library (`@terreno/ui`)
-- **syncdb/** - Frontend data layer for @terreno/api backends: local-first collections (TinyBase store, durable outbox, delta sync), request client + generated API hooks, auth session, feature flags, and app utilities (`@terreno/syncdb`)
-- **admin-backend/** - Admin panel backend plugin for @terreno/api (`@terreno/admin-backend`)
-- **admin-frontend/** - Admin panel frontend screens for @terreno/api backends (`@terreno/admin-frontend`)
-- **admin-spa/** - Standalone admin SPA (Expo Router web app) + Express plugin to serve it from a backend (`@terreno/admin-spa`)
-- **blocks/** - Shared contracts for agent-driven UI: ask schemas, answer validation, simple cards, and JSON Schemas for native clients (`@terreno/blocks`)
-- **comms/** - Pluggable transactional communications (`@terreno/comms`)
-- **cli/** - Operator CLI (`@terreno/cli`, bin `terreno`) for docs, codegen, bootstrap, OpenAPI REST, and every MCP tool (logs, database, SyncDB, web drive) from a shell
-- **jobs/** - Durable background jobs plugin for `@terreno/api` (`@terreno/jobs`)
-- **mcp-server/** - MCP server for AI assistant integration (`@terreno/mcp`, bins `terreno-mcp` + `terreno-mcp-local`)
-- **demo/** - Demo app for showcasing and testing UI components
-- **example-frontend/** - Example Expo app demonstrating full stack usage
-- **example-backend/** - Example Express backend using @terreno/api
+<!-- terreno:package-bullets:start -->
+- **admin-backend/** — Admin panel backend plugin for @terreno/api (`@terreno/admin-backend`)
+- **admin-frontend/** — Admin panel frontend screens for @terreno/api backends (`@terreno/admin-frontend`)
+- **admin-spa/** — Standalone admin SPA (Expo Router web) plus Express serve plugin (`@terreno/admin-spa`)
+- **ai/** — Provider-agnostic AI service with streaming chat, request logging, and admin tools (`@terreno/ai`)
+- **announcements/** — In-app product update announcements plugin for @terreno/api (`@terreno/announcements`)
+- **api/** — REST API framework for Express/Mongoose (modelRouter, auth, OpenAPI) (`@terreno/api`)
+- **api-health/** — Health check plugin for @terreno/api (`@terreno/api-health`)
+- **blocks/** — Shared contracts for agent-driven UI: ask schemas, simple cards, and whole-reply block documents (`@terreno/blocks`)
+- **cli/** — Terreno CLI for docs, codegen, app scaffolding, and OpenAPI-driven REST clients (`@terreno/cli`)
+- **comms/** — Pluggable mail, SMS, push, and verification providers (`@terreno/comms`)
+- **create-terreno-app/** — Scaffold a deployable Terreno full-stack app (`create-terreno-app`)
+- **demo/** — Demo app for showcasing and testing UI components (`terreno-demo`)
+- **example-backend/** — Example Express backend using @terreno/api (`@terreno/example-backend`)
+- **example-frontend/** — Example Expo app demonstrating full stack usage (`@terreno/example-frontend`)
+- **feature-flags/** — Feature flags and A/B testing plugin for @terreno/api (`@terreno/feature-flags`)
+- **jobs/** — Durable background jobs plugin for @terreno/api (`@terreno/jobs`)
+- **mcp-server/** — MCP server that gives coding agents Terreno docs, codegen tools, and prompts (`@terreno/mcp`)
+- **syncdb/** — Local-first data layer with TinyBase, durable outbox, and delta sync (`@terreno/syncdb`)
+- **test/** — Shared Bun test helpers, MongoDB preload utilities, and HTTP fixtures (`@terreno/test`)
+- **ui/** — React Native UI component library for iOS, Android, and web (`@terreno/ui`)
+<!-- terreno:package-bullets:end -->
 
 ## Agentic lifecycle
 

@@ -65,6 +65,19 @@ describe("planPrepush", () => {
     expect(stepNames(["example-backend/Dockerfile"])).not.toContain(step);
   });
 
+  it("checks the generated package lists when a manifest, doc, or the generator changes", () => {
+    const step = "docs-code-check: package lists match workspace manifests";
+    for (const path of [
+      "package.json",
+      "api/package.json",
+      "README.md",
+      "scripts/package-list/lib.ts",
+    ]) {
+      expect(stepNames([path]), path).toContain(step);
+    }
+    expect(stepNames(["example-backend/Dockerfile"])).not.toContain(step);
+  });
+
   it("runs create-terreno-app tests when a page with compiled doc snippets may change", () => {
     const step = "create-terreno-app-ci: test:coverage";
     for (const path of [

@@ -2,10 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
-All `@terreno/*` packages (`api`, `test`, `ui`, `rtk`, `admin-backend`,
-`admin-frontend`, `admin-spa`, `ai`, `announcements`, `api-health`, `comms`,
-`feature-flags`, `jobs`, `mcp`, `syncdb`) and the unscoped `create-terreno-app` CLI are versioned in lockstep
-and published at the same version.
+These packages are versioned in lockstep and published at the same version:
+
+<!-- terreno:lockstep-names:start -->
+`@terreno/admin-backend`, `@terreno/admin-frontend`, `@terreno/admin-spa`, `@terreno/ai`, `@terreno/announcements`, `@terreno/api`, `@terreno/api-health`, `@terreno/blocks`, `@terreno/cli`, `@terreno/comms`, `@terreno/feature-flags`, `@terreno/jobs`, `@terreno/mcp`, `@terreno/syncdb`, `@terreno/test`, `@terreno/ui`, `create-terreno-app`
+<!-- terreno:lockstep-names:end -->
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).

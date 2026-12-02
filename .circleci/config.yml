@@ -113,6 +113,8 @@ workflows:
             .*\.md$ run-docs-code true
             \.rulesync/rules/.* run-docs-code true
             scripts/check-docs-code/.* run-docs-code true
+            scripts/package-list/.* run-docs-code true
+            package\.json run-docs-code true
             .*/package\.json$ run-docs-code true
             .*/src/.*\.tsx?$ run-docs-code true
             \.dependency-cruiser.* run-repo-policies true

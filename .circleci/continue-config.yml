@@ -1709,11 +1709,13 @@ jobs:
       - checkout
       - install_bun_and_deps
       - run:
-          name: Docs name only real @terreno/* exports
+          name: Docs name only real @terreno/* exports; package lists match the manifests
           command: |
             set -euo pipefail
             bun run check:docs-code
             bun test scripts/check-docs-code/
+            bun run check:package-lists
+            bun test scripts/package-list/
       - run:
           name: Time a full-scope docs-code run (informational until the scope is widened)
           command: |

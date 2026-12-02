@@ -3,24 +3,7 @@ import {
   type BootstrapArgs,
   BSON_VERSION,
   type GeneratedFile,
-  generateBackendAppConfiguration,
-  generateBackendBiomeJsonc,
   generateBackendCiWorkflow,
-  generateBackendDatabase,
-  generateBackendIndex,
-  generateBackendInstrument,
-  generateBackendModelPlugins,
-  generateBackendModelsIndex,
-  generateBackendOrganizationSettings,
-  generateBackendOrganizationSettingsTypes,
-  generateBackendSeed,
-  generateBackendTerrenoRegister,
-  generateBackendTsConfig,
-  generateBackendTypes,
-  generateBackendTypesModels,
-  generateBackendUserModel,
-  generateBackendUserRoutes,
-  generateBackendUserTypes,
   generateEditorMcpConfig,
   generateRootDockerfile,
   generateRootDockerignore,
@@ -30,6 +13,7 @@ import {
   MONGOOSE_VERSION,
   PACKAGE_VERSION,
 } from "./generate.js";
+import {renderTemplateFile} from "./template.js";
 
 /**
  * Rewrites text in a template shared with the full-app generator, whose output must not change.
@@ -41,6 +25,17 @@ const mustReplace = (content: string, from: string, to: string): string => {
   }
   return content.replace(from, () => to);
 };
+
+/** One scaffold backend file from the template, by its path under `backend/`. */
+const backendTemplate = ({
+  args,
+  path,
+  transform,
+}: {
+  args: BootstrapArgs;
+  path: string;
+  transform?: (text: string) => string;
+}): string => renderTemplateFile({args, path: `backend/${path}`, transform});
 
 const TERRENO_DEP_VERSION = `^${PACKAGE_VERSION}`;
 
@@ -251,11 +246,23 @@ NODE_ENV=production
 `;
 };
 
-const generateMcpSeed = (args: BootstrapArgs): string => {
-  const seed = generateBackendSeed(args, {
-    adminEmailExpression: "SEED_ADMIN.email",
-    missingAdminMessage: "Default organization requires the seed admin",
-    usersBlock: `// Production never falls back to a known password.
+const DEFAULT_SEED_USERS = `const SEED_USERS = [
+  {
+    admin: false,
+    email: "test@example.com",
+    name: "Test User",
+    password: "testpassword123",
+  },
+  {
+    admin: true,
+    email: "admin@example.com",
+    name: "Admin User",
+    password: "testpassword123",
+  },
+];
+`;
+
+const MCP_SEED_USERS = `// Production never falls back to a known password.
 const getSeedAdmin = (): {email: string; password: string} => {
   const email = process.env.SEED_ADMIN_EMAIL;
   const password = process.env.SEED_ADMIN_PASSWORD;
@@ -277,40 +284,32 @@ const SEED_USERS = [
     password: SEED_ADMIN.password,
   },
 ];
-`,
+`;
+
+// The MCP scaffold seeds one admin whose credentials come from the environment in production.
+const generateMcpSeed = (args: BootstrapArgs): string =>
+  backendTemplate({
+    args,
+    path: "src/scripts/seed.ts",
+    // Edited before names are substituted, so a display name can never collide with these anchors.
+    transform: (text) =>
+      mustReplace(
+        mustReplace(
+          mustReplace(text, DEFAULT_SEED_USERS, MCP_SEED_USERS),
+          'User.findByEmail("admin@example.com")',
+          "User.findByEmail(SEED_ADMIN.email)"
+        ),
+        "Default organization requires admin@example.com",
+        "Default organization requires the seed admin"
+      ),
   });
-  return mustReplace(
-    seed,
-    "  seedBetterAuthUser,\n  type SeedStep,\n",
-    "  type SeedStep,\n  seedBetterAuthUser,\n"
-  );
-};
 
 // Shared full-app templates, rewritten to what \`biome check\` accepts: the full-app output stays put.
-const mcpModelPlugins = (): string =>
-  mustReplace(
-    generateBackendModelPlugins(),
-    `import {
-  createdUpdatedPlugin,
-  findExactlyOne,
-  findOneOrNone,
-  isDeletedPlugin,
-} from "@terreno/api";`,
-    'import {createdUpdatedPlugin, findExactlyOne, findOneOrNone, isDeletedPlugin} from "@terreno/api";'
-  );
-
-const mcpUserRoutes = (): string =>
-  mustReplace(
-    generateBackendUserRoutes(),
-    'import {Permissions, modelRouter} from "@terreno/api";',
-    'import {modelRouter, Permissions} from "@terreno/api";'
-  );
-
 // The default URI sits in its own constant so the line never depends on the app name's length.
 const mcpDatabase = (args: BootstrapArgs): string => {
   const dbName = args.appName.replace(/-/g, "_");
   return mustReplace(
-    generateBackendDatabase(args),
+    backendTemplate({args, path: "src/utils/database.ts"}),
     `  const mongoURI =
     process.env.MONGO_URI || "mongodb://127.0.0.1:27017/${dbName}?replicaSet=rs0";`,
     `  const defaultURI = "mongodb://127.0.0.1:27017/${dbName}?replicaSet=rs0";
@@ -319,7 +318,7 @@ const mcpDatabase = (args: BootstrapArgs): string => {
 };
 
 const generateMcpAppConfiguration = (args: BootstrapArgs): string => {
-  let content = generateBackendAppConfiguration(args);
+  let content = backendTemplate({args, path: "src/models/appConfiguration.ts"});
   content = mustReplace(
     content,
     "export interface AppConfigDocument {",
@@ -371,13 +370,13 @@ export interface AppConfigDocument {`
   );
   content = mustReplace(
     content,
-    `    general: {
-      description: "General application settings",
-      type: generalSchema,
-    },
-    debug: {
+    `    debug: {
       description: "Debug and diagnostic settings",
       type: debugSchema,
+    },
+    general: {
+      description: "General application settings",
+      type: generalSchema,
     },
 `,
     `    auth: {
@@ -782,8 +781,7 @@ export const generateMcpServerFiles = (input: BootstrapArgs): GeneratedFile[] =>
       `Invalid app name "${input.appName}": use lowercase letters, numbers and hyphens, starting with a letter.`
     );
   }
-  // The display name lands in generated source, so every template encodes it as a string literal.
-  const args: BootstrapArgs = {...input, safeLabels: true};
+  const args: BootstrapArgs = input;
   const backendDir = "backend";
   return [
     {content: generateRootGitignore(), path: ".gitignore"},
@@ -795,10 +793,6 @@ export const generateMcpServerFiles = (input: BootstrapArgs): GeneratedFile[] =>
     {content: generateMcpClaudeMd(args), path: "CLAUDE.md"},
 
     {content: generateMcpBackendPackageJson(args), path: `${backendDir}/package.json`},
-    {content: generateBackendTsConfig(), path: `${backendDir}/tsconfig.json`},
-    {content: generateBackendBiomeJsonc(), path: `${backendDir}/biome.jsonc`},
-    {content: generateBackendIndex(), path: `${backendDir}/src/index.ts`},
-    {content: generateBackendInstrument(), path: `${backendDir}/src/instrument.ts`},
     {content: generateMcpBackendAccess(), path: `${backendDir}/src/access.ts`},
     {content: generateMcpBackendServer(args), path: `${backendDir}/src/server.ts`},
     {content: generateMcpBackendTools(), path: `${backendDir}/src/mcp/tools.ts`},
@@ -815,29 +809,26 @@ export const generateMcpServerFiles = (input: BootstrapArgs): GeneratedFile[] =>
     {content: generateMcpSettings(), path: `${backendDir}/src/utils/settings.ts`},
     {content: generateMcpEnv(args), path: `${backendDir}/.env`},
     {content: generateMcpEnvExample(args), path: `${backendDir}/.env.example`},
-    {content: mcpModelPlugins(), path: `${backendDir}/src/models/modelPlugins.ts`},
-    {content: generateBackendUserModel(), path: `${backendDir}/src/models/user.ts`},
-    {
-      content: generateBackendOrganizationSettings(),
-      path: `${backendDir}/src/models/organizationSettings.ts`,
-    },
     {
       content: generateMcpAppConfiguration(args),
       path: `${backendDir}/src/models/appConfiguration.ts`,
     },
-    {content: generateBackendModelsIndex(), path: `${backendDir}/src/models/index.ts`},
-    {content: mcpUserRoutes(), path: `${backendDir}/src/api/users.ts`},
-    {content: generateBackendTypes(), path: `${backendDir}/src/types/index.ts`},
-    {
-      content: generateBackendTerrenoRegister(),
-      path: `${backendDir}/src/types/terrenoRegister.ts`,
-    },
-    {content: generateBackendTypesModels(), path: `${backendDir}/src/types/models/index.ts`},
-    {content: generateBackendUserTypes(), path: `${backendDir}/src/types/models/userTypes.ts`},
-    {
-      content: generateBackendOrganizationSettingsTypes(),
-      path: `${backendDir}/src/types/models/organizationSettingsTypes.ts`,
-    },
+    ...[
+      "tsconfig.json",
+      "biome.jsonc",
+      "src/index.ts",
+      "src/instrument.ts",
+      "src/models/modelPlugins.ts",
+      "src/models/user.ts",
+      "src/models/organizationSettings.ts",
+      "src/api/users.ts",
+      "src/types/terrenoRegister.ts",
+      "src/types/models/userTypes.ts",
+      "src/types/models/organizationSettingsTypes.ts",
+    ].map((path) => ({
+      content: backendTemplate({args, path}),
+      path: `${backendDir}/${path}`,
+    })),
 
     {content: generateBackendCiWorkflow(args), path: ".github/workflows/backend-ci.yml"},
   ];

@@ -355,6 +355,8 @@
     "cli",
     "comms",
     "create-terreno-app",
+    "create-terreno-app/template/backend",
+    "create-terreno-app/template/frontend",
     "demo",
     "example-backend",
     "example-frontend",

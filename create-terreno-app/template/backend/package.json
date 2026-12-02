@@ -1,0 +1,38 @@
+{
+  "dependencies": {
+    "@terreno/admin-backend": "workspace:*",
+    "@terreno/api": "workspace:*",
+    "@terreno/api-health": "workspace:*",
+    "luxon": "catalog:",
+    "mongodb": "catalog:",
+    "mongoose": "catalog:"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/express": "catalog:",
+    "@types/luxon": "catalog:",
+    "typescript": "catalog:"
+  },
+  "name": "@terreno-template-app/backend",
+  "overrides": {
+    "bson": "7.2.0",
+    "mongodb": "7.2.0"
+  },
+  "private": true,
+  "scripts": {
+    "build": "bun build src/index.ts --outdir ./dist --target node",
+    "compile": "tsc",
+    "dev": "bun run --watch src/index.ts",
+    "format": "biome format --write .",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "lint:unsafefix": "biome check --write . --unsafe",
+    "seed": "bun run src/scripts/seed.ts",
+    "start": "bun run src/index.ts",
+    "test": "bun test",
+    "typecheck": "tsc"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}

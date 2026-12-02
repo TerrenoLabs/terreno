@@ -297,7 +297,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: none specific
   - Docs: `CONTRIBUTING.md`, root rule source in `.rulesync/rules/`, `docs/how-to/run-tests-locally.md`. Tutorial and quickstart prose belong to `docs-match-the-code`.
 
-- [ ] **T8** — Generate the scaffold backend from typechecked, linted source files
+- [x] **T8** — Generate the scaffold backend from typechecked, linted source files
   - Depends on: T6
   - Ordering note: both write `.circleci/continue-config.yml`; no other relationship
   - Files: create-terreno-app/template/backend/** (new private workspace package named `@terreno-template-app/backend`, so the app-name token turns it into `@<app>/backend`), create-terreno-app/scripts/buildTemplate.ts, create-terreno-app/src/template.ts, create-terreno-app/src/generate.ts, create-terreno-app/src/__tests__/generate.test.ts, create-terreno-app/src/__tests__/template.test.ts, create-terreno-app/src/__tests__/generatedApp.compile.test.ts, create-terreno-app/package.json, create-terreno-app/.gitignore, .gitignore, package.json (workspaces: both `create-terreno-app/template/backend` and `create-terreno-app/template/frontend` are added here, so T9 does not write the root manifest), knip.jsonc, .dependency-cruiser config and baseline, .circleci/continue-config.yml (path filter for `run-create-terreno-app`), scripts/ci/prepush (path map), docs/reference/create-terreno-app.md, docs/explanation/static-analysis.md, changelog/unreleased/scaffold-template-source.md

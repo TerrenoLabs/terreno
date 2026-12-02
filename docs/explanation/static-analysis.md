@@ -134,3 +134,12 @@ gate and the real Git pre-commit hook covers commits made outside an agent.
 
 Generated agent hook files must not be edited directly. Change `.rulesync/hooks.json`,
 then run `bun run rules`.
+
+## Scaffold template packages
+
+`create-terreno-app/template/backend` (and, with the frontend template, `template/frontend`) are
+private root workspaces. They hold the source `create-terreno-app` writes into new apps, so the
+repository's lint, typecheck, barrel, source-rule and Knip checks cover scaffold code as they cover
+any package. Knip treats every template source file as an entry, because the generated app, not this
+repository, imports them; only unused dependencies are reported. Their `.env` files are tracked
+dev-only values. See [create-terreno-app](../reference/create-terreno-app.md#template-source).

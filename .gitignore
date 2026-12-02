@@ -91,3 +91,7 @@ demo/chart-visual-output/
 
 # Vercel CLI link and build output (credential-bearing; never commit)
 .vercel
+
+# The scaffold template carries dev-only env files the generator copies into new apps
+!create-terreno-app/template/**/.env
+!create-terreno-app/template/**/.env.example

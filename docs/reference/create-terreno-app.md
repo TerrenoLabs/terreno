@@ -71,6 +71,31 @@ The generated backend has no `as unknown as` cast. `backend/src/types/terrenoReg
 
 The repo's [bootstrap loop](bootstrap-loop.md) scaffolds with this CLI for every released version and scores the app that results.
 
+## Template source
+
+The scaffold backend is a real package, `create-terreno-app/template/backend`
+(`@terreno-template-app/backend`), and a root workspace. The root `lint`, `typecheck`,
+`check:no-barrel-imports`, `check:source-rules` and `check:knip` cover it like any other package,
+so a template file that does not compile or lint fails CI. The generator holds no backend source
+as a template literal.
+
+`bun run compile` runs `scripts/buildTemplate.ts` first. It bundles every file under `template/`
+into `src/template.generated.json` (git-ignored) and skips `node_modules`, `dist`, `.expo`,
+`.terreno` and `bun.lock` by an explicit list, not by git state. In a `package.json` it resolves
+`workspace:*` to `^<create-terreno-app version>` and `catalog:` to the root catalog's version, and
+drops `private`.
+
+`generateAllFiles` then writes each `backend/` file from the template and replaces three literal
+tokens everywhere: `Terreno Template App` (display name), `terreno_template_app` (database name)
+and `terreno-template-app` (app name). A display name is escaped as a source string literal.
+`generateMcpServerFiles` reuses the same files and rewrites only what the MCP scaffold changes.
+
+To change the generated backend, edit the file under `template/backend/`, run `bun run compile`
+in `create-terreno-app`, and update the output hashes in `src/__tests__/fixtures/` that the
+fixture test names. The dev-only `.env` and `.env.example` in the template are tracked on purpose
+(the root `.gitignore` carries a negation for them). Generated apps have no `models/index.ts` or
+`types/**/index.ts` barrel: import the concrete file.
+
 ## Better Auth only
 
 The generated backend passes `legacyAuth: false` to `TerrenoApp`, so it mounts no Passport strategies or legacy `/auth/*` routes. Its user model has no `passport-local-mongoose` plugin, `backend/package.json` does not list it, and `.env` / `.env.example` carry no `TOKEN_SECRET`, `TOKEN_ISSUER`, `REFRESH_TOKEN_SECRET` or `SESSION_SECRET`. The seed creates the admin through Better Auth.

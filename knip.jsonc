@@ -559,8 +559,21 @@
       "entry": [
         "{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "src/{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
-        "e2e/smoke.{ts,spec.ts}"
+        "e2e/smoke.{ts,spec.ts}",
+        "scripts/buildTemplate.ts"
       ]
+    },
+    // The scaffold's backend source, linted and typechecked here and bundled by buildTemplate.ts.
+    // It is generated into new apps, not imported, so every source file is an entry: the app's
+    // own imports resolve when it is generated, and only dependencies can still go unused.
+    "create-terreno-app/template/backend": {
+      "bun": false,
+      "entry": ["src/**/*.ts!"],
+      // Imported by the generated app's server, seed and build, which Knip does not follow.
+      "ignoreDependencies": ["@types/bun", "@types/luxon", "luxon", "mongodb"]
+    },
+    "create-terreno-app/template/frontend": {
+      "entry": []
     },
     "website": {
       // Docusaurus loads these from build-time config that production-mode Knip excludes.

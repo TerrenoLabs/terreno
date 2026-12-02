@@ -396,6 +396,12 @@ const validateActionConfig = (
   if (!name) {
     throw new APIError({status: 500, title: "Action name cannot be empty"});
   }
+  if (name.includes("/")) {
+    throw new APIError({
+      status: 500,
+      title: `Invalid action name "${name}". Action names are a single path segment and cannot contain "/"; use kebab-case such as "review-queue-next"`,
+    });
+  }
   if (!ACTION_NAME_PATTERN.test(name)) {
     throw new APIError({
       status: 500,

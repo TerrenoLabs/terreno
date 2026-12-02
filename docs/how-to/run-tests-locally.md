@@ -345,7 +345,7 @@ Production deploys never run it. To re-run it:
    ```bash
    cd example-frontend
    SMOKE_BASE_URL=https://pr-<n>--terreno-frontend.netlify.app \
-     SMOKE_API_URL=https://pr-<n>---terreno-backend-example-7knxlrnpqq-uc.a.run.app \
+     SMOKE_API_URL=https://pr-<n>---<backend-host> \
      bun run smoke:deployed
    ```
 

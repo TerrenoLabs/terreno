@@ -15,6 +15,19 @@ export interface DriftItem {
 const INTERNAL_LEAKAGE_REGEX =
   /\.cursor\/rules|\.claude\/rules|\.claude\/skills|\.cursor\/skills|flourish-terreno|flourish-backend|mcp\.terreno\.flourish\.health|a\.run\.app|\bPRO-\d+\b|\bFH-\d+\b/gi;
 
+/**
+ * Leakage hits a page may contain on purpose, keyed by repo-relative path.
+ * Keep each entry narrow and say why; remove it once the reason is gone.
+ */
+const LEAKAGE_ALLOWLIST: Record<string, string[]> = {
+  // The rulesync output directories are what this page documents.
+  "docs/explanation/agent-guidelines.md": [".cursor/rules", ".claude/rules"],
+  // The legacy hosted MCP hostname stays as the documented fallback until mcp.terreno.app resolves (#1561).
+  "docs/how-to/set-up-terreno-mcp.md": ["mcp.terreno.flourish.health"],
+  // Same legacy hostname and reason as above (#1561).
+  "README.md": ["mcp.terreno.flourish.health"],
+};
+
 /** Reference page for each generated agent plugin published from the plugin matrix job. */
 const AGENT_PLUGIN_REFERENCE_PAGES: Record<string, string> = {
   "plugins/terreno-claude": "docs/reference/lifecycle-plugin.md",
@@ -142,7 +155,7 @@ export const checkPublishedPackageDocs = ({
   return issues;
 };
 
-const checkInternalLeakage = ({
+export const checkInternalLeakage = ({
   filePaths,
   repoRoot,
 }: {
@@ -154,11 +167,14 @@ const checkInternalLeakage = ({
     if (!existsSync(filePath)) {
       continue;
     }
-    const hits = findInternalLeakageHits(readFileSync(filePath, "utf8"));
+    const relative = filePath.startsWith(repoRoot) ? filePath.slice(repoRoot.length + 1) : filePath;
+    const allowed = LEAKAGE_ALLOWLIST[relative] ?? [];
+    const hits = findInternalLeakageHits(readFileSync(filePath, "utf8")).filter(
+      (hit) => !allowed.includes(hit)
+    );
     if (hits.length === 0) {
       continue;
     }
-    const relative = filePath.startsWith(repoRoot) ? filePath.slice(repoRoot.length + 1) : filePath;
     issues.push({
       message: `Internal leakage in ${relative}: ${hits.join(", ")}`,
       severity: "error",

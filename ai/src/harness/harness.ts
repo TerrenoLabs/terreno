@@ -46,6 +46,7 @@ import {taskDefinitionKey} from "./defineTask";
 import {harnessError} from "./errors";
 import {resolveStreamingOptions} from "./events";
 import type {ExecutionEnv} from "./executionEnv";
+import {historySearch} from "./historySearch";
 import {acquireOwnerLease, releaseOwnerLease} from "./leases";
 import {registerHarnessApproval} from "./models/harnessApproval";
 import {registerHarnessConversation} from "./models/harnessConversation";
@@ -372,7 +373,14 @@ export class Harness {
   static async open(options: HarnessOpenOptions): Promise<Harness> {
     const {span, trace} = resolveObservabilityModels();
     await assertReplicaSet();
-    const {agents, extensions, tasks} = splitRegistry(options.registry);
+    const {agents, extensions, tasks} = splitRegistry([
+      ...(options.registry.some(
+        (entry) => entry.kind === "extension" && entry.name === historySearch.name
+      )
+        ? []
+        : [historySearch]),
+      ...options.registry,
+    ]);
     if (agents.size > 0 && !options.models) {
       throw harnessError({
         detail: "Harness.open: the registry lists agents; pass `models` to resolve them",

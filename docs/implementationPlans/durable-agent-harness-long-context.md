@@ -179,7 +179,7 @@ None — no UI.
   - Cases: `new APICallError({statusCode: 400, responseBody: '{"error":{"message":"prompt is too long: 210000 tokens > 200000 maximum"}}', …})` → true; same with `"code":"context_length_exceeded"` → true; Gemini message → true; status 503 → false; overflow then success → one boundary, turn completes; overflow twice → turn fails with `harness-context-overflow`; overflow on an agent with no `context` → compaction runs with defaults and the request is retried once; overflow is not retried by `callModelWithFallback` (one model call before compaction).
   - Skills: terreno-backend-api
 
-- [ ] **T5** — `search_history` built-in tool over all original messages
+- [x] **T5** — `search_history` built-in tool over all original messages
   - Depends on: T2
   - Files: ai/src/harness/historySearch.ts, ai/src/harness/historySearch.test.ts, ai/src/harness/extensions.ts, ai/src/harness/harness.ts
   - Build: built-in extension `historySearch` (exported) with tool `search_history({query, limit?, beforeSeq?})`, `replay: "safe"`, `limit` 1–50 (default 20): case-insensitive escaped-regex match on text parts of the conversation's messages, newest first, returning `{matches: [{seq, role, text}], more}` where `text` is ≤ 500 chars around the hit. Also `conversation.searchHistory(query, {limit?, beforeSeq?})`.

@@ -33,6 +33,11 @@ import {
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendEvents, insertMessages} from "./events";
 import {resolveExtensions, resolveTools} from "./extensions";
+import {
+  type HistorySearchOptions,
+  type HistorySearchResult,
+  searchConversationHistory,
+} from "./historySearch";
 import {inTransaction} from "./transaction";
 
 /** A turn is already running and the submission did not say what to do (`submit`). */
@@ -261,6 +266,14 @@ export class HarnessConversationHandle {
   /** Every message, in `seq` order. */
   async messages(): Promise<HarnessMessageDocument[]> {
     return this.context.models.message.find({conversationId: this.document._id}).sort({seq: 1});
+  }
+
+  /** Case-insensitive literal search over every original message, newest first. */
+  async searchHistory(
+    query: string,
+    options: HistorySearchOptions = {}
+  ): Promise<HistorySearchResult> {
+    return searchConversationHistory({conversationId: this.id, options, query});
   }
 
   /**

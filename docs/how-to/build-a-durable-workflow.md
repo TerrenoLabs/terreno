@@ -210,7 +210,15 @@ CHAIN clinic.intakeSummary@1
 | Cut off during | What happens | You do |
 | --- | --- | --- |
 | `fetch`, `summarize`, `review` | After the lease expires (`HARNESS_LEASE_SECONDS`, default 30), the next runner replays the phase. A cut-off model request is re-requested; an error `request` span records the interruption. | Nothing |
-| `write` | The task goes `interrupted`. | Check the EHR for `note-<taskId>`, then `POST /harness/tasks/:id/resolveInterrupted` with `{action: "retry" \| "complete" \| "abort", reason}` |
+| `write` | The task goes `interrupted`. | Check the EHR for `note-<taskId>`, then resolve it on **Admin → AI Harness → Runs** (filter **interrupted**, open the run, pick an action, give a reason, **Resolve**), or `POST /harness/tasks/:id/resolveInterrupted` with `{action: "retry" \| "complete" \| "abort", reason}` |
+
+Pick the action from what the EHR shows:
+
+| EHR shows | Action | Result |
+| --- | --- | --- |
+| No note `note-<taskId>` | Retry the phase | The write runs again; the idempotency key keeps it to one note. |
+| The note was filed | Mark complete with a result | The task ends `completed` with your JSON result (for example `{"status": "filed", "noteId": "..."}`), and nothing is written again. |
+| The run should not file at all | Abort the task | The task ends `aborted`. |
 
 The proof is `example-backend/src/harness/clinicalIntake.crash.test.ts`. It starts the real
 API process (`bun run src/index.ts`) against a replica set with
@@ -220,7 +228,8 @@ the run ends `filed`, exactly one `FakeClinicalNote` exists, and the trace has o
 span plus an interruption span naming the dead process's lease. Run it with
 `cd example-backend && bun test src/harness/clinicalIntake.crash.test.ts` (about 50 s).
 The Playwright spec `example-frontend/e2e/harness-intake.spec.ts` covers approve-in-inbox →
-`filed` → span tree in the Traces screen.
+`filed` → span tree in the Traces screen, and `harness-runs.spec.ts` covers resolving an
+interrupted `write` with **Retry** on the Runs screen.
 
 ## Configuration
 

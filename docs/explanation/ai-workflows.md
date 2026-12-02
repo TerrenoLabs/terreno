@@ -266,7 +266,7 @@ A change to a package's public API must update:
 1. The `docs/reference/<pkg>.md` page (and the package README if the quick start changed)
 2. The matching `.rulesync/rules/<pkg>/00-*.md` source, then `bun run rules`
 
-The docs-audit workflow flags a missing README or reference page and obvious internal leakage. It cannot fully verify that reference prose and agent rules still agree — reviewers still check both when the public surface changes.
+The docs-audit workflow flags a missing README or reference page and obvious internal leakage. It reads the published package list from the CircleCI release job, and on failure it comments the current `[error]` lines on the open "Docs drift detected" issue (or opens one). It cannot fully verify that reference prose and agent rules still agree — reviewers still check both when the public surface changes.
 
 ## Troubleshooting
 

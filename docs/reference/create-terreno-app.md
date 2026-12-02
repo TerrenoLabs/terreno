@@ -23,6 +23,7 @@ dependencies pin `^<create-terreno-app version>`.
 
 ```bash
 bunx create-terreno-app <appName> --display-name <string> [--description <string>] [--mcp-server-url <url>] [--yes]
+  [--bundle-id <id>] [--expo [--expo-account <name>] [--expo-platform <ios|android|all>]]
 ```
 
 | Flag | Required | Default |
@@ -32,8 +33,29 @@ bunx create-terreno-app <appName> --display-name <string> [--description <string
 | `--description` | no | empty |
 | `--mcp-server-url` | no | hosted Terreno MCP URL |
 | `--yes` | no | off |
+| `--bundle-id` | no | unset. Written as `ios.bundleIdentifier` and `android.package` in `frontend/app.json`. Dot-separated letters and digits, each part starting with a letter |
+| `--expo` | no | off. Runs the [Expo setup](#expo-setup) after writing files |
+| `--expo-account` | no (needs `--expo`) | the signed-in Expo account |
+| `--expo-platform` | no (needs `--expo`) | `all`. Platforms that get build credentials: `ios`, `android`, or `all` |
 
-Writes `<cwd>/<appName>/`. Refuses a non-empty target except `.git` / `.gitignore`. Does not run `bun install`, Mongo, or seed.
+Writes `<cwd>/<appName>/`. Refuses a non-empty target except `.git` / `.gitignore`. Without `--expo` it does not run `bun install`, Mongo, or seed, and it never prompts.
+
+`frontend/eas.json` is always written, with `development`, `preview`, and `production` build profiles.
+
+## Expo setup
+
+`--expo` connects the new frontend to Expo Application Services with `bunx eas-cli@27`, run in `frontend/`. The generated `eas.json` requires eas-cli 27 or newer. Steps run in this order, and the CLI prints the status of each:
+
+| Step | Command | Notes |
+| --- | --- | --- |
+| `dependencies` | `bun install` | Skipped when `node_modules/expo` exists. eas-cli reads the app config through the installed `expo` package |
+| `login` | `eas whoami`, then `eas login` | With `EXPO_TOKEN` set, no command runs. Without a terminal and without `EXPO_TOKEN`, the step fails |
+| `project` | `eas init` | Creates or links the EAS project `@<account>/<appName>` and writes `extra.eas.projectId` to `app.json`. Without a terminal it adds `--non-interactive --force` |
+| `credentials:android`, `credentials:ios` | `eas credentials:configure-build --platform <platform> --profile production` | Needs a terminal (the iOS step signs in to an Apple Developer account). Without one, the step is `skipped` and the command to run later is printed |
+
+A failed `dependencies`, `login`, or `project` step stops the setup and the CLI exits `1`; the app files stay on disk, and the summary prints the command to rerun. A failed credentials step is reported and does not change the exit code.
+
+`--expo` creates a real project on the Expo account. Leave it off in tests and CI smoke runs.
 
 Printed next steps install, seed, then start the backend. SDK and web run in a second terminal while the backend is up.
 
@@ -41,8 +63,14 @@ The generated Profile tab uses `@terreno/ui` `TapToEdit` with `PATCH /auth/me` f
 
 Generated apps turn on the auth suite: account linking, two-factor, passkeys, last sign-in method, multi-session, and native apps in `backend/src/utils/betterAuthConfig.ts`, plus `AuditApp` and `AccountSecurityApp` in `server.ts`. `app/login.tsx` renders `TerrenoLoginScreen` (remembering only the sign-in method), and `app/settings/security.tsx` renders `TerrenoAccountSecurityScreen`, opened from the Profile tab. Generated apps set no `sendMail`, so forgot-password, recovery emails, and security notifications do nothing until the app wires `@terreno/comms`. Env vars and details: [Auth features in generated apps](../how-to/configure-better-auth.md#auth-features-in-generated-apps).
 
+The generated backend has no `as unknown as` cast. `backend/src/types/terrenoRegister.ts` augments `TerrenoRegister` with `user: UserDocument`, so `@terreno/api` callbacks and Better Auth helpers see the app's user type, and `User` is passed to `modelRouter` and `userModel` options as is.
+
 ## Library
 
 `generateAllFiles` returns the file list; `writeScaffold` writes it to disk. The CLI is the only supported way to scaffold an app. MCP `terreno_bootstrap_ai_rules` can add editor rules after the CLI runs.
 
 The repo's [bootstrap loop](bootstrap-loop.md) scaffolds with this CLI for every released version and scores the app that results.
+
+## Better Auth only
+
+The generated backend passes `legacyAuth: false` to `TerrenoApp`, so it mounts no Passport strategies or legacy `/auth/*` routes. Its user model has no `passport-local-mongoose` plugin, `backend/package.json` does not list it, and `.env` / `.env.example` carry no `TOKEN_SECRET`, `TOKEN_ISSUER`, `REFRESH_TOKEN_SECRET` or `SESSION_SECRET`. The seed creates the admin through Better Auth.

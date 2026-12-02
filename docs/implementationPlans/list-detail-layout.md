@@ -1,6 +1,6 @@
 # ListDetailLayout: a route-driven list/detail layout for phone and tablet
 
-**Status:** Approved
+**Status:** In progress — T1–T6 shipped in #1617; T7 (native phone/tablet Maestro proof) remains
 **Roadmap:** Area=`ui`, Target=`Next`, Impact=`Feature`
 **Branch:** list-detail-layout
 **Owner:** Josh Gachnang

@@ -251,7 +251,14 @@ export {
   HARNESS_ADMIN_WIDGETS,
   HarnessApprovalsScreenWidget,
 } from "./widgets/harness/HarnessApprovalsScreenWidget";
+export {HarnessRuns, type HarnessRunsProps} from "./widgets/harness/HarnessRuns";
+export {HarnessRunsScreenWidget} from "./widgets/harness/HarnessRunsScreenWidget";
 export type {HarnessApprovalRow} from "./widgets/harness/harnessApprovalTypes";
+export {
+  type HarnessResolveAction,
+  type HarnessRunRow,
+  useHarnessRuns,
+} from "./widgets/harness/useHarnessRuns";
 export {homeWidgetUrls} from "./widgets/homeWidgetUrls";
 export {ModelsGridWidget} from "./widgets/ModelsGridWidget";
 export {RecentActivityWidget} from "./widgets/RecentActivityWidget";

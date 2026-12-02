@@ -149,13 +149,14 @@ created in 1.1 and extended by every later task — never deferred.
   - Acceptance: AC11 — two workers race one phase; exactly one commit; stale owner rejected; knip clean without jobs installed
   - Shipped: `ai/src/harness/runners/jobsRunner.test.ts` (two-worker race, stale-lease commit rejected, re-dispatch of a dead job, root imports never reach `@terreno/jobs`). Drift: the job key is `taskId:phase:attempt:claims` — `claims` (new `HarnessTask` counter) gives a phase revisited by an event wake or crash replay its own job, since jobs idempotency keys are permanent. Built before Task 2.0; it does not depend on `InProcessRunner` concurrency. Roast: PASS (2026-10-04; 17 targeted tests, ai suite 1185/0, knip clean, two mutation checks red)
 
-- [ ] **Task 2.2**: Runs admin screen
+- [x] **Task 2.2**: Runs admin screen
   - Delivers: task list/tree with status filters, abort, resolve-interrupted (retry/abort/complete + reason), link to trace
   - Files: `admin-frontend/src/widgets/harness/HarnessRuns*.tsx`, `ai/src/harness/routes/tasks.ts`
   - Blocked by: 2.1
   - Skills: `building-admin-interfaces`, `verify-ui-changes`
   - Docs: admin-frontend reference
   - Acceptance: Playwright resolves an interrupted EHR write; screenshots
+  - Shipped: admin-only `GET /harness/tasks` list (filters `status`, `rootTaskId`, `name`; lease stripped from responses and OpenAPI at any depth) in `ai/src/harness/routes/tasks.ts`; `HarnessRuns`, `useHarnessRuns`, `HarnessRunsScreenWidget` (custom screen `harness-runs`) in `admin-frontend/src/widgets/harness/`. `example-frontend/e2e/harness-runs.spec.ts` parks a clinical intake `interrupted` mid-`write` (expired lease from a dead owner), resolves it with Retry on the Runs screen, and asserts one filed note. Drift: non-admin list is 405 (modelRouter's failed-list-permission status), not 403. Roast: PASS (2026-11-30; route, adminScreens and widget suites green, two mutation checks red, docs checked against code)
 
 ## Phase 3 — Long context
 

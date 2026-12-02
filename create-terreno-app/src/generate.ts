@@ -25,9 +25,52 @@ export const API_SDK_SCRIPT =
 export interface BootstrapArgs {
   appName: string;
   appDisplayName: string;
+  /** Reverse-DNS id written as the iOS bundle identifier and the Android package. */
+  bundleId?: string;
   description?: string;
   mcpServerUrl?: string;
+  /** Encode the display name as a JSON string literal in generated source (MCP scaffold only). */
+  safeLabels?: boolean;
 }
+
+/** Explicit seed inputs so a caller never edits generated text by matching it. */
+export interface SeedOptions {
+  /** TypeScript expression for the admin email used by the organization step. */
+  adminEmailExpression: string;
+  /** Error title when that admin does not exist. */
+  missingAdminMessage: string;
+  /** Replaces the `SEED_USERS` declaration. */
+  usersBlock: string;
+}
+
+const DEFAULT_SEED_OPTIONS: SeedOptions = {
+  adminEmailExpression: '"admin@example.com"',
+  missingAdminMessage: "Default organization requires admin@example.com",
+  usersBlock: `const SEED_USERS = [
+  {
+    admin: false,
+    email: "test@example.com",
+    name: "Test User",
+    password: "testpassword123",
+  },
+  {
+    admin: true,
+    email: "admin@example.com",
+    name: "Admin User",
+    password: "testpassword123",
+  },
+];
+`,
+};
+
+const APP_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+
+/** Whether the name is the kebab-case slug every generator and the CLI require. */
+export const isValidAppName = (appName: string): boolean => APP_NAME_PATTERN.test(appName);
+
+/** The display name as a quoted source literal; the default stays the raw interpolation. */
+const quoteLabel = (args: BootstrapArgs): string =>
+  args.safeLabels ? JSON.stringify(args.appDisplayName) : `"${args.appDisplayName}"`;
 
 export interface GeneratedFile {
   path: string;
@@ -115,7 +158,7 @@ Use the MCP tools and prompts for:
 `;
 };
 
-const generateMcpSettings = (args: BootstrapArgs): string => {
+export const generateEditorMcpConfig = (args: BootstrapArgs): string => {
   const mcpUrl = args.mcpServerUrl || "https://mcp.terreno.app";
   return JSON.stringify(
     {
@@ -145,7 +188,7 @@ const generateMcpSettings = (args: BootstrapArgs): string => {
   );
 };
 
-const generateRootGitignore = (): string => {
+export const generateRootGitignore = (): string => {
   return [
     "# Dependencies",
     "node_modules/",
@@ -267,7 +310,7 @@ Full walkthrough: [Build for web](${BUILD_FOR_WEB_DOC}).
 `;
 };
 
-const generateRootDockerfile = (): string => {
+export const generateRootDockerfile = (): string => {
   return `# Consumer Terreno backend image — builds backend/ only (not the Terreno monorepo).
 # Pin 1.4.4 so the image includes the patched Brotli decoder (CVE-2026-111497).
 # Floating oven/bun:1 can resolve to an affected release.
@@ -304,7 +347,7 @@ CMD ["bun", "run", "start"]
 `;
 };
 
-const generateRootDockerignore = (): string => {
+export const generateRootDockerignore = (): string => {
   return [
     ".git",
     ".gitignore",
@@ -374,7 +417,6 @@ const generateBackendPackageJson = (args: BootstrapArgs): string => {
         luxon: "^3.7.2",
         mongodb: MONGODB_VERSION,
         mongoose: MONGOOSE_VERSION,
-        "passport-local-mongoose": "^9.0.1",
       },
       devDependencies: {
         "@biomejs/biome": "^2.3.6",
@@ -409,7 +451,7 @@ const generateBackendPackageJson = (args: BootstrapArgs): string => {
   );
 };
 
-const generateBackendTsConfig = (): string => {
+export const generateBackendTsConfig = (): string => {
   return JSON.stringify(
     {
       compilerOptions: {
@@ -431,7 +473,7 @@ const generateBackendTsConfig = (): string => {
   );
 };
 
-const generateBackendBiomeJsonc = (): string => {
+export const generateBackendBiomeJsonc = (): string => {
   return `{
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "assist": {
@@ -504,8 +546,68 @@ const generateBackendBiomeJsonc = (): string => {
 `;
 };
 
-const generateBackendIndex = (): string => {
-  return `import "./server";
+export const generateBackendIndex = (): string => {
+  return `// instrument must load first: Sentry can only patch Express and Mongoose before they load.
+import "./instrument";
+import "./server";
+`;
+};
+
+export const generateBackendInstrument = (): string => {
+  return `// Starts Sentry or GlitchTip when SENTRY_DSN is set; does nothing (and never throws) without it.
+// Import it from the @terreno/api/sentry subpath, never the package root: the root loads Express
+// and Mongoose, which must not load before Sentry starts. The environment comes from NODE_ENV
+// (Pier sets it to production or staging); set SENTRY_ENVIRONMENT to override it.
+import {initErrorTracking} from "@terreno/api/sentry";
+
+initErrorTracking();
+`;
+};
+
+const generateFrontendErrorTracking = (): string => {
+  return `import {initErrorTracking} from "@terreno/syncdb/errorTracking";
+
+// Starts Sentry or GlitchTip when a DSN is configured: on web from /pier-config.js (pier.toml
+// public_env), then EXPO_PUBLIC_SENTRY_DSN; on native from EXPO_PUBLIC_SENTRY_DSN. Native also
+// needs @sentry/react-native installed. Without a DSN this does nothing.
+initErrorTracking();
+`;
+};
+
+const generatePierToml = (args: BootstrapArgs): string => {
+  const {appName} = args;
+  // Pier app names are 2-20 characters of a-z, 0-9 and -, and cannot end with a dash.
+  const trimmed = appName.slice(0, 20).replace(/-+$/, "");
+  const pierApp = trimmed.length >= 2 ? trimmed : `${trimmed}-app`;
+  return `# Pier manifest (https://github.com/joshgachnang/pier). Replace the example hostnames with
+# domains in your Pier's Cloudflare account, then deploy with Pier's deploy tool.
+app = ${JSON.stringify(pierApp)}
+domains = { production = ["${appName}.example.com"], staging = ["staging.${appName}.example.com"] }
+
+[services.api]
+root = "backend"
+kind = "bundle"
+build = "bun build src/index.ts --target bun --outdir dist"
+run = "dist/index.js"
+health = "/health"
+memory = "512M"
+# SENTRY_DSN is a backend secret: set it with Pier's env_set, not here.
+# This is one bundled file, so Sentry's automatic Express and Mongoose patching may not apply;
+# captured exceptions and the API error middleware still report. See docs/how-to/error-tracking.md.
+
+[static.web]
+root = "frontend"
+# @terreno/syncdb reads the API URL at build time, so it is set here. Use your API hostname.
+build = "EXPO_PUBLIC_API_URL=https://api.${appName}.example.com bunx expo export --platform web"
+output = "dist"
+clean_urls = true
+rewrites = [{ source = "/(.*)", destination = "/+not-found.html" }]
+# Public values the web app reads at runtime from /pier-config.js. A web DSN is public by design.
+# Fill in each environment's DSN; blank means error tracking is off for that environment.
+public_env = { staging = { EXPO_PUBLIC_SENTRY_DSN = "" }, production = { EXPO_PUBLIC_SENTRY_DSN = "" } }
+
+[database]
+mongo = true
 `;
 };
 
@@ -513,7 +615,6 @@ const generateBackendAccess = (): string => {
   return `import {
   createAccess,
   terrenoStatements,
-  type UserModel as TerrenoAuthUserModel,
 } from "@terreno/api";
 import mongoose from "mongoose";
 
@@ -523,7 +624,7 @@ export const access = createAccess({
   connection: mongoose.connection,
   organizations: true,
   statements: terrenoStatements,
-  userModel: User as unknown as TerrenoAuthUserModel,
+  userModel: User,
 });
 `;
 };
@@ -542,7 +643,6 @@ import {
   RealtimeApp,
   SyncApp,
   TerrenoApp,
-  type UserModel as TerrenoAuthUserModel,
 } from "@terreno/api";
 import type express from "express";
 import mongoose from "mongoose";
@@ -582,17 +682,16 @@ export const start = async (skipListen = false): Promise<express.Application> =>
       settingsSchema: organizationSettingsSchema,
     },
     rateLimit: isDeployed ? {trustProxy: 1} : false,
+    legacyAuth: false,
     skipListen,
-    // noExplicitAny: User model type mismatch
-    // biome-ignore lint/suspicious/noExplicitAny: User model type mismatch
-    userModel: User as any,
+    userModel: User,
   }).configure(AppConfiguration);
 
   if (betterAuthConfig) {
     terraApp.register(
       new BetterAuthApp({
         config: betterAuthConfig,
-        userModel: User as unknown as TerrenoAuthUserModel,
+        userModel: User,
       })
     );
   }
@@ -623,9 +722,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
           {
             displayName: "Users",
             listFields: ["email", "name", "admin", "created"],
-            // noExplicitAny: User model type mismatch
-            // biome-ignore lint/suspicious/noExplicitAny: User model type mismatch
-            model: User as any,
+            model: User,
             routePath: "/users",
           },
         ],
@@ -642,9 +739,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
     )
     .register(
       new RealtimeApp({
-        // noExplicitAny: User model type mismatch
-        // biome-ignore lint/suspicious/noExplicitAny: User model type mismatch
-        userModel: User as any,
+        userModel: User,
       })
     )
     .start();
@@ -656,7 +751,7 @@ start().catch((error) => {
 `;
 };
 
-const generateBackendDatabase = (args: BootstrapArgs): string => {
+export const generateBackendDatabase = (args: BootstrapArgs): string => {
   const {appName} = args;
   const dbName = appName.replace(/-/g, "_");
   return `import {logger} from "@terreno/api";
@@ -690,8 +785,10 @@ export const connectToMongoDB = async (): Promise<void> => {
 `;
 };
 
-const generateBackendSeed = (args: BootstrapArgs): string => {
-  const {appDisplayName} = args;
+export const generateBackendSeed = (
+  args: BootstrapArgs,
+  seedOptions: SeedOptions = DEFAULT_SEED_OPTIONS
+): string => {
   return `import {
   APIError,
   createBetterAuth,
@@ -702,7 +799,6 @@ const generateBackendSeed = (args: BootstrapArgs): string => {
   runSeedCli,
   seedBetterAuthUser,
   type SeedStep,
-  type UserModel as TerrenoAuthUserModel,
 } from "@terreno/api";
 import mongoose from "mongoose";
 
@@ -711,21 +807,7 @@ import {User} from "../models/user";
 import {buildBetterAuthConfig} from "../utils/betterAuthConfig";
 import {connectToMongoDB} from "../utils/database";
 
-const SEED_USERS = [
-  {
-    admin: false,
-    email: "test@example.com",
-    name: "Test User",
-    password: "testpassword123",
-  },
-  {
-    admin: true,
-    email: "admin@example.com",
-    name: "Admin User",
-    password: "testpassword123",
-  },
-];
-
+${seedOptions.usersBlock}
 const seedSteps: SeedStep[] = [
   {
     description: "Create login-ready development users and reconcile profile fields",
@@ -755,24 +837,20 @@ const seedSteps: SeedStep[] = [
       const auth = createBetterAuth({
         config: {...config, signUp: undefined},
         mongoClient: getMongoClientFromMongoose(),
-        userModel: User as unknown as TerrenoAuthUserModel,
+        userModel: User,
       });
       for (const definition of SEED_USERS) {
         const user = await seedBetterAuthUser({
           auth,
           user: definition,
-          userModel: User as unknown as TerrenoAuthUserModel,
+          userModel: User,
         });
-        const appUser = user as unknown as {
-          admin: boolean;
-          save: () => Promise<unknown>;
-        };
-        appUser.admin = definition.admin;
-        const roles = (appUser as unknown as {roles?: string[]}).roles ?? [];
+        user.admin = definition.admin;
+        const roles = user.roles ?? [];
         if (definition.admin && !roles.includes("operator")) {
-          (appUser as unknown as {roles: string[]}).roles = [...roles, "operator"];
+          user.roles = [...roles, "operator"];
         }
-        await appUser.save();
+        await user.save();
       }
     },
   },
@@ -781,27 +859,27 @@ const seedSteps: SeedStep[] = [
     name: "organization",
     run: async (context) => {
       await access.roles.seedDefaults();
-      const existing = await Organization.findOneOrNone({name: "${appDisplayName}"});
+      const existing = await Organization.findOneOrNone({name: ${quoteLabel(args)}});
       if (context.dryRun) {
         context.changes.push({
           change: existing ? "updated" : "created",
           count: 1,
-          key: JSON.stringify({name: "${appDisplayName}"}),
+          key: JSON.stringify({name: ${quoteLabel(args)}}),
           model: Organization.modelName,
         });
         return;
       }
-      const admin = await User.findByEmail("admin@example.com");
+      const admin = await User.findByEmail(${seedOptions.adminEmailExpression});
       if (!admin) {
         throw new APIError({
           status: 500,
-          title: "Default organization requires admin@example.com",
+          title: ${JSON.stringify(seedOptions.missingAdminMessage)},
         });
       }
       const organization =
         existing ??
         (await Organization.create({
-          name: "${appDisplayName}",
+          name: ${quoteLabel(args)},
           ownerId: admin._id,
         }));
       const membership = await Membership.findOneOrNone({
@@ -1023,7 +1101,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
 `;
 };
 
-const generateBackendModelPlugins = (): string => {
+export const generateBackendModelPlugins = (): string => {
   return `import {
   createdUpdatedPlugin,
   findExactlyOne,
@@ -1043,10 +1121,9 @@ export function addDefaultPlugins(schema: mongoose.Schema<any, any, any, any>): 
 `;
 };
 
-const generateBackendUserModel = (): string => {
+export const generateBackendUserModel = (): string => {
   return `import {rbacUserPlugin} from "@terreno/api";
 import mongoose from "mongoose";
-import passportLocalMongoose from "passport-local-mongoose";
 import type {UserDocument, UserModel} from "../types";
 import {addDefaultPlugins} from "./modelPlugins";
 
@@ -1081,9 +1158,6 @@ const userSchema = new mongoose.Schema<UserDocument, UserModel>(
   {strict: "throw", toJSON: {virtuals: true}, toObject: {virtuals: true}}
 );
 
-userSchema.plugin(passportLocalMongoose, {
-  usernameField: "email",
-});
 // \`roles\` holds the user's RBAC role names (access.ts). New users get Terreno's \`member\` role;
 // the seed adds \`operator\` to the admin, which grants the /users/:id/security recovery routes.
 userSchema.plugin(rbacUserPlugin, {defaultRoles: ["member"]});
@@ -1102,15 +1176,14 @@ User.findByEmail = async function (email: string): Promise<UserDocument | null> 
 `;
 };
 
-const generateBackendAppConfiguration = (args: BootstrapArgs): string => {
-  const {appDisplayName} = args;
+export const generateBackendAppConfiguration = (args: BootstrapArgs): string => {
   return `import {configurationPlugin, createdUpdatedPlugin} from "@terreno/api";
 import mongoose, {Schema} from "mongoose";
 
 const generalSchema = new Schema(
   {
     appName: {
-      default: "${appDisplayName}",
+      default: ${quoteLabel(args)},
       description: "Display name of the application",
       type: String,
     },
@@ -1168,7 +1241,7 @@ export const AppConfiguration = mongoose.model<AppConfigDocument>(
 `;
 };
 
-const generateBackendOrganizationSettings = (): string => {
+export const generateBackendOrganizationSettings = (): string => {
   return `import {createOrganizationSettingsSchema} from "@terreno/api";
 
 export const organizationSettingsSchema = createOrganizationSettingsSchema({
@@ -1180,7 +1253,7 @@ export const organizationSettingsSchema = createOrganizationSettingsSchema({
 `;
 };
 
-const generateBackendOrganizationSettingsTypes = (): string => {
+export const generateBackendOrganizationSettingsTypes = (): string => {
   return `export interface AppOrganizationSettings {
   timezone?: string;
 }
@@ -1191,20 +1264,18 @@ declare module "@terreno/api" {
 `;
 };
 
-const generateBackendModelsIndex = (): string => {
+export const generateBackendModelsIndex = (): string => {
   return `export * from "./appConfiguration";
 export * from "./organizationSettings";
 export * from "./user";
 `;
 };
 
-const generateBackendUserRoutes = (): string => {
+export const generateBackendUserRoutes = (): string => {
   return `import {Permissions, modelRouter} from "@terreno/api";
-import type {Model} from "mongoose";
 import {User} from "../models/user";
-import type {UserDocument} from "../types";
 
-export const userRouter = modelRouter("/users", User as unknown as Model<UserDocument>, {
+export const userRouter = modelRouter("/users", User, {
   permissions: {
     create: [Permissions.IsAdmin],
     delete: [Permissions.IsAdmin],
@@ -1218,25 +1289,21 @@ export const userRouter = modelRouter("/users", User as unknown as Model<UserDoc
 `;
 };
 
-const generateBackendTypes = (): string => {
+export const generateBackendTypes = (): string => {
   return `export * from "./models";
 `;
 };
 
-const generateBackendTypesModels = (): string => {
+export const generateBackendTypesModels = (): string => {
   return `export * from "./organizationSettingsTypes";
 export * from "./userTypes";
 `;
 };
 
-const generateBackendUserTypes = (): string => {
+export const generateBackendUserTypes = (): string => {
   return `import type {APIErrorConstructor} from "@terreno/api";
 import type mongoose from "mongoose";
 import type {Document, Model} from "mongoose";
-import type {
-  PassportLocalMongooseDocument,
-  PassportLocalMongooseModel,
-} from "passport-local-mongoose";
 
 type ModelQuery<T> = Partial<Record<keyof T, unknown>> & Record<string, unknown>;
 
@@ -1269,15 +1336,13 @@ export type UserStatics = DefaultStatics<UserDocument> & {
   findByEmail: (this: UserModel, email: string) => Promise<UserDocument | null>;
 };
 
-export type UserModel = DefaultModel<UserDocument> &
-  UserStatics &
-  PassportLocalMongooseModel<UserDocument>;
+export type UserModel = DefaultModel<UserDocument> & UserStatics;
 
 export type UserSchema = mongoose.Schema<UserDocument, UserModel, UserMethods>;
 
 export type UserDocument = DefaultDoc &
-  UserMethods &
-  PassportLocalMongooseDocument & {
+  UserMethods & {
+    __v: number;
     admin: boolean;
     betterAuthId?: string;
     email: string;
@@ -1285,6 +1350,19 @@ export type UserDocument = DefaultDoc &
     /** RBAC role names, from rbacUserPlugin. */
     roles: string[];
   };
+`;
+};
+
+export const generateBackendTerrenoRegister = (): string => {
+  return `import type {UserDocument} from "./models/userTypes";
+
+// Tells @terreno/api the app's user type, so \`user\` in actions, permissions and query
+// filters is a UserDocument without a cast.
+declare module "@terreno/api" {
+  interface TerrenoRegister {
+    user: UserDocument;
+  }
+}
 `;
 };
 
@@ -1350,7 +1428,7 @@ const generateFrontendPackageJson = (args: BootstrapArgs): string => {
 };
 
 const generateFrontendAppJson = (args: BootstrapArgs): string => {
-  const {appDisplayName, appName} = args;
+  const {appDisplayName, appName, bundleId} = args;
   return JSON.stringify(
     {
       // No icon/splash/favicon keys: Expo falls back to its built-in defaults, so a freshly
@@ -1360,7 +1438,9 @@ const generateFrontendAppJson = (args: BootstrapArgs): string => {
         experiments: {
           typedRoutes: true,
         },
+        ...(bundleId ? {android: {package: bundleId}} : {}),
         ios: {
+          ...(bundleId ? {bundleIdentifier: bundleId} : {}),
           supportsTablet: true,
         },
         name: appDisplayName,
@@ -1374,6 +1454,36 @@ const generateFrontendAppJson = (args: BootstrapArgs): string => {
           bundler: "metro",
           output: "static",
         },
+      },
+    },
+    null,
+    2
+  );
+};
+
+const generateFrontendEasJson = (): string => {
+  // Build profiles for EAS Build. `appVersionSource: remote` lets EAS own the build number,
+  // which `autoIncrement` then bumps on every production build.
+  return JSON.stringify(
+    {
+      build: {
+        development: {
+          developmentClient: true,
+          distribution: "internal",
+        },
+        preview: {
+          distribution: "internal",
+        },
+        production: {
+          autoIncrement: true,
+        },
+      },
+      cli: {
+        appVersionSource: "remote",
+        version: ">= 27.0.0",
+      },
+      submit: {
+        production: {},
       },
     },
     null,
@@ -1434,6 +1544,13 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     } catch {
       // jspdf is not installed — let Metro report the failure itself.
     }
+  }
+
+  // @sentry/react-native is not installed in this scaffold, and @terreno/syncdb/errorTracking
+  // imports it on native. An empty module makes the helper report "no SDK" instead of failing
+  // the bundle. To report from iOS and Android, install it and delete this branch.
+  if (moduleName === "@sentry/react-native" || moduleName.startsWith("@sentry/react-native/")) {
+    return {type: "empty"};
   }
 
   return defaultResolveRequest
@@ -1653,7 +1770,8 @@ export const usePatchAuthMeMutation = (
 };
 
 const generateFrontendRootLayout = (_args: BootstrapArgs): string => {
-  return `import {SessionProvider, useSession} from "@terreno/syncdb/auth";
+  return `import "@/lib/errorTracking";
+import {SessionProvider, useSession} from "@terreno/syncdb/auth";
 import {baseUrl} from "@terreno/syncdb/config";
 import {ApiClientProvider, SyncDbProvider} from "@terreno/syncdb/react";
 import {Spinner, TerrenoProvider} from "@terreno/ui";
@@ -2332,10 +2450,9 @@ PASSKEY_RP_ID=
 AUTH_ACCOUNT_LINKING=verified-email
 # open (default) or closed.
 AUTH_SIGN_UP=open
-TOKEN_SECRET=
-TOKEN_ISSUER=
-REFRESH_TOKEN_SECRET=
-SESSION_SECRET=
+# Error tracking: a Sentry or GlitchTip DSN. Blank turns it off. Backend only; the web DSN goes in
+# pier.toml public_env (EXPO_PUBLIC_SENTRY_DSN).
+SENTRY_DSN=
 PORT=8080
 NODE_ENV=production
 `;
@@ -2346,6 +2463,9 @@ const generateFrontendEnvExample = (): string => {
 # EXPO_PUBLIC_* is inlined at export time — set before \`bun expo export --platform web\`.
 
 EXPO_PUBLIC_API_URL=https://api.example.com
+# Error tracking (web): on Pier set the DSN in pier.toml public_env instead, so one build serves
+# staging and production. Native builds read it from here.
+# EXPO_PUBLIC_SENTRY_DSN=
 `;
 };
 
@@ -2357,10 +2477,6 @@ AUTH_PROVIDER=better-auth
 BETTER_AUTH_SECRET=${appName}-better-auth-secret-dev-only-32chars
 BETTER_AUTH_URL=http://localhost:4000
 FRONTEND_URL=http://localhost:8082
-TOKEN_SECRET=dev-token-secret
-TOKEN_ISSUER=${appName}-dev
-REFRESH_TOKEN_SECRET=dev-refresh-secret
-SESSION_SECRET=dev-session-secret
 PORT=4000
 # TerrenoApp registers POST /__terreno/browser-logs (terreno-mcp-local read_logs) only in development.
 NODE_ENV=development
@@ -2476,7 +2592,7 @@ export const captureMessage = (message: string): void => {
 `;
 };
 
-const generateBackendCiWorkflow = (_args: BootstrapArgs): string => {
+export const generateBackendCiWorkflow = (_args: BootstrapArgs): string => {
   return `name: Backend CI
 
 on:
@@ -2615,10 +2731,11 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generateRootGitignore(), path: ".gitignore"},
     {content: generateRootReadme(args), path: "README.md"},
     {content: generateRootDockerignore(), path: ".dockerignore"},
+    {content: generatePierToml(args), path: "pier.toml"},
     {content: generateRootDockerfile(), path: "Dockerfile"},
     {content: generateCursorRules(args), path: ".cursorrules"},
-    {content: generateMcpSettings(args), path: ".cursor/mcp.json"},
-    {content: generateMcpSettings(args), path: ".mcp.json"},
+    {content: generateEditorMcpConfig(args), path: ".cursor/mcp.json"},
+    {content: generateEditorMcpConfig(args), path: ".mcp.json"},
     {content: generateClaudeMd(args), path: "CLAUDE.md"},
 
     // Backend files
@@ -2626,6 +2743,7 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generateBackendTsConfig(), path: `${backendDir}/tsconfig.json`},
     {content: generateBackendBiomeJsonc(), path: `${backendDir}/biome.jsonc`},
     {content: generateBackendIndex(), path: `${backendDir}/src/index.ts`},
+    {content: generateBackendInstrument(), path: `${backendDir}/src/instrument.ts`},
     {content: generateBackendAccess(), path: `${backendDir}/src/access.ts`},
     {content: generateBackendServer(args), path: `${backendDir}/src/server.ts`},
     {content: generateBackendDatabase(args), path: `${backendDir}/src/utils/database.ts`},
@@ -2649,6 +2767,7 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generateBackendModelsIndex(), path: `${backendDir}/src/models/index.ts`},
     {content: generateBackendUserRoutes(), path: `${backendDir}/src/api/users.ts`},
     {content: generateBackendTypes(), path: `${backendDir}/src/types/index.ts`},
+    {content: generateBackendTerrenoRegister(), path: `${backendDir}/src/types/terrenoRegister.ts`},
     {content: generateBackendTypesModels(), path: `${backendDir}/src/types/models/index.ts`},
     {content: generateBackendUserTypes(), path: `${backendDir}/src/types/models/userTypes.ts`},
     {
@@ -2659,6 +2778,7 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     // Frontend files
     {content: generateFrontendPackageJson(args), path: `${frontendDir}/package.json`},
     {content: generateFrontendAppJson(args), path: `${frontendDir}/app.json`},
+    {content: generateFrontendEasJson(), path: `${frontendDir}/eas.json`},
     {content: generateFrontendTsConfig(), path: `${frontendDir}/tsconfig.json`},
     {content: generateFrontendMetroConfig(), path: `${frontendDir}/metro.config.js`},
     {content: generateFrontendBiomeJsonc(), path: `${frontendDir}/biome.jsonc`},
@@ -2682,6 +2802,7 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
     {content: generateFrontendApiClient(), path: `${frontendDir}/store/apiClient.ts`},
     {content: generateFrontendApiSdk(), path: `${frontendDir}/store/apiSdk.ts`},
     {content: generateFrontendBetterAuthLib(args), path: `${frontendDir}/lib/betterAuth.ts`},
+    {content: generateFrontendErrorTracking(), path: `${frontendDir}/lib/errorTracking.ts`},
     {content: generateFrontendSyncDb(args), path: `${frontendDir}/store/syncdb.ts`},
     {content: generateFrontendTheme(), path: `${frontendDir}/constants/theme.ts`},
     {content: generateFrontendUtilsIndex(), path: `${frontendDir}/utils/index.ts`},

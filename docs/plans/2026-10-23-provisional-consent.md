@@ -293,5 +293,5 @@ testIDs: `provisional-consent-signer`, `provisional-consent-row-{formId}`, `prov
 
 ## Sign-off
 
-Status: approved 2026-10-23
+Status: approved 2026-10-23; complete — shipped in #1610 (verified 2026-11-30)
 Cut: 1 round, 12 findings: 11 fixed (F1 status rules + `declined`, F2 existing-admin-role merge, F3 note hidden from user, F4 signer IP/UA in own fields, F5 `getConsentStatuses` export, F6 resolver check on sign, F7 audit events, F9 real verification commands, F10 mobile isolated tests, F11 per-entry testIDs + view naming, F12 RBAC staff E2E), 1 moved to questions (F8 → Q1, built on its recommendation as T4), 0 rebutted

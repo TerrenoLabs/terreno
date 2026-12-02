@@ -1,6 +1,6 @@
 # Agent UI Asks — agents ask the user for a typed answer inside the chat
 
-**Status:** In progress — Phases 1–2 shipped for review 2026-09-28. On 2026-10-01 this plan also owns the body-component contract (the former Agent UI Blocks IP). Pick executes Phase 5 tasks B1.1–B4.2 from [`docs/tasks/agent-ui-asks.md`](../tasks/agent-ui-asks.md). Asks Tasks 3.1 and 3.2 start after B1.1 and B2.1. The design record stays in [`agent-ui-blocks.md`](./agent-ui-blocks.md). Approved 2026-09-27 (Q1–Q12 confirmed; `assumed` rows are engineering defaults Pick may revise with a note)  
+**Status:** Complete — all phases (asks, html/display blocks, Phase 5 body components B1.1–B4.2) shipped in #1402 (verified 2026-11-30)  
 **Roadmap:** Area=`ai`, Target=`Next`, Impact=`Feature`  
 **Branch:** `cursor/agent-ui-asks-grow-a1e2`  
 **Owner:** unassigned  

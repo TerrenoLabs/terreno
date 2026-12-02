@@ -118,10 +118,23 @@ prefer colocated `*.test.ts` files and compile `@terreno/*` dist deps only
 when the package imports them. Coverage-script unit tests run in the cheap
 `coverage-scripts` job.
 
-Playwright runs five shards after `e2e-prepare` (`auth`, `app`, `admin-core`,
-`admin-table`, `syncdb`) instead of one container per spec file. Each shard
-first checks the [affected gate](#e2e-affected-gate) and halts when no changed
-file can reach it. The cross-site bearer specs run beside them in `e2e-cross-site`,
+Playwright runs seven shards after `e2e-prepare` (`auth`, `app-todos`, `app-shell`,
+`app-ai`, `admin-core`, `admin-table`, `syncdb`) instead of one container per spec file.
+`e2e-prepare` compiles the workspace and exports the web app at the same time: the export
+bundles `@terreno/*` from source (`TERRENO_METRO_FROM_SOURCE`), and compile writes `dist`
+for the backend. Smoke does the same split across jobs: `smoke-compile` and one
+`smoke-export-*` job per web app run together, then `smoke` runs the package scripts.
+`smoke-compile` archives package `dist` trees, including `admin-spa/src/dist` (the
+`AdminSpaServeApp` plugin). It leaves `admin-spa/dist` out so the web export from
+`smoke-export-admin-spa` is the bundle the admin-spa smoke serves. The demo export
+compiles `@terreno/blocks` and generates `demo/ui-types-documentation.json` first, and the
+example-frontend export compiles `@terreno/test`, because those two need dist output that only
+a full compile produced before. The example-backend Docker build compiles the same packages
+through `scripts/ci/docker-compile-and-export.sh`, including `@terreno/test`, which `api` and
+`admin-backend` type-check against.
+A GCP preview builds the example-backend image once and deploys the backend and tasks
+services together. Each shard first checks the [affected gate](#e2e-affected-gate)
+and halts when no changed file can reach it. The cross-site bearer specs run beside them in `e2e-cross-site`,
 which builds its own web bundle and backend (`playwright.config.ts` with
 `E2E_CROSS_SITE_BEARER=true`), has no affected gate, and is not a required check. Repository
 policy checks share one `repo-policies` job so eight small checkouts do not
@@ -129,9 +142,9 @@ sit in the concurrency queue. `repo-policies` uses Node 22.14 because Knip's
 oxc-parser throws `ERR_REQUIRE_ESM` on the shared 22.11 executor.
 The `typecheck` job runs in the same workflow: it compiles every package, then
 runs `bun run typecheck`. Require `repo-policies` and `typecheck` in branch protection. Require `e2e-auth` /
-`e2e-app` / … only as path-filtered checks; config-only PRs post `e2e-auth`
-as the smoke shard and do not run the other four. Do not require the old
-`no-barrel-imports` / `e2e-login` names.
+`e2e-app-todos` / `e2e-app-shell` / `e2e-app-ai` / … only as path-filtered checks; config-only PRs post `e2e-auth`
+as the smoke shard and do not run the other shards. Do not require the old
+`no-barrel-imports` / `e2e-login` / `e2e-app` names.
 
 ## E2E affected gate
 
@@ -197,7 +210,7 @@ an isolated `pr-N` backend: `deploy-frontend-preview` always points
 up to 20 minutes for its `/health` before publishing, because `gcp-cd-preview`
 runs in a separate workflow.
 
-Those backend deploys set `GCS_BUCKET` to `flourish-terreno-example-documents` (override with `GCP_DOCUMENTS_BUCKET`). Preview revisions also set `GCS_FOLDER_PREFIX=pr-<number>/` so each PR keeps its own folder. Without `GCS_BUCKET`, `GET /documents/` returns 503 and the Files section shows “Storage is not configured.”
+Those backend deploys set `GCS_BUCKET` to the example documents bucket named by `GCP_DOCUMENTS_BUCKET`. Preview revisions also set `GCS_FOLDER_PREFIX=pr-<number>/` so each PR keeps its own folder. Without `GCS_BUCKET`, `GET /documents/` returns 503 and the Files section shows “Storage is not configured.”
 
 Backend previews prune not-Ready tagged revisions from traffic
 (`rebuild-cloud-run-ready-traffic.sh`), deploy untagged with
@@ -339,8 +352,9 @@ the same commands through the parameterized `packages-ci` job, gated by
 | E2E Load · syncdb-loadlab | `e2e-load` (trigger-gated, see below) |
 | Admin SPA Backend Integration E2E | `admin-spa-integration` |
 | _(e2e compile+export once)_ | `e2e-prepare` |
-| Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets) |
-| Maestro E2E Tests | `maestro-e2e` (`include-demo` when ui/demo Maestro flows change) |
+| Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets). Also flags plan drift: a plan in `docs/implementationPlans/`, `docs/plans/`, or `docs/tasks/` that the PR changes or names whose Status line or checklist no longer matches the code after merge |
+| Maestro E2E Tests | `maestro-e2e` (app flows: login, create-todo, todo-browser) |
+| Maestro demo smokes | `maestro-demo` (only when ui/demo Maestro flows change; exports demo and serves it on 8085) |
 | New file coverage | `new-file-coverage` |
 | Coverage gate scripts | `coverage-scripts` |
 | Netlify production | `deploy-demo`, `deploy-frontend`, `deploy-docs` |
@@ -513,7 +527,8 @@ compile+export jobs (`maestro-e2e`, `admin-spa-integration`, `e2e-load`) stay
 on `large`. Chaos e2e treats a hidden Offline banner after `goOnline` as
 reconnect — a `client.stop()`/`start()` handshake hung 30s on the static
 export. `maestro-e2e` follows the same static-export rule: it exports
-example-frontend and serves the static `dist`. If the browsers image has no
+example-frontend and serves the static `dist`. The demo flows run in their own
+`maestro-demo` job, so they do not wait behind the app export or the backend. If the browsers image has no
 Xvfb on `:99`, a `background: true` fallback starts one and keeps it alive
 for later steps.
 

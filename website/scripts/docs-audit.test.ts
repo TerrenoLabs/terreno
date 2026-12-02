@@ -1,33 +1,47 @@
 import {describe, expect, it} from "bun:test";
+import {mkdirSync, mkdtempSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {
+  checkInternalLeakage,
   checkPublishedPackageDocs,
   findInternalLeakageHits,
   isNonStubReadme,
-  parsePublishWorkingDirectories,
+  parseCircleReleasePackageLists,
+  parseCircleReleasePackages,
   referencePageForPackage,
 } from "./docs-audit";
 
 describe("docs-audit helpers", () => {
-  it("parses unique working directories from publish-on-tag.yml", () => {
+  it("parses every CircleCI release package list", () => {
     const yaml = `
-publish-api:
-  defaults:
-    run:
-      working-directory: api
-publish-ui:
-  defaults:
-    run:
-      working-directory: ui
-publish-ui-types:
-  defaults:
-    run:
-      working-directory: ui
-publish-feature-flags:
-  defaults:
-    run:
-      working-directory: feature-flags
+      - run:
+          command: |
+            packages=(
+              api test blocks
+              mcp-server cli
+            )
+      - run:
+          command: |
+            packages=(
+              api test blocks mcp-server
+            )
+            for package in api test blocks mcp-server cli; do
+              echo "$package"
+            done
 `;
-    expect(parsePublishWorkingDirectories(yaml)).toEqual(["api", "feature-flags", "ui"]);
+    expect(parseCircleReleasePackageLists(yaml)).toEqual([
+      ["api", "blocks", "cli", "mcp-server", "test"],
+      ["api", "blocks", "mcp-server", "test"],
+      ["api", "blocks", "cli", "mcp-server", "test"],
+    ]);
+    expect(parseCircleReleasePackages(yaml)).toEqual([
+      "api",
+      "blocks",
+      "cli",
+      "mcp-server",
+      "test",
+    ]);
   });
 
   it("maps mcp-server and other packages to their reference pages", () => {
@@ -55,5 +69,24 @@ publish-feature-flags:
     });
     expect(issues.some((issue) => issue.message.includes("feature-flags"))).toBe(true);
     expect(issues.some((issue) => issue.message.includes("missing README.md"))).toBe(true);
+  });
+
+  it("skips allowlisted leakage hits only on the allowlisted page", () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), "docs-audit-"));
+    mkdirSync(join(repoRoot, "docs/explanation"), {recursive: true});
+    const allowedPage = join(repoRoot, "docs/explanation/agent-guidelines.md");
+    const otherPage = join(repoRoot, "docs/explanation/other.md");
+    writeFileSync(
+      allowedPage,
+      "rulesync writes .cursor/rules and .claude/rules; bucket flourish-terreno-x\n"
+    );
+    writeFileSync(otherPage, "see .cursor/rules\n");
+
+    const issues = checkInternalLeakage({filePaths: [allowedPage, otherPage], repoRoot});
+
+    expect(issues.map((issue) => issue.message)).toEqual([
+      "Internal leakage in docs/explanation/agent-guidelines.md: flourish-terreno",
+      "Internal leakage in docs/explanation/other.md: .cursor/rules",
+    ]);
   });
 });

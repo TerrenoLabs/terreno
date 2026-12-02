@@ -1,6 +1,6 @@
 # MCP OAuth: Claude's published identity, built-in consent page, owner-only approval
 
-**Status:** Approved 2026-11-24 (Josh)
+**Status:** Complete — approved 2026-11-24 (Josh); shipped in #1743
 **Depends on IPs:** none
 **Needed by:** Pier `docs/plans/2026-11-24-factory-machine-api.md` (none), Shade
 `docs/implementationPlans/Factory-On-Pier.md` (IP-121, its template tasks)
@@ -253,4 +253,4 @@ model with TTL indexes), so lockout holds across serverless or multi-instance de
 
 ## Sign-off
 
-Status: approved 2026-11-24 (Josh). Grilled in rounds Q1–Q11 together with the Pier and Shade plans.
+Status: approved 2026-11-24 (Josh); complete — shipped in #1743 (verified 2026-11-30). Grilled in rounds Q1–Q11 together with the Pier and Shade plans.

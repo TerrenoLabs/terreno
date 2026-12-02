@@ -1,6 +1,6 @@
 # Implementation Plan: Remove legacy RTK realtime in Terreno 58
 
-**Status:** Approved  
+**Status:** Complete — legacy RTK realtime removed in Terreno 58.0.0 (#1310)  
 **Roadmap:** Area=`api`, Target=`58`, Impact=`Breaking`  
 **Branch:** `cursor/deprecate-realtime-for-58`  
 **Owner:** unassigned  

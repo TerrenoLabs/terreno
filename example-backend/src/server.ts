@@ -30,7 +30,6 @@ import {
   SyncApp,
   syncConsents,
   TerrenoApp,
-  type UserModel as TerrenoAuthUserModel,
   VersionCheckPlugin,
 } from "@terreno/api";
 import {HealthApp} from "@terreno/api-health";
@@ -152,7 +151,7 @@ export const start = async (
   await access.roles.seedDefaults();
   await backfillAdmins({
     access,
-    userModel: User as unknown as TerrenoAuthUserModel,
+    userModel: User,
     wetRun: process.env.RBAC_BACKFILL_ADMINS === "true",
   });
 
@@ -225,6 +224,9 @@ export const start = async (
               dynamicClientRegistration: true,
               enabled: true,
               grants: "readWrite",
+              // Runtime switch: Configuration > mcp.oauthEnabled, no restart. Defaults to on.
+              isEnabled: async () =>
+                (await AppConfiguration.getConfig("mcp.oauthEnabled")) !== false,
               issuer: process.env.PUBLIC_API_URL,
               ...(process.env.MCP_OAUTH_CIMD === "true"
                 ? {
@@ -233,6 +235,9 @@ export const start = async (
                         "https://claude.ai/oauth/mcp-oauth-client-metadata",
                         "https://claude.ai/oauth/claude-code-client-metadata",
                       ],
+                      // Runtime switch: Configuration > mcp.claudeIdentityEnabled. Defaults to on.
+                      isEnabled: async () =>
+                        (await AppConfiguration.getConfig("mcp.claudeIdentityEnabled")) !== false,
                     },
                     consent: {mode: "builtin", requireAdmin: true},
                   }
@@ -254,7 +259,7 @@ export const start = async (
       // Maestro log in many times from one IP, so the limiter is off there.
       rateLimit: isDeployed ? {trustProxy: 1} : false,
       skipListen,
-      userModel: User as unknown as TerrenoAuthUserModel,
+      userModel: User,
     }).configure(AppConfiguration);
 
     registerUsersTodoStatusTool();
@@ -270,13 +275,13 @@ export const start = async (
       terraApp.register(
         new BetterAuthApp({
           config: betterAuthConfig,
-          userModel: User as unknown as TerrenoAuthUserModel,
+          userModel: User,
         })
       );
     }
 
     terraApp
-      .register(rbacRouter({access, userModel: User as unknown as TerrenoAuthUserModel}))
+      .register(rbacRouter({access, userModel: User}))
       .register(createOpenApiAwareRouteRegistration(addAiRoutes))
       .register(aiModelsRouter)
       .register(settingsRouter)
@@ -328,7 +333,7 @@ export const start = async (
         debug: websocketsDebug,
         // Required by the tenant-scoped `projects` sync stream: socket authorization
         // must load the persisted user id before Membership-based tenant streams resolve.
-        userModel: User as unknown as TerrenoAuthUserModel,
+        userModel: User,
       });
       terraApp.register(realtimeApp);
     } else {

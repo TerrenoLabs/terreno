@@ -1,6 +1,6 @@
 # Implementation Plan: AI observability (Langfuse replacement, pluggable)
 
-**Status:** Approved  
+**Status:** In progress — Phases 1, 2 (except live-sampling execution) and 4 shipped incl. feedback (#1726); Phase 3 analytics screens, Langfuse adapter and OTel sink not started (verified 2026-11-30)  
 **Roadmap:** Area=`ai`, Target=`Future`, Impact=`Feature`  
 **Created:** 2026-08-24  
 **Updated:** 2026-10-17 (review batches and judge agreement shipped)

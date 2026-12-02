@@ -10,6 +10,7 @@ description: Replace app.get/app.post/router.get/router.post application APIs wi
    - Document CRUD → `permissions` create/list/read/update/delete.
    - Named GET/POST on the collection → `collectionActions.{name}` (`/{actionName}`).
    - Named GET/POST on one document → `instanceActions.{name}` (`/:id/{actionName}`).
+   - Action names are one path segment (no `/`): map `/review-queue/next` to `review-queue-next`.
 3. Return a value from the action handler. Terreno wraps `{data}` and documents OpenAPI.
 4. Leave Express methods only for webhooks (`WebhooksApp`), static files, framework
    auth/health/version plugins, SSE streaming, and tests.

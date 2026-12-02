@@ -35,9 +35,9 @@ Comprehensive guide to environment variables used across Terreno packages and ex
 | Variable | Read by | Required | Default | Secret | Scope |
 |----------|---------|----------|---------|--------|-------|
 | `AUTH_PROVIDER` | `@terreno/api` | ❌ | `jwt` | No | server |
-| `TOKEN_SECRET` | `@terreno/api` | ✅ if JWT | — | Yes | server |
+| `TOKEN_SECRET` | `@terreno/api` | ✅ if JWT (not read with `legacyAuth: false`) | — | Yes | server |
 | `TOKEN_ISSUER` | `@terreno/api` | ✅ if JWT | — | No | server |
-| `REFRESH_TOKEN_SECRET` | `@terreno/api` | ✅ if JWT | — | Yes | server |
+| `REFRESH_TOKEN_SECRET` | `@terreno/api` | ✅ if JWT (not read with `legacyAuth: false`) | — | Yes | server |
 | `SESSION_SECRET` | `@terreno/api` | ✅ if JWT | — | Yes | server |
 | `TOKEN_EXPIRES_IN` | `@terreno/api` | ❌ | `15m` | No | server |
 | `REFRESH_TOKEN_EXPIRES_IN` | `@terreno/api` | ❌ | `30d` | No | server |
@@ -149,7 +149,7 @@ Hosting platforms scope variables per environment. Vercel has **Production**, **
 | `GCS_PROJECT_ID` | GCS clients | ❌ | — | No | server |
 | `GCS_SERVICE_ACCOUNT_KEY` | GCS clients | ❌ | — | Yes | server |
 
-Example-backend Cloud Run deploys set `GCS_BUCKET` (default `flourish-terreno-example-documents`). Preview deploys also set `GCS_FOLDER_PREFIX=pr-<number>/`.
+Example-backend Cloud Run deploys set `GCS_BUCKET` to the example documents bucket (`GCP_DOCUMENTS_BUCKET`). Preview deploys also set `GCS_FOLDER_PREFIX=pr-<number>/`.
 
 ## Feature flags
 
@@ -209,9 +209,14 @@ for authenticated test sends.
 
 | Variable | Read by | Required | Default | Secret | Scope |
 |----------|---------|----------|---------|--------|-------|
-| `SENTRY_DSN` | `@terreno/api`, frontends | ❌ | — | No | server / client |
-| `SENTRY_ENVIRONMENT` | Sentry SDK | ❌ | — | No | server |
-| `SENTRY_TRACES_SAMPLE_RATE` | Sentry SDK | ❌ | — | No | server |
+| `SENTRY_DSN` | `@terreno/api` (`initErrorTracking`), frontends | ❌ | — | No | server / client |
+| `SENTRY_ENVIRONMENT` | Sentry SDK, `initErrorTracking` | ❌ | — | No | server |
+| `EXPO_PUBLIC_SENTRY_DSN` | `@terreno/syncdb/errorTracking` (web reads `/pier-config.js` first) | ❌ | — | No | client |
+| `EXPO_PUBLIC_SENTRY_ENVIRONMENT`, `EXPO_PUBLIC_SENTRY_RELEASE` | `@terreno/syncdb/errorTracking` | ❌ | — | No | client |
+| `ERROR_TRACKING_ENVIRONMENT` | `initErrorTracking` | ❌ | `NODE_ENV` | No | server |
+| `SENTRY_RELEASE` | Sentry SDK, `initErrorTracking` | ❌ | — | No | server |
+| `RELEASE` | `initErrorTracking` (used when `SENTRY_RELEASE` is unset) | ❌ | — | No | server |
+| `SENTRY_TRACES_SAMPLE_RATE` | Sentry SDK (ignored by `initErrorTracking`, which sets tracing to `0`; pass `sentryOptions.tracesSampleRate`) | ❌ | — | No | server |
 | `USE_SENTRY_LOGGING` | `@terreno/api` | ❌ | `false` | No | server |
 | `SLOW_REQUEST_THRESHOLD_MS` | `@terreno/api` | ❌ | `5000` | No | server |
 | `SLOW_DB_QUERY_THRESHOLD_MS` | `@terreno/api` | ❌ | `100` | No | server |

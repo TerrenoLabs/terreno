@@ -948,5 +948,5 @@ Open risks:
 
 ## Sign-off
 
-Status: approved 2026-10-22
+Status: approved 2026-10-22; in progress — 27 of 29 tasks shipped in #1613; T28 live Google/Apple/GitHub sign-in and its follow-up blocked on OAuth apps (H1) (verified 2026-11-30)
 Cut: 2 rounds, 24 findings (8 blocking): 22 fixed in the plan, 2 left for the human as fundamental questions (Q1, Q2), 0 rebutted. Round 1: 12 fixed; Q1, Q2, Q8 and Q9 added to Open questions. Round 2: 10 fixed; C2 and C3 carried into Q1 and Q2, which go first at sign-off.

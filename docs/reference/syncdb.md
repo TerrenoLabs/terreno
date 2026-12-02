@@ -129,7 +129,7 @@ const todoRouter = modelRouter("/todos", Todo, {
     read: [Permissions.IsOwner],
     update: [Permissions.IsOwner],
   },
-  preCreate: (body, req) => ({...body, ownerId: (req.user as unknown as UserDocument)?._id}),
+  preCreate: (body, req) => ({...body, ownerId: (req.user)?._id}),
   queryFilter: OwnerQueryFilter,
   sync: {
     scope: {type: "owner"}, // stream = todos|owner:{ownerId}
@@ -854,6 +854,11 @@ const {tools} = useMCPTools({authProvider}); // the provider passed to createSyn
 | `installDevConsoleLogger({baseUrl})` | In `__DEV__`, batches `console.error` / `console.warn` and global errors to `POST /__terreno/browser-logs`. Safe to call more than once. |
 | `useMCPTools({authProvider, baseURL})` (`@terreno/syncdb/mcp`) | Lists the backend's `/mcp` tools with the official MCP client. The token comes from `authProvider.getToken()` on each fetch, so Better Auth and JWT sessions both work. Returns `{tools, isLoading, error, refetch}`. |
 
+`@terreno/syncdb/errorTracking` starts Sentry or GlitchTip on web and native
+(`initErrorTracking`, `captureApiError`, `isExternalTrackingDisabled`, `redactSensitiveEvent`). It
+needs `@sentry/react` (web) or `@sentry/react-native` (native), both optional peers. See
+[Track errors with Sentry or GlitchTip](../how-to/error-tracking.md).
+
 `@terreno/syncdb/buildNumber` is node-only (it runs `git`). Import it from
 `app.config.ts`, never from app code:
 
@@ -1257,6 +1262,8 @@ transport.deliverDelta({...});
 |----------|---------|-------------|
 | `EXPO_PUBLIC_API_URL` | `@terreno/syncdb/config` `baseUrl` | Backend origin passed to `createSyncDb({baseUrl})` and `createApiClient({baseUrl})` |
 | `EXPO_PUBLIC_DEV_API_PORT` | `@terreno/syncdb/config` | Local dev API port (default `4000`) |
+| `EXPO_PUBLIC_SENTRY_DSN` | `@terreno/syncdb/errorTracking` | Error-tracking DSN; on web `/pier-config.js` is read first |
+| `EXPO_PUBLIC_SENTRY_ENVIRONMENT`, `EXPO_PUBLIC_SENTRY_RELEASE` | `@terreno/syncdb/errorTracking` | Optional event tags |
 
 Backend sync requires a MongoDB replica set (`MONGO_URI` with `replicaSet=`) for `RealtimeApp` change streams.
 

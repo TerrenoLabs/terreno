@@ -642,6 +642,10 @@ export interface HarnessAgentContextOptions {
   compactionModel?: HarnessModelRef;
   /** Tokens the model accepts per request. Default 128,000 for compaction chunking. */
   contextWindow?: number;
+  /** Tokens kept free for the reply; a request estimated past `contextWindow - reserveTokens` waits for compaction. Default 16,384. */
+  reserveTokens?: number;
+  /** Tokens before the reserve at which a background compaction starts. Default 32,768. */
+  backgroundTokens?: number;
   /**
    * The agent backend's own summarizer. When set, compaction calls it instead of any AI SDK
    * model; `compactionModel` is then unused.

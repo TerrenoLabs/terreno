@@ -1,4 +1,5 @@
 import {randomUUID} from "node:crypto";
+import {logger} from "@terreno/api";
 import {
   tool as aiTool,
   generateText,
@@ -17,7 +18,7 @@ import {
   type ToolSet,
 } from "ai";
 import {DateTime} from "luxon";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 import type {ModelPrice} from "../observability/types";
 import {withStrippedJsonFencesModel} from "../service/jsonFenceModel";
 import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
@@ -43,8 +44,15 @@ import type {
 } from "../types/harness";
 import {HARNESS_MESSAGE_ROLES, HARNESS_WHEN_BUSY} from "../types/harness";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
-import type {HarnessCommitWrites, HarnessModels} from "./commit";
-import {type CompactionInput, createCompactionTask, placeCompaction} from "./compaction";
+import {createTaskRecords, type HarnessCommitWrites, type HarnessModels} from "./commit";
+import {
+  type CompactionInput,
+  type CompactionResult,
+  createCompactionTask,
+  findInFlightCompaction,
+  placeCompaction,
+} from "./compaction";
+import {contextThresholds, estimateHistoryTokens} from "./contextBudget";
 import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
 import {errorMessage, harnessError} from "./errors";
@@ -522,6 +530,27 @@ const streamModelRequest = async ({
  */
 export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
   const {models} = context;
+  const compaction = createCompactionTask(context);
+
+  /** Start a conversation-owned compaction without waiting, unless one is already running. */
+  const startBackgroundCompaction = async ({
+    conversationId,
+    userId,
+  }: {
+    conversationId: string;
+    userId?: mongoose.Types.ObjectId;
+  }): Promise<void> => {
+    if (await findInFlightCompaction({conversationId, models})) {
+      return;
+    }
+    await createTaskRecords({
+      definition: compaction as unknown as HarnessTaskDefinition,
+      input: {conversationId} satisfies CompactionInput,
+      models,
+      options: {userId},
+      ownership: {id: new mongoose.Types.ObjectId(conversationId), kind: "conversation"},
+    });
+  };
 
   /**
    * Free the conversation inside a turn's terminal commit, so `idle` lands with the
@@ -692,7 +721,33 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const extensions = conversationExtensions(conversation);
     // A finished compaction becomes the history's boundary before this request reads it.
     await placeCompaction({conversationId, models});
-    const {boundary, messages: history} = await loadContextHistory({conversationId, models});
+    let {boundary, messages: history} = await loadContextHistory({conversationId, models});
+    const thresholds = contextThresholds(agent.context);
+    if (thresholds) {
+      const estimate = await estimateHistoryTokens({boundary, history, models});
+      if (estimate >= thresholds.blockingAt) {
+        // Too close to the window to send: wait for a compaction, place it, and reload.
+        const compactionId = await rt.createTask(
+          compaction as unknown as HarnessTaskDefinition<never, unknown, unknown>,
+          {conversationId} as never,
+          {key: `budget-compaction:${task.state.step}`}
+        );
+        const [outcome] = await rt.waitForTasks([compactionId]);
+        const result = outcome?.result as CompactionResult | undefined;
+        if (outcome?.status === "completed" && result) {
+          await placeCompaction({
+            candidate: {result, taskId: compactionId},
+            conversationId,
+            models,
+          });
+        } else {
+          logger.warn("Compaction before the request did not complete", {conversationId});
+        }
+        ({boundary, messages: history} = await loadContextHistory({conversationId, models}));
+      } else if (estimate >= thresholds.backgroundAt) {
+        await startBackgroundCompaction({conversationId, userId: conversation.userId});
+      }
+    }
     // The prompt record may predate the boundary, so look it up across the whole transcript.
     const lastPromptRecord = await models.message
       .findOne({conversationId, "parts.type": "system-prompt"})
@@ -1051,5 +1106,5 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     version: 1,
   });
 
-  return {compact: createCompactionTask(context), tool, turn};
+  return {compact: compaction, tool, turn};
 };

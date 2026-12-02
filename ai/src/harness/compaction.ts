@@ -42,6 +42,8 @@ const SUMMARIZER_HEADROOM_TOKENS = 4096;
 const CHARS_PER_TOKEN = 4;
 /** Characters reserved for JSON framing around the rendered prompt. */
 const FRAMING_CHARS = 512;
+/** Share of the request kept free for characters JSON escaping lengthens (newlines, quotes). */
+const ESCAPE_MARGIN = 0.02;
 
 /** Governed prompt: the summarizer's only instructions. Change it through ai-prompt-governance. */
 export const COMPACTION_SYSTEM_PROMPT = [
@@ -374,7 +376,9 @@ export const createCompactionTask = (
     }
 
     const window = agent.context?.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
-    const requestChars = (window - SUMMARIZER_HEADROOM_TOKENS) * CHARS_PER_TOKEN - FRAMING_CHARS;
+    const requestChars = Math.floor(
+      (window - SUMMARIZER_HEADROOM_TOKENS) * CHARS_PER_TOKEN * (1 - ESCAPE_MARGIN) - FRAMING_CHARS
+    );
     const spans: SummarizerSpan[] = [];
     const fail = async (error: string): Promise<void> => {
       await internals.commitWithWrites({terminal: {error, status: "failed"}}, spanWrites(spans));

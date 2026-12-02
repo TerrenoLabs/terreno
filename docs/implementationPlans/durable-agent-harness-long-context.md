@@ -154,7 +154,7 @@ None — no UI.
   - Blast radius: the turn's request phase now calls `placeCompaction` first → covered by the busy case; existing agentLoop suite stays green.
   - Skills: terreno-backend-api, ai-prompt-governance, backend-test-env
 
-- [ ] **T3** — Token budget and automatic background / blocking compaction
+- [x] **T3** — Token budget and automatic background / blocking compaction
   - Depends on: T2
   - Files: ai/src/harness/contextBudget.ts, ai/src/harness/contextBudget.test.ts, ai/src/harness/agentLoop.ts, ai/src/harness/defineAgent.ts, ai/src/types/harness.ts, ai/src/harness/longContext.test.ts
   - Build: `defineAgent({context: {contextWindow, reserveTokens = 16384, backgroundTokens = 32768, compactionModel?}})`; no `context` → today's behavior. `estimateContextTokens({lastInputTokens?, texts})` = `lastInputTokens` (the last LLM span's `inputTokens`) + `ceil(sum(chars) / 4)` of messages after that request. Before each request: estimate ≥ `contextWindow - reserveTokens - backgroundTokens` → start a conversation-owned compaction (no wait); ≥ `contextWindow - reserveTokens` → `rt.createTask` a turn-owned compaction, `rt.waitForTasks`, place it, reload history.

@@ -1,6 +1,6 @@
 # Implementation Plan: Demo workshop
 
-**Status:** In progress — Phase 1 (catalog contract, search, usage snippets, preview toolbar) shipped in #1401; Phases 2–5 (web/Android proof, story health, versioned majors, MCP tools) not started (verified 2026-11-30)
+**Status:** In progress — Phase 1 shipped in #1401; Phases 2–5 code shipped in #1769; Android goldens completion and one-time v57/v56 alias deploys are pending
 **Branch:** `cursor/demo-workshop-cc39`
 **Owner:** —
 **Created:** 2026-09-26

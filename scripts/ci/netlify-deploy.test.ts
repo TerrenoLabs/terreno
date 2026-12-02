@@ -380,6 +380,11 @@ describe("demo major preview deploy in CircleCI", (): void => {
   it("deploys preview/<major> branches to the v<major> alias", (): void => {
     const job = jobCommandBlock(continueConfig, "deploy-demo-major-preview");
     assert.ok(job);
+    assert.include(job, "skip_if_fork_deploy");
+    assert.ok(
+      job.indexOf("skip_if_fork_deploy") < job.indexOf("require_netlify_context"),
+      "halt forks before the Netlify context gate"
+    );
     assert.include(job, 'scripts/ci/netlify-deploy.sh demo preview "v${CIRCLE_BRANCH#preview/}"');
     assert.include(
       continueConfig,

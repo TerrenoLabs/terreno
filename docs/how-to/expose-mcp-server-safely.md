@@ -42,9 +42,7 @@ new TerrenoApp({
   userModel: User,
   mcpServiceTokens: {enabled: true, publicMcpUrl: publicUrl},
   mcpOAuth: {
-    allowedRedirectHosts: ["claude.ai", "chatgpt.com"],
     consentUrl: `${publicUrl}/console/oauth/consent`,
-    dynamicClientRegistration: true,
     enabled: true,
     issuer: publicUrl,
   },
@@ -53,7 +51,7 @@ new TerrenoApp({
 ```
 
 - `issuer` must be the exact origin clients reach. Discovery documents, the `WWW-Authenticate` challenge, and token audiences are built from it. If it says `http://localhost:4000`, every remote client fails discovery.
-- Keep `allowedRedirectHosts` to the clients you support. With dynamic client registration on, anyone can register a client, and this list is what stops a registered client from sending authorization codes to a host you did not choose.
+- Dynamic client registration is on by default and is what lets Cursor, Shade and Claude register themselves. Anyone can register a public client, so registration is capped (20 an hour, 500 total), refuses redirects that run code, and the consent screen names where the user is sent. If you only serve known clients, set `allowedRedirectHosts` to their hosts (https redirects only) or turn registration off with `dynamicClientRegistration: false`.
 - Turn rate limiting on. Registration and token requests are unauthenticated.
 - Set `trustProxy` for the proxy in front of the app. With `cloudflared` on the same host, every request arrives from `127.0.0.1`; `"loopback"` tells Express to read the client address from `X-Forwarded-For` instead. Confirm with one request that `req.ip` is your public address. Without it, every visitor shares one rate-limit bucket.
 - Set `BETTER_AUTH_URL` to the same public origin so console sign-in cookies are issued for it.
@@ -126,7 +124,7 @@ Access is a second layer, not a replacement: the admin routes still require `adm
 - [ ] Named tunnel, not a quick tunnel
 - [ ] Backend port closed to inbound traffic
 - [ ] `rateLimit` on, with `trustProxy` set so `req.ip` is the visitor, not the proxy
-- [ ] `allowedRedirectHosts` lists only supported clients
+- [ ] Registration is on only if you want self-registering clients; `allowedRedirectHosts` narrows it where you know them
 - [ ] Access covers `/console` and `/api/auth` only when every OAuth approver is in the policy (`/admin` can always be covered), and never `/mcp`, `/.well-known`, or `/oauth/*`
 - [ ] MCP tools expose only the methods each model needs (`mcp: {methods: ["list", "read"]}` unless writes are intended)
 - [ ] Credentials are minted per person, never shared from an admin account

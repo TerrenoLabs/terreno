@@ -6,6 +6,7 @@
  * screen at `consentUrl` and calls the approve/deny endpoints with the signed-in user's JWT.
  */
 import {createHash, randomUUID, timingSafeEqual} from "node:crypto";
+import cors from "cors";
 import type {Application, NextFunction, Request, RequestHandler, Response} from "express";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
@@ -62,7 +63,8 @@ import {
   PUBLIC_CLIENT_GRANT_TYPES,
   protectedResourceMetadataPath,
   type ResolvedMcpOAuthOptions,
-  redirectUriSchemeProblem,
+  redirectDestination,
+  registrationRedirectProblem,
   SUPPORTED_RESPONSE_TYPES,
   sendProtocolJson,
 } from "./oauthMetadata";
@@ -143,13 +145,24 @@ const hostMatches = (hostname: string, pattern: string): boolean => {
 };
 
 /** Returns why a redirect URI is not acceptable, or undefined when it is. */
-const redirectUriProblem = (uri: unknown, allowedHosts: string[]): string | undefined => {
-  const schemeProblem = redirectUriSchemeProblem(uri);
-  if (schemeProblem) {
-    return schemeProblem;
+const redirectUriProblem = (uri: unknown, oauth: ResolvedMcpOAuthOptions): string | undefined => {
+  const problem = registrationRedirectProblem(uri, oauth.allowedRedirectSchemes);
+  if (problem) {
+    return problem;
   }
-  const hostname = new URL(uri as string).hostname.toLowerCase();
-  if (!allowedHosts.some((pattern) => hostMatches(hostname, pattern))) {
+  const parsed = new URL(uri as string);
+  if (oauth.allowedRedirectHosts.length === 0) {
+    return undefined;
+  }
+  // An explicit host allowlist keeps its old meaning: loopback hosts must be listed, and app
+  // schemes (which have no host to list) need an explicit `allowedRedirectSchemes`.
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return oauth.allowedRedirectSchemes
+      ? undefined
+      : `The ${parsed.protocol} scheme needs allowedRedirectSchemes when allowedRedirectHosts is set`;
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (!oauth.allowedRedirectHosts.some((pattern) => hostMatches(hostname, pattern))) {
     return `${hostname} is not an allowed redirect host`;
   }
   return undefined;
@@ -465,6 +478,60 @@ const addDiscoveryRoutes = (app: Application, oauth: ResolvedMcpOAuthOptions): v
   );
 };
 
+/** Delete dynamic clients a day old that never started an authorization or hold a token, to free cap room. */
+const pruneUnusedDynamicClients = async (): Promise<void> => {
+  const dayAgo = DateTime.now().minus({days: 1}).toJSDate();
+  const old = await McpOAuthClient.find({created: {$lt: dayAgo}, dynamicallyRegistered: true});
+  const ids = old.map((client) => client.clientId);
+  // Authorization rows expire within about an hour, long before refresh tokens do, so a client
+  // counts as used while either exists. Deleting a client revokes its tokens.
+  const used = new Set([
+    ...(await McpOAuthAuthorization.distinct("clientId", {clientId: {$in: ids}})),
+    ...(await McpOAuthToken.distinct("clientId", {clientId: {$in: ids}})),
+  ]);
+  for (const client of old) {
+    if (!used.has(client.clientId)) {
+      await client.deleteOne();
+    }
+  }
+};
+
+/** Refuse a registration once the hourly or total cap of dynamic clients is reached. */
+const assertRegistrationCapacity = async (oauth: ResolvedMcpOAuthOptions): Promise<void> => {
+  const hourAgo = DateTime.now().minus({hours: 1}).toJSDate();
+  const recent = await McpOAuthClient.countDocuments({
+    created: {$gte: hourAgo},
+    dynamicallyRegistered: true,
+  });
+  let total = await McpOAuthClient.countDocuments({dynamicallyRegistered: true});
+  if (total >= oauth.maxRegisteredClients) {
+    await pruneUnusedDynamicClients();
+    total = await McpOAuthClient.countDocuments({dynamicallyRegistered: true});
+  }
+  if (recent >= oauth.maxRegistrationsPerHour || total >= oauth.maxRegisteredClients) {
+    throw new OAuthProtocolError(
+      "temporarily_unavailable",
+      "Too many clients have registered recently. Try again later.",
+      429
+    );
+  }
+};
+
+/** Browser-based MCP clients call discovery, registration, token and revoke from another origin. */
+export const addOAuthCors = (app: Application): void => {
+  const open = cors({maxAge: 600, origin: "*"});
+  app.use(
+    [
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/oauth-protected-resource",
+      "/oauth/register",
+      "/oauth/token",
+      "/oauth/revoke",
+    ],
+    open
+  );
+};
+
 const addRegistrationRoute = (app: Application, oauth: ResolvedMcpOAuthOptions): void => {
   app.post(
     "/oauth/register",
@@ -481,7 +548,7 @@ const addRegistrationRoute = (app: Application, oauth: ResolvedMcpOAuthOptions):
         );
       }
       for (const uri of redirectUris) {
-        const problem = redirectUriProblem(uri, oauth.allowedRedirectHosts);
+        const problem = redirectUriProblem(uri, oauth);
         if (problem) {
           throw new OAuthProtocolError("invalid_redirect_uri", problem);
         }
@@ -521,9 +588,11 @@ const addRegistrationRoute = (app: Application, oauth: ResolvedMcpOAuthOptions):
         throw new OAuthProtocolError("invalid_client_metadata", (error as Error).message);
       }
 
+      await assertRegistrationCapacity(oauth);
       const client = await McpOAuthClient.create({
         clientId: randomUUID(),
         clientName,
+        dynamicallyRegistered: true,
         grantTypes: grantTypes as string[],
         redirectUris: redirectUris as string[],
         responseTypes: responseTypes as string[],
@@ -775,7 +844,7 @@ const addConsentRoutes = (
           clientName: client.clientName ?? null,
           expiresAt: authorization.expiresAt.toISOString(),
           grants: consentGrantsFor(authorization.scope, oauth.grants),
-          redirectHost: new URL(authorization.redirectUri).host,
+          redirectHost: redirectDestination(authorization.redirectUri),
           redirectUri: authorization.redirectUri,
           requestId: authorization.requestId,
           resource: authorization.resource ?? oauth.resource,
@@ -1251,6 +1320,7 @@ export const addMcpOAuthRoutes = (app: Application, options: McpOAuthRoutesOptio
       next(error);
     }
   });
+  addOAuthCors(app);
   addDiscoveryRoutes(app, oauth);
   if (oauth.dynamicClientRegistration) {
     addRegistrationRoute(app, oauth);

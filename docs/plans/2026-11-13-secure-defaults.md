@@ -223,7 +223,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: `hmacSignature`, `stripeSignature`, `sendgridSignature` and `twilioSignature` read `req.rawBody` → the first case covers the HMAC verifier through a real route
   - Docs: `docs/how-to/inbound-webhooks.md` (signature checks outside `WebhooksApp` need `rawBodyPaths`)
   - Test skills: terreno-backend-tests
-- [ ] **T7** — Trust the platform proxy on Cloud Run and Vercel and flag ignored forwarded addresses
+- [x] **T7** — Trust the platform proxy on Cloud Run and Vercel and flag ignored forwarded addresses
   - Depends on: none
   - Files: api/src/rateLimit/applyTrustProxy.ts, api/src/rateLimit/applyTrustProxy.test.ts, api/src/rateLimit/middleware.ts, api/src/rateLimit/rateLimit.test.ts, docs/how-to/rate-limiting.md, changelog/unreleased/rate-limit-trust-proxy-default.md
   - Criteria: with `rateLimit.trustProxy` unset, `trust proxy` is `1` when `K_SERVICE` or `VERCEL` is set, otherwise `false`. An explicit value, including `false`, always wins. With `rateLimit: false` the helper is not called and `trust proxy` keeps Express's default. When `trust proxy` is off and a request carries `X-Forwarded-For`, the limiter logs one `logger.error` per app that names `rateLimit.trustProxy`.

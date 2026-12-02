@@ -12,7 +12,7 @@ That is the same as `rateLimit: {}` or `rateLimit: {store: "memory"}`: auth 20 /
 
 ## Cloud Run
 
-Cloud Run sits behind one Google Front End hop. Without `trustProxy`, every unauthenticated request shares the front end's address, so all users share one auth bucket (20 logins per 15 minutes for the whole service). Pass `trustProxy: 1`:
+Cloud Run sits behind one Google Front End hop, and the limiter trusts it by default: when `K_SERVICE` (Cloud Run) or `VERCEL` is set and `trustProxy` is unset, Express `trust proxy` is `1`. Without it, every unauthenticated request would share the front end's address and all users would share one auth bucket. Set `trustProxy` yourself to override, including `false` to turn it off, or when more proxies sit in front:
 
 ```typescript
 new TerrenoApp({
@@ -75,7 +75,7 @@ new TerrenoApp({
 
 Pass `{store: "mongo"}`. Hits live in `rateLimitHits` on the same mongoose connection as the app. A TTL index on `expiresAt` expires windows. This collection is not a `modelRouter` resource.
 
-Unauthenticated keys use `req.ip`. Express `trust proxy` defaults to **off** so a client cannot rotate `X-Forwarded-For` to bypass the auth bucket. On Cloud Run (one hop via GFE), pass `trustProxy: 1` (see [Cloud Run](#cloud-run)). Extra proxies: hop count or a subnet list. `trustProxy: false` is the same as the default.
+Unauthenticated keys use `req.ip`. Express `trust proxy` defaults to **off** so a client cannot rotate `X-Forwarded-For` to bypass the auth bucket, except on Cloud Run and Vercel (`K_SERVICE` or `VERCEL` set), where it defaults to `1` (see [Cloud Run](#cloud-run)). With it on, `req.protocol`, `req.secure` and `req.hostname` also follow `X-Forwarded-Proto` and `X-Forwarded-Host`. With it off, the first request that carries `X-Forwarded-For` logs one error naming `rateLimit.trustProxy`. Extra proxies: hop count or a subnet list. `trustProxy: false` is the same as the default.
 
 ## Limit one route
 

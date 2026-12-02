@@ -2,6 +2,7 @@ import type {NextFunction, Request, Response} from "express";
 import {DateTime} from "luxon";
 
 import {APIError} from "../errors";
+import {logger} from "../logger";
 import {classifyRateLimitPolicy, rateLimitKey, shouldSkipRateLimit} from "./policies";
 import type {RateLimitOptions, RateLimitStore} from "./types";
 import {DEFAULT_API_MAX, DEFAULT_AUTH_MAX, DEFAULT_WINDOW_MS} from "./types";
@@ -42,7 +43,20 @@ export const createRateLimitMiddleware = (
   const betterAuthBasePath = options.betterAuthBasePath;
   const nowFn = options.now ?? ((): number => DateTime.now().toMillis());
 
+  // One error per app: the middleware is created once per mounted limiter.
+  let hasLoggedIgnoredForwardedFor = false;
+
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (
+      !hasLoggedIgnoredForwardedFor &&
+      req.headers["x-forwarded-for"] !== undefined &&
+      !req.app.get("trust proxy")
+    ) {
+      hasLoggedIgnoredForwardedFor = true;
+      logger.error(
+        "Rate limiting ignored an X-Forwarded-For header because trust proxy is off, so every client behind a proxy shares one bucket. Set rateLimit.trustProxy to the number of proxies in front of this app."
+      );
+    }
     if (shouldSkipRateLimit(req, options.skip)) {
       next();
       return;

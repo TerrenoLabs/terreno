@@ -139,6 +139,7 @@
   },
   "scripts": {
     "compile": "tsc",
+    "typecheck:benchmarks": "tsc -p benchmarks/tsconfig.json",
     "compile:watch": "tsc -w",
     "dev": "tsc -w",
     "lint": "biome check .",

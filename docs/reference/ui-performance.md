@@ -276,7 +276,10 @@ render is classified as `mount`, `props`, `state`, `context`, `unstable-props` (
 new identity), or `parent` (nothing it reads changed). The last two are wasted renders.
 
 `preload.ts` must be the first `--preload`: React reports commits only to a devtools hook
-that exists before the renderer loads. The audits are not part of `bun run test`.
+that exists before the renderer loads. The ui CI job typechecks the harness
+(`bun run typecheck:benchmarks`) and runs the audits (`bun run performance:renders`), which fail
+when a component re-renders more than its budget. The audits are not part of `bun run test`. The
+harness is excluded from the new-file coverage gate.
 
 The workflow for auditing and fixing another component is the `react-performance` skill in
 [TerrenoLabs/terreno-skills](https://github.com/TerrenoLabs/terreno-skills). The collector

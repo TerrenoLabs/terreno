@@ -212,7 +212,7 @@ The three core packages form a complete full-stack framework:
 ### Integration Flow
 
 1. **Backend (api)**: Define Mongoose models with `syncPlugin` + `isDeletedPlugin`; use `modelRouter` with a `sync` config; register `SyncApp` and `RealtimeApp`
-2. **OpenAPI Generation**: `setupServer` generates `/openapi.json` for non-synced routes
+2. **OpenAPI Generation**: `TerrenoApp` generates `/openapi.json` for non-synced routes
 3. **SDK Codegen**: Frontend runs `bun run sdk` (`terreno-syncdb-codegen --api-out` → `store/apiSdk.ts`) for auth, AI, actions, and custom endpoints, and `bun run sync-sdk` (→ `store/syncDbSdk.ts`) for synced collections
 4. **Frontend (syncdb + ui)**: Use `useQuery` / `useMutate` for synced data; use generated `store/apiSdk.ts` hooks for non-synced routes; session via `SessionProvider` / `useSession` from `@terreno/syncdb/auth`
 
@@ -282,7 +282,7 @@ REST API framework providing:
 - **modelRouter**: Auto-generates CRUD endpoints for Mongoose models
 - **Permissions**: `IsAuthenticated`, `IsOwner`, `IsAdmin`, `IsAuthenticatedOrReadOnly`
 - **Query Filters**: `OwnerQueryFilter` for filtering list queries by owner
-- **setupServer**: Express server setup with auth, OpenAPI, and middleware
+- **TerrenoApp**: Express server setup with auth, OpenAPI, and middleware
 - **APIError**: Standardized error handling
 - **logger**: Winston-based logging
 
@@ -360,9 +360,9 @@ auth/health/version plugins, SSE.
 #### API Conventions
 
 - Throw `APIError` with appropriate status codes: `throw new APIError({status: 400, title: "Message"})`
-- Do not use `Model.findOne` - use `Model.findExactlyOne` or `Model.findOneOrThrow`
+- Do not use `Model.findOne` - use `Model.findExactlyOne` or `Model.findOneOrNone`
 - Define statics/methods by direct assignment: `schema.methods = {bar() {}}`
-- All model types live in `src/modelInterfaces.ts`
+- All model types live in `src/types/models/<name>Types.ts`
 - User type: register the app user once (`declare module "@terreno/api" {interface TerrenoRegister {user: UserDocument}}`) and `user` in callbacks is typed; never cast
 - In routes: import `@terreno/api/expressUser` once so `req.user` is typed as the registered user
 

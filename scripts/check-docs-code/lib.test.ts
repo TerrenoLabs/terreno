@@ -22,7 +22,12 @@ const check = ({
   markdown: string;
   exportsBySpecifier: Map<string, Set<string>>;
 }): ReturnType<typeof checkDocsCode> =>
-  checkDocsCode({exportsBySpecifier, files: [{markdown, path: "doc.md"}]});
+  checkDocsCode({
+    allow: [],
+    exportsBySpecifier,
+    files: [{markdown, path: "doc.md"}],
+    removedNames: [],
+  });
 
 describe("extractImports", (): void => {
   test("returns one entry per named import with a 1-based line", (): void => {
@@ -186,12 +191,14 @@ describe("checkDocsCode", (): void => {
   test("reports the file path of each violation across files", (): void => {
     const bad = block({body: 'import {nope} from "@terreno/api";'});
     const violations = checkDocsCode({
+      allow: [],
       exportsBySpecifier: exportsMap({"@terreno/api": ["ok"]}),
       files: [
         {markdown: bad, path: "a.md"},
         {markdown: "no code here", path: "b.md"},
         {markdown: bad, path: "c.md"},
       ],
+      removedNames: [],
     });
     expect(violations.map((v) => v.file)).toEqual(["a.md", "c.md"]);
   });
@@ -274,8 +281,10 @@ describe("check.ts CLI", (): void => {
     expect(result.exitCode).toBe(1);
     const parsed = JSON.parse(result.stdout.toString());
     expect(Array.isArray(parsed)).toBe(true);
-    expect(parsed).toHaveLength(1);
+    // T2: setupServer is also in REMOVED_NAMES, so the same line adds a removed-name violation.
+    expect(parsed).toHaveLength(2);
     expect(parsed[0]).toMatchObject({kind: "unknown-export", line: 6, name: "setupServer"});
+    expect(parsed[1]).toMatchObject({kind: "removed-name", line: 6, name: "setupServer"});
   });
 
   test("--paths accepts a comma-separated list of globs", (): void => {

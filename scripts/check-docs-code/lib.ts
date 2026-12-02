@@ -19,6 +19,7 @@ type ViolationKind =
   | "unknown-package"
   | "unknown-subpath"
   | "unknown-export"
+  | "removed-name"
   | "ignore-without-reason";
 
 export interface Violation {
@@ -28,6 +29,19 @@ export interface Violation {
   specifier: string;
   name: string | null;
   message: string;
+}
+
+/** An API that no longer exists, with what to use instead. */
+export interface RemovedName {
+  name: string;
+  replacement: string;
+}
+
+/** Lets a path (a repo-relative glob) name the listed removed names or imports. */
+export interface AllowEntry {
+  path: string;
+  names: string[];
+  reason: string;
 }
 
 /** Thrown when an `exports` entry maps to a source file that does not exist. */
@@ -171,17 +185,67 @@ const packageNameOf = (specifier: string): string => {
   return specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
 };
 
+/** Matches a removed name as a whole token: not inside a longer identifier or package name. */
+const removedNamePattern = (name: string): RegExp =>
+  new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$-])`);
+
+const removedNameViolations = ({
+  file,
+  removedNames,
+  isAllowed,
+}: {
+  file: {path: string; markdown: string};
+  removedNames: RemovedName[];
+  isAllowed: (name: string) => boolean;
+}): Violation[] => {
+  const checked = removedNames
+    .filter((removed) => !isAllowed(removed.name))
+    .map((removed) => ({...removed, pattern: removedNamePattern(removed.name)}));
+  if (checked.length === 0) {
+    return [];
+  }
+  const violations: Violation[] = [];
+  file.markdown.split("\n").forEach((text, index) => {
+    for (const {name, pattern, replacement} of checked) {
+      if (!pattern.test(text)) {
+        continue;
+      }
+      violations.push({
+        file: file.path,
+        kind: "removed-name",
+        line: index + 1,
+        message: `"${name}" was removed; use ${replacement}`,
+        name,
+        specifier: "",
+      });
+    }
+  });
+  return violations;
+};
+
 export const checkDocsCode = ({
   files,
   exportsBySpecifier,
+  removedNames,
+  allow,
 }: {
   files: {path: string; markdown: string}[];
   exportsBySpecifier: Map<string, Set<string>>;
+  removedNames: RemovedName[];
+  allow: AllowEntry[];
 }): Violation[] => {
   const knownPackages = new Set([...exportsBySpecifier.keys()].map(packageNameOf));
+  const allowMatchers = allow.map((entry) => ({
+    glob: new Bun.Glob(entry.path),
+    names: entry.names,
+  }));
   const violations: Violation[] = [];
 
   for (const file of files) {
+    const allowedNames = new Set(
+      allowMatchers.filter(({glob}) => glob.match(file.path)).flatMap(({names}) => names)
+    );
+    const isAllowed = (name: string | null): boolean => name !== null && allowedNames.has(name);
     const {blocks, ignoresWithoutReason} = scanMarkdown(file.markdown);
 
     for (const line of ignoresWithoutReason) {
@@ -200,6 +264,8 @@ export const checkDocsCode = ({
       const {line, name, specifier} = docImport;
       const exported = exportsBySpecifier.get(specifier);
 
+      const isAllowedImport = isAllowed(name) || isAllowed(specifier);
+
       if (!exported) {
         const key = `${line}:${specifier}`;
         if (reportedMissing.has(key)) {
@@ -208,6 +274,9 @@ export const checkDocsCode = ({
         reportedMissing.add(key);
         const packageName = packageNameOf(specifier);
         const isKnownPackage = knownPackages.has(packageName);
+        if (!isKnownPackage && isAllowedImport) {
+          continue;
+        }
         violations.push({
           file: file.path,
           kind: isKnownPackage ? "unknown-subpath" : "unknown-package",
@@ -222,7 +291,7 @@ export const checkDocsCode = ({
       }
 
       // An empty set is a non-TypeScript target, whose names cannot be checked.
-      if (name === null || exported.size === 0 || exported.has(name)) {
+      if (name === null || exported.size === 0 || exported.has(name) || isAllowedImport) {
         continue;
       }
       violations.push({
@@ -234,6 +303,8 @@ export const checkDocsCode = ({
         specifier,
       });
     }
+
+    violations.push(...removedNameViolations({file, isAllowed, removedNames}));
   }
 
   return violations;

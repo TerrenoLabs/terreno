@@ -103,4 +103,4 @@ When the product grants membership, push a content-free event to the user's sock
 
 ### Logging out does not wipe local data
 
-The client's own `onAuthChange` handling treats a logout as a pause and **never wipes**. A different user logging in does wipe. To clear one user's data on sign-out, set `wipeOnSignOut: true` and call `client.signOut()` explicitly when the app's user clears.
+The client's own `onAuthChange` handling treats a logout as a pause and **never wipes**. A different user logging in does wipe. To clear one user's data on sign-out, set `wipeOnSignOut: true` and call `client.signOut()` explicitly when the app's user clears. Leaving `wipeOnSignOut` unset keeps the data and logs one `console.warn` per client; the default becomes `true` in Terreno 59, so set it explicitly now. A wipe also drops writes still in the outbox that have not reached the server; flush first if they matter.

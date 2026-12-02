@@ -289,7 +289,7 @@ before anything else has confirmed one.
 | `random` | `() => number` | `Math.random` | Injectable RNG for backoff jitter (tests) |
 | `debug` | `boolean \| SyncDebugLogOptions` | `false` | In-memory debug event log |
 | `onAuthRequired` | `() => void` | — | Fires once per auth-pause episode (prompt re-login) |
-| `wipeOnSignOut` | `boolean` | `false` | `signOut()` also wipes local data |
+| `wipeOnSignOut` | `boolean` | unset (keeps data) | `true`: `signOut()` also wipes local data, including writes not yet synced. `false`: keeps data, no warning. Unset: keeps data and logs one `console.warn` per client; the default becomes `true` in Terreno 59. |
 | `batchSize` | `number` | `50` (server caps at 100) | Max mutations per batched drain send |
 | `haltQueueOnConflict` | `boolean` | `false` | `true` = conflict halts entire drain; `false` = per-entity blocking |
 | `snapshotConcurrency` | `number` | `6` | Streams paged at once with `GET /sync/snapshot`: by `forceResync`, and by every other pass against a server without `POST /sync/snapshot/batch`. Each stream runs one pass at a time. `1` pages one stream at a time |
@@ -316,7 +316,7 @@ before anything else has confirmed one.
 | `replayOutbox()` | Drain queued mutations for the current user now. |
 | `resolveConflict({mutationId, strategy})` | Apply `"useServer"` or `"keepMine"` to a recorded conflict. |
 | `retryFailed({entityId})` | Re-enable an entity's queued successors after a terminal validation failure. |
-| `signOut()` | Explicit teardown like `stop()` (including cancelling an in-flight `start()`); wipes local data only when `wipeOnSignOut: true`. |
+| `signOut()` | Explicit teardown like `stop()` (including cancelling an in-flight `start()`); wipes local data only when `wipeOnSignOut: true` (unset keeps data and warns once per client). |
 | `getSyncStatus()` | Snapshot of aggregate sync state (see [Sync status API](#sync-status-api)). |
 | `onStatusChange(callback)` | Subscribe to connectivity/syncing changes; returns unsubscribe. |
 | `onSocketEvent(event, handler)` | Listen for an app-level server event (for example `featureFlagsChanged`) on the sync socket; returns unsubscribe. Listeners survive `stop()`/`start()` and reconnects. `sync:*` and Socket.io lifecycle names throw. A transport without `onEvent` returns a no-op. |

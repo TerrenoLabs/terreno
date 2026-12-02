@@ -171,7 +171,9 @@ export interface SyncDbConfig {
    * When true, `client.signOut()` wipes local data for the current user (in
    * addition to clearing auth state). Local data is otherwise NEVER wiped on
    * logout or 401 (INV-2) — only on a confirmed different-user login, or via
-   * this explicit, host-app-initiated opt-in.
+   * this explicit, host-app-initiated opt-in. When unset, a sign-out that keeps
+   * data logs one `console.warn` per client; the default becomes `true` in
+   * Terreno 59. Set `false` to keep data deliberately and silence the warning.
    */
   wipeOnSignOut?: boolean;
   /** Max mutations per batched drain send (B3, default 50; server caps at 100). */
@@ -2407,6 +2409,19 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
    * reconcile/replay from the signed-out session sees itself superseded and
    * stands down instead of writing into a store that no longer has an owner.
    */
+  let hasWarnedSignOutKeepsData = false;
+  const warnSignOutKeepsData = (): void => {
+    if (hasWarnedSignOutKeepsData) {
+      return;
+    }
+    hasWarnedSignOutKeepsData = true;
+    console.warn(
+      "[syncdb] signOut() kept local data because wipeOnSignOut is unset. " +
+        "wipeOnSignOut defaults to true in Terreno 59. Set wipeOnSignOut: true to wipe on sign-out " +
+        "or false to keep data and silence this warning."
+    );
+  };
+
   const signOut = async (): Promise<void> => {
     stopRequests += 1;
     return withLifecycle(async (): Promise<void> => {
@@ -2444,6 +2459,9 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
         lastSeqJumpReconcileAt.clear();
         queryWindows.reset();
         return;
+      }
+      if (userId && config.wipeOnSignOut === undefined) {
+        warnSignOutKeepsData();
       }
       coordinator.dispose(userId ? {userId} : undefined);
       if (persisterToStop) {

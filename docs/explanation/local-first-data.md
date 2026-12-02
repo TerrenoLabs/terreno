@@ -60,6 +60,12 @@ belong in `queryCollections` instead.
 
 Server-first fetching is simpler when you only need online CRUD with no offline requirement — but Terreno's blessed path for collection data is local-first.
 
+## Where local data lives
+
+- **Web:** persisted data is encrypted with AES-GCM (see above).
+- **Native (iOS, Android):** the library does not encrypt local data. It relies on the app sandbox and device protection only. Treat a lost, rooted, or backed-up device as able to read it.
+- **Sign-out:** `wipeOnSignOut: true` deletes the signed-out user's local data, including unsynced writes. Unset or `false` keeps it on the device; unset also warns once, because the default becomes `true` in Terreno 59.
+
 ## Related docs
 
 - [syncdb reference](../reference/syncdb.md) — API ground truth

@@ -310,7 +310,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: T2 is a dependency only because both edit `api/src/expressServer.ts` (`AuthOptions`). The example frontend profile screen calls `PATCH /auth/me` → T15 checks it under `enforce`.
   - Docs: "PATCH /auth/me" reference in T16
   - Test skills: terreno-backend-tests
-- [ ] **T12** — Warn when sign-out keeps local data and document native storage
+- [x] **T12** — Warn when sign-out keeps local data and document native storage
   - Depends on: none
   - Files: syncdb/src/client.ts, syncdb/src/client.signOutWarning.test.ts, docs/reference/syncdb.md, docs/how-to/use-syncdb-correctly.md, docs/explanation/local-first-data.md, changelog/unreleased/syncdb-sign-out-wipe-warning.md
   - Criteria: `client.signOut()` with a signed-in user and `wipeOnSignOut` undefined keeps local data, as today, and calls `console.warn` once per client saying the data was kept and that the default becomes `true` in Terreno 59. `true` wipes with no warning; `false` keeps with no warning. The docs say that native local data is not encrypted by the library (app sandbox only), that web is encrypted, and what `wipeOnSignOut` does to unsynced writes. The agent-rule wording is updated in T16.

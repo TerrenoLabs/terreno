@@ -216,8 +216,8 @@ export interface AccountSecurityAppOptions {
    */
   notifications?: SecurityNotificationsOptions;
   /**
-   * Better Auth instance. Defaults to the registered BetterAuthApp's. Required outside
-   * TerrenoApp (setupServer); without it every Better Auth feature reads as off.
+   * Better Auth instance. Defaults to the registered BetterAuthApp's. Required when the
+   * plugin is registered outside TerrenoApp; without it every Better Auth feature reads as off.
    */
   getBetterAuth?: () => BetterAuthInstance | undefined;
   /**
@@ -260,7 +260,7 @@ const rejectDelegatedBearer = (req: Request, _res: Response, next: NextFunction)
 };
 
 /**
- * The credential that authenticated the request. Outside TerrenoApp (setupServer has no request
+ * The credential that authenticated the request. Outside TerrenoApp (no request
  * context) it is read from what the auth middleware left on the request.
  */
 const requestCredentialOf = (req: Request): RequestCredential | undefined => {

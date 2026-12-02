@@ -398,21 +398,39 @@ export const openSecondTab = async (page: Page): Promise<Page> => {
 /**
  * Reload `page` while its sync socket stays blocked. HTTP to the API is restored first:
  * the session and screen data load over HTTP, and a reload with every API call refused
- * lands on the sign-in screen. Queued writes go over the socket, or over POST /sync/mutate
- * when it is down; both stay refused, so the outbox cannot drain and the reloaded tab shows
- * what it read back from IndexedDB.
+ * lands on the sign-in screen. Queued writes go over the socket (WebSocket or socket.io's
+ * HTTP long-polling), or over POST /sync/mutate when it is down; all three stay refused, so
+ * the outbox cannot drain and the reloaded tab shows what it read back from IndexedDB.
  */
 export const reloadWithSyncSocketBlocked = async (page: Page): Promise<void> => {
   await page.unroute(`${API_URL}/**`);
-  // The client falls back to POST /sync/mutate when the socket is down; keep it refused too.
-  // Same pattern as goSyncOffline's route, so goSyncOnline's unroute clears it.
-  await page.route(`${API_URL}/**`, (route) =>
-    route.request().url().includes("/sync/mutate")
+  // socket.io opens with HTTP long-polling, and the client falls back to POST /sync/mutate
+  // when the socket is down; keep both refused. Same pattern as goSyncOffline's route, so
+  // goSyncOnline's unroute clears it.
+  await page.route(`${API_URL}/**`, (route) => {
+    const url = route.request().url();
+    return url.includes("/socket.io/") || url.includes("/sync/mutate")
       ? route.abort("connectionrefused")
-      : route.continue()
-  );
+      : route.continue();
+  });
   await page.reload();
   await waitForSyncTodosScreen(page);
+};
+
+/**
+ * Wait until `page`'s pending syncdb save is on disk. Fires `pagehide`, which flushes a
+ * debounced save at once, then takes the persister's Web Lock (`terreno-syncdb:<name>`),
+ * which is granted only after every save already waiting on it has written. Run twice so a
+ * save queued behind one that was writing is covered too.
+ */
+export const settleSyncDbSave = async (page: Page): Promise<void> => {
+  await page.evaluate(async (databaseName: string) => {
+    for (let round = 0; round < 2; round++) {
+      window.dispatchEvent(new Event("pagehide"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await navigator.locks.request(`terreno-syncdb:${databaseName}`, async () => {});
+    }
+  }, SYNC_DB_NAME);
 };
 
 /** Byte length of the encrypted syncdb blob in IndexedDB (0 when absent). */

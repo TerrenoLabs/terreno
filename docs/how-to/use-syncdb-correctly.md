@@ -75,6 +75,14 @@ When a create is nacked as `validation` (or runs out of `error` retries), the re
 
 On a refused create, tombstone the local row yourself and call `retryFailed({entityId})` so later writes to that id are released.
 
+### Two tabs share one store on disk
+
+On the web, every tab saves to the same IndexedDB record and merges another tab's newer
+write before saving, so offline writes queued in two tabs both survive. A tab only picks up
+the other tab's changes when it next saves or reloads, and both tabs may send the same queued
+write (the server applies it once). See
+[More than one tab](../explanation/local-first-data.md#more-than-one-tab).
+
 ### Conflicts are never resolved for you
 
 A `conflict` nack blocks every later write to that row, and any queued write whose args mention its id, until someone calls `client.resolveConflict({mutationId, strategy: "keepMine" | "useServer"})` (or `useConflicts().resolve`). Local edits keep applying optimistically, so the UI looks fine while nothing reaches the server.

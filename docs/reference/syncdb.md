@@ -1227,7 +1227,24 @@ save retries the fetch.
 Saves are debounced (500 ms). The store is serialized once per write, not once per
 transaction: autosave compares TinyBase's content hashes (O(1)) to skip saves the last
 write already covered, so a bootstrap of many pages costs a few writes instead of one
-full-store serialization per page.
+full-store serialization per page. A save waiting out the debounce is written at once when
+the page is hidden (`visibilitychange`) or unloaded (`pagehide`); this is best effort.
+
+Each database's object store holds two records:
+
+| Key | Holds |
+| --- | --- |
+| `content` | The whole store as one AES-GCM encrypted blob (unchanged format) |
+| `writeToken` | A random id (`crypto.randomUUID()`) replaced on every write |
+
+Every write runs under the Web Lock `terreno-syncdb:<name>` (unlocked where
+`navigator.locks` is missing). A save that finds a `writeToken` other than the one it last
+read or wrote merges the stored content into memory first, but only for the same user and
+schema version. Wipes write without merging. See
+[More than one tab](../explanation/local-first-data.md#more-than-one-tab).
+
+**Storage compatibility:** the `content` record keeps its key and format. `writeToken` is a
+new sibling record that older builds ignore, so upgrading and rolling back need no migration.
 
 Undecryptable persisted data triggers wipe + re-bootstrap by default (`onDecryptFailure` to override). Storage read errors surface `persistence: "error"` without overwriting the blob.
 

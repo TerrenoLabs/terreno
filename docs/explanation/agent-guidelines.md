@@ -32,6 +32,13 @@ without a tool call.
 Search is pull-based. The agent sees nothing until it asks. That is why the search tool's
 own description tells the agent to call it before guessing at Terreno APIs.
 
+Agents without the MCP server can read the same docs as plain text from the docs site:
+[`https://terreno-docs.netlify.app/llms.txt`](https://terreno-docs.netlify.app/llms.txt) is
+an index of every tutorial, how-to, reference, and explanation page with a one-line summary,
+and [`https://terreno-docs.netlify.app/llms-full.txt`](https://terreno-docs.netlify.app/llms-full.txt)
+is the full text of those pages in one file. `website/scripts/generate-llms-txt.ts` writes
+both on each docs build.
+
 ## Per-package `.ai/` guidelines
 
 Each core package keeps a short `.ai/guidelines/core.md` next to its code, so a change to

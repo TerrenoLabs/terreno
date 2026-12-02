@@ -66,7 +66,8 @@ bunx create-terreno-app my-app --display-name "My App"
 ```
 
 The [getting started tutorial](docs/tutorials/getting-started.md) walks you from
-there to a running app in your browser.
+there to a running app in your browser. Then [build a todo app](docs/tutorials/build-a-todo-app.md)
+to add your first synced model, its API, and a screen that uses it.
 
 ### Work on Terreno itself
 

@@ -33,5 +33,10 @@
     "path": "docs/explanation/modular-api-design.md",
     "names": ["setupServer"],
     "reason": "Design history explaining why TerrenoApp replaced the removed setupServer"
+  },
+  {
+    "path": "docs/how-to/error-tracking.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Says the client error-tracking helper lives in @terreno/syncdb because @terreno/rtk was removed in Terreno 58"
   }
 ]

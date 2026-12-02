@@ -564,15 +564,15 @@ export class TerrenoApp {
       addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi);
     }
 
-    if (options.logRequests !== false && options.loggingOptions?.logRequests !== false) {
-      app.use(logRequests);
-    }
-
     // Store logging options on the response locals
     app.use((_req, res, next) => {
       res.locals.loggingOptions = options.loggingOptions;
       next();
     });
+
+    if (options.logRequests !== false && options.loggingOptions?.logRequests !== false) {
+      app.use(logRequests);
+    }
 
     // Sentry scopes
     app.use((req: express.Request, _res: express.Response, next: express.NextFunction) => {

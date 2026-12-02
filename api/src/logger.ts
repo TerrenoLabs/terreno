@@ -595,6 +595,9 @@ export interface LoggingOptions {
   showConsoleTimestamps?: boolean;
   logDirectory?: string;
   logRequests?: boolean;
+  // Include the redacted JSON request body in request log lines. Defaults to false: only the
+  // byte count is logged, because bodies can carry PHI or other personal data.
+  logRequestBodies?: boolean;
   // Whether to log when requests are slow.
   logSlowRequests?: boolean;
   // The threshold in ms for logging slow requests. Defaults to 200ms for read requests.

@@ -138,7 +138,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: none (new checks; `warn` changes no behaviour)
   - Docs: creates `docs/explanation/secure-defaults.md` with the mode and the secret rule; adds `TERRENO_SECURE_DEFAULTS` to `docs/reference/environment-variables.md`
   - Test skills: terreno-backend-tests
-- [ ] **T2** — Stop logging request bodies by default
+- [x] **T2** — Stop logging request bodies by default
   - Depends on: T1
   - Files: api/src/expressServer.ts, api/src/expressServer.test.ts, api/src/terrenoApp.ts, api/src/terrenoApp.requestLogging.test.ts, api/src/logger.ts, changelog/unreleased/request-body-logging-off.md
   - Criteria: the request log line for a request with a body ends with ` Body: <n> bytes` and holds no body content. With `loggingOptions.logRequestBodies: true` it holds the redacted JSON as today. `DISABLE_LOG_ALL_REQUESTS=true` still suppresses the line.

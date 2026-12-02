@@ -218,7 +218,10 @@ export const logRequests = (
 
   let body = "";
   if (req.body && Object.keys(req.body).length > 0) {
-    body = ` Body: ${JSON.stringify(redactSensitiveRequestBody(req.body))}`;
+    const logRequestBodies = res.locals?.loggingOptions?.logRequestBodies === true;
+    body = logRequestBodies
+      ? ` Body: ${JSON.stringify(redactSensitiveRequestBody(req.body))}`
+      : ` Body: ${Buffer.byteLength(JSON.stringify(req.body))} bytes`;
   }
 
   if (process.env.DISABLE_LOG_ALL_REQUESTS !== "true") {

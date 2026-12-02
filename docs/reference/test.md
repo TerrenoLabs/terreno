@@ -593,7 +593,9 @@ container and runs the whole catalog, one `--shard` per container. How to run it
   of the web `/dev` route. The flow waits for `demo-preview-root` and takes the cropped
   screenshot (`takeScreenshot` with `cropOn`) *before* any step runs. That is the same state the
   web golden records. A screenshot taken after the steps would catch spinners, pressed states,
-  and open modals.
+  and open modals. On native, `DemoPreviewFrame` mounts `demo-preview-root` only after the
+  Nunito, Titillium Web, and signature fonts load (`demo/previewFonts.ts`). Otherwise the first
+  frame can paint in the system font and the golden flakes.
 - **Steps.** React Native exposes `testID` as the Android `resource-id` and `accessibilityLabel`
   as `content-desc`. Maestro `text` selectors match either text or `content-desc`, and they are
   full-match regexes, so catalog text is regex-escaped.

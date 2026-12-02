@@ -1,7 +1,11 @@
 {
   "dependencies": {
+    "@expo-google-fonts/caveat": "^0.4.2",
     "@expo-google-fonts/comfortaa": "^0.4.1",
+    "@expo-google-fonts/dancing-script": "^0.4.2",
+    "@expo-google-fonts/great-vibes": "^0.4.1",
     "@expo-google-fonts/nunito": "catalog:",
+    "@expo-google-fonts/sacramento": "^0.4.1",
     "@expo-google-fonts/titillium-web": "catalog:",
     "@expo/vector-icons": "catalog:",
     "@react-native-async-storage/async-storage": "catalog:",

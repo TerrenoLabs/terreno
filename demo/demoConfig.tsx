@@ -118,6 +118,7 @@ import {TextFieldConfiguration} from "@story-config/TextField.config";
 import {ThemeConfiguration} from "@story-config/Theme.config";
 import {ThumbsUpDownFeedbackConfiguration} from "@story-config/ThumbsUpDownFeedback.config";
 import {ToastConfiguration} from "@story-config/Toast.config";
+import {ToggleButtonConfiguration} from "@story-config/ToggleButton.config";
 import {TooltipConfiguration} from "@story-config/Tooltip.config";
 import {TwoFactorChallengeScreenConfiguration} from "@story-config/TwoFactorChallengeScreen.config";
 import {TwoFactorSettingsCardConfiguration} from "@story-config/TwoFactorSettingsCard.config";
@@ -419,6 +420,7 @@ const Config: DemoConfigurationBase[] = [
   ThemeConfiguration,
   ThumbsUpDownFeedbackConfiguration,
   ToastConfiguration,
+  ToggleButtonConfiguration,
   TooltipConfiguration,
   TwoFactorChallengeScreenConfiguration,
   TwoFactorSettingsCardConfiguration,

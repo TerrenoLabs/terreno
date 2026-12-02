@@ -1,7 +1,7 @@
 import {describe, expect, it, mock, spyOn} from "bun:test";
 import {act, fireEvent, render, waitFor} from "@testing-library/react-native";
 import {assert} from "chai";
-import {type FC, type ReactNode, useEffect} from "react";
+import {type FC, Profiler, type ReactNode, useEffect} from "react";
 import type {ReactTestInstance} from "react-test-renderer";
 
 import {Button} from "./Button";
@@ -327,6 +327,24 @@ describe("Button", () => {
     expect(getByTestId("disabled-active")).toHaveStyle({backgroundColor: "#949494"});
   });
 
+  it("exposes no pressed state unless pressed is set", () => {
+    const {getByTestId} = renderWithTheme(
+      <Button onClick={() => {}} testID="plain" text="Plain" />
+    );
+
+    expect("aria-pressed" in getByTestId("plain").props).toBe(false);
+  });
+
+  for (const pressed of [true, false]) {
+    it(`exposes aria-pressed=${pressed} when pressed is ${pressed}`, () => {
+      const {getByTestId} = renderWithTheme(
+        <Button onClick={() => {}} pressed={pressed} testID="toggle" text="Toggle" />
+      );
+
+      expect(getByTestId("toggle").props["aria-pressed"]).toBe(pressed);
+    });
+  }
+
   it("defaults to scale press animation", () => {
     const tree = renderWithTheme(<Button onClick={() => {}} text="Default animation" />).toJSON();
     expect(Array.isArray(tree)).toBe(false);
@@ -402,6 +420,25 @@ describe("Button", () => {
     await waitFor(() => {
       expect(handleClick).toHaveBeenCalled();
     });
+  });
+
+  it("does not re-render the button while a synchronous onClick handles a press", async () => {
+    const handleClick = mock(() => {});
+    const onRender = mock(() => {});
+    const {getByText} = renderWithTheme(
+      <Profiler id="button" onRender={onRender}>
+        <Button onClick={handleClick} text="Sync" />
+      </Profiler>
+    );
+    const rendersBeforePress = onRender.mock.calls.length;
+
+    await act(async () => {
+      fireEvent.press(getByText("Sync"));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(handleClick).toHaveBeenCalledTimes(1);
+    expect(onRender.mock.calls.length).toBe(rendersBeforePress);
   });
 
   it("does not call onClick again on the trailing debounce edge after rapid presses", async () => {

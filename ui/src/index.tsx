@@ -213,6 +213,7 @@ export * from "./TextField";
 export * from "./Theme";
 export * from "./ThumbsUpDownFeedback";
 export * from "./Toast";
+export * from "./ToggleButton";
 export {Tooltip} from "./Tooltip";
 export * from "./TypedSignatureField";
 export * from "./table/Table";

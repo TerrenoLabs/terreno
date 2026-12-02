@@ -1,6 +1,6 @@
 # Durable agent harness, Phase 3: long context
 
-**Status:** draft
+**Status:** approved 2026-12-02
 **Parent IP:** [durable-agent-harness.md](./durable-agent-harness.md) (approved; this file details its Phase 3)
 **Issue:** #1503
 **Branch:** `durable-agent-harness-long-context` (one PR)
@@ -273,8 +273,9 @@ None — no UI.
 | ID | Question asked | Answer | What it changes |
 | --- | --- | --- | --- |
 | D1 | One PR per phase | Yes (2026-12-01) | This IP ships alone as the Phase 3 PR |
+| D2 | Build order | 3 → 4 → 5 → 6 (2026-12-02) | This phase is built first |
 
 ## Sign-off
 
-Status: draft
+Status: approved 2026-12-02 (chat)
 Cut: 2 rounds, 18 findings: 17 fixed, 1 moved to Expansions (round 1 P3-11 → X2), 0 rebutted

@@ -1,6 +1,6 @@
 # Durable agent harness, Phase 4: durable chat behind the `/gpt` facade
 
-**Status:** draft
+**Status:** approved 2026-12-02
 **Parent IP:** [durable-agent-harness.md](./durable-agent-harness.md) (approved; this file details its Phase 4)
 **Issue:** #1503
 **Branch:** `durable-agent-harness-durable-chat` (one PR)
@@ -57,8 +57,8 @@ the same view.
 - **Per-user tools and keys keep working.** Tools an app builds per user
   (`createRequestTools(req)`) move to `createConversationTools({userId, historyId})`, which
   any instance can rebuild from the conversation's owner after a crash. A per-request API
-  key (`x-ai-api-key`) is stored encrypted on the conversation (Q3) so a resumed turn can
-  use it.
+  key (`x-ai-api-key`) is kept in the serving process's memory only (D4); a turn resumed on
+  another instance without it fails asking the client to resend the key.
 - **Rejected:** removing `/gpt/*` in a breaking release (D1), and dual-writing from both
   engines (the projection is written only inside the harness's own transaction).
 
@@ -187,9 +187,9 @@ shows it.
 
 - [ ] **T6** — uiBlocks, prompt registry, sessions, sensitive, demo mode, trace parity
   - Depends on: T5
-  - Files: ai/src/service/harnessChat.ts, ai/src/service/harnessChatParity.test.ts, ai/src/routes/gpt.ts, ai/src/service/conversationCredentials.ts, ai/src/harness/models/harnessConversation.ts
-  - Build: port `uiBlocks` (prompt section, `{blocks}` validation frame, `{replace: "text"}`), `promptName` / `promptLabel` (admin only), `sessionId` / `x-ai-session-id`, `sensitive`, `surface: "compact"`, demo mode (`{text: DEMO_RESPONSE}`), and the trace (`traceId` on prompts; harness spans nest under the observability trace). `x-ai-api-key`: stored on the conversation encrypted with AES-256-GCM under `HARNESS_CREDENTIALS_KEY` (required when the header is used; 500 `harness-credentials-key-missing` at request time otherwise), expiring 24 h after its last use, never logged or put on a span; a resumed turn decrypts it to resolve the model; a newer header replaces it (Q3).
-  - Cases: one table-driven supertest per behavior comparing the harness engine's frame types and projected fields with the legacy engine's for the same input; `x-ai-api-key: k1` → the model resolver receives `k1`; the stored value is not `k1` in plaintext; after a lease expiry and a new harness instance the resumed request still resolves with `k1`; 24 h after the last use (fake clock) → the value is gone; no `HARNESS_CREDENTIALS_KEY` → 500 `harness-credentials-key-missing`; log and span spies never contain `k1`.
+  - Files: ai/src/service/harnessChat.ts, ai/src/service/harnessChatParity.test.ts, ai/src/routes/gpt.ts, ai/src/service/conversationCredentials.ts
+  - Build: port `uiBlocks` (prompt section, `{blocks}` validation frame, `{replace: "text"}`), `promptName` / `promptLabel` (admin only), `sessionId` / `x-ai-session-id`, `sensitive`, `surface: "compact"`, demo mode (`{text: DEMO_RESPONSE}`), and the trace (`traceId` on prompts; harness spans nest under the observability trace). `x-ai-api-key`: held in an in-process map keyed by conversation id, expiring 24 h after its last use, never written to Mongo, logs or spans; a newer header replaces it. A turn that needs the key on an instance that does not hold it (crash resume elsewhere) ends with frame `{error: "per-request-api-key-missing"}` and `done`, and the next prompt with the header works (D4).
+  - Cases: one table-driven supertest per behavior comparing the harness engine's frame types and projected fields with the legacy engine's for the same input; `x-ai-api-key: k1` → the model resolver receives `k1`; no Mongo document contains `k1`; a resumed turn on a new harness instance without the key → `{error: "per-request-api-key-missing"}` then `done`, and the next prompt with `k1` answers; 24 h after the last use (fake clock) → the in-memory entry is gone; log and span spies never contain `k1`.
   - Skills: terreno-backend-api, ai-prompt-governance
 
 - [ ] **T7** — Durable resume from harness events, any instance
@@ -237,7 +237,7 @@ shows it.
 - [ ] **T13** — example-backend chat on the harness + example-frontend on the hook
   - Depends on: T10, T11, T12
   - Files: example-backend/src/server.ts, example-backend/src/api/ai.ts, example-backend/src/ai/chatDemoModel.ts, example-frontend/app/(tabs)/ai.tsx, example-frontend/e2e/helpers/mockGpt.ts, example-frontend/e2e/ai-chat.spec.ts, example-frontend/e2e/ai-chat-harness.spec.ts, example-frontend/playwright.config.ts, scripts/ci/e2eAffected/shards.ts, scripts/ci/circleci-concurrency.test.ts, .circleci/continue-config.yml
-  - Build: example-backend passes its harness to the AI routes (it already disables the harness without a replica set, and chat then stays on the legacy engine), moves `createPerRequestTools` (`example-backend/src/api/ai.ts:842`, the per-user todo tools) to `createConversationTools`, and sets `HARNESS_CREDENTIALS_KEY` in its env and the Playwright backend env so the chat screen's pasted Gemini key keeps working. `CHAT_DEMO_MODEL=true` selects a deterministic chat model (scripted text, one tool call, one choice ask), set in the Playwright backend env like `CLINIC_DEMO_MODEL`. ai.tsx drops `readSseEvents`, `resumeStream` and `findStreamingReply`, renders from `useGptConversation().view`, passes `onStop` and `allowSendWhileStreaming`. `mockGpt.ts` frames gain `id:` lines. New spec added to all three shard lists.
+  - Build: example-backend passes its harness to the AI routes (it already disables the harness without a replica set, and chat then stays on the legacy engine), moves `createPerRequestTools` (`example-backend/src/api/ai.ts:842`, the per-user todo tools) to `createConversationTools`; the chat screen's pasted Gemini key keeps working through the in-memory store (one backend process in e2e). `CHAT_DEMO_MODEL=true` selects a deterministic chat model (scripted text, one tool call, one choice ask), set in the Playwright backend env like `CLINIC_DEMO_MODEL`. ai.tsx drops `readSseEvents`, `resumeStream` and `findStreamingReply`, renders from `useGptConversation().view`, passes `onStop` and `allowSendWhileStreaming`. `mockGpt.ts` frames gain `id:` lines. New spec added to all three shard lists.
   - Cases: E2 (including a todo tool call that lists only the signed-in user's todos) and E4.
   - Skills: terreno-frontend-tests, verify-ui-changes
 
@@ -270,7 +270,6 @@ shows it.
 | --- | --- | --- | --- | --- | --- |
 | Q1 | Default `whenBusy` for a prompt sent mid-turn? | `queue` | Today a second prompt is also answered; queueing keeps that, steering is opt-in | Default `steer`: T8 cases flip | T8, T12 |
 | Q2 | Remove the legacy in-request engine later? | Keep it, no deprecation warning yet | Apps without a replica set cannot run a Harness | Add a deprecation log now and plan removal | T1 |
-| Q3 | How should a per-request API key (`x-ai-api-key`) work on the durable engine? | Stored on the conversation, AES-256-GCM under `HARNESS_CREDENTIALS_KEY`, expiring 24 h after last use, never logged | The example chat sends a user's own Gemini key; a resumed turn on another instance needs it; "no breaking change" | Keep keys only in memory: a crash on another instance fails that turn with "resend your key" | T6, T13 |
 
 ## Expansions (follow up later)
 
@@ -287,8 +286,10 @@ shows it.
 | D1 (durable) | What does Phase 4 do to the public `/gpt` chat API? | Keep `/gpt/*` as a facade over the harness (2026-12-02) | No breaking change; GptHistory becomes a projection |
 | D2 | GptHistory migration strategy | One-shot migration at deploy (2026-10-02): `migrate:up` is a step of the deploy that turns the harness on; on-demand migration is only a safety net | T2 |
 | D3 | One PR per phase | Yes (2026-12-01) | This IP ships alone |
+| D4 | How does a per-request API key work on the durable engine? | Memory only (2026-12-02) | T6: no secret at rest; a crash resume elsewhere asks the client to resend |
+| D5 | Build order | 3 → 4 → 5 → 6 (2026-12-02) | This phase is built second, after Phase 3 merges |
 
 ## Sign-off
 
-Status: draft
+Status: approved 2026-12-02 (chat)
 Cut: 2 rounds, 19 findings: 19 fixed, 0 moved, 0 rebutted

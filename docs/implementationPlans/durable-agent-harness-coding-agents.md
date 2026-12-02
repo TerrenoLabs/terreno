@@ -1,6 +1,6 @@
 # Durable agent harness, Phase 5: coding agents and malleability
 
-**Status:** draft
+**Status:** approved 2026-12-02
 **Parent IP:** [durable-agent-harness.md](./durable-agent-harness.md) (approved; this file details its Phase 5)
 **Issue:** #1503
 **Branch:** `durable-agent-harness-coding-agents` (one PR)
@@ -249,8 +249,9 @@ None — no UI.
 | D1 (durable) | How does the harness drive a Cloud Run Jobs sandbox? | Pull over HTTPS with a per-session token (2026-12-02) | T4–T6 |
 | D2 | Sandbox provider | Cloud Run Jobs container (2026-10-02) | T6 |
 | D3 | One PR per phase | Yes (2026-12-01) | This IP ships alone |
+| D4 | Build order | 3 → 4 → 5 → 6 (2026-12-02) | This phase is built third |
 
 ## Sign-off
 
-Status: draft
+Status: approved 2026-12-02 (chat)
 Cut: 2 rounds, 20 findings: 20 fixed, 0 moved, 0 rebutted

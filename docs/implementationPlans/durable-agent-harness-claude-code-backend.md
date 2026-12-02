@@ -1,6 +1,6 @@
 # Durable agent harness, Phase 6: Claude Code model backend
 
-**Status:** draft
+**Status:** approved 2026-12-02
 **Parent IP:** [durable-agent-harness.md](./durable-agent-harness.md) (approved; this file adds Phase 6 at the owner's request, 2026-12-02)
 **Issue:** #1503
 **Branch:** `durable-agent-harness-claude-code` (one PR)
@@ -9,8 +9,8 @@ Every harness agent calls models through the Vercel AI SDK with an API key. The 
 asked that the harness "both supports running the commands directly against APIs but
 also supports running claude command line so we can support subscriptions logins". This
 phase adds a second agent backend, `claude-code`, that drives Claude Code through the
-Claude Agent SDK, so an agent can run on a Claude subscription login (provisioned
-headless with `claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN`) or on an API key. It keeps
+Claude Agent SDK, so an agent can run on the Claude subscription login already on the machine (`claude
+login`, done outside Terreno) or on an API key. It keeps
 what the harness promises: durable turns, harness tools with their replay rules and
 hooks, spans with usage and cost, steering, abort and crash resume. The API backend stays
 the default and is unchanged.
@@ -54,22 +54,19 @@ the default and is unchanged.
   runs with `cwd` set to the conversation's local `NodeExecutionEnv` root (Phase 5).
   `canUseTool` denies a built-in `tool_use` id that was already recorded, so a resumed
   turn never re-runs an interrupted `Bash`.
-- **Auth, explicit.** `auth: {kind: "apiKey"}` (reads `ANTHROPIC_API_KEY`) or
-  `{kind: "subscription"}` (reads `CLAUDE_CODE_OAUTH_TOKEN`). The child process env is
-  built from scratch. With `subscription`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and
-  the cloud-provider switches are removed (they would silently win), and `--bare` is never
-  used (it ignores OAuth).
-- **Local transcripts and traffic.** Claude Code writes its own transcript under
-  `CLAUDE_CONFIG_DIR`. Each conversation gets its own directory, deleted when the
-  conversation closes or idles out, and the child env sets
+- **Auth comes from the machine (D2).** Terreno does no sign-in and stores no Claude
+  credential. `auth: "local"` (the default) runs Claude Code with the login already on
+  the machine: a `claude login` session in the user's Claude config, or a
+  `CLAUDE_CODE_OAUTH_TOKEN` the operator set in the environment. Terreno only removes
+  `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the child env, because they would
+  silently win over that login, and never passes `--bare` (it ignores the login).
+  `auth: "apiKey"` uses `ANTHROPIC_API_KEY` instead. The child env sets
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_TELEMETRY=1`.
-- **Policy and PHI guard (Q0).** Anthropic's Agent SDK docs: "Unless previously approved,
-  Anthropic does not allow third party developers to offer claude.ai login or rate limits
-  for their products." A personal subscription is also not covered by an organization's
-  BAA. So `auth: subscription` is the operator's own credential for agents the operator
-  runs, and it refuses to start when `NODE_ENV=production` unless
-  `allowSubscriptionInProduction: true` is passed (the operator confirms no end users and
-  no PHI). The harness never offers claude.ai login to an app's users.
+- **Policy and PHI guard.** A local subscription login belongs to whoever signed in on
+  that machine; Anthropic's Agent SDK docs do not allow offering claude.ai login to an
+  app's users, and a personal subscription is outside an organization's BAA. So
+  `auth: "local"` refuses to start when `NODE_ENV=production` unless
+  `allowLocalLoginInProduction: true` is passed; in development it just works.
 - **Rejected:** a `LanguageModel` adapter that shells out per model request (Claude Code
   cannot return raw tool calls for tools it does not run), spawning `claude -p` by hand
   (the Agent SDK wraps the same binary with typed messages, `resume`, `sessionId` and
@@ -81,7 +78,7 @@ the default and is unchanged.
 | # | Task | Depends on | Lands in | Proves it |
 | --- | --- | --- | --- | --- |
 | T1 | `claudeCode()` backend: a text turn through an injected `query` (tracer) | none | ai harness | bun tests |
-| T2 | Auth modes, child environment and production guard | T1 | ai harness | bun tests |
+| T2 | Local-login and API-key auth, child environment, production guard | T1 | ai harness | bun tests |
 | T3 | Harness tools over in-process MCP, recorded per `tool_use` id | T2 | ai harness | bun tests |
 | T4 | Streaming deltas, steering, abort, `maxSteps` → `maxTurns` | T3 | ai harness | bun tests |
 | T5 | Conversation session, resume, reseed and message idempotency | T4 | ai harness | bun tests |
@@ -98,7 +95,7 @@ live test (T7) plus H1.
 Regression: None — no hard-to-automate change.
 User guide: None — developer/operator-facing.
 Design: None — no UI.
-Out of scope: offering claude.ai login to end users (Q0), approval-gated tools on this
+Out of scope: any sign-in flow or credential storage in Terreno (D2), approval-gated tools on this
 backend (Q2), other CLIs (see Expansions).
 Open risks: the CLI's message schema can change between versions; the backend pins a
 minimum SDK version and maps unknown message types to a logged no-op.
@@ -117,9 +114,8 @@ but Claude Code's own hidden context is not.
 
 ## Human prerequisites
 
-- **H1.** Run the live test once with a real subscription token
-  (`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`) and once with an API key, on a
-  machine where the SDK can run the `claude` binary. CI never has these.
+- **H1.** Run the live test once on a machine signed in with `claude login` (no API key
+  set) and once with an API key. CI never has either.
 
 ## E2E tests
 
@@ -159,12 +155,12 @@ None — no UI.
   - Blast radius: API-backend agents → the existing agentLoop suite unchanged.
   - Skills: terreno-backend-api, claude-api
 
-- [ ] **T2** — Auth modes, child environment and production guard
+- [ ] **T2** — Local-login and API-key auth, child environment, production guard
   - Depends on: T1
   - Files: ai/src/harness/claudeCode/auth.ts, ai/src/harness/claudeCode/auth.test.ts, ai/src/harness/claudeCode/backend.ts
-  - Build: `buildClaudeCodeEnv({auth, baseEnv, configDir?})`. `apiKey` requires `ANTHROPIC_API_KEY` and passes it. `subscription` requires `CLAUDE_CODE_OAUTH_TOKEN` and deletes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX`. `CLAUDE_CONFIG_DIR` is a per-conversation directory under `configRoot` (default `os.tmpdir()/terreno-claude-code`), deleted on `conversation.close()` or idle TTL; the env also sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_TELEMETRY=1`. A missing credential fails the turn with `harness-claude-code-auth` before any SDK call. `subscription` with `NODE_ENV=production` and no `allowSubscriptionInProduction: true` throws `harness-claude-code-subscription-production` from `claudeCode()` itself. Options never include `--bare`. Tokens never appear in logs or spans.
+  - Build: `buildClaudeCodeEnv({auth, baseEnv})`. `"local"` (default): start from `baseEnv`, delete `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, keep everything Claude Code reads for its own login (`HOME`, an operator-set `CLAUDE_CONFIG_DIR`, an operator-set `CLAUDE_CODE_OAUTH_TOKEN`). `"apiKey"`: requires `ANTHROPIC_API_KEY` (missing → the turn fails with `harness-claude-code-auth` before any SDK call). Both set `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_TELEMETRY=1`. `claudeCode({auth: "local"})` with `NODE_ENV=production` and no `allowLocalLoginInProduction: true` throws `harness-claude-code-local-login-production`. Options never include `--bare`. No credential value appears in logs or spans. An SDK auth failure (a `result` error that mentions login or authentication) fails the turn with `harness-claude-code-auth` and the message "Sign in with `claude login` on this machine, or use auth: apiKey".
   - Seam: `buildClaudeCodeEnv` and `claudeCode()`.
-  - Cases: subscription with both vars set → env has `CLAUDE_CODE_OAUTH_TOKEN` and no `ANTHROPIC_API_KEY`; apiKey without key → turn fails `harness-claude-code-auth`, fake `query` called 0 times; subscription in production → throws; with the flag → constructs; span and logger spies contain neither secret; two conversations → two different `CLAUDE_CONFIG_DIR`s; `close()` → that directory is deleted; env has `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_TELEMETRY=1`.
+  - Cases: local with `ANTHROPIC_API_KEY` and `HOME` in the base env → result has `HOME` and no `ANTHROPIC_API_KEY`; local keeps an operator-set `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_OAUTH_TOKEN`; apiKey without the key → `harness-claude-code-auth`, fake `query` called 0 times; local in production → throws; with the flag → constructs; scripted SDK `result` error "Invalid API key · Please run /login" → turn fails with that code and message; logger and span spies contain no credential value; both modes set the two traffic variables.
   - Skills: terreno-backend-api
 
 - [ ] **T3** — Harness tools over in-process MCP, recorded per `tool_use` id
@@ -199,7 +195,7 @@ None — no UI.
 - [ ] **T7** — Live opt-in test, example operator agent, docs, changelog
   - Depends on: T6
   - Files: ai/src/harness/claudeCode/live.test.ts, example-backend/src/harness/claudeCodeAgent.ts, example-backend/src/harness/exampleHarness.ts, example-backend/src/adminScripts.ts, docs/reference/ai-harness.md, docs/explanation/durable-agent-harness.md, docs/how-to/run-agents-on-claude-code.md, changelog/unreleased/harness-claude-code-backend.md, docs/tasks/durable-agent-harness.md
-  - Build: the live test runs only when `HARNESS_CLAUDE_CODE_LIVE=1` and a credential is set; otherwise it is skipped with that reason. It runs one turn that calls one harness tool. example-backend registers an operator agent `ops.assistant` on `claudeCode` when `HARNESS_CLAUDE_CODE_AUTH` is `subscription` or `apiKey`, started by the admin script `startOpsAssistant`; it is never wired to end-user chat. The how-to covers `claude setup-token`, env vars, the binary, the policy line and the production guard, and the multi-instance session caveat. Add Phase 6 to the parent task list.
+  - Build: the live test runs only when `HARNESS_CLAUDE_CODE_LIVE=1` and a credential is set; otherwise it is skipped with that reason. It runs one turn that calls one harness tool. example-backend registers an operator agent `ops.assistant` on `claudeCode` when `HARNESS_CLAUDE_CODE_AUTH` is `local` or `apiKey`, started by the admin script `startOpsAssistant`; it is never wired to end-user chat. The how-to covers `claude login` on the machine (or an operator-set `CLAUDE_CODE_OAUTH_TOKEN`), the binary, the policy line and the production guard, and the multi-instance session caveat. Add Phase 6 to the parent task list.
   - Cases: live test as above (opt-in); the `docs-audit` skill reports no undocumented export.
   - Skills: update-docs, claude-api
 
@@ -219,10 +215,8 @@ None — no UI.
 
 | ID | Question | Recommendation | Why | If answered differently | Tasks affected |
 | --- | --- | --- | --- | --- | --- |
-| Q0 (fundamental) | Whose subscription logins: the operator's own, or an app's end users signing in with theirs? | The operator's own credential for agents the operator runs; refused in production unless `allowSubscriptionInProduction: true` | Anthropic's Agent SDK docs: "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products"; a personal subscription is outside the org's BAA | End-user logins need Anthropic's written approval first, plus a per-user token store and login flow (a new phase) | T2, T7 |
-| Q1 | May the Phase 4 `/gpt` chat facade use a `claudeCode` agent? | Only with `auth: apiKey`; the production guard (T2) already blocks subscription there | Same policy and PHI reasons as Q0 | Allow both; document only | T2 |
+| Q1 | May the Phase 4 `/gpt` chat facade use a `claudeCode` agent? | Yes; with `auth: "local"` the production guard (T2) applies | A local login serves one person; the guard keeps it off production chat by default | Block `claudeCode` agents in `/gpt` entirely | T2 |
 | Q2 | Support approval-gated tools on this backend? | Not in this phase; `defineAgent` rejects them | A live query cannot wait hours for an approval; parking would end Claude Code's loop after every tool | Add a park-and-resume path (end the query on an approval tool, resume the session after the decision) | T3 |
-| Q3 | Build order for the remaining phases? | 3 → 4 → 5 → 6 | 6 needs 3 and 5; 4 needs none of them but edits `agentLoop.ts` too, so building phases one at a time avoids conflicts | 3 → 5 → 6 → 4 gets the Claude Code backend sooner and moves chat last | none |
 
 ## Expansions (follow up later)
 
@@ -237,8 +231,10 @@ None — no UI.
 | ID | Question asked | Answer | What it changes |
 | --- | --- | --- | --- |
 | D1 | Support both direct API calls and the `claude` CLI for subscription logins | Yes, owner request (2026-12-02) | This IP |
+| D2 (durable) | Whose subscription logins? | "this should just work if they have signed in locally and provided the session locally, outside of terreno, not an actual oauth sign in" (2026-12-02) | `auth: "local"` uses the machine's existing Claude Code login; Terreno has no sign-in flow and stores no Claude credential |
+| D3 | Build order | 3 → 4 → 5 → 6 (2026-12-02) | This phase is built last |
 
 ## Sign-off
 
-Status: draft
-Cut: 2 rounds, 19 findings: 16 fixed, 3 moved to open questions (Q0 asked at sign-off; Q3), 0 rebutted
+Status: approved 2026-12-02 (chat)
+Cut: 2 rounds, 19 findings: 16 fixed, 3 moved to questions and answered at sign-off (D2, D3), 0 rebutted

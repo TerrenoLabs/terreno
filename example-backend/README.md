@@ -27,15 +27,14 @@ cp .env.example .env
 
    See `.env.example` for all available configuration options.
 
-3. Make sure MongoDB is running locally or update `MONGO_URI` in `.env`:
+3. Start MongoDB as a single-node replica set (change streams need one). `terreno dev` does this for you. To do it by hand:
 ```bash
-# Using Docker
-docker run -d -p 27017:27017 --name mongodb mongo
-
-# Or install MongoDB locally
-# macOS: brew install mongodb-community
-# Ubuntu: sudo apt-get install mongodb
+mkdir -p .devdata/mongo
+mongod --replSet rs0 --port 27017 --bind_ip 127.0.0.1 --dbpath .devdata/mongo
+# once, in another terminal:
+mongosh --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "127.0.0.1:27017"}]})'
 ```
+Then run `bun run dev`. A plain `docker run mongo` is a standalone server and will not work.
 
 ### Environment Variables
 

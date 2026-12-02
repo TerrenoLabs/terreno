@@ -239,7 +239,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests
   - Docs: `docs/reference/api.md` (two new exports), `docs/reference/environment-variables.md` (Better Auth error), `docs/explanation/deployment-baseline.md` (what the message means). The URL is a constant `DEPLOYMENT_BASELINE_URL` defined in `api/src/mongoDiagnosis.ts`, the same GitHub URL the scaffold links to today.
 
-- [ ] **T5** — Explain a failed Mongo connection in the example backend
+- [x] **T5** — Explain a failed Mongo connection in the example backend
   - Depends on: T4
   - Files: example-backend/src/utils/database.ts, example-backend/src/utils/database.test.ts, example-backend/README.md
   - Criteria:

@@ -1,6 +1,7 @@
 {
   "catalog": {
     "@ai-sdk/google": "^3.0.122",
+    "@expo/ui": "~58.0.29",
     "@ai-sdk/google-vertex": "^4.0.199",
     "@ai-sdk/mcp": "^1.0.21",
     "@better-auth/passkey": "1.7.7",
@@ -105,7 +106,6 @@
     "react-native-drawer-layout": "4.2.10",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-markdown-display": "^7.0.2",
-    "react-native-modalize": "^2.1.1",
     "react-native-purchases": "10.12.2",
     "react-native-purchases-ui": "10.12.2",
     "react-native-reanimated": "4.7.1",
@@ -367,7 +367,6 @@
     "website"
   ],
   "patchedDependencies": {
-    "react-native-modalize@2.1.1": "patches/react-native-modalize@2.1.1.patch",
     "react-native-actions-sheet@0.9.8": "patches/react-native-actions-sheet@0.9.8.patch"
   }
 }

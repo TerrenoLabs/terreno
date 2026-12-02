@@ -19,20 +19,15 @@ exports[`ModalSheet renders correctly with children 1`] = `
         },
       ],
       "props": {
-        "ref": {
-          "current": {
-            "close": [class Function],
-            "open": [class Function],
-          },
-        },
         "style": undefined,
-        "testID": "modalize",
+        "testID": undefined,
       },
       "type": "View",
     },
   ],
   "props": {
-    "testID": "portal",
+    "style": undefined,
+    "testID": "expo-ui-bottom-sheet",
   },
   "type": "View",
 }

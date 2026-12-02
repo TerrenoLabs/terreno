@@ -54,6 +54,18 @@ export const defineAgent = (definition: HarnessAgentDefinitionInput): HarnessAge
   if (definition.modelRetry !== undefined) {
     assertValidRetryPolicy(`defineAgent(${name})`, definition.modelRetry, "modelRetry");
   }
+  const {context} = definition;
+  if (context !== undefined) {
+    assertModelRef(name, "context.compactionModel", context.compactionModel ?? definition.model);
+    if (
+      context.contextWindow !== undefined &&
+      (!Number.isInteger(context.contextWindow) || context.contextWindow < 1)
+    ) {
+      throw new HarnessDefinitionError(
+        `defineAgent(${name}): context.contextWindow must be a positive integer`
+      );
+    }
+  }
   const tools = definition.tools ?? [];
   const toolNames = new Set<string>();
   for (const tool of tools) {

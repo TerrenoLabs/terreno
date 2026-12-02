@@ -44,6 +44,8 @@ import type {
 import {HARNESS_MESSAGE_ROLES, HARNESS_WHEN_BUSY} from "../types/harness";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
 import type {HarnessCommitWrites, HarnessModels} from "./commit";
+import {type CompactionInput, createCompactionTask, placeCompaction} from "./compaction";
+import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
 import {errorMessage, harnessError} from "./errors";
 import {HarnessDeltaWriter, insertMessages, type ResolvedStreamingOptions} from "./events";
@@ -60,6 +62,7 @@ import {
 import {loadContextHistory} from "./history";
 import {internalRuntime} from "./internalRuntime";
 import {callModelWithFallback, HarnessModelCallError} from "./modelCall";
+import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
 
 /** Everything the built-in agent tasks need from their harness. */
@@ -111,6 +114,7 @@ interface AgentToolResult {
 }
 
 export interface AgentTasks {
+  compact: HarnessTaskDefinition<CompactionInput, unknown, unknown>;
   tool: HarnessTaskDefinition<AgentToolInput, unknown, AgentToolResult>;
   turn: HarnessTaskDefinition<AgentTurnInput, AgentTurnState, HarnessTurnResult>;
 }
@@ -264,50 +268,6 @@ const buildToolSet = (
       aiTool({description: tool.description, inputSchema: tool.parameters as never}),
     ])
   );
-};
-
-const costUsd = ({
-  inputTokens,
-  modelId,
-  outputTokens,
-  priceMap,
-}: {
-  inputTokens?: number;
-  modelId: string;
-  outputTokens?: number;
-  priceMap?: Record<string, ModelPrice>;
-}): number | undefined => {
-  const price = priceMap?.[modelId];
-  if (!price || inputTokens === undefined || outputTokens === undefined) {
-    return undefined;
-  }
-  return (price.inputPerMTok * inputTokens + price.outputPerMTok * outputTokens) / 1_000_000;
-};
-
-/** Hand out `count` consecutive message seqs for a conversation inside a transaction. */
-const allocateSeqs = async ({
-  conversationId,
-  count,
-  models,
-  session,
-}: {
-  conversationId: string;
-  count: number;
-  models: HarnessModels;
-  session: mongoose.ClientSession;
-}): Promise<number> => {
-  const updated = await models.conversation.findOneAndUpdate(
-    {_id: conversationId},
-    {$inc: {seq: count}},
-    {returnDocument: "after", session}
-  );
-  if (!updated) {
-    throw harnessError({
-      detail: `Conversation ${conversationId} no longer exists`,
-      kind: "notFound",
-    });
-  }
-  return updated.seq - count + 1;
 };
 
 /** How an `LLM` span names the system prompt it sent. */
@@ -730,6 +690,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       });
     }
     const extensions = conversationExtensions(conversation);
+    // A finished compaction becomes the history's boundary before this request reads it.
+    await placeCompaction({conversationId, models});
     const {boundary, messages: history} = await loadContextHistory({conversationId, models});
     // The prompt record may predate the boundary, so look it up across the whole transcript.
     const lastPromptRecord = await models.message
@@ -1089,5 +1051,5 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     version: 1,
   });
 
-  return {tool, turn};
+  return {compact: createCompactionTask(context), tool, turn};
 };

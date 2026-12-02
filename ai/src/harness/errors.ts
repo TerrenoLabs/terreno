@@ -25,6 +25,12 @@ export const HARNESS_ERRORS = {
     status: 409,
     title: "Harness commit lost its checkpoint fence",
   },
+  /** A compaction chunk overflowed the summarizer's window even after being halved. */
+  compactionOverflow: {
+    code: "harness-compaction-overflow",
+    status: 413,
+    title: "Compaction chunk exceeds the context window",
+  },
   /** Invalid `Harness.open`, `HarnessApp`, runner, or model-resolver configuration. */
   configInvalid: {
     code: "harness-config-invalid",

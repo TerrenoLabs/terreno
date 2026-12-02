@@ -935,6 +935,7 @@ are on the caller's task stream.
 | --- | --- | --- | --- |
 | `message.created` | Conversation | With the message, in its commit | `{message}`: the stored `HarnessMessage` (`_id`, `seq`, `role`, `parts`, `turnTaskId`, `requestId?`, `toolCallId?`, `toolName?`, `status?`). Every role, including recorded system prompts. |
 | `message.queued` | Conversation | With the queue entry | `{content, requestId, whenBusy}` |
+| `context.compacted` | Conversation | With the compaction boundary message | `{boundarySeq, coversToSeq}` |
 | `turn.started` | Conversation | With the turn task | `{turnTaskId, status}` |
 | `turn.finished` | Conversation | With the turn's terminal commit (completed, failed, or aborted) | `{turnTaskId, status, outcome: {status, result?, error?}}` |
 | `tool.started` | Conversation | With the tool-call task | `{taskId, toolCallId, toolName, turnTaskId, status}` |
@@ -1184,6 +1185,7 @@ A failing tool is never retried: the error goes to the model, which decides what
 | `fallbackModels` | `Array<{provider, modelId}>` | No | Tried in order after the primary model's retryable failures run out. |
 | `modelRetry` | `{maxAttempts?, backoffMs?, maxBackoffMs?}` | No | Retries per model. Defaults `HARNESS_MODEL_RETRY_DEFAULTS`: 3 attempts, 500 ms base, 8 s cap. |
 | `output` | zod schema | No | The final answer is parsed as JSON (code fences and preamble tolerated) and validated. The turn result carries `output`; a mismatch fails the turn. Also the default `output` of `rt.runAgent`. |
+| `context` | `{contextWindow?, compactionModel?}` | No | Long-conversation settings. `contextWindow` (tokens, default 128,000) sizes the chunks a compaction sends the summarizer. `compactionModel` writes the summaries instead of the agent's model; it must be a provider already approved for the agent's data, because the transcript is sent to it. |
 
 ## Conversations
 
@@ -1258,6 +1260,32 @@ Rules:
   then start the oldest submission of each idle conversation with a queue. The conversation's next `send` also
   starts it. The start is fenced on the entry being first in an idle conversation, so it
   runs once however many sweeps race.
+
+### compact
+
+`conversation.compact({instructions?, requestId?})` starts the built-in
+`terreno.conversation.compact@1` task (`COMPACTION_TASK_NAME`), owned by the conversation,
+and returns it. Wait with `harness.waitForTask`.
+
+- **Summarize.** Starting from the previous boundary's text, the `summarize` phase folds the
+  messages after its `coversToSeq` into the summary in chunks. Each summarizer request is
+  estimated (characters / 4) at no more than `contextWindow - 4096` tokens, and the next
+  chunk's request carries the summary so far. `instructions` goes into every request. A chunk
+  that overflows the window is halved and retried once; a second overflow fails the task with
+  `harness-compaction-overflow` and places nothing. Retries, 429 / 5xx handling, and fallbacks
+  follow the agent's `modelRetry`; the summarizer is `context.compactionModel`, else the
+  agent's model and fallbacks. Its LLM calls are children of the task's CHAIN span, with usage.
+- **Which messages.** The task covers the messages up to the newest stored one, except that
+  while a turn is running it stops before that turn's own messages, and it never ends on a
+  tool call whose results are not stored yet.
+- **Placement.** The `place` phase completes the task and, when the conversation is idle
+  (read in the same transaction), commits a `compaction` boundary message and appends
+  `context.compacted`. Otherwise the boundary waits: every turn's request phase first places
+  the newest completed, unplaced compaction (`placeCompaction`). The boundary row's
+  `requestId` is `compaction:<taskId>`, so a compaction is placed once however many
+  writers race, and one that covers nothing past the current boundary places nothing.
+- **Idempotency.** One compaction runs per conversation: calling `compact` while one is in
+  flight returns it. A repeated `requestId` returns its task, even after it finished.
 
 ## The agent turn task
 

@@ -128,7 +128,7 @@ None — no UI.
   - Blast radius: `HarnessConversationHandle.messages()` still returns every message, boundary rows included → case in `history.test.ts`.
   - Skills: terreno-backend-api, mongoose-schema-safety, backend-test-env
 
-- [ ] **T2** — Compaction task, incremental summary, placement, `conversation.compact`
+- [x] **T2** — Compaction task, incremental summary, placement, `conversation.compact`
   - Depends on: T1
   - Files: ai/src/harness/compaction.ts, ai/src/harness/compaction.test.ts, ai/src/harness/conversation.ts, ai/src/harness/agentTaskNames.ts, ai/src/harness/agentLoop.ts, ai/src/harness/harness.ts, ai/src/harness/events.ts, ai/src/types/harness.ts
   - Build:

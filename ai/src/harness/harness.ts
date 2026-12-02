@@ -192,7 +192,11 @@ export {
   HARNESS_RUNS_SCREEN,
   harnessAdminScreens,
 } from "./adminScreens";
-export {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
+export {
+  AGENT_TOOL_TASK_NAME,
+  AGENT_TURN_TASK_NAME,
+  COMPACTION_TASK_NAME,
+} from "./agentTaskNames";
 export {
   type ApprovalGateOptions,
   approvalGate,
@@ -401,6 +405,7 @@ export class Harness {
     const definitions = buildTaskRegistry([
       ...tasks,
       agentTasks.turn as unknown as AnyHarnessTaskDefinition,
+      agentTasks.compact as unknown as AnyHarnessTaskDefinition,
       agentTasks.tool as unknown as AnyHarnessTaskDefinition,
     ]);
     // Transactions cannot create collections or indexes on every server version.
@@ -751,6 +756,7 @@ export class Harness {
 
   private conversationContext(): ConversationContext {
     return {
+      compact: this.agentTasks.compact as unknown as HarnessTaskDefinition,
       models: this.models,
       turn: this.agentTasks.turn as unknown as HarnessTaskDefinition,
       wake: () => this.runner.wake(),

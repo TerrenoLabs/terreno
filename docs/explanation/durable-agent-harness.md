@@ -552,3 +552,17 @@ arrival, keeps the transcript in the order the model saw it (tool results direct
 their calls). A steer that arrives after the last request started becomes the next turn.
 
 API: [Event stream (SSE)](../reference/ai-harness.md#event-stream-sse), [send, queue, and steer](../reference/ai-harness.md#send-queue-and-steer).
+
+### Compaction is a task, and placing it is a separate step
+
+A long conversation outgrows the model's window, so `conversation.compact` folds older
+messages into a summary with its own durable task. Summarizing can take several model
+calls and minutes, so it must not hold the conversation: a turn may run meanwhile, and the
+compaction stops before that turn's own messages. Writing the summary into the transcript is
+a different act. It changes what every later request sees, so it happens only at a moment
+nothing is mid-request: when the compaction ends on an idle conversation, or at the start of
+the next request phase. Both go through one idempotent placement keyed on the compaction
+task, so a crash, a lease takeover, or two racing writers produce one boundary. Stored
+messages are never changed; the boundary only moves where model history starts.
+
+API: [compact](../reference/ai-harness.md#compact).

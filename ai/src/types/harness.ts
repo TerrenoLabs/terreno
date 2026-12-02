@@ -636,7 +636,25 @@ export interface AnyHarnessToolDefinition
   parameters: z.ZodType<unknown>;
 }
 
+/** How an agent keeps a long conversation within its model's context window. */
+export interface HarnessAgentContextOptions {
+  /** Model that writes compaction summaries; default the agent's own model. */
+  compactionModel?: HarnessModelRef;
+  /** Tokens the model accepts per request. Default 128,000 for compaction chunking. */
+  contextWindow?: number;
+  /**
+   * The agent backend's own summarizer. When set, compaction calls it instead of any AI SDK
+   * model; `compactionModel` is then unused.
+   */
+  summarize?: (input: {
+    prompt: string;
+    signal: AbortSignal;
+  }) => Promise<{text: string; usage?: {inputTokens?: number; outputTokens?: number}}>;
+}
+
 export interface HarnessAgentDefinitionInput {
+  /** Long-conversation settings; see `HarnessAgentContextOptions`. */
+  context?: HarnessAgentContextOptions;
   /** Tried in order once the primary model's retryable failures exhaust `modelRetry`. */
   fallbackModels?: HarnessModelRef[];
   /** System prompt for every request. */
@@ -1003,6 +1021,8 @@ export const HARNESS_EVENT_TYPES = {
   approvalDecided: "approval.decided",
   /** Task stream: `rt.approval` created a pending approval. */
   approvalRequested: "approval.requested",
+  /** Conversation stream: a compaction boundary was committed to the transcript. */
+  contextCompacted: "context.compacted",
   /** Conversation stream: coalesced model text while a request streams; expires. */
   delta: "delta",
   /** Conversation stream: a transcript message was committed. */

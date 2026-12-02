@@ -19,11 +19,17 @@ import {
   HARNESS_EVENT_TYPES,
   HARNESS_MESSAGE_ROLES,
   HARNESS_SUBMIT_DISPOSITIONS,
+  HARNESS_TASK_STATUSES,
   HARNESS_TERMINAL_STATUSES,
   HARNESS_WHEN_BUSY,
 } from "../types/harness";
 import type {AgentTurnInput} from "./agentLoop";
 import {createTaskRecords, type HarnessModels} from "./commit";
+import {
+  type CompactionInput,
+  findInFlightCompaction,
+  findOldestInFlightCompaction,
+} from "./compaction";
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendEvents, insertMessages} from "./events";
 import {resolveExtensions, resolveTools} from "./extensions";
@@ -70,11 +76,15 @@ class LostClaimSignal extends Error {
 
 /** What a conversation handle needs from its harness. */
 export interface ConversationContext {
+  compact: HarnessTaskDefinition;
   models: HarnessModels;
   turn: HarnessTaskDefinition;
   /** Tell the runner a new turn is runnable. */
   wake: () => void;
 }
+
+/** What starting a turn needs; the engine has no use for the rest of a conversation handle's. */
+export type TurnStartContext = Pick<ConversationContext, "models" | "turn" | "wake">;
 
 /** Turn `requestId`s are namespaced so two conversations can reuse a caller's key. */
 const turnRequestId = (conversationId: string, requestId: string): string =>
@@ -128,7 +138,7 @@ const startTurnRecords = async ({
   requestId,
 }: {
   content: string;
-  context: ConversationContext;
+  context: TurnStartContext;
   conversation: HarnessConversationDocument;
   isQueued: boolean;
   requestId: string;
@@ -189,7 +199,7 @@ export const startNextQueuedTurn = async ({
   context,
   conversationId,
 }: {
-  context: ConversationContext;
+  context: TurnStartContext;
   conversationId: mongoose.Types.ObjectId | string;
 }): Promise<HarnessTaskDocument | null> => {
   const {models, wake} = context;
@@ -251,6 +261,77 @@ export class HarnessConversationHandle {
   /** Every message, in `seq` order. */
   async messages(): Promise<HarnessMessageDocument[]> {
     return this.context.models.message.find({conversationId: this.document._id}).sort({seq: 1});
+  }
+
+  /**
+   * Fold the older messages into a summary boundary with the built-in compaction task.
+   * The boundary is committed when the task ends if the conversation is idle, else by the
+   * next request phase of a turn. At most one compaction runs per conversation: a call
+   * while one is in flight returns that task. A repeated `requestId` returns its task,
+   * even after it finished, and starts nothing.
+   */
+  async compact({
+    instructions,
+    requestId,
+  }: {
+    instructions?: string;
+    requestId?: string;
+  } = {}): Promise<HarnessTaskDocument> {
+    const {models, wake} = this.context;
+    if (instructions !== undefined && typeof instructions !== "string") {
+      throw harnessError({detail: "compact instructions must be a string", kind: "invalidRequest"});
+    }
+    if (requestId !== undefined && (typeof requestId !== "string" || !requestId.trim())) {
+      throw harnessError({detail: "compact requestId must be non-empty", kind: "invalidRequest"});
+    }
+    const conversation = await this.load();
+    const key = requestId ? `harness-compaction:${this.id}:${requestId}` : undefined;
+    if (key) {
+      const repeat = await models.task.findOneOrNone({
+        deleted: {$in: [false, true]},
+        requestId: key,
+      });
+      if (repeat) {
+        return repeat;
+      }
+    }
+    const inFlight = await findInFlightCompaction({conversationId: this.id, models});
+    if (inFlight) {
+      return inFlight;
+    }
+    const input: CompactionInput = {
+      conversationId: this.id,
+      ...(instructions ? {instructions} : {}),
+    };
+    const task = await createTaskRecords({
+      definition: this.context.compact,
+      input,
+      models,
+      options: {requestId: key, userId: conversation.userId},
+      ownership: {id: conversation._id, kind: "conversation"},
+    });
+    // The check above and the create are not atomic. Two concurrent calls both create; the
+    // oldest in-flight task wins and a still-pending loser is aborted, so every caller
+    // returns the same task.
+    const winner = await findOldestInFlightCompaction({conversationId: this.id, models});
+    if (winner && String(winner._id) !== String(task._id)) {
+      await models.task.updateOne(
+        {_id: task._id, status: HARNESS_TASK_STATUSES.pending},
+        {
+          $set: {
+            outcome: {
+              error: "A compaction is already in flight",
+              status: HARNESS_TASK_STATUSES.aborted,
+            },
+            status: HARNESS_TASK_STATUSES.aborted,
+          },
+        }
+      );
+      wake();
+      return winner;
+    }
+    wake();
+    return task;
   }
 
   /**

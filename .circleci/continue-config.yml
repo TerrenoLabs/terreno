@@ -2750,6 +2750,7 @@ jobs:
     executor: node22
     resource_class: large
     steps:
+      - skip_if_fork_deploy
       - require_netlify_context:
           site-id-var: NETLIFY_DEMO_SITE_ID
       - checkout

@@ -57,6 +57,7 @@ import {
   runBeforeModelRequest,
   runBeforeTool,
 } from "./extensions";
+import {loadContextHistory} from "./history";
 import {internalRuntime} from "./internalRuntime";
 import {callModelWithFallback, HarnessModelCallError} from "./modelCall";
 import {isHarnessSuspendSignal} from "./suspend";
@@ -201,7 +202,12 @@ const toModelMessages = (
     if (message.aborted || isSystemPromptRecord(message)) {
       continue;
     }
-    if (message.role === HARNESS_MESSAGE_ROLES.user) {
+    const boundary = message.parts.find((part) => part.type === "boundary");
+    if (boundary?.type === "boundary") {
+      const label =
+        boundary.kind === "reset" ? "Handoff note:" : "Summary of the earlier conversation:";
+      messages.push({content: `${label}\n${boundary.text}`, role: "user"});
+    } else if (message.role === HARNESS_MESSAGE_ROLES.user) {
       messages.push({content: textOf(message.parts), role: "user"});
     } else if (message.role === HARNESS_MESSAGE_ROLES.system) {
       messages.push({content: textOf(message.parts), role: "system"});
@@ -724,12 +730,16 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       });
     }
     const extensions = conversationExtensions(conversation);
-    const history = await models.message.find({conversationId}).sort({seq: 1});
+    const {boundary, messages: history} = await loadContextHistory({conversationId, models});
+    // The prompt record may predate the boundary, so look it up across the whole transcript.
+    const lastPromptRecord = await models.message
+      .findOne({conversationId, "parts.type": "system-prompt"})
+      .sort({seq: -1});
     const tools = buildToolSet(resolveTools(agent, extensions), conversation.agent.tools);
     const steering = await pendingSteering({conversation, models});
     // Steering messages join this request after the stored transcript; the commit stores them.
     const transcript = [
-      ...toModelMessages(history),
+      ...toModelMessages(boundary ? [boundary, ...history] : history),
       ...steering.entries.map(
         (entry): ModelMessage => ({content: String(entry.content ?? ""), role: "user"})
       ),
@@ -762,7 +772,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const {messages, system} = modelRequest;
     const prompt = promptRecord({
       conversation,
-      history,
+      history: lastPromptRecord ? [lastPromptRecord] : [],
       models,
       sections: built.sections,
       system,
@@ -772,7 +782,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       // its size stays bounded however long the conversation grows.
       messages: {
         count: messages.length,
-        fromSeq: history[0]?.seq,
+        fromSeq: (boundary ?? history[0])?.seq,
         // A hook replaced the messages: name exactly what was sent by hash.
         ...(rewrittenBy.length > 0 ? {hash: hashText(JSON.stringify(messages))} : {}),
         toSeq: history.at(-1)?.seq,

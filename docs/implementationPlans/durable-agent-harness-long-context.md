@@ -112,7 +112,7 @@ None — no UI.
 
 ## Tasks
 
-- [ ] **T1** — Context boundaries: history starts after the latest boundary
+- [x] **T1** — Context boundaries: history starts after the latest boundary
   - Depends on: none
   - Files: ai/src/types/harness.ts, ai/src/harness/models/harnessMessage.ts, ai/src/harness/history.ts, ai/src/harness/history.test.ts, ai/src/harness/agentLoop.ts
   - Build: add part `{type: "boundary", kind: "compaction" | "reset", text, coversToSeq}` (role `system`) to `HarnessMessagePart`. Add `loadContextHistory({conversationId, models})` in `history.ts` and use it in the request phase instead of the unbounded `find`: the newest boundary row, then every non-boundary message with `seq > boundary.coversToSeq`; with no boundary, all messages. `toModelMessages` renders a compaction boundary as a user-role message `"Summary of the earlier conversation:\n" + text`, and a reset boundary as `"Handoff note:\n" + text`. Index `{conversationId: 1, "parts.type": 1, seq: -1}`.

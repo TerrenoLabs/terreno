@@ -856,7 +856,17 @@ export interface HarnessToolResultPart {
   type: "tool-result";
 }
 
+/** Marks where model history restarts: a compaction summary or a reset handoff note. */
+export interface HarnessBoundaryPart {
+  /** Messages with `seq` up to this are replaced by `text` in the model's history. */
+  coversToSeq: number;
+  kind: "compaction" | "reset";
+  text: string;
+  type: "boundary";
+}
+
 export type HarnessMessagePart =
+  | HarnessBoundaryPart
   | HarnessSystemPromptPart
   | HarnessTextPart
   | HarnessToolCallPart

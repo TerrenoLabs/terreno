@@ -182,6 +182,28 @@ export interface Outbox {
 }
 
 /**
+ * Raise the stored enqueue counter (`outboxMaxEnqueueOrder`) to the highest
+ * `enqueueOrder` in the outbox when it is lower. A merge of another tab's
+ * store keeps whichever tab wrote the counter last, which can be lower than
+ * orders already in the merged queue; without this, the next write could be
+ * numbered (and sent) before a queued write it depends on. Never lowers it.
+ */
+export const reconcileOutboxOrder = ({store}: {store: Pick<SyncStore, "raw">}): void => {
+  let max = 0;
+  for (const row of Object.values(store.raw.getTable(OUTBOX_TABLE))) {
+    const order = (row as Partial<OutboxRow>).enqueueOrder ?? 0;
+    if (order > max) {
+      max = order;
+    }
+  }
+  const cached = store.raw.getValue("outboxMaxEnqueueOrder");
+  if (typeof cached === "number" && cached >= max) {
+    return;
+  }
+  store.raw.setValue("outboxMaxEnqueueOrder", max);
+};
+
+/**
  * Durable outbox state machine over the `_outbox` table. Enforces the legal
  * lifecycle (`queued → inFlight → acked|conflicted|failed`, `conflicted`
  * exits only via {@link Outbox.requeue} under a fresh mutationId, `inFlight →
@@ -304,8 +326,17 @@ export const createOutbox = ({
     // enqueueOrder is the durable FIFO key (a monotonic integer, immune to
     // locale/timezone drift); createdAt is only a tiebreak for legacy rows
     // that predate the cell (order defaults to 0).
+    // Two tabs can hand out the same order before either merges the other's
+    // queue; ascending mutationId breaks that tie the same way in every tab.
     entries.sort(
-      (a, b) => a.order - b.order || a.mutation.createdAt.localeCompare(b.mutation.createdAt)
+      (a, b) =>
+        a.order - b.order ||
+        (a.order === 0 ? a.mutation.createdAt.localeCompare(b.mutation.createdAt) : 0) ||
+        (a.mutation.mutationId < b.mutation.mutationId
+          ? -1
+          : a.mutation.mutationId > b.mutation.mutationId
+            ? 1
+            : 0)
     );
     return entries.map((entry) => entry.mutation);
   };

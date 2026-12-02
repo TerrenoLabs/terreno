@@ -1,6 +1,7 @@
 import type {AnyPersister} from "tinybase/persisters";
 
 import {createKeyProviderCodec, createLocalKeyProvider} from "../crypto/keyProviders";
+import {reconcileOutboxOrder} from "../mutations/outbox";
 import {createEncryptedIndexedDbPersister} from "./encryptedIndexedDbPersister";
 import {memoryPersisterFactory} from "./memoryPersister";
 import type {DefaultPersisterFactoryConfig, PersisterFactory} from "./types";
@@ -73,6 +74,8 @@ export const createDefaultPersisterFactory = (
       idbSetImpl: config.idbSetImpl,
       onDecryptFailure,
       onLoadFailure,
+      // Another tab's queue may carry higher orders than this tab's counter.
+      onMerged: (): void => reconcileOutboxOrder({store: {raw: store}}),
       onSaveFailure,
       saveDebounceMs: config.saveDebounceMs,
       store,

@@ -65,6 +65,19 @@ describe("planPrepush", () => {
     expect(stepNames(["example-backend/Dockerfile"])).not.toContain(step);
   });
 
+  it("runs create-terreno-app tests when a page with compiled doc snippets may change", () => {
+    const step = "create-terreno-app-ci: test:coverage";
+    for (const path of [
+      "docs/how-to/create-a-model.md",
+      "docs/tutorials/build-a-todo-app.md",
+      "docs/reference/syncdb.md",
+      "api/README.md",
+    ]) {
+      expect(stepNames([path]), path).toContain(step);
+    }
+    expect(stepNames(["docs/explanation/local-first-data.md"])).not.toContain(step);
+  });
+
   it("does not run the full repo-policies job for a docs-only change", () => {
     expect(stepNames(["docs/how-to/create-a-model.md"])).not.toContain(
       "repo-policies: barrels, explicit-any, source rules"
@@ -122,7 +135,8 @@ describe("planPrepush", () => {
   });
 
   it("does not run package tests for a docs-only change", () => {
-    const names = stepNames(["docs/how-to/circleci.md"]);
+    // An explanation page: how-to, tutorial, and reference pages now run create-terreno-app's doc-snippet compile test.
+    const names = stepNames(["docs/explanation/local-first-data.md"]);
     expect(names.some((name) => name.includes("test:coverage"))).toBe(false);
   });
 

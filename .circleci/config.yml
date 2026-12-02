@@ -151,6 +151,8 @@ workflows:
             mcp-server/.* run-mcp-server true
             ui/src/.* run-mcp-server true
             create-terreno-app/.* run-create-terreno-app true
+            docs/(how-to|tutorials|reference)/.* run-create-terreno-app true
+            .*/README\.md run-create-terreno-app true
             (admin-backend|admin-frontend|admin-spa|ai|announcements|api|api-health|blocks|cli|comms|create-terreno-app|demo|example-backend|example-frontend|feature-flags|jobs|mcp-server|syncdb|test|ui)/.* run-smoke true
             scripts/ci/smoke/.* run-smoke true
             \.circleci/continue-config\.yml run-smoke true

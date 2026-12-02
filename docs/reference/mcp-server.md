@@ -523,7 +523,7 @@ Generate admin panel integration for `@terreno/admin-backend` and `@terreno/admi
 **Returns:** Frontend screen files and backend/frontend setup snippets. The generated
 `admin/_layout.tsx` wraps the routes in `AdminProvider` with `apiOrigin={baseUrl}` (from
 `@terreno/syncdb/config`) and `getAuthHeaders` reading `authProvider.getToken()` from the
-scaffold's `frontend/store/syncdb.ts`. No `@terreno/rtk` import.
+scaffold's `frontend/store/syncdb.ts`.
 
 ## Local tools
 

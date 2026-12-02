@@ -1,6 +1,6 @@
 # @terreno/syncdb
 
-Local-first data layer for Terreno frontends. A TinyBase `MergeableStore` on device is the UI source of truth: reads come from the local store, writes apply optimistically into a durable outbox, and the server reconciles asynchronously over a socket delta protocol with HTTP snapshot catch-up. It is also the frontend's request client, session, feature-flag, and app-utility layer; Terreno 58 removed `@terreno/rtk` and Redux ([upgrade guide](../how-to/migrate-rtk-to-syncdb.md)).
+Local-first data layer for Terreno frontends. A TinyBase `MergeableStore` on device is the UI source of truth: reads come from the local store, writes apply optimistically into a durable outbox, and the server reconciles asynchronously over a socket delta protocol with HTTP snapshot catch-up. It is also the frontend's request client, session, feature-flag, and app-utility layer ([upgrade guide for older frontends](../how-to/migrate-rtk-to-syncdb.md)).
 
 ## Table of Contents
 
@@ -47,8 +47,7 @@ Local-first data layer for Terreno frontends. A TinyBase `MergeableStore` on dev
   React Native `ErrorUtils`, and web `window` errors to `POST {baseUrl}/__terreno/browser-logs`,
   which `read_logs` / `last_error` read back. An `ErrorUtils` error that the previous handler
   rethrows (the web default) is left to the `window` listeners, so a caught error is not logged.
-  It does nothing outside `__DEV__`. Moved here from
-  `@terreno/rtk`, which keeps a deprecated re-export.
+  It does nothing outside `__DEV__`.
 
 ## Installation
 
@@ -604,8 +603,7 @@ it. `appHeaders()` returns `App-Version` (Expo config version) and `App-Platform
 
 ## Auth
 
-`@terreno/syncdb/auth` holds the Better Auth client and the session state that replace
-`@terreno/rtk`'s `createBetterAuthClient` and Better Auth Redux slice. It needs the
+`@terreno/syncdb/auth` holds the Better Auth client and the session state. It needs the
 optional peers `better-auth`, `@better-auth/expo`, `expo-secure-store`,
 `@react-native-async-storage/async-storage`, and `react`.
 
@@ -752,8 +750,7 @@ Test ids: `${testID}-screen`, `-loading`, `-client-name`, `-redirect-warning`, `
 
 ### JWT auth (legacy)
 
-For backends on `@terreno/api`'s JWT routes (`/auth/login`, `/auth/refresh_token`). Ported
-from `@terreno/rtk`'s `generateAuthSlice` and `emptyApi` base query; no Redux.
+For backends on `@terreno/api`'s JWT routes (`/auth/login`, `/auth/refresh_token`).
 
 ```tsx
 import {jwtAuthAdapter, SessionProvider, useJwtAuth, useSession} from "@terreno/syncdb/auth";
@@ -830,8 +827,7 @@ Token helpers (all take an optional `{storage, now}`):
 
 ## App utilities
 
-`@terreno/syncdb/app` holds app-shell helpers that replace their `@terreno/rtk`
-versions. It needs `react`, `react-native`, and `expo-constants`, all optional peer
+`@terreno/syncdb/app` holds app-shell helpers. It needs `react`, `react-native`, and `expo-constants`, all optional peer
 dependencies. `useMCPTools` lives in `@terreno/syncdb/mcp` because it also needs the optional
 `@modelcontextprotocol/client` peer, which it imports at the top level.
 
@@ -1280,4 +1276,4 @@ Backend sync requires a MongoDB replica set (`MONGO_URI` with `replicaSet=`) for
   (`terreno-syncdb-codegen --api-out`) or `useApiQuery` / `useApiMutation`. Eligible
   admin String-`_id` collection CRUD uses windowed syncdb; other admin requests use
   admin-frontend's host-bound fetch client. See
-  [How to upgrade from @terreno/rtk to @terreno/syncdb](../how-to/migrate-rtk-to-syncdb.md).
+  [How to upgrade to @terreno/syncdb](../how-to/migrate-rtk-to-syncdb.md).

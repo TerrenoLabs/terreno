@@ -43,6 +43,8 @@ Elephant: merging makes it possible, for the first time, for one tab's local dat
 | --- | --- | --- | --- | --- |
 | E1 | `example-frontend/e2e/syncdb-cross-tab.spec.ts` | browser | Two tabs of one signed-in browser each queue a todo offline; after the first tab closes and the second reloads, both todos are shown and queued; after reconnect the server lists each title exactly once | T1 (expected-fail), T4 (passing) |
 
+E1: tab 2 reloads with its sync socket still blocked and plain HTTP to the API restored (`reloadWithSyncSocketBlocked`); a reload with every API call refused lands on the sign-in screen, and queued writes go only over the socket, so they stay queued.
+
 T3's page-hide flush has no browser row. Whether an asynchronous IndexedDB write finishes while a real tab closes is up to the browser, so a spec that closes a page at once would be flaky by design. T3 is proven at the persister seam with an injected event target, and the plan claims best effort only.
 
 ## Regression cases

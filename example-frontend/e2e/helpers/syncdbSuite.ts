@@ -383,6 +383,38 @@ export const openSecondSession = async (
   return {context, page: secondPage};
 };
 
+/**
+ * Open a second tab in the SAME browser context as `page`, so both tabs share cookies and
+ * the same IndexedDB (unlike openSecondSession, which creates a separate context). The new
+ * tab gets its own offline control and lands on the sync Todos screen.
+ */
+export const openSecondTab = async (page: Page): Promise<Page> => {
+  const secondPage = await page.context().newPage();
+  await installOfflineControl(secondPage);
+  await openSyncTodos(secondPage);
+  return secondPage;
+};
+
+/**
+ * Reload `page` while its sync socket stays blocked. HTTP to the API is restored first:
+ * the session and screen data load over HTTP, and a reload with every API call refused
+ * lands on the sign-in screen. Queued writes go over the socket, or over POST /sync/mutate
+ * when it is down; both stay refused, so the outbox cannot drain and the reloaded tab shows
+ * what it read back from IndexedDB.
+ */
+export const reloadWithSyncSocketBlocked = async (page: Page): Promise<void> => {
+  await page.unroute(`${API_URL}/**`);
+  // The client falls back to POST /sync/mutate when the socket is down; keep it refused too.
+  // Same pattern as goSyncOffline's route, so goSyncOnline's unroute clears it.
+  await page.route(`${API_URL}/**`, (route) =>
+    route.request().url().includes("/sync/mutate")
+      ? route.abort("connectionrefused")
+      : route.continue()
+  );
+  await page.reload();
+  await waitForSyncTodosScreen(page);
+};
+
 /** Byte length of the encrypted syncdb blob in IndexedDB (0 when absent). */
 export const readSyncDbBlobLength = async (page: Page): Promise<number> => {
   return page.evaluate(async (databaseName: string) => {

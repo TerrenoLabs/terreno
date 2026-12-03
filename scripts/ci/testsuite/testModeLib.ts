@@ -33,9 +33,15 @@ export const decideTestMode = ({
     // A tag build, or a manual pipeline whose head is master: no evidence of an upstream-only change.
     return {mode: "coverage", reason: "nothing changed since master"};
   }
-  const own = new RegExp(`^${escapeRegExp(pkg.replace(/\/+$/, ""))}/`);
+  const pkgDir = escapeRegExp(pkg.replace(/\/+$/, ""));
+  const own = new RegExp(`^${pkgDir}/`);
+  // A suite file change alters how `circleci testsuite` runs, not the package's code, so it
+  // does not trigger the coverage gate; the testsuite run then exercises the changed suite.
+  const suiteConfig = new RegExp(`^${pkgDir}/\\.circleci/`);
   const ownFile = changedFiles.find(
-    (file) => own.test(file) || SHARED_COVERAGE_FILES.some((pattern) => pattern.test(file))
+    (file) =>
+      (own.test(file) && !suiteConfig.test(file)) ||
+      SHARED_COVERAGE_FILES.some((pattern) => pattern.test(file))
   );
   if (ownFile) {
     return {mode: "coverage", reason: `${ownFile} changed`};

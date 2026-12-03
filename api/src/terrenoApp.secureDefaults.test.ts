@@ -15,7 +15,12 @@ const SECRET_KEYS = [
 ];
 
 const buildApp = (secureDefaults?: "warn" | "enforce"): unknown =>
-  new TerrenoApp({secureDefaults, skipListen: true, userModel: typedUserModel}).build();
+  new TerrenoApp({
+    corsOrigin: ["https://app.example.com"],
+    secureDefaults,
+    skipListen: true,
+    userModel: typedUserModel,
+  }).build();
 
 const modeOf = (app: unknown): string | undefined =>
   (app as {locals: {secureDefaults?: {mode: string}}}).locals.secureDefaults?.mode;

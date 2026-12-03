@@ -256,7 +256,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: under `enforce` every limited request writes to Mongo, and the database-wide change stream sees those writes until `sync-and-query-performance` narrows it (finding 3.11) → stated in the explanation page (T16); no test
   - Docs: `docs/how-to/rate-limiting.md` "Stores in production"
   - Test skills: terreno-backend-tests
-- [ ] **T9** — Refuse wildcard CORS with credentials in production
+- [x] **T9** — Refuse wildcard CORS with credentials in production
   - Depends on: T8
   - Files: api/src/corsDefaults.ts, api/src/corsDefaults.test.ts, api/src/terrenoApp.ts, changelog/unreleased/cors-production-check.md
   - Criteria: in production, `corsOrigin` unset, `"*"` or `true` calls `reportOrThrow` with code `cors-wildcard` at `build()`. A string, RegExp, array or function origin passes. Outside production nothing is checked and the default stays `"*"`.

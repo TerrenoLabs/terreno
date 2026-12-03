@@ -28,6 +28,7 @@ import {
   type ConfigurationAppOptions,
   type ConfigurationModelLike,
 } from "./configurationApp";
+import {assertSafeCorsOrigin} from "./corsDefaults";
 import {
   APIError,
   apiErrorMiddleware,
@@ -74,7 +75,7 @@ import type {TerrenoPlugin} from "./terrenoPlugin";
 import openapi from "./vendor/wesleytodd-openapi/index";
 import {WebhooksApp} from "./webhooks/webhooksApp";
 
-type CorsOrigin =
+export type CorsOrigin =
   | string
   | boolean
   | RegExp
@@ -463,6 +464,9 @@ export class TerrenoApp {
     });
     app.locals.secureDefaults = secureDefaults;
     checkSecretStrength(secureDefaults);
+    if (process.env.NODE_ENV === "production") {
+      assertSafeCorsOrigin({corsOrigin: options.corsOrigin, reporter: secureDefaults});
+    }
     const legacyAuth = options.legacyAuth !== false;
     if (options.legacyAuth === undefined) {
       logger.warn(

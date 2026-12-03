@@ -208,7 +208,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: a `rateLimit.skip` function no longer sees `req.body` → the case above, and the upgrade note (T16)
   - Docs: the middleware order sentence in `docs/how-to/rate-limiting.md` is written in T16
   - Test skills: terreno-backend-tests
-- [ ] **T6** — Capture rawBody only for webhook routes
+- [x] **T6** — Capture rawBody only for webhook routes
   - Depends on: T5
   - Files: api/src/bodyParsing.ts, api/src/bodyParsing.rawBody.test.ts, api/src/webhooks/rawBody.ts, api/src/webhooks/rawBody.test.ts, api/src/webhooks/webhooksApp.ts, api/src/terrenoApp.ts, docs/how-to/inbound-webhooks.md, changelog/unreleased/raw-body-webhooks-only.md
   - Criteria: `build()` collects the paths of every route registered on a `WebhooksApp` plus `bodyParser.rawBodyPaths`. In `enforce`, `req.rawBody` is set only for requests whose path starts with one of them. In `warn`, it is set on every request as today, and reading it on any other path reports code `raw-body` once per first path segment (same keying and cap as T4).

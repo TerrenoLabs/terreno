@@ -21,7 +21,7 @@ import {
   createBetterAuthSessionMiddleware,
   verifyBetterAuthCredentialPassword,
 } from "./betterAuthSetup";
-import {type BodyParserOptions, createJsonBodyParser} from "./bodyParsing";
+import {type BodyParserOptions, createJsonBodyParser, createRawBodyCapture} from "./bodyParsing";
 import {addTerrenoDevBrowserLogsRoute} from "./browserLogsRoute";
 import {
   ConfigurationApp,
@@ -72,7 +72,7 @@ import {
 import {ensureSyncIndexes} from "./sync/registry";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import openapi from "./vendor/wesleytodd-openapi/index";
-import {urlencodedBodyParserOptions} from "./webhooks/rawBody";
+import {WebhooksApp} from "./webhooks/webhooksApp";
 
 type CorsOrigin =
   | string
@@ -235,7 +235,7 @@ export interface TerrenoAppOptions {
  * 3. Custom middleware (via addMiddleware)
  * 4. JWT authentication setup (decode only)
  * 5. HTTP rate limiting (unless `rateLimit: false`)
- * 6. JSON and urlencoded body parsers (stash `req.rawBody`)
+ * 6. JSON and urlencoded body parsers (stash `req.rawBody` for webhook routes only in enforce)
  * 7. Auth routes (/auth/login, /auth/signup, etc.), request logging
  * 8. Sentry scopes
  * 9. OpenAPI middleware (including JSON `requestId` on object responses)
@@ -555,8 +555,26 @@ export class TerrenoApp {
     }
 
     // Body parsers run after the limiter so oversized or malformed bodies are still counted.
-    app.use(createJsonBodyParser({options: options.bodyParser, reporter: secureDefaults}));
-    app.use(express.urlencoded(urlencodedBodyParserOptions) as unknown as express.RequestHandler);
+    const rawBodyPaths = [
+      ...this.registrations.flatMap((registration) =>
+        registration instanceof WebhooksApp ? registration.routePaths : []
+      ),
+      ...(options.bodyParser?.rawBodyPaths ?? []),
+    ];
+    const captureBody = createRawBodyCapture({paths: rawBodyPaths, reporter: secureDefaults});
+    app.use(
+      createJsonBodyParser({
+        options: options.bodyParser,
+        reporter: secureDefaults,
+        verify: captureBody,
+      })
+    );
+    app.use(
+      express.urlencoded({
+        extended: false,
+        verify: captureBody,
+      }) as unknown as express.RequestHandler
+    );
 
     addTerrenoDevBrowserLogsRoute(app);
 

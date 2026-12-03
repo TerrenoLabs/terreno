@@ -49,6 +49,11 @@ export class WebhooksApp implements TerrenoPlugin {
     }
   }
 
+  /** Paths of every registered route, so `TerrenoApp` knows where to keep `req.rawBody`. */
+  get routePaths(): string[] {
+    return this.routes.map((route) => route.path);
+  }
+
   route(options: WebhookRouteOptions): this {
     this.routes.push(options);
     return this;

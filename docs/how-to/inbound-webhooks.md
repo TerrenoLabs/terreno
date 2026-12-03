@@ -81,3 +81,15 @@ Webhook POSTs are anonymous (no JWT). They are **not** listed in `/openapi.json`
 **not** skipped by the rate limiter.
 
 See [@terreno/comms](../reference/comms.md) for Twilio/SendGrid mapping tables.
+
+## Signature checks outside `WebhooksApp`
+
+`req.rawBody` is set only for `WebhooksApp` route paths. If you verify a signature in your own
+route, list its path prefix so the exact bytes are kept:
+
+```typescript
+new TerrenoApp({bodyParser: {rawBodyPaths: ["/hooks/custom"]}, secureDefaults: "enforce"});
+```
+
+In `warn` mode `rawBody` is still set everywhere, and the first read on a path outside the list logs a
+`raw-body` warning. In `enforce` mode it is `undefined` there.

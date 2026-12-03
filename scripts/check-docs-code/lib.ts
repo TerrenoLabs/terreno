@@ -417,9 +417,8 @@ const expandWildcard = ({
     if (!existsSync(scanRoot) || !statSync(scanRoot).isDirectory()) {
       continue;
     }
-    const matcher = new RegExp(
-      `^${escapeRegExp(candidate).replace("\\*", "(.+)").replace("*", "(.+)")}$`
-    );
+    // Node substitutes the same match for every "*" in a subpath pattern.
+    const matcher = new RegExp(`^${escapeRegExp(candidate).replaceAll("*", "(.+)")}$`);
     for (const found of new Bun.Glob("**/*").scanSync({cwd: scanRoot, onlyFiles: true})) {
       const relativePath = relative(packageDir, join(scanRoot, found));
       if (isSkippedFile(relativePath)) {
@@ -429,7 +428,7 @@ const expandWildcard = ({
       if (!match) {
         continue;
       }
-      const specifier = specifierPattern.replace("*", match[1]);
+      const specifier = specifierPattern.replaceAll("*", match[1]);
       const file =
         isTypeScript && isTypeScriptPath(relativePath) ? join(packageDir, relativePath) : null;
       if (!entries.has(specifier)) {

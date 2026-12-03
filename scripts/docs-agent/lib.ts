@@ -588,23 +588,51 @@ export const newViolations = (
   });
 };
 
+/**
+ * Drift the sweep left behind, one line each: `check:docs-code` violations and docs-audit
+ * errors still present after the agent ran. The job lists these in its PR, or fails with them
+ * when it has no PR to open, so drift never goes unreported.
+ */
+export const unresolvedDrift = ({
+  auditErrors,
+  violations,
+}: {
+  auditErrors: string[];
+  violations: DocsCodeViolation[];
+}): string[] => [
+  ...violations.map((v) => `check:docs-code ${v.file}:${v.line}: ${v.message}`),
+  ...auditErrors.map((error) => `docs-audit ${error}`),
+];
+
+/** Commit author name the sweep commits under; any other author on the branch is a person. */
+export const SWEEP_AUTHOR = "terreno-circleci";
+
+/**
+ * Commits on the open sweep PR that the sweep did not make. A force-push would erase them,
+ * so the sweep stops when this is non-empty.
+ */
+export const foreignCommits = (
+  commits: {authorName: string; sha: string}[]
+): {authorName: string; sha: string}[] =>
+  commits.filter((commit) => commit.authorName !== SWEEP_AUTHOR);
+
 export const renderSweepPrBody = ({
   agentSummary,
   changedPages,
   date,
   inputs,
-  remainingViolations,
   runUrl,
+  unresolved,
 }: {
   agentSummary: string;
   changedPages: string[];
   date: string;
   inputs: SweepInputs;
-  remainingViolations: DocsCodeViolation[];
   runUrl: string;
+  unresolved: string[];
 }): string => {
   const rows = [
-    `| ✅ | \`bun run check:docs-code\` → ${remainingViolations.length === 0 ? "0 violations" : `${remainingViolations.length} left, none new (listed below)`} |`,
+    `| ✅ | \`bun run check:docs-code\` and the docs audit → ${unresolved.length === 0 ? "clean" : `${unresolved.length} finding(s) left, none added by this PR (listed below)`} |`,
     "| ✅ | `bun run check:package-lists` → package lists match the manifests |",
     "| ✅ | Only doc pages changed; other edits were discarded before commit |",
     "| ⚠️ | Not tested: the prose itself. Reviewer: read each changed page against the code it names. |",
@@ -625,12 +653,12 @@ export const renderSweepPrBody = ({
     "| | Check |",
     "|---|---|",
     ...rows,
-    ...(remainingViolations.length > 0
+    ...(unresolved.length > 0
       ? [
           "",
-          "<details><summary>Violations outside the pages the sweep may edit</summary>",
+          "<details><summary>Drift the sweep did not fix (outside the pages it may edit, or intentional)</summary>",
           "",
-          ...remainingViolations.map((v) => `- ${v.file}:${v.line}: ${v.message}`),
+          ...unresolved.map((line) => `- ${line}`),
           "",
           "</details>",
         ]

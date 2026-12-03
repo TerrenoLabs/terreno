@@ -13,6 +13,7 @@ import {
   exportedNamesInPatch,
   extractJsonObject,
   extractShaMarker,
+  foreignCommits,
   hasSweepWork,
   isCodePath,
   isDocPage,
@@ -25,8 +26,10 @@ import {
   renderCheckComment,
   renderShaMarker,
   renderSweepPrBody,
+  SWEEP_AUTHOR,
   SWEEP_BRANCH,
   selectCandidateDocs,
+  unresolvedDrift,
 } from "./lib";
 
 const pullRequest = {body: "Adds a thing.", headRef: "add-thing", number: 42, title: "Add thing"};
@@ -488,8 +491,8 @@ describe("sweep helpers", () => {
         commits: [{files: ["api/src/a.ts"], sha: "s", subject: "x"}],
         violations: [{file: "docs/how-to/x.md", line: 1, message: "m"}],
       },
-      remainingViolations: [],
       runUrl: "https://circleci.com/run/1",
+      unresolved: [],
     });
     expect(body).toContain("## Why");
     expect(body).toContain("## What changed");
@@ -499,25 +502,46 @@ describe("sweep helpers", () => {
     );
     expect(body).toContain("([run](https://circleci.com/run/1))");
     expect(body).toContain("- `docs/how-to/x.md`");
-    expect(body).toContain("| ✅ | `bun run check:docs-code` → 0 violations |");
+    expect(body).toContain("| ✅ | `bun run check:docs-code` and the docs audit → clean |");
     expect(body).toContain("| ⚠️ |");
     expect(body).not.toContain("<details>");
   });
 
-  test("renderSweepPrBody lists violations the sweep could not reach", () => {
+  test("renderSweepPrBody lists drift the sweep could not fix", () => {
     const body = renderSweepPrBody({
       agentSummary: "",
       changedPages: [],
       date: "2026-12-07",
       inputs: {auditErrors: ["a", "b"], commits: [], violations: []},
-      remainingViolations: [{file: ".rulesync/rules/x.md", line: 2, message: "m"}],
       runUrl: "",
+      unresolved: ["check:docs-code .rulesync/rules/x.md:2: m", "docs-audit leak"],
     });
-    expect(body).toContain("1 left, none new");
-    expect(body).toContain("- .rulesync/rules/x.md:2: m");
+    expect(body).toContain("2 finding(s) left, none added by this PR");
+    expect(body).toContain("- check:docs-code .rulesync/rules/x.md:2: m");
+    expect(body).toContain("- docs-audit leak");
     expect(body).toContain(
       "(0 code commits), 0 `check:docs-code` violations, and 2 docs-audit errors"
     );
     expect(body).not.toContain("[run]");
+  });
+
+  test("unresolvedDrift lists violations then audit errors", () => {
+    expect(
+      unresolvedDrift({
+        auditErrors: ["Internal leakage in README.md: a.run.app"],
+        violations: [{file: "a.md", line: 3, message: "m"}],
+      })
+    ).toEqual(["check:docs-code a.md:3: m", "docs-audit Internal leakage in README.md: a.run.app"]);
+    expect(unresolvedDrift({auditErrors: [], violations: []})).toEqual([]);
+  });
+
+  test("foreignCommits returns commits a person pushed to the sweep branch", () => {
+    expect(
+      foreignCommits([
+        {authorName: SWEEP_AUTHOR, sha: "a"},
+        {authorName: "Reviewer", sha: "b"},
+      ])
+    ).toEqual([{authorName: "Reviewer", sha: "b"}]);
+    expect(foreignCommits([{authorName: SWEEP_AUTHOR, sha: "a"}])).toEqual([]);
   });
 });

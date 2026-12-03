@@ -270,7 +270,7 @@ restrict `terreno-release` and `terreno-npm` to tag/manual release pipelines.
 | `terreno-e2e` | `E2E_TOKEN_SECRET`, `E2E_REFRESH_TOKEN_SECRET`, `E2E_SESSION_SECRET` | `e2e`, `admin-spa-integration`, `maestro-e2e` |
 | `terreno-release` | `REPO_ADMIN_TOKEN`, `ZOOM_WEBHOOK_URL`, `ZOOM_WEBHOOK_TOKEN` | stable version bump + release notification |
 | `terreno-agentic` | `CURSOR_API_KEY`, optional `CURSOR_MODEL` | `architectural-pr-review`, `docs-check`, `docs-sweep` |
-| `terreno-github-api` | PAT (`pull-requests`, `contents` read/write, …) | `dco`, `architectural-pr-review`, `docs-check`, `docs-sweep` (pushes the `docs-sweep` branch), `approve` |
+| `terreno-github-api` | PAT (`pull-requests`, `contents`, …; `docs-sweep` needs `contents: write` and `pull-requests: write`) | `dco`, `architectural-pr-review`, `docs-check`, `docs-sweep` (pushes the `docs-sweep` branch), `approve` |
 | `terreno-approve` | `TERRENO_APP_ID`, `TERRENO_APP_PRIVATE_KEY` (the terreno-approval-agent GitHub App), `ANTHROPIC_API_KEY` | `approve` |
 | `terreno-github-deployments` | `GITHUB_DEPLOYMENTS_TOKEN`: fine-grained PAT on `TerrenoLabs/terreno` with **Deployments: read/write** and **Pull requests: read** only | GitHub Deployment records + preview PR lookup in every Netlify/GCP deploy job |
 
@@ -557,14 +557,15 @@ This replaces the GHA cron / `workflow_dispatch` / `load-test` label triggers in
 
 ## Docs agents
 
-Two jobs keep the docs true to the code. Both run `cursor-agent` with only an allowlisted
-environment, so `GITHUB_TOKEN` never reaches the model or the commands it runs. The scripts,
-not the agent, push and comment. Their logic is in `scripts/docs-agent/lib.ts` (tested in
+Two jobs keep the docs true to the code. Each runs the model in its own step under
+`env -u GITHUB_TOKEN`, and `cursor-agent` gets only an allowlisted environment, so no process
+the model can reach holds the GitHub token. Earlier and later steps, not the agent, read the
+PR, push, and comment. Their logic is in `scripts/docs-agent/lib.ts` (tested in
 `docs-code-check`).
 
 | Job | When | What it does |
 | --- | --- | --- |
-| `docs-sweep` | Weekly scheduled trigger on `master` | Runs `check:docs-code` and `website/scripts/docs-audit.ts`, lists the package-source commits from the last 8 days, and has the agent fix the drift and update the pages that cover those commits. It keeps edits only to doc pages (`docs/{tutorials,how-to,reference,explanation,testing,user-guide}/`, READMEs, `CONTRIBUTING.md`, `SECURITY.md`) and reverts the rest. If its edits add a `check:docs-code` violation or leave package lists stale, it fails without a PR. Otherwise it force-pushes the `docs-sweep` branch and opens or updates that branch's single PR. With nothing to fix, it opens no PR. |
+| `docs-sweep` | Weekly scheduled trigger on `master` | Runs `check:docs-code` and `website/scripts/docs-audit.ts`, lists the package-source commits from the last 8 days, and has the agent fix the drift and update the pages that cover those commits. It keeps edits only to doc pages (`docs/{tutorials,how-to,reference,explanation,testing,user-guide}/`, READMEs, `CONTRIBUTING.md`, `SECURITY.md`) and reverts the rest. If its edits add a `check:docs-code` violation or leave package lists stale, it fails without a PR. Otherwise it force-pushes the `docs-sweep` branch and opens or updates that branch's single PR, which lists any drift it did not fix. It stops instead of force-pushing when a person has pushed commits to that PR. With no edits but drift left (for example an audit error in a page it may not edit), the job fails and lists the drift, so the scheduled pipeline turns red. |
 | `docs-check` | Every same-repo PR (`always` workflow) | Skips PRs that change no package source and the `docs-sweep` PR. Otherwise it picks the pages that cover the change (the reference page and README of each changed package, plus pages that name an export the diff adds or removes, cut to the matching sections) and asks the model, with no tools, which of them the PR leaves wrong. It posts one sticky comment. Advisory: it never fails, and it runs `master`'s script, so a PR cannot change its own checker. |
 
 Create the weekly trigger once: **Project Settings → Triggers → Add trigger**, scheduled, branch

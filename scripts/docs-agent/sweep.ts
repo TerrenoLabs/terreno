@@ -4,15 +4,16 @@
  * drift they find and update pages for code merged since the last sweep, keeps only doc-page
  * edits, re-checks, and opens or updates one rolling PR from the `docs-sweep` branch.
  *
- *   bun scripts/docs-agent/sweep.ts                 # CI (CircleCI docs-sweep job)
  *   bun scripts/docs-agent/sweep.ts --print-prompt  # show the agent input, change nothing
  *   bun scripts/docs-agent/sweep.ts --dry-run       # run the agent, keep edits, skip git push
  *
- * The agent runs with an allowlisted environment (no GITHUB_TOKEN). This script, not the
- * agent, commits and pushes.
+ * CI runs two stages that share state in `--out <dir>`: `--stage edit` under
+ * `env -u GITHUB_TOKEN` (checks, agent, path guard, re-checks), then `--stage publish` (commit,
+ * push, PR). So no process the agent can reach ever holds the GitHub token.
  */
 import {execFileSync, spawnSync} from "node:child_process";
-import {resolve} from "node:path";
+import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {join, resolve} from "node:path";
 
 import {runAgent} from "./agent";
 import {githubRequest} from "./github";
@@ -20,6 +21,7 @@ import {
   buildSweepPrompt,
   codeCommits,
   type DocsCodeViolation,
+  foreignCommits,
   hasSweepWork,
   newViolations,
   parseGitLog,
@@ -27,8 +29,10 @@ import {
   partitionSweepChanges,
   redactSecrets,
   renderSweepPrBody,
+  SWEEP_AUTHOR,
   SWEEP_BRANCH,
   type SweepInputs,
+  unresolvedDrift,
 } from "./lib";
 
 const REPO_ROOT = resolve(import.meta.dir, "../..");
@@ -88,50 +92,28 @@ const revertPaths = (paths: string[]): void => {
   }
 };
 
-const openOrUpdatePullRequest = async ({
-  body,
-  title,
-}: {
+const repository = (): {owner: string; repo: string} => ({
+  owner: process.env.CIRCLE_PROJECT_USERNAME || "TerrenoLabs",
+  repo: process.env.CIRCLE_PROJECT_REPONAME || "terreno",
+});
+
+interface SweepState {
   body: string;
-  title: string;
-}): Promise<string> => {
-  const token = process.env.GITHUB_TOKEN ?? "";
-  const owner = process.env.CIRCLE_PROJECT_USERNAME || "TerrenoLabs";
-  const repo = process.env.CIRCLE_PROJECT_REPONAME || "terreno";
-  const open = await githubRequest<{html_url: string; number: number}[]>({
-    path: `/repos/${owner}/${repo}/pulls?state=open&head=${owner}:${SWEEP_BRANCH}`,
-    token,
-  });
-  const existing = open[0];
-  if (existing) {
-    await githubRequest({
-      body: {body, title},
-      method: "PATCH",
-      path: `/repos/${owner}/${repo}/pulls/${existing.number}`,
-      token,
-    });
-    return existing.html_url;
-  }
-  const created = await githubRequest<{html_url: string}>({
-    body: {base: "master", body, head: SWEEP_BRANCH, title},
-    method: "POST",
-    path: `/repos/${owner}/${repo}/pulls`,
-    token,
-  });
-  return created.html_url;
-};
+  date: string;
+  kept: string[];
+}
 
-const main = async (): Promise<void> => {
-  const argv = process.argv.slice(2);
-  const isDryRun = argv.includes("--dry-run");
-  const isPrintPrompt = argv.includes("--print-prompt");
-
+/**
+ * The edit stage: checks, agent, path guard, re-checks. Needs no GitHub token; CI runs it under
+ * `env -u GITHUB_TOKEN` so neither the agent nor a command it runs can read one. Returns null
+ * when there is nothing to open a PR for, and throws when drift is left with no PR to list it.
+ */
+const edit = async ({isPrintPrompt}: {isPrintPrompt: boolean}): Promise<SweepState | null> => {
   if (!isPrintPrompt && changedPaths().length > 0) {
     throw new Error(
       "Working tree is not clean; the sweep must start from a clean master checkout."
     );
   }
-
   const before = docsCodeViolations();
   const inputs: SweepInputs = {
     auditErrors: auditErrors(),
@@ -143,13 +125,12 @@ const main = async (): Promise<void> => {
     violations: before,
   };
   const prompt = buildSweepPrompt(inputs);
-
   if (isPrintPrompt) {
     console.info(prompt);
     console.info(
       `\n---\ndocs-sweep: ${inputs.commits.length} code commits, ${inputs.violations.length} violations, ${inputs.auditErrors.length} audit errors`
     );
-    return;
+    return null;
   }
 
   const startHead = git(["rev-parse", "HEAD"]).trim();
@@ -164,7 +145,6 @@ const main = async (): Promise<void> => {
   } else {
     console.info("docs-sweep: no violations, audit errors, or code commits; agent not run");
   }
-
   if (git(["rev-parse", "HEAD"]).trim() !== startHead) {
     // The agent was told not to commit; if it did, bring its edits back into the tree so the
     // path guard below still sees every one of them.
@@ -175,10 +155,6 @@ const main = async (): Promise<void> => {
   if (rejected.length > 0) {
     console.warn(`docs-sweep: discarding edits outside doc pages: ${rejected.join(", ")}`);
     revertPaths(rejected);
-  }
-  if (kept.length === 0) {
-    console.info("docs-sweep: docs already match; no PR");
-    return;
   }
 
   const after = docsCodeViolations();
@@ -196,51 +172,83 @@ const main = async (): Promise<void> => {
       `Package lists are stale after the sweep:\n${packageLists.stdout}${packageLists.stderr}`
     );
   }
+  const unresolved = unresolvedDrift({auditErrors: auditErrors(), violations: after});
 
-  const date = new Date().toISOString().slice(0, 10);
-  const body = renderSweepPrBody({
-    agentSummary,
-    changedPages: kept,
-    date,
-    inputs,
-    remainingViolations: after,
-    runUrl: process.env.CIRCLE_BUILD_URL ?? "",
-  });
-
-  if (isDryRun) {
-    console.info(git(["diff", "HEAD", "--stat"]));
-    console.info(body);
-    return;
+  if (kept.length === 0) {
+    if (unresolved.length > 0) {
+      // The old GitHub Actions audit opened an issue here; a red scheduled pipeline replaces it.
+      throw new Error(`No doc edits to propose, but drift remains:\n${unresolved.join("\n")}`);
+    }
+    console.info("docs-sweep: docs already match; no PR");
+    return null;
   }
+  const date = new Date().toISOString().slice(0, 10);
+  return {
+    body: renderSweepPrBody({
+      agentSummary,
+      changedPages: kept,
+      date,
+      inputs,
+      runUrl: process.env.CIRCLE_BUILD_URL ?? "",
+      unresolved,
+    }),
+    date,
+    kept,
+  };
+};
 
+/** The publish stage: commit, force-push the sweep branch, open or update its PR. Needs the token. */
+const publish = async (state: SweepState): Promise<void> => {
   const token = process.env.GITHUB_TOKEN ?? "";
   if (token === "") {
     throw new Error(
       "GITHUB_TOKEN is required to push the sweep branch (attach terreno-github-api)."
     );
   }
-  const owner = process.env.CIRCLE_PROJECT_USERNAME || "TerrenoLabs";
-  const repo = process.env.CIRCLE_PROJECT_REPONAME || "terreno";
+  const {owner, repo} = repository();
+  const open = await githubRequest<{html_url: string; number: number}[]>({
+    path: `/repos/${owner}/${repo}/pulls?state=open&head=${owner}:${SWEEP_BRANCH}`,
+    token,
+  });
+  const existing = open[0];
+  if (existing) {
+    const commits = await githubRequest<{commit: {author: {name: string}}; sha: string}[]>({
+      path: `/repos/${owner}/${repo}/pulls/${existing.number}/commits?per_page=100`,
+      token,
+    });
+    const foreign = foreignCommits(
+      commits.map((commit) => ({authorName: commit.commit.author.name, sha: commit.sha}))
+    );
+    if (foreign.length > 0) {
+      throw new Error(
+        `${existing.html_url} has commits from people (${foreign
+          .map((commit) => `${commit.sha.slice(0, 8)} by ${commit.authorName}`)
+          .join(", ")}); a force-push would erase them. Merge or close that PR, then rerun.`
+      );
+    }
+  }
+
   git(["checkout", "-B", SWEEP_BRANCH]);
-  git(["add", "--", ...kept]);
+  git(["add", "--", ...state.kept]);
   git([
     "-c",
-    "user.name=terreno-circleci",
+    `user.name=${SWEEP_AUTHOR}`,
     "-c",
-    "user.email=terreno-circleci@users.noreply.github.com",
+    `user.email=${SWEEP_AUTHOR}@users.noreply.github.com`,
     "commit",
     "--no-verify",
     "-m",
-    `Weekly docs sweep ${date}`,
+    `Weekly docs sweep ${state.date}`,
   ]);
-  // The token goes in through git's environment config, not argv, so a failed push cannot
-  // print it in the error message.
+  // The user name in the URL keeps CircleCI's global `insteadOf https://github.com` SSH rewrite
+  // from applying, and the token goes in through git's environment config, not argv, so a
+  // failed push cannot print it.
   execFileSync(
     "git",
     [
       "push",
       "--force",
-      `https://github.com/${owner}/${repo}.git`,
+      `https://x-access-token@github.com/${owner}/${repo}.git`,
       `HEAD:refs/heads/${SWEEP_BRANCH}`,
     ],
     {
@@ -255,8 +263,71 @@ const main = async (): Promise<void> => {
       stdio: "inherit",
     }
   );
-  const url = await openOrUpdatePullRequest({body, title: `Weekly docs sweep ${date}`});
-  console.info(`docs-sweep: ${kept.length} page(s) changed → ${url}`);
+
+  const title = `Weekly docs sweep ${state.date}`;
+  let url = existing?.html_url ?? "";
+  if (existing) {
+    await githubRequest({
+      body: {body: state.body, title},
+      method: "PATCH",
+      path: `/repos/${owner}/${repo}/pulls/${existing.number}`,
+      token,
+    });
+  } else {
+    const created = await githubRequest<{html_url: string}>({
+      body: {base: "master", body: state.body, head: SWEEP_BRANCH, title},
+      method: "POST",
+      path: `/repos/${owner}/${repo}/pulls`,
+      token,
+    });
+    url = created.html_url;
+  }
+  console.info(`docs-sweep: ${state.kept.length} page(s) changed → ${url}`);
+};
+
+const argValue = (argv: string[], flag: string): string | undefined => {
+  const index = argv.indexOf(flag);
+  return index === -1 ? undefined : argv[index + 1];
+};
+
+const main = async (): Promise<void> => {
+  const argv = process.argv.slice(2);
+  const isDryRun = argv.includes("--dry-run");
+  const isPrintPrompt = argv.includes("--print-prompt");
+  const stage = argValue(argv, "--stage") ?? "all";
+  const outDir = argValue(argv, "--out") ?? "";
+  if (!["all", "edit", "publish"].includes(stage)) {
+    throw new Error("--stage must be all, edit, or publish");
+  }
+  if (stage !== "all" && outDir === "") {
+    throw new Error("--stage needs --out <dir> to pass state between stages.");
+  }
+  const statePath = join(outDir, "sweep.json");
+
+  if (stage === "publish") {
+    if (!existsSync(statePath)) {
+      console.info("docs-sweep: nothing to publish");
+      return;
+    }
+    await publish(JSON.parse(readFileSync(statePath, "utf8")) as SweepState);
+    return;
+  }
+
+  const state = await edit({isPrintPrompt});
+  if (!state) {
+    return;
+  }
+  if (isDryRun) {
+    console.info(git(["diff", "HEAD", "--stat"]));
+    console.info(state.body);
+    return;
+  }
+  if (stage === "edit") {
+    writeFileSync(statePath, JSON.stringify(state));
+    console.info(`docs-sweep: ${state.kept.length} page(s) ready to publish`);
+    return;
+  }
+  await publish(state);
 };
 
 main().catch((error: unknown) => {

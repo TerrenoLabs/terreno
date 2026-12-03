@@ -1863,14 +1863,25 @@ jobs:
             set -euo pipefail
             curl https://cursor.com/install -fsS | bash
             echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+      # Three stages so the model's process never holds GITHUB_TOKEN: prepare and post use it;
+      # review runs the model under env -u GITHUB_TOKEN. State passes through /tmp/docs-check.
       - run:
-          name: Compare code changes with docs
+          name: Fetch the PR and build the docs check prompt
+          command: |
+            set -euo pipefail
+            mkdir -p /tmp/docs-check
+            bun scripts/docs-agent/check.ts --stage prepare --out /tmp/docs-check
+      - run:
+          name: Compare code changes with docs (no GitHub token)
           no_output_timeout: 15m
           command: |
             set -euo pipefail
             # shellcheck disable=SC1090
             source "$BASH_ENV"
-            bun scripts/docs-agent/check.ts
+            env -u GITHUB_TOKEN bun scripts/docs-agent/check.ts --stage review --out /tmp/docs-check
+      - run:
+          name: Post the docs check comment
+          command: bun scripts/docs-agent/check.ts --stage post --out /tmp/docs-check
 
   # Weekly docs sweep on master (scripts/docs-agent/sweep.ts): runs check:docs-code and the
   # docs audit, has an agent fix drift and update pages for code merged in the last 8 days,
@@ -1882,7 +1893,15 @@ jobs:
     steps:
       - run:
           name: Require docs sweep secrets
-          command: scripts/ci/validate-env.sh CURSOR_API_KEY GITHUB_TOKEN || { echo "Attach terreno-agentic and terreno-github-api."; exit 1; }
+          command: |
+            set -euo pipefail
+            missing=()
+            if [ -z "${CURSOR_API_KEY:-}" ]; then missing+=("CURSOR_API_KEY (terreno-agentic)"); fi
+            if [ -z "${GITHUB_TOKEN:-}" ]; then missing+=("GITHUB_TOKEN (terreno-github-api)"); fi
+            if [ ${#missing[@]} -ne 0 ]; then
+              echo "Missing required secrets: ${missing[*]}"
+              exit 1
+            fi
       - checkout
       - install_bun_and_deps
       # docs-audit reads ui's generated types, as the GitHub Actions job did.
@@ -1898,14 +1917,19 @@ jobs:
             set -euo pipefail
             curl https://cursor.com/install -fsS | bash
             echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+      # The edit stage runs the agent under env -u GITHUB_TOKEN; only publish holds the token.
       - run:
-          name: Sweep docs and open or update the docs-sweep PR
+          name: Sweep docs (no GitHub token)
           no_output_timeout: 45m
           command: |
             set -euo pipefail
             # shellcheck disable=SC1090
             source "$BASH_ENV"
-            bun scripts/docs-agent/sweep.ts
+            mkdir -p /tmp/docs-sweep
+            env -u GITHUB_TOKEN bun scripts/docs-agent/sweep.ts --stage edit --out /tmp/docs-sweep
+      - run:
+          name: Open or update the docs-sweep PR
+          command: bun scripts/docs-agent/sweep.ts --stage publish --out /tmp/docs-sweep
 
   # Risk-scored PR review by the terreno-approval-agent GitHub App (brewery approve).
   # Policy (.brewery.json, docs/approval-rubric.md) is read from origin/master, so a PR

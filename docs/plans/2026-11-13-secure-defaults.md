@@ -358,7 +358,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: a fresh clone now runs on `.env.example` values (Better Auth provider, replica-set URI) instead of the old tracked placeholders. The Playwright suite starts the backend with its own `env` block (`example-frontend/playwright.config.ts:187-200`) and never reads `.env`, so it is unaffected → no case
   - Docs: `docs/how-to/set-up-social-login.md` line on `example-backend/.env` says the file is created from the example
   - Test skills: terreno-backend-tests
-- [ ] **T15** — Generate new apps with enforce and run the example locally under enforce
+- [x] **T15** — Generate new apps with enforce and run the example locally under enforce
   - Depends on: T11, T17
   - Files: create-terreno-app/src/generate.ts, create-terreno-app/src/__tests__ (the scaffold tests and snapshots that cover the server and syncdb templates), example-frontend/playwright.config.ts, example-backend/.env.example, example-backend/src/server.ts, docs/how-to/create-a-terreno-app.md, changelog/unreleased/scaffold-secure-defaults.md
   - Criteria: the generated backend passes `secureDefaults: "enforce"` to `TerrenoApp` and sets `authOptions.profileWritableFields` to the fields its profile screen edits. The generated `createSyncDb` call sets `wipeOnSignOut: true`. `example-backend/.env.example` and the backend `webServer.env` block in `example-frontend/playwright.config.ts` set `TERRENO_SECURE_DEFAULTS=enforce`, and `example-backend/src/server.ts` sets `profileWritableFields` to the fields the example profile screen sends. The deployed example keeps whatever its environment sets (default `warn`).

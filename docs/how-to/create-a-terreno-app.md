@@ -110,6 +110,16 @@ Generated `@terreno/*` dependencies pin to `^<create-terreno-app version>` at sc
 
 `bun run sdk` runs the `api-sdk` script: `terreno-syncdb-codegen --schema $OPENAPI_URL --api-out ./store/apiSdk.ts` (default schema `http://localhost:4000/openapi.json`). Never edit `apiSdk.ts` by hand.
 
+### Secure defaults
+
+Generated apps start the backend with `secureDefaults: "enforce"` and the frontend syncdb store with `wipeOnSignOut: true`. In practice:
+
+- Request bodies over 1 MB are rejected.
+- A wildcard `corsOrigin` in production fails startup (generated apps list explicit web origins). Set `FRONTEND_URL` or `CORS_ORIGINS` to your web origin before you deploy.
+- `/auth/me` PATCH accepts only the `profileWritableFields` allowlist (`name`, `email`).
+
+To relax a check, change the option in `backend/src/server.ts`.
+
 ## 2. Install dependencies
 
 ```bash

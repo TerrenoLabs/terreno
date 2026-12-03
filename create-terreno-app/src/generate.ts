@@ -683,6 +683,9 @@ export const start = async (skipListen = false): Promise<express.Application> =>
     },
     rateLimit: isDeployed ? {trustProxy: 1} : false,
     legacyAuth: false,
+    // Self-service PATCH /auth/me may only change these fields.
+    authOptions: {profileWritableFields: ["name", "email"]},
+    secureDefaults: "enforce",
     skipListen,
     userModel: User,
   }).configure(AppConfiguration);
@@ -2551,6 +2554,7 @@ export const syncDb: SyncDb = createSyncDb({
   baseUrl,
   collections: SYNC_COLLECTIONS,
   name: SYNC_DB_NAME,
+  wipeOnSignOut: true,
 });
 
 /**

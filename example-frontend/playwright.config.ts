@@ -197,6 +197,7 @@ export default defineConfig({
         PORT: "4000",
         REFRESH_TOKEN_SECRET: process.env.REFRESH_TOKEN_SECRET ?? "e2e-refresh-secret-dev",
         SESSION_SECRET: process.env.SESSION_SECRET ?? "e2e-session-secret-dev",
+        TERRENO_SECURE_DEFAULTS: "enforce",
         TOKEN_ISSUER: process.env.TOKEN_ISSUER ?? "terreno-e2e",
         TOKEN_SECRET: process.env.TOKEN_SECRET ?? "e2e-token-secret-dev",
         ...(accountLinkingMode ? {AUTH_ACCOUNT_LINKING: accountLinkingMode} : {}),

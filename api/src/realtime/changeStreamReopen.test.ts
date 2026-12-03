@@ -142,6 +142,30 @@ describe("change stream reopen on registry change", () => {
     expect(streams[1].closed).toBe(false);
   });
 
+  it("logs a warning and still reopens when closing the previous stream fails", async () => {
+    const warnSpy = spyOn(logger, "warn");
+    try {
+      register(ModelA, "/reopenA");
+      watcher.startChangeStreamWatcher(createMockIo().io, {}, true);
+      streams[0].close = async (): Promise<void> => {
+        throw new Error("close boom");
+      };
+
+      register(ModelB, "/reopenB");
+      await waitUntil(() => watchSpy.mock.calls.length === 2, {label: "a second db.watch call"});
+      await waitUntil(
+        () =>
+          warnSpy.mock.calls.some((call) =>
+            String(call[0]).includes("Failed to close the previous change stream")
+          ),
+        {label: "the close failure warning"}
+      );
+      expect(streams[1].closed).toBe(false);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it("opens a stream when the first synced collection registers after start", async () => {
     watcher.startChangeStreamWatcher(createMockIo().io, {}, true);
     expect(watchSpy).toHaveBeenCalledTimes(0);

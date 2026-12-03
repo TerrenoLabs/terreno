@@ -134,6 +134,25 @@ describe("parseCursorSort", () => {
     expect(parseCursorSort({created: "descending"})).toEqual({direction: -1, field: "created"});
   });
 
+  it("treats a whitespace-only sort as _id ascending", () => {
+    expect(parseCursorSort("   ")).toEqual({direction: 1, field: "_id"});
+  });
+
+  it("rejects an object sort with an unknown direction", () => {
+    expect(() => parseCursorSort({created: "sideways"})).toThrow(
+      expect.objectContaining({code: "cursor-sort-unsupported"})
+    );
+  });
+
+  it("rejects a sort that is neither a string nor an object", () => {
+    expect(() => parseCursorSort(5)).toThrow(
+      expect.objectContaining({code: "cursor-sort-unsupported"})
+    );
+    expect(() => parseCursorSort(["calories"])).toThrow(
+      expect.objectContaining({code: "cursor-sort-unsupported"})
+    );
+  });
+
   it("rejects two fields with cursor-sort-unsupported", () => {
     expect(() => parseCursorSort("name -calories")).toThrow(
       expect.objectContaining({code: "cursor-sort-unsupported"})

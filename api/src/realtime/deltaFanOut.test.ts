@@ -255,6 +255,19 @@ describe("emitPayloadToAuthorizedRoom grouping", () => {
     expect(sockets[1].emit).toHaveBeenCalledTimes(1);
   });
 
+  it("does not group two full-user sockets whose user has no id", async () => {
+    const {addSocket, io, sockets} = makeFakeIo();
+    addSocket({fullUser: {email: "a@example.com"}});
+    addSocket({fullUser: {email: "b@example.com"}});
+    const read = mock(() => true);
+
+    await run(io, makeEntry([read]), () => ({ok: true}));
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(sockets[0].emit).toHaveBeenCalledTimes(1);
+    expect(sockets[1].emit).toHaveBeenCalledTimes(1);
+  });
+
   it("never shares a group between token-only sockets with the same id but different admin claims", async () => {
     const {addSocket, io, sockets} = makeFakeIo();
     addSocket({token: {admin: true, id: "u1"}});

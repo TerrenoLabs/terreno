@@ -411,7 +411,9 @@ export const extractShaMarker = (body: string | null | undefined): string | null
   return end === -1 ? null : body.slice(start + CHECK_SHA_MARKER_PREFIX.length, end).trim();
 };
 
-const cell = (value: string): string => value.replace(/\|/g, "\\|").replace(/\n+/g, " ");
+/** A Markdown table cell: backslashes first, then pipes, so `a\|b` cannot reopen a column. */
+const cell = (value: string): string =>
+  value.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\n+/g, " ");
 
 export const renderCheckComment = ({
   candidates,

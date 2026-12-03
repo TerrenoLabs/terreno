@@ -1870,18 +1870,32 @@ jobs:
           command: |
             set -euo pipefail
             mkdir -p /tmp/docs-check
-            bun scripts/docs-agent/check.ts --stage prepare --out /tmp/docs-check
+            bun scripts/docs-agent/check.ts --stage prepare --out /tmp/docs-check || {
+              echo "docs-check could not prepare (advisory; not failing the build)"
+              exit 0
+            }
       - run:
           name: Compare code changes with docs (no GitHub token)
-          no_output_timeout: 15m
+          no_output_timeout: 5m
           command: |
             set -euo pipefail
             # shellcheck disable=SC1090
             source "$BASH_ENV"
-            env -u GITHUB_TOKEN bun scripts/docs-agent/check.ts --stage review --out /tmp/docs-check
+            # Advisory: a failure or hang here never fails the build (timeout is below the
+            # step's no_output_timeout plus the agent's own 10 min limit).
+            timeout 12m env -u GITHUB_TOKEN bun scripts/docs-agent/check.ts --stage review --out /tmp/docs-check || {
+              echo "docs-check review produced no verdict (advisory; not failing the build)"
+              exit 0
+            }
       - run:
           name: Post the docs check comment
-          command: bun scripts/docs-agent/check.ts --stage post --out /tmp/docs-check
+          command: |
+            set -euo pipefail
+            # A skipped PR or a review with no result posts nothing; the script exits 0 either way.
+            timeout 5m bun scripts/docs-agent/check.ts --stage post --out /tmp/docs-check || {
+              echo "docs-check could not post (advisory; not failing the build)"
+              exit 0
+            }
 
   # Weekly docs sweep on master (scripts/docs-agent/sweep.ts): runs check:docs-code and the
   # docs audit, has an agent fix drift and update pages for code merged in the last 8 days,

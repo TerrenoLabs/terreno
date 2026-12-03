@@ -300,4 +300,6 @@ main().catch((error: unknown) => {
   console.error(
     `docs-check: no verdict (${redactSecrets(message, [process.env.GITHUB_TOKEN, process.env.CURSOR_API_KEY])})`
   );
+  // Exit now: a killed agent must not keep the step alive.
+  process.exit(0);
 });

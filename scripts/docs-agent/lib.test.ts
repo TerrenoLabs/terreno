@@ -394,6 +394,15 @@ describe("sticky comment", () => {
     expect(body).toContain("| `docs/reference/api.md` | Removes a\\|b option | Drop it. |");
     expect(body).toContain("with `docs/reference/api.md`.");
   });
+
+  test("escapes backslashes before pipes so a cell cannot break the table", () => {
+    const body = renderCheckComment({
+      candidates: [],
+      headSha: "abc",
+      result: {findings: [{doc: "d.md", reason: "a\\|b", suggestion: "s"}], summary: "x"},
+    });
+    expect(body).toContain("| `d.md` | a\\\\\\|b | s |");
+  });
 });
 
 describe("sweep helpers", () => {

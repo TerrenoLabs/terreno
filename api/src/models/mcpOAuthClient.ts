@@ -29,6 +29,10 @@ const mcpOAuthClientSchema = new mongoose.Schema<McpOAuthClientDocument, McpOAut
       description: "SHA-256 hash of the confidential client secret. Unset for public clients",
       type: String,
     },
+    dynamicallyRegistered: {
+      description: "True for a client created by POST /oauth/register. Counts toward its caps",
+      type: Boolean,
+    },
     grantTypes: {
       description: "OAuth grant types the client may use",
       type: [String],

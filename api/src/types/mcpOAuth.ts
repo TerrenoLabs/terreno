@@ -23,6 +23,8 @@ export interface McpOAuthClientDocument extends mongoose.Document {
   /** SHA-256 hash of the client secret. Set only for confidential clients. */
   clientSecretHash?: string;
   created: Date;
+  /** True when the client came from `POST /oauth/register`. */
+  dynamicallyRegistered?: boolean;
   grantTypes: string[];
   redirectUris: string[];
   responseTypes: string[];

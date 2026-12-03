@@ -39,9 +39,11 @@ const messageText = (message: Pick<HarnessMessageDocument, "parts">): string =>
   message.parts.map((part) => (part.type === "text" ? part.text : JSON.stringify(part))).join("");
 
 /**
- * Estimate the tokens of the next request from the stored history. Uses the last LLM
- * span's `inputTokens` from the newest assistant message still in the history; a boundary
- * placed after that request makes the figure stale, so everything is estimated by size.
+ * Estimate the tokens of the next request from the stored history. Uses the `inputTokens`
+ * of the agent request that wrote the newest assistant message still in the history; a
+ * boundary placed after that request makes the figure stale, so everything is estimated by
+ * size. Child tasks such as compaction share the turn's trace, so only spans under the
+ * turn's own root span count.
  */
 export const estimateHistoryTokens = async ({
   boundary,
@@ -60,10 +62,23 @@ export const estimateHistoryTokens = async ({
   if (!lastAssistant?.turnTaskId) {
     return estimateContextTokens({texts: allTexts});
   }
+  // A boundary in an older conversation of a fork chain predates every message after the fork.
+  const isBoundaryNewer =
+    boundary !== undefined &&
+    String(boundary.conversationId) === String(lastAssistant.conversationId) &&
+    boundary.seq > lastAssistant.seq;
+  if (isBoundaryNewer) {
+    return estimateContextTokens({texts: allTexts});
+  }
   const turn = await models.task.findOneOrNone({_id: lastAssistant.turnTaskId});
   const [span] = turn
     ? await models.span
-        .find({kind: "LLM", traceId: turn.traceId, "usage.inputTokens": {$exists: true}})
+        .find({
+          kind: "LLM",
+          parentSpanId: turn.rootSpanId,
+          traceId: turn.traceId,
+          "usage.inputTokens": {$exists: true},
+        })
         .sort({_id: -1})
         .limit(1)
     : [];

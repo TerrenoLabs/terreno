@@ -1,6 +1,6 @@
 # Durable agent harness, Phase 3: long context
 
-**Status:** approved 2026-12-02
+**Status:** Complete (PR #1779)
 **Parent IP:** [durable-agent-harness.md](./durable-agent-harness.md) (approved; this file details its Phase 3)
 **Issue:** #1503
 **Branch:** `durable-agent-harness-long-context` (one PR)
@@ -209,7 +209,7 @@ None — no UI.
   - Depends on: T7
   - Files: ai/src/harness/documents.ts, ai/src/harness/documents.test.ts, ai/src/harness/models/harnessDoc.ts, ai/src/harness/commit.ts, ai/src/harness/runtime.ts, ai/src/harness/agentLoop.ts, ai/src/harness/harness.ts, ai/src/harness/registry.ts, ai/src/harness/events.ts, ai/src/types/harness.ts
   - Build: `defineDoc<T>({kind, version, scope: "conversation" | "task", history: "latest" | "rewindable", fork: "asOf" | "current" | "fresh", initial: () => T, schema: z.ZodType<T>})`, listed in `Harness.open({registry})`. Model `HarnessDoc {kind, version, scopeId, value, seq, updated}`, unique `(kind, scopeId)`.
-    - Phases: `rt.commit({…, docs: async (tx) => {…}})`, where `tx.doc(Def, scopeId)` returns `{get(): T; set(value: T): void; update(fn: (v: T) => T): void}`. Writes validate against `schema` and land in the commit's transaction.
+    - Phases: `rt.commit({…, docs: async (tx) => {…}})`, where `tx.doc(Def, scopeId)` returns `{get(): T; set(value: T): void; update(fn: (v: T) => T): void}`. Writes validate against `schema` and land in the commit's transaction. *Changed from plan:* phases use async `tx.load(Def, scopeId)` (which loads the committed value so `get` can stay synchronous) alongside `tx.doc` for blind `set`; tools use `api.loadDoc`. See `docs/reference/ai-harness.md` (Document updates).
     - Tools: `api.doc(Def, scopeId)` returns the same shape; writes are staged and applied in the tool task's completion commit (the commit that records the tool result).
     - Reads outside a commit: `rt.readDoc(Def, scopeId)`, `harness.docState(Def, scopeId)`, and `readDoc` on the section/hook API.
     - Event `doc.updated {kind, scopeId, seq}` in the same transaction.

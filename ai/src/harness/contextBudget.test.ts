@@ -1,5 +1,8 @@
 import {describe, expect, it} from "bun:test";
-import {estimateContextTokens} from "./contextBudget";
+import mongoose from "mongoose";
+import type {HarnessMessageDocument} from "../types/harness";
+import type {HarnessModels} from "./commit";
+import {estimateContextTokens, estimateHistoryTokens} from "./contextBudget";
 import {
   defineAgent,
   type HarnessModelRef,
@@ -55,5 +58,131 @@ describe("defineAgent context options", () => {
 
   it("accepts a reserve below the window", () => {
     expect(() => agentWithContext({contextWindow: 100_000, reserveTokens: 1000})).not.toThrow();
+  });
+});
+
+interface StubSpan {
+  parentSpanId: mongoose.Types.ObjectId;
+  traceId: mongoose.Types.ObjectId;
+  usage: {inputTokens: number};
+}
+
+const CONVERSATION_ID = new mongoose.Types.ObjectId();
+const TRACE_ID = new mongoose.Types.ObjectId();
+const TURN = {
+  _id: new mongoose.Types.ObjectId(),
+  rootSpanId: new mongoose.Types.ObjectId(),
+  traceId: TRACE_ID,
+};
+
+const message = ({
+  conversationId = CONVERSATION_ID,
+  role,
+  seq,
+  text,
+  turnTaskId,
+}: {
+  conversationId?: mongoose.Types.ObjectId;
+  role: "assistant" | "system" | "user";
+  seq: number;
+  text: string;
+  turnTaskId?: mongoose.Types.ObjectId;
+}): HarnessMessageDocument =>
+  ({
+    conversationId,
+    parts: [{text, type: "text"}],
+    role,
+    seq,
+    turnTaskId,
+  }) as HarnessMessageDocument;
+
+/** Stub models: the turn task and LLM spans, newest last, matched on parentSpanId and traceId. */
+const stubModels = (spans: StubSpan[]): HarnessModels =>
+  ({
+    span: {
+      find: (filter: {
+        parentSpanId?: mongoose.Types.ObjectId;
+        traceId: mongoose.Types.ObjectId;
+      }) => {
+        const matches = spans
+          .filter(
+            (span) =>
+              String(span.traceId) === String(filter.traceId) &&
+              (filter.parentSpanId === undefined ||
+                String(span.parentSpanId) === String(filter.parentSpanId))
+          )
+          .reverse();
+        return {sort: () => ({limit: (count: number) => matches.slice(0, count)})};
+      },
+    },
+    task: {
+      findOneOrNone: async ({_id}: {_id: mongoose.Types.ObjectId}) =>
+        String(_id) === String(TURN._id) ? TURN : null,
+    },
+  }) as unknown as HarnessModels;
+
+describe("estimateHistoryTokens", () => {
+  const agentSpan: StubSpan = {
+    parentSpanId: TURN.rootSpanId,
+    traceId: TRACE_ID,
+    usage: {inputTokens: 5000},
+  };
+  const history = [
+    message({role: "user", seq: 10, text: "x".repeat(40)}),
+    message({role: "assistant", seq: 11, text: "y".repeat(40), turnTaskId: TURN._id}),
+    message({role: "user", seq: 12, text: "z".repeat(40)}),
+  ];
+
+  it("adds the agent request's input tokens to the messages since its reply", async () => {
+    const estimate = await estimateHistoryTokens({history, models: stubModels([agentSpan])});
+    expect(estimate).toBe(5000 + 20);
+  });
+
+  it("ignores a newer LLM span from a child task on the same trace", async () => {
+    const summarizerSpan: StubSpan = {
+      parentSpanId: new mongoose.Types.ObjectId(),
+      traceId: TRACE_ID,
+      usage: {inputTokens: 90_000},
+    };
+    const estimate = await estimateHistoryTokens({
+      history,
+      models: stubModels([agentSpan, summarizerSpan]),
+    });
+    expect(estimate).toBe(5000 + 20);
+  });
+
+  it("estimates by size when the boundary was placed after the agent request", async () => {
+    const boundary = message({role: "system", seq: 13, text: "s".repeat(40)});
+    const estimate = await estimateHistoryTokens({
+      boundary,
+      history,
+      models: stubModels([{...agentSpan, usage: {inputTokens: 90_000}}]),
+    });
+    expect(estimate).toBe(40);
+  });
+
+  it("keeps the reported figure when the boundary predates the agent request", async () => {
+    const boundary = message({role: "system", seq: 9, text: "s".repeat(40)});
+    const estimate = await estimateHistoryTokens({
+      boundary,
+      history,
+      models: stubModels([agentSpan]),
+    });
+    expect(estimate).toBe(5000 + 20);
+  });
+
+  it("keeps the reported figure when the boundary is in an older conversation of a fork chain", async () => {
+    const boundary = message({
+      conversationId: new mongoose.Types.ObjectId(),
+      role: "system",
+      seq: 50,
+      text: "s".repeat(40),
+    });
+    const estimate = await estimateHistoryTokens({
+      boundary,
+      history,
+      models: stubModels([agentSpan]),
+    });
+    expect(estimate).toBe(5000 + 20);
   });
 });

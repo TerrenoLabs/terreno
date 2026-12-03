@@ -176,7 +176,7 @@ Detailed plan: [durable-agent-harness-durable-chat.md](../implementationPlans/du
 - [x] **Task 4.0**: Human gate — `GptHistory` migration strategy → **one-shot migration** script at deploy (decided 2026-10-02)
 - [ ] **Task 4.1**: `/gpt/prompt` on the harness; history mapping
 - [ ] **Task 4.2**: Steering, foreground/background abort, `viewState` over SSE
-- [ ] **Task 4.3**: rtk `useHarnessConversation` SSE hook + `GPTChat` adapter in example-frontend
+- [ ] **Task 4.3**: `useGptConversation` hook in `@terreno/syncdb/react` + `GPTChat` Stop/send-while-streaming in example-frontend
 
 Acceptance: kill backend mid-chat, reconnect resumes; two browsers see the same view (Playwright, screenshots).
 

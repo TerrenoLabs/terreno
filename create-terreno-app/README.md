@@ -39,6 +39,7 @@ See [Track errors with Sentry or GlitchTip](https://github.com/TerrenoLabs/terre
 | `appName` (positional) | yes | kebab-case directory and package name |
 | `--display-name` | unless `--yes` | derived from `appName` when `--yes` |
 | `--description` | no | empty |
+| `--minimal` | no | omit the `Todo` example: no Todo files, `SYNC_COLLECTIONS` empty, no `sync-sdk` script, welcome home tab |
 | `--mcp` | no | write a backend-only MCP server (no frontend); see `docs/how-to/create-an-mcp-server.md` |
 | `--mcp-server-url` | no | hosted Terreno MCP URL |
 | `--yes` | no | off |

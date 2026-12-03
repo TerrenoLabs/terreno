@@ -58,6 +58,7 @@ export const runCli = (options: RunCliOptions = {}): RunCliResult => {
     description: parsed.description,
     mcp: parsed.mcp,
     mcpServerUrl: parsed.mcpServerUrl,
+    minimal: parsed.minimal,
     parentDir: cwd,
   });
 

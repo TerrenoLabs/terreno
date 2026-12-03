@@ -36,6 +36,8 @@ export interface ParsedCliArgs {
   /** Write the backend-only MCP server scaffold instead of the full app. */
   mcp: boolean;
   mcpServerUrl?: string;
+  /** Omit the `Todo` example from the full app scaffold. */
+  minimal: boolean;
   yes: boolean;
 }
 
@@ -131,6 +133,7 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
   let appName: string | undefined;
   let expo = false;
   let mcp = false;
+  let minimal = false;
   let yes = false;
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -143,6 +146,11 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
 
     if (token === "--mcp") {
       mcp = true;
+      continue;
+    }
+
+    if (token === "--minimal") {
+      minimal = true;
       continue;
     }
 
@@ -213,6 +221,7 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
     expoPlatforms: expoFlags.platforms,
     mcp,
     mcpServerUrl: values.get("--mcp-server-url"),
+    minimal,
     yes,
   };
 };

@@ -82,6 +82,7 @@ describe("template server.ts registration", () => {
     return res.body.token as string;
   };
 
+  // terreno:example-start
   it("mounts the owner-scoped /todos route", async () => {
     const token = await signUp("todo-owner", false);
     const created = await supertest(baseUrl)
@@ -120,4 +121,16 @@ describe("template server.ts registration", () => {
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body.data)).toBe(true);
   });
+  // terreno:example-end
+  // terreno:minimal-start
+  // it("lists Users in the admin config", async () => {
+  //   const token = await signUp("admin", true);
+  //   const res = await supertest(baseUrl)
+  //     .get("/admin/config")
+  //     .set("authorization", `Bearer ${token}`);
+  //   expect(res.status).toBe(200);
+  //   const models = res.body.models as {displayName: string}[];
+  //   expect(models.map((model) => model.displayName)).toContain("Users");
+  // });
+  // terreno:minimal-end
 });

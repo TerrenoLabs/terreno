@@ -148,7 +148,10 @@ describe("scaffold frontend and root template source", () => {
     const expected = [
       ...listFiles(join(TEMPLATE, "root")),
       ...listFiles(join(TEMPLATE, "backend")).map((p) => `backend/${p}`),
-      ...listFiles(join(TEMPLATE, "frontend")).map((p) => `frontend/${p}`),
+      ...listFiles(join(TEMPLATE, "frontend"))
+        // Minimal-only sources are template-only: no variant ships them as they are.
+        .filter((p) => !p.startsWith("minimal/"))
+        .map((p) => `frontend/${p}`),
     ].sort();
     const actual = generate()
       .map((f) => f.path)

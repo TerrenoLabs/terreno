@@ -6,12 +6,20 @@ import {
 } from "@terreno/syncdb";
 import {baseUrl} from "@terreno/syncdb/config";
 import {betterAuthClient} from "@/lib/betterAuth";
+// terreno:example-start
 import {SYNC_COLLECTIONS as SDK_SYNC_COLLECTIONS} from "@/store/syncDbSdk";
+// terreno:example-end
 
 export const SYNC_DB_NAME = "terreno-template-app";
 
+// terreno:example-start
 /** Synced collections come from the generated store/syncDbSdk.ts (`bun run sync-sdk`). */
 export const SYNC_COLLECTIONS: string[] = [...SDK_SYNC_COLLECTIONS];
+// terreno:example-end
+// terreno:minimal-start
+// /** Add a synced collection here (and run `bun run sync-sdk`) when a model gains `syncPlugin`. */
+// export const SYNC_COLLECTIONS: string[] = [];
+// terreno:minimal-end
 
 /**
  * Shared by the sync client and the request client (store/apiClient.ts) so both send the same

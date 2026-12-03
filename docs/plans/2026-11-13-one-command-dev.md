@@ -398,7 +398,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-frontend-tests, terreno-test-setup, terreno-ui, terreno-data-fetching
   - Docs: none here (see T13).
 
-- [ ] **T12** — Generate the scaffold without the `Todo` example with `--minimal`
+- [x] **T12** — Generate the scaffold without the `Todo` example with `--minimal`
   - Depends on: T11, T3
   - Ordering note: T1–T3 also write `cli/src/help.ts` and `docs/reference/cli.md`
   - Files: create-terreno-app/src/generate.ts, create-terreno-app/src/template.ts, create-terreno-app/src/writeScaffold.ts, create-terreno-app/src/cli.ts, create-terreno-app/scripts/buildTemplate.ts, create-terreno-app/template/example.json (the list of Todo-only files), create-terreno-app/template/backend/src/server.ts, create-terreno-app/template/backend/src/scripts/seed.ts, create-terreno-app/template/frontend/store/syncdb.ts, create-terreno-app/src/__tests__/generate.test.ts, create-terreno-app/src/__tests__/cli.test.ts, create-terreno-app/src/__tests__/generatedApp.compile.test.ts, cli/src/commands/bootstrap.ts, cli/src/commands.test.ts, cli/src/help.ts, create-terreno-app/README.md, docs/reference/create-terreno-app.md, docs/reference/cli.md

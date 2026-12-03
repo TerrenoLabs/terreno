@@ -12,7 +12,9 @@ import {
 import mongoose from "mongoose";
 
 import {access} from "../access";
+// terreno:example-start
 import {Todo} from "../models/todo";
+// terreno:example-end
 import {User} from "../models/user";
 import {buildBetterAuthConfig} from "../utils/betterAuthConfig";
 import {connectToMongoDB} from "../utils/database";
@@ -32,7 +34,9 @@ const SEED_USERS = [
   },
 ];
 
+// terreno:example-start
 const SEED_TODO_TITLES = ["Try the todo list", "Add your own todo"];
+// terreno:example-end
 
 const seedSteps: SeedStep[] = [
   {
@@ -121,6 +125,7 @@ const seedSteps: SeedStep[] = [
       }
     },
   },
+  // terreno:example-start
   {
     description: "Create two starter todos for test@example.com when it has none",
     name: "todos",
@@ -150,6 +155,7 @@ const seedSteps: SeedStep[] = [
       }
     },
   },
+  // terreno:example-end
 ];
 
 const main = async (): Promise<void> => {

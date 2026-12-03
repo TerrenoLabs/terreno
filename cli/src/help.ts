@@ -104,6 +104,7 @@ Options:
   --description <text>
   --mcp-url <url>
   --terreno-path <checkout>    Pack compiled checkout packages for unpublished Terreno versions (app and mcp)
+  --minimal                    Omit the Todo example: no Todo files, no synced collections (app only)
   --bundle-id <id>             iOS bundle identifier and Android package (app only)
   --expo                       Sign in to Expo, create the EAS project, set up build credentials (app only)
   --expo-account <name>        Expo account that owns the EAS project

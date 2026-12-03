@@ -22,7 +22,7 @@ dependencies pin `^<create-terreno-app version>`.
 ## CLI
 
 ```bash
-bunx create-terreno-app <appName> --display-name <string> [--description <string>] [--mcp-server-url <url>] [--yes]
+bunx create-terreno-app <appName> --display-name <string> [--description <string>] [--mcp-server-url <url>] [--minimal] [--yes]
   [--bundle-id <id>] [--expo [--expo-account <name>] [--expo-platform <ios|android|all>]]
 ```
 
@@ -32,6 +32,7 @@ bunx create-terreno-app <appName> --display-name <string> [--description <string
 | `--display-name` | unless `--yes` | derived from `appName` when `--yes` |
 | `--description` | no | empty |
 | `--mcp-server-url` | no | hosted Terreno MCP URL |
+| `--minimal` | no | omit the `Todo` example (no Todo files, empty `SYNC_COLLECTIONS`, no `sync-sdk` script, welcome home tab) |
 | `--yes` | no | off |
 | `--bundle-id` | no | unset. Written as `ios.bundleIdentifier` and `android.package` in `frontend/app.json`. Dot-separated letters and digits, each part starting with a letter |
 | `--expo` | no | off. Runs the [Expo setup](#expo-setup) after writing files |

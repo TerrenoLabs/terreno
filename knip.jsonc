@@ -580,6 +580,7 @@
         "app/**/*.tsx!",
         "constants/**/*.ts!",
         "lib/**/*.ts!",
+        "minimal/**/*.tsx!",
         "store/**/*.ts!",
         "utils/**/*.ts!",
         "metro.config.js!"

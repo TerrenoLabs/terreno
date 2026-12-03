@@ -28,6 +28,8 @@ export interface BootstrapArgs {
   bundleId?: string;
   description?: string;
   mcpServerUrl?: string;
+  /** Omit the `Todo` example: no Todo files, no synced collections, a welcome home tab. */
+  minimal?: boolean;
 }
 
 const APP_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;

@@ -1,4 +1,4 @@
-import {AdminApp} from "@terreno/admin-backend";
+import {AdminApp, type AdminModelConfig} from "@terreno/admin-backend";
 import {
   AccountSecurityApp,
   AuditApp,
@@ -14,11 +14,15 @@ import {HealthApp} from "@terreno/api-health";
 import type express from "express";
 import mongoose from "mongoose";
 import {access} from "./access";
+// terreno:example-start
 import {todoRouter} from "./api/todos";
+// terreno:example-end
 import {userRouter} from "./api/users";
 import {AppConfiguration} from "./models/appConfiguration";
 import {organizationSettingsSchema} from "./models/organizationSettings";
+// terreno:example-start
 import {Todo} from "./models/todo";
+// terreno:example-end
 import {User} from "./models/user";
 import "./types/models/organizationSettingsTypes";
 import {buildBetterAuthConfig, getWebOrigins} from "./utils/betterAuthConfig";
@@ -69,8 +73,29 @@ export const start = async (skipListen = false): Promise<express.Application> =>
   // action writes a security AuditEvent.
   terraApp.register(new AuditApp()).register(new AccountSecurityApp({accessControl: access}));
 
+  // terreno:example-start
+  terraApp.register(todoRouter);
+  // terreno:example-end
+
+  const adminModels: AdminModelConfig[] = [
+    {
+      displayName: "Users",
+      listFields: ["email", "name", "admin", "created"],
+      model: User,
+      routePath: "/users",
+    },
+  ];
+  // terreno:example-start
+  adminModels.push({
+    displayName: "Todos",
+    listFields: ["title", "completed", "ownerId", "created"],
+    // Registered-name lookup: the String _id model is not assignable to AdminApp's Model<any>.
+    model: mongoose.model(Todo.modelName),
+    routePath: "/todos",
+  });
+  // terreno:example-end
+
   return terraApp
-    .register(todoRouter)
     .register(userRouter)
     .register(
       new HealthApp({
@@ -88,21 +113,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
     )
     .register(
       new AdminApp({
-        models: [
-          {
-            displayName: "Users",
-            listFields: ["email", "name", "admin", "created"],
-            model: User,
-            routePath: "/users",
-          },
-          {
-            displayName: "Todos",
-            listFields: ["title", "completed", "ownerId", "created"],
-            // Registered-name lookup: the String _id model is not assignable to AdminApp's Model<any>.
-            model: mongoose.model(Todo.modelName),
-            routePath: "/todos",
-          },
-        ],
+        models: adminModels,
       })
     )
     .register(

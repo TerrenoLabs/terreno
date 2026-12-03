@@ -37,7 +37,7 @@ describe("template frontend todos wiring", () => {
   it("takes SYNC_COLLECTIONS from the generated file instead of an empty list", () => {
     const source = read("store/syncdb.ts");
     expect(source).toContain("syncDbSdk");
-    expect(source).not.toContain("SYNC_COLLECTIONS: string[] = []");
+    expect(source).not.toMatch(/^export const SYNC_COLLECTIONS: string\[\] = \[\];/m);
   });
 
   it("tags every interactive element with the documented testIDs", () => {

@@ -35,7 +35,7 @@ terreno generate rest-cli --schema http://localhost:4000/openapi.json --out ./to
 | `generate screen` | UI screen (`--name`, `--type list\|detail\|form\|empty`) |
 | `generate form` | Form fields (`--field name:type:required:label=Label`) |
 | `generate admin` | Admin install snippets (`--model Model:/path:Display:field,field`) |
-| `bootstrap app` | Full-stack app files (`--name`, `--display-name`, `--dir`, `--description`, `--mcp-url`, `--terreno-path <checkout>`, `--bundle-id`, `--expo`, `--expo-account`, `--expo-platform`) |
+| `bootstrap app` | Full-stack app files (`--name`, `--display-name`, `--dir`, `--description`, `--mcp-url`, `--terreno-path <checkout>`, `--minimal` (omit the `Todo` example), `--bundle-id`, `--expo`, `--expo-account`, `--expo-platform`) |
 | `bootstrap mcp` | Backend-only MCP server files, no frontend (`--name`, `--display-name`, `--dir`, `--description`, `--mcp-url`, `--terreno-path <checkout>`; the Expo flags are app only) |
 | `bootstrap rules` | Editor AI rules only (`--packages api,ui`) |
 | `validate schema --file` | Check a Mongoose schema against conventions |

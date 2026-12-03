@@ -1,6 +1,8 @@
 import {describe, expect, it} from "bun:test";
 import mongoose from "mongoose";
+// terreno:example-start
 import {Todo} from "../models/todo";
+// terreno:example-end
 import {User} from "../models/user";
 
 const runSeed = async (): Promise<number> => {
@@ -20,11 +22,13 @@ const runSeed = async (): Promise<number> => {
 };
 
 describe("template seed", () => {
-  it("creates two todos for test@example.com and is idempotent", async () => {
+  it("creates the development users and is idempotent", async () => {
     expect(await runSeed()).toBe(0);
     expect(await runSeed()).toBe(0);
     const user = await User.findByEmail("test@example.com");
     expect(user).not.toBeNull();
+    // terreno:example-start
     expect(await Todo.collection.countDocuments({ownerId: user?._id as never})).toBe(2);
+    // terreno:example-end
   }, 120_000);
 });

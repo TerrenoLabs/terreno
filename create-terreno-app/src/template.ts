@@ -1,4 +1,5 @@
 import type {BootstrapArgs} from "./generate.js";
+import {resolveMarkers, selectVariant} from "./minimal.js";
 import templateJson from "./template.generated.json" with {type: "json"};
 
 export interface TemplateFile {
@@ -89,7 +90,8 @@ export const renderTemplateFile = ({
   if (text === undefined) {
     throw new Error(`Template file not found: ${path}`);
   }
-  return applyTokens({args, path, text: transform ? transform(text) : text});
+  const resolved = resolveMarkers({minimal: args.minimal === true, text});
+  return applyTokens({args, path, text: transform ? transform(resolved) : resolved});
 };
 
 /** Every template file under a top-level directory (e.g. `backend`), tokens substituted. */
@@ -100,7 +102,6 @@ export const renderTemplateDir = ({
   args: BootstrapArgs;
   dir: string;
 }): TemplateFile[] =>
-  Object.keys(TEMPLATE_FILES)
-    .filter((path) => path.startsWith(`${dir}/`))
-    .sort()
-    .map((path) => ({content: applyTokens({args, path, text: TEMPLATE_FILES[path]}), path}));
+  selectVariant({files: TEMPLATE_FILES, minimal: args.minimal === true})
+    .filter(({path}) => path.startsWith(`${dir}/`))
+    .map(({content, path}) => ({content: applyTokens({args, path, text: content}), path}));

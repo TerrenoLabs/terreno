@@ -8,6 +8,7 @@ import {
   escapeMaestroRegex,
   findRoleCheckFailure,
   type HierarchyNode,
+  isLaunchFailure,
   parseAndroidCheckArgs,
   parseGenerateArgs,
   parseHierarchyOutput,
@@ -411,5 +412,28 @@ describe("hierarchy output", () => {
 
   it("fails when there is no tree", () => {
     expect(() => parseHierarchyOutput("device offline")).toThrow("printed no JSON tree");
+  });
+});
+
+describe("isLaunchFailure", () => {
+  const crashed = [
+    "Open terreno://dev/AttachmentPreview?story=Empty&theme=light&reducedMotion=1... COMPLETED",
+    "Assert that id: demo-preview-root is visible... FAILED",
+  ].join("\n");
+
+  it("spots a flow whose story root never appeared", () => {
+    expect(isLaunchFailure({output: crashed, status: 1})).toBe(true);
+  });
+
+  it("ignores a flow that failed after the story opened", () => {
+    const stepFailed = [
+      "Assert that id: demo-preview-root is visible... COMPLETED",
+      'Assert that ".*Edit.*" is visible... FAILED',
+    ].join("\n");
+    expect(isLaunchFailure({output: stepFailed, status: 1})).toBe(false);
+  });
+
+  it("ignores a passing flow", () => {
+    expect(isLaunchFailure({output: crashed, status: 0})).toBe(false);
   });
 });

@@ -595,7 +595,11 @@ container and runs the whole catalog, one `--shard` per container. How to run it
   web golden records. A screenshot taken after the steps would catch spinners, pressed states,
   and open modals. On native, `DemoPreviewFrame` mounts `demo-preview-root` only after the
   Nunito, Titillium Web, and signature fonts load (`demo/previewFonts.ts`). Otherwise the first
-  frame can paint in the system font and the golden flakes.
+  frame can paint in the system font and the golden flakes. The test APK (`APPIUM_CI=true`)
+  turns off Android's default focus highlight, which would otherwise outline the first
+  focusable view of any story that runs after a `type` step. When a flow fails before
+  `demo-preview-root` appears (the app crashed while starting or the link never opened it),
+  the runner launches it once more and records a warning on the story.
 - **Steps.** React Native exposes `testID` as the Android `resource-id` and `accessibilityLabel`
   as `content-desc`. Maestro `text` selectors match either text or `content-desc`, and they are
   full-match regexes, so catalog text is regex-escaped.

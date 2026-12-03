@@ -48,6 +48,7 @@ import {
   findRoleCheckFailure,
   GENERATED_MANIFEST,
   type HierarchyNode,
+  isLaunchFailure,
   parseAndroidCheckArgs,
   parseHierarchyOutput,
   selectAndroidStories,
@@ -235,18 +236,27 @@ const checkStory = ({
   mkdirSync(logDir, {recursive: true});
   // Maestro runs inside logDir so a screenshot written relative to its working directory (no
   // artifacts bundle) still lands where collectScreenshot looks.
-  const flow = run({
-    args: [
-      ...maestroArgs(device),
-      "test",
-      "--no-reinstall-driver",
-      "--test-output-dir",
-      logDir,
-      join(GENERATED_DIR, plan.flow),
-    ],
-    command: "maestro",
-    cwd: logDir,
-  });
+  const runFlow = (): {output: string; status: number} =>
+    run({
+      args: [
+        ...maestroArgs(device),
+        "test",
+        "--no-reinstall-driver",
+        "--test-output-dir",
+        logDir,
+        join(GENERATED_DIR, plan.flow),
+      ],
+      command: "maestro",
+      cwd: logDir,
+    });
+  const launchWarnings: string[] = [];
+  let flow = runFlow();
+  if (isLaunchFailure(flow)) {
+    // The story never ran, so a second launch is a fresh attempt, not a retry of a failed check.
+    writeFileSync(join(logDir, "maestro-first-launch.log"), flow.output);
+    launchWarnings.push("app did not open the story on the first launch; retried once");
+    flow = runFlow();
+  }
   writeFileSync(join(logDir, "maestro.log"), flow.output);
   const interactionErrors =
     flow.status === 0
@@ -261,7 +271,7 @@ const checkStory = ({
     interaction: checkStatus({errors: interactionErrors, ran: true}),
     render: renderStatus({flowPassed: flow.status === 0, screenshotFound}),
     visual: checkStatus({errors: visual.errors, ran: true}),
-    warnings: [...plan.roleWarnings, ...visual.warnings],
+    warnings: [...launchWarnings, ...plan.roleWarnings, ...visual.warnings],
   };
 };
 

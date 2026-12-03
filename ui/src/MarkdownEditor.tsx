@@ -33,12 +33,13 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   const {width} = useWindowDimensions();
   const isDesktop = isSupportedDesktopWidth({width});
 
-  // Side by side, a zero basis splits the row evenly. Stacked, it would collapse each pane to zero
-  // height under a parent with no set height (native layout does not fall back to content height).
+  // Side by side, a zero basis splits the row evenly and the panes stretch to match. Stacked, a
+  // zero basis (flex: 1) collapses each pane under a parent with no set height, because native
+  // layout does not fall back to content height, so stacked panes take their height directly.
   const paneStyle = isDesktop ? {flexBasis: 0} : {};
 
   const paneContainerStyle = {
-    flex: 1,
+    ...(isDesktop ? {flex: 1} : {}),
     height: maxHeight,
     maxHeight,
     minHeight: MIN_PANE_HEIGHT,

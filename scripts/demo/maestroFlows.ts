@@ -178,6 +178,18 @@ const targetSelector = (step: WebInteractionStep): Record<string, string> | unde
   return undefined;
 };
 
+/**
+ * True when a flow failed before the story root ever appeared: the app crashed while starting
+ * (an emulator-only Hermes SIGSEGV did this) or the deep link never opened it. The story itself
+ * never ran, so the runner retries such a flow once.
+ */
+export const isLaunchFailure = ({output, status}: {output: string; status: number}): boolean => {
+  if (status === 0) {
+    return false;
+  }
+  return new RegExp(`id: ${STORY_ROOT_TEST_ID} is visible\\.\\.\\. FAILED`).test(output);
+};
+
 export const stepToMaestroCommands = (step: WebInteractionStep): MaestroCommand[] => {
   const selector = targetSelector(step);
   if (step.action === "press") {

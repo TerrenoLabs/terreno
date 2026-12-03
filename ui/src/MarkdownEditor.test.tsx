@@ -125,6 +125,24 @@ describe("MarkdownEditor", () => {
     expect(zeroBasisCount(1024)).toBe(2);
   });
 
+  it("sizes stacked panes by height instead of flex so native does not shrink them", () => {
+    const flexOneCount = (width: number): number => {
+      const restore = setWindowWidth(width);
+      const {UNSAFE_root} = renderWithTheme(
+        <MarkdownEditor maxHeight={300} onChange={(): void => {}} value="text" />
+      );
+      restore();
+      return UNSAFE_root.findAll((node) => {
+        const style = typeof node.type === "string" ? StyleSheet.flatten(node.props.style) : null;
+        return style?.flex === 1 && style?.minHeight !== undefined && style?.maxHeight === 300;
+      }).length;
+    };
+    // A flex: 1 pane under an unsized stacked parent shrank to its minimum height on Android,
+    // which hid the disabled editor's text below the fold.
+    expect(flexOneCount(375)).toBe(0);
+    expect(flexOneCount(1024)).toBe(2);
+  });
+
   it("clamps the editor row count for small max heights", () => {
     const {getByTestId} = renderWithTheme(
       <MarkdownEditor maxHeight={60} onChange={(): void => {}} testID="editor" value="short" />

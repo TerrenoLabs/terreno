@@ -233,7 +233,7 @@ Supporting skills for every task: `terreno:terreno-backend-api`, `terreno:terren
   - Test skills: terreno-backend-tests
   - Verification: `cd api && bun test src/realtime/realtimeAppSetup.test.ts`
 
-- [ ] **T8** — Delete the unused example socket stack
+- [x] **T8** — Delete the unused example socket stack
   - Depends on: none
   - Files: example-backend/src/websockets.ts, example-backend/src/websockets.test.ts, example-backend/src/server.ts, example-backend/src/conf.ts, example-backend/package.json, bun.lock, knip.jsonc, docs/explanation/example-coverage.md
   - Criteria:

@@ -95,7 +95,6 @@ import {
 import {connectToMongoDB} from "./utils/database";
 import {parseObservabilityPriceMap} from "./utils/observabilityConfig";
 import {createExampleInboundWebhooks} from "./webhooksExample";
-import {io} from "./websockets";
 
 const BOOT_START_TIME = process.hrtime();
 const notificationsApp = new NotificationsApp({
@@ -452,7 +451,7 @@ export const start = async (
       .register(
         new FeatureFlagsApp({
           liveUpdates: {
-            socketIoServer: () => realtimeApp?.getIo() ?? io,
+            socketIoServer: () => realtimeApp?.getIo() ?? null,
           },
           segments: exampleFeatureFlagSegments,
         })

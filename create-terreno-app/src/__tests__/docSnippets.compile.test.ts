@@ -40,6 +40,7 @@ const REQUIRED_DIST = [
 ];
 const COMPILE_TIMEOUT_MS = 240_000;
 const CREATE_A_MODEL = "docs/how-to/create-a-model.md";
+const TODO_TUTORIAL = "docs/tutorials/build-a-todo-app.md";
 
 const missingDist = REQUIRED_DIST.filter((path) => !existsSync(join(REPO_ROOT, path)));
 const canCompile = existsSync(TSC) && missingDist.length === 0;
@@ -209,7 +210,49 @@ describe("create-a-model.md snippets", () => {
 
 describe("build-a-todo-app.md snippets", () => {
   test("yields at least three backend blocks", () => {
-    expect(backendBlocksOf("docs/tutorials/build-a-todo-app.md").length).toBeGreaterThanOrEqual(3);
+    expect(backendBlocksOf(TODO_TUTORIAL).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+/**
+ * A doc's full `backend/src/server.ts` must stay the scaffold's file plus the lines that
+ * register `todoRouter`; otherwise a scaffold change would leave a stale copy that still compiles.
+ */
+const comparableServer = (code: string): string =>
+  code
+    .split("\n")
+    .filter((line) => !line.includes("todoRouter"))
+    .join("\n")
+    .replace(/Starting .*?server on port/, "Starting server on port");
+
+describe("doc server.ts copies match the scaffold", () => {
+  const scaffoldServer = generateAllFiles({
+    appDisplayName: "Doc Snippets",
+    appName: "doc-snippets",
+  }).find((file) => file.path === "backend/src/server.ts");
+
+  test("the scaffold has a backend/src/server.ts", () => {
+    expect(scaffoldServer).toBeDefined();
+  });
+
+  // Pages that show the whole scaffold server.ts; other pages show short excerpts.
+  for (const page of [CREATE_A_MODEL, TODO_TUTORIAL]) {
+    const server = backendBlocksOf(page).find((block) => block.path === "backend/src/server.ts");
+    test(`${page} has a full backend/src/server.ts block`, () => {
+      expect(server).toBeDefined();
+    });
+    if (!server) {
+      continue;
+    }
+    test(`${page} differs from the scaffold only by registering todoRouter`, () => {
+      expect(comparableServer(server.code)).toBe(comparableServer(scaffoldServer?.content ?? ""));
+    });
+  }
+
+  test("a doc copy missing a scaffold line is reported", () => {
+    const scaffold = scaffoldServer?.content ?? "";
+    const stale = scaffold.replace(/\n[^\n]*\.register\([^\n]*/, "");
+    expect(comparableServer(stale)).not.toBe(comparableServer(scaffold));
   });
 });
 

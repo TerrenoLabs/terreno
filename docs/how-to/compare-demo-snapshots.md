@@ -71,7 +71,10 @@ to the local Liberation Sans faces that `playwright install --with-deps chromium
 and fails with `install fonts-liberation` when they are missing.
 
 The crop is the padded union of the story's text glyphs and of every element inside the story
-root that paints a background, border, SVG, or image. The tolerance is 0.4% of the crop area,
+root that paints a background, border, SVG, or image. Each of those is first cut to the
+ancestors that clip it (any `overflow` other than visible), so content scrolled out of view
+inside a fixed-height frame never grows the crop, and the capture waits until those elements
+stop moving. The tolerance is 0.4% of the crop area,
 so a small story catches a one-word relabel while a large one (for example Button's
 `press-animations`, 1280x538, about 2,700 pixels) can miss a relabel that keeps the label
 width. A label that changes width changes the crop size and always fails.

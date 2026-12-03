@@ -57,6 +57,7 @@
   "scripts": {
     "compile": "bun scripts/buildTemplate.ts && tsc",
     "compile:watch": "tsc -w",
+    "e2e:template": "bun e2e/template.ts",
     "lint": "biome check src/ e2e/ scripts/",
     "lint:fix": "biome check --write src/ e2e/ scripts/",
     "smoke": "bun e2e/smoke.ts",

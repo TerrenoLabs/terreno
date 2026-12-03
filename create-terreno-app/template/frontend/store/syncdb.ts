@@ -6,11 +6,12 @@ import {
 } from "@terreno/syncdb";
 import {baseUrl} from "@terreno/syncdb/config";
 import {betterAuthClient} from "@/lib/betterAuth";
+import {SYNC_COLLECTIONS as SDK_SYNC_COLLECTIONS} from "@/store/syncDbSdk";
 
 export const SYNC_DB_NAME = "terreno-template-app";
 
-/** Add synced collection names here as you register modelRouter sync scopes on the backend. */
-export const SYNC_COLLECTIONS: string[] = [];
+/** Synced collections come from the generated store/syncDbSdk.ts (`bun run sync-sdk`). */
+export const SYNC_COLLECTIONS: string[] = [...SDK_SYNC_COLLECTIONS];
 
 /**
  * Shared by the sync client and the request client (store/apiClient.ts) so both send the same

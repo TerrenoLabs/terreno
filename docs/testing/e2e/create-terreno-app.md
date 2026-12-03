@@ -12,7 +12,7 @@ bun run compile && bun run --cwd create-terreno-app smoke   # or, from the root:
 | --- | --- | --- |
 | Unit and integration | Argument parsing, `--yes` defaults, the overwrite guard, and the content of every generated file, through `runCli`, `writeScaffold`, and `generateAllFiles`, plus the CLI's exit codes as a subprocess (`src/__tests__/*.test.ts`). None of them builds the generated app | `bun run --cwd create-terreno-app test:ci` |
 | Smoke | The compiled binary generates an app, and the generated backend bundles against the workspace packages | `bun run --cwd create-terreno-app smoke` |
-| E2E | none: the generated frontend and backend are not booted. Booting them needs a network `bun install` | none |
+| E2E | The template's Todos spec (`template/frontend/e2e/todos.spec.ts`): a logged-in user adds a todo and still sees it after a reload. It runs against the template packages inside the monorepo, not a generated app | `bun run --cwd create-terreno-app e2e:template` |
 | Manual regression | Cases in `docs/regression/` | none |
 
 ## The smoke
@@ -77,3 +77,12 @@ excluding the compile. Generating and the import check take under 1 s; bundling 
 See [the create-terreno-app reference](../../reference/create-terreno-app.md) for the CLI flags,
 [Create a Terreno app](../../how-to/create-a-terreno-app.md) for the user guide, and
 [the `@terreno/test` reference](../../reference/test.md#smoke-helpers) for `runBin`.
+
+## The template e2e
+
+`bun run --cwd create-terreno-app e2e:template` runs
+[`e2e/template.ts`](https://github.com/TerrenoLabs/terreno/blob/master/create-terreno-app/e2e/template.ts).
+It starts `terreno dev --backend template/backend --frontend template/frontend --data-dir <tmp>`,
+waits for the web app on `http://localhost:8082`, runs `playwright test` in
+`template/frontend` (the seeded user is `test@example.com`), and stops the stack. It needs
+Playwright's Chromium (`bunx playwright install chromium`) and no network beyond that.

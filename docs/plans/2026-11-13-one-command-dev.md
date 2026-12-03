@@ -374,7 +374,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests, terreno-test-setup, mongoose-schema-safety
   - Docs: none here; T12 and T13 update the scaffold README and CLAUDE.md once the full shape exists.
 
-- [ ] **T11** — List, add, complete and delete todos through SyncDB in the scaffold frontend
+- [x] **T11** — List, add, complete and delete todos through SyncDB in the scaffold frontend
   - Depends on: T9, T10, T3
   - Ordering note: its browser proof starts the template packages with `terreno dev`
   - Files: create-terreno-app/package.json (`e2e:template` script), docs/testing/e2e/create-terreno-app.md, create-terreno-app/template/frontend/app/(tabs)/index.tsx, create-terreno-app/template/frontend/app/(tabs)/index.test.tsx, create-terreno-app/template/frontend/store/syncdb.ts, create-terreno-app/template/frontend/store/syncDbSdk.ts (generated, committed), create-terreno-app/template/frontend/store/apiSdk.ts (regenerated), create-terreno-app/template/frontend/package.json (`sync-sdk` script), create-terreno-app/template/frontend/e2e/todos.spec.ts, create-terreno-app/template/frontend/e2e/helpers/login.ts, create-terreno-app/template/frontend/playwright.config.ts, create-terreno-app/template/frontend test preload

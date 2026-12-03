@@ -3,7 +3,7 @@ import type {Application, Request, Response} from "express";
 
 import {asyncHandler} from "../api";
 import {APIError, isAPIError} from "../errors";
-import {createScopedLogger} from "../logger";
+import {createScopedLogger, logger} from "../logger";
 
 import type {TerrenoPlugin} from "../terrenoPlugin";
 import {
@@ -39,8 +39,10 @@ export interface WebhooksAppOptions {
 export class WebhooksApp implements TerrenoPlugin {
   private readonly routes: WebhookRouteOptions[] = [];
   private readonly store: WebhookIdempotencyStore;
+  private readonly isDefaultStore: boolean;
 
   constructor(options: WebhooksAppOptions = {}) {
+    this.isDefaultStore = !options.idempotency?.store;
     const storeKind = options.idempotency?.store ?? "memory";
     if (storeKind === "mongo") {
       this.store = createMongoIdempotencyStore({ttlDays: options.idempotency?.ttlDays});
@@ -68,6 +70,11 @@ export class WebhooksApp implements TerrenoPlugin {
   };
 
   register(app: Application): void {
+    if (this.isDefaultStore && process.env.NODE_ENV === "production") {
+      logger.warn(
+        '[secure-defaults] webhooks.idempotency.store: the in-memory idempotency store is per instance and loses claims on restart, so duplicate webhook events can be processed twice. Set idempotency.store: "mongo".'
+      );
+    }
     for (const route of this.routes) {
       app.post(
         route.path,

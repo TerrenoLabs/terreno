@@ -47,6 +47,12 @@ new TerrenoApp({
 
 Each `build()` creates a fresh memory store, so most suites never reach a limit. A suite that logs in more than 20 times or sends more than 600 requests against one app instance should pass `rateLimit: false` in its shared app helper, or raise `limits`.
 
+## Stores in production
+
+The memory store is per process, so with several instances each keeps its own counts. In production with `rateLimit.store` unset, `secureDefaults: "warn"` keeps the memory store and logs `rate-limit-memory-store` once; `secureDefaults: "enforce"` uses the Mongo store. An explicit `store` is used as given, with no warning. Under `enforce` every limited request writes to the `rateLimitHits` collection.
+
+`WebhooksApp` has the same issue: in production with `idempotency.store` unset it logs one warning at `register()` in both modes. Set `idempotency: {store: "mongo"}`.
+
 ## Redis on Cloud Run
 
 1. Add a Valkey or Redis instance (Memorystore or equivalent).

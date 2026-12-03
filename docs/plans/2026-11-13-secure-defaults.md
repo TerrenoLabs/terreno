@@ -241,7 +241,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: `trust proxy` also makes Express honour `X-Forwarded-Proto` and `X-Forwarded-Host`, so `req.protocol`, `req.secure` and `req.hostname` change on those platforms as well as `req.ip`. Readers in this repository: `api/src/mcp/serviceTokens.ts:116` (builds the MCP URL from `req.protocol`) and `api/src/githubAuth.ts:214` (`req.secure` for the cookie flag); both become correct behind TLS termination → the protocol case above. `DocumentStorageApp` upload limits key on `req.ip`. All four are listed in the upgrade note.
   - Docs: `docs/how-to/rate-limiting.md` Cloud Run and trust-proxy sections
   - Test skills: terreno-backend-tests
-- [ ] **T8** — Warn on the in-memory rate-limit store in production and use Mongo under enforce
+- [x] **T8** — Warn on the in-memory rate-limit store in production and use Mongo under enforce
   - Depends on: T6, T7
   - Files: api/src/rateLimit/createStore.ts, api/src/rateLimit/createStore.test.ts, api/src/webhooks/webhooksApp.ts, api/src/webhooks/webhooksApp.test.ts, api/src/terrenoApp.ts, docs/how-to/rate-limiting.md, changelog/unreleased/rate-limit-store-default.md
   - Criteria: in production with `rateLimit.store` unset, `warn` keeps the memory store and reports code `rate-limit-memory-store`; `enforce` uses the Mongo store. An explicit `store` is used as given with no warning. In production a `WebhooksApp` with `idempotency.store` unset logs one `logger.warn` at `register()` naming `idempotency.store: "mongo"`, in both modes; its store does not change.

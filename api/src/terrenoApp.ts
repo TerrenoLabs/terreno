@@ -550,7 +550,7 @@ export class TerrenoApp {
         ...(betterAuthBasePath ? {betterAuthBasePath} : {}),
       };
       applyRateLimitTrustProxy(app, rateLimit);
-      const store = createRateLimitStore(rateLimit);
+      const store = createRateLimitStore(rateLimit, {reporter: secureDefaults});
       app.use(createRateLimitMiddleware(store, rateLimit));
     }
 

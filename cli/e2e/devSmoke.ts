@@ -2,7 +2,7 @@
  * Real-process smoke for `terreno dev`. Run `bun e2e/devSmoke.ts` from the monorepo after
  * `bun run compile`.
  *
- * Runs the compiled `terreno dev --backend example-backend --no-web` twice against a free
+ * Runs `bun run dev -- --no-web` (the root script, compiled `terreno dev`) twice against a free
  * loopback Mongo port and a temp `--data-dir`. Run one must reach `GET /health` on a free API port
  * (nothing may listen on 4000 because of it), accept a marker document through the driver, and exit
  * 0 on SIGINT with both ports closed. Run two must read the marker back from the same data dir.
@@ -17,7 +17,6 @@ import {MongoClient} from "mongodb";
 
 const PACKAGE_DIR = join(import.meta.dir, "..");
 const REPO_DIR = join(PACKAGE_DIR, "..");
-const BIN = join(PACKAGE_DIR, "dist", "bin.js");
 const HEALTH_TIMEOUT_MS = 300_000;
 
 const freePort = (): Promise<number> =>
@@ -79,23 +78,15 @@ const runDev = async ({
   work: (mongoUri: string) => Promise<void>;
 }): Promise<{seeded: boolean}> => {
   const mongoUri = `mongodb://127.0.0.1:${mongoPort}/terreno-dev-smoke?replicaSet=rs0`;
-  const child = spawn(
-    "bun",
-    [BIN, "dev", "--backend", "example-backend", "--no-web", "--data-dir", dataDir],
-    {
-      cwd: REPO_DIR,
-      env: {
-        ...process.env,
-        MONGO_URI: mongoUri,
-        PORT: String(apiPort),
-        REFRESH_TOKEN_SECRET: "dev-smoke-refresh",
-        SESSION_SECRET: "dev-smoke-session",
-        TOKEN_ISSUER: "terreno-dev-smoke",
-        TOKEN_SECRET: "dev-smoke-token",
-      },
-      stdio: ["ignore", "pipe", "inherit"],
-    }
-  );
+  const child = spawn("bun", ["run", "dev", "--", "--no-web", "--data-dir", dataDir], {
+    cwd: REPO_DIR,
+    env: {
+      ...process.env,
+      MONGO_URI: mongoUri,
+      PORT: String(apiPort),
+    },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   let seeded = false;
   child.stdout?.setEncoding("utf8");
   child.stdout?.on("data", (chunk: string) => {

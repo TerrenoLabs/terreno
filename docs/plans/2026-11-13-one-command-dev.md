@@ -279,7 +279,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: none specific (plain `bun test` under `scripts/ci/`, as the neighbouring tests)
   - Docs: `docs/how-to/release-automation.md` (CircleCI is the release path; the lockstep set is derived), `docs/explanation/versioning-policy.md` and `README.md` package lists.
 
-- [ ] **T7** — Start the example stack with `bun run dev` at the monorepo root
+- [x] **T7** — Start the example stack with `bun run dev` at the monorepo root
   - Depends on: T3, T8
   - Ordering note: T8 also writes the root `package.json`; no other relationship
   - Files: package.json (scripts), cli/e2e/devSmoke.ts, CONTRIBUTING.md, .rulesync/rules/00-root.md (then `bun run rules:sync` output: AGENTS.md, CLAUDE.md and generated copies), docs/how-to/run-tests-locally.md, changelog/unreleased/monorepo-dev-command.md

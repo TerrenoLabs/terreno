@@ -947,22 +947,22 @@ export const validateModelSchema = (args: {schema: string}): string => {
   }
 
   // Check for the model's Document type: declared inline, or imported from where Terreno keeps
-  // model types (src/modelInterfaces.ts or src/types/models/).
+  // model types (src/types/models/<name>Types.ts).
   if (!hasModelDocumentType(schema)) {
     issues.push("Missing TypeScript interfaces");
     suggestions.push(
-      "Define Document and Model types in src/modelInterfaces.ts or src/types/models/ and import them into the model file"
+      "Define Document and Model types in src/types/models/<name>Types.ts and import them into the model file"
     );
   }
 
   // Check for findOne usage
   if (
     schema.includes(".findOne(") &&
-    !schema.includes("findOneOrThrow") &&
+    !schema.includes("findExactlyOne") &&
     !schema.includes("findOneOrNone")
   ) {
-    issues.push("Using findOne instead of findOneOrThrow/findOneOrNone");
-    suggestions.push("Replace findOne with findOneOrThrow or findOneOrNone for safer queries");
+    issues.push("Using findOne instead of findExactlyOne/findOneOrNone");
+    suggestions.push("Replace findOne with findExactlyOne or findOneOrNone for safer queries");
   }
 
   // Check for Date usage

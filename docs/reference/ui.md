@@ -2314,19 +2314,19 @@ testID, unless you pass `testID` in its props):
 
 #### A connected screen
 
-`@terreno/rtk` ships the connected version: `TerrenoAccountSecurityScreen` (and the
+`@terreno/syncdb/auth` exports the connected version: `TerrenoAccountSecurityScreen` (and the
 `useAccountSecurity` hook behind it) wires every card to the Better Auth client, refetches the
 affected section after each change, and links in bearer mode through the OAuth handoff. See
 [Drop-in security screen](../how-to/configure-better-auth.md#6-drop-in-security-screen). To connect
 the presentational screen yourself instead, work along the lines below. It needs a client created
 with the passkey and two-factor client plugins (for `authClient.passkey` and
-`authClient.twoFactor`), reads which features are on from `useAuthMethods`, and unwraps every
+`authClient.twoFactor`), reads which features are on from `useAuthMethods` (also from `@terreno/syncdb/auth`), and unwraps every
 Better Auth call, because the client resolves `{data, error}` instead of rejecting. Better Auth's
 `setPassword` is server-only, so "Set a password" posts to `@terreno/api`'s
 `POST {basePath}/terreno/set-password`.
 
 ``````typescript
-import {useAuthMethods} from "@terreno/rtk";
+import {useAuthMethods} from "@terreno/syncdb/auth";
 import type {AccountPasskey, AccountSession, LinkedAccount} from "@terreno/ui";
 import {AccountSecurityScreen, hasPasswordCredential, Text} from "@terreno/ui";
 import {type FC, useCallback, useEffect, useState} from "react";
@@ -2512,42 +2512,9 @@ appears only for a feature the server has on. When the methods request fails, Tr
 `refetch()`; when the methods loaded but the cards' data failed, Try again calls `load` again. Leave `sessions` out on apps that don't want to
 show it.
 
-## Testing Utilities
+## Testing
 
-@terreno/ui provides test helpers for writing component tests with @testing-library/react-native.
-
-### renderWithTheme
-
-Wraps components in ThemeProvider for testing.
-
-``````typescript
-import {renderWithTheme} from "@terreno/ui";
-import {describe, it, expect} from "bun:test";
-
-describe("MyComponent", () => {
-  it("renders correctly", () => {
-    const {getByTestId} = renderWithTheme(<MyComponent testID="my-comp" />);
-    expect(getByTestID("my-comp")).toBeTruthy();
-  });
-});
-``````
-
-**Why:** Most @terreno/ui components require ThemeProvider context to access theme values.
-
-### createFakeRequestClient
-
-In-repo test helper (`ui/src/test-utils.tsx`) for components that take a
-`TerrenoRequestClient`. Routes are `"METHOD /path/:param"` keys; unmatched requests reject
-with a 404-shaped error. `fakeHttpError(status)` builds an error carrying `status`.
-
-``````typescript
-const {client, callsTo} = createFakeRequestClient({
-  "GET /consents/pending": () => ({data: [form]}),
-  "POST /consents/respond": () => ({agreed: true}),
-});
-renderWithTheme(<ConsentNavigator client={client}>{children}</ConsentNavigator>);
-expect(callsTo("POST /consents/respond")).toHaveLength(1);
-``````
+Wrap a component in `TerrenoProvider` when you render it in a test, because most components read the theme. Select elements by `testID`.
 
 ### TapToEdit testIDs
 
@@ -2571,51 +2538,6 @@ Pass `testID` on `TapToEdit`. The Field input uses that id. Action controls suff
 // Edit:  profile.name.edit-clickable
 // Cancel / Clear / Save: profile.name.cancel, .clear, .save
 ```
-
-### createCommonMocks
-
-Creates mock functions for common component callbacks.
-
-``````typescript
-import {createCommonMocks} from "@terreno/ui";
-
-const mocks = createCommonMocks();
-// Returns: {onBlur, onChange, onEnter, onFocus, onIconClick, onSubmitEditing}
-
-<TextField
-  value="test"
-  onChange={mocks.onChange}
-  onBlur={mocks.onBlur}
-  onFocus={mocks.onFocus}
-/>
-
-// Assert mock was called
-expect(mocks.onChange).toHaveBeenCalledWith("new value");
-``````
-
-### setupComponentTest / teardownComponentTest
-
-Lifecycle helpers for test setup and cleanup.
-
-``````typescript
-import {setupComponentTest, teardownComponentTest} from "@terreno/ui";
-
-describe("MyForm", () => {
-  let mocks;
-
-  beforeEach(() => {
-    mocks = setupComponentTest(); // Returns createCommonMocks()
-  });
-
-  afterEach(() => {
-    teardownComponentTest(); // No-op in Bun (auto-cleanup)
-  });
-
-  it("submits form", () => {
-    // Test with mocks
-  });
-});
-``````
 
 ## Date Utilities
 
@@ -2904,10 +2826,13 @@ See [`demo/components/customIcons.tsx`](https://github.com/TerrenoLabs/terreno/b
 
 ### Built-in Status Icons
 
-@terreno/ui also ships status indicator SVGs as standalone components (not registered via `TerrenoProvider`):
+@terreno/ui also ships status indicator SVGs as standalone components (not registered via `TerrenoProvider`). The package root does not export them; import each from its own subpath:
 
 ``````typescript
-import {MobileIcon, OnlineIcon, OfflineIcon, OutOfOfficeIcon} from "@terreno/ui";
+import {MobileIcon} from "@terreno/ui/icons/MobileIcon";
+import {OfflineIcon} from "@terreno/ui/icons/OfflineIcon";
+import {OnlineIcon} from "@terreno/ui/icons/OnlineIcon";
+import {OutOfOfficeIcon} from "@terreno/ui/icons/OutOfficeIcon";
 
 <MobileIcon width={20} height={20} fill="#007AFF" />
 <OnlineIcon width={16} height={16} />
@@ -2934,14 +2859,16 @@ const lightColor = Unifier.changeColorLuminance("#007AFF", 0.2); // Lighter
 ### Style Helpers
 
 ``````typescript
-import {identity, concat, fromClassName, toggle, binding, union} from "@terreno/ui";
+import {concat, fromClassName, fromInlineStyle, toggle} from "@terreno/ui";
 
-// Compose style objects
-const styles = concat(baseStyles, conditionalStyles);
+// Compose styles; concat takes an array
+const styles = concat([fromClassName("card"), fromInlineStyle({padding: 8})]);
 
-// Toggle styles
-const buttonStyles = toggle(isPressed, pressedStyles, defaultStyles);
+// Add class names only when a value is true
+const buttonStyles = toggle("pressed")(isPressed);
 ``````
+
+The same module also exports `identity` (the empty style), `mapping`, `range`, `bind` (maps class names through a scope object) and `union` (runs several style functions on one value).
 
 **Note:** Most use cases are better served by Box props (`padding`, `color`, etc.).
 

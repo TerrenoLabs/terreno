@@ -1,0 +1,7 @@
+[
+  {
+    "path": "docs/reference/mcp-server.md",
+    "names": ["setupServer"],
+    "reason": "Documents the terreno_migrate_to_terreno_app prompt, which migrates a server off the removed setupServer"
+  }
+]

@@ -38,7 +38,7 @@ Read, do not change, these first:
 2. **Output mode:** `expo.web.output` in `app.json` (`single`, `static`, or `server`). `static` and `single` use the static `vercel.json`. `server` is the advanced path in the guide's "Advanced: server output" section.
 3. **Existing `vercel.json`** in the app directory. If present, compare it with the guide and change only what differs.
 4. **Backend URL.** Where does the API run? Get the exact `https://` origin from the user, or plan to deploy the backend first (step 4).
-5. **Socket clients.** Find `useSocketConnection(` and `createSyncDb(` calls and note whether they pass `transports` / `socketTransports`.
+5. **Socket clients.** Find `createSyncDb(` calls and note whether they pass `socketTransports`.
 
 ## 2. Configure the web app
 
@@ -49,8 +49,8 @@ Read, do not change, these first:
    ```
 
 2. Write `vercel.json` for static output, as in the guide's "Web app on Vercel" section: `framework: null`, `outputDirectory: "dist"`, `cleanUrls: true`, and the fallback rewrite `{"source": "/(.*)", "destination": "/"}`. Without the rewrite, deep links 404 on refresh.
-3. Make the build set `extra.BASE_URL` from `EXPO_PUBLIC_API_URL` before `expo export`. `@terreno/rtk` reads `extra.BASE_URL` in production because `EXPO_PUBLIC_*` values are not inlined into `node_modules`. Copy `example-frontend/scripts/vercelBuild.ts` and its `build:vercel` script (`bun run build:vercel`), and point `buildCommand` at it.
-4. If the backend will run on Vercel Functions, the socket clients must use WebSocket only: `useSocketConnection({transports: ["websocket"]})` and `createSyncDb({socketTransports: ["websocket"]})`. `example-frontend` does this through `extra.SOCKET_TRANSPORTS`.
+3. Make the build set `extra.BASE_URL` from `EXPO_PUBLIC_API_URL` before `expo export`. `baseUrl` from `@terreno/syncdb/config` reads `extra.BASE_URL` in production because `EXPO_PUBLIC_*` values are not inlined into `node_modules`. Copy `example-frontend/scripts/vercelBuild.ts` and its `build:vercel` script (`bun run build:vercel`), and point `buildCommand` at it.
+4. If the backend will run on Vercel Functions, the SyncDB socket must use WebSocket only: `createSyncDb({socketTransports: ["websocket"]})`. `example-frontend` does this through `extra.SOCKET_TRANSPORTS`.
 
 ## 3. Set the backend URL per environment
 

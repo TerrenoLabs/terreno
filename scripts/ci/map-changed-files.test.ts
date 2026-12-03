@@ -183,7 +183,8 @@ describe("map-changed-files.sh", () => {
     const elapsedMs = performance.now() - startedAt;
 
     assert.equal(status, 0, stderr);
-    assert.deepEqual(parameters, {"run-deploy-docs": true});
+    // `.*\.md$` also starts the small docs-code-check job on any markdown change.
+    assert.deepEqual(parameters, {"run-deploy-docs": true, "run-docs-code": true});
     assert.isBelow(elapsedMs, 20_000);
   });
 });

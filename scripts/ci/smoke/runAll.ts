@@ -7,7 +7,7 @@
  *
  * Usage:
  *   bun run smoke             # every workspace with a smoke script
- *   bun run smoke api rtk     # only these workspaces (directory names)
+ *   bun run smoke api syncdb  # only these workspaces (directory names)
  */
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";

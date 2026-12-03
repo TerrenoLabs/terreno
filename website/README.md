@@ -31,6 +31,7 @@ The site runs on **port 3001**. Generated API and component pages are produced b
 - `docusaurus.config.ts` — site config; `docs.path` is `../docs`
 - `sidebars.ts` — navigation
 - `scripts/generate-component-docs.ts` / `generate-api-reference.ts` — generated reference
+- `scripts/generate-llms-txt.ts` — writes `static/llms.txt` (an [llmstxt.org](https://llmstxt.org) index of the tutorials, how-to, reference, and explanation pages) and `static/llms-full.txt` (every one of those pages in full). `bun run generate` runs it (alone: `bun run generate:llms`); both files are git-ignored, served at `/llms.txt` and `/llms-full.txt`, and skipped for archive builds (`DOCS_ARCHIVE_VERSION` set). Internal folders (`implementationPlans/`, `tasks/`, `plans/`, `superpowers/`, `audits/`, `scans/`, `regression/`, `reference/legacy/`, `user-guide/`) are left out
 - `scripts/docs-audit.ts` — drift checks for READMEs, reference pages, and leakage
 - `static/img/terreno-docs-icon.png` and `favicon.png` — docs sprout branding
 - `versioned_docs/` — frozen markdown for published versions. The MCP server's versioned doc search reads it, and each version's archived site is built from it

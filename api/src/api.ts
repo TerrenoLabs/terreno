@@ -41,6 +41,13 @@ import {
   passthroughOrWrap,
   passthroughOrWrapWrite,
 } from "./errors";
+import {
+  buildCursorFilter,
+  cursorSortValue,
+  decodeListCursor,
+  encodeListCursor,
+  parseCursorSort,
+} from "./listCursor";
 import {logger} from "./logger";
 import {registerMCPActionModel, registerMCPModel, updateMCPRegistryOptions} from "./mcp/registry";
 import type {MCPConfig} from "./mcp/types";
@@ -59,6 +66,7 @@ import {
   validateQueryParams,
 } from "./openApiValidator";
 import {checkPermissions, permissionMiddleware, type RESTPermissions} from "./permissions";
+import {findOneOrNoneFor} from "./plugins";
 import type {PopulatePath} from "./populate";
 import {resolveModelRouterAccess, validateAccessWriteBody} from "./rbac/modelRouterAccess";
 import type {AnyTerrenoAccess, ModelRouterAccessOptions} from "./rbac/types";
@@ -117,7 +125,38 @@ export const addPopulateToQuery = (
 // Rate limiting
 
 // These are the query params that are reserved for pagination.
-const PAGINATION_QUERY_PARAMS = ["limit", "page", "sort", "totalMode"];
+const PAGINATION_QUERY_PARAMS = ["after", "limit", "page", "pagination", "sort", "totalMode"];
+
+/** Cursor mode is on with `pagination=cursor` or a non-empty `after`. */
+const isListCursorRequest = (query: Request["query"]): boolean =>
+  query.pagination === "cursor" || (typeof query.after === "string" && query.after !== "");
+
+// Runs after the sort allowlist, so a disallowed field keeps that error.
+const checkListCursorParams = (query: Request["query"], routerSort: unknown): void => {
+  if (query.after !== undefined && typeof query.after !== "string") {
+    throw new BadRequestError({
+      code: "invalid-cursor",
+      detail: "Send after once, as a single cursor string.",
+      source: {parameter: "after"},
+      title: "Invalid cursor",
+    });
+  }
+  if (!isListCursorRequest(query)) {
+    return;
+  }
+  if (query.page !== undefined) {
+    throw new BadRequestError({
+      code: "cursor-with-page",
+      detail: "Send either page or a cursor (pagination=cursor / after), not both.",
+      source: {parameter: "page"},
+      title: "page cannot be combined with cursor pagination",
+    });
+  }
+  parseCursorSort(query.sort || routerSort);
+  if (typeof query.after === "string" && query.after !== "") {
+    decodeListCursor(query.after);
+  }
+};
 
 /** How a list response reports `total`: exact count, a count capped at `totalCap`, or none. */
 export type ListTotalMode = "exact" | "capped" | "none";
@@ -1007,6 +1046,7 @@ const _buildModelRouter = <T>(
           checkListSortAllowed(req.query.sort, options, model.modelName);
         }
         checkListTotalModeParam(req.query.totalMode);
+        checkListCursorParams(req.query, options.sort);
         for (const queryParam of Object.keys(req.query)) {
           if (PAGINATION_QUERY_PARAMS.includes(queryParam)) {
             continue;
@@ -1060,6 +1100,13 @@ const _buildModelRouter = <T>(
         mongoose.connection.db?.collection(model.collection.collectionName);
       }
 
+      let limit = options.defaultLimit ?? 100;
+      if (Number(req.query.limit)) {
+        limit = Math.min(Number(req.query.limit), options.maxLimit ?? 500);
+      }
+
+      const isCursorMode = isListCursorRequest(req.query);
+
       // Check if any of the keys in the query are not allowed by options.queryFilter
       if (options.queryFilter) {
         let queryFilter: Record<string, unknown> | null | undefined;
@@ -1076,7 +1123,10 @@ const _buildModelRouter = <T>(
         // If the query filter returns null specifically, we know this is a query that shouldn't
         // return any results.
         if (queryFilter === null) {
-          return res.json({data: []});
+          // Cursor clients loop until nextCursor is null, so the empty page still carries it.
+          return res.json(
+            isCursorMode ? {data: [], limit, more: false, nextCursor: null} : {data: []}
+          );
         }
         query = {...query, ...queryFilter};
         for (const [key, value] of Object.entries(queryFilter)) {
@@ -1086,18 +1136,61 @@ const _buildModelRouter = <T>(
         }
       }
 
-      let limit = options.defaultLimit ?? 100;
-      if (Number(req.query.limit)) {
-        limit = Math.min(Number(req.query.limit), options.maxLimit ?? 500);
-      }
-
       if (query.period) {
         // need to remove 'period' since it isn't part of any schemas but parsed and applied in
         // queryFilter instead
         query.period = undefined;
       }
 
-      let builtQuery = model.find(query).limit(limit + 1);
+      const cursorAfter =
+        typeof req.query.after === "string" && req.query.after !== "" ? req.query.after : undefined;
+      const cursorSort = isCursorMode ? parseCursorSort(req.query.sort || options.sort) : undefined;
+      let findQuery: Record<string, unknown> = query;
+      if (cursorSort && cursorAfter) {
+        const {id} = decodeListCursor(cursorAfter);
+        // The anchor is read under the request's own filter: a cursor from another user, or
+        // for a row since deleted, does not resolve.
+        let anchorId: unknown;
+        try {
+          anchorId = model.schema.path("_id").cast(id, null, false);
+        } catch {
+          anchorId = undefined;
+        }
+        const anchor =
+          anchorId === undefined
+            ? null
+            : ((await findOneOrNoneFor(model, {
+                $and: [query, {_id: anchorId}],
+              } as never)) as Document | null);
+        if (!anchor) {
+          throw new BadRequestError({
+            code: "invalid-cursor",
+            detail: "The cursor does not name a row in this list.",
+            source: {parameter: "after"},
+            title: "Invalid cursor",
+          });
+        }
+        findQuery = {
+          $and: [
+            query,
+            buildCursorFilter({
+              anchorId: anchor._id,
+              anchorSortValue:
+                cursorSort.field === "_id"
+                  ? anchor._id
+                  : cursorSortValue(
+                      // The stored value, not a getter's transform of it, bounds the range.
+                      anchor.get(cursorSort.field, null, {getters: false}),
+                      cursorSort.field
+                    ),
+              direction: cursorSort.direction,
+              sortField: cursorSort.field,
+            }),
+          ],
+        };
+      }
+
+      let builtQuery = model.find(findQuery).limit(limit + 1);
       if (req.query.page) {
         if (Number(req.query.page) === 0 || Number.isNaN(Number(req.query.page))) {
           throw new BadRequestError({
@@ -1111,7 +1204,14 @@ const _buildModelRouter = <T>(
       }
 
       // Query param sort takes precedence over options.sort.
-      if (req.query.sort) {
+      if (cursorSort) {
+        // _id breaks ties in the sort direction, so every row has one position.
+        // A string keeps the key order: an object literal's keys would be re-sorted by lint.
+        const prefix = cursorSort.direction === -1 ? "-" : "";
+        builtQuery = builtQuery.sort(
+          cursorSort.field === "_id" ? `${prefix}_id` : `${prefix}${cursorSort.field} ${prefix}_id`
+        );
+      } else if (req.query.sort) {
         builtQuery = builtQuery.sort(req.query.sort as string);
       } else if (options.sort) {
         builtQuery = builtQuery.sort(options.sort);
@@ -1119,9 +1219,15 @@ const _buildModelRouter = <T>(
 
       const populatedQuery = addPopulateToQuery(builtQuery, options.populatePaths);
 
-      const totalMode = effectiveListTotalMode(options.total, req.query.totalMode);
+      // Cursor mode is for lists too large to count cheaply, so it counts only when asked.
+      const totalMode =
+        isCursorMode && req.query.totalMode === undefined
+          ? "none"
+          : effectiveListTotalMode(options.total, req.query.totalMode);
       const totalCap = options.totalCap ?? DEFAULT_LIST_TOTAL_CAP;
-      const isFirstPage = !req.query.page || Number(req.query.page) === 1;
+      const isFirstPage = isCursorMode
+        ? !cursorAfter
+        : !req.query.page || Number(req.query.page) === 1;
       // On later pages the count runs beside the find. On the first page it waits for the
       // find, because a page that holds the whole result (the free path) needs no count.
       const runCount = (): Promise<number> =>
@@ -1167,7 +1273,14 @@ const _buildModelRouter = <T>(
       let serialized: JSONValue | Partial<T> | (Partial<T> | undefined)[] | undefined;
 
       try {
-        serialized = await responseHandler(data, "list", req, options);
+        // Cursor mode serializes only this page's rows: nextCursor names the last of them, so a
+        // responseHandler that drops rows cannot pull the next page's first row forward.
+        serialized = await responseHandler(
+          isCursorMode ? data.slice(0, limit) : data,
+          "list",
+          req,
+          options
+        );
       } catch (error: unknown) {
         throw passthroughOrWrap(error, {
           code: "response-handler-error",
@@ -1178,12 +1291,15 @@ const _buildModelRouter = <T>(
       let more: boolean | undefined;
       try {
         if (serialized && Array.isArray(serialized)) {
-          more = serialized.length === limit + 1 && serialized.length > 0;
+          // In cursor mode a responseHandler that drops rows must not end the walk early.
+          more = isCursorMode
+            ? data.length > limit
+            : serialized.length === limit + 1 && serialized.length > 0;
           if (more) {
             // Slice off the extra document we fetched to determine if more is true or not.
             serialized = serialized.slice(0, limit);
 
-            if (!req.query.page) {
+            if (!req.query.page && !isCursorMode) {
               const msg = `More than ${limit} results returned for ${model.collection.name} without pagination, data may be silently truncated. req.query: ${JSON.stringify(req.query)}`;
               logger.warn(msg);
               try {
@@ -1200,6 +1316,9 @@ const _buildModelRouter = <T>(
             page: req.query.page,
             ...(total !== undefined ? {total} : {}),
             ...(totalCapped ? {totalCapped: true} : {}),
+            ...(isCursorMode
+              ? {nextCursor: more ? encodeListCursor({id: String(data[limit - 1]._id)}) : null}
+              : {}),
           });
         }
         return res.json({data: serialized});

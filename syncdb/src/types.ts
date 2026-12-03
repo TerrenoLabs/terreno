@@ -209,6 +209,8 @@ export interface ListResponse {
   total?: number;
   /** True when `total` is the route's cap and the real count is larger. */
   totalCapped?: boolean;
+  /** Cursor pagination only: send as `after` for the next page; null on the last page. */
+  nextCursor?: string | null;
   /** The page size the server applied (lower than requested when `maxLimit` clamped it). */
   limit?: number;
 }

@@ -403,6 +403,33 @@ modelRouter("/events", Event, {
 });
 ```
 
+### Cursor pagination
+
+`?pagination=cursor` (or any non-empty `after`) pages by position instead of by `page`, so a
+long walk never pays for `skip`. See [Paginate large lists](../how-to/paginate-large-lists.md).
+
+| Parameter or field | Meaning |
+| --- | --- |
+| `pagination=cursor` | Turns cursor mode on for the first page |
+| `after=<cursor>` | Resumes strictly after the row the cursor names; also turns cursor mode on |
+| `nextCursor` (response) | `string` when `more` is true, otherwise `null`; present only in cursor mode |
+| `totalMode` | Cursor mode defaults to `none`; send `totalMode=exact` or `capped` to get `total` |
+
+- **Sort.** One field: the request's `sort`, else the router's `sort`, else `_id` ascending.
+  `_id` breaks ties in the same direction. The sort allowlist runs first, unchanged.
+- **Cursor.** base64url JSON `{v: 1, id}`. It never holds a sort value: the server reads the
+  anchor row under the request's own permissions, query filter and filter parameters, and pages
+  after its current value. Inserts during a walk are safe; a row whose sort value changes can
+  repeat or be skipped, and an anchor that no longer matches is `invalid-cursor`.
+  Supported sort value types are string, number, boolean, Date, ObjectId, Decimal128, and null
+  or missing.
+- **Errors (400).** `cursor-with-page` (`page` with cursor mode); `cursor-sort-unsupported`
+  (more than one sort field, or an anchor value that is an object or array);
+  `invalid-cursor` (undecodable, unknown `v`, a non-string `id`, extra keys, `after` sent
+  twice, or an anchor the caller's filter does not return).
+- Requests without `pagination=cursor` or `after` are unchanged. `pagination` and `after` are
+  reserved, so a model field with either name cannot be used as a filter.
+
 A filter on a field missing from `queryFields` is rejected before query validation runs, so
 it can never be stripped and silently ignored:
 

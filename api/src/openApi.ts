@@ -325,6 +325,26 @@ export const listOpenApiMiddleware = <T>(
               type: "string",
             },
           },
+          {
+            description:
+              "`cursor` pages by `nextCursor` instead of `page`. The sort must be one field.",
+            in: "query",
+            name: "pagination",
+            schema: {
+              enum: ["cursor"],
+              type: "string",
+            },
+          },
+          {
+            description:
+              "Cursor from the previous page's `nextCursor`; resumes after that row and turns " +
+              "cursor pagination on.",
+            in: "query",
+            name: "after",
+            schema: {
+              type: "string",
+            },
+          },
         ],
         responses: {
           200: {
@@ -345,6 +365,13 @@ export const listOpenApiMiddleware = <T>(
                     },
                     more: {
                       type: "boolean",
+                    },
+                    nextCursor: {
+                      description:
+                        "Cursor pagination only: pass as `after` for the next page; null on the " +
+                        "last page.",
+                      nullable: true,
+                      type: "string",
                     },
                     page: {
                       type: "number",

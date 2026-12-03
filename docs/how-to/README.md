@@ -29,6 +29,7 @@ Problem-oriented, practical steps. Use these when you know what you want to do.
 - [Receive inbound webhooks](inbound-webhooks.md) — HMAC, Stripe, Twilio, and SendGrid signatures on `WebhooksApp`
 - [Durable background jobs](background-jobs.md) — `@terreno/jobs`: enqueue, workers, schedules, Cloud Tasks / Vercel Queues
 - [Create a Mongoose model](create-a-model.md) — Define models with proper conventions
+- [Paginate large lists](paginate-large-lists.md) — Cursor pagination, the index it needs, and cheap list totals
 - [Enable the framework audit log](audit-log.md) — `AuditApp`, per-router `audit`, append-only events
 - [Sign consent on a user's behalf](sign-consent-on-behalf.md) — Provisional consent signatures: RBAC grant, signer screen, status checks, void, print
 - [Seed a database](seed-a-database.md) — Idempotent sync, dry runs, and guarded reset-and-reseed

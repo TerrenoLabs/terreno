@@ -70,6 +70,7 @@ import {
   resolveSecureDefaultsMode,
   type SecureDefaultsMode,
 } from "./secureDefaults";
+import {createSecurityHeadersMiddleware, type SecurityHeadersOptions} from "./securityHeaders";
 import {ensureSyncIndexes} from "./sync/registry";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import openapi from "./vendor/wesleytodd-openapi/index";
@@ -127,6 +128,13 @@ export interface TerrenoAppOptions {
    * default in Terreno 59.
    */
   secureDefaults?: SecureDefaultsMode;
+  /**
+   * Response security headers. Defaults: `X-Content-Type-Options: nosniff`,
+   * `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`, and
+   * `Strict-Transport-Security: max-age=15552000` in production only. Pass `false` to send none;
+   * `X-Powered-By` is never sent. A route that sets one of these headers itself wins.
+   */
+  securityHeaders?: false | SecurityHeadersOptions;
   /**
    * JSON body size limits. `jsonLimit` applies to every path; `routeJsonLimits` overrides it per
    * path prefix (the longest match wins). Without `jsonLimit`, `secureDefaults: "enforce"` uses
@@ -498,6 +506,10 @@ export class TerrenoApp {
     );
 
     app.use(requestContextMiddleware);
+    app.disable("x-powered-by");
+    if (options.securityHeaders !== false) {
+      app.use(createSecurityHeadersMiddleware(options.securityHeaders));
+    }
 
     // The OAuth endpoints are open to any origin and must answer preflight before the app-wide
     // cors() below, which ends OPTIONS requests with the app's own origin list.

@@ -272,7 +272,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: none
   - Docs: `corsOrigin` reference in T16
   - Test skills: terreno-backend-tests
-- [ ] **T10** — Send security headers by default
+- [x] **T10** — Send security headers by default
   - Depends on: T9
   - Files: api/src/securityHeaders.ts, api/src/securityHeaders.test.ts, api/src/terrenoApp.ts, changelog/unreleased/security-headers.md
   - Criteria: every response from a built `TerrenoApp` carries the default headers unless `securityHeaders` turns them off; `X-Powered-By` is never sent. The middleware mounts before routes and plugins, so a route that sets one of these headers itself wins. No new dependency is added.

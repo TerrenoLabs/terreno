@@ -57,6 +57,11 @@ export const defineDoc = <T>(input: HarnessDocDefinitionInput<T>): HarnessDocDef
   if (!DOC_FORKS.has(input.fork)) {
     throw new HarnessDefinitionError(`${where}: fork must be "asOf", "current" or "fresh"`);
   }
+  if (input.fork === "asOf" && input.history !== "rewindable") {
+    throw new HarnessDefinitionError(
+      `${where}: fork "asOf" needs history "rewindable"; a "latest" document keeps no past values`
+    );
+  }
   if (typeof input.initial !== "function" || typeof input.schema?.safeParse !== "function") {
     throw new HarnessDefinitionError(`${where}: initial and schema are required`);
   }
@@ -406,4 +411,48 @@ export const rewindDocument = async <T>({
     );
   });
   return value;
+};
+
+/**
+ * Give a new fork its starting documents, inside the fork's transaction. Per conversation
+ * document with a parent value: `asOf` copies the latest recorded version at or before
+ * `atSeq`, `current` the parent's latest value, `fresh` nothing. Copies are stamped at
+ * `atSeq` and never touch the parent's rows or history.
+ */
+export const copyDocsToFork = async ({
+  atSeq,
+  childId,
+  docs,
+  models,
+  parentId,
+  session,
+}: {
+  atSeq: number;
+  childId: string;
+  docs: HarnessDocRegistry;
+  models: HarnessModels;
+  parentId: string;
+  session: ClientSession;
+}): Promise<void> => {
+  const writes: StagedDocWrite[] = [];
+  for (const definition of docs.values()) {
+    if (definition.scope !== "conversation" || definition.fork === "fresh") {
+      continue;
+    }
+    const target = {kind: definition.kind, scopeId: parentId};
+    const source =
+      definition.fork === "asOf"
+        ? await models.docVersion
+            .findOne({...target, seq: {$lte: atSeq}}, null, {session})
+            .sort({_id: -1, seq: -1})
+            .lean()
+        : await models.doc.findOneOrNone(target);
+    if (source) {
+      writes.push({kind: definition.kind, scopeId: childId, value: source.value});
+    }
+  }
+  if (writes.length === 0) {
+    return;
+  }
+  await applyDocWrites({docs, models, seq: atSeq, session, writes});
 };

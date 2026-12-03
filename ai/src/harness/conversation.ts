@@ -31,6 +31,7 @@ import {
   findInFlightCompaction,
   findOldestInFlightCompaction,
 } from "./compaction";
+import {copyDocsToFork, type HarnessDocRegistry} from "./documents";
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendEvents, insertMessages} from "./events";
 import {resolveExtensions, resolveTools} from "./extensions";
@@ -84,6 +85,7 @@ class LostClaimSignal extends Error {
 /** What a conversation handle needs from its harness. */
 export interface ConversationContext {
   compact: HarnessTaskDefinition;
+  docs: HarnessDocRegistry;
   models: HarnessModels;
   turn: HarnessTaskDefinition;
   /** Tell the runner a new turn is runnable. */
@@ -321,6 +323,14 @@ export class HarnessConversationHandle {
         ],
         {session}
       );
+      await copyDocsToFork({
+        atSeq,
+        childId: String(created?._id),
+        docs: this.context.docs,
+        models,
+        parentId: this.id,
+        session,
+      });
       await appendEvents({
         events: [
           {

@@ -225,7 +225,7 @@ None — no UI.
   - Cases: writes at seq 2, 5 and 9, rewind to 6 → the seq-5 value, 4 versions; rewind before the first → `initial()`; `history: "latest"` → `rewindDoc` throws `harness-doc-not-rewindable`; span fields as listed.
   - Skills: terreno-backend-api
 
-- [ ] **T10** — Documents across forks and resets
+- [x] **T10** — Documents across forks and resets
   - Depends on: T7, T9
   - Files: ai/src/harness/documents.ts, ai/src/harness/documentsFork.test.ts, ai/src/harness/conversation.ts
   - Build: on `fork`, for each registered conversation-scoped doc with a parent value: `asOf` → the parent's value at `atSeq` (requires `rewindable`; `defineDoc` with `fork: "asOf"` and `history: "latest"` throws), `current` → the parent's current value, `fresh` → nothing (the child reads `initial()`). Resets and compactions leave documents unchanged.

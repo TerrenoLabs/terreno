@@ -818,6 +818,7 @@ export class Harness {
   private conversationContext(): ConversationContext {
     return {
       compact: this.agentTasks.compact as unknown as HarnessTaskDefinition,
+      docs: this.docs,
       models: this.models,
       turn: this.agentTasks.turn as unknown as HarnessTaskDefinition,
       wake: () => this.runner.wake(),

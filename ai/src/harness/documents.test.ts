@@ -35,7 +35,7 @@ interface Notes {
 }
 
 const NotesDoc = defineDoc<Notes>({
-  fork: "asOf",
+  fork: "current",
   history: "latest",
   initial: () => ({text: "empty"}),
   kind: "test.notes",
@@ -56,7 +56,7 @@ const TaskNotesDoc = defineDoc<Notes>({
 
 /** Never listed in a registry. */
 const UnregisteredDoc = defineDoc<Notes>({
-  fork: "asOf",
+  fork: "current",
   history: "latest",
   initial: () => ({text: "nope"}),
   kind: "test.unregistered",
@@ -237,7 +237,7 @@ describe("defineDoc documents", () => {
       expect(NotesDoc.version).toBe(1);
       expect(NotesDoc.scope).toBe("conversation");
       expect(NotesDoc.history).toBe("latest");
-      expect(NotesDoc.fork).toBe("asOf");
+      expect(NotesDoc.fork).toBe("current");
       expect(NotesDoc.initial()).toEqual({text: "empty"});
       expect(Object.isFrozen(NotesDoc)).toBe(true);
     });

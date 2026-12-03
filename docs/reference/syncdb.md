@@ -282,6 +282,7 @@ before anything else has confirmed one.
 | `persisterFactory` | `PersisterFactory` | platform default (IndexedDB web, expo-sqlite native) | Storage backend override |
 | `keyProvider` | `KeyProvider` | server-derived via `GET /sync/key` | Web encryption key provider |
 | `idbGetImpl` / `idbSetImpl` | test hooks | — | Simulate IndexedDB failures (tests only) |
+| `saveDebounceMs` | `number` | `500` | Web default persister: trailing debounce before a change is written to IndexedDB; `0` writes on every change. Ignored on native and with a custom `persisterFactory` ([details](../how-to/use-syncdb-correctly.md#how-much-data-to-sync)) |
 | `reconcileIntervalMs` | `number` | `300000` (5 min); `0` disables | Periodic reconcile + outbox replay timer |
 | `seqJumpReconcileMinIntervalMs` | `number` | `30000` (30s) | Per-stream rate limit for seq-jump-triggered reconciles |
 | `now` | `() => number` | `Date.now` | Injectable clock (tests) |
@@ -1220,10 +1221,34 @@ The derived key is cached in IndexedDB, so the flush in `stop()` never fetches
 If the key fetch fails (an offline cold start), `start()` still resolves and the next
 save retries the fetch.
 
-Saves are debounced (500 ms). The store is serialized once per write, not once per
+Saves are debounced (500 ms; `saveDebounceMs` on `createSyncDb` changes it). The store is serialized once per write, not once per
 transaction: autosave compares TinyBase's content hashes (O(1)) to skip saves the last
 write already covered, so a bootstrap of many pages costs a few writes instead of one
-full-store serialization per page.
+full-store serialization per page. A save waiting out the debounce is written at once when
+the page is hidden (`visibilitychange`) or unloaded (`pagehide`); this is best effort.
+
+Every save rewrites the whole store. The first write larger than `largeStoreWarnBytes`
+(an option of `createEncryptedIndexedDbPersister`, default 5 MiB; `0` turns it off) logs
+one `console.warn` per persister naming the size and the remedies (`queryCollections` with
+`useWindowQuery`, or a larger `saveDebounceMs`). The persister's `getLastSaveStats()`
+returns `{bytes, durationMs}` for the last successful write, or `undefined` before the
+first.
+
+Each database's object store holds two records:
+
+| Key | Holds |
+| --- | --- |
+| `content` | The whole store as one AES-GCM encrypted blob (unchanged format) |
+| `writeToken` | A random id (`crypto.randomUUID()`) replaced on every write |
+
+Every write runs under the Web Lock `terreno-syncdb:<name>` (unlocked where
+`navigator.locks` is missing). A save that finds a `writeToken` other than the one it last
+read or wrote merges the stored content into memory first, but only for the same user and
+schema version. Wipes write without merging. See
+[More than one tab](../explanation/local-first-data.md#more-than-one-tab).
+
+**Storage compatibility:** the `content` record keeps its key and format. `writeToken` is a
+new sibling record that older builds ignore, so upgrading and rolling back need no migration.
 
 Undecryptable persisted data triggers wipe + re-bootstrap by default (`onDecryptFailure` to override). Storage read errors surface `persistence: "error"` without overwriting the blob.
 

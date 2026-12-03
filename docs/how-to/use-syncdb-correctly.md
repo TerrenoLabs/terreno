@@ -75,6 +75,36 @@ When a create is nacked as `validation` (or runs out of `error` retries), the re
 
 On a refused create, tombstone the local row yourself and call `retryFailed({entityId})` so later writes to that id are released.
 
+### Two tabs share one store on disk
+
+On the web, every tab saves to the same IndexedDB record and merges another tab's newer
+write before saving, so offline writes queued in two tabs both survive. A tab only picks up
+the other tab's changes when it next saves or reloads, and both tabs may send the same queued
+write (the server applies it once). See
+[More than one tab](../explanation/local-first-data.md#more-than-one-tab).
+
+### How much data to sync
+
+On the web, every save serializes, encrypts, and rewrites the whole store as one IndexedDB
+record, however small the change. The cost grows with everything the app has synced, not
+with the edit. The first save larger than 5 MB logs one `console.warn` with the size and
+how long the save took.
+
+When you see that warning, or saves feel slow:
+
+1. Move collections that hold many rows the user reads a page at a time (history, logs,
+   search results) to `queryCollections`, and read them with `useWindowQuery`. Only the
+   windows on screen are kept. See [Query windows](../reference/syncdb.md#query-windows).
+2. Raise `saveDebounceMs` on `createSyncDb` (default 500) so bursts of changes cost one
+   save. A larger value leaves a longer window in which a crash loses the latest changes;
+   saves still flush when the page is hidden.
+
+```typescript
+const syncDb = createSyncDb({...config, saveDebounceMs: 2000});
+```
+
+`saveDebounceMs` has no effect on native or with a custom `persisterFactory`.
+
 ### Conflicts are never resolved for you
 
 A `conflict` nack blocks every later write to that row, and any queued write whose args mention its id, until someone calls `client.resolveConflict({mutationId, strategy: "keepMine" | "useServer"})` (or `useConflicts().resolve`). Local edits keep applying optimistically, so the UI looks fine while nothing reaches the server.

@@ -913,9 +913,13 @@ jobs:
             bun run types
             if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
               bun run test:coverage
-              bash ../scripts/upload-codecov.sh ui
             else
               circleci testsuite run "ui"
+            fi
+            bun run typecheck:benchmarks
+            bun run performance:renders
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bash ../scripts/upload-codecov.sh ui
             fi
       - check_new_file_lcov:
           package: ui

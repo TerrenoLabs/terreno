@@ -1,0 +1,164 @@
+import {APIError, logger} from "@terreno/api";
+import {DateTime} from "luxon";
+import type mongoose from "mongoose";
+
+import {GptHistory} from "../models/gptHistory";
+
+/** The reason stored on the tool result of a call a stopped turn left unanswered. */
+export const INTERRUPTED_TOOL_RESULT = {cancelled: true, reason: "interrupted"} as const;
+
+/** How long an interrupting prompt waits for the stopped turn to save, by default. */
+export const DEFAULT_INTERRUPT_WAIT_MS = 10_000;
+
+/** How often an interrupting prompt checks whether the stopped turn has saved. */
+const INTERRUPT_POLL_INTERVAL_MS = 50;
+
+interface RunningTurn {
+  controller: AbortController;
+  streamId: string;
+  /** Settles once the turn has saved its rows and ended its stream. */
+  finished: Promise<void>;
+}
+
+/**
+ * Turns running in this process, by conversation id. An interrupt for a turn here aborts it at
+ * once, even before its reply row is saved; a turn on another instance notices the request on
+ * its next persist tick.
+ */
+const runningTurns = new Map<string, RunningTurn>();
+
+/** Registers a running turn so an interrupt on this instance can abort it without waiting. */
+export const registerRunningTurn = ({
+  controller,
+  historyId,
+  streamId,
+}: {
+  controller: AbortController;
+  historyId: string;
+  streamId: string;
+}): (() => void) => {
+  let resolveFinished: () => void = () => {};
+  const finished = new Promise<void>((resolve) => {
+    resolveFinished = resolve;
+  });
+  const turn = {controller, finished, streamId};
+  runningTurns.set(historyId, turn);
+  return (): void => {
+    if (runningTurns.get(historyId) === turn) {
+      runningTurns.delete(historyId);
+    }
+    resolveFinished();
+  };
+};
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Whether the reply `streamId` of `historyId` is still streaming. */
+const isStillStreaming = async (historyId: string, streamId: string): Promise<boolean> => {
+  const current = await GptHistory.findById(historyId);
+  return current?.prompts.some((p) => p.streamId === streamId && p.status === "streaming") ?? false;
+};
+
+/**
+ * Saves a reply whose turn never finished stopping (its process died, or it ignored the request):
+ * the reply keeps its partial text as `interrupted`, and every tool call it left unanswered gets a
+ * cancelled result, so the conversation stays valid for the next turn.
+ */
+const finalizeAbandonedReply = async (historyId: string, streamId: string): Promise<void> => {
+  const history = await GptHistory.findById(historyId);
+  if (!history) {
+    return;
+  }
+  const replyIndex = history.prompts.findIndex(
+    (p) => p.streamId === streamId && p.status === "streaming"
+  );
+  if (replyIndex === -1) {
+    return;
+  }
+  const answered = new Set(
+    history.prompts.filter((p) => p.type === "tool-result").map((p) => p.toolCallId)
+  );
+  const unanswered = history.prompts
+    .slice(replyIndex)
+    .filter((p) => p.type === "tool-call" && p.toolCallId && !answered.has(p.toolCallId));
+  const updated = await GptHistory.updateOne(
+    {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+    {$set: {"prompts.$.interruptRequested": true, "prompts.$.status": "interrupted"}}
+  );
+  if (updated.modifiedCount === 0 || unanswered.length === 0) {
+    return;
+  }
+  await GptHistory.updateOne(
+    {_id: history._id},
+    {
+      $push: {
+        prompts: {
+          $each: unanswered.map((call) => ({
+            result: INTERRUPTED_TOOL_RESULT,
+            text: `Tool result: ${call.toolName}`,
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            type: "tool-result",
+          })),
+        },
+      },
+    }
+  );
+};
+
+/**
+ * Stops the reply `historyId` is still streaming, if any, and resolves once that turn has saved
+ * what it had: a turn on this instance is aborted at once, one on another instance stops on its
+ * next persist tick. After `waitMs` the reply is saved as interrupted here. With no reply
+ * streaming (it already finished) this does nothing.
+ */
+export const interruptRunningTurn = async ({
+  historyId,
+  pollIntervalMs = INTERRUPT_POLL_INTERVAL_MS,
+  userId,
+  waitMs = DEFAULT_INTERRUPT_WAIT_MS,
+}: {
+  historyId: unknown;
+  pollIntervalMs?: number;
+  userId: mongoose.Types.ObjectId | undefined;
+  waitMs?: number;
+}): Promise<void> => {
+  if (typeof historyId !== "string" || !/^[0-9a-fA-F]{24}$/.test(historyId)) {
+    return;
+  }
+  const history = await GptHistory.findById(historyId);
+  if (!history) {
+    return;
+  }
+  if (history.userId.toString() !== userId?.toString()) {
+    throw new APIError({status: 403, title: "Not authorized to access this history"});
+  }
+  const local = runningTurns.get(historyId);
+  const reply = history.prompts.findLast((p) => p.status === "streaming");
+  const streamId = reply?.streamId ?? local?.streamId;
+  if (!streamId) {
+    return;
+  }
+  await GptHistory.updateOne(
+    {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+    {$set: {"prompts.$.interruptRequested": true}}
+  );
+  if (local) {
+    local.controller.abort();
+  }
+  const deadline = DateTime.now().plus({milliseconds: waitMs});
+  if (local) {
+    await Promise.race([local.finished, sleep(waitMs)]);
+  }
+  while (DateTime.now() < deadline && (await isStillStreaming(historyId, streamId))) {
+    await sleep(pollIntervalMs);
+  }
+  if (await isStillStreaming(historyId, streamId)) {
+    logger.warn("An interrupted turn did not stop in time; saving its reply as interrupted", {
+      historyId,
+      streamId,
+      waitMs,
+    });
+    await finalizeAbandonedReply(historyId, streamId);
+  }
+};

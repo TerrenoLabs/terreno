@@ -113,6 +113,11 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
             type: "array",
           },
           historyId: {type: "string"},
+          interrupt: {
+            description:
+              "Stop the reply this conversation is still streaming, keeping its partial text, before running this prompt",
+            type: "boolean",
+          },
           model: {type: "string"},
           projectId: {type: "string"},
           prompt: {type: "string"},

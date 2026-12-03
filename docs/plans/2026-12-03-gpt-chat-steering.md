@@ -93,13 +93,13 @@ None — no canvas: a small change to the existing composer. Sketch the build fo
 
 ## Tasks
 
-- [ ] **T1** — Interrupt a same-instance running turn via `interrupt: true`
+- [x] **T1** — Interrupt a same-instance running turn via `interrupt: true`
   - Depends on: none
   - Files: ai/src/models/gptHistory.ts, ai/src/types (GptHistoryPrompt status type), ai/src/service/chatTurn.ts, ai/src/routes/gpt.ts, ai/src/routes/gpt.test.ts, docs/reference/ai.md
   - Criteria:
     - `interrupted` is a valid prompt-row `status` (model enum + TS type).
-    - A turn registers an `AbortController` keyed by `streamId` in an in-process registry while it runs, passes its signal to `streamText` (`abortSignal`), and unregisters in `finally`.
-    - A second `POST /gpt/prompt {historyId, prompt, interrupt: true}` while the first is streaming: marks the streaming row interrupt-requested in Mongo (`status: "interrupted"` set atomically with filter `status: "streaming"`), aborts the registry controller, waits until the running turn has finalized, then appends the new user row and runs the new turn.
+    - A turn registers an `AbortController` keyed by conversation id in an in-process registry while it runs, passes its signal to `streamText` (`abortSignal`), and unregisters in `finally`.
+    - A second `POST /gpt/prompt {historyId, prompt, interrupt: true}` while the first is streaming: marks the streaming row interrupt-requested in Mongo (`interruptRequested: true` set with filter `status: "streaming"`; the stopped turn sets `status: "interrupted"` once saved, so the interrupter can tell requested from saved), aborts the registry controller (keyed by conversation, registered as soon as the turn starts, so an interrupt before the first model part also lands), waits until the running turn has finalized, then appends the new user row and runs the new turn.
     - The interrupted turn finalizes as: reply row `status: "interrupted"`, `text` = partial text streamed so far; every saved tool-call row with no tool-result row gets a tool-result row `{cancelled: true, reason: "interrupted"}`; old SSE emits `{interrupted: true}` then `{done: true, historyId}`; no `{error}`; AIRequest logged with `metadata.interrupted: true`; no title generation if the reply is empty.
     - An abort is told apart from a real failure: it must not go through `endFailedTurn`'s `{error}` emit or its `status: "error"` write, and must not run the normal completion write. Every final status write on the reply row (complete, error, interrupted) filters on `status: "streaming"`, so a late write cannot overwrite `interrupted`.
     - The next turn's model messages include the partial reply as an assistant message, so the model sees what it had said.
@@ -123,12 +123,13 @@ None — no canvas: a small change to the existing composer. Sketch the build fo
   - Depends on: T1
   - Files: ai/src/service/chatTurn.ts, ai/src/routes/gpt.test.ts, docs/reference/ai.md
   - Criteria:
-    - Every persist interval (default 1s) the running turn checks whether its row is still `streaming`, **whether or not new text arrived** (today the tick returns early when text is unchanged and only heartbeats every 10s — `chatTurn.ts` `STREAM_HEARTBEAT_MS`). The text write itself filters on `status: "streaming"`. When the row is no longer `streaming` it aborts itself and finalizes as in T1 (keeping `interrupted`, not overwriting it).
+    - Every persist interval (default 1s) the running turn checks whether its row has `interruptRequested: true` or is no longer `streaming`, **whether or not new text arrived** (today the tick returns early when text is unchanged and only heartbeats every 10s — `chatTurn.ts` `STREAM_HEARTBEAT_MS`). The text write itself filters on `status: "streaming"`. When the row is no longer `streaming` it aborts itself and finalizes as in T1 (keeping `interrupted`, not overwriting it).
     - The interrupting request waits for finalization by polling the history (interval = resume poll interval) up to `interruptWaitMs` (option, default 10 000). On timeout it finalizes the row itself (status `interrupted`, cancelled tool-result rows) and proceeds, logging a warning.
   - Seam: `POST /gpt/prompt` (HTTP route)
-  - Interface: new `GptRouteOptions.interruptWaitMs?: number`; behavior as T1
+  - Interface: new `GptRouteOptions.interruptWaitMs?: number`; behavior as T1. An interrupt from another instance is observable only as the stored flag: set `prompts.$.interruptRequested: true` on A's streaming row directly in Mongo (no registry access needed). A "dead" turn is a seeded history whose last reply row is `streaming` with no running request.
+  - Note (T1 build): T1 signals an interrupt with a new `interruptRequested` flag on the streaming row instead of flipping `status`, so the interrupting request can tell "requested" from "saved"; the running turn sets `status: "interrupted"` when it has saved.
   - Cases:
-    - Registry has no controller for A (simulate another instance by clearing it) → A stops within one persist tick (`streamPersistIntervalMs: 20` in test) and rows match T1's first case
+    - Another instance sets A's `interruptRequested` (direct Mongo update, no `/gpt/prompt` call) → A stops within one persist tick (`streamPersistIntervalMs: 20` in test) and rows match T1's first case
     - Same, but A is inside a tool `execute` that emits no text (test holds the tool promise) → A still stops within ~2 ticks (no wait for the 10s heartbeat); tool-call row gets the cancelled tool-result row
     - A's process is "dead" (row `streaming`, no running turn) with `interruptWaitMs: 50` → B proceeds after the wait; reply row `interrupted`; warning logged
     - A finishes normally between the flag check and the abort → A's row stays `complete`, B runs normally
@@ -146,7 +147,7 @@ None — no canvas: a small change to the existing composer. Sketch the build fo
     - Existing `error` status still sends `{error}` (unchanged)
   - Blast radius: none (read-only route)
   - Test skills: terreno-backend-tests
-- [ ] **T4** — GPTChat queue: enabled composer, queue list, combined auto-flush, hold rules
+- [x] **T4** — GPTChat queue: enabled composer, queue list, combined auto-flush, hold rules
   - Depends on: none
   - Design: `## Design` sketch (queue box, held line, Queue label)
   - Files: ui/src/GPTChat.tsx, ui/src/GPTChat.test.tsx
@@ -170,7 +171,7 @@ None — no canvas: a small change to the existing composer. Sketch the build fo
     - conversation switch while queued → queue cleared, no `onSubmit`
   - Blast radius: every `GPTChat` host: demo story (T5), example app (T6); Flourish uses the published package (Assumption A3)
   - Test skills: terreno-frontend-tests
-- [ ] **T5** — GPTChat "Send now", "Stopped" caption, demo story
+- [x] **T5** — GPTChat "Send now", "Stopped" caption, demo story
   - Depends on: T4
   - Design: `## Design` sketch (Send now button, Stopped caption)
   - Files: ui/src/GPTChat.tsx, ui/src/GPTChat.test.tsx, demo/story-config/GPTChat.config.tsx, demo/stories/GPTChat.stories.tsx

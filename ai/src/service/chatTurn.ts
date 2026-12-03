@@ -71,6 +71,7 @@ import {
   uiBlocksSystemPrompt,
 } from "./prompts";
 import {sanitizeBlocksText} from "./sanitizeHtml";
+import {INTERRUPTED_TOOL_RESULT, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
 
 export const DEMO_RESPONSE =
   "This is demo mode. To use AI features, paste your Gemini API key in Settings.";
@@ -131,8 +132,14 @@ interface ChatTurnToolResultEvent {
   toolResult: {result: unknown; toolCallId: string; toolName: string};
 }
 
+/** The user stopped this turn; `{done}` follows. */
+interface ChatTurnInterruptedEvent {
+  interrupted: true;
+}
+
 type ChatTurnEvent =
   | ChatTurnAskEvent
+  | ChatTurnInterruptedEvent
   | ChatTurnAskResolvedEvent
   | ChatTurnBlocksEvent
   | ChatTurnDoneEvent
@@ -1404,6 +1411,7 @@ interface ApprovalContext {
  * the turn. `deniedReasons` holds why each approval this turn resumes with was denied.
  */
 const consumeStream = async ({
+  abortSignal,
   approvals,
   askKinds,
   deniedReasons,
@@ -1413,6 +1421,8 @@ const consumeStream = async ({
   result,
   sink,
 }: {
+  /** Aborted when the user stops the turn; the abort is not reported as a stream error. */
+  abortSignal?: AbortSignal;
   approvals?: ApprovalContext;
   askKinds: AskKind[];
   deniedReasons: Map<string, string | undefined>;
@@ -1513,6 +1523,9 @@ const consumeStream = async ({
     }
 
     if (part.type === "error") {
+      if (abortSignal?.aborted) {
+        continue;
+      }
       const errMsg =
         part.error instanceof Error
           ? part.error.message
@@ -1638,8 +1651,10 @@ const consumeStream = async ({
   }
 
   await startStream();
-  // Flush any remaining buffered text from the last step
+  // Flush any remaining buffered text from the last step. A stopped stream ends without
+  // `finish-step`, so the buffer is cleared here or the step's text would count twice.
   commitStepText();
+  stepTextBuffer = "";
   publishStreamingText();
   if (record.fullResponse.trim() === "" && toolStepDocument) {
     record.fullResponse = toolStepDocument;
@@ -1778,16 +1793,47 @@ const toolSpansFromRows = ({
  * `{error}` event. `/gpt/prompt` drives it with a server-sent events sink and the headless
  * `turn` action with `runBufferedChatTurn`.
  */
-export const runChatTurn = async ({
-  body,
-  options,
-  req,
-  sink,
-}: {
+interface ChatTurnArgs {
   body: Record<string, unknown>;
   options: GptRouteOptions;
   req: express.Request;
   sink: ChatTurnSink;
+}
+
+/**
+ * Runs one chat turn. The turn is registered as running as soon as it has its conversation, so a
+ * Send now (`interrupt: true`) that arrives while it is still preparing stops it too.
+ */
+export const runChatTurn = async (args: ChatTurnArgs): Promise<void> => {
+  const abortController = new AbortController();
+  const streamId = randomUUID();
+  let unregisterTurn: (() => void) | undefined;
+  try {
+    await runRegisteredTurn({
+      ...args,
+      abortController,
+      onHistory: (historyId) => {
+        unregisterTurn = registerRunningTurn({controller: abortController, historyId, streamId});
+      },
+      streamId,
+    });
+  } finally {
+    unregisterTurn?.();
+  }
+};
+
+const runRegisteredTurn = async ({
+  abortController,
+  body,
+  onHistory,
+  options,
+  req,
+  sink,
+  streamId,
+}: ChatTurnArgs & {
+  abortController: AbortController;
+  onHistory: (historyId: string) => void;
+  streamId: string;
 }): Promise<void> => {
   const {toolChoice, maxSteps} = options;
   const {model: requestModel, projectId, systemPrompt} = body;
@@ -1821,7 +1867,18 @@ export const runChatTurn = async ({
     return;
   }
 
+  // Send now: stop the reply this conversation is still streaming, and wait until it has saved
+  // its partial text, so this turn's history includes it and its rows land after it.
+  if (body.interrupt === true) {
+    await interruptRunningTurn({
+      historyId: body.historyId,
+      userId,
+      waitMs: options.interruptWaitMs,
+    });
+  }
+
   const turn = await startTurn({aiService, askAnswer, body, options, req, userId});
+  onHistory(turn.history._id.toString());
   const {answer, isNewHistory, logPrompt, messages, replayedMessages, resolvedAsk, titlePrompt} =
     turn;
   let {history} = turn;
@@ -1928,7 +1985,6 @@ export const runChatTurn = async ({
   };
   // An ask whose call row is saved pending but that is not yet the conversation's pending ask.
   let unclaimedAsk: AskCall | undefined;
-  const streamId = randomUUID();
   let pausedPromptIndex = turn.promptIndex;
   let persistTimer: ReturnType<typeof setInterval> | undefined;
   let persistQueue: Promise<void> = Promise.resolve();
@@ -1939,8 +1995,16 @@ export const runChatTurn = async ({
     }
     await persistQueue;
   };
-  const removeStreamingPlaceholder = async (): Promise<void> => {
-    await GptHistory.updateOne({_id: history._id}, {$pull: {prompts: {streamId}}});
+  /**
+   * Removes the reply row while it is still streaming. Returns false when another request already
+   * saved it as interrupted: then this turn's late rows are dropped, not appended after its turn.
+   */
+  const removeStreamingPlaceholder = async (): Promise<boolean> => {
+    const removed = await GptHistory.updateOne(
+      {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+      {$pull: {prompts: {streamId}}}
+    );
+    return removed.modifiedCount > 0;
   };
 
   // Open before the model runs so a failure that yields no part is still an SSE error.
@@ -2050,9 +2114,10 @@ export const runChatTurn = async ({
     try {
       if (isSaved) {
         const partial = record.streamingText;
+        let isReplyOpen = true;
         if (partial) {
-          await GptHistory.updateOne(
-            {_id: history._id, "prompts.streamId": streamId},
+          const updated = await GptHistory.updateOne(
+            {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
             {
               $set: {
                 "prompts.$.status": "error",
@@ -2061,10 +2126,11 @@ export const runChatTurn = async ({
               },
             }
           );
+          isReplyOpen = updated.modifiedCount > 0;
         } else {
-          await removeStreamingPlaceholder();
+          isReplyOpen = await removeStreamingPlaceholder();
         }
-        if (record.rows.length > 0) {
+        if (isReplyOpen && record.rows.length > 0) {
           await saveRows(record.rows);
           record.rows = [];
         }
@@ -2092,12 +2158,95 @@ export const runChatTurn = async ({
     });
   };
 
+  /**
+   * Ends a turn the user stopped: the reply keeps the text streamed so far as `interrupted`, each
+   * tool call left without a result gets a cancelled one, and the stream ends `{interrupted}`,
+   * `{done}`. Asks the turn collected are dropped: it cannot pause on them.
+   */
+  const endInterruptedTurn = async (): Promise<void> => {
+    await stopPersisting();
+    const partial = record.streamingText;
+    const answered = new Set(
+      record.rows.filter((row) => row.type === "tool-result").map((row) => row.toolCallId)
+    );
+    const cancelledResults: GptHistoryPrompt[] = record.rows
+      .filter((row) => row.type === "tool-call" && row.toolCallId && !answered.has(row.toolCallId))
+      .map((call) => ({
+        result: INTERRUPTED_TOOL_RESULT,
+        text: `Tool result: ${call.toolName}`,
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        type: "tool-result",
+      }));
+    const toolRows = [...record.rows, ...cancelledResults];
+    record.rows = [];
+    const reply: GptHistoryPrompt = {
+      model: aiService.modelId,
+      status: "interrupted",
+      streamId,
+      text: partial,
+      ...(traceId ? {traceId} : {}),
+      type: "assistant",
+    };
+    try {
+      if (!isSaved) {
+        await saveRows([...toolRows, reply]);
+      } else if (toolRows.length === 0) {
+        await GptHistory.updateOne(
+          {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+          {
+            $set: {
+              "prompts.$.status": "interrupted",
+              "prompts.$.text": partial,
+              updated: DateTime.now().toJSDate(),
+            },
+          }
+        );
+      } else {
+        // Tool rows go before the reply, as on a finished turn. A reply another request already
+        // saved as interrupted (this turn took too long to stop) keeps the rows it saved.
+        if (await removeStreamingPlaceholder()) {
+          await saveRows([...toolRows, reply]);
+        }
+      }
+    } catch (saveErr) {
+      logger.error("Failed to save an interrupted turn's rows", {
+        error: saveErr instanceof Error ? saveErr.message : String(saveErr),
+        historyId: history._id.toString(),
+      });
+    }
+    try {
+      await aiService.recordGenerate({
+        childSpans: toolSpansFromRows({rows: toolRows, startTime}),
+        metadata: {...answeredAskMetadata(resolvedAsk), interrupted: true},
+        observability,
+        prompt: logPrompt,
+        requestType: "general",
+        response: partial || undefined,
+        responseTime: DateTime.now().toMillis() - startTime,
+        startTime,
+        userId: userId ?? undefined,
+      });
+    } catch (logErr) {
+      logger.warn("Failed to log an interrupted AIRequest", {
+        error: logErr instanceof Error ? logErr.message : String(logErr),
+      });
+    }
+    sink.emit({interrupted: true});
+    sink.emit({
+      done: true,
+      historyId: history._id.toString(),
+      ...(history.title ? {title: history.title} : {}),
+    });
+  };
+
   try {
     if (resolvedAsk) {
       sink.emit({askResolved: {action: resolvedAsk.action, toolCallId: resolvedAsk.toolCallId}});
     }
     logger.debug("Starting streamText", {model: modelId, supportsTools});
     const result = streamText({
+      abortSignal: abortController.signal,
       messages,
       model: aiService.model,
       providerOptions: !supportsTools
@@ -2114,6 +2263,7 @@ export const runChatTurn = async ({
     });
 
     await consumeStream({
+      abortSignal: abortController.signal,
       approvals:
         askKinds.length > 0 && allTools
           ? {asks: options.asks, surface, tools: allTools}
@@ -2126,6 +2276,10 @@ export const runChatTurn = async ({
       result,
       sink: outputSink,
     });
+    if (abortController.signal.aborted) {
+      await endInterruptedTurn();
+      return;
+    }
     if (answer && !record.hasOutput && record.streamError !== undefined) {
       await endFailedTurn({errorMessage: record.streamError, isErrorSent: true});
       return;
@@ -2217,7 +2371,7 @@ export const runChatTurn = async ({
       finalRows.length === 1 && onlyRow?.type === "assistant" && onlyRow.streamId === streamId;
     if (replacesPlaceholder) {
       await GptHistory.updateOne(
-        {_id: history._id, "prompts.streamId": streamId},
+        {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
         {
           $set: {
             "prompts.$.model": onlyRow.model,
@@ -2229,8 +2383,8 @@ export const runChatTurn = async ({
         }
       );
     } else {
-      await removeStreamingPlaceholder();
-      if (finalRows.length > 0) {
+      const isReplyOpen = await removeStreamingPlaceholder();
+      if (isReplyOpen && finalRows.length > 0) {
         await saveRows(finalRows);
       }
     }
@@ -2330,6 +2484,10 @@ export const runChatTurn = async ({
       ...(pausedAsk ? {pendingAsk: {toolCallId: pausedAsk.toolCallId}} : {}),
     });
   } catch (error) {
+    if (abortController.signal.aborted) {
+      await endInterruptedTurn();
+      return;
+    }
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error("Error in GPT stream", {error: errorMessage});
     try {

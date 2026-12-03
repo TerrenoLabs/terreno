@@ -10,6 +10,7 @@ import type {
   HarnessConversationModel,
   HarnessCreateTaskOptions,
   HarnessDocModel,
+  HarnessDocVersionModel,
   HarnessEventModel,
   HarnessEventStreamModel,
   HarnessInboxEventModel,
@@ -47,6 +48,7 @@ export interface HarnessModels {
   approval: HarnessApprovalModel;
   conversation: HarnessConversationModel;
   doc: HarnessDocModel;
+  docVersion: HarnessDocVersionModel;
   event: HarnessEventModel;
   eventStream: HarnessEventStreamModel;
   inbox: HarnessInboxEventModel;

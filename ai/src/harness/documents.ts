@@ -1,5 +1,5 @@
 import {DateTime} from "luxon";
-import type {ClientSession} from "mongoose";
+import mongoose, {type ClientSession} from "mongoose";
 
 import type {
   AnyHarnessDocDefinition,
@@ -18,6 +18,7 @@ import type {HarnessModels} from "./commit";
 import {HarnessDefinitionError} from "./definitionError";
 import {harnessError} from "./errors";
 import {appendEvents, appendTaskEvents} from "./events";
+import {inTransaction} from "./transaction";
 
 /** Registered documents, by kind. */
 export type HarnessDocRegistry = Map<string, AnyHarnessDocDefinition>;
@@ -226,7 +227,7 @@ export const applyDocWrites = async ({
   models: HarnessModels;
   seq?: number;
   session: ClientSession;
-  task: HarnessTaskDocument;
+  task?: HarnessTaskDocument;
   writes: ReadonlyArray<StagedDocWrite>;
 }): Promise<void> => {
   const now = DateTime.now().toJSDate();
@@ -234,7 +235,7 @@ export const applyDocWrites = async ({
     const definition = requireDefinition(docs, write.kind);
     const isConversation = definition.scope === "conversation";
     // Event streams are keyed by ObjectId; any other scope id reports on the task's stream.
-    let stamped = seq ?? task.step ?? 0;
+    let stamped = seq ?? task?.step ?? 0;
     // A scope id that is not an ObjectId names no conversation, so its seq stays 0.
     if (isConversation && seq === undefined) {
       const conversation = !OBJECT_ID_PATTERN.test(write.scopeId)
@@ -255,6 +256,20 @@ export const applyDocWrites = async ({
       },
       {session, upsert: true}
     );
+    if (definition.history === "rewindable") {
+      await models.docVersion.create(
+        [
+          {
+            created: now,
+            kind: write.kind,
+            scopeId: write.scopeId,
+            seq: stamped,
+            value: write.value,
+          },
+        ],
+        {session}
+      );
+    }
     const event = {
       payload: {kind: write.kind, scopeId: write.scopeId, seq: stamped},
       type: HARNESS_EVENT_TYPES.docUpdated,
@@ -262,7 +277,133 @@ export const applyDocWrites = async ({
     if (isConversation && OBJECT_ID_PATTERN.test(write.scopeId)) {
       await appendEvents({events: [event], models, session, streamId: write.scopeId});
     } else {
+      if (!task) {
+        throw harnessError({
+          detail: `Document "${write.kind}" is task-scoped and needs its task to commit`,
+          kind: "invalidRequest",
+        });
+      }
       await appendTaskEvents({events: [event], models, session, task});
     }
   }
+};
+
+const requireRewindable = ({
+  definition,
+  docs,
+}: {
+  definition: HarnessDocDefinition<unknown>;
+  docs: HarnessDocRegistry;
+}): AnyHarnessDocDefinition => {
+  const registered = requireDefinition(docs, definition.kind);
+  if (registered.history !== "rewindable") {
+    throw harnessError({
+      detail: `harness-doc-not-rewindable: document "${registered.kind}" has history "latest"`,
+      kind: "docNotRewindable",
+    });
+  }
+  return registered;
+};
+
+/** Recorded versions of a rewindable document, highest seq first. */
+export const listDocHistory = async <T>({
+  definition,
+  docs,
+  limit,
+  models,
+  scopeId,
+}: {
+  definition: HarnessDocDefinition<T>;
+  docs: HarnessDocRegistry;
+  limit?: number;
+  models: HarnessModels;
+  scopeId: string;
+}): Promise<Array<{created: Date; seq: number; value: T}>> => {
+  const registered = requireRewindable({definition, docs});
+  const id = requireScopeId(registered.kind, scopeId);
+  const query = models.docVersion
+    .find({kind: registered.kind, scopeId: id})
+    .sort({_id: -1, seq: -1})
+    .lean();
+  const rows = await (limit === undefined ? query : query.limit(limit));
+  return rows
+    .sort((a, b) => b.seq - a.seq || String(b._id).localeCompare(String(a._id)))
+    .map((row) => ({created: row.created, seq: row.seq, value: row.value as T}));
+};
+
+/**
+ * Set a rewindable document to the latest version with `seq <= toSeq` (or `initial()`),
+ * record it as a new version, and record a `doc.rewind` CHAIN span, all in one transaction.
+ */
+export const rewindDocument = async <T>({
+  definition,
+  docs,
+  models,
+  options,
+  scopeId,
+}: {
+  definition: HarnessDocDefinition<T>;
+  docs: HarnessDocRegistry;
+  models: HarnessModels;
+  options: {reason: string; toSeq: number; userId: string};
+  scopeId: string;
+}): Promise<T> => {
+  const registered = requireRewindable({definition, docs});
+  const id = requireScopeId(registered.kind, scopeId);
+  if (!Number.isFinite(options.toSeq)) {
+    throw harnessError({detail: "rewindDoc: toSeq must be a number", kind: "invalidRequest"});
+  }
+  const target = await models.docVersion
+    .findOne({kind: registered.kind, scopeId: id, seq: {$lte: options.toSeq}})
+    .sort({_id: -1, seq: -1})
+    .lean();
+  const value = (target ? target.value : registered.initial()) as T;
+  const task =
+    registered.scope === "task" ? await models.task.findExactlyOne({_id: id}) : undefined;
+  const startedAt = DateTime.now();
+  await inTransaction(async (session) => {
+    await applyDocWrites({
+      docs,
+      models,
+      session,
+      task,
+      writes: [{kind: registered.kind, scopeId: id, value}],
+    });
+    // The rewind belongs to no task, so it gets a trace of its own.
+    const traceId = new mongoose.Types.ObjectId();
+    await models.trace.create(
+      [
+        {
+          _id: traceId,
+          input: {kind: registered.kind, scopeId: id},
+          name: "doc.rewind",
+          startedAt: startedAt.toJSDate(),
+          status: "ok",
+        },
+      ],
+      {session}
+    );
+    await models.span.create(
+      [
+        {
+          endedAt: DateTime.now().toJSDate(),
+          input: {
+            decidedBy: options.userId,
+            kind: registered.kind,
+            reason: options.reason,
+            scopeId: id,
+            toSeq: options.toSeq,
+          },
+          kind: "CHAIN",
+          name: "doc.rewind",
+          startedAt: startedAt.toJSDate(),
+          startOffsetMs: 0,
+          status: "ok",
+          traceId,
+        },
+      ],
+      {session}
+    );
+  });
+  return value;
 };

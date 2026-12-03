@@ -44,7 +44,12 @@ import {
 } from "./conversation";
 import {extensionName} from "./defineAgent";
 import {taskDefinitionKey} from "./defineTask";
-import {createDocReader, type HarnessDocRegistry} from "./documents";
+import {
+  createDocReader,
+  type HarnessDocRegistry,
+  listDocHistory,
+  rewindDocument,
+} from "./documents";
 import {harnessError} from "./errors";
 import {resolveStreamingOptions} from "./events";
 import type {ExecutionEnv} from "./executionEnv";
@@ -53,6 +58,7 @@ import {acquireOwnerLease, releaseOwnerLease} from "./leases";
 import {registerHarnessApproval} from "./models/harnessApproval";
 import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessDoc} from "./models/harnessDoc";
+import {registerHarnessDocVersion} from "./models/harnessDocVersion";
 import {registerHarnessEvent, registerHarnessEventStream} from "./models/harnessEvent";
 import {registerHarnessInboxEvent} from "./models/harnessInboxEvent";
 import {registerHarnessMemo} from "./models/harnessMemo";
@@ -401,6 +407,7 @@ export class Harness {
       approval: registerHarnessApproval(),
       conversation: registerHarnessConversation(),
       doc: registerHarnessDoc(),
+      docVersion: registerHarnessDocVersion(),
       event: registerHarnessEvent(),
       eventStream: registerHarnessEventStream(),
       inbox: registerHarnessInboxEvent(),
@@ -773,6 +780,31 @@ export class Harness {
    */
   async docState<T>(definition: HarnessDocDefinition<T>, scopeId: string): Promise<T> {
     return createDocReader({docs: this.docs, models: this.models})(definition, scopeId);
+  }
+
+  /**
+   * The recorded versions of a `history: "rewindable"` document, newest first (by seq).
+   * Throws `harness-doc-not-rewindable` for a `history: "latest"` document.
+   */
+  async docHistory<T>(
+    definition: HarnessDocDefinition<T>,
+    scopeId: string,
+    {limit}: {limit?: number} = {}
+  ): Promise<Array<{created: Date; seq: number; value: T}>> {
+    return listDocHistory({definition, docs: this.docs, limit, models: this.models, scopeId});
+  }
+
+  /**
+   * Set a rewindable document to its latest version with `seq <= toSeq` (or `initial()`),
+   * record that as a new version, and record a `doc.rewind` CHAIN span with
+   * `{toSeq, reason, decidedBy}`. Throws `harness-doc-not-rewindable` for `history: "latest"`.
+   */
+  async rewindDoc<T>(
+    definition: HarnessDocDefinition<T>,
+    scopeId: string,
+    options: {reason: string; toSeq: number; userId: string}
+  ): Promise<T> {
+    return rewindDocument({definition, docs: this.docs, models: this.models, options, scopeId});
   }
 
   /** Load a conversation. Throws when it does not exist. */

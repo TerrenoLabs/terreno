@@ -531,3 +531,314 @@ describe("defineDoc documents", () => {
     });
   });
 });
+
+interface HistoryRow {
+  seq: number;
+  value: Notes;
+}
+
+const RewindableDoc = defineDoc<Notes>({
+  fork: "asOf",
+  history: "rewindable",
+  initial: () => ({text: "empty"}),
+  kind: "test.rewindable",
+  schema: z.object({text: z.string()}),
+  scope: "conversation",
+  version: 1,
+});
+
+interface RewindApi {
+  docHistory: (
+    definition: unknown,
+    scopeId: string,
+    options: {limit: number}
+  ) => Promise<HistoryRow[]>;
+  docState: (definition: unknown, scopeId: string) => Promise<Notes>;
+  rewindDoc: (
+    definition: unknown,
+    scopeId: string,
+    options: {reason: string; toSeq: number; userId: string}
+  ) => Promise<unknown>;
+}
+
+const rewindTool = (
+  name: string,
+  text: string
+): HarnessToolDefinition<Record<string, never>, unknown> =>
+  defineTool({
+    description: `Set the rewindable notes to ${text}`,
+    execute: async (_args, api) => {
+      (api as unknown as {doc: typeof docApi}).doc<Notes>(RewindableDoc, api.conversationId).set({
+        text,
+      });
+      return `done-${text}`;
+    },
+    name,
+    parameters: z.object({}),
+  }) as HarnessToolDefinition<Record<string, never>, unknown>;
+
+const waitForTurns = async (count: number): Promise<void> => {
+  for (let i = 0; i < 1000; i++) {
+    const tasks = await TaskModel.find({name: AGENT_TURN_TASK_NAME});
+    if (tasks.length >= count && tasks.every((task) => task.status === "completed")) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("timed out waiting for the turns");
+};
+
+describe("rewindable document history", () => {
+  beforeAll(() => {
+    createLocalObservabilityPlugin();
+    SpanModel = registerObsSpan();
+    TraceModel = registerObsTrace();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      TaskModel.deleteMany({}),
+      OwnerModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      MessageModel.deleteMany({}),
+      EventModel.deleteMany({}),
+      DocModel.deleteMany({}),
+      SpanModel.deleteMany({}),
+      TraceModel.deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  /** Three turns, each writing one value; returns the seq of each write's tool result. */
+  const writeThree = async (): Promise<{
+    conversationId: string;
+    harness: Harness;
+    seqs: number[];
+  }> => {
+    const mock = scriptedModel([
+      {toolCalls: [{id: "c1", name: "set_a"}]},
+      {text: "one"},
+      {toolCalls: [{id: "c2", name: "set_b"}]},
+      {text: "two"},
+      {toolCalls: [{id: "c3", name: "set_c"}]},
+      {text: "three"},
+    ]);
+    const agent = agentWith({
+      tools: [rewindTool("set_a", "A"), rewindTool("set_b", "B"), rewindTool("set_c", "C")],
+    });
+    const harness = await openHarness({agent, mock, registry: [RewindableDoc]});
+    const conversation = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    for (let turn = 1; turn <= 3; turn++) {
+      await conversation.submit({content: `go ${turn}`, requestId: `r${turn}`});
+      await waitForTurns(turn);
+    }
+    const toolRows = await MessageModel.find({conversationId: conversation.id, role: "tool"}).sort({
+      seq: 1,
+    });
+    return {conversationId: conversation.id, harness, seqs: toolRows.map((row) => row.seq)};
+  };
+
+  const api = (harness: Harness): RewindApi => harness as unknown as RewindApi;
+
+  it("records a version per write, stamped with the message seq at commit", async () => {
+    const {conversationId, harness, seqs} = await writeThree();
+    expect(seqs).toHaveLength(3);
+
+    const history = await api(harness).docHistory(RewindableDoc, conversationId, {limit: 10});
+    const sorted = [...history].sort((a, b) => a.seq - b.seq);
+    expect(sorted.map((row) => row.value)).toEqual([{text: "A"}, {text: "B"}, {text: "C"}]);
+    expect(sorted.map((row) => row.seq)).toEqual(seqs);
+  });
+
+  it("limits docHistory", async () => {
+    const {conversationId, harness} = await writeThree();
+    const history = await api(harness).docHistory(RewindableDoc, conversationId, {limit: 2});
+    expect(history).toHaveLength(2);
+  });
+
+  it("rewinds to the latest version at or before toSeq and records a new version", async () => {
+    const {conversationId, harness, seqs} = await writeThree();
+    const userId = String(new mongoose.Types.ObjectId());
+
+    // Between the second and third write.
+    await api(harness).rewindDoc(RewindableDoc, conversationId, {
+      reason: "bad edit",
+      toSeq: (seqs[1] as number) + 1,
+      userId,
+    });
+
+    expect(await harness.docState(RewindableDoc, conversationId)).toEqual({text: "B"});
+    const history = await api(harness).docHistory(RewindableDoc, conversationId, {limit: 10});
+    expect(history).toHaveLength(4);
+  });
+
+  it("rewinds to initial() when toSeq is before the first write", async () => {
+    const {conversationId, harness, seqs} = await writeThree();
+    await api(harness).rewindDoc(RewindableDoc, conversationId, {
+      reason: "start over",
+      toSeq: (seqs[0] as number) - 1,
+      userId: String(new mongoose.Types.ObjectId()),
+    });
+
+    expect(await harness.docState(RewindableDoc, conversationId)).toEqual({text: "empty"});
+    const history = await api(harness).docHistory(RewindableDoc, conversationId, {limit: 10});
+    expect(history).toHaveLength(4);
+  });
+
+  it("records a doc.rewind CHAIN span with toSeq, reason and decidedBy", async () => {
+    const {conversationId, harness, seqs} = await writeThree();
+    const userId = String(new mongoose.Types.ObjectId());
+    const toSeq = (seqs[1] as number) + 1;
+    await api(harness).rewindDoc(RewindableDoc, conversationId, {
+      reason: "bad edit",
+      toSeq,
+      userId,
+    });
+
+    const span = await SpanModel.findExactlyOne({kind: "CHAIN", name: "doc.rewind"});
+    const fields = {
+      ...JSON.parse(JSON.stringify(span.input ?? {})),
+      ...JSON.parse(JSON.stringify(span.output ?? {})),
+    };
+    expect(fields).toMatchObject({decidedBy: userId, reason: "bad edit", toSeq});
+  });
+
+  it("throws harness-doc-not-rewindable for a history: latest doc and changes nothing", async () => {
+    const mock = scriptedModel([{toolCalls: [{id: "c1", name: "set_notes"}]}, {text: "All done."}]);
+    const agent = agentWith({tools: [toolSettingNotes({name: "set_notes", text: "kept"})]});
+    const harness = await openHarness({agent, mock, registry: [NotesDoc]});
+    const conversation = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    await conversation.submit({content: "go", requestId: "r1"});
+    await waitForTurn();
+
+    let thrown: unknown;
+    try {
+      await api(harness).rewindDoc(NotesDoc, conversation.id, {
+        reason: "nope",
+        toSeq: 1,
+        userId: String(new mongoose.Types.ObjectId()),
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(JSON.stringify(thrown) + String(thrown)).toContain("harness-doc-not-rewindable");
+    expect(await harness.docState(NotesDoc, conversation.id)).toEqual({text: "kept"});
+    expect(await SpanModel.countDocuments({name: "doc.rewind"})).toBe(0);
+  });
+  describe("task scope", () => {
+    const TaskRewindableDoc = defineDoc<Notes>({
+      fork: "fresh",
+      history: "rewindable",
+      initial: () => ({text: "task-empty"}),
+      kind: "test.taskRewindable",
+      schema: z.object({text: z.string()}),
+      scope: "task",
+      version: 1,
+    });
+
+    const writeTask = defineTask<Record<string, never>, Record<string, never>, unknown>({
+      initial: () => ({phase: "one", state: {}}),
+      name: "test.docTaskRewindable",
+      phases: {
+        done: {
+          run: async (_task, rt) => {
+            // The terminal commit carries no doc write, so every version has its own step.
+            await rt.commit({terminal: {result: {}, status: "completed"}});
+          },
+        },
+        one: {
+          run: async (task, rt) => {
+            await rt.commit({
+              docs: async (tx: {doc: (d: unknown, s: string) => {set: (v: Notes) => void}}) => {
+                tx.doc(TaskRewindableDoc, task.id).set({text: "A"});
+              },
+              phase: "two",
+            } as never);
+          },
+        },
+        three: {
+          run: async (task, rt) => {
+            await rt.commit({
+              docs: async (tx: {doc: (d: unknown, s: string) => {set: (v: Notes) => void}}) => {
+                tx.doc(TaskRewindableDoc, task.id).set({text: "C"});
+              },
+              phase: "done",
+            } as never);
+          },
+        },
+        two: {
+          run: async (task, rt) => {
+            await rt.commit({
+              docs: async (tx: {doc: (d: unknown, s: string) => {set: (v: Notes) => void}}) => {
+                tx.doc(TaskRewindableDoc, task.id).set({text: "B"});
+              },
+              phase: "three",
+            } as never);
+          },
+        },
+      },
+      version: 1,
+    });
+
+    const runWriter = async (): Promise<{
+      finalStep: number;
+      harness: Harness;
+      sorted: HistoryRow[];
+      taskId: string;
+    }> => {
+      const harness = await openHarness({registry: [TaskRewindableDoc, writeTask]});
+      const created = await harness.createTask(writeTask, {});
+      const done = await harness.waitForTask(created._id);
+      expect(done.status).toBe("completed");
+      const taskId = String(created._id);
+      const history = await api(harness).docHistory(TaskRewindableDoc, taskId, {limit: 10});
+      const sorted = [...history].sort((a, b) => a.seq - b.seq);
+      const row = await TaskModel.findById(created._id);
+      return {finalStep: (row?.step as number) ?? 0, harness, sorted, taskId};
+    };
+
+    it("records a version per phase write with seq taken from the task step", async () => {
+      const {finalStep, sorted} = await runWriter();
+      expect(sorted.map((row) => row.value)).toEqual([{text: "A"}, {text: "B"}, {text: "C"}]);
+      const seqs = sorted.map((row) => row.seq);
+      expect(new Set(seqs).size).toBe(3);
+      expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+      for (const seq of seqs) {
+        expect(seq).toBeLessThanOrEqual(finalStep);
+      }
+    });
+
+    it("rewinds a task-scoped doc to the version at toSeq and records a new version", async () => {
+      const {harness, sorted, taskId} = await runWriter();
+      await api(harness).rewindDoc(TaskRewindableDoc, taskId, {
+        reason: "undo C",
+        toSeq: (sorted[1] as HistoryRow).seq,
+        userId: String(new mongoose.Types.ObjectId()),
+      });
+
+      expect(await harness.docState(TaskRewindableDoc, taskId)).toEqual({text: "B"});
+      const history = await api(harness).docHistory(TaskRewindableDoc, taskId, {limit: 10});
+      expect(history).toHaveLength(4);
+      expect(history.filter((row) => row.value.text === "B")).toHaveLength(2);
+    });
+
+    it("rewinds a task-scoped doc to initial() before the first write", async () => {
+      const {harness, sorted, taskId} = await runWriter();
+      await api(harness).rewindDoc(TaskRewindableDoc, taskId, {
+        reason: "start over",
+        toSeq: (sorted[0] as HistoryRow).seq - 1,
+        userId: String(new mongoose.Types.ObjectId()),
+      });
+      expect(await harness.docState(TaskRewindableDoc, taskId)).toEqual({text: "task-empty"});
+    });
+  });
+});

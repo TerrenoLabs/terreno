@@ -218,7 +218,7 @@ None — no UI.
   - Blast radius: every phase commit passes through `commit.ts` → run the full harness suite.
   - Skills: terreno-backend-api, mongoose-schema-safety, backend-test-env
 
-- [ ] **T9** — Rewindable document history and `rewindDoc`
+- [x] **T9** — Rewindable document history and `rewindDoc`
   - Depends on: T8
   - Files: ai/src/harness/documents.ts, ai/src/harness/documents.test.ts, ai/src/harness/models/harnessDoc.ts
   - Build: `history: "rewindable"` also inserts `HarnessDocVersion {kind, scopeId, seq, value, created}` per write, where `seq` is the conversation's message seq at commit (task scope: the task's `step`). `harness.docHistory(Def, scopeId, {limit})` and `harness.rewindDoc(Def, scopeId, {toSeq, reason, userId})`: the value becomes the latest version with `seq <= toSeq` (or `initial()`), a new version is recorded, and a CHAIN span `doc.rewind` records `{toSeq, reason, decidedBy}`.

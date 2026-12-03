@@ -67,6 +67,12 @@ export const HARNESS_ERRORS = {
     status: 404,
     title: "Document is not registered in this harness",
   },
+  /** `rewindDoc` or `docHistory` on a `history: "latest"` document. */
+  docNotRewindable: {
+    code: "harness-doc-not-rewindable",
+    status: 400,
+    title: "Document keeps only its latest value",
+  },
   /** An internal invariant broke; the work is retried or logged. */
   internal: {code: "harness-internal", status: 500, title: "Harness invariant violated"},
   /** `fork` with an `atSeq` below 1 or past the parent's last seq. */

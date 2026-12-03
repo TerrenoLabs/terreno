@@ -1120,6 +1120,17 @@ export interface HarnessDocModel
     FindExactlyOnePlugin<HarnessDocDocument>,
     FindOneOrNonePlugin<HarnessDocDocument> {}
 
+/** One recorded value of a `history: "rewindable"` document. */
+export interface HarnessDocVersionDocument extends mongoose.Document<mongoose.Types.ObjectId> {
+  created: Date;
+  kind: string;
+  scopeId: string;
+  seq: number;
+  value?: unknown;
+}
+
+export type HarnessDocVersionModel = mongoose.Model<HarnessDocVersionDocument>;
+
 // ---------------------------------------------------------------------------------------
 // Event log (SSE source)
 // ---------------------------------------------------------------------------------------

@@ -572,8 +572,29 @@
       // Imported by the generated app's server, seed and build, which Knip does not follow.
       "ignoreDependencies": ["@types/bun", "@types/luxon", "luxon", "mongodb"]
     },
+    // Expo Router loads every file under app/ and the config files by name, not by import. Like
+    // the backend, the scaffold is generated into new apps, so every source file is an entry and
+    // only dependencies can still go unused.
     "create-terreno-app/template/frontend": {
-      "entry": []
+      "entry": [
+        "app/**/*.tsx!",
+        "constants/**/*.ts!",
+        "lib/**/*.ts!",
+        "store/**/*.ts!",
+        "utils/**/*.ts!",
+        "metro.config.js!"
+      ],
+      // Used by the app code a new project adds, or by Expo's own config plugins and bundler.
+      "ignoreDependencies": [
+        "@playwright/test",
+        "@types/lodash",
+        "@types/luxon",
+        "expo-system-ui",
+        "expo-updates",
+        "jspdf",
+        "lodash",
+        "luxon"
+      ]
     },
     "website": {
       // Docusaurus loads these from build-time config that production-mode Knip excludes.

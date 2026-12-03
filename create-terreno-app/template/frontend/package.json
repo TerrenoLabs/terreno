@@ -1,5 +1,53 @@
 {
+  "dependencies": {
+    "@better-auth/expo": "^1.7.7",
+    "@better-auth/passkey": "catalog:",
+    "@expo/vector-icons": "catalog:",
+    "@modelcontextprotocol/client": "catalog:",
+    "@react-native-async-storage/async-storage": "catalog:",
+    "@sentry/react": "catalog:",
+    "@terreno/admin-frontend": "workspace:*",
+    "@terreno/syncdb": "workspace:*",
+    "@terreno/ui": "workspace:*",
+    "better-auth": "catalog:",
+    "expo": "catalog:",
+    "expo-constants": "catalog:",
+    "expo-network": "catalog:",
+    "expo-router": "catalog:",
+    "expo-secure-store": "catalog:",
+    "expo-sqlite": "catalog:",
+    "lodash": "catalog:",
+    "luxon": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-native": "catalog:",
+    "react-native-reanimated": "catalog:"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@playwright/test": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/lodash": "catalog:",
+    "@types/luxon": "catalog:",
+    "@types/react": "catalog:",
+    "typescript": "catalog:"
+  },
+  "main": "expo-router/entry",
   "name": "@terreno-template-app/frontend",
   "private": true,
+  "scripts": {
+    "android": "EXPO_UNSTABLE_MCP_SERVER=1 bun expo start --android --port 8082",
+    "api-sdk": "terreno-syncdb-codegen --schema ${OPENAPI_URL:-http://localhost:4000/openapi.json} --api-out ./store/apiSdk.ts",
+    "compile": "tsc",
+    "ios": "EXPO_UNSTABLE_MCP_SERVER=1 bun expo start --ios --port 8082",
+    "lint": "bun biome check .",
+    "lint:fix": "bun biome check --write .",
+    "lint:unsafefix": "biome check --write . --unsafe",
+    "sdk": "bun run api-sdk",
+    "start": "EXPO_UNSTABLE_MCP_SERVER=1 bun expo start --port 8082",
+    "test": "bun test",
+    "typecheck": "tsc",
+    "web": "EXPO_UNSTABLE_MCP_SERVER=1 bun expo start --web --port 8082"
+  },
   "version": "1.0.0"
 }

@@ -73,8 +73,10 @@ The repo's [bootstrap loop](bootstrap-loop.md) scaffolds with this CLI for every
 
 ## Template source
 
-The scaffold backend is a real package, `create-terreno-app/template/backend`
-(`@terreno-template-app/backend`), and a root workspace. The root `lint`, `typecheck`,
+The scaffold is three trees under `create-terreno-app/template/`: `backend` and `frontend` are real
+packages (`@terreno-template-app/backend`, `@terreno-template-app/frontend`) and root workspaces;
+`root` holds the repository-level files (README, CLAUDE.md, `.cursorrules`, Dockerfile, CI
+workflows, `pier.toml`, `.mcp.json`). The root `lint`, `typecheck`,
 `check:no-barrel-imports`, `check:source-rules` and `check:knip` cover it like any other package,
 so a template file that does not compile or lint fails CI. The generator holds no backend source
 as a template literal.
@@ -85,12 +87,19 @@ into `src/template.generated.json` (git-ignored) and skips `node_modules`, `dist
 `workspace:*` to `^<create-terreno-app version>` and `catalog:` to the root catalog's version, and
 drops `private`.
 
-`generateAllFiles` then writes each `backend/` file from the template and replaces three literal
+In `frontend/package.json`, `catalog:` entries resolve to the root catalog, so the generated app
+uses the versions the monorepo tests. `generateAllFiles` then writes each file from the template and replaces three literal
 tokens everywhere: `Terreno Template App` (display name), `terreno_template_app` (database name)
 and `terreno-template-app` (app name). A display name is escaped as a source string literal.
 `generateMcpServerFiles` reuses the same files and rewrites only what the MCP scaffold changes.
 
-To change the generated backend, edit the file under `template/backend/`, run `bun run compile`
+The generator edits only what depends on the caller: the MCP server URL in `root/`, the Pier app
+name in `pier.toml`, and the bundle id in `frontend/app.json`. Display names are written as typed
+in Markdown and escaped as a string literal everywhere else. `.cursor/mcp.json` is a copy of
+`.mcp.json`.
+
+To change the generated backend or frontend, edit the file under `template/backend/` or
+`template/frontend/`, run `bun run compile`
 in `create-terreno-app`, and update the output hashes in `src/__tests__/fixtures/` that the
 fixture test names. The dev-only `.env` and `.env.example` in the template are tracked on purpose
 (the root `.gitignore` carries a negation for them). Generated apps have no `models/index.ts` or

@@ -324,7 +324,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests
   - Docs: `docs/reference/create-terreno-app.md` (how the template is built and how to change it), `docs/explanation/static-analysis.md` (template packages are covered).
 
-- [ ] **T9** — Generate the scaffold frontend from typechecked, linted source files
+- [x] **T9** — Generate the scaffold frontend from typechecked, linted source files
   - Depends on: T8
   - Files: create-terreno-app/template/frontend/** (new private workspace package named `@terreno-template-app/frontend`), create-terreno-app/template/root/** (README.md, CLAUDE.md, .cursorrules, .gitignore, Dockerfile, .dockerignore, MCP config, CI workflows), create-terreno-app/scripts/buildTemplate.ts, create-terreno-app/src/generate.ts, create-terreno-app/src/__tests__/generate.test.ts, create-terreno-app/src/__tests__/template.test.ts, create-terreno-app/src/__tests__/generatedApp.compile.test.ts, knip.jsonc, docs/reference/create-terreno-app.md
   - Criteria:

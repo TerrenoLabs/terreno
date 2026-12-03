@@ -67,7 +67,7 @@ const EXPECTED_PATHS = [
   "frontend/store/apiSdk.ts",
   "frontend/store/syncdb.ts",
   "frontend/tsconfig.json",
-  "frontend/utils/index.ts",
+  "frontend/utils/errorReporting.ts",
   "pier.toml",
 ];
 const TERRENO_RANGE = `^${packageJson.version}`;
@@ -617,7 +617,11 @@ describe("generated frontend Terreno 58 compatibility", () => {
     }
     assert.equal(frontendPackageJson.dependencies["better-auth"], BETTER_AUTH_VERSION);
     assert.equal(frontendPackageJson.dependencies["@better-auth/expo"], BETTER_AUTH_VERSION);
-    assert.equal(frontendPackageJson.dependencies["@better-auth/passkey"], BETTER_AUTH_VERSION);
+    assert.equal(BETTER_AUTH_VERSION, rootPackageJson.catalog["better-auth"]);
+    assert.equal(
+      frontendPackageJson.dependencies["@better-auth/passkey"],
+      rootPackageJson.catalog["@better-auth/passkey"]
+    );
     assert.equal(frontendPackageJson.dependencies["@modelcontextprotocol/client"], "^2.0.0");
     assert.property(frontendPackageJson.dependencies, "expo-secure-store");
 

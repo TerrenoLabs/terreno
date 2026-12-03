@@ -53,8 +53,22 @@ const replaceDisplayName = ({text, value}: {text: string; value: string}): strin
   return out;
 };
 
-const applyTokens = (text: string, args: BootstrapArgs): string =>
-  replaceDisplayName({text, value: args.appDisplayName})
+// Prose files show the display name as written; only source and config files hold it in a literal.
+const isProse = (path: string): boolean => path.endsWith(".md") || path.endsWith(".cursorrules");
+
+const applyTokens = ({
+  args,
+  path,
+  text,
+}: {
+  args: BootstrapArgs;
+  path: string;
+  text: string;
+}): string =>
+  (isProse(path)
+    ? text.split(DISPLAY_TOKEN).join(args.appDisplayName)
+    : replaceDisplayName({text, value: args.appDisplayName})
+  )
     .split(DB_TOKEN)
     .join(args.appName.replace(/-/g, "_"))
     .split(NAME_TOKEN)
@@ -75,7 +89,7 @@ export const renderTemplateFile = ({
   if (text === undefined) {
     throw new Error(`Template file not found: ${path}`);
   }
-  return applyTokens(transform ? transform(text) : text, args);
+  return applyTokens({args, path, text: transform ? transform(text) : text});
 };
 
 /** Every template file under a top-level directory (e.g. `backend`), tokens substituted. */
@@ -89,4 +103,4 @@ export const renderTemplateDir = ({
   Object.keys(TEMPLATE_FILES)
     .filter((path) => path.startsWith(`${dir}/`))
     .sort()
-    .map((path) => ({content: applyTokens(TEMPLATE_FILES[path], args), path}));
+    .map((path) => ({content: applyTokens({args, path, text: TEMPLATE_FILES[path]}), path}));

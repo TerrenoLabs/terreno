@@ -170,9 +170,37 @@ new TerrenoApp({userModel: User, legacyAuth: false}).register(new BetterAuthApp(
 
 `legacyAuth` is a boolean. `true` mounts Passport, the JWT strategies, and the legacy auth routes. `false` mounts none of them: the user model needs no Passport plugin, `TOKEN_SECRET` and `REFRESH_TOKEN_SECRET` are not read, `githubAuth` throws at `build()`, and sockets and `POST /mcp` refuse legacy JWTs. Omitted means `true` and logs one warning; the default becomes `false` in Terreno 60. Route table and details: [authentication](../explanation/authentication.md#turning-legacy-auth-off-legacyauth-false).
 
+### Secure defaults
+
+```typescript
+new TerrenoApp({
+  userModel: User,
+  secureDefaults: "enforce",
+  bodyParser: {jsonLimit: "1mb", routeJsonLimits: {"/uploads": "10mb"}, rawBodyPaths: ["/stripe"]},
+  securityHeaders: {frameOptions: "DENY"},
+  authOptions: {profileWritableFields: ["name", "phone"]},
+});
+```
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `secureDefaults` | `TERRENO_SECURE_DEFAULTS`, else `"warn"` | `"warn"` logs `[secure-defaults] <code>` once per code and key. `"enforce"` applies the strict default or throws at `build()`. The option wins over the variable; an unknown variable value throws. Becomes `"enforce"` in Terreno 59. Table of codes: [secure defaults](../explanation/secure-defaults.md) |
+| `bodyParser.jsonLimit` | `50mb` in `warn`, `1mb` in `enforce` | JSON body limit. Over the limit is 413 |
+| `bodyParser.routeJsonLimits` | none | Limit per path prefix; the longest matching prefix wins over `jsonLimit` |
+| `bodyParser.rawBodyPaths` | none | Paths that keep `req.rawBody`. `WebhooksApp` routes always keep it. In `enforce`, `req.rawBody` is `undefined` elsewhere |
+| `securityHeaders` | on | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`, and `Strict-Transport-Security` in production. `false` turns them all off; `{frameOptions, referrerPolicy, hsts, contentTypeOptions}` tunes each. `X-Powered-By` is never sent |
+| `authOptions.profileWritableFields` | all fields, with a warning | User fields `PATCH /auth/me` may write. Unset, `warn` keeps today's behaviour and warns once per field outside `name` and `email`; `enforce` applies `name` and `email` |
+| `authOptions.signupWritableFields` | `profileWritableFields` | User fields `POST /auth/signup` may write besides email and password |
+
+In production `build()` also checks `TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `SESSION_SECRET` and `BETTER_AUTH_SECRET` (`weak-secret`), `corsOrigin` (`cors-wildcard`) and an unset `rateLimit.store` (`rate-limit-memory-store`). The secret value never appears in a log or error.
+
+#### Populate rule
+
+`populatePaths` entries are checked at `build()`. An entry with no `fields`, or with only `-` blocklist fields, returns the whole referenced document and skips that model's permissions. It reports `populate-without-fields` (a warning in `warn`, a throw in `enforce`). Give each entry a `fields` allowlist, for example `{path: "owner", fields: ["name"]}`.
+
 ### HTTP rate limiting
 
-On by default. Omitted, `undefined`, or `{}` mounts the limiter with the memory store and the defaults below. `rateLimit: false` turns it off. On Cloud Run pass `trustProxy: 1`.
+On by default. Omitted, `undefined`, or `{}` mounts the limiter with the memory store and the defaults below. `rateLimit: false` turns it off. Cloud Run and Vercel get `trustProxy: 1` by default.
 
 ```typescript
 new TerrenoApp({
@@ -193,7 +221,9 @@ new TerrenoApp({
 | `limits.authMax` | 20 / 15 min | login, signup, refresh, OTP, GitHub OAuth, Better Auth sign-in / sign-up / password reset / OAuth callback / OAuth handoff |
 | `betterAuthBasePath` | `BetterAuthApp` `config.basePath` or `/api/auth` | Prefix used to classify Better Auth credential routes |
 | `limits.apiMax` | 600 / 15 min | modelRouter and other HTTP |
-| `trustProxy` | `false` | Express `trust proxy`. Use `1` on Cloud Run. Unauthenticated key is `req.ip` |
+| `trustProxy` | `1` on Cloud Run and Vercel, else `false` | Express `trust proxy`. An explicit value, including `false`, wins. Unauthenticated key is `req.ip` |
+
+The limiter runs before the JSON and urlencoded body parsers, so oversized or malformed bodies count against the limit and `rateLimit.skip` functions see no parsed `req.body`. When `trustProxy` is unset, Express `trust proxy` is `1` on Cloud Run (`K_SERVICE`) and Vercel (`VERCEL`); elsewhere an `X-Forwarded-For` header with trust proxy off logs one error naming `rateLimit.trustProxy`. In production an unset `store` reports `rate-limit-memory-store` (`enforce` uses `"mongo"`).
 
 Skip: `GET /health`, `/healthz`, `/openapi.json`, `/swagger` (trailing slashes and letter case ignored). 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
 
@@ -368,6 +398,8 @@ Admins pass `IsOwner`, so they can still reassign records. Admin-window sync wri
 check, as they skip the other modelRouter permissions.
 
 ## modelRouter list queries
+
+When `permissions.list` contains `Permissions.IsOwner` and the router has no `queryFilter` and no `access`, the list is scoped to the caller: `{ownerId: user.id}` for a signed-in user, every row for an admin, an empty list with no user. Sync snapshots and MCP list tools read the same scope. Registration logs one `info` line naming the model. Set `ownerScopedList: false` to keep every row visible, or pass your own `queryFilter`. A model with no `ownerId` path stays unscoped with a warning. A router whose `read`, `update` or `delete` is owner-gated but whose `list` has no owner permission, `queryFilter` or `access` logs a warning that list returns every owner's rows; its behaviour does not change. `Permissions.IsOwnerOrReadOnly` on `list` is read-for-everyone and is not scoped.
 
 `GET /{path}` accepts filters on fields listed in `queryFields` (qs syntax, so operators work:
 `?status[$in][0]=open&created[$gte]=2026-01-01`), plus the reserved `limit`, `page`, and `sort`.
@@ -791,7 +823,7 @@ actor's own record and writes by legacy `admin: true` users are not checked. Cha
 user's identity fields also needs `user:updateIdentity`; see
 [RBAC user identity writes](#rbac-user-identity-writes).
 
-Request logs redact credential values at any depth in request bodies and in URL query strings:
+Request log lines do not include the request body by default; they end with ` Body: <n> bytes`. With `loggingOptions: {logRequestBodies: true}`, request logs include the JSON body, and redact credential values at any depth in request bodies and in URL query strings:
 any key whose name contains `password`, `passwd`, `passphrase`, `passcode`, `token`, `secret`,
 `verifier`, `signature`, `apikey`, `authorization`, `credential`, or `privatekey` (case and `_`/`-`
 ignored, so `currentPassword`, `refresh_token`, `client_secret`, and `idToken.token` all match), or
@@ -2199,8 +2231,8 @@ const IsWorkspaceMemberOrAdmin: PermissionMethod<Workspace> = (method, user, obj
 
 ### Configuring transports
 
-Request logging (one debug line per request with method, URL, user, and redacted body) is on by
-default. Turn it off with `logRequests: false` on `TerrenoApp` or `loggingOptions: {logRequests: false}`;
+Request logging (one debug line per request with method, URL, user, and body size) is on by
+default. Bodies are off by default; set `loggingOptions: {logRequestBodies: true}` to log the redacted JSON body. Turn it off with `logRequests: false` on `TerrenoApp` or `loggingOptions: {logRequests: false}`;
 either one disables it.
 
 `setupLogging` is called for you by `TerrenoApp` / `setupServer` (pass `loggingOptions`). Console

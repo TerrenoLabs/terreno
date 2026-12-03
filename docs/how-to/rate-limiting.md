@@ -2,6 +2,8 @@
 
 `TerrenoApp` turns on HTTP rate limiting by default (Terreno 58 and later). Omitting `rateLimit` mounts the limiter with the memory store and the default limits. The framework does **not** read `RATE_LIMIT_ENABLED`.
 
+The limiter runs before body parsing: `TerrenoApp` mounts it ahead of the JSON and urlencoded parsers, so a request with an oversized or malformed body still counts against the limit, and a `rateLimit.skip` function sees `req.body` as `undefined`. Skip on `req.path`, `req.method` or headers instead.
+
 ## Default (memory)
 
 ```typescript

@@ -583,7 +583,7 @@ setupServer({
   addRoutes: (router, options) => {
     router.use("/todos", modelRouter(Todo, {...options, ...}));
   },
-  corsOrigin: true,
+  corsOrigin: ["https://app.example.com"],
   authOptions: {generateJWTPayload: (user) => ({sub: user._id, admin: user.admin})},
 });
 ```

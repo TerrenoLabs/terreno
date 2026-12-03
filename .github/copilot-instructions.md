@@ -439,7 +439,7 @@ Modals:
 
 The only frontend data layer: local-first collections plus every request/response call.
 
-- **createSyncDb**: Client with durable outbox, socket sync, encrypted persistence
+- **createSyncDb**: Client with durable outbox, socket sync, encrypted persistence (web; native relies on the app sandbox)
 - **React hooks**: `useQuery`, `useEntity`, `useMutate`, `useSyncStatus`, `useConflicts`, `useSocketEvent`
 - **Request client** (`/api` + `/react`): `createApiClient`, `ApiClientProvider`, `useApiQuery`, `useApiMutation`; generated hooks in `store/apiSdk.ts`
 - **Auth** (`/auth`): `createBetterAuthClient`, `SessionProvider`, `useSession`, `betterAuthAdapter`, `jwtAuthAdapter`

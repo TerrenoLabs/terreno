@@ -51,6 +51,8 @@ const CI_ONLY_HINTS: Record<string, string> = {
     "docker build -f example-backend/Dockerfile ., run it with ADMIN_SPA_ENABLED=true, then scripts/admin-spa-image-smoke.sh <base-url>",
   "run-admin-spa-integration":
     "cd admin-spa && bun run test:integration (needs Mongo + example-backend)",
+  "run-bootstrap-app":
+    "bash scripts/ci/check-bootstrap-app.sh (boots a generated app; needs free ports 4000, 8082, 27017 and Playwright Chromium)",
   "run-bootstrap-loop": "bun run compile, then bun run test:bootstrap-loop",
   "run-circleci-config": "config-only change; CircleCI validates the continuation config",
   "run-docs-site": "cd website && bun run build (Docusaurus; catches broken doc links)",
@@ -77,6 +79,11 @@ const DEPLOY_PARAMETERS = [
 
 /** GitHub Actions-only checks that the CircleCI mapping does not cover. */
 const EXTRA_MAPPINGS: Mapping[] = [
+  {
+    parameter: "run-bootstrap-app",
+    regex:
+      "create-terreno-app/.*|cli/src/dev/.*|cli/src/commands/dev\\.ts|scripts/ci/check-bootstrap-app\\.sh|\\.github/workflows/bootstrap-app-check\\.yml",
+  },
   {parameter: "run-cli", regex: "cli/.*"},
   {parameter: "run-docs-api-reference", regex: "api/src/.*"},
   {

@@ -447,7 +447,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests
   - Docs: listed in Files. The tutorial (`docs/tutorials/getting-started.md`) and README quickstart are `docs-match-the-code`'s; this task changes only the commands in the how-to that would otherwise be wrong.
 
-- [ ] **T14** — Prove a generated app reaches a synced todo with two commands
+- [x] **T14** — Prove a generated app reaches a synced todo with two commands
   - Depends on: T13
   - Files: scripts/ci/check-bootstrap-app.sh, .github/workflows/bootstrap-app-check.yml, scripts/ci/prepush (path map: template and `cli/src/dev/**` changes trigger the check), docs/testing/e2e/create-terreno-app.md, docs/testing/e2e.md
   - Criteria:

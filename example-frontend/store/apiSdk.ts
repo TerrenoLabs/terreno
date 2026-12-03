@@ -1015,6 +1015,9 @@ export type GetAdminAnnouncementAcknowledgementsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminAnnouncementAcknowledgementsRes = {
@@ -1030,8 +1033,10 @@ export type GetAdminAnnouncementAcknowledgementsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminAnnouncementAcknowledgementsRequest = (
@@ -1041,11 +1046,14 @@ export const getAdminAnnouncementAcknowledgementsRequest = (
   params: {
     _id: arg._id,
     acknowledgedAt: arg.acknowledgedAt,
+    after: arg.after,
     announcementId: arg.announcementId,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     userId: arg.userId,
     version: arg.version,
   },
@@ -1168,6 +1176,9 @@ export type GetAdminAnnouncementClickEventsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminAnnouncementClickEventsRes = {
@@ -1185,8 +1196,10 @@ export type GetAdminAnnouncementClickEventsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminAnnouncementClickEventsRequest = (
@@ -1196,13 +1209,16 @@ export const getAdminAnnouncementClickEventsRequest = (
   params: {
     _id: arg._id,
     action: arg.action,
+    after: arg.after,
     announcementId: arg.announcementId,
     clickedAt: arg.clickedAt,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     platform: arg.platform,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     userId: arg.userId,
     version: arg.version,
   },
@@ -1313,6 +1329,9 @@ export type GetAdminAnnouncementImpressionsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminAnnouncementImpressionsRes = {
@@ -1329,8 +1348,10 @@ export type GetAdminAnnouncementImpressionsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminAnnouncementImpressionsRequest = (
@@ -1339,12 +1360,15 @@ export const getAdminAnnouncementImpressionsRequest = (
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     announcementId: arg.announcementId,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     platform: arg.platform,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     userId: arg.userId,
     version: arg.version,
     viewedAt: arg.viewedAt,
@@ -1471,6 +1495,9 @@ export type GetAdminAnnouncementsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminAnnouncementsRes = {
@@ -1508,8 +1535,10 @@ export type GetAdminAnnouncementsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminAnnouncementsRequest = (arg: GetAdminAnnouncementsArgs): ApiRequestArgs => ({
@@ -1517,15 +1546,18 @@ export const getAdminAnnouncementsRequest = (arg: GetAdminAnnouncementsArgs): Ap
   params: {
     _id: arg._id,
     acknowledgementPolicy: arg.acknowledgementPolicy,
+    after: arg.after,
     expiresAt: arg.expiresAt,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     priority: arg.priority,
     publishedAt: arg.publishedAt,
     q: arg.q,
     sort: arg.sort,
     status: arg.status,
     title: arg.title,
+    totalMode: arg.totalMode,
     version: arg.version,
   },
   url: `/admin/announcements/`,
@@ -1649,6 +1681,9 @@ export type GetAdminAuditEventsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminAuditEventsRes = {
@@ -1676,8 +1711,10 @@ export type GetAdminAuditEventsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminAuditEventsRequest = (arg: GetAdminAuditEventsArgs): ApiRequestArgs => ({
@@ -1685,13 +1722,16 @@ export const getAdminAuditEventsRequest = (arg: GetAdminAuditEventsArgs): ApiReq
   params: {
     _id: arg._id,
     actorId: arg.actorId,
+    after: arg.after,
     created: arg.created,
     limit: arg.limit,
     modelName: arg.modelName,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     recordLabel: arg.recordLabel,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     verb: arg.verb,
   },
   url: `/admin/audit-events/`,
@@ -1862,6 +1902,9 @@ export type GetAdminConsentFormsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminConsentFormsRes = {
@@ -1893,8 +1936,10 @@ export type GetAdminConsentFormsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminConsentFormsRequest = (arg: GetAdminConsentFormsArgs): ApiRequestArgs => ({
@@ -1902,13 +1947,16 @@ export const getAdminConsentFormsRequest = (arg: GetAdminConsentFormsArgs): ApiR
   params: {
     _id: arg._id,
     active: arg.active,
+    after: arg.after,
     limit: arg.limit,
     order: arg.order,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     slug: arg.slug,
     sort: arg.sort,
     title: arg.title,
+    totalMode: arg.totalMode,
     type: arg.type,
     version: arg.version,
   },
@@ -2027,6 +2075,9 @@ export type GetAdminConsentResponsesArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminConsentResponsesRes = {
@@ -2069,8 +2120,10 @@ export type GetAdminConsentResponsesRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminConsentResponsesRequest = (
@@ -2079,14 +2132,17 @@ export const getAdminConsentResponsesRequest = (
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     agreed: arg.agreed,
     agreedAt: arg.agreedAt,
     limit: arg.limit,
     locale: arg.locale,
     page: arg.page,
+    pagination: arg.pagination,
     provisional: arg.provisional,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     userId: arg.userId,
   },
   url: `/admin/consent-responses/`,
@@ -2225,6 +2281,9 @@ export type GetAdminFeatureFlagsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminFeatureFlagsRes = {
@@ -2258,14 +2317,17 @@ export type GetAdminFeatureFlagsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminFeatureFlagsRequest = (arg: GetAdminFeatureFlagsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     archived: arg.archived,
     created: arg.created,
     defaultVariant: arg.defaultVariant,
@@ -2274,8 +2336,10 @@ export const getAdminFeatureFlagsRequest = (arg: GetAdminFeatureFlagsArgs): ApiR
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     type: arg.type,
   },
   url: `/admin/feature-flags/`,
@@ -2413,6 +2477,9 @@ export type GetAdminMcpOauthClientsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminMcpOauthClientsRes = {
@@ -2420,6 +2487,7 @@ export type GetAdminMcpOauthClientsRes = {
     clientId: string;
     clientName?: string;
     clientSecretHash?: string;
+    dynamicallyRegistered?: boolean;
     grantTypes?: string[];
     redirectUris?: string[];
     responseTypes?: string[];
@@ -2433,8 +2501,10 @@ export type GetAdminMcpOauthClientsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminMcpOauthClientsRequest = (
@@ -2443,17 +2513,20 @@ export const getAdminMcpOauthClientsRequest = (
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     clientId: arg.clientId,
     clientName: arg.clientName,
     created: arg.created,
     grantTypes: arg.grantTypes,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     redirectUris: arg.redirectUris,
     revokedAt: arg.revokedAt,
     sort: arg.sort,
     tokenEndpointAuthMethod: arg.tokenEndpointAuthMethod,
+    totalMode: arg.totalMode,
     userId: arg.userId,
   },
   url: `/admin/mcp-oauth-clients/`,
@@ -2483,6 +2556,7 @@ export type GetAdminMcpOauthClientsByIdRes = {
   clientId: string;
   clientName?: string;
   clientSecretHash?: string;
+  dynamicallyRegistered?: boolean;
   grantTypes?: string[];
   redirectUris?: string[];
   responseTypes?: string[];
@@ -2592,6 +2666,9 @@ export type GetAdminMcpOauthConnectionsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminMcpOauthConnectionsRes = {
@@ -2615,8 +2692,10 @@ export type GetAdminMcpOauthConnectionsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminMcpOauthConnectionsRequest = (
@@ -2626,17 +2705,20 @@ export const getAdminMcpOauthConnectionsRequest = (
   params: {
     _id: arg._id,
     accessExpiresAt: arg.accessExpiresAt,
+    after: arg.after,
     clientId: arg.clientId,
     created: arg.created,
     familyId: arg.familyId,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     refreshExpiresAt: arg.refreshExpiresAt,
     revokedAt: arg.revokedAt,
     rotatedAt: arg.rotatedAt,
     scope: arg.scope,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     userId: arg.userId,
   },
   url: `/admin/mcp-oauth-connections/`,
@@ -2769,6 +2851,9 @@ export type GetAdminMcpRequestLogArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminMcpRequestLogRes = {
@@ -2789,14 +2874,17 @@ export type GetAdminMcpRequestLogRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminMcpRequestLogRequest = (arg: GetAdminMcpRequestLogArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     created: arg.created,
     credential: arg.credential,
     durationMs: arg.durationMs,
@@ -2805,10 +2893,12 @@ export const getAdminMcpRequestLogRequest = (arg: GetAdminMcpRequestLogArgs): Ap
     oauthClientId: arg.oauthClientId,
     outcome: arg.outcome,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     serviceTokenId: arg.serviceTokenId,
     sort: arg.sort,
     toolName: arg.toolName,
+    totalMode: arg.totalMode,
     userId: arg.userId,
   },
   url: `/admin/mcp-request-log/`,
@@ -2934,6 +3024,9 @@ export type GetAdminMcpServiceTokensArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminMcpServiceTokensRes = {
@@ -2955,8 +3048,10 @@ export type GetAdminMcpServiceTokensRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminMcpServiceTokensRequest = (
@@ -2965,16 +3060,19 @@ export const getAdminMcpServiceTokensRequest = (
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     created: arg.created,
     expiresAt: arg.expiresAt,
     lastUsedAt: arg.lastUsedAt,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     revokedAt: arg.revokedAt,
     sort: arg.sort,
     tokenPrefix: arg.tokenPrefix,
+    totalMode: arg.totalMode,
     userId: arg.userId,
   },
   url: `/admin/mcp-service-tokens/`,
@@ -3087,6 +3185,9 @@ export type GetAdminMcpToolsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminMcpToolsRes = {
@@ -3103,24 +3204,29 @@ export type GetAdminMcpToolsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminMcpToolsRequest = (arg: GetAdminMcpToolsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     description: arg.description,
     enabled: arg.enabled,
     lastRegisteredAt: arg.lastRegisteredAt,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     registered: arg.registered,
     sort: arg.sort,
     source: arg.source,
+    totalMode: arg.totalMode,
   },
   url: `/admin/mcp-tools/`,
 });
@@ -3235,6 +3341,9 @@ export type GetAdminTodosArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminTodosRes = {
@@ -3253,14 +3362,17 @@ export type GetAdminTodosRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminTodosRequest = (arg: GetAdminTodosArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     completed: arg.completed,
     created: arg.created,
     created_gte: arg.created_gte,
@@ -3268,11 +3380,13 @@ export const getAdminTodosRequest = (arg: GetAdminTodosArgs): ApiRequestArgs => 
     limit: arg.limit,
     ownerId: arg.ownerId,
     page: arg.page,
+    pagination: arg.pagination,
     priority: arg.priority,
     q: arg.q,
     sort: arg.sort,
     tags: arg.tags,
     title: arg.title,
+    totalMode: arg.totalMode,
   },
   url: `/admin/todos/`,
 });
@@ -3371,6 +3485,9 @@ export type GetAdminUsersArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminUsersRes = {
@@ -3393,8 +3510,10 @@ export type GetAdminUsersRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminUsersRequest = (arg: GetAdminUsersArgs): ApiRequestArgs => ({
@@ -3402,14 +3521,17 @@ export const getAdminUsersRequest = (arg: GetAdminUsersArgs): ApiRequestArgs => 
   params: {
     _id: arg._id,
     admin: arg.admin,
+    after: arg.after,
     created: arg.created,
     email: arg.email,
     emailVerified: arg.emailVerified,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
   },
   url: `/admin/users/`,
 });
@@ -4111,6 +4233,9 @@ export type GetAnnouncementsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAnnouncementsRes = {
@@ -4148,20 +4273,25 @@ export type GetAnnouncementsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAnnouncementsRequest = (arg: GetAnnouncementsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     priority: arg.priority,
     sort: arg.sort,
     status: arg.status,
     title: arg.title,
+    totalMode: arg.totalMode,
   },
   url: `/announcements/`,
 });
@@ -4733,6 +4863,9 @@ export type GetConsentResponsesArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetConsentResponsesRes = {
@@ -4775,13 +4908,23 @@ export type GetConsentResponsesRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getConsentResponsesRequest = (arg: GetConsentResponsesArgs): ApiRequestArgs => ({
   method: "GET",
-  params: {_id: arg._id, limit: arg.limit, page: arg.page, sort: arg.sort},
+  params: {
+    _id: arg._id,
+    after: arg.after,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    sort: arg.sort,
+    totalMode: arg.totalMode,
+  },
   url: `/consent-responses/`,
 });
 
@@ -4967,6 +5110,9 @@ export type GetFeatureFlagsFlagsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetFeatureFlagsFlagsRes = {
@@ -5000,13 +5146,23 @@ export type GetFeatureFlagsFlagsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getFeatureFlagsFlagsRequest = (arg: GetFeatureFlagsFlagsArgs): ApiRequestArgs => ({
   method: "GET",
-  params: {_id: arg._id, limit: arg.limit, page: arg.page, sort: arg.sort},
+  params: {
+    _id: arg._id,
+    after: arg.after,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    sort: arg.sort,
+    totalMode: arg.totalMode,
+  },
   url: `/feature-flags/flags/`,
 });
 
@@ -5208,6 +5364,9 @@ export type GetHarnessApprovalsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetHarnessApprovalsRes = {
@@ -5234,19 +5393,24 @@ export type GetHarnessApprovalsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getHarnessApprovalsRequest = (arg: GetHarnessApprovalsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     rootTaskId: arg.rootTaskId,
     sort: arg.sort,
     taskId: arg.taskId,
+    totalMode: arg.totalMode,
   },
   url: `/harness/approvals/`,
 });
@@ -5325,6 +5489,9 @@ export type GetHarnessConversationsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetHarnessConversationsRes = {
@@ -5367,15 +5534,25 @@ export type GetHarnessConversationsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getHarnessConversationsRequest = (
   arg: GetHarnessConversationsArgs
 ): ApiRequestArgs => ({
   method: "GET",
-  params: {_id: arg._id, limit: arg.limit, page: arg.page, sort: arg.sort},
+  params: {
+    _id: arg._id,
+    after: arg.after,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    sort: arg.sort,
+    totalMode: arg.totalMode,
+  },
   url: `/harness/conversations/`,
 });
 
@@ -5484,6 +5661,9 @@ export type GetHarnessTasksArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetHarnessTasksRes = {
@@ -5541,20 +5721,25 @@ export type GetHarnessTasksRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getHarnessTasksRequest = (arg: GetHarnessTasksArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     rootTaskId: arg.rootTaskId,
     sort: arg.sort,
     status: arg.status,
+    totalMode: arg.totalMode,
   },
   url: `/harness/tasks/`,
 });
@@ -6048,6 +6233,9 @@ export type GetPhotoLibraryArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetPhotoLibraryRes = {
@@ -6064,13 +6252,24 @@ export type GetPhotoLibraryRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getPhotoLibraryRequest = (arg: GetPhotoLibraryArgs): ApiRequestArgs => ({
   method: "GET",
-  params: {_id: arg._id, limit: arg.limit, page: arg.page, sort: arg.sort, tags: arg.tags},
+  params: {
+    _id: arg._id,
+    after: arg.after,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    sort: arg.sort,
+    tags: arg.tags,
+    totalMode: arg.totalMode,
+  },
   url: `/photoLibrary/`,
 });
 
@@ -6146,6 +6345,9 @@ export type GetUsersArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetUsersRes = {
@@ -6168,19 +6370,24 @@ export type GetUsersRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getUsersRequest = (arg: GetUsersArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     email: arg.email,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     sort: arg.sort,
+    totalMode: arg.totalMode,
   },
   url: `/users/`,
 });

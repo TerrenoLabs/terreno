@@ -205,7 +205,7 @@ Supporting skills for every task: `terreno:terreno-backend-api`, `terreno:terren
   - Docs: new how-to `docs/how-to/paginate-large-lists.md` (when to use cursor mode, the compound index `{<sortField>: 1, _id: 1}` to add, total modes), linked from `docs/how-to/README.md`; reference rows in `docs/reference/api.md`.
   - Verification: `cd api && bun test src/listCursor.test.ts src/api.listCursor.test.ts src/openApi.test.ts`; `cd example-backend && bun test src/openapi.test.ts`
 
-- [ ] **T6** — Regenerate the example SDK
+- [x] **T6** — Regenerate the example SDK
   - Depends on: T5
   - Files: example-frontend/store/apiSdk.ts
   - Criteria: the generated `example-frontend/store/apiSdk.ts` includes the new list parameters and response fields. It is produced by the generator, never hand-edited.

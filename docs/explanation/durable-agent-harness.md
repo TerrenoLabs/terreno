@@ -566,3 +566,41 @@ task, so a crash, a lease takeover, or two racing writers produce one boundary. 
 messages are never changed; the boundary only moves where model history starts.
 
 API: [compact](../reference/ai-harness.md#compact).
+
+## Long context
+
+A conversation can outlive its model's window. The harness keeps the full transcript and
+changes only what the model is shown.
+
+### Boundaries
+
+A boundary is an ordinary `system` message, so it commits, replays, streams
+(`message.created`), and searches like any other. Two kinds exist: `compaction` (a model-written
+summary of everything up to `coversToSeq`) and `reset` (a handoff note written by a tool or
+the caller). Model history is the newest boundary's text followed by the messages after
+`coversToSeq`. Nothing before it is deleted, and the `historySearch` extension lets the
+agent search the originals. A summary is model-written and can drop a fact; search is the way back.
+
+### Placement rules
+
+Writing a boundary changes what every later request sees, so it happens only when nothing
+is mid-request: when a compaction ends on an idle conversation, or at the start of the next
+request phase. Both use one idempotent placement keyed on the compaction task, so crashes,
+takeovers, and racing writers yield one boundary. A `reset` goes through a tool's handoff
+(the turn ends after its tool results) or an idle `conversation.reset`, then queues "Continue."
+to start the fresh context.
+
+### Forks
+
+`conversation.fork({atSeq})` reads the parent's messages by reference and continues at
+`atSeq + 1`, so a fork costs no copy and the parent is untouched. A fork always takes the
+parent's owner, because it reads messages that can hold PHI.
+
+### Documents
+
+A `defineDoc` document holds structured state (a plan, a form) that must stay consistent with the
+transcript. It is written inside a commit, so it appears or rolls back with the messages next to it.
+`rewindable` documents keep a version per write; `fork: "asOf"` gives a fork the value as of its
+fork point, and `rewindDoc` restores an older one with an audit span.
+
+API: [Long context](../reference/ai-harness.md#long-context).

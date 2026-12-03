@@ -45,6 +45,7 @@ import {
 - [defineTool](#definetool)
 - [defineAgent](#defineagent)
 - [Conversations](#conversations)
+- [Long context](#long-context)
 - [The agent turn task](#the-agent-turn-task)
 - [Model-call resilience](#model-call-resilience)
 - [Subagents (rt.runAgent)](#subagents-rtrunagent)
@@ -936,6 +937,9 @@ are on the caller's task stream.
 | `message.created` | Conversation | With the message, in its commit | `{message}`: the stored `HarnessMessage` (`_id`, `seq`, `role`, `parts`, `turnTaskId`, `requestId?`, `toolCallId?`, `toolName?`, `status?`). Every role, including recorded system prompts. |
 | `message.queued` | Conversation | With the queue entry | `{content, requestId, whenBusy}` |
 | `context.compacted` | Conversation | With the compaction boundary message | `{boundarySeq, coversToSeq}` |
+| `context.reset` | Conversation | With the reset boundary message | `{boundarySeq}` |
+| `conversation.forked` | Conversation (the parent's) | With the child conversation | `{atSeq, childId}` |
+| `doc.updated` | Document's scope (conversation or task) | With the document write, in its commit | `{kind, scopeId, seq}` |
 | `turn.started` | Conversation | With the turn task | `{turnTaskId, status}` |
 | `turn.finished` | Conversation | With the turn's terminal commit (completed, failed, or aborted) | `{turnTaskId, status, outcome: {status, result?, error?}}` |
 | `tool.started` | Conversation | With the tool-call task | `{taskId, toolCallId, toolName, turnTaskId, status}` |
@@ -1286,6 +1290,39 @@ and returns it. Wait with `harness.waitForTask`.
   writers race, and one that covers nothing past the current boundary places nothing.
 - **Idempotency.** One compaction runs per conversation: calling `compact` while one is in
   flight returns it. A repeated `requestId` returns its task, even after it finished.
+
+## Long context
+
+How a conversation stays inside the model's window, and how it branches. Concepts:
+[Long context](../explanation/durable-agent-harness.md#long-context). Steps:
+[Keep a long-running agent inside its context window](../how-to/build-a-durable-workflow.md#keep-a-long-running-agent-inside-its-context-window).
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `compact` | `conversation.compact({instructions?, requestId?})` | Summarizes older messages into a `compaction` boundary. See [compact](#compact). |
+| `context` | `defineAgent({context})` option, `HarnessAgentContextOptions` | `contextWindow` (default 128,000), `reserveTokens` (16,384), `backgroundTokens` (32,768), `compactionModel` (default the agent's model), `summarize` (the backend's own summarizer; `compactionModel` is then unused). A request estimated (characters / 4) past `contextWindow - reserveTokens` waits for compaction; one past `contextWindow - reserveTokens - backgroundTokens` starts a background compaction. |
+| `historySearch` | Built-in extension | List it in an agent's `extensions` (off by default). Adds the `search_history` tool. |
+| `search_history` | Tool `({query, limit?, beforeSeq?})` | Case-insensitive literal search over every original message, boundary-covered ones included, newest first. `limit` 1-50 (default 20); snippets up to 500 characters. Returns `{matches: [{role, seq, text}], more}`; page with `beforeSeq` set to the last match's `seq`. A fork also searches its ancestors up to the fork point. `conversation.searchHistory(query, options)` runs the same search. |
+| `toolControl` | `toolControl(result, {handoff?})` | Return it from a tool's `execute`. `result` is recorded as the tool result; `handoff` ends the turn after the step's tool results, commits a `reset` boundary holding the note, and starts a fresh turn that sends "Continue.". |
+| `reset` | `conversation.reset({note, requestId})` | Same as a handoff, started by the caller. Only while the conversation is idle (else `HarnessConversationBusyError`); a blank `note` or `requestId` throws `harness-invalid-request`; a repeated `requestId` returns the first boundary and writes nothing. |
+| `fork` | `conversation.fork({atSeq, agent?})` | Starts a child conversation that reads messages 1 to `atSeq` of the parent by reference; nothing is copied. The child keeps the parent's owner and ownership; `agent` replaces `instructions`, `model`, or `tools` in the snapshot. `atSeq` must be a whole number from 1 to the parent's last seq, else `harness-invalid-fork-seq`. The child's own messages continue at `atSeq + 1`. |
+| `defineDoc` | `defineDoc({kind, version, scope, history, fork, initial, schema})` | A typed document kept beside the transcript. `scope`: `conversation` or `task` (what `scopeId` names). `history`: `latest` or `rewindable` (a version per write). `fork`: how a fork starts it: `asOf` (value as of `atSeq`; needs `rewindable`), `current`, or `fresh` (`initial()`). Written only in a commit (`rt.commit({docs})`, or a tool's `api.doc`), so it commits, rolls back, and emits `doc.updated` with the rows around it. List it in `Harness.open({registry})`; an unlisted kind throws `harness-doc-not-registered`. |
+| `docState` | `harness.docState(definition, scopeId)` | Latest committed value, or `initial()` when never written. |
+| `docHistory` | `harness.docHistory(definition, scopeId, {limit?})` | Recorded versions `{created, seq, value}`, newest first. Throws `harness-doc-not-rewindable` for a `latest` document. |
+| `rewindDoc` | `harness.rewindDoc(definition, scopeId, {toSeq, reason, userId})` | Sets a rewindable document to its latest version with `seq <= toSeq` (else `initial()`), records that as a new version, and records a `doc.rewind` CHAIN span with `{toSeq, reason, decidedBy}`. A document's `seq` for conversation scope is the conversation's message seq at commit time, so `toSeq` and `asOf` share the transcript's timeline. |
+
+Boundary messages: a `compaction` or `reset` boundary is a `system` message whose
+single `boundary` part has `kind`, `text`, and `coversToSeq`. Model history starts at the
+newest boundary; stored messages are never changed.
+
+New event types (conversation stream unless noted; full table in [Event types](#event-types)):
+
+| Type | Payload |
+| --- | --- |
+| `context.compacted` | `{boundarySeq, coversToSeq}`, with the compaction boundary |
+| `context.reset` | `{boundarySeq}`, with the reset boundary |
+| `conversation.forked` | `{atSeq, childId}`, on the parent's stream |
+| `doc.updated` | `{kind, scopeId, seq}`, on the stream of the document's scope |
 
 ## The agent turn task
 

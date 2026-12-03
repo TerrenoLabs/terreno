@@ -232,7 +232,7 @@ None — no UI.
   - Cases: parent writes at 2 and 7, fork at 4 → `asOf` child reads the seq-2 value, `current` child the seq-7 value, `fresh` child `initial()`; later parent writes don't change the child and vice versa; a reset leaves values; the invalid combination throws at definition.
   - Skills: terreno-backend-api
 
-- [ ] **T11** — Docs and changelog
+- [x] **T11** — Docs and changelog
   - Depends on: T10
   - Files: docs/reference/ai-harness.md, docs/explanation/durable-agent-harness.md, docs/how-to/build-a-durable-workflow.md, changelog/unreleased/harness-long-context.md, docs/tasks/durable-agent-harness.md
   - Build: reference sections for every new export (`compact`, `context`, `historySearch`, `search_history`, `toolControl`, `reset`, `fork`, `defineDoc`, `docState`, `docHistory`, `rewindDoc`) and the four new event types; explanation "Long context" with the boundary model and placement rules; how-to "Keep a long-running agent inside its context window", including that `compactionModel` must be a provider already approved for the agent's data; mark tasks 3.1–3.4 done in the parent task list.

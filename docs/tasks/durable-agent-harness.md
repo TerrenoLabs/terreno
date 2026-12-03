@@ -162,10 +162,10 @@ created in 1.1 and extended by every later task — never deferred.
 
 Detailed plan: [durable-agent-harness-long-context.md](../implementationPlans/durable-agent-harness-long-context.md) (one PR).
 
-- [ ] **Task 3.1**: Background compaction + manual `compact(instructions)`; originals stay searchable
-- [ ] **Task 3.2**: `reset` / handoff tool control
-- [ ] **Task 3.3**: Conversation forks at any message (parent history by reference)
-- [ ] **Task 3.4**: `defineDoc` typed documents (`scope`, `history: rewindable`, `fork: asOf`), committed atomically with transcripts
+- [x] **Task 3.1**: Background compaction + manual `compact(instructions)`; originals stay searchable
+- [x] **Task 3.2**: `reset` / handoff tool control
+- [x] **Task 3.3**: Conversation forks at any message (parent history by reference)
+- [x] **Task 3.4**: `defineDoc` typed documents (`scope`, `history: rewindable`, `fork: asOf`), committed atomically with transcripts
 
 Each 3.x task: Blocked by 1.12; Docs: reference + explanation sections; Acceptance: bun tests (10k-message conversation fits budget; fork isolation; doc rewind).
 

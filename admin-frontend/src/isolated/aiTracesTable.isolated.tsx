@@ -218,7 +218,19 @@ describe("AiTracesListView table", () => {
     assert.deepEqual(
       (table.props.additionalFilters as Array<{field: string}>).map((filter) => filter.field),
       // T10 (ai-user-feedback) adds the end-user feedback filters.
-      ["sensitive", "userId", "sessionId", "tag", "thumbs", "signal", "hasComment"]
+      [
+        "sensitive",
+        "userId",
+        "sessionId",
+        "tag",
+        "thumbs",
+        "signal",
+        "hasComment",
+        "cost",
+        "latencyMs",
+        "inputTokens",
+        "outputTokens",
+      ]
     );
 
     // 32px cell padding plus about 9px per character keeps these values on one line.

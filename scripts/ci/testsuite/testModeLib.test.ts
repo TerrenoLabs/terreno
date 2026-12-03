@@ -44,6 +44,15 @@ describe("decideTestMode", () => {
     expect(result.mode).toBe("testsuite");
   });
 
+  it("runs the testsuite when only the package's suite file changed", () => {
+    const result = decideTestMode({
+      branch: "feature",
+      changedFiles: ["ui/.circleci/test-suites.yml", "blocks/src/index.ts"],
+      pkg: "ui",
+    });
+    expect(result.mode).toBe("testsuite");
+  });
+
   it("does not treat a package with a shared prefix as its own", () => {
     const result = decideTestMode({
       branch: "feature",

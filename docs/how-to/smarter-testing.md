@@ -61,7 +61,8 @@ Each package CI job (`api-ci`, `blocks-ci`, and so on) runs `decide_test_mode` f
   runs `bun run test:coverage` (95% line and function coverage for that package), uploads to
   Codecov, and runs the 90% new-file gate. Nothing changes from before.
 - **`testsuite`**: the job runs only because the path filter matched an upstream package (for
-  example, a `blocks` change triggers `ai-ci` and `ui-ci`). The job runs
+  example, a `blocks` change triggers `ai-ci` and `ui-ci`), or only the package's own
+  `.circleci/test-suites.yml` changed. The job runs
   `circleci testsuite run "<package>"`: every test file, no coverage gate, results on the
   Tests tab.
 

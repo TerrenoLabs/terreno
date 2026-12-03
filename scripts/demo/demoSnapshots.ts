@@ -175,6 +175,25 @@ export const isPixelIdentical = ({
  * The story root fills the viewport, so crop to the padded union of the rendered content
  * inside it. The pixel tolerance is a ratio, so a tight crop keeps small changes visible.
  */
+/**
+ * The part of `rect` its clipping ancestors (`overflow` other than visible) let paint. Content
+ * scrolled out of view inside a fixed-height frame must not grow the crop, or the crop's size
+ * depends on scroll position. A fully clipped rect comes back with zero size.
+ */
+export const visibleRect = ({clips, rect}: {clips: Rect[]; rect: Rect}): Rect => {
+  let left = rect.x;
+  let top = rect.y;
+  let right = rect.x + rect.width;
+  let bottom = rect.y + rect.height;
+  for (const clip of clips) {
+    left = Math.max(left, clip.x);
+    top = Math.max(top, clip.y);
+    right = Math.min(right, clip.x + clip.width);
+    bottom = Math.min(bottom, clip.y + clip.height);
+  }
+  return {height: Math.max(0, bottom - top), width: Math.max(0, right - left), x: left, y: top};
+};
+
 export const contentClip = ({
   padding,
   rects,

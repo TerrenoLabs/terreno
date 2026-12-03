@@ -28,6 +28,7 @@ import {
   snapshotStoryUrl,
   storySlug,
   summarizeSnapshotResults,
+  visibleRect,
 } from "./demoSnapshots.ts";
 import {
   DEMO_LOAD_TIMEOUT_MS,
@@ -131,52 +132,81 @@ const preparePage = async (page: Page): Promise<void> => {
   }
 };
 
-const readContentRects = async (page: Page): Promise<{rects: Rect[]; root: Rect}> => {
-  return page.evaluate((testId): {rects: Rect[]; root: Rect} => {
-    const rootElement = document.querySelector(`[data-testid="${testId}"]`);
-    if (!rootElement) {
-      throw new Error(`story root ${testId} is not on the page`);
-    }
-    const toRect = (rect: DOMRect): Rect => ({
-      height: rect.height,
-      width: rect.width,
-      x: rect.x,
-      y: rect.y,
-    });
-    const rects: Rect[] = [];
-    for (const element of rootElement.querySelectorAll("*")) {
-      const style = window.getComputedStyle(element);
-      if (style.visibility === "hidden" || style.display === "none") {
-        continue;
+const readContentRects = async (
+  page: Page
+): Promise<{layout: string; rects: Rect[]; root: Rect}> => {
+  const {clipped, root} = await page.evaluate(
+    (
+      testId
+    ): {
+      clipped: {clips: Rect[]; rect: Rect}[];
+      root: Rect;
+    } => {
+      const rootElement = document.querySelector(`[data-testid="${testId}"]`);
+      if (!rootElement) {
+        throw new Error(`story root ${testId} is not on the page`);
       }
-      // Text bounds by its glyphs (a text div is block-level and spans the frame); boxes count
-      // only when they paint something (background, border, SVG, image). The flex wrappers
-      // that fill the frame paint nothing, so they never widen the crop.
-      const isFrame =
-        element.getAttribute("data-testid") === "demo-preview-frame" || element === rootElement;
-      const paintsBox =
-        !isFrame &&
-        (style.backgroundColor !== "rgba(0, 0, 0, 0)" ||
-          Number.parseFloat(style.borderTopWidth) > 0 ||
-          Number.parseFloat(style.borderLeftWidth) > 0 ||
-          element instanceof SVGSVGElement ||
-          element instanceof HTMLImageElement);
-      if (paintsBox) {
-        rects.push(toRect(element.getBoundingClientRect()));
+      const toRect = (rect: DOMRect): Rect => ({
+        height: rect.height,
+        width: rect.width,
+        x: rect.x,
+        y: rect.y,
+      });
+      // Ancestors below the story root that clip their children, so scrolled-away content can be
+      // cut out of each rect (see visibleRect).
+      const clipsFor = (start: Element | null): Rect[] => {
+        const clips: Rect[] = [];
+        for (let el = start; el && el !== rootElement; el = el.parentElement) {
+          const {overflowX, overflowY} = window.getComputedStyle(el);
+          if (overflowX !== "visible" || overflowY !== "visible") {
+            clips.push(toRect(el.getBoundingClientRect()));
+          }
+        }
+        return clips;
+      };
+      const clipped: {clips: Rect[]; rect: Rect}[] = [];
+      for (const element of rootElement.querySelectorAll("*")) {
+        const style = window.getComputedStyle(element);
+        if (style.visibility === "hidden" || style.display === "none") {
+          continue;
+        }
+        // Text bounds by its glyphs (a text div is block-level and spans the frame); boxes count
+        // only when they paint something (background, border, SVG, image). The flex wrappers
+        // that fill the frame paint nothing, so they never widen the crop.
+        const isFrame =
+          element.getAttribute("data-testid") === "demo-preview-frame" || element === rootElement;
+        const paintsBox =
+          !isFrame &&
+          (style.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+            Number.parseFloat(style.borderTopWidth) > 0 ||
+            Number.parseFloat(style.borderLeftWidth) > 0 ||
+            element instanceof SVGSVGElement ||
+            element instanceof HTMLImageElement);
+        if (paintsBox) {
+          clipped.push({
+            clips: clipsFor(element.parentElement),
+            rect: toRect(element.getBoundingClientRect()),
+          });
+        }
       }
-    }
-    const walker = document.createTreeWalker(rootElement, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const parent = node.parentElement;
-      if (!node.textContent?.trim() || !parent || parent.checkVisibility() === false) {
-        continue;
+      const walker = document.createTreeWalker(rootElement, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (!node.textContent?.trim() || !parent || parent.checkVisibility() === false) {
+          continue;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        clipped.push({clips: clipsFor(parent), rect: toRect(range.getBoundingClientRect())});
       }
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      rects.push(toRect(range.getBoundingClientRect()));
-    }
-    return {rects, root: toRect(rootElement.getBoundingClientRect())};
-  }, STORY_ROOT_TEST_ID);
+      return {clipped, root: toRect(rootElement.getBoundingClientRect())};
+    },
+    STORY_ROOT_TEST_ID
+  );
+  // The unclipped positions change while a list scrolls inside its frame even when the crop does
+  // not, so settling waits on them too.
+  const layout = JSON.stringify(clipped.map(({rect}) => rect));
+  return {layout, rects: clipped.map(visibleRect), root};
 };
 
 /** One deterministic context per lane: light theme, reduced motion, UTC, 1x pixels. */
@@ -200,16 +230,23 @@ const newSnapshotContext = (browser: Browser): Promise<BrowserContext> => {
 const waitForSettledClip = async (page: Page): Promise<Rect> => {
   const deadline = DateTime.utc().plus({milliseconds: SETTLE_TIMEOUT_MS});
   let previous: Rect | undefined;
+  let previousLayout: string | undefined;
   let stableReads = 0;
   for (;;) {
-    const {rects, root} = await readContentRects(page);
+    const {layout, rects, root} = await readContentRects(page);
     const imagesLoaded = await page.evaluate((testId): boolean => {
       const images = document.querySelectorAll<HTMLImageElement>(`[data-testid="${testId}"] img`);
       return [...images].every((image) => image.complete);
     }, STORY_ROOT_TEST_ID);
     const clip = contentClip({padding: CROP_PADDING_PX, rects, root});
     stableReads =
-      isSameClip({next: clip, previous}) && imagesLoaded && rects.length > 0 ? stableReads + 1 : 0;
+      isSameClip({next: clip, previous}) &&
+      layout === previousLayout &&
+      imagesLoaded &&
+      rects.length > 0
+        ? stableReads + 1
+        : 0;
+    previousLayout = layout;
     previous = clip;
     if (stableReads >= SETTLED_READS || DateTime.utc() > deadline) {
       return clip;

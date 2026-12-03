@@ -93,7 +93,10 @@ describe("Body", () => {
         <Text>Behind the spinner</Text>
       </Body>
     );
-    const root = toJSON() as {children: {props: {style: unknown}}[]; props: {style: unknown}};
+    const root = toJSON() as unknown as {
+      children: {props: {style: unknown}}[];
+      props: {style: unknown};
+    };
     // The keyboard view and its content container both fill; without that the inner flex Box
     // has an auto-height parent and native layout collapses it, hiding the children.
     expect(StyleSheet.flatten(root.props.style as never)).toMatchObject({flex: 1});

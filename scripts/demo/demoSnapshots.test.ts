@@ -13,6 +13,7 @@ import {
   snapshotStoryUrl,
   storySlug,
   summarizeSnapshotResults,
+  visibleRect,
 } from "./demoSnapshots.ts";
 
 const solidPng = ({
@@ -231,5 +232,45 @@ describe("isSameClip", () => {
 
   it("sees a crop that grew as content painted late", () => {
     expect(isSameClip({next: {...clip, height: 120}, previous: clip})).toBe(false);
+  });
+});
+
+describe("visibleRect", () => {
+  const frame = {height: 480, width: 1000, x: 0, y: 100};
+
+  it("cuts content scrolled past a clipping frame", () => {
+    expect(visibleRect({clips: [frame], rect: {height: 900, width: 200, x: 10, y: 20}})).toEqual({
+      height: 480,
+      width: 200,
+      x: 10,
+      y: 100,
+    });
+  });
+
+  it("returns a zero-size rect for content scrolled fully out of view", () => {
+    const hidden = visibleRect({clips: [frame], rect: {height: 40, width: 200, x: 10, y: 700}});
+    expect(hidden.height).toBe(0);
+  });
+
+  it("keeps a rect with no clipping ancestors as is", () => {
+    const rect = {height: 40, width: 200, x: 10, y: 700};
+    expect(visibleRect({clips: [], rect})).toEqual(rect);
+  });
+
+  it("gives the same crop wherever a scroll list sits inside its frame", () => {
+    const root = {height: 2000, width: 1028, x: 0, y: 0};
+    const cropAt = (scrollTop: number): ReturnType<typeof contentClip> =>
+      contentClip({
+        padding: 8,
+        rects: [
+          {height: 30, width: 300, x: 10, y: 10},
+          visibleRect({
+            clips: [frame],
+            rect: {height: 1400, width: 900, x: 10, y: 100 - scrollTop},
+          }),
+        ],
+        root,
+      });
+    expect(cropAt(0)).toEqual(cropAt(920));
   });
 });

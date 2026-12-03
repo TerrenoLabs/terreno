@@ -78,6 +78,10 @@ const STATIC_MESSAGES: GPTChatMessage[] = [
   },
 ];
 
+// Short enough to fit the frame without scrolling: a longer transcript settles either at the
+// bottom or mid-scroll depending on timing, which made this story's screenshot flaky.
+const NO_HISTORY_MESSAGES: GPTChatMessage[] = STATIC_MESSAGES.slice(0, 2);
+
 const CANNED_ASSISTANT_REPLY =
   "This demo uses a static message list. Submit appends a canned reply locally — there is no AI backend.";
 
@@ -359,7 +363,7 @@ export const GPTChatNoHistory: React.FC = (): React.ReactElement => {
       <GPTChatFrame>
         <GPTChat
           currentHistoryId="h1"
-          currentMessages={STATIC_MESSAGES}
+          currentMessages={NO_HISTORY_MESSAGES}
           histories={STATIC_HISTORIES}
           onCreateHistory={noop}
           onDeleteHistory={noop}

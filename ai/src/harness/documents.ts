@@ -1,0 +1,268 @@
+import {DateTime} from "luxon";
+import type {ClientSession} from "mongoose";
+
+import type {
+  AnyHarnessDocDefinition,
+  HarnessDocAccessor,
+  HarnessDocDefinition,
+  HarnessDocDefinitionInput,
+  HarnessDocHandle,
+  HarnessDocLoader,
+  HarnessDocReader,
+  HarnessDocsTransaction,
+  HarnessDocsWriter,
+  HarnessTaskDocument,
+} from "../types/harness";
+import {HARNESS_EVENT_TYPES} from "../types/harness";
+import type {HarnessModels} from "./commit";
+import {HarnessDefinitionError} from "./definitionError";
+import {harnessError} from "./errors";
+import {appendEvents, appendTaskEvents} from "./events";
+
+/** Registered documents, by kind. */
+export type HarnessDocRegistry = Map<string, AnyHarnessDocDefinition>;
+
+/** One document write waiting for its commit. Plain JSON, so a tool task can carry it. */
+export interface StagedDocWrite {
+  kind: string;
+  scopeId: string;
+  value: unknown;
+}
+
+const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
+const DOC_SCOPES = new Set(["conversation", "task"]);
+const DOC_HISTORIES = new Set(["latest", "rewindable"]);
+const DOC_FORKS = new Set(["asOf", "current", "fresh"]);
+
+/**
+ * Define a document: a typed value kept beside the transcript. It is written only inside
+ * a commit (`rt.commit({docs})`, or a tool's `api.doc`), so it commits, rolls back, and
+ * emits `doc.updated` with the rows around it. List it in `Harness.open({registry})`.
+ */
+export const defineDoc = <T>(input: HarnessDocDefinitionInput<T>): HarnessDocDefinition<T> => {
+  const where = `defineDoc("${input?.kind}")`;
+  if (typeof input?.kind !== "string" || !input.kind.trim()) {
+    throw new HarnessDefinitionError("defineDoc: kind must be a non-empty string");
+  }
+  if (!Number.isInteger(input.version) || input.version < 1) {
+    throw new HarnessDefinitionError(`${where}: version must be a positive integer`);
+  }
+  if (!DOC_SCOPES.has(input.scope)) {
+    throw new HarnessDefinitionError(`${where}: scope must be "conversation" or "task"`);
+  }
+  if (!DOC_HISTORIES.has(input.history)) {
+    throw new HarnessDefinitionError(`${where}: history must be "latest" or "rewindable"`);
+  }
+  if (!DOC_FORKS.has(input.fork)) {
+    throw new HarnessDefinitionError(`${where}: fork must be "asOf", "current" or "fresh"`);
+  }
+  if (typeof input.initial !== "function" || typeof input.schema?.safeParse !== "function") {
+    throw new HarnessDefinitionError(`${where}: initial and schema are required`);
+  }
+  return Object.freeze({...input, entryKind: "doc" as const});
+};
+
+const keyOf = (kind: string, scopeId: string): string => `${kind}\u0000${scopeId}`;
+
+/** The registered definition for `kind`, or a `harness-doc-not-registered` error. */
+const requireDefinition = (docs: HarnessDocRegistry, kind: string): AnyHarnessDocDefinition => {
+  const found = docs.get(kind);
+  if (!found) {
+    throw harnessError({
+      detail: `harness-doc-not-registered: document "${kind}" is not in this harness registry`,
+      kind: "docNotRegistered",
+    });
+  }
+  return found;
+};
+
+const requireScopeId = (kind: string, scopeId: unknown): string => {
+  if (typeof scopeId !== "string" || !scopeId) {
+    throw harnessError({
+      detail: `Document "${kind}" needs a non-empty string scopeId`,
+      kind: "invalidRequest",
+    });
+  }
+  return scopeId;
+};
+
+/** The latest committed value of a document; `initial()` when it was never written. */
+export const createDocReader = ({
+  docs,
+  models,
+}: {
+  docs: HarnessDocRegistry;
+  models: HarnessModels;
+}): HarnessDocReader => {
+  return (async (definition: HarnessDocDefinition<unknown>, scopeId: string) => {
+    const registered = requireDefinition(docs, definition.kind);
+    const id = requireScopeId(definition.kind, scopeId);
+    const row = await models.doc.findOneOrNone({kind: registered.kind, scopeId: id});
+    return row ? row.value : registered.initial();
+  }) as HarnessDocReader;
+};
+
+interface HandleState {
+  isLoaded: boolean;
+  isStaged: boolean;
+  value?: unknown;
+}
+
+/**
+ * Collects document writes for one commit. `set` validates against the schema right away,
+ * so a bad value fails the caller before anything commits; nothing touches Mongo until
+ * `applyDocWrites` runs inside the commit's transaction.
+ */
+export const createDocStager = ({
+  docs,
+  models,
+}: {
+  docs: HarnessDocRegistry;
+  models: HarnessModels;
+}): HarnessDocsTransaction & {writes: () => StagedDocWrite[]} => {
+  const read = createDocReader({docs, models});
+  const states = new Map<string, HandleState>();
+  const stateOf = (kind: string, scopeId: string): HandleState => {
+    const key = keyOf(kind, scopeId);
+    const existing = states.get(key);
+    if (existing) {
+      return existing;
+    }
+    const created: HandleState = {isLoaded: false, isStaged: false};
+    states.set(key, created);
+    return created;
+  };
+
+  const doc: HarnessDocAccessor = <T>(
+    definition: HarnessDocDefinition<T>,
+    scopeId: string
+  ): HarnessDocHandle<T> => {
+    const registered = requireDefinition(docs, definition.kind);
+    const id = requireScopeId(registered.kind, scopeId);
+    const state = stateOf(registered.kind, id);
+    const get = (): T => {
+      if (!state.isStaged && !state.isLoaded) {
+        throw harnessError({
+          detail: `Document "${registered.kind}" is not loaded; await load(...) before get or update`,
+          kind: "invalidRequest",
+        });
+      }
+      return state.value as T;
+    };
+    const set = (value: T): void => {
+      const parsed = registered.schema.safeParse(value);
+      if (!parsed.success) {
+        const issues = parsed.error.issues
+          .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+          .join("; ");
+        throw harnessError({
+          detail: `Document "${registered.kind}" rejected the value: ${issues}`,
+          kind: "invalidRequest",
+        });
+      }
+      state.value = parsed.data;
+      state.isStaged = true;
+    };
+    return {get, set, update: (fn) => set(fn(get()))};
+  };
+
+  const load: HarnessDocLoader = async <T>(
+    definition: HarnessDocDefinition<T>,
+    scopeId: string
+  ): Promise<HarnessDocHandle<T>> => {
+    const handle = doc(definition, scopeId);
+    const state = stateOf(definition.kind, scopeId);
+    if (!state.isStaged && !state.isLoaded) {
+      state.value = await read(definition, scopeId);
+      state.isLoaded = true;
+    }
+    return handle;
+  };
+
+  const writes = (): StagedDocWrite[] => {
+    const out: StagedDocWrite[] = [];
+    for (const [key, state] of states) {
+      if (!state.isStaged) {
+        continue;
+      }
+      const [kind, scopeId] = key.split("\u0000") as [string, string];
+      out.push({kind, scopeId, value: state.value});
+    }
+    return out;
+  };
+
+  return {doc, load, writes};
+};
+
+/** Run a commit's `docs` callback and return what it staged. Throws before anything commits. */
+export const stageDocWrites = async ({
+  docs,
+  models,
+  writer,
+}: {
+  docs: HarnessDocRegistry;
+  models: HarnessModels;
+  writer: HarnessDocsWriter;
+}): Promise<StagedDocWrite[]> => {
+  const stager = createDocStager({docs, models});
+  await writer({doc: stager.doc, load: stager.load});
+  return stager.writes();
+};
+
+/**
+ * Upsert staged documents and append one `doc.updated` event each, inside the commit's
+ * transaction. `seq` is the conversation's message seq (conversation scope) or the task's
+ * step (task scope) unless `seq` is given. Call after the commit's message writes.
+ */
+export const applyDocWrites = async ({
+  docs,
+  models,
+  seq,
+  session,
+  task,
+  writes,
+}: {
+  docs: HarnessDocRegistry;
+  models: HarnessModels;
+  seq?: number;
+  session: ClientSession;
+  task: HarnessTaskDocument;
+  writes: ReadonlyArray<StagedDocWrite>;
+}): Promise<void> => {
+  const now = DateTime.now().toJSDate();
+  for (const write of writes) {
+    const definition = requireDefinition(docs, write.kind);
+    const isConversation = definition.scope === "conversation";
+    // Event streams are keyed by ObjectId; any other scope id reports on the task's stream.
+    let stamped = seq ?? task.step ?? 0;
+    // A scope id that is not an ObjectId names no conversation, so its seq stays 0.
+    if (isConversation && seq === undefined) {
+      const conversation = !OBJECT_ID_PATTERN.test(write.scopeId)
+        ? null
+        : await models.conversation.findOne({_id: write.scopeId}, {seq: 1}, {session});
+      stamped = conversation?.seq ?? 0;
+    }
+    await models.doc.updateOne(
+      {kind: write.kind, scopeId: write.scopeId},
+      {
+        $set: {
+          seq: stamped,
+          updated: now,
+          value: write.value,
+          version: definition.version,
+        },
+        $setOnInsert: {created: now},
+      },
+      {session, upsert: true}
+    );
+    const event = {
+      payload: {kind: write.kind, scopeId: write.scopeId, seq: stamped},
+      type: HARNESS_EVENT_TYPES.docUpdated,
+    };
+    if (isConversation && OBJECT_ID_PATTERN.test(write.scopeId)) {
+      await appendEvents({events: [event], models, session, streamId: write.scopeId});
+    } else {
+      await appendTaskEvents({events: [event], models, session, task});
+    }
+  }
+};

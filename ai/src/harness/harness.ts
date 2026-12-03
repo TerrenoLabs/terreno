@@ -9,6 +9,7 @@ import type {
   HarnessApprovalDocument,
   HarnessCreateTaskOptions,
   HarnessDecideApprovalOptions,
+  HarnessDocDefinition,
   HarnessExtensionDefinition,
   HarnessInboxEventDocument,
   HarnessLeaseSettings,
@@ -43,6 +44,7 @@ import {
 } from "./conversation";
 import {extensionName} from "./defineAgent";
 import {taskDefinitionKey} from "./defineTask";
+import {createDocReader, type HarnessDocRegistry} from "./documents";
 import {harnessError} from "./errors";
 import {resolveStreamingOptions} from "./events";
 import type {ExecutionEnv} from "./executionEnv";
@@ -50,6 +52,7 @@ import {historySearch} from "./historySearch";
 import {acquireOwnerLease, releaseOwnerLease} from "./leases";
 import {registerHarnessApproval} from "./models/harnessApproval";
 import {registerHarnessConversation} from "./models/harnessConversation";
+import {registerHarnessDoc} from "./models/harnessDoc";
 import {registerHarnessEvent, registerHarnessEventStream} from "./models/harnessEvent";
 import {registerHarnessInboxEvent} from "./models/harnessInboxEvent";
 import {registerHarnessMemo} from "./models/harnessMemo";
@@ -215,6 +218,7 @@ export {defineAgent} from "./defineAgent";
 export {defineTask} from "./defineTask";
 export {defineTool, toolControl} from "./defineTool";
 export {HarnessDefinitionError} from "./definitionError";
+export {defineDoc} from "./documents";
 export {HARNESS_ERRORS, type HarnessErrorKind, type HarnessErrorKindName} from "./errors";
 export type {
   ExecutionEnv,
@@ -324,6 +328,7 @@ export class Harness {
   private readonly extensions: Map<string, HarnessExtensionDefinition>;
   private isStarted = false;
   private nextQueueSweepAt = DateTime.fromMillis(0);
+  private readonly docs: HarnessDocRegistry;
   private readonly models: HarnessModels;
   private readonly runner: HarnessRunner;
   private readonly testHooks: HarnessTestHooks | undefined;
@@ -332,6 +337,7 @@ export class Harness {
     agents,
     agentTasks,
     definitions,
+    docs,
     env,
     extensions,
     models,
@@ -341,6 +347,7 @@ export class Harness {
     agents: Map<string, HarnessAgentDefinition>;
     agentTasks: AgentTasks;
     definitions: Map<string, HarnessTaskDefinition>;
+    docs: HarnessDocRegistry;
     env?: ExecutionEnv;
     extensions: Map<string, HarnessExtensionDefinition>;
     models: HarnessModels;
@@ -350,6 +357,7 @@ export class Harness {
     this.agents = agents;
     this.agentTasks = agentTasks;
     this.definitions = definitions;
+    this.docs = docs;
     this.extensions = extensions;
     this.models = models;
     this.runner = runner;
@@ -358,6 +366,7 @@ export class Harness {
       agents,
       controllers: new Map(),
       definitions,
+      docs,
       env,
       extensions,
       models,
@@ -373,9 +382,10 @@ export class Harness {
   static async open(options: HarnessOpenOptions): Promise<Harness> {
     const {span, trace} = resolveObservabilityModels();
     await assertReplicaSet();
-    const {agents, extensions, tasks} = splitRegistry([
+    const {agents, docs, extensions, tasks} = splitRegistry([
       ...(options.registry.some(
-        (entry) => entry.kind === "extension" && entry.name === historySearch.name
+        (entry) =>
+          entry.kind === "extension" && "name" in entry && entry.name === historySearch.name
       )
         ? []
         : [historySearch]),
@@ -390,6 +400,7 @@ export class Harness {
     const models: HarnessModels = {
       approval: registerHarnessApproval(),
       conversation: registerHarnessConversation(),
+      doc: registerHarnessDoc(),
       event: registerHarnessEvent(),
       eventStream: registerHarnessEventStream(),
       inbox: registerHarnessInboxEvent(),
@@ -402,6 +413,7 @@ export class Harness {
     };
     const agentTasks = createAgentTasks({
       agents,
+      docs,
       extensions,
       models,
       priceMap: () => options.priceMap ?? getObservabilityApp()?.priceMap,
@@ -422,6 +434,7 @@ export class Harness {
       agents,
       agentTasks,
       definitions,
+      docs,
       env: options.env,
       extensions,
       models,
@@ -752,6 +765,14 @@ export class Harness {
       userId,
     });
     return new HarnessConversationHandle(this.conversationContext(), document);
+  }
+
+  /**
+   * The latest committed value of a document, or its `initial()` when it was never
+   * written. Throws `harness-doc-not-registered` for a definition missing from the registry.
+   */
+  async docState<T>(definition: HarnessDocDefinition<T>, scopeId: string): Promise<T> {
+    return createDocReader({docs: this.docs, models: this.models})(definition, scopeId);
   }
 
   /** Load a conversation. Throws when it does not exist. */

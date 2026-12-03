@@ -205,7 +205,7 @@ None — no UI.
   - Cases: fork at 3 of a 6-message parent → the child's first prompt has parent 1–3 only; the parent continues to 10 → child unaffected; child messages never appear in the parent's `messages()`; three-level fork → correct concatenation; parent boundary at 2, fork at 5 → the child starts at that boundary; fork at 7 of a 6-message parent → throws; parent message count unchanged (nothing copied); the child's `userId` equals the parent's; search in the child finds ancestor seq 1–3 hits and not 4+.
   - Skills: terreno-backend-api, mongoose-schema-safety
 
-- [ ] **T8** — `defineDoc` documents committed with the transcript
+- [x] **T8** — `defineDoc` documents committed with the transcript
   - Depends on: T7
   - Files: ai/src/harness/documents.ts, ai/src/harness/documents.test.ts, ai/src/harness/models/harnessDoc.ts, ai/src/harness/commit.ts, ai/src/harness/runtime.ts, ai/src/harness/agentLoop.ts, ai/src/harness/harness.ts, ai/src/harness/registry.ts, ai/src/harness/events.ts, ai/src/types/harness.ts
   - Build: `defineDoc<T>({kind, version, scope: "conversation" | "task", history: "latest" | "rewindable", fork: "asOf" | "current" | "fresh", initial: () => T, schema: z.ZodType<T>})`, listed in `Harness.open({registry})`. Model `HarnessDoc {kind, version, scopeId, value, seq, updated}`, unique `(kind, scopeId)`.

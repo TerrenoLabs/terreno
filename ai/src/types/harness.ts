@@ -237,13 +237,15 @@ export interface HarnessTaskView<In, State> {
 
 /** Move to another phase, optionally replacing state (omitted state is kept). */
 export interface HarnessPhaseCommit<State> {
+  /** Document writes that land in this commit's transaction. */
+  docs?: HarnessDocsWriter;
   phase: string;
   state?: State;
 }
 
 export type HarnessTerminalCommit<Out> =
-  | {terminal: {result?: Out; status: "completed"}}
-  | {terminal: {error: string; status: "failed"}};
+  | {docs?: HarnessDocsWriter; terminal: {result?: Out; status: "completed"}}
+  | {docs?: HarnessDocsWriter; terminal: {error: string; status: "failed"}};
 
 export type HarnessCommit<State, Out> = HarnessPhaseCommit<State> | HarnessTerminalCommit<Out>;
 
@@ -356,6 +358,8 @@ export interface HarnessTaskRuntime<State, Out> {
    * that re-runs (replay, retry) sends its output again.
    */
   output: (text: string) => Promise<void>;
+  /** The latest committed value of a document (`initial()` when never written). */
+  readDoc: HarnessDocReader;
   /** Aborted when the task is aborted or this run loses its lease; stop work promptly. */
   signal: AbortSignal;
   /**
@@ -599,6 +603,17 @@ export const HARNESS_AGENT_DEFAULT_MAX_STEPS = 10;
 /** What a tool's `execute` receives besides its arguments. */
 export interface HarnessToolApi {
   conversationId: string;
+  /**
+   * A document handle. Writes are validated now and staged; they commit with the turn's
+   * record of this tool's result, and a tool that throws stages nothing. `get` and `update`
+   * need the value loaded first with `loadDoc`, unless the doc was `set` already.
+   * Throws `harness-doc-not-registered` for a definition missing from the registry.
+   */
+  doc: HarnessDocAccessor;
+  /** Load the committed value so `get` and `update` work, then return the handle. */
+  loadDoc: HarnessDocLoader;
+  /** The latest committed value of a document (`initial()` when never written). */
+  readDoc: HarnessDocReader;
   /** Execution environment from `Harness.open({env})`, when one was given. */
   env?: ExecutionEnv;
   /** Append progress text; recorded on the tool's span (`output.streamedOutput`). */
@@ -700,6 +715,8 @@ export interface HarnessHookApi {
    * call's task), so a decision survives a re-run of the request or the tool call.
    */
   memo: HarnessMemo;
+  /** The latest committed value of a document (`initial()` when never written). */
+  readDoc: HarnessDocReader;
   /** Aborted when the turn is aborted or this run loses its lease. */
   signal: AbortSignal;
   /** The task running the hook: the turn for sections and `beforeModelRequest`, the tool call for tool hooks. */
@@ -1021,6 +1038,89 @@ export interface HarnessSubmitResult {
 }
 
 // ---------------------------------------------------------------------------------------
+// Documents (`defineDoc`)
+// ---------------------------------------------------------------------------------------
+
+/** Options of `defineDoc`. */
+export interface HarnessDocDefinitionInput<T> {
+  /** How a fork of the conversation starts this document. */
+  fork: "asOf" | "current" | "fresh";
+  /** `rewindable` keeps a version per write. */
+  history: "latest" | "rewindable";
+  /** The value before the first write. */
+  initial: () => T;
+  /** Unique within a harness registry. */
+  kind: string;
+  /** Checked on every write. */
+  schema: z.ZodType<T>;
+  /** What `scopeId` names: a conversation id or a task id. */
+  scope: "conversation" | "task";
+  /** Bump when `schema` changes shape; stored on each row. */
+  version: number;
+}
+
+export interface HarnessDocDefinition<T = unknown> extends HarnessDocDefinitionInput<T> {
+  entryKind: "doc";
+}
+
+/** Any document definition, whatever its value type. */
+export interface AnyHarnessDocDefinition
+  extends Omit<HarnessDocDefinition<never>, "initial" | "schema"> {
+  initial: () => unknown;
+  schema: z.ZodType<unknown>;
+}
+
+/** Read and stage writes for one document. */
+export interface HarnessDocHandle<T> {
+  /** The staged value, else the loaded one. Throws when neither is available. */
+  get: () => T;
+  set: (value: T) => void;
+  update: (fn: (value: T) => T) => void;
+}
+
+/** `tx.doc` / `api.doc`: a handle for `(definition, scopeId)`. */
+export type HarnessDocAccessor = <T>(
+  definition: HarnessDocDefinition<T>,
+  scopeId: string
+) => HarnessDocHandle<T>;
+
+/** Loads the committed value, then returns the handle. */
+export type HarnessDocLoader = <T>(
+  definition: HarnessDocDefinition<T>,
+  scopeId: string
+) => Promise<HarnessDocHandle<T>>;
+
+/** Latest committed value outside a commit. */
+export type HarnessDocReader = <T>(
+  definition: HarnessDocDefinition<T>,
+  scopeId: string
+) => Promise<T>;
+
+/** What a commit's `docs` callback receives. */
+export interface HarnessDocsTransaction {
+  doc: HarnessDocAccessor;
+  load: HarnessDocLoader;
+}
+
+export type HarnessDocsWriter = (tx: HarnessDocsTransaction) => Promise<void> | void;
+
+/** Stored document; unique per `(kind, scopeId)`. */
+export interface HarnessDocDocument extends mongoose.Document<mongoose.Types.ObjectId> {
+  created: Date;
+  kind: string;
+  scopeId: string;
+  seq: number;
+  updated: Date;
+  value?: unknown;
+  version: number;
+}
+
+export interface HarnessDocModel
+  extends mongoose.Model<HarnessDocDocument>,
+    FindExactlyOnePlugin<HarnessDocDocument>,
+    FindOneOrNonePlugin<HarnessDocDocument> {}
+
+// ---------------------------------------------------------------------------------------
 // Event log (SSE source)
 // ---------------------------------------------------------------------------------------
 
@@ -1038,6 +1138,8 @@ export const HARNESS_EVENT_TYPES = {
   conversationForked: "conversation.forked",
   /** Conversation stream: coalesced model text while a request streams; expires. */
   delta: "delta",
+  /** Stream of the document's scope: a `defineDoc` document was written. */
+  docUpdated: "doc.updated",
   /** Conversation stream: a transcript message was committed. */
   messageCreated: "message.created",
   /** Conversation stream: `send` queued a message or added it to the active turn. */

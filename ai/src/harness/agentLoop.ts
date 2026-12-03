@@ -56,6 +56,13 @@ import {contextThresholds, estimateHistoryTokens} from "./contextBudget";
 import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
 import {ToolControl} from "./defineTool";
+import {
+  applyDocWrites,
+  createDocReader,
+  createDocStager,
+  type HarnessDocRegistry,
+  type StagedDocWrite,
+} from "./documents";
 import {errorMessage, HARNESS_ERRORS, harnessError} from "./errors";
 import {HarnessDeltaWriter, insertMessages, type ResolvedStreamingOptions} from "./events";
 import {
@@ -78,6 +85,7 @@ import {isHarnessSuspendSignal} from "./suspend";
 /** Everything the built-in agent tasks need from their harness. */
 export interface AgentLoopContext {
   agents: Map<string, HarnessAgentDefinition>;
+  docs: HarnessDocRegistry;
   extensions: Map<string, HarnessExtensionDefinition>;
   models: HarnessModels;
   /** Read at call time so an `ObservabilityApp` registered later still prices calls. */
@@ -120,6 +128,8 @@ interface AgentToolInput {
 }
 
 interface AgentToolResult {
+  /** Document writes the tool staged; the turn commits them with the tool's result. */
+  docs?: StagedDocWrite[];
   /** Note the tool handed off with (`toolControl`); the turn then resets the context. */
   handoff?: string;
   /** Text the tool sent through `api.output`, when any. */
@@ -598,6 +608,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     return {
       conversationId,
       memo: internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).memoFor(turnTaskId),
+      readDoc: createDocReader({docs: context.docs, models}),
       signal: rt.signal,
       taskId: rt.taskId,
       turnTaskId,
@@ -632,6 +643,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       return;
     }
     const streamed: string[] = [];
+    const stager = createDocStager({docs: context.docs, models});
     let handoff: string | undefined;
     let value: unknown;
     try {
@@ -658,10 +670,13 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         // `args.data` was parsed by this tool's own `parameters`, which match its `execute` args.
         returned = await tool.execute(args.data as never, {
           conversationId,
+          doc: stager.doc,
           env: rt.env,
+          loadDoc: stager.load,
           output: (text: string) => {
             streamed.push(String(text));
           },
+          readDoc: api.readDoc,
           signal: rt.signal,
           taskId: rt.taskId,
         });
@@ -694,6 +709,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       return;
     }
     const result: AgentToolResult = {value};
+    const docWrites = stager.writes();
+    if (docWrites.length > 0) {
+      result.docs = docWrites;
+    }
     if (handoff) {
       result.handoff = handoff;
     }
@@ -802,6 +821,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const api: HarnessHookApi = {
       conversationId,
       memo: rt.memo,
+      readDoc: createDocReader({docs: context.docs, models}),
       signal: rt.signal,
       taskId: rt.taskId,
       turnTaskId: rt.taskId,
@@ -1128,6 +1148,21 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         models,
         session,
       });
+      // A tool's staged documents land with its result message, stamped with its seq.
+      for (const [index, outcome] of outcomes.entries()) {
+        const staged = (outcome as HarnessChildOutcome).result as AgentToolResult | undefined;
+        if (outcome?.status !== "completed" || !staged?.docs?.length) {
+          continue;
+        }
+        await applyDocWrites({
+          docs: context.docs,
+          models,
+          seq: first + index,
+          session,
+          task: turn,
+          writes: staged.docs,
+        });
+      }
     };
 
     const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;

@@ -9,6 +9,7 @@ import type {
   HarnessCommit,
   HarnessConversationModel,
   HarnessCreateTaskOptions,
+  HarnessDocModel,
   HarnessEventModel,
   HarnessEventStreamModel,
   HarnessInboxEventModel,
@@ -45,6 +46,7 @@ import {inTransaction} from "./transaction";
 export interface HarnessModels {
   approval: HarnessApprovalModel;
   conversation: HarnessConversationModel;
+  doc: HarnessDocModel;
   event: HarnessEventModel;
   eventStream: HarnessEventStreamModel;
   inbox: HarnessInboxEventModel;

@@ -43,6 +43,7 @@ import {
 } from "./commit";
 import {taskDefinitionKey} from "./defineTask";
 import {HarnessDefinitionError} from "./definitionError";
+import {applyDocWrites, createDocReader, stageDocWrites} from "./documents";
 import {errorMessage, harnessError} from "./errors";
 import {appendTaskEvents} from "./events";
 import {HARNESS_INTERNAL_RUNTIME} from "./internalRuntime";
@@ -426,8 +427,26 @@ const runPhase = async ({
       );
     }
     assertValidNext(definition, next);
+    // The callback runs before the transaction opens, so a bad value or an unregistered
+    // document fails the phase (and its retry policy) with nothing written.
+    const staged = next.docs
+      ? await stageDocWrites({docs: engine.docs, models, writer: next.docs})
+      : [];
+    const withDocs: HarnessCommitWrites | undefined =
+      staged.length === 0
+        ? writes
+        : async (context) => {
+            await writes?.(context);
+            await applyDocWrites({
+              docs: engine.docs,
+              models,
+              session: context.session,
+              task: context.task,
+              writes: staged,
+            });
+          };
     await settlePhase(() =>
-      commitPhase({lease, models, next, phaseStartedAt, task, testHooks, writes})
+      commitPhase({lease, models, next, phaseStartedAt, task, testHooks, writes: withDocs})
     );
   };
 
@@ -756,6 +775,7 @@ const runPhase = async ({
     env: engine.env,
     memo: memoFor(task._id),
     output,
+    readDoc: createDocReader({docs: engine.docs, models}),
     runAgent: runAgent as HarnessTaskRuntime<unknown, unknown>["runAgent"],
     signal: controller.signal,
     sleep,

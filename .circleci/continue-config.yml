@@ -1943,6 +1943,9 @@ jobs:
             # shellcheck disable=SC1090
             source "$BASH_ENV"
             mkdir -p /tmp/docs-sweep
+            # persist_to_workspace fails on an empty directory; publish ignores this marker and
+            # does nothing when sweep.json is absent (no doc edits).
+            date -u +%FT%TZ > /tmp/docs-sweep/edited-at
             bun scripts/docs-agent/sweep.ts --stage edit --out /tmp/docs-sweep
       - persist_to_workspace:
           root: /tmp/docs-sweep

@@ -238,6 +238,8 @@
     "check:package-lists": "bun run scripts/package-list/generate.ts --check",
     "check:circleci-parity": "bun run scripts/check-circleci-parity/check.ts",
     "check:docs-code": "bun run scripts/check-docs-code/check.ts",
+    "docs:check-pr": "bun run scripts/docs-agent/check.ts",
+    "docs:sweep": "bun run scripts/docs-agent/sweep.ts",
     "check:demo-coverage": "bun run scripts/check-demo-coverage.ts",
     "check:e2e-affected": "bun run scripts/ci/e2eAffected/check.ts",
     "check:explicit-any": "bun run scripts/check-explicit-any/check.ts",

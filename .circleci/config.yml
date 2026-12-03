@@ -9,6 +9,11 @@ parameters:
   run-e2e-load:
     type: boolean
     default: false
+  # Weekly docs sweep (scripts/docs-agent/sweep.ts). A CircleCI scheduled trigger on master
+  # sends {"run-docs-sweep": true}; see docs/how-to/circleci.md (Docs agents).
+  run-docs-sweep:
+    type: boolean
+    default: false
   run-cd:
     type: boolean
     default: false
@@ -72,6 +77,7 @@ workflows:
     unless:
       or:
         - << pipeline.parameters.run-e2e-load >>
+        - << pipeline.parameters.run-docs-sweep >>
         - << pipeline.parameters.run-cd >>
         - << pipeline.parameters.run-demo-deploy >>
         - not:
@@ -113,6 +119,7 @@ workflows:
             .*\.md$ run-docs-code true
             \.rulesync/rules/.* run-docs-code true
             scripts/check-docs-code/.* run-docs-code true
+            scripts/docs-agent/.* run-docs-code true
             scripts/package-list/.* run-docs-code true
             package\.json run-docs-code true
             .*/package\.json$ run-docs-code true
@@ -382,6 +389,14 @@ workflows:
       - continuation/continue:
           configuration_path: .circleci/continue-config.yml
           parameters: '{"e2e-load":true}'
+
+  # Same split as e2e-load-setup: the continuation parameter has a different name.
+  docs-sweep-setup:
+    when: << pipeline.parameters.run-docs-sweep >>
+    jobs:
+      - continuation/continue:
+          configuration_path: .circleci/continue-config.yml
+          parameters: '{"docs-sweep":true}'
 
   manual-setup:
     when:

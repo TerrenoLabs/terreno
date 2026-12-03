@@ -117,6 +117,11 @@ export interface GPTChatMessage {
   content: string;
   /** Stable id for block actions. Falls back to the message index. */
   id?: string;
+  /**
+   * Set on an assistant message whose reply was stopped before it finished (Send now). The chat
+   * shows a "Stopped" caption under the partial reply, even when it has no text.
+   */
+  isInterrupted?: boolean;
   contentParts?: MessageContentPart[];
   rating?: "up" | "down";
   /** A comment already sent with `rating`; shows the sent state instead of the comment field. */
@@ -195,6 +200,12 @@ export interface GPTChatProps {
   onMessageSignal?: (promptIndex: number, signal: "copied") => void;
   onRemoveAttachment?: (index: number) => void;
   onSelectHistory: (id: string) => void;
+  /**
+   * Stops the running reply and sends `prompt` (everything queued, then the composer text, joined
+   * by a blank line) as the next turn. When set, a "Send now" button shows during a reply and
+   * beside a held queue. Without it, messages typed during a reply only queue.
+   */
+  onSendNow?: (prompt: string) => void;
   onSubmit: (prompt: string) => void;
   onUpdateTitle?: (id: string, title: string) => void;
   /**
@@ -1307,6 +1318,7 @@ const MessageList = ({
           Boolean(message.content.trim()) ||
           Boolean(message.contentParts?.length) ||
           Boolean(message.blockNote) ||
+          (message.role === "assistant" && Boolean(message.isInterrupted)) ||
           (uiBlocks && isLive && message.role === "assistant");
         if (!hasBody) {
           return null;
@@ -1337,6 +1349,11 @@ const MessageList = ({
             {message.blockNote ? (
               <Text color="secondaryLight" size="sm" testID={`gpt-block-note-${messageId}`}>
                 {message.blockNote}
+              </Text>
+            ) : null}
+            {message.role === "assistant" && message.isInterrupted ? (
+              <Text color="secondaryLight" size="sm" testID={`gpt-message-stopped-${sourceIndex}`}>
+                Stopped
               </Text>
             ) : null}
             <AssistantActions
@@ -1594,18 +1611,23 @@ const QUEUE_SEPARATOR = "\n\n";
 type QueueHoldReason = "ask" | "error";
 
 const QUEUE_HOLD_TEXT: Record<QueueHoldReason, string> = {
-  ask: "Waiting for your answer above. Press Send to send anyway.",
-  error: "The last reply failed. Press Send to send anyway.",
+  ask: "Waiting for your answer above.",
+  error: "The last reply failed.",
 };
+
+const queueHoldText = (reason: QueueHoldReason, canSendNow: boolean): string =>
+  `${QUEUE_HOLD_TEXT[reason]} ${canSendNow ? "Send now" : "Press Send"} to send anyway.`;
 
 const hasPendingAsk = (messages: GPTChatMessage[]): boolean =>
   messages.some((message) => message.ask?.status === "pending");
 
 const MessageQueue = ({
+  canSendNow,
   holdReason,
   onRemove,
   queue,
 }: {
+  canSendNow: boolean;
   holdReason: QueueHoldReason | null;
   onRemove: (index: number) => void;
   queue: string[];
@@ -1644,7 +1666,7 @@ const MessageQueue = ({
       </Box>
       {holdReason ? (
         <Text color="secondaryDark" size="sm" testID="gpt-queue-held">
-          {QUEUE_HOLD_TEXT[holdReason]}
+          {queueHoldText(holdReason, canSendNow)}
         </Text>
       ) : null}
     </Box>
@@ -1680,6 +1702,7 @@ export const GPTChat = ({
   onRateFeedback,
   onRemoveAttachment,
   onSelectHistory,
+  onSendNow,
   onSubmit,
   onUpdateTitle,
   resolveAskFiles,
@@ -1858,6 +1881,19 @@ export const GPTChat = ({
     onSubmit(prompt);
     setInputValue("");
   }, [clearQueue, enqueue, inputValue, isStreaming, onSubmit, queue]);
+
+  const handleSendNow = useCallback((): void => {
+    const prompt = [...queue, inputValue.trim()].filter(Boolean).join(QUEUE_SEPARATOR);
+    if (!prompt || !onSendNow) {
+      return;
+    }
+    setIsScrolledUp(false);
+    clearQueue();
+    setInputValue("");
+    onSendNow(prompt);
+  }, [clearQueue, inputValue, onSendNow, queue]);
+
+  const isSendNowVisible = Boolean(onSendNow) && (isStreaming || queueHoldReason !== null);
 
   // On web: Enter sends, Shift+Enter inserts a new line
   const handleSubmitRef = useRef(handleSubmit);
@@ -2168,7 +2204,12 @@ export const GPTChat = ({
             scrollToBottom={scrollToBottom}
           />
           <AttachmentSection attachments={attachments} onRemoveAttachment={onRemoveAttachment} />
-          <MessageQueue holdReason={queueHoldReason} onRemove={handleRemoveQueued} queue={queue} />
+          <MessageQueue
+            canSendNow={Boolean(onSendNow)}
+            holdReason={queueHoldReason}
+            onRemove={handleRemoveQueued}
+            queue={queue}
+          />
 
           {/* Input */}
           <Box direction="row" gap={2} testID="gpt-composer">
@@ -2206,6 +2247,18 @@ export const GPTChat = ({
                 value={inputValue}
               />
             </Box>
+            {isSendNowVisible ? (
+              <Box justifyContent="center" testID="gpt-composer-send-now">
+                <Button
+                  disabled={!inputValue.trim() && queue.length === 0}
+                  iconName="forward"
+                  onClick={handleSendNow}
+                  testID="gpt-send-now"
+                  text="Send now"
+                  variant="outline"
+                />
+              </Box>
+            ) : null}
             <Box justifyContent="center" testID="gpt-composer-send">
               <Button
                 disabled={!inputValue.trim() && (isStreaming || queue.length === 0)}

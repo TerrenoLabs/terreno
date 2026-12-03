@@ -5,6 +5,7 @@ import {
   GPTChatEmpty,
   GPTChatMascot,
   GPTChatNoHistory,
+  GPTChatSteering,
   GPTChatStreaming,
   GPTChatTranscript,
 } from "@stories/GPTChat.stories";
@@ -65,6 +66,11 @@ export const GPTChatConfiguration: DemoConfiguration = {
     Streaming: {
       description: "Assistant reply in progress.",
       render: () => <GPTChatStreaming />,
+    },
+    Steering: {
+      description:
+        "Typing during a reply: queued messages above the composer, Send now, and a Stopped reply.",
+      render: () => <GPTChatSteering />,
     },
   },
 };

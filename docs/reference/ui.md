@@ -793,9 +793,24 @@ the user presses **Send**. Send then sends the queue plus any typed text as one 
 queue lives in memory only: it is cleared when `currentHistoryId` changes or **New chat** is
 pressed.
 
-| Prop | Type | Description |
+Pass `onSendNow` to show **Send now** (`gpt-send-now`) beside the submit button during a reply
+and beside a held queue. It is disabled while the input and queue are both empty. Pressing it
+calls `onSendNow` once with the queued items, then the input text, joined by a blank line, and
+clears both, so the end of the reply sends nothing more. The host stops the running reply (for
+`@terreno/ai`, post the prompt with `interrupt: true`) and marks the partial reply
+`isInterrupted`. Without `onSendNow`, messages typed during a reply only queue.
+
+An assistant message with `isInterrupted: true` shows a **Stopped** caption under it
+(`gpt-message-stopped-{index}`, where `index` is the message's position in `currentMessages`),
+even when the partial reply has no text.
+
+| Prop or field | Type | Description |
 | --- | --- | --- |
 | `lastTurnFailed` | `boolean` | True when the last turn ended in an error. A queue left from that turn is held instead of sent. |
+| `onSendNow` | `(prompt: string) => void` | Stops the running reply and sends `prompt` as the next turn. Shows the Send now button. |
+| `GPTChatMessage.isInterrupted` | `boolean` | The reply was stopped before it finished. Shows "Stopped" under the message. |
+
+Demo story: `GPTChat` → `Steering`.
 
 #### Asks
 

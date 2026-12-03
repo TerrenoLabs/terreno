@@ -105,6 +105,10 @@ a strict Content-Security-Policy. See
 
 ### Email/Password (JWT / Local Strategy — legacy)
 
+### Which user model type each path needs
+
+`userModel` options (`TerrenoApp`, `BetterAuthApp`, `createAccess`, `rbacRouter`, `AccountSecurityApp`, `RealtimeApp`, `CommsApp`) take `TerrenoUserModel`: any Mongoose model whose document has `_id`, `admin`, and an optional `email`. A plain model with its own statics and methods needs no cast. The legacy Passport setup (`setupAuth`, `addAuthRoutes`, `setupGitHubAuth`, `addGitHubAuthRoutes`) needs `PassportUserModel`, a model with the `passport-local-mongoose` plugin; `TerrenoApp` checks for it when it mounts those routes. `UserModel` is a deprecated alias of `PassportUserModel`.
+
 Traditional username/password authentication using `passport-local-mongoose`.
 
 **Flow:**
@@ -117,6 +121,35 @@ Traditional username/password authentication using `passport-local-mongoose`.
 **Endpoints:**
 - `POST /auth/signup` — Create new user account
 - `POST /auth/login` — Authenticate and receive tokens
+
+### Turning legacy auth off (`legacyAuth: false`)
+
+`new TerrenoApp({legacyAuth: false, userModel})` mounts no Passport strategies and none of
+the legacy routes. The user model needs no Passport plugin, and `TOKEN_SECRET` and
+`REFRESH_TOKEN_SECRET` are not read. Omitting the option keeps legacy auth on and logs one
+warning; the default becomes `false` in Terreno 60.
+
+| Route | Mounted by | Better Auth replacement |
+| --- | --- | --- |
+| `POST /auth/login` | `addAuthRoutes` | `POST {basePath}/sign-in/email` |
+| `POST /auth/signup` | `addAuthRoutes` | `POST {basePath}/sign-up/email` |
+| `POST /auth/refresh_token` | `addAuthRoutes` | Better Auth session |
+| `POST /auth/forgotPassword` | `addAuthRecoveryRoutes` | `sendResetPassword` hook |
+| `POST /auth/resetPassword`, `POST /resetPassword` | `addAuthRecoveryRoutes` | Better Auth reset-password |
+| `POST /auth/sendVerification` | `addAuthRecoveryRoutes` | `sendVerificationEmail` hook |
+| `POST /auth/verifyEmail` | `addAuthRecoveryRoutes` | Better Auth verify-email |
+
+`GET` and `PATCH /auth/me` stay mounted. `authenticateMiddleware` decides per Express app:
+without `setupAuth` it never calls Passport, so an unauthenticated request gets 401 (or
+continues anonymously when allowed) and a legacy JWT is not accepted. `githubAuth` together
+with `legacyAuth: false` throws at `build()`. `legacyAuth: false` with no `BetterAuthApp`
+logs one warning and still builds.
+
+Sockets and MCP follow the same switch. A `RealtimeApp` registered on a
+`legacyAuth: false` app builds its validator chain without the legacy JWT validator, even
+when `TOKEN_SECRET` is set, and an explicit `RealtimeApp` `tokenSecret` option throws at
+start (`RealtimeApp tokenSecret requires legacyAuth`). `POST /mcp` does not verify a
+`TOKEN_SECRET` JWT; Better Auth sessions, MCP OAuth tokens, and service tokens still work.
 
 ### GitHub OAuth Strategy (JWT — legacy)
 
@@ -159,7 +192,7 @@ This is not OAuth 2.1; interactive clients use MCP OAuth below. It is also not t
 
 Claude.ai connectors and ChatGPT apps cannot paste a static key; they run OAuth 2.1 discovery, get a client id (pre-created by the app, or through dynamic client registration), and run the authorization-code flow with PKCE. With `mcpOAuth` on `TerrenoApp`, Terreno is that authorization server for a JWT app. The app hosts the consent screen and approves or denies as the signed-in user. The client then gets opaque, short-lived `mcpat_` access tokens and rotating `mcprt_` refresh tokens, stored as hashes. On `/mcp`, `extractAuthFromHeaders` resolves `mcpat_` alongside the other credentials, and a request with none gets a `401` RFC 9728 challenge that starts discovery. OAuth access tokens are ignored on REST, like service tokens.
 
-Every part of it is opt-in. Without `mcpOAuth.enabled` there are no OAuth routes, discovery documents, or challenge. Dynamic client registration is a second flag (`dynamicClientRegistration`) because an open registration endpoint lets anyone create a client, which leaves the consent screen as the only defense against a phishing client. With it off, the app creates its clients as `McpOAuthClient` documents.
+Every part of it is opt-in. Without `mcpOAuth.enabled` there are no OAuth routes, discovery documents, or challenge. Dynamic client registration is on by default, because clients such as Cursor and Shade register themselves and cannot be handed a `client_id`. An open registration endpoint lets anyone create a client, so it makes public PKCE clients only, refuses redirects that run code, caps new clients at 20 an hour and 500 in total, and the consent screen names where the user is sent back to. Registering grants nothing: the user still approves. Set `dynamicClientRegistration: false` to serve only clients the app creates as `McpOAuthClient` documents.
 
 Scopes are enforced once the app sets `mcpOAuth.grants` (the `"readOnly"` or `"readWrite"` preset, or its own grants). Every MCP tool is a `read` or a `write` tool, and an OAuth token sees and can call only the tools its approved grants allow; write implies read, because every non-empty set of checkboxes the user leaves on must still be usable. The user can narrow the grants on the consent screen, and approve issues exactly that subset. Grants limit only OAuth tokens: the user's own session, a JWT, and a service token are not delegated access, so they keep every tool. Without `grants` the default `mcp` scope stays unenforced, so existing deployments are unchanged. The prebuilt consent page, `TerrenoOAuthConsentScreen` from `@terreno/syncdb/auth`, reuses `TerrenoLoginScreen` for signed-out visitors, so consent offers the same sign-in methods as the app.
 

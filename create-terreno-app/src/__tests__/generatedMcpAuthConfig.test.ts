@@ -128,7 +128,8 @@ describe("generated MCP scaffold text", () => {
     ]) {
       const content = read(path);
       assert.notInclude(content, "FRONTEND_URL", path);
-      assert.notInclude(content, "8082", path);
+      // `.env` holds random secrets that can contain "8082" by chance, so match the frontend URL.
+      assert.notMatch(content, /localhost:8082/, path);
     }
   });
 
@@ -136,10 +137,11 @@ describe("generated MCP scaffold text", () => {
     const server = read("backend/src/server.ts");
 
     assert.match(server, /consentUrl:[^\n]*\/console\/oauth\/consent/);
-    assert.include(server, "dynamicClientRegistration: true");
+    // Dynamic client registration is on by default, so Cursor, Shade and other clients that
+    // register themselves work without a host allowlist.
+    assert.notInclude(server, "dynamicClientRegistration");
+    assert.notInclude(server, "allowedRedirectHosts");
     assert.include(server, 'grants: "readWrite"');
-    assert.include(server, '["claude.ai", "chatgpt.com"]');
-    assert.include(server, '["claude.ai", "chatgpt.com", "localhost", "127.0.0.1"]');
     assert.include(server, "clientIdMetadataDocuments");
     assert.include(server, "https://claude.ai/oauth/mcp-oauth-client-metadata");
     assert.include(server, "https://claude.ai/oauth/claude-code-client-metadata");

@@ -216,7 +216,7 @@ Supporting skills for every task: `terreno:terreno-backend-api`, `terreno:terren
   - Test skills: none; supporting skill `terreno:generate-sdk` (the generator needs the example backend running; follow that skill).
   - Verification: the commands above.
 
-- [ ] **T7** — Deprecate the no-op adapter option
+- [x] **T7** — Deprecate the no-op adapter option
   - Depends on: none
   - Files: api/src/realtime/realtimeApp.ts, api/src/realtime/types.ts, api/src/realtime/realtimeAppSetup.test.ts, docs/reference/environment-variables.md, changelog/unreleased/realtime-adapter-option-deprecated.md
   - Criteria:

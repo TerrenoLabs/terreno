@@ -25,12 +25,7 @@ import {
   stopChangeStreamWatcher,
 } from "./changeStreamWatcher";
 import {matchesQuery} from "./queryMatcher";
-import {
-  installRealtimeSocketHandlers,
-  RealtimeApp,
-  type RealtimeSocketLike,
-  redactCredentials,
-} from "./realtimeApp";
+import {installRealtimeSocketHandlers, RealtimeApp, type RealtimeSocketLike} from "./realtimeApp";
 import type {DecodedRealtimeToken} from "./socketUser";
 
 type ChangeStreamDoc = Parameters<typeof mapOperationType>[1];
@@ -1184,7 +1179,7 @@ describe("stopChangeStreamWatcher", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// RealtimeApp.onServerCreated / setupAdapter
+// RealtimeApp.onServerCreated adapter option
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("RealtimeApp.onServerCreated", () => {
@@ -1238,7 +1233,7 @@ describe("RealtimeApp.onServerCreated", () => {
   });
 });
 
-describe("RealtimeApp.setupAdapter (private, via onServerCreated config)", () => {
+describe("RealtimeApp adapter option (via onServerCreated config)", () => {
   const servers: import("http").Server[] = [];
 
   afterEach(async () => {
@@ -1254,52 +1249,6 @@ describe("RealtimeApp.setupAdapter (private, via onServerCreated config)", () =>
     servers.push(server);
     return server;
   };
-
-  it("logs warning when redis adapter requested but no URL found", async () => {
-    const originalValkey = process.env.VALKEY_URL;
-    const originalRedis = process.env.REDIS_URL;
-    const originalDb = mongoose.connection.db;
-    process.env.VALKEY_URL = "";
-    process.env.REDIS_URL = "";
-
-    const mockStream = {close: async () => {}, on: () => mockStream};
-    setConnectionDb({watch: () => mockStream});
-
-    const app = new RealtimeApp({
-      adapter: "redis",
-      tokenSecret: "test-secret",
-    });
-    const server = makeServer();
-
-    app.onServerCreated(server);
-    await app.close();
-
-    process.env.VALKEY_URL = originalValkey;
-    process.env.REDIS_URL = originalRedis;
-    setConnectionDb(originalDb);
-  });
-
-  it("logs info when redis adapter has a URL", async () => {
-    const originalValkey = process.env.VALKEY_URL;
-    const originalDb = mongoose.connection.db;
-    process.env.VALKEY_URL = "redis://user:pass@localhost:6379/0";
-
-    const mockStream = {close: async () => {}, on: () => mockStream};
-    setConnectionDb({watch: () => mockStream});
-
-    const app = new RealtimeApp({
-      adapter: "redis",
-      debug: true,
-      tokenSecret: "test-secret",
-    });
-    const server = makeServer();
-
-    app.onServerCreated(server);
-    await app.close();
-
-    process.env.VALKEY_URL = originalValkey;
-    setConnectionDb(originalDb);
-  });
 
   it("no-op adapter mode 'none'", async () => {
     const originalDb = mongoose.connection.db;
@@ -1423,10 +1372,10 @@ describe("startChangeStreamWatcher & stopChangeStreamWatcher", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// RealtimeApp — onServerCreated, setupAdapter, close
+// RealtimeApp — onServerCreated, adapter option, close
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe("RealtimeApp — onServerCreated and setupAdapter", () => {
+describe("RealtimeApp — onServerCreated and adapter option", () => {
   const originalEnv = process.env;
 
   beforeEach(() => {
@@ -1497,51 +1446,7 @@ describe("RealtimeApp — onServerCreated and setupAdapter", () => {
     server.close();
   });
 
-  it("setupAdapter logs info for redis adapter with URL", async () => {
-    const http = await import("node:http");
-    const app = new RealtimeApp({
-      adapter: "redis",
-      debug: true,
-      redisUrl: "redis://user:pass@localhost:6379",
-      tokenSecret: "test-secret",
-    });
-    const expressApp = express();
-    app.register(expressApp);
-    const server = http.createServer(expressApp);
-
-    app.onServerCreated(server);
-    expect(app.getIo()).not.toBeNull();
-
-    await app.close();
-    server.close();
-  });
-
-  it("setupAdapter warns when redis adapter has no URL", async () => {
-    const http = await import("node:http");
-    const origValkey = process.env.VALKEY_URL;
-    const origRedis = process.env.REDIS_URL;
-    delete process.env.VALKEY_URL;
-    delete process.env.REDIS_URL;
-
-    const app = new RealtimeApp({
-      adapter: "redis",
-      debug: true,
-      tokenSecret: "test-secret",
-    });
-    const expressApp = express();
-    app.register(expressApp);
-    const server = http.createServer(expressApp);
-
-    app.onServerCreated(server);
-    expect(app.getIo()).not.toBeNull();
-
-    await app.close();
-    server.close();
-    process.env.VALKEY_URL = origValkey;
-    process.env.REDIS_URL = origRedis;
-  });
-
-  it("setupAdapter with none adapter does nothing extra", async () => {
+  it("adapter none does nothing extra", async () => {
     const http = await import("node:http");
     const app = new RealtimeApp({
       adapter: "none",
@@ -1605,49 +1510,5 @@ describe("RealtimeApp — onServerCreated and setupAdapter", () => {
 
     await app.close();
     server.close();
-  });
-
-  it("setupAdapter uses VALKEY_URL when redisUrl not provided", async () => {
-    const http = await import("node:http");
-    process.env.VALKEY_URL = "redis://localhost:6379";
-    const app = new RealtimeApp({
-      adapter: "redis",
-      debug: true,
-      tokenSecret: "test-secret",
-    });
-    const expressApp = express();
-    app.register(expressApp);
-    const server = http.createServer(expressApp);
-
-    app.onServerCreated(server);
-    expect(app.getIo()).not.toBeNull();
-
-    await app.close();
-    server.close();
-    delete process.env.VALKEY_URL;
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// redactCredentials — Redis URL logging
-// ─────────────────────────────────────────────────────────────────────────────
-
-describe("redactCredentials", () => {
-  it("redacts user:password@ in a redis URL", () => {
-    expect(redactCredentials("redis://user:secret@host:6379/0")).toBe("redis://***@host:6379/0");
-  });
-
-  it("redacts password-only userinfo", () => {
-    expect(redactCredentials("redis://:secret@host:6379")).toBe("redis://***@host:6379");
-  });
-
-  it("returns the URL unchanged when there are no credentials", () => {
-    expect(redactCredentials("redis://host:6379/0")).toBe("redis://host:6379/0");
-  });
-
-  it("falls back to regex replacement on unparsable URLs", () => {
-    // Some non-URL strings still match the userinfo regex.
-    expect(redactCredentials("rediss://u:p@example.com")).toContain("***@");
-    expect(redactCredentials("rediss://u:p@example.com")).not.toContain("u:p");
   });
 });

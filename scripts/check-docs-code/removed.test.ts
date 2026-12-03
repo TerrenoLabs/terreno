@@ -58,6 +58,20 @@ describe("checkDocsCode removed names", (): void => {
     expect(violations[0].message).toBe('"setupServer" was removed; use TerrenoApp');
   });
 
+  test("a block under a docs-code ignore comment skips removed names", (): void => {
+    const markdown = `<!-- docs-code: ignore -- shows the removed API -->\n${FENCE}ts\nsetupServer();\n${FENCE}\n\nCall \`setupServer\` to start\n`;
+    const violations = run({markdown});
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatchObject({kind: "removed-name", line: 6, name: "setupServer"});
+  });
+
+  test("an ignore comment without a reason does not skip removed names", (): void => {
+    const markdown = `<!-- docs-code: ignore -->\n${FENCE}ts\nsetupServer();\n${FENCE}\n`;
+    const kinds = run({markdown}).map((v) => v.kind);
+    expect(kinds).toContain("removed-name");
+    expect(kinds).toContain("ignore-without-reason");
+  });
+
   test("setupServerless and mysetupServer do not match (whole word)", (): void => {
     expect(run({markdown: "setupServerless and mysetupServer\n"})).toEqual([]);
   });

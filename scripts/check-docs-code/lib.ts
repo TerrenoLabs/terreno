@@ -72,6 +72,8 @@ interface CodeBlock {
 interface ScanResult {
   blocks: CodeBlock[];
   ignoresWithoutReason: number[];
+  /** 1-based markdown lines inside blocks a docs-code ignore comment covers. */
+  ignoredLines: Set<number>;
 }
 
 const parseIgnoreComment = (line: string): {isIgnore: boolean; hasReason: boolean} => {
@@ -88,6 +90,7 @@ const scanMarkdown = (markdown: string): ScanResult => {
   const lines = markdown.split("\n");
   const blocks: CodeBlock[] = [];
   const ignoresWithoutReason: number[] = [];
+  const ignoredLines = new Set<number>();
 
   let index = 0;
   while (index < lines.length) {
@@ -119,13 +122,18 @@ const scanMarkdown = (markdown: string): ScanResult => {
       end++;
     }
 
+    if (isIgnored) {
+      for (let line = index + 1; line <= Math.min(end + 1, lines.length); line++) {
+        ignoredLines.add(line);
+      }
+    }
     if (CODE_LANGUAGES.has(language) && !isIgnored) {
       blocks.push({code: lines.slice(index + 1, end).join("\n"), firstLine: index + 2, language});
     }
     index = end + 1;
   }
 
-  return {blocks, ignoresWithoutReason};
+  return {blocks, ignoredLines, ignoresWithoutReason};
 };
 
 const isCheckedSpecifier = (specifier: string): boolean =>
@@ -193,10 +201,12 @@ const removedNameViolations = ({
   file,
   removedNames,
   isAllowed,
+  ignoredLines,
 }: {
   file: {path: string; markdown: string};
   removedNames: RemovedName[];
   isAllowed: (name: string) => boolean;
+  ignoredLines: Set<number>;
 }): Violation[] => {
   const checked = removedNames
     .filter((removed) => !isAllowed(removed.name))
@@ -206,6 +216,9 @@ const removedNameViolations = ({
   }
   const violations: Violation[] = [];
   file.markdown.split("\n").forEach((text, index) => {
+    if (ignoredLines.has(index + 1)) {
+      return;
+    }
     for (const {name, pattern, replacement} of checked) {
       if (!pattern.test(text)) {
         continue;
@@ -246,7 +259,7 @@ export const checkDocsCode = ({
       allowMatchers.filter(({glob}) => glob.match(file.path)).flatMap(({names}) => names)
     );
     const isAllowed = (name: string | null): boolean => name !== null && allowedNames.has(name);
-    const {blocks, ignoresWithoutReason} = scanMarkdown(file.markdown);
+    const {blocks, ignoredLines, ignoresWithoutReason} = scanMarkdown(file.markdown);
 
     for (const line of ignoresWithoutReason) {
       violations.push({
@@ -304,7 +317,7 @@ export const checkDocsCode = ({
       });
     }
 
-    violations.push(...removedNameViolations({file, isAllowed, removedNames}));
+    violations.push(...removedNameViolations({file, ignoredLines, isAllowed, removedNames}));
   }
 
   return violations;
@@ -417,8 +430,10 @@ const expandWildcard = ({
     if (!existsSync(scanRoot) || !statSync(scanRoot).isDirectory()) {
       continue;
     }
-    // Node substitutes the same match for every "*" in a subpath pattern.
-    const matcher = new RegExp(`^${escapeRegExp(candidate).replaceAll("*", "(.+)")}$`);
+    // Node substitutes the same match for every "*" in a subpath pattern, so later stars
+    // must equal the first capture.
+    const [first, ...rest] = escapeRegExp(candidate).split("*");
+    const matcher = new RegExp(`^${first}(.+)${rest.join("\\1")}$`);
     for (const found of new Bun.Glob("**/*").scanSync({cwd: scanRoot, onlyFiles: true})) {
       const relativePath = relative(packageDir, join(scanRoot, found));
       if (isSkippedFile(relativePath)) {

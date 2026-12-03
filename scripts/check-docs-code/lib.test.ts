@@ -1,4 +1,6 @@
 import {describe, expect, setDefaultTimeout, test} from "bun:test";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import path from "node:path";
 
 import {checkDocsCode, extractImports, resolvePackageExports} from "./lib";
@@ -241,6 +243,29 @@ describe("resolvePackageExports on the real repo", (): void => {
   test("a wildcard subpath import resolves per import", (): void => {
     const markdown = block({body: 'import {MobileIcon} from "@terreno/ui/icons/MobileIcon";'});
     expect(check({exportsBySpecifier: resolved, markdown})).toEqual([]);
+  });
+
+  test("every star in a subpath pattern takes the same match", (): void => {
+    const root = mkdtempSync(path.join(tmpdir(), "docs-code-stars-"));
+    try {
+      const write = (file: string, content: string): void => {
+        mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
+        writeFileSync(path.join(root, file), content);
+      };
+      write("package.json", JSON.stringify({workspaces: ["fake"]}));
+      write(
+        "fake/package.json",
+        JSON.stringify({exports: {"./icons/*": "./src/*/*.ts"}, name: "@terreno/fake"})
+      );
+      write("fake/src/a/a.ts", "export const A = 1;\n");
+      write("fake/src/b/c.ts", "export const C = 1;\n");
+      const specifiers = [...resolvePackageExports({repoRoot: root}).keys()].filter((key) =>
+        key.startsWith("@terreno/fake/")
+      );
+      expect(specifiers).toEqual(["@terreno/fake/icons/a"]);
+    } finally {
+      rmSync(root, {force: true, recursive: true});
+    }
   });
 
   test("a package.json subpath is not checked", (): void => {

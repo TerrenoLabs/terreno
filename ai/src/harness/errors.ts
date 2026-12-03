@@ -37,6 +37,12 @@ export const HARNESS_ERRORS = {
     status: 500,
     title: "Invalid harness configuration",
   },
+  /** The request still exceeded the model's context window after one compaction and retry. */
+  contextOverflow: {
+    code: "harness-context-overflow",
+    status: 413,
+    title: "Conversation exceeds the context window",
+  },
   /** A conversation is running a turn and `submit` cannot start another. */
   conversationBusy: {
     code: "harness-conversation-busy",

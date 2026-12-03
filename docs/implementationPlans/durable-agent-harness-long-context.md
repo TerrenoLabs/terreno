@@ -170,7 +170,7 @@ None — no UI.
   - Blast radius: agents without `context` → existing agentLoop suite unchanged.
   - Skills: terreno-backend-api, backend-test-env
 
-- [ ] **T4** — Context-too-long error compacts and retries once
+- [x] **T4** — Context-too-long error compacts and retries once
   - Depends on: T3
   - Files: ai/src/harness/modelCall.ts, ai/src/harness/modelCall.test.ts, ai/src/harness/agentLoop.ts
   - Build: `isContextOverflowError(error)` is true for an AI SDK `APICallError` with status 400 whose `responseBody` or `message` contains `prompt is too long` (Anthropic), `context_length_exceeded` (OpenAI) or `exceeds the maximum number of tokens` (Gemini). The request phase then runs the blocking compaction path (T3) and retries once; a second overflow fails the turn with `harness-context-overflow`. `callModelWithFallback` does not retry or fall back on overflow.

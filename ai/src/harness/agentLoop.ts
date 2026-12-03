@@ -55,7 +55,7 @@ import {
 import {contextThresholds, estimateHistoryTokens} from "./contextBudget";
 import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
-import {errorMessage, harnessError} from "./errors";
+import {errorMessage, HARNESS_ERRORS, harnessError} from "./errors";
 import {HarnessDeltaWriter, insertMessages, type ResolvedStreamingOptions} from "./events";
 import {
   buildSystemPrompt,
@@ -69,7 +69,7 @@ import {
 } from "./extensions";
 import {loadContextHistory} from "./history";
 import {internalRuntime} from "./internalRuntime";
-import {callModelWithFallback, HarnessModelCallError} from "./modelCall";
+import {callModelWithFallback, HarnessModelCallError, isContextOverflowError} from "./modelCall";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
 
@@ -96,6 +96,8 @@ interface PendingToolCall {
 }
 
 interface AgentTurnState {
+  /** Set once a context-overflow error asked for a compaction; the retry after it is the last. */
+  overflowCompaction?: boolean;
   /** Model requests made so far in this turn. */
   step: number;
   /** Text of the latest assistant message. */
@@ -710,6 +712,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     rt: HarnessTaskRuntime<AgentTurnState, HarnessTurnResult>
   ): Promise<void> => {
     const {conversationId} = task.input;
+    // Set after a context-overflow error: this request is the single retry, so a second
+    // overflow fails the turn. Kept in task state because waiting on the compaction replays
+    // this phase from its start.
+    const overflowRetried = task.state.overflowCompaction === true;
     const conversation = await loadConversation(models, conversationId);
     const agent = requireAgent(context, conversation.agent.name);
     if (!context.resolveModel) {
@@ -721,6 +727,24 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const extensions = conversationExtensions(conversation);
     // A finished compaction becomes the history's boundary before this request reads it.
     await placeCompaction({conversationId, models});
+    if (overflowRetried) {
+      const compactionId = await rt.createTask(
+        compaction as unknown as HarnessTaskDefinition<never, unknown, unknown>,
+        {conversationId} as never,
+        {key: `overflow-compaction:${task.state.step}`}
+      );
+      const [outcome] = await rt.waitForTasks([compactionId]);
+      const compacted = outcome?.result as CompactionResult | undefined;
+      if (outcome?.status === "completed" && compacted) {
+        await placeCompaction({
+          candidate: {result: compacted, taskId: compactionId},
+          conversationId,
+          models,
+        });
+      } else {
+        logger.warn("Compaction after a context overflow did not complete", {conversationId});
+      }
+    }
     let {boundary, messages: history} = await loadContextHistory({conversationId, models});
     const thresholds = contextThresholds(agent.context);
     if (thresholds) {
@@ -878,9 +902,29 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       if (!(error instanceof HarnessModelCallError) || rt.signal.aborted) {
         throw error;
       }
+      const overflowed = isContextOverflowError(error.cause);
+      if (overflowed && !overflowRetried) {
+        // The provider rejected the request as too large: record that, and the next
+        // request compacts first and is the only retry.
+        await commit(
+          {phase: "request", state: {...task.state, overflowCompaction: true}},
+          async () => {}
+        );
+        return;
+      }
+      const failure = overflowed
+        ? errorMessage(
+            harnessError({
+              cause: error,
+              detail:
+                "The conversation is too long for the model even after compaction, so the turn was stopped",
+              kind: "contextOverflow",
+            })
+          )
+        : error.message;
       // Record every failed attempt on an error LLM span with the failed outcome.
       const last = error.attempts.at(-1);
-      await commit({terminal: {error: error.message, status: "failed"}}, async (context) => {
+      await commit({terminal: {error: failure, status: "failed"}}, async (context) => {
         await prompt.write(context);
         const endedAt = DateTime.now();
         await models.span.create(
@@ -888,11 +932,14 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
             {
               durationMs: endedAt.diff(startedAt).toMillis(),
               endedAt: endedAt.toJSDate(),
-              error: error.message,
+              error: failure,
               input: spanInput,
               kind: "LLM",
               name: last ? `${last.provider}/${last.modelId}` : "model",
-              output: {attempts: error.attempts},
+              output: {
+                attempts: error.attempts,
+                ...(overflowed ? {code: HARNESS_ERRORS.contextOverflow.code} : {}),
+              },
               parentSpanId: context.task.rootSpanId,
               startedAt: startedAt.toJSDate(),
               startOffsetMs: startedAt.diff(context.traceStartedAt).toMillis(),

@@ -402,9 +402,12 @@
       },
       "devDependencies": {
         "@biomejs/biome": "catalog:",
+        "@terreno/test": "workspace:*",
         "@types/bun": "catalog:",
         "@types/express": "catalog:",
         "@types/luxon": "catalog:",
+        "@types/supertest": "catalog:",
+        "supertest": "catalog:",
         "typescript": "catalog:",
       },
     },

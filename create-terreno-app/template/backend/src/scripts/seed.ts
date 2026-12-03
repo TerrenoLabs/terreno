@@ -12,6 +12,7 @@ import {
 import mongoose from "mongoose";
 
 import {access} from "../access";
+import {Todo} from "../models/todo";
 import {User} from "../models/user";
 import {buildBetterAuthConfig} from "../utils/betterAuthConfig";
 import {connectToMongoDB} from "../utils/database";
@@ -30,6 +31,8 @@ const SEED_USERS = [
     password: "testpassword123",
   },
 ];
+
+const SEED_TODO_TITLES = ["Try the todo list", "Add your own todo"];
 
 const seedSteps: SeedStep[] = [
   {
@@ -115,6 +118,35 @@ const seedSteps: SeedStep[] = [
           roleName: "org-admin",
           userId: admin._id,
         });
+      }
+    },
+  },
+  {
+    description: "Create two starter todos for test@example.com when it has none",
+    name: "todos",
+    run: async (context) => {
+      const owner = await User.findByEmail("test@example.com");
+      if (!owner) {
+        if (context.dryRun) {
+          return;
+        }
+        throw new APIError({status: 500, title: "Seed todos require test@example.com"});
+      }
+      const existing = await Todo.countDocuments({ownerId: owner._id});
+      if (existing > 0) {
+        return;
+      }
+      if (context.dryRun) {
+        context.changes.push({
+          change: "created",
+          count: SEED_TODO_TITLES.length,
+          key: JSON.stringify({ownerId: String(owner._id)}),
+          model: Todo.modelName,
+        });
+        return;
+      }
+      for (const title of SEED_TODO_TITLES) {
+        await Todo.create({ownerId: owner._id, title});
       }
     },
   },

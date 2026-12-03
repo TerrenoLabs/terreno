@@ -28,18 +28,28 @@ const EXPECTED_PATHS = [
   "backend/biome.jsonc",
   "backend/package.json",
   "backend/src/access.ts",
+  "backend/src/api/todos.test.ts",
+  "backend/src/api/todos.ts",
   "backend/src/api/users.ts",
   "backend/src/index.ts",
   "backend/src/instrument.ts",
   "backend/src/models/appConfiguration.ts",
   "backend/src/models/modelPlugins.ts",
   "backend/src/models/organizationSettings.ts",
+  "backend/src/models/todo.ts",
   "backend/src/models/user.ts",
+  "backend/src/rbacRoles.ts",
+  "backend/src/scripts/seed.test.ts",
   "backend/src/scripts/seed.ts",
+  "backend/src/server.test.ts",
   "backend/src/server.ts",
+  "backend/src/tests/setup.ts",
+  "backend/src/types/expressUser.ts",
   "backend/src/types/models/organizationSettingsTypes.ts",
+  "backend/src/types/models/todoTypes.ts",
   "backend/src/types/models/userTypes.ts",
   "backend/src/utils/betterAuthConfig.ts",
+  "backend/src/utils/database.test.ts",
   "backend/src/utils/database.ts",
   "backend/tsconfig.json",
   "frontend/.env",
@@ -707,7 +717,10 @@ describe("generated auth suite", () => {
     const seed = read("backend/src/scripts/seed.ts");
 
     assert.include(userModel, 'import {rbacUserPlugin} from "@terreno/api";');
-    assert.include(userModel, 'userSchema.plugin(rbacUserPlugin, {defaultRoles: ["member"]});');
+    assert.include(
+      userModel,
+      "userSchema.plugin(rbacUserPlugin, {defaultRoles: [DEFAULT_USER_ROLE]});"
+    );
     assert.isBelow(
       userModel.indexOf("userSchema.plugin(rbacUserPlugin"),
       userModel.indexOf("mongoose.model<UserDocument, UserModel>")

@@ -9,9 +9,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
+    "@terreno/test": "workspace:*",
     "@types/bun": "catalog:",
     "@types/express": "catalog:",
     "@types/luxon": "catalog:",
+    "@types/supertest": "catalog:",
+    "supertest": "catalog:",
     "typescript": "catalog:"
   },
   "name": "@terreno-template-app/backend",
@@ -30,7 +33,7 @@
     "lint:unsafefix": "biome check --write . --unsafe",
     "seed": "bun run src/scripts/seed.ts",
     "start": "bun run src/index.ts",
-    "test": "bun test",
+    "test": "bun test --preload ./src/tests/setup.ts",
     "typecheck": "tsc"
   },
   "type": "module",

@@ -8,7 +8,9 @@ import packageJson from "../package.json" with {type: "json"};
 const TEMPLATE_DIR = resolve(import.meta.dir, "../template");
 const OUTPUT = resolve(import.meta.dir, "../src/template.generated.json");
 // An explicit list, not git state: a stray local install must never reach the output.
-const SKIPPED = new Set(["node_modules", "dist", ".expo", ".terreno", "bun.lock"]);
+const SKIPPED = new Set(["node_modules", "dist", ".expo", ".terreno", "bun.lock", "log"]);
+// Tests and dev runs inside the template write winston logs next to package.json.
+const isLogFile = (entry: string): boolean => entry.endsWith(".log");
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies"] as const;
 
 type DependencyMap = Record<string, string>;
@@ -16,7 +18,7 @@ type DependencyMap = Record<string, string>;
 const listFiles = (dir: string): string[] => {
   const files: string[] = [];
   for (const entry of readdirSync(dir)) {
-    if (SKIPPED.has(entry)) {
+    if (SKIPPED.has(entry) || isLogFile(entry)) {
       continue;
     }
     const full = join(dir, entry);

@@ -14,9 +14,11 @@ import {HealthApp} from "@terreno/api-health";
 import type express from "express";
 import mongoose from "mongoose";
 import {access} from "./access";
+import {todoRouter} from "./api/todos";
 import {userRouter} from "./api/users";
 import {AppConfiguration} from "./models/appConfiguration";
 import {organizationSettingsSchema} from "./models/organizationSettings";
+import {Todo} from "./models/todo";
 import {User} from "./models/user";
 import "./types/models/organizationSettingsTypes";
 import {buildBetterAuthConfig, getWebOrigins} from "./utils/betterAuthConfig";
@@ -68,6 +70,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
   terraApp.register(new AuditApp()).register(new AccountSecurityApp({accessControl: access}));
 
   return terraApp
+    .register(todoRouter)
     .register(userRouter)
     .register(
       new HealthApp({
@@ -91,6 +94,13 @@ export const start = async (skipListen = false): Promise<express.Application> =>
             listFields: ["email", "name", "admin", "created"],
             model: User,
             routePath: "/users",
+          },
+          {
+            displayName: "Todos",
+            listFields: ["title", "completed", "ownerId", "created"],
+            // Registered-name lookup: the String _id model is not assignable to AdminApp's Model<any>.
+            model: mongoose.model(Todo.modelName),
+            routePath: "/todos",
           },
         ],
       })

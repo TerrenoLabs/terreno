@@ -17,7 +17,10 @@ import packageJson from "../../package.json" with {type: "json"};
 import {generateAllFiles} from "../generate.js";
 
 const TEMPLATE_BACKEND = resolve(import.meta.dir, "../../template/backend");
-const SKIPPED = new Set(["node_modules", "dist", ".expo", ".terreno", "bun.lock"]);
+// The same entries scripts/buildTemplate.ts leaves out of the bundle. The template's own tests
+// and dev runs write winston logs (`*.log`, `log/`) next to package.json.
+const SKIPPED = new Set(["node_modules", "dist", ".expo", ".terreno", "bun.lock", "log"]);
+const isLogFile = (entry: string): boolean => entry.endsWith(".log");
 const LITERALS = ["terreno-template-app", "Terreno Template App", "terreno_template_app"];
 
 const listTemplateFiles = (dir: string, base = dir): string[] => {
@@ -26,7 +29,7 @@ const listTemplateFiles = (dir: string, base = dir): string[] => {
   }
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
-    if (SKIPPED.has(entry)) {
+    if (SKIPPED.has(entry) || isLogFile(entry)) {
       continue;
     }
     const full = join(dir, entry);

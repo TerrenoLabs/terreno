@@ -1,4 +1,4 @@
-import {logger} from "@terreno/api";
+import {describeMongoConnectionFailure, logger} from "@terreno/api";
 import mongoose from "mongoose";
 
 export const connectToMongoDB = async (): Promise<void> => {
@@ -14,7 +14,8 @@ export const connectToMongoDB = async (): Promise<void> => {
     await mongoose.connect(mongoURI);
     logger.info("Connected to MongoDB");
   } catch (error: unknown) {
-    logger.error(`MongoDB connection error: ${error}`);
+    const diagnosis = await describeMongoConnectionFailure({error, uri: mongoURI});
+    logger.error(diagnosis.message);
     throw error;
   }
 

@@ -6,7 +6,9 @@ import rootPackageJson from "../../../package.json" with {type: "json"};
 import {generateAllFiles} from "../generate.js";
 
 const TEMPLATE = resolve(import.meta.dir, "../../template");
-const SKIPPED = new Set(["node_modules", "dist", ".expo", ".terreno", "bun.lock"]);
+// The same entries scripts/buildTemplate.ts leaves out of the bundle, winston logs included.
+const SKIPPED = new Set(["node_modules", "dist", ".expo", ".terreno", "bun.lock", "log"]);
+const isLogFile = (entry: string): boolean => entry.endsWith(".log");
 const LITERALS = ["terreno-template-app", "Terreno Template App", "terreno_template_app"];
 
 const listFiles = (dir: string, base = dir): string[] => {
@@ -15,7 +17,7 @@ const listFiles = (dir: string, base = dir): string[] => {
   }
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
-    if (SKIPPED.has(entry)) {
+    if (SKIPPED.has(entry) || isLogFile(entry)) {
       continue;
     }
     const full = join(dir, entry);
@@ -38,8 +40,8 @@ const byPath = (path: string, extra = {}): string => {
   return file?.content ?? "";
 };
 
-// The scaffold's file list: the pre-change list (57 files incl. backend) with the
-// `frontend/utils/index.ts` barrel renamed to a concrete module.
+// The scaffold's file list: the pre-template list with the `frontend/utils/index.ts` barrel
+// renamed to a concrete module, plus the backend's synced Todo slice and its tests.
 const PINNED_PATHS = [
   ".cursor/mcp.json",
   ".cursorrules",
@@ -56,19 +58,29 @@ const PINNED_PATHS = [
   "backend/biome.jsonc",
   "backend/package.json",
   "backend/src/access.ts",
+  "backend/src/api/todos.test.ts",
+  "backend/src/api/todos.ts",
   "backend/src/api/users.ts",
   "backend/src/index.ts",
   "backend/src/instrument.ts",
   "backend/src/models/appConfiguration.ts",
   "backend/src/models/modelPlugins.ts",
   "backend/src/models/organizationSettings.ts",
+  "backend/src/models/todo.ts",
   "backend/src/models/user.ts",
+  "backend/src/rbacRoles.ts",
+  "backend/src/scripts/seed.test.ts",
   "backend/src/scripts/seed.ts",
+  "backend/src/server.test.ts",
   "backend/src/server.ts",
+  "backend/src/tests/setup.ts",
+  "backend/src/types/expressUser.ts",
   "backend/src/types/models/organizationSettingsTypes.ts",
+  "backend/src/types/models/todoTypes.ts",
   "backend/src/types/models/userTypes.ts",
   "backend/src/types/terrenoRegister.ts",
   "backend/src/utils/betterAuthConfig.ts",
+  "backend/src/utils/database.test.ts",
   "backend/src/utils/database.ts",
   "backend/tsconfig.json",
   "frontend/.env",

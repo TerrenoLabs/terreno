@@ -348,7 +348,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-frontend-tests
   - Docs: `docs/reference/create-terreno-app.md`.
 
-- [ ] **T10** — Ship a synced `Todo` model and route in the scaffold backend
+- [x] **T10** — Ship a synced `Todo` model and route in the scaffold backend
   - Depends on: T8, T4
   - Files: create-terreno-app/template/backend/src/models/todo.ts, create-terreno-app/template/backend/src/types/models/todoTypes.ts, create-terreno-app/template/backend/src/api/todos.ts, create-terreno-app/template/backend/src/api/todos.test.ts, create-terreno-app/template/backend/src/models/modelPlugins.ts, create-terreno-app/template/backend/src/server.ts, create-terreno-app/template/backend/src/scripts/seed.ts, create-terreno-app/template/backend/src/utils/database.ts, create-terreno-app/template/backend/bunfig.toml and test preload, create-terreno-app/template/backend/package.json
   - Criteria:

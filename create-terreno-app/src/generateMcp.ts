@@ -287,6 +287,43 @@ const SEED_USERS = [
 `;
 
 // The MCP scaffold seeds one admin whose credentials come from the environment in production.
+// The MCP scaffold has no Todo model, so the seed's todos step, its titles, and its import go.
+const dropTodoSeed = (text: string): string => {
+  const stepStart = text.indexOf('  {\n    description: "Create two starter todos');
+  const stepEnd = text.indexOf("\n];\n\nconst main");
+  if (stepStart === -1 || stepEnd === -1) {
+    throw new Error("The seed template no longer has the todos step the MCP scaffold removes");
+  }
+  const withoutStep = `${text.slice(0, stepStart).trimEnd()}${text.slice(stepEnd)}`;
+  return mustReplace(
+    mustReplace(
+      withoutStep,
+      'const SEED_TODO_TITLES = ["Try the todo list", "Add your own todo"];\n\n',
+      ""
+    ),
+    'import {Todo} from "../models/todo";\n',
+    ""
+  );
+};
+
+// The MCP scaffold has no todos, so new users keep Terreno's `member` role instead of the
+// full scaffold's `todoUser` role, and rbacRoles.ts is not shipped.
+const generateMcpUser = (args: BootstrapArgs): string =>
+  backendTemplate({
+    args,
+    path: "src/models/user.ts",
+    transform: (text) =>
+      mustReplace(
+        mustReplace(
+          mustReplace(text, 'import {DEFAULT_USER_ROLE} from "../rbacRoles";\n', ""),
+          "New users get the `todoUser` role (rbacRoles.ts);",
+          "New users get Terreno's `member` role;"
+        ),
+        "{defaultRoles: [DEFAULT_USER_ROLE]}",
+        '{defaultRoles: ["member"]}'
+      ),
+  });
+
 const generateMcpSeed = (args: BootstrapArgs): string =>
   backendTemplate({
     args,
@@ -295,7 +332,7 @@ const generateMcpSeed = (args: BootstrapArgs): string =>
     transform: (text) =>
       mustReplace(
         mustReplace(
-          mustReplace(text, DEFAULT_SEED_USERS, MCP_SEED_USERS),
+          mustReplace(dropTodoSeed(text), DEFAULT_SEED_USERS, MCP_SEED_USERS),
           'User.findByEmail("admin@example.com")',
           "User.findByEmail(SEED_ADMIN.email)"
         ),
@@ -798,6 +835,7 @@ export const generateMcpServerFiles = (input: BootstrapArgs): GeneratedFile[] =>
     {content: generateMcpBackendTools(), path: `${backendDir}/src/mcp/tools.ts`},
     {content: mcpDatabase(args), path: `${backendDir}/src/utils/database.ts`},
     {content: generateMcpSeed(args), path: `${backendDir}/src/scripts/seed.ts`},
+    {content: generateMcpUser(args), path: `${backendDir}/src/models/user.ts`},
     {
       content: generateMcpBetterAuthConfig(args),
       path: `${backendDir}/src/utils/betterAuthConfig.ts`,
@@ -819,7 +857,6 @@ export const generateMcpServerFiles = (input: BootstrapArgs): GeneratedFile[] =>
       "src/index.ts",
       "src/instrument.ts",
       "src/models/modelPlugins.ts",
-      "src/models/user.ts",
       "src/models/organizationSettings.ts",
       "src/api/users.ts",
       "src/types/terrenoRegister.ts",

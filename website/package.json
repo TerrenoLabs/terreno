@@ -22,6 +22,7 @@
     "react": "catalog:",
     "react-dom": "catalog:"
   },
+  "description": "Terreno documentation site",
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@docusaurus/module-type-aliases": "3.10.2",
@@ -42,9 +43,10 @@
     "compile": "tsc --noEmit",
     "docs:version": "docusaurus docs:version",
     "docusaurus": "docusaurus",
-    "generate": "bun run generate:components && bun run generate:api",
+    "generate": "bun run generate:components && bun run generate:api && bun run generate:llms",
     "generate:api": "bun run scripts/generate-api-reference.ts",
     "generate:components": "bun run scripts/generate-component-docs.ts",
+    "generate:llms": "bun run scripts/generate-llms-txt.ts",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "prune-versions": "bun run scripts/prune-doc-versions.ts",

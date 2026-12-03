@@ -810,8 +810,28 @@ export const createReplayCoordinator = ({
     });
   };
 
+  /**
+   * True when the mutation's row is no longer in flight here: another tab's
+   * save that this tab merged while the send was on the wire removed it (an
+   * ack and prune), or left it acked or requeued. The outcome arriving now is
+   * already settled; a requeued row is sent again and the server applies a
+   * mutation id once.
+   */
+  const isSettledElsewhere = (mutation: OutboxMutation): boolean =>
+    outbox.getMutation({mutationId: mutation.mutationId})?.status !== "inFlight";
+
+  /** Nothing left to record for a row another tab settled; keep draining. */
+  const SETTLED_ELSEWHERE: OutcomeDecision = {
+    authPaused: false,
+    haltDrain: false,
+    progressed: true,
+  };
+
   /** Apply a resolved single-mutation SendMutationResult via the B4 outcome table. */
   const applyResult = (mutation: OutboxMutation, result: SendMutationResult): OutcomeDecision => {
+    if (isSettledElsewhere(mutation)) {
+      return SETTLED_ELSEWHERE;
+    }
     if (result.type === "ack") {
       return applyAck(mutation, result.ack);
     }
@@ -833,6 +853,9 @@ export const createReplayCoordinator = ({
 
   /** Apply a transport failure (thrown send / AuthRequiredError) via the B4 outcome table. */
   const applyTransportError = (mutation: OutboxMutation, error: unknown): OutcomeDecision => {
+    if (isSettledElsewhere(mutation)) {
+      return SETTLED_ELSEWHERE;
+    }
     if (error instanceof AuthRequiredError) {
       // INV-2: never burn a retry budget on an auth failure. Requeue and
       // pause the whole drain; the caller retries after re-auth.

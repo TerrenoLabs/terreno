@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -418,7 +418,50 @@ describe("tools", () => {
       const result = await handleToolCall("terreno_validate_model_schema", {schema});
 
       expect(result.content[0].text).toContain("findOne");
-      expect(result.content[0].text).toContain("findOneOrThrow");
+      expect(result.content[0].text).toContain("findExactlyOne");
+      expect(result.content[0].text).toContain("findOneOrNone");
+      expect(result.content[0].text).not.toContain("findOneOrThrow");
+    });
+
+    test("names findExactlyOne/findOneOrNone for Model.findOne({", async () => {
+      const schema = `
+        const user = await Model.findOne({email});
+      `;
+
+      const result = await handleToolCall("terreno_validate_model_schema", {schema});
+      const text = result.content[0].text;
+
+      expect(text).toContain("Using findOne instead of findExactlyOne/findOneOrNone");
+      expect(text).toContain("Replace findOne with findExactlyOne or findOneOrNone");
+      expect(text).not.toContain("findOneOrThrow");
+    });
+
+    test("reports no findOne issue when the schema uses findExactlyOne", async () => {
+      const schema = `
+        const user = await Model.findExactlyOne({email});
+      `;
+
+      const result = await handleToolCall("terreno_validate_model_schema", {schema});
+      const text = result.content[0].text;
+
+      expect(text).not.toContain("Using findOne instead of");
+      expect(text).not.toContain("Replace findOne with");
+      expect(text).not.toContain("findOneOrThrow");
+    });
+
+    test("type-location advice names src/types/models/ and not modelInterfaces", async () => {
+      const schema = `
+        const todoSchema = new mongoose.Schema({
+          title: {description: "Title", type: String},
+        }, {strict: "throw", toJSON: {virtuals: true}, toObject: {virtuals: true}});
+        addDefaultPlugins(todoSchema);
+      `;
+
+      const result = await handleToolCall("terreno_validate_model_schema", {schema});
+      const text = result.content[0].text;
+
+      expect(text).toContain("src/types/models/");
+      expect(text).not.toContain("modelInterfaces");
     });
 
     const conventionalOptions = `{
@@ -515,6 +558,16 @@ describe("tools", () => {
       const result = await handleToolCall("terreno_validate_model_schema", {schema});
 
       expect(result.content[0].text).toContain("Luxon");
+    });
+  });
+
+  describe("server bootstrap template", () => {
+    test("server.template.md names no setupServer", () => {
+      const path = fileURLToPath(
+        new URL("../docs/templates/bootstrap/backend/server.template.md", import.meta.url)
+      );
+
+      expect(readFileSync(path, "utf8")).not.toContain("setupServer");
     });
   });
 

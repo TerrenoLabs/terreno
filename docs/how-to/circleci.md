@@ -271,8 +271,8 @@ restrict `terreno-release` and `terreno-npm` to tag/manual release pipelines.
 | `terreno-gcp` | `GCP_WIF_PROVIDER_PROD`, `GCP_TF_ADMIN_SA_PROD`, `GCP_CD_DEPLOYER_SA_PROD`, optional `GCP_INFRA_MANAGER_LOCATION`, `MCP_SENTRY_DSN` | GCP CD + cleanup |
 | `terreno-e2e` | `E2E_TOKEN_SECRET`, `E2E_REFRESH_TOKEN_SECRET`, `E2E_SESSION_SECRET` | `e2e`, `admin-spa-integration`, `maestro-e2e` |
 | `terreno-release` | `REPO_ADMIN_TOKEN`, `ZOOM_WEBHOOK_URL`, `ZOOM_WEBHOOK_TOKEN` | stable version bump + release notification |
-| `terreno-agentic` | `CURSOR_API_KEY`, optional `CURSOR_MODEL` | `architectural-pr-review` |
-| `terreno-github-api` | PAT (`pull-requests`, `contents`, …) | `dco`, `architectural-pr-review`, `approve` |
+| `terreno-agentic` | `CURSOR_API_KEY`, optional `CURSOR_MODEL` | `architectural-pr-review`, `docs-check`, `docs-sweep` (with no GitHub context) |
+| `terreno-github-api` | PAT (`pull-requests`, `contents`, …; `docs-sweep` needs `contents: write` and `pull-requests: write`) | `dco`, `architectural-pr-review`, `docs-check`, `docs-sweep-publish` (pushes the `docs-sweep` branch), `approve` |
 | `terreno-approve` | `TERRENO_APP_ID`, `TERRENO_APP_PRIVATE_KEY` (the terreno-approval-agent GitHub App), `ANTHROPIC_API_KEY` | `approve` |
 | `terreno-github-deployments` | `GITHUB_DEPLOYMENTS_TOKEN`: fine-grained PAT on `TerrenoLabs/terreno` with **Deployments: read/write** and **Pull requests: read** only | GitHub Deployment records + preview PR lookup in every Netlify/GCP deploy job |
 
@@ -281,8 +281,10 @@ Until contexts exist, e2e jobs may use **project env vars for `E2E_*` secrets on
 GitHub PAT) in project env vars — those are injected into every job, including
 `bun` scripts from the PR. `terreno-github-api` must hold the PAT as
 `GITHUB_TOKEN`; restrict it to this project and leave fork-PR secret passing off.
-The `always` workflow attaches it **only** to `dco`, `architectural-pr-review`
-(which also gets `terreno-agentic`), and `approve` (which also gets `terreno-approve`).
+The `always` workflow attaches it **only** to `dco`, `architectural-pr-review` and
+`docs-check` (which also get `terreno-agentic`), and `approve` (which also gets
+`terreno-approve`). The scheduled `docs-sweep` workflow attaches it only to
+`docs-sweep-publish`, never to the `docs-sweep` job that runs the agent.
 DCO skips if `GITHUB_TOKEN` is unset.
 `architectural-pr-review` also skips if `GITHUB_TOKEN` or `CURSOR_API_KEY` is
 unset, and it skips fork PRs. The job checks out `origin/master` before running
@@ -355,6 +357,8 @@ the same commands through the parameterized `packages-ci` job, gated by
 | E2E Load · syncdb-loadlab | `e2e-load` (trigger-gated, see below) |
 | Admin SPA Backend Integration E2E | `admin-spa-integration` |
 | _(e2e compile+export once)_ | `e2e-prepare` |
+| (none) | `docs-check` (advisory sticky comment; see [Docs agents](#docs-agents)) |
+| Docs audit (weekly cron, removed) | `docs-sweep` (scheduled; see [Docs agents](#docs-agents)) |
 | Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets). Also flags plan drift: a plan in `docs/implementationPlans/`, `docs/plans/`, or `docs/tasks/` that the PR changes or names whose Status line or checklist no longer matches the code after merge |
 | Maestro E2E Tests | `maestro-e2e` (app flows: login, create-todo, todo-browser) |
 | Maestro demo smokes | `maestro-demo` (only when ui/demo Maestro flows change; exports demo and serves it on 8085) |
@@ -556,6 +560,36 @@ This replaces the GHA cron / `workflow_dispatch` / `load-test` label triggers in
 `e2e-load-nightly.yml`. Create a CircleCI schedule with
 `{"run-e2e-load":true}` at `0 6 * * *` to retain the nightly run.
 
+## Docs agents
+
+Two jobs keep the docs true to the code. `cursor-agent` always gets an allowlisted
+environment. The sweep agent can edit files and run commands, so it runs in the `docs-sweep`
+job, which has no GitHub token. A separate `docs-sweep-publish` job starts from a fresh checkout,
+applies only the doc-pages patch, and pushes. The PR check's model has no tools (no `--force`)
+and runs in its own step under `env -u GITHUB_TOKEN`; the steps around it read the PR and
+comment. Their logic is in `scripts/docs-agent/lib.ts` (tested in
+`docs-code-check`).
+
+| Job | When | What it does |
+| --- | --- | --- |
+| `docs-sweep` | Weekly scheduled trigger on `master` | Runs `check:docs-code` and `website/scripts/docs-audit.ts`, lists the package-source commits from the last 8 days, and has the agent fix the drift and update the pages that cover those commits. It keeps edits only to doc pages (`docs/{tutorials,how-to,reference,explanation,testing,user-guide}/`, READMEs, `CONTRIBUTING.md`, `SECURITY.md`) and reverts the rest. If its edits add a `check:docs-code` violation or leave package lists stale, it fails without a PR. Otherwise `docs-sweep-publish` re-checks that the patch touches only doc pages, force-pushes the `docs-sweep` branch and opens or updates that branch's single PR, which lists any drift it did not fix. It stops instead of force-pushing when a person has pushed commits to that PR. With no edits but drift left (for example an audit error in a page it may not edit), the job fails and lists the drift, so the scheduled pipeline turns red. |
+| `docs-check` | Every same-repo PR (`always` workflow) | Skips PRs that change no package source and the `docs-sweep` PR. Otherwise it picks the pages that cover the change (the reference page and README of each changed package, plus pages that name an export the diff adds or removes, cut to the matching sections) and asks the model, with no tools, which of them the PR leaves wrong. It posts one sticky comment. Advisory: it never fails, and it runs `master`'s script, so a PR cannot change its own checker. |
+
+Create the weekly trigger once: **Project Settings → Triggers → Add trigger**, scheduled, branch
+`master`, parameters `{"run-docs-sweep": true}`, cron `0 14 * * 1` (Mondays 14:00 UTC). The
+setup config continues with `{"docs-sweep": true}`, the same split as the load test.
+
+Run either locally without changing anything:
+
+```bash
+bun scripts/docs-agent/check.ts --pr <number> --print-prompt   # model input for a PR
+bun scripts/docs-agent/sweep.ts --print-prompt                # this week's sweep input
+bun scripts/docs-agent/sweep.ts --dry-run                     # run the agent, keep edits, no push
+```
+
+`--dry-run` on `check.ts` runs the model and prints the comment instead of posting it. Both
+need `cursor-agent` signed in (or `CURSOR_API_KEY`).
+
 ## Local validation
 
 Map every CircleCI test job to a local command with
@@ -581,7 +615,7 @@ for all PRs. It also lists which job finished last.
 | Term | Definition |
 | --- | --- |
 | Wall clock | First `ci/circleci:` status to the last terminal status of a test or build job |
-| Not counted as the end | `approve`, `architectural-pr-review`, `dco`, `deploy-*`, `*-preview`, `serial-*` |
+| Not counted as the end | `approve`, `architectural-pr-review`, `dco`, `docs-check`, `deploy-*`, `*-preview`, `serial-*` |
 | Average PR | Touches at most `--max-directories` top-level directories, not counting `docs/`, `website/`, dot-directories, or root files |
 | Rerun job | Its newest status counts; a job whose newest status is pending makes the PR unmeasured |
 | PRs over 100 files | Directories are counted from the first 100 files (`gh pr list` limit) |

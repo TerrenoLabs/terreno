@@ -24,7 +24,8 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 
 ## Key exports
 
-- `TerrenoApp`, `setupServer`, `modelRouter`, `Permissions`, `OwnerQueryFilter`
+- `TerrenoApp`, `modelRouter`, `Permissions`, `OwnerQueryFilter`
+- User typing: `TerrenoRegister`, `RegisteredUser`, `TerrenoUserModel`, `PassportUserModel` (and the `@terreno/api/expressUser` entry)
 - Organizations: `Organization`, `Membership`, `OrgsApp`, `orgScopedPlugin`,
   `orgContextMiddleware`, `getOrgContext`, `OrgQueryFilter`,
   `Permissions.IsOrganizationMember`, `organizationSlugFromName`
@@ -47,13 +48,70 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 - Notifiers: `sendToSlack`, `formatSlackUserMention`, `lookupSlackUserIdByEmail`, `createSlackPrivateChannel`, `inviteSlackUsersToChannel`, `postSlackMessage`, `findSlackChannelByName`, `sendToGoogleChat`, `sendToZoom`
 - HTTP client: `createAuthenticatedClient`, `withApiErrorHandling`, `normalizeApiError`, `markRetryUnsafe`
 
+## Registering your user type
+
+`@terreno/api` types `user` in modelRouter actions, `queryFilter`, permission functions, and the lifecycle hooks as `RegisteredUser`. Without registration that is the framework `User`. Register your own type once and every callback sees it, with no cast:
+
+```typescript
+// types/terreno.d.ts
+import type {UserDocument} from "../models/user";
+
+declare module "@terreno/api" {
+  interface TerrenoRegister {
+    user: UserDocument;
+  }
+}
+```
+
+To type `req.user` in plain Express handlers too, import the opt-in entry once for its side effect:
+
+```typescript
+import type {} from "@terreno/api/expressUser";
+```
+
+It extends `Express.User` with `RegisteredUser`, so it agrees with `@types/passport` whether or not that is installed. It is opt-in so it cannot collide with an app's own `Express.Request.user` declaration.
+
+| Export | Meaning |
+| --- | --- |
+| `TerrenoRegister` | Empty interface an app augments. The only key read is `user`. |
+| `RegisteredUser` | `TerrenoRegister["user"]` when registered, otherwise `User`. |
+| `TerrenoUserModel` | Any Mongoose model whose document has `_id`, `admin`, and optional `email`. Every `userModel` option takes it (`TerrenoApp`, `BetterAuthApp`, `createAccess`, `rbacRouter`, `AccountSecurityApp`, `RealtimeApp`, `CommsApp`). |
+| `PassportUserModel` | `TerrenoUserModel` plus the `passport-local-mongoose` methods. Only the legacy Passport helpers need it (`setupAuth`, `addAuthRoutes`, `setupGitHubAuth`, `addGitHubAuthRoutes`). |
+
+Callback signatures that use `RegisteredUser`:
+
+```typescript
+handler: async ({user}: ActionContext<T, B, Q>) => unknown        // user?: RegisteredUser
+queryFilter: (user?: RegisteredUser, query?: Record<string, unknown>) => Record<string, unknown> | null
+permission: (method: RESTMethod, user?: PermissionUser, obj?: T) => boolean // PermissionUser: admin, id, isAnonymous
+```
+
+Built-in permissions take the structural `PermissionUser`, so the registered user passes through unchanged.
+
+## Deprecated exports
+
+| Export | Replacement | Removed |
+| --- | --- | --- |
+| `UserModel` (type) | `PassportUserModel` or `TerrenoUserModel` | 59.0.0, or three minors after deprecation, whichever is later |
+| `createRouterWithAuth` | `createRouter` with `authenticateMiddleware()`, or `modelRouter` actions | same |
+| `setupEnvironment` | `TerrenoApp`, which validates its own environment | same |
+| `gooseRestRouter` | `modelRouter` | same |
+| `GooseRESTOptions` | `ModelRouterOptions` | same |
+| Omitting `legacyAuth` | Set `legacyAuth: true` or `false` | Default becomes `false` in 60.0.0 |
+
+All stay exported and behave as before until removal.
+
+## `@terreno/api/testing`
+
+`@terreno/api/testing` imports `@terreno/test`, which is an optional peer dependency of `@terreno/api`. An app that imports the testing entry installs it: `bun add -d @terreno/test`. Test files no longer ship in the `@terreno/api` tarball.
+
 ## Server Setup
 
-Two patterns for building Terreno APIs:
+Build a Terreno API with `TerrenoApp`.
 
 ### Removed: modelRouter `realtime`
 
-Terreno 58 removed `modelRouter({ realtime })` and the legacy RTK `sync` websocket event. Passing `realtime` is now a TypeScript error. Use `sync` with [`@terreno/syncdb`](syncdb.md). See [Upgrade from @terreno/rtk to @terreno/syncdb](../how-to/migrate-rtk-to-syncdb.md).
+Terreno 58 removed `modelRouter({ realtime })` and the legacy RTK `sync` websocket event. Passing `realtime` is now a TypeScript error. Use `sync` with [`@terreno/syncdb`](syncdb.md). See [Upgrade from RTK to SyncDB](../how-to/migrate-rtk-to-syncdb.md).
 
 Also removed: `RealtimeConfig`, `RealtimeEvent`, `DocumentSubscription`, `QuerySubscription`, the realtime registry (`registerRealtime`, `getRealtimeRegistry`, `findRegistryEntryByCollection`, `findRegistryEntryByRoutePath`, `updateRealtimeRegistryOptions`, `clearRealtimeRegistry`, `RealtimeRegistryEntry`), the query-subscription store (`addQuerySubscription`, `removeQuerySubscription`, `removeAllSocketQueries`, `getQuerySubscriptionsForCollection`, `computeQueryId`, `clearQueryStore`), and `MAX_MODEL_SUBSCRIPTIONS` / `MAX_DOCUMENT_SUBSCRIPTIONS` / `MAX_QUERY_SUBSCRIPTIONS`. The server no longer handles `subscribe:model`, `subscribe:document`, or `subscribe:query`.
 
@@ -64,30 +122,48 @@ virtual owner field works: `GptHistory`'s `ownerId` alias of `userId` passes `Pe
 
 Keep `admin.realtime` when you want admin `admin:model.changed` events.
 
-### TerrenoApp (Recommended)
+### TerrenoApp
 
-Fluent API with a register pattern:
+Fluent API with a register pattern. This is a complete `backend/src/server.ts` for an app made
+by `create-terreno-app`: `TerrenoApp` takes the options, and each `.register(...)` adds a
+`modelRouter` result or a `TerrenoPlugin`.
 
-``````typescript
-import {TerrenoApp, modelRouter} from "@terreno/api";
-import {User, Todo} from "./models";
+``````typescript title="backend/src/server.ts"
+import {BetterAuthApp, logger, TerrenoApp} from "@terreno/api";
+import type express from "express";
+import {userRouter} from "./api/users";
+import {User} from "./models/user";
+import {buildBetterAuthConfig, getWebOrigins} from "./utils/betterAuthConfig";
+import {connectToMongoDB} from "./utils/database";
 
-const todoRouter = modelRouter("/todos", Todo, {
-  permissions: {
-    list: [Permissions.IsAuthenticated],
-    create: [Permissions.IsAuthenticated],
-    read: [Permissions.IsOwner],
-    update: [Permissions.IsOwner],
-    delete: [Permissions.IsOwner],
-  },
-  queryFilter: OwnerQueryFilter,
+const isDeployed = process.env.NODE_ENV === "production";
+
+export const start = async (skipListen = false): Promise<express.Application> => {
+  await connectToMongoDB();
+
+  const app = new TerrenoApp({
+    corsOrigin: getWebOrigins(),
+    legacyAuth: false,
+    rateLimit: isDeployed ? {trustProxy: 1} : false,
+    skipListen,
+    userModel: User,
+  });
+
+  const betterAuthConfig = buildBetterAuthConfig();
+  if (betterAuthConfig) {
+    app.register(new BetterAuthApp({config: betterAuthConfig, userModel: User}));
+  }
+
+  return app.register(userRouter).start();
+};
+
+start().catch((error) => {
+  logger.error(`Fatal error starting server: ${error}`);
 });
-
-const app = new TerrenoApp({userModel: User})
-  .register(todoRouter)
-  .register(userRouter)
-  .start();
 ``````
+
+The server `create-terreno-app` generates also registers `AuditApp`, `AccountSecurityApp`,
+`HealthApp`, `AdminApp`, `SyncApp`, and `RealtimeApp`.
 
 **Methods:**
 - `register(registration)` — Register `ModelRouterRegistration` or `TerrenoPlugin`
@@ -103,6 +179,14 @@ new TerrenoApp({
   migrations: {dir: "./migrations", runOnStart: true},
 });
 ```
+
+### `legacyAuth`
+
+```typescript
+new TerrenoApp({userModel: User, legacyAuth: false}).register(new BetterAuthApp({config, userModel: User}));
+```
+
+`legacyAuth` is a boolean. `true` mounts Passport, the JWT strategies, and the legacy auth routes. `false` mounts none of them: the user model needs no Passport plugin, `TOKEN_SECRET` and `REFRESH_TOKEN_SECRET` are not read, `githubAuth` throws at `build()`, and sockets and `POST /mcp` refuse legacy JWTs. Omitted means `true` and logs one warning; the default becomes `false` in Terreno 60. Route table and details: [authentication](../explanation/authentication.md#turning-legacy-auth-off-legacyauth-false).
 
 ### HTTP rate limiting
 
@@ -206,23 +290,6 @@ HTTP is list+read only: `GET /audit-events` with `Permissions.IsAdmin`. Empty cr
 `createAuditEventModel(connection, {retentionDays?})` is the factory for tests and scripts. Never audit `AuditEvent` itself. Diffs run on the request; persist is fire-and-forget (the HTTP handler does not await Mongo). Recorder failures (including serialization) log and leave the mutation 2xx. Secret field names (`password`, `hash`, `salt`, `token`, `secret`, `refreshToken`) are stripped at every object and array depth, including compound keys such as `tokenHash`. AdminApp diffs also omit `hiddenFields` and `excludeFields`.
 
 When `GCP_TASKS_AUDIT_QUEUE`, `AUDIT_TASKS_URL`, `GCP_PROJECT`, `GCP_LOCATION`, and `AUDIT_TASKS_SECRET` are set, `AuditApp` enqueues the write with Cloud Tasks (`@google-cloud/tasks` optional install) instead of writing Mongo in-process, and mounts `POST /internal/audit-events` (header `X-Terreno-Audit-Secret`) so the worker persists. Pass `enqueue` yourself to use any other queue. Default retention is forever (no TTL index). `new AuditApp({retentionDays: n})` for `n > 0` replaces the plugin `{created: 1}` index with `{created: 1, expireAfterSeconds: n * 86400}`. Drop that index yourself if you later remove TTL. Operator steps: [Enable the framework audit log](../how-to/audit-log.md).
-
-### setupServer (Legacy)
-
-Callback-based pattern:
-
-``````typescript
-import {setupServer, modelRouter} from "@terreno/api";
-
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    router.use("/todos", modelRouter(Todo, options));
-  },
-});
-``````
-
-Both patterns create the same middleware stack (CORS, auth, logging, OpenAPI). HTTP rate limiting is a `TerrenoApp` option only — migrate from `setupServer` to `TerrenoApp` to enable it.
 
 ## Collection catalog
 
@@ -537,7 +604,7 @@ new TerrenoApp({
   mcpOAuth: {
     allowedRedirectHosts: ["claude.ai", "chatgpt.com", "localhost"],
     consentUrl: "https://app.example.com/oauth/consent",
-    dynamicClientRegistration: true, // omit to accept only clients you create
+    dynamicClientRegistration: false, // default true; false accepts only clients you create
     enabled: true,
     issuer: "https://api.example.com",
   },
@@ -549,8 +616,10 @@ new TerrenoApp({
 | `issuer` | — | Public origin of the API (no path). RFC 8414 `issuer` and base of every endpoint URL. Must be https outside localhost |
 | `consentUrl` | — | App page that hosts the consent screen; receives `?request=<id>`. Required unless `consent.mode` is `"builtin"` |
 | `enabled` | — | Turns the authorization server on. Every other option is ignored while false |
-| `dynamicClientRegistration` | `false` | Mount `POST /oauth/register` and advertise `registration_endpoint`. The endpoint is unauthenticated, so anyone who can reach the API can create a client; leave it off unless clients you cannot pre-register must connect |
-| `allowedRedirectHosts` | `[]` | Hostnames a registering client may put redirect URIs on. Required (non-empty) with `dynamicClientRegistration`, unused without it. `*.example.com` matches subdomains. Add `localhost` for loopback `http://` redirects |
+| `dynamicClientRegistration` | `true` | Mount `POST /oauth/register` and advertise `registration_endpoint`. Public PKCE clients only, capped at 20 an hour and 500 in total. Set `false` to serve only clients you create as `McpOAuthClient` documents |
+| `allowedRedirectHosts` | `[]` | Limit the hostnames a registering client may put redirect URIs on. Empty allows any host. `*.example.com` matches subdomains. When set, loopback hosts such as `localhost` must be listed, and app-scheme redirects are refused unless `allowedRedirectSchemes` is set |
+| `maxRegistrationsPerHour` / `maxRegisteredClients` | `20` / `500` | Caps on dynamic registration. At the total cap, clients over a day old that never started an authorization are deleted first |
+| `allowedRedirectSchemes` | any app scheme | Limit the app schemes (`cursor`, `vscode`) a registering client may redirect to. Needed to allow app schemes when `allowedRedirectHosts` is set. Schemes that run code (`javascript:`, `data:`, `file:`) are always refused |
 | `resource` | `${issuer}/mcp` | RFC 8707 resource identifier |
 | `grants` | — | `"readOnly"`, `"readWrite"`, or `McpOAuthGrant[]`. Enforced on every MCP tool and shown on the consent screen; sets `scopesSupported` to the grants' scopes. See [MCP OAuth grants](#mcp-oauth-grants) |
 | `scopesSupported` | `["mcp"]` | Advertised and accepted scopes, not enforced. Cannot be combined with `grants`. Without grants a token may call every tool its user can; enforce scopes in permissions with `requireOAuthScope` (see [Request credential](#request-credential)) |
@@ -568,7 +637,7 @@ Misconfiguration throws at boot: an issuer with a path, a non-URL `consentUrl`, 
 | --- | --- | --- | --- |
 | GET | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | none | RFC 9728 metadata: `resource`, `authorization_servers`, `bearer_methods_supported`, `scopes_supported` |
 | GET | `/.well-known/oauth-authorization-server` | none | RFC 8414 metadata: `issuer`, endpoints, `response_types_supported: ["code"]`, `grant_types_supported` (`authorization_code`, `refresh_token`, `client_credentials`), `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported` (`none`, `client_secret_basic`, `client_secret_post`) |
-| POST | `/oauth/register` | none | Only with `dynamicClientRegistration`. RFC 7591 dynamic client registration. Public clients only. 201 with `client_id`; `invalid_redirect_uri` for a redirect outside `allowedRedirectHosts`, non-https (except loopback), or with a fragment |
+| POST | `/oauth/register` | none | Unless `dynamicClientRegistration` is `false`. RFC 7591 dynamic client registration. Public clients only. 201 with `client_id`; `invalid_redirect_uri` for a redirect outside `allowedRedirectHosts`, plain http (except loopback), a blocked scheme, credentials or a fragment; 429 past the registration caps |
 | GET | `/oauth/authorize` | none | Validates `client_id`, `redirect_uri`, `response_type=code`, PKCE (`S256` only), `scope`, and `resource`, stores a pending request, and redirects to `consentUrl?request=<id>` (in builtin mode, to `${issuer}/oauth/consent/<id>`). An unknown or revoked client, or an unregistered redirect, is a 400 in place; other errors redirect with `error` and `state`. An allowlisted metadata-document `client_id` is fetched (no redirects, 5 s timeout, 16 KiB cap, cached 10 minutes after a success) and upserted as a public client (`tokenEndpointAuthMethod: "none"`, `McpOAuthClient.upsertFromMetadataDocument`); a document that can't be fetched or fails validation is a 400 in place, and a revoked one stays revoked. A loopback redirect (`localhost`, `127.0.0.1`, `[::1]`) matches a registered URI with the same scheme, host, path, and query on any port (RFC 8252 §7.3). PKCE `S256` is what stops another process on that host from exchanging a code delivered to a different port. The pending request stores the redirect the client sent, so the code returns to that port. Those three hosts do not match each other. Every other redirect must match the registered string exactly |
 | GET | `/oauth/authorize/:request` | JWT, session, or `req.user` already set | What the consent screen shows: `{data: {requestId, clientId, clientName, redirectUri, redirectHost, scope, grants, resource, expiresAt}}`. `clientName` and `scope` may be `null`. `grants` is `Array<{scope, label, description: string \| null, access: "read" \| "write"}>`, one per requested scope in requested order; without `mcpOAuth.grants` each is `{scope, label: scope, description: null, access: "write"}`. 400 `The client was revoked` when the client was revoked or removed after authorize |
 | GET | `/oauth/consent/:request` | none | Only with `consent.mode: "builtin"`. HTML consent page: client name (escaped), redirect host, grants, and a form for email, password, and TOTP code. `Cache-Control: no-store`; CSP `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect origin>; frame-ancestors 'none'`. An unknown, expired, or decided request, or a revoked client, is a 400 page with no redirect |
@@ -633,10 +702,11 @@ Token scopes that match no grant, such as a legacy `mcp` token after an app swit
 JWT-based authentication using `passport-local-mongoose`:
 
 ``````typescript
-import {setupServer} from "@terreno/api";
+import {TerrenoApp} from "@terreno/api";
 
-setupServer({
+new TerrenoApp({
   userModel: User,
+  legacyAuth: true,
   authOptions: {
     generateJWTPayload: (user) => ({
       sub: user._id,
@@ -784,13 +854,14 @@ and sends `${publicAppUrl}/verifyEmail?token=...` so the user can complete verif
 Add GitHub OAuth login to your API:
 
 ``````typescript
-import {githubUserPlugin, setupServer} from "@terreno/api";
+import {githubUserPlugin, TerrenoApp} from "@terreno/api";
 
 // Add GitHub fields to user schema
 userSchema.plugin(githubUserPlugin);
 
-setupServer({
+new TerrenoApp({
   userModel: User,
+  legacyAuth: true,
   githubAuth: {
     clientId: process.env.GITHUB_CLIENT_ID!,
     clientSecret: process.env.GITHUB_CLIENT_SECRET!,
@@ -1521,6 +1592,12 @@ Re-seeding default roles does not overwrite customized unsealed roles, except se
 actions into stored permissions (`admin` — full grants; `auditor` — `list` and `read` per
 resource) without removing consumer-defined grants on other resources.
 
+`seedDefaults` is safe to call on every boot. It reads all seeded roles (Terreno defaults plus
+`defaultRoles`) in one query, compares each against what the code would write, and sends one
+`bulkWrite` with only the roles that differ. A catalog that is already seeded costs one `find` and
+no writes. New roles are upserts on `name`, so several services seeding an empty collection at once
+do not fail on the unique index.
+
 When `accessControl` is configured, each observability HTTP route checks `admin:access` and
 the mapped resource action. Callers with `user.admin === true` still receive full access
 (legacy compatibility). RBAC-only operators need `admin:access` plus the exact action for
@@ -1615,9 +1692,9 @@ source's deny posture for the user. Under every policy:
 Call `configureOpenApiValidator()` at server startup to enable validation:
 
 ``````typescript
-import {configureOpenApiValidator, setupServer} from "@terreno/api";
+import {configureOpenApiValidator, TerrenoApp} from "@terreno/api";
 
-// Enable validation before setting up the server
+// Enable validation before building the app
 configureOpenApiValidator({
   removeAdditional: true,
   coerceTypes: true,
@@ -1627,12 +1704,8 @@ configureOpenApiValidator({
   },
 });
 
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    // Routes will automatically validate when enabled
-  },
-});
+// Routes registered on the app validate automatically when enabled
+new TerrenoApp({userModel: User}).register(todoRouter).start();
 ``````
 
 **Configuration options:**
@@ -1856,7 +1929,8 @@ Adds ETag support to the `/openapi.json` endpoint for efficient caching.
 ``````typescript
 import {openApiEtagMiddleware} from "@terreno/api";
 
-// Add before OpenAPI middleware in setupServer
+// TerrenoApp mounts it for you; add it yourself only on a plain Express app,
+// before the OpenAPI middleware
 app.use(openApiEtagMiddleware);
 ``````
 
@@ -1864,7 +1938,7 @@ app.use(openApiEtagMiddleware);
 - Generates SHA-256 ETag from OpenAPI spec content
 - Returns `304 Not Modified` when spec hasn't changed
 - Reduces bandwidth for clients polling OpenAPI spec
-- Automatically included in `setupServer()`
+- Automatically included by `TerrenoApp`
 
 **Benefits:**
 - SDK code generation tools can skip regeneration if spec unchanged
@@ -2038,7 +2112,7 @@ through function arguments. This is built on Node's `AsyncLocalStorage` (see `re
 
 What you get:
 
-- **HTTP requests**: `requestContextMiddleware` (mounted early by `TerrenoApp` / `setupServer`)
+- **HTTP requests**: `requestContextMiddleware` (mounted early by `TerrenoApp`)
   resolves a `requestId` from incoming headers (`x-request-id`, `x-correlation-id`,
   `x-cloud-trace-context`, W3C `traceparent`, …) or generates one, echoes it back as the
   `X-Request-ID` response header, and runs the request inside the scope. After auth runs, `userId`
@@ -2129,7 +2203,7 @@ Request logging (one debug line per request with method, URL, user, and redacted
 default. Turn it off with `logRequests: false` on `TerrenoApp` or `loggingOptions: {logRequests: false}`;
 either one disables it.
 
-`setupLogging` is called for you by `TerrenoApp` / `setupServer` (pass `loggingOptions`). Console
+`setupLogging` is called for you by `TerrenoApp` (pass `loggingOptions`). Console
 and file transports are enabled by default; add custom transports (such as Google Cloud Logging) to
 forward the structured metadata above:
 
@@ -2158,8 +2232,8 @@ Terreno dev console logger (`installTerrenoDevConsoleLogger`) is the client that
 route lives in `api/src/browserLogsRoute.ts`.
 
 **When the route exists.** `TerrenoApp` calls `addTerrenoDevBrowserLogsRoute(app)` while it builds
-the app. `setupServer` does not register the route. An app built on `setupServer` can call the
-exported `addTerrenoDevBrowserLogsRoute(app)` itself. The check runs once, when the route is added:
+the app. An Express app that does not use `TerrenoApp` can call the exported
+`addTerrenoDevBrowserLogsRoute(app)` itself. The check runs once, when the route is added:
 
 | `NODE_ENV` | `TERRENO_BROWSER_LOGS` | Route |
 |------------|------------------------|-------|
@@ -2243,7 +2317,7 @@ web `import()` does while it loads a split bundle. If nothing catches it, the wi
 `unhandledrejection` listener logs it.
 
 On the client, `installTerrenoDevConsoleLogger({baseUrl})` from `@terreno/syncdb` posts to this
-route in `__DEV__` builds. The `@terreno/rtk` export of the same name is a deprecated re-export.
+route in `__DEV__` builds.
 
 ### Message style
 
@@ -2293,18 +2367,12 @@ export class MyPlugin implements TerrenoPlugin {
 **Using a plugin:**
 
 ``````typescript
-import {setupServer} from "@terreno/api";
+import {TerrenoApp} from "@terreno/api";
 import {MyPlugin} from "./plugins/myPlugin";
 
 const myPlugin = new MyPlugin({enabled: true});
 
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    // Register the plugin
-    myPlugin.register(router as any);
-  },
-});
+new TerrenoApp({userModel: User}).register(myPlugin).start();
 ``````
 
 **Example: Health Check Plugin**
@@ -2312,6 +2380,7 @@ setupServer({
 See `@terreno/api-health` for a complete plugin implementation:
 
 ``````typescript
+import {TerrenoApp} from "@terreno/api";
 import {HealthApp} from "@terreno/api-health";
 
 const healthCheck = new HealthApp({
@@ -2326,12 +2395,7 @@ const healthCheck = new HealthApp({
   },
 });
 
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    healthCheck.register(router as any);
-  },
-});
+new TerrenoApp({userModel: User}).register(healthCheck).start();
 ``````
 
 **Plugin patterns:**
@@ -2684,31 +2748,33 @@ public channel, or a private channel the bot is already in. It returns
 
 ### Google Chat Notifications
 
-``````typescript
-import {sendGoogleChatMessage} from "@terreno/api";
+`sendToGoogleChat(messageText, {channel?, shouldThrow?, env?})` posts a text message to a Google
+Chat webhook. `GOOGLE_CHAT_WEBHOOKS` holds a JSON map of channel name to webhook URL; an unknown
+`channel` falls back to `default`. `env` prefixes the message (`[STG] ...`).
 
-await sendGoogleChatMessage({
-  webhookUrl: process.env.GOOGLE_CHAT_WEBHOOK_URL,
-  message: "Build failed",
-  sections: [
-    {
-      header: "Build Status",
-      widgets: [{textParagraph: {text: "Branch: main\nStatus: Failed"}}],
-    },
-  ],
-});
+``````typescript
+import {sendToGoogleChat} from "@terreno/api";
+
+// GOOGLE_CHAT_WEBHOOKS='{"default": "https://chat.googleapis.com/v1/spaces/..."}'
+await sendToGoogleChat("Build failed on master", {channel: "builds", env: "stg"});
 ``````
 
 ### Zoom Notifications
 
-``````typescript
-import {sendZoomMessage} from "@terreno/api";
+`sendToZoom({header, body, subheader?}, {channel, shouldThrow?, env?})` posts a formatted message
+to a Zoom chat webhook. `ZOOM_CHAT_WEBHOOKS` holds a JSON map of channel name to
+`{channel: webhookUrl, verificationToken}`; an unknown `channel` falls back to `default`.
 
-await sendZoomMessage({
-  webhookUrl: process.env.ZOOM_WEBHOOK_URL,
-  message: "Server health alert",
-});
+``````typescript
+import {sendToZoom} from "@terreno/api";
+
+await sendToZoom(
+  {header: "Server health alert", body: "Database disconnected", subheader: "api-prod"},
+  {channel: "ops"}
+);
 ``````
+
+Both log and report a failure to Sentry instead of throwing unless `shouldThrow` is `true`.
 
 **Common use cases:**
 - CI/CD pipeline notifications

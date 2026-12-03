@@ -14,7 +14,7 @@ import {type NextFunction, type Request, type Response, Router} from "express";
 import {asyncHandler, type OpenApiMiddleware} from "../api";
 import {AuditApp} from "../audit/auditApp";
 import {isAuditRecorderInstalled} from "../audit/record";
-import {authenticateMiddleware, type User, type UserModel} from "../auth";
+import {authenticateMiddleware, type TerrenoUserModel, type User} from "../auth";
 import {findBetterAuthProvider, getProvidedBetterAuth} from "../betterAuthApp";
 import type {BetterAuthInstance} from "../betterAuthSetup";
 import {APIError, ForbiddenError, NotFoundError} from "../errors";
@@ -216,8 +216,8 @@ export interface AccountSecurityAppOptions {
    */
   notifications?: SecurityNotificationsOptions;
   /**
-   * Better Auth instance. Defaults to the registered BetterAuthApp's. Required outside
-   * TerrenoApp (setupServer); without it every Better Auth feature reads as off.
+   * Better Auth instance. Defaults to the registered BetterAuthApp's. Required when the
+   * plugin is registered outside TerrenoApp; without it every Better Auth feature reads as off.
    */
   getBetterAuth?: () => BetterAuthInstance | undefined;
   /**
@@ -226,7 +226,7 @@ export interface AccountSecurityAppOptions {
    */
   publicAppUrl?: string;
   /** App User model. Defaults to the TerrenoApp's `userModel`. */
-  userModel?: UserModel;
+  userModel?: TerrenoUserModel;
 }
 
 /** The credentials that prove the caller is the person at the keyboard. */
@@ -260,7 +260,7 @@ const rejectDelegatedBearer = (req: Request, _res: Response, next: NextFunction)
 };
 
 /**
- * The credential that authenticated the request. Outside TerrenoApp (setupServer has no request
+ * The credential that authenticated the request. Outside TerrenoApp (no request
  * context) it is read from what the auth middleware left on the request.
  */
 const requestCredentialOf = (req: Request): RequestCredential | undefined => {
@@ -706,7 +706,7 @@ export class AccountSecurityApp implements TerrenoPlugin {
     return auth;
   };
 
-  private resolveUserModel = (): UserModel => {
+  private resolveUserModel = (): TerrenoUserModel => {
     const userModel = this.options.userModel ?? this.terrenoApp?.getUserModel();
     if (!userModel) {
       throw new APIError({

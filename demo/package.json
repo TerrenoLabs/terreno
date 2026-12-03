@@ -66,6 +66,7 @@
     "stream-browserify": "^3.0.0",
     "swiper": "^14.2.0"
   },
+  "description": "Demo app for showcasing and testing UI components",
   "devDependencies": {
     "@babel/core": "^7.29.7",
     "@biomejs/biome": "catalog:",

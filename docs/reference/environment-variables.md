@@ -35,9 +35,9 @@ Comprehensive guide to environment variables used across Terreno packages and ex
 | Variable | Read by | Required | Default | Secret | Scope |
 |----------|---------|----------|---------|--------|-------|
 | `AUTH_PROVIDER` | `@terreno/api` | ❌ | `jwt` | No | server |
-| `TOKEN_SECRET` | `@terreno/api` | ✅ if JWT | — | Yes | server |
+| `TOKEN_SECRET` | `@terreno/api` | ✅ if JWT (not read with `legacyAuth: false`) | — | Yes | server |
 | `TOKEN_ISSUER` | `@terreno/api` | ✅ if JWT | — | No | server |
-| `REFRESH_TOKEN_SECRET` | `@terreno/api` | ✅ if JWT | — | Yes | server |
+| `REFRESH_TOKEN_SECRET` | `@terreno/api` | ✅ if JWT (not read with `legacyAuth: false`) | — | Yes | server |
 | `SESSION_SECRET` | `@terreno/api` | ✅ if JWT | — | Yes | server |
 | `TOKEN_EXPIRES_IN` | `@terreno/api` | ❌ | `15m` | No | server |
 | `REFRESH_TOKEN_EXPIRES_IN` | `@terreno/api` | ❌ | `30d` | No | server |
@@ -108,7 +108,7 @@ Resolution order for API base URL (`syncdb/src/config/resolveBaseUrls.ts`):
 3. `extra.BASE_URL` (production only, when env unset)
 4. Dev fallbacks: `hostUri`, experience URL, `localhost` on the dev API port
 
-`EXPO_PUBLIC_API_URL` is inlined only into app source. Code under `node_modules`, including `@terreno/rtk`, does not see the inlined value in a production export and falls back to `extra.BASE_URL`, so set both for production web builds. `example-frontend/scripts/vercelBuild.ts` writes `extra.BASE_URL` from `EXPO_PUBLIC_API_URL` before `expo export`.
+`EXPO_PUBLIC_API_URL` is inlined only into app source. Code under `node_modules`, including `@terreno/syncdb`, does not see the inlined value in a production export and falls back to `extra.BASE_URL`, so set both for production web builds. `example-frontend/scripts/vercelBuild.ts` writes `extra.BASE_URL` from `EXPO_PUBLIC_API_URL` before `expo export`.
 
 ### Per-environment values on hosting platforms
 

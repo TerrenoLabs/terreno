@@ -7,7 +7,7 @@
 import type {Application, Request, Response} from "express";
 import {DateTime} from "luxon";
 
-import type {User, UserModel} from "../auth";
+import type {TerrenoUserModel, User} from "../auth";
 import {type BetterAuthInstance, verifyBetterAuthCredentialPassword} from "../betterAuthSetup";
 import {
   BETTER_AUTH_TOTP_PERIOD_SECONDS,
@@ -33,6 +33,7 @@ import {
   builtinConsentPath,
   isCimdConsentActive,
   type ResolvedMcpOAuthOptions,
+  redirectDestination,
 } from "./oauthMetadata";
 
 const MAX_FAILURES = 5;
@@ -53,7 +54,7 @@ const LOCKED = "Too many failed attempts. Try again in 15 minutes.";
 export interface McpOAuthConsentPageOptions {
   betterAuth: BetterAuthInstance;
   oauth: ResolvedMcpOAuthOptions;
-  userModel: UserModel;
+  userModel: TerrenoUserModel;
 }
 
 const escapeHtml = (value: string): string =>
@@ -102,6 +103,10 @@ const sendConsentForm = (
 ): void => {
   const name = client.clientName ?? client.clientId;
   const redirect = new URL(authorization.redirectUri);
+  // A custom scheme such as cursor:// has an opaque origin, so name the scheme and allow it as a
+  // form-action source instead.
+  const target = redirect.origin === "null" ? redirect.protocol : redirect.origin;
+  const destination = redirectDestination(authorization.redirectUri);
   const grants = consentGrantsFor(authorization.scope, oauth.grants)
     .map(
       (grant) =>
@@ -113,7 +118,7 @@ const sendConsentForm = (
     error ? 400 : 200,
     `Allow ${name}?`,
     `<h1>Allow ${escapeHtml(name)}?</h1>
-<p>${escapeHtml(name)} wants to connect to your account. You will be sent back to <strong>${escapeHtml(redirect.host)}</strong>.</p>
+<p>${escapeHtml(name)} wants to connect to your account. You will be sent back to <strong>${escapeHtml(destination)}</strong>.</p>
 ${grants ? `<ul>${grants}</ul>` : ""}
 ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
 <form method="post" action="${escapeHtml(builtinConsentPath(authorization.requestId))}">
@@ -123,7 +128,7 @@ ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
 <button type="submit" name="decision" value="approve">Allow</button>
 <button type="submit" name="decision" value="deny" formnovalidate>Deny</button>
 </form>`,
-    redirect.origin
+    target
   );
 };
 

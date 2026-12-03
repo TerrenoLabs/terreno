@@ -123,6 +123,19 @@ gate and the real Git pre-commit hook covers commits made outside an agent.
 `simple-git-hooks` installs the pre-commit hook during `bun install` through the root
 `prepare` script.
 
+## Docs that name real code
+
+`bun run check:docs-code` reads the fenced `ts` / `tsx` blocks in agent rules, skills,
+package `.ai/` guidelines, READMEs, `docs/`, and the MCP prompts and templates (the
+`include` list in `scripts/check-docs-code/config.ts`). It fails when a block imports a name
+that the `@terreno/*` package or subpath does not export, and when a file names a removed API
+listed in `REMOVED_NAMES` in the same config. Put
+`<!-- docs-code: ignore -- <reason> -->` on the line before a block that is meant to show
+broken or third-party code. A history or migration page that must name a removed API gets an
+entry with a reason in `scripts/check-docs-code/allow/*.json`. `bun run check:package-lists`
+fails when a generated package list differs from the workspace manifests; regenerate them with
+`bun run packages:sync`. CircleCI runs both in the `docs-code-check` job.
+
 ## Configuration ownership
 
 | File | Purpose |

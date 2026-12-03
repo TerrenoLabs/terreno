@@ -57,7 +57,7 @@ Staging and production differ in these values (each environment needs its **own 
 | Secret values | Platform secret store / Secret Manager |
 | `MONGO_URI` | Separate cluster or database per environment |
 | `EXPO_PUBLIC_API_URL` | Set before `bun run export` — one build per environment |
-| `corsOrigin` | `setupServer({ corsOrigin })` in backend |
+| `corsOrigin` | `new TerrenoApp({corsOrigin})` in backend |
 | Better Auth `trustedOrigins` + `BETTER_AUTH_URL` | Better Auth config / env |
 | Feature-flag defaults | MongoDB documents or seed scripts |
 

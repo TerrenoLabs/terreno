@@ -39,7 +39,7 @@ Buttons:
 ```typescript
 <Button
   text="Submit"
-  variant="primary" // 'primary' | 'secondary' | 'outline' | 'ghost'
+  variant="primary" // 'primary' | 'secondary' | 'muted' | 'outline' | 'destructive' | 'ghost'
   onClick={handleSubmit}
   loading={isLoading}
   iconName="check"
@@ -50,10 +50,10 @@ Forms:
 
 ```typescript
 <TextField
-  label="Email"
+  title="Email"
   value={email}
-  onChangeText={setEmail}
-  error={emailError}
+  onChange={setEmail}
+  errorText={emailError}
   helperText="Enter a valid email"
 />
 ```

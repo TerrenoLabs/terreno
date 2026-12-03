@@ -3,6 +3,8 @@ import {z} from "zod";
 import type {HarnessMessagePart} from "../types/harness";
 import {defineTool} from "./defineTool";
 import {defineExtension} from "./extensions";
+import {loadConversationChain} from "./history";
+import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessMessage} from "./models/harnessMessage";
 
 export const HISTORY_SEARCH_DEFAULT_LIMIT = 20;
@@ -67,8 +69,16 @@ export const searchConversationHistory = async ({
 }): Promise<HistorySearchResult> => {
   const limit = options.limit ?? HISTORY_SEARCH_DEFAULT_LIMIT;
   const pattern = new RegExp(escapeRegex(query), "i");
-  const filter: Record<string, unknown> = {
+  const chain = await loadConversationChain({
     conversationId,
+    conversationModel: registerHarnessConversation(),
+  });
+  // A fork also searches each ancestor up to the seq it was forked at.
+  const filter: Record<string, unknown> = {
+    $or: chain.map(({conversationId: id, maxSeq}) => ({
+      conversationId: id,
+      ...(maxSeq === undefined ? {} : {seq: {$lte: maxSeq}}),
+    })),
     parts: {$elemMatch: {text: pattern, type: "text"}},
   };
   if (options.beforeSeq !== undefined) {

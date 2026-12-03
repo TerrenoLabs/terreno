@@ -7,6 +7,7 @@ import type {
   HarnessConversationDocument,
   HarnessExtensionDefinition,
   HarnessMessageDocument,
+  HarnessModelRef,
   HarnessSendOptions,
   HarnessSubmitOptions,
   HarnessSubmitResult,
@@ -275,6 +276,65 @@ export class HarnessConversationHandle {
     options: HistorySearchOptions = {}
   ): Promise<HistorySearchResult> {
     return searchConversationHistory({conversationId: this.id, options, query});
+  }
+
+  /**
+   * Start a child conversation that reads this one's messages 1 to `atSeq` by reference;
+   * nothing is copied. The child keeps the owner and ownership, and the agent snapshot with
+   * any `agent` fields replaced. Its own messages continue at `atSeq + 1`. `atSeq` must be
+   * a whole number from 1 to this conversation's last seq, else `harness-invalid-fork-seq`.
+   */
+  async fork({
+    agent,
+    atSeq,
+  }: {
+    agent?: {instructions?: string; model?: HarnessModelRef; tools?: string[]};
+    atSeq: number;
+  }): Promise<HarnessConversationHandle> {
+    const {models} = this.context;
+    const parent = await this.load();
+    if (!Number.isInteger(atSeq) || atSeq < 1 || atSeq > parent.seq) {
+      throw harnessError({
+        detail: `fork atSeq ${atSeq} must be a whole number from 1 to ${parent.seq}, the last seq of conversation ${this.id}`,
+        kind: "invalidForkSeq",
+      });
+    }
+    const snapshot = parent.toObject().agent;
+    const childAgent = {
+      ...snapshot,
+      ...(agent?.instructions === undefined ? {} : {instructions: agent.instructions}),
+      ...(agent?.model
+        ? {model: {modelId: agent.model.modelId, provider: agent.model.provider}}
+        : {}),
+      ...(agent?.tools ? {tools: [...agent.tools]} : {}),
+    };
+    const child = await inTransaction(async (session) => {
+      const [created] = await models.conversation.create(
+        [
+          {
+            agent: childAgent,
+            ownership: {id: parent.ownership?.id, kind: parent.ownership?.kind ?? "root"},
+            parent: {conversationId: parent._id, seq: atSeq},
+            seq: atSeq,
+            userId: parent.userId,
+          },
+        ],
+        {session}
+      );
+      await appendEvents({
+        events: [
+          {
+            payload: {atSeq, childId: String(created?._id)},
+            type: HARNESS_EVENT_TYPES.conversationForked,
+          },
+        ],
+        models,
+        session,
+        streamId: this.id,
+      });
+      return created as HarnessConversationDocument;
+    });
+    return new HarnessConversationHandle(this.context, child);
   }
 
   /**

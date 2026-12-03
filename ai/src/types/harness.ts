@@ -936,6 +936,8 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
   /** Which `rt.runAgent` call of the owning task created this subagent conversation. */
   ownerKey?: string;
   ownership: HarnessOwnership;
+  /** Set on a fork: the conversation it reads by reference, up to and including `seq`. */
+  parent?: {conversationId: mongoose.Types.ObjectId; seq: number};
   queued: HarnessQueuedSubmission[];
   /** Highest message `seq` handed out so far. */
   seq: number;
@@ -1032,6 +1034,8 @@ export const HARNESS_EVENT_TYPES = {
   contextCompacted: "context.compacted",
   /** Conversation stream: a reset boundary was committed to the transcript. */
   contextReset: "context.reset",
+  /** Conversation stream (the parent's): `fork` created a child conversation. */
+  conversationForked: "conversation.forked",
   /** Conversation stream: coalesced model text while a request streams; expires. */
   delta: "delta",
   /** Conversation stream: a transcript message was committed. */

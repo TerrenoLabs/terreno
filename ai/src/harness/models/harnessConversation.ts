@@ -67,6 +67,18 @@ const harnessConversationSchema = new mongoose.Schema<
         type: String,
       },
     },
+    parent: {
+      conversationId: {
+        description:
+          "Conversation this one was forked from; its messages up to `seq` are read by reference",
+        ref: "HarnessConversation",
+        type: mongoose.Schema.Types.ObjectId,
+      },
+      seq: {
+        description: "Last parent message seq the fork includes",
+        type: Number,
+      },
+    },
     queued: {
       default: [],
       description:

@@ -197,7 +197,7 @@ None — no UI.
   - Blast radius: `turn.finished` payload can now carry `finishReason: "handoff"` → event case.
   - Skills: terreno-backend-api, backend-test-env
 
-- [ ] **T7** — Conversation forks by reference
+- [x] **T7** — Conversation forks by reference
   - Depends on: T5, T6
   - Files: ai/src/harness/models/harnessConversation.ts, ai/src/harness/history.ts, ai/src/harness/history.test.ts, ai/src/harness/conversation.ts, ai/src/harness/fork.test.ts, ai/src/harness/historySearch.ts, ai/src/harness/historySearch.test.ts, ai/src/harness/events.ts, ai/src/types/harness.ts
   - Build: `HarnessConversation.parent?: {conversationId, seq}` (fields with descriptions). `conversation.fork({atSeq, agent?})` creates the child with the parent's `userId` and ownership kind, the parent's agent snapshot overridden by `agent`, and `seq` starting at `atSeq`. `loadContextHistory` walks the chain: ancestor messages with `seq <= parent.seq`, then the conversation's own; the newest boundary across the chain wins. `search_history` covers ancestors up to each fork seq. Event `conversation.forked {childId, atSeq}` on the parent's stream.

@@ -63,6 +63,12 @@ export const HARNESS_ERRORS = {
   },
   /** An internal invariant broke; the work is retried or logged. */
   internal: {code: "harness-internal", status: 500, title: "Harness invariant violated"},
+  /** `fork` with an `atSeq` below 1 or past the parent's last seq. */
+  invalidForkSeq: {
+    code: "harness-invalid-fork-seq",
+    status: 400,
+    title: "Invalid fork point",
+  },
   /** A caller passed an invalid argument to a harness method. */
   invalidRequest: {code: "harness-invalid-request", status: 400, title: "Invalid harness request"},
   /** A harness row the call depends on no longer exists. */

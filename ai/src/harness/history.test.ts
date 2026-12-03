@@ -30,8 +30,8 @@ const TaskModel = registerHarnessTask();
 const ConversationModel = registerHarnessConversation();
 const MessageModel = registerHarnessMessage();
 
-// loadContextHistory only reads messages; the other models are never touched.
-const models = {message: MessageModel} as unknown as HarnessModels;
+// loadContextHistory only reads messages and conversation parents; the rest is never touched.
+const models = {conversation: ConversationModel, message: MessageModel} as unknown as HarnessModels;
 
 type Role = "assistant" | "system" | "user";
 

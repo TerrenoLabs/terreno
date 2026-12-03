@@ -1897,10 +1897,13 @@ jobs:
               exit 0
             }
 
-  # Weekly docs sweep on master (scripts/docs-agent/sweep.ts): runs check:docs-code and the
-  # docs audit, has an agent fix drift and update pages for code merged in the last 8 days,
-  # keeps only doc-page edits, re-checks, and force-pushes the rolling docs-sweep branch with
-  # one open PR. Replaces the GitHub Actions docs-audit cron. Started by a scheduled trigger.
+  # Weekly docs sweep on master (scripts/docs-agent/sweep.ts), in two jobs. docs-sweep runs
+  # check:docs-code and the docs audit, has an agent fix drift and update pages for code merged
+  # in the last 8 days, keeps only doc-page edits, re-checks, and persists a doc-pages-only
+  # patch. It has no GitHub token (terreno-agentic only). docs-sweep-publish starts from a fresh
+  # checkout and install, so nothing the agent ran or wrote (git hooks, node_modules, BASH_ENV)
+  # is there; it re-validates the patch, then force-pushes the rolling docs-sweep branch and
+  # opens or updates its one PR. Replaces the GitHub Actions docs-audit cron.
   docs-sweep:
     executor: node22
     resource_class: medium
@@ -1909,11 +1912,12 @@ jobs:
           name: Require docs sweep secrets
           command: |
             set -euo pipefail
-            missing=()
-            if [ -z "${CURSOR_API_KEY:-}" ]; then missing+=("CURSOR_API_KEY (terreno-agentic)"); fi
-            if [ -z "${GITHUB_TOKEN:-}" ]; then missing+=("GITHUB_TOKEN (terreno-github-api)"); fi
-            if [ ${#missing[@]} -ne 0 ]; then
-              echo "Missing required secrets: ${missing[*]}"
+            if [ -z "${CURSOR_API_KEY:-}" ]; then
+              echo "Missing required secrets: CURSOR_API_KEY (attach terreno-agentic)"
+              exit 1
+            fi
+            if [ -n "${GITHUB_TOKEN:-}" ]; then
+              echo "GITHUB_TOKEN must not reach the agent job; attach terreno-github-api to docs-sweep-publish only"
               exit 1
             fi
       - checkout
@@ -1931,16 +1935,35 @@ jobs:
             set -euo pipefail
             curl https://cursor.com/install -fsS | bash
             echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
-      # The edit stage runs the agent under env -u GITHUB_TOKEN; only publish holds the token.
       - run:
-          name: Sweep docs (no GitHub token)
+          name: Sweep docs
           no_output_timeout: 45m
           command: |
             set -euo pipefail
             # shellcheck disable=SC1090
             source "$BASH_ENV"
             mkdir -p /tmp/docs-sweep
-            env -u GITHUB_TOKEN bun scripts/docs-agent/sweep.ts --stage edit --out /tmp/docs-sweep
+            bun scripts/docs-agent/sweep.ts --stage edit --out /tmp/docs-sweep
+      - persist_to_workspace:
+          root: /tmp/docs-sweep
+          paths: ["."]
+
+  docs-sweep-publish:
+    executor: node22
+    resource_class: small
+    steps:
+      - run:
+          name: Require docs sweep publish secrets
+          command: |
+            set -euo pipefail
+            if [ -z "${GITHUB_TOKEN:-}" ]; then
+              echo "Missing required secrets: GITHUB_TOKEN (attach terreno-github-api)"
+              exit 1
+            fi
+      - checkout
+      - install_bun_and_deps
+      - attach_workspace:
+          at: /tmp/docs-sweep
       - run:
           name: Open or update the docs-sweep PR
           command: bun scripts/docs-agent/sweep.ts --stage publish --out /tmp/docs-sweep
@@ -3184,7 +3207,13 @@ workflows:
     when: << pipeline.parameters.docs-sweep >>
     jobs:
       - docs-sweep:
-          context: [terreno-github-api, terreno-agentic]
+          context: [terreno-agentic]
+          filters:
+            branches:
+              only: master
+      - docs-sweep-publish:
+          context: [terreno-github-api]
+          requires: [docs-sweep]
           filters:
             branches:
               only: master

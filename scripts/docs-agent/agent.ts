@@ -59,19 +59,27 @@ export const runAgent = ({
         // The group already exited.
       }
     };
+    let timedOut = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutError = (): Error =>
+      new Error(`${CURSOR_AGENT_BINARY} timed out after ${timeoutMs / 60_000} min`);
+    // On timeout the promise settles only once the whole group is gone, so a caller that
+    // exits right after the rejection leaves no agent or agent command running.
     const timer = setTimeout(() => {
+      timedOut = true;
       killGroup("SIGTERM");
-      // A child that ignores SIGTERM would keep this process, and the CI step, alive.
-      setTimeout(() => {
+      killTimer = setTimeout(() => {
         killGroup("SIGKILL");
         // Release the pipes too, in case a process outside the group still holds them.
         child.stdout.destroy();
         child.stderr.destroy();
+        clearInterval(heartbeat);
+        reject(timeoutError());
       }, KILL_GRACE_MS);
-      reject(new Error(`${CURSOR_AGENT_BINARY} timed out after ${timeoutMs / 60_000} min`));
     }, timeoutMs);
     const stop = (): void => {
       clearTimeout(timer);
+      clearTimeout(killTimer);
       clearInterval(heartbeat);
     };
     child.stdout.on("data", (chunk: Buffer) => {
@@ -86,6 +94,12 @@ export const runAgent = ({
     });
     child.on("close", (code: number | null) => {
       stop();
+      if (timedOut) {
+        // The agent exited on SIGTERM; kill anything it started that is still in its group.
+        killGroup("SIGKILL");
+        reject(timeoutError());
+        return;
+      }
       if (code !== 0) {
         reject(
           new Error(`${CURSOR_AGENT_BINARY} exited with ${code ?? "a signal"}: ${stderr.trim()}`)

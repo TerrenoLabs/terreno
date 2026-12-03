@@ -269,8 +269,8 @@ restrict `terreno-release` and `terreno-npm` to tag/manual release pipelines.
 | `terreno-gcp` | `GCP_WIF_PROVIDER_PROD`, `GCP_TF_ADMIN_SA_PROD`, `GCP_CD_DEPLOYER_SA_PROD`, optional `GCP_INFRA_MANAGER_LOCATION`, `MCP_SENTRY_DSN` | GCP CD + cleanup |
 | `terreno-e2e` | `E2E_TOKEN_SECRET`, `E2E_REFRESH_TOKEN_SECRET`, `E2E_SESSION_SECRET` | `e2e`, `admin-spa-integration`, `maestro-e2e` |
 | `terreno-release` | `REPO_ADMIN_TOKEN`, `ZOOM_WEBHOOK_URL`, `ZOOM_WEBHOOK_TOKEN` | stable version bump + release notification |
-| `terreno-agentic` | `CURSOR_API_KEY`, optional `CURSOR_MODEL` | `architectural-pr-review`, `docs-check`, `docs-sweep` |
-| `terreno-github-api` | PAT (`pull-requests`, `contents`, …; `docs-sweep` needs `contents: write` and `pull-requests: write`) | `dco`, `architectural-pr-review`, `docs-check`, `docs-sweep` (pushes the `docs-sweep` branch), `approve` |
+| `terreno-agentic` | `CURSOR_API_KEY`, optional `CURSOR_MODEL` | `architectural-pr-review`, `docs-check`, `docs-sweep` (with no GitHub context) |
+| `terreno-github-api` | PAT (`pull-requests`, `contents`, …; `docs-sweep` needs `contents: write` and `pull-requests: write`) | `dco`, `architectural-pr-review`, `docs-check`, `docs-sweep-publish` (pushes the `docs-sweep` branch), `approve` |
 | `terreno-approve` | `TERRENO_APP_ID`, `TERRENO_APP_PRIVATE_KEY` (the terreno-approval-agent GitHub App), `ANTHROPIC_API_KEY` | `approve` |
 | `terreno-github-deployments` | `GITHUB_DEPLOYMENTS_TOKEN`: fine-grained PAT on `TerrenoLabs/terreno` with **Deployments: read/write** and **Pull requests: read** only | GitHub Deployment records + preview PR lookup in every Netlify/GCP deploy job |
 
@@ -281,7 +281,8 @@ GitHub PAT) in project env vars — those are injected into every job, including
 `GITHUB_TOKEN`; restrict it to this project and leave fork-PR secret passing off.
 The `always` workflow attaches it **only** to `dco`, `architectural-pr-review` and
 `docs-check` (which also get `terreno-agentic`), and `approve` (which also gets
-`terreno-approve`). The scheduled `docs-sweep` workflow attaches it with `terreno-agentic`.
+`terreno-approve`). The scheduled `docs-sweep` workflow attaches it only to
+`docs-sweep-publish`, never to the `docs-sweep` job that runs the agent.
 DCO skips if `GITHUB_TOKEN` is unset.
 `architectural-pr-review` also skips if `GITHUB_TOKEN` or `CURSOR_API_KEY` is
 unset, and it skips fork PRs. The job checks out `origin/master` before running
@@ -557,15 +558,17 @@ This replaces the GHA cron / `workflow_dispatch` / `load-test` label triggers in
 
 ## Docs agents
 
-Two jobs keep the docs true to the code. Each runs the model in its own step under
-`env -u GITHUB_TOKEN`, and `cursor-agent` gets only an allowlisted environment, so no process
-the model can reach holds the GitHub token. Earlier and later steps, not the agent, read the
-PR, push, and comment. Their logic is in `scripts/docs-agent/lib.ts` (tested in
+Two jobs keep the docs true to the code. `cursor-agent` always gets an allowlisted
+environment. The sweep agent can edit files and run commands, so it runs in the `docs-sweep`
+job, which has no GitHub token. A separate `docs-sweep-publish` job starts from a fresh checkout,
+applies only the doc-pages patch, and pushes. The PR check's model has no tools (no `--force`)
+and runs in its own step under `env -u GITHUB_TOKEN`; the steps around it read the PR and
+comment. Their logic is in `scripts/docs-agent/lib.ts` (tested in
 `docs-code-check`).
 
 | Job | When | What it does |
 | --- | --- | --- |
-| `docs-sweep` | Weekly scheduled trigger on `master` | Runs `check:docs-code` and `website/scripts/docs-audit.ts`, lists the package-source commits from the last 8 days, and has the agent fix the drift and update the pages that cover those commits. It keeps edits only to doc pages (`docs/{tutorials,how-to,reference,explanation,testing,user-guide}/`, READMEs, `CONTRIBUTING.md`, `SECURITY.md`) and reverts the rest. If its edits add a `check:docs-code` violation or leave package lists stale, it fails without a PR. Otherwise it force-pushes the `docs-sweep` branch and opens or updates that branch's single PR, which lists any drift it did not fix. It stops instead of force-pushing when a person has pushed commits to that PR. With no edits but drift left (for example an audit error in a page it may not edit), the job fails and lists the drift, so the scheduled pipeline turns red. |
+| `docs-sweep` | Weekly scheduled trigger on `master` | Runs `check:docs-code` and `website/scripts/docs-audit.ts`, lists the package-source commits from the last 8 days, and has the agent fix the drift and update the pages that cover those commits. It keeps edits only to doc pages (`docs/{tutorials,how-to,reference,explanation,testing,user-guide}/`, READMEs, `CONTRIBUTING.md`, `SECURITY.md`) and reverts the rest. If its edits add a `check:docs-code` violation or leave package lists stale, it fails without a PR. Otherwise `docs-sweep-publish` re-checks that the patch touches only doc pages, force-pushes the `docs-sweep` branch and opens or updates that branch's single PR, which lists any drift it did not fix. It stops instead of force-pushing when a person has pushed commits to that PR. With no edits but drift left (for example an audit error in a page it may not edit), the job fails and lists the drift, so the scheduled pipeline turns red. |
 | `docs-check` | Every same-repo PR (`always` workflow) | Skips PRs that change no package source and the `docs-sweep` PR. Otherwise it picks the pages that cover the change (the reference page and README of each changed package, plus pages that name an export the diff adds or removes, cut to the matching sections) and asks the model, with no tools, which of them the PR leaves wrong. It posts one sticky comment. Advisory: it never fails, and it runs `master`'s script, so a PR cannot change its own checker. |
 
 Create the weekly trigger once: **Project Settings → Triggers → Add trigger**, scheduled, branch

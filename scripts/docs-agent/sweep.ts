@@ -7,9 +7,11 @@
  *   bun scripts/docs-agent/sweep.ts --print-prompt  # show the agent input, change nothing
  *   bun scripts/docs-agent/sweep.ts --dry-run       # run the agent, keep edits, skip git push
  *
- * CI runs two stages that share state in `--out <dir>`: `--stage edit` under
- * `env -u GITHUB_TOKEN` (checks, agent, path guard, re-checks), then `--stage publish` (commit,
- * push, PR). So no process the agent can reach ever holds the GitHub token.
+ * CI runs two jobs. `--stage edit` (job `docs-sweep`, no GitHub token in the job) runs the
+ * checks, the agent, the path guard, and the re-checks, and writes a doc-pages-only patch to
+ * `--out <dir>`. `--stage publish` (job `docs-sweep-publish`, fresh checkout and install, holds
+ * the token) re-validates and applies that patch, then commits, pushes, and opens the PR. So
+ * nothing the agent ran or wrote is present where the token is.
  */
 import {execFileSync, spawnSync} from "node:child_process";
 import {existsSync, readFileSync, writeFileSync} from "node:fs";
@@ -198,7 +200,29 @@ const edit = async ({isPrintPrompt}: {isPrintPrompt: boolean}): Promise<SweepSta
 };
 
 /** The publish stage: commit, force-push the sweep branch, open or update its PR. Needs the token. */
-const publish = async (state: SweepState): Promise<void> => {
+/**
+ * The publish stage, in its own CircleCI job with a fresh checkout and install, so nothing the
+ * agent wrote (git hooks, node_modules, $BASH_ENV) is present where the token is. It trusts
+ * only the patch file, and only after checking it changes doc pages and nothing else.
+ */
+const publish = async ({
+  patchPath,
+  state,
+}: {
+  patchPath: string;
+  state: SweepState;
+}): Promise<void> => {
+  if (changedPaths().length > 0) {
+    throw new Error("Publish needs a clean checkout of the commit the sweep edited.");
+  }
+  git(["apply", "--index", "--whitespace=nowarn", patchPath]);
+  const applied = git(["diff", "--cached", "--name-only", "-z"]).split("\0").filter(Boolean).sort();
+  const {kept, rejected} = partitionSweepChanges(applied);
+  if (rejected.length > 0 || kept.join("\n") !== [...state.kept].sort().join("\n")) {
+    throw new Error(
+      `The sweep patch does not match its doc-page list (outside doc pages: ${rejected.join(", ") || "none"}); not publishing.`
+    );
+  }
   const token = process.env.GITHUB_TOKEN ?? "";
   if (token === "") {
     throw new Error(
@@ -229,7 +253,6 @@ const publish = async (state: SweepState): Promise<void> => {
   }
 
   git(["checkout", "-B", SWEEP_BRANCH]);
-  git(["add", "--", ...state.kept]);
   git([
     "-c",
     `user.name=${SWEEP_AUTHOR}`,
@@ -248,6 +271,7 @@ const publish = async (state: SweepState): Promise<void> => {
     [
       "push",
       "--force",
+      "--no-verify",
       `https://x-access-token@github.com/${owner}/${repo}.git`,
       `HEAD:refs/heads/${SWEEP_BRANCH}`,
     ],
@@ -294,22 +318,23 @@ const main = async (): Promise<void> => {
   const argv = process.argv.slice(2);
   const isDryRun = argv.includes("--dry-run");
   const isPrintPrompt = argv.includes("--print-prompt");
-  const stage = argValue(argv, "--stage") ?? "all";
+  const stage = argValue(argv, "--stage") ?? "";
   const outDir = argValue(argv, "--out") ?? "";
-  if (!["all", "edit", "publish"].includes(stage)) {
-    throw new Error("--stage must be all, edit, or publish");
-  }
-  if (stage !== "all" && outDir === "") {
-    throw new Error("--stage needs --out <dir> to pass state between stages.");
+  if (!isDryRun && !isPrintPrompt && !(["edit", "publish"].includes(stage) && outDir !== "")) {
+    throw new Error("Pass --print-prompt, --dry-run, or --stage edit|publish --out <dir>.");
   }
   const statePath = join(outDir, "sweep.json");
+  const patchPath = join(outDir, "sweep.patch");
 
   if (stage === "publish") {
-    if (!existsSync(statePath)) {
+    if (!existsSync(statePath) || !existsSync(patchPath)) {
       console.info("docs-sweep: nothing to publish");
       return;
     }
-    await publish(JSON.parse(readFileSync(statePath, "utf8")) as SweepState);
+    await publish({
+      patchPath: resolve(patchPath),
+      state: JSON.parse(readFileSync(statePath, "utf8")) as SweepState,
+    });
     return;
   }
 
@@ -317,17 +342,16 @@ const main = async (): Promise<void> => {
   if (!state) {
     return;
   }
+  git(["add", "--", ...state.kept]);
   if (isDryRun) {
-    console.info(git(["diff", "HEAD", "--stat"]));
+    console.info(git(["diff", "--cached", "--stat"]));
     console.info(state.body);
     return;
   }
-  if (stage === "edit") {
-    writeFileSync(statePath, JSON.stringify(state));
-    console.info(`docs-sweep: ${state.kept.length} page(s) ready to publish`);
-    return;
-  }
-  await publish(state);
+  // Only the doc pages leave this job: the publish job applies this patch to a fresh checkout.
+  writeFileSync(patchPath, git(["diff", "--cached", "--binary", "--", ...state.kept]));
+  writeFileSync(statePath, JSON.stringify(state));
+  console.info(`docs-sweep: ${state.kept.length} page(s) ready to publish`);
 };
 
 main().catch((error: unknown) => {

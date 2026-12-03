@@ -46,7 +46,7 @@ Expo Router supports three web output modes. The choice determines hosting optio
 |------|--------|-----------|-----|---------|----------------|
 | `single` | One `index.html` SPA | No | No | Any static host | Expo's default |
 | `static` | Per-route HTML files | No | No | Any static host | Used by `example-frontend` and `demo`; better SEO |
-| `server` | `dist/client` + `dist/server` | Yes | Yes (alpha, SDK ≥ 55) | Node/Bun/edge runtime | Available (repo catalog is Expo `~57.0.14`) but unused; see [Deploy to Vercel](../how-to/deploy-to-vercel.md#advanced-server-output) and [Web SSR and admin SPA](https://github.com/TerrenoLabs/terreno/blob/master/docs/implementationPlans/web-ssr-and-admin-spa.md) |
+| `server` | `dist/client` + `dist/server` | Yes | Yes (alpha, SDK ≥ 55) | Node/Bun/edge runtime | Used by `@terreno/admin-spa`, served from Express by `AdminSpaServeApp` ([Server-rendering the admin SPA](admin-spa-ssr.md)); not yet used by app frontends. See [Deploy to Vercel](../how-to/deploy-to-vercel.md#advanced-server-output) |
 
 ## Multi-environment checklist
 
@@ -57,7 +57,7 @@ Staging and production differ in these values (each environment needs its **own 
 | Secret values | Platform secret store / Secret Manager |
 | `MONGO_URI` | Separate cluster or database per environment |
 | `EXPO_PUBLIC_API_URL` | Set before `bun run export` — one build per environment |
-| `corsOrigin` | `setupServer({ corsOrigin })` in backend |
+| `corsOrigin` | `new TerrenoApp({corsOrigin})` in backend |
 | Better Auth `trustedOrigins` + `BETTER_AUTH_URL` | Better Auth config / env |
 | Feature-flag defaults | MongoDB documents or seed scripts |
 

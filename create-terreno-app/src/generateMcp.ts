@@ -14,6 +14,7 @@ import {
   generateBackendOrganizationSettings,
   generateBackendOrganizationSettingsTypes,
   generateBackendSeed,
+  generateBackendTerrenoRegister,
   generateBackendTsConfig,
   generateBackendTypes,
   generateBackendTypesModels,
@@ -618,15 +619,13 @@ export const start = async (skipListen = false): Promise<express.Application> =>
   const terraApp = new TerrenoApp({
     accessControl: access,
     corsOrigin: getWebOrigins(),
+    legacyAuth: false,
     loggingOptions: {
       disableConsoleColors: isDeployed,
       level: "debug",
       logRequests: !isDeployed,
     },
     mcpOAuth: {
-      allowedRedirectHosts: isDeployed
-        ? ["claude.ai", "chatgpt.com"]
-        : ["claude.ai", "chatgpt.com", "localhost", "127.0.0.1"],
       clientIdMetadataDocuments: {
         allowedClientIds: [
           "https://claude.ai/oauth/mcp-oauth-client-metadata",
@@ -636,7 +635,6 @@ export const start = async (skipListen = false): Promise<express.Application> =>
         isEnabled: isClaudeIdentityEnabled,
       },
       consentUrl: \`\${publicApiUrl}/console/oauth/consent\`,
-      dynamicClientRegistration: true,
       enabled: true,
       grants: "readWrite",
       isEnabled: isOAuthEnabled,
@@ -830,6 +828,10 @@ export const generateMcpServerFiles = (input: BootstrapArgs): GeneratedFile[] =>
     {content: generateBackendModelsIndex(), path: `${backendDir}/src/models/index.ts`},
     {content: mcpUserRoutes(), path: `${backendDir}/src/api/users.ts`},
     {content: generateBackendTypes(), path: `${backendDir}/src/types/index.ts`},
+    {
+      content: generateBackendTerrenoRegister(),
+      path: `${backendDir}/src/types/terrenoRegister.ts`,
+    },
     {content: generateBackendTypesModels(), path: `${backendDir}/src/types/models/index.ts`},
     {content: generateBackendUserTypes(), path: `${backendDir}/src/types/models/userTypes.ts`},
     {

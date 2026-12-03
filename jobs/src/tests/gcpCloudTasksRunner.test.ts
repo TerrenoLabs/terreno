@@ -3,10 +3,14 @@ import {createRequire} from "node:module";
 import {TerrenoApp, type UserModel as UserModelType} from "@terreno/api";
 import {setupDb, UserModel} from "@terreno/api/testing";
 import {assert} from "chai";
+import type {Application, Request} from "express";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
+import supertest from "supertest";
 
+import {JobDispatchError} from "../dispatchError";
 import {JobsApp} from "../jobsApp";
+import {getJobsService} from "../jobsService";
 import {Job} from "../models/job";
 import {JobSchedule} from "../models/jobSchedule";
 import type {JobDocument} from "../modelTypes";
@@ -54,6 +58,21 @@ const baseConfig = (overrides?: Partial<GcpCloudTasksRunnerConfig>): GcpCloudTas
     ...overrides,
   };
 };
+
+const validExecuteAuth = (req: Request): boolean =>
+  req.headers.authorization === "Bearer execute-token";
+
+const buildApp = (jobsApp: JobsApp): Application =>
+  new TerrenoApp({
+    logRequests: false,
+    skipListen: true,
+    userModel: typedUserModel,
+  })
+    .register(jobsApp)
+    .build();
+
+const decodeTaskBody = (call: RecordedCreateTaskCall): unknown =>
+  JSON.parse(Buffer.from(call.request.task.httpRequest?.body ?? "", "base64").toString("utf8"));
 
 const buildJob = (overrides?: Partial<JobDocument>): JobDocument =>
   ({
@@ -364,5 +383,147 @@ describe("GcpCloudTasksRunner", () => {
     const childJobs = await Job.find({name: "cloud-tasks-cron"});
     assert.equal(childJobs.length, 1);
     assert.equal(childJobs[0]?.status, "pending");
+  });
+  it("propagates createTask failures with dispatch compensation and no orphan job row", async (): Promise<void> => {
+    const client: GcpCloudTasksClient = {
+      createTask: async () => {
+        throw new Error("cloud tasks unavailable");
+      },
+      queuePath: (project: string, location: string, queue: string): string =>
+        `projects/${project}/locations/${location}/queues/${queue}`,
+    };
+    const jobsApp = new JobsApp({
+      executeAuth: validExecuteAuth,
+      runner: new GcpCloudTasksRunner(baseConfig({client})),
+    });
+    jobsApp.define("fail-create-task", {handler: async () => {}});
+    buildApp(jobsApp);
+
+    try {
+      await getJobsService().enqueue({name: "fail-create-task", payload: {}});
+      assert.fail("expected enqueue to throw");
+    } catch (error: unknown) {
+      assert.instanceOf(error, JobDispatchError);
+      assert.equal((error as JobDispatchError).compensationSucceeded, true);
+      assert.match((error as Error).message, /cloud tasks unavailable/i);
+    }
+
+    assert.equal(await Job.countDocuments({}), 0);
+  });
+});
+
+describe("GcpCloudTasksRunner execute route round trip", () => {
+  beforeEach(async (): Promise<void> => {
+    await setupDb();
+    await Job.deleteMany({});
+    await JobSchedule.deleteMany({});
+  });
+
+  it("mounts the execute route on the runner's basePath without mountExecuteRoute", async (): Promise<void> => {
+    const fake = createFakeClient();
+    const jobsApp = new JobsApp({
+      executeAuth: validExecuteAuth,
+      runner: new GcpCloudTasksRunner(baseConfig({client: fake.client})),
+    });
+    jobsApp.define("gcp-mounted", {handler: async () => {}});
+
+    const app = buildApp(jobsApp);
+    const jobId = new mongoose.Types.ObjectId().toString();
+
+    // A missing route would also answer 404, so first prove the route runs executeAuth.
+    const unauthorized = await supertest(app).post("/jobs/execute").send({jobId});
+    assert.equal(unauthorized.status, 401);
+
+    const response = await supertest(app)
+      .post("/jobs/execute")
+      .set("Authorization", "Bearer execute-token")
+      .send({jobId});
+
+    assert.equal(response.status, 404);
+  });
+
+  it("returns 401 when executeAuth fails and does not run the handler", async (): Promise<void> => {
+    const fake = createFakeClient();
+    let handlerCalls = 0;
+    const jobsApp = new JobsApp({
+      executeAuth: validExecuteAuth,
+      runner: new GcpCloudTasksRunner(baseConfig({client: fake.client})),
+    });
+    jobsApp.define("gcp-auth", {
+      handler: async () => {
+        handlerCalls += 1;
+      },
+    });
+    const app = buildApp(jobsApp);
+
+    const job = await getJobsService().enqueue({name: "gcp-auth", payload: {}});
+    const taskBody = decodeTaskBody(fake.calls[0]);
+
+    const missing = await supertest(app)
+      .post("/jobs/execute")
+      .send(taskBody as object);
+    const invalid = await supertest(app)
+      .post("/jobs/execute")
+      .set("Authorization", "Bearer wrong")
+      .send(taskBody as object);
+
+    assert.equal(missing.status, 401);
+    assert.equal(invalid.status, 401);
+    assert.equal(handlerCalls, 0);
+    const row = await Job.findExactlyOne({_id: job._id});
+    assert.equal(row.status, "pending");
+  });
+
+  it("returns 400 for a malformed execute body", async (): Promise<void> => {
+    const fake = createFakeClient();
+    const jobsApp = new JobsApp({
+      executeAuth: validExecuteAuth,
+      runner: new GcpCloudTasksRunner(baseConfig({client: fake.client})),
+    });
+    jobsApp.define("gcp-body", {handler: async () => {}});
+    const app = buildApp(jobsApp);
+
+    const missing = await supertest(app)
+      .post("/jobs/execute")
+      .set("Authorization", "Bearer execute-token")
+      .send({});
+    const numeric = await supertest(app)
+      .post("/jobs/execute")
+      .set("Authorization", "Bearer execute-token")
+      .send({jobId: 123});
+
+    assert.equal(missing.status, 400);
+    assert.equal(numeric.status, 400);
+  });
+
+  it("executes the job referenced by the Cloud Tasks body it enqueued", async (): Promise<void> => {
+    const fake = createFakeClient();
+    let executedJobId: string | undefined;
+    const jobsApp = new JobsApp({
+      executeAuth: validExecuteAuth,
+      runner: new GcpCloudTasksRunner(baseConfig({client: fake.client})),
+    });
+    jobsApp.define("gcp-round-trip", {
+      handler: async (_payload, ctx) => {
+        executedJobId = ctx.jobId;
+      },
+    });
+    const app = buildApp(jobsApp);
+
+    const job = await getJobsService().enqueue({name: "gcp-round-trip", payload: {x: 1}});
+    assert.equal(fake.calls.length, 1);
+    const call = fake.calls[0];
+    const executePath = new URL(call.request.task.httpRequest?.url ?? "").pathname;
+    assert.equal(executePath, "/jobs/execute");
+
+    const response = await supertest(app)
+      .post(executePath)
+      .set("Authorization", "Bearer execute-token")
+      .send(decodeTaskBody(call) as object);
+
+    assert.equal(response.status, 200);
+    assert.equal(response.body.data.id, job._id.toString());
+    assert.equal(response.body.data.status, "completed");
+    assert.equal(executedJobId, job._id.toString());
   });
 });

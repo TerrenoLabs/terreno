@@ -1,0 +1,17 @@
+[
+  {
+    "path": ".rulesync/rules/00-root.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Tells agents never to add the removed package"
+  },
+  {
+    "path": ".rulesync/rules/01-claudecode-root.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Tells agents never to add the removed package"
+  },
+  {
+    "path": ".rulesync/rules/syncdb/00-syncdb.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Tells agents never to add the removed package"
+  }
+]

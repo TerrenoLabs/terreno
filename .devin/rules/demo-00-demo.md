@@ -54,14 +54,14 @@ Components are rendered via `[component].tsx` catch-all routes. The component na
 
 1. Create a story file in `stories/`:
 ```typescript
-// stories/MyComponent.stories.tsx
-import {Box, Text, MyComponent} from "@terreno/ui";
+// stories/Badge.stories.tsx
+import {Badge, Box, Text} from "@terreno/ui";
 
-export const MyComponentDemo: React.FC = () => (
+export const BadgeDemo: React.FC = () => (
   <Box padding={4} gap={4}>
-    <Text size="lg">MyComponent Demo</Text>
-    <MyComponent prop="value" />
-    <MyComponent prop="other" disabled />
+    <Text size="lg">Badge Demo</Text>
+    <Badge status="info" value="Info" />
+    <Badge iconName="check" status="success" value="Done" />
   </Box>
 );
 ```

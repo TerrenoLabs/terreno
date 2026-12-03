@@ -150,6 +150,14 @@ export interface Outbox {
    */
   recoverStartupState: (args: {userId: string}) => RecoverStartupStateResult;
   /**
+   * Move back to `queued` every `inFlight` row for the user that this outbox
+   * did not send itself: rows merged in from another tab's saved store, whose
+   * send may never finish if that tab is gone. Not an attempt (`attemptCount`
+   * is unchanged); the server applies a mutation id once, so sending it again
+   * is safe. Returns the released mutationIds.
+   */
+  releaseForeignInFlight: (args: {userId: string}) => string[];
+  /**
    * Delete `acked` rows (no future value once acked — the server ledger owns
    * idempotency) and trim `failed` rows to the most recent `keepFailed`
    * (default {@link DEFAULT_KEEP_FAILED}). `conflicted` rows are never pruned
@@ -182,6 +190,28 @@ export interface Outbox {
 }
 
 /**
+ * Raise the stored enqueue counter (`outboxMaxEnqueueOrder`) to the highest
+ * `enqueueOrder` in the outbox when it is lower. A merge of another tab's
+ * store keeps whichever tab wrote the counter last, which can be lower than
+ * orders already in the merged queue; without this, the next write could be
+ * numbered (and sent) before a queued write it depends on. Never lowers it.
+ */
+export const reconcileOutboxOrder = ({store}: {store: Pick<SyncStore, "raw">}): void => {
+  let max = 0;
+  for (const row of Object.values(store.raw.getTable(OUTBOX_TABLE))) {
+    const order = (row as Partial<OutboxRow>).enqueueOrder ?? 0;
+    if (order > max) {
+      max = order;
+    }
+  }
+  const cached = store.raw.getValue("outboxMaxEnqueueOrder");
+  if (typeof cached === "number" && cached >= max) {
+    return;
+  }
+  store.raw.setValue("outboxMaxEnqueueOrder", max);
+};
+
+/**
  * Durable outbox state machine over the `_outbox` table. Enforces the legal
  * lifecycle (`queued → inFlight → acked|conflicted|failed`, `conflicted`
  * exits only via {@link Outbox.requeue} under a fresh mutationId, `inFlight →
@@ -195,6 +225,10 @@ export const createOutbox = ({
   store: SyncStore;
   now?: () => string;
 }): Outbox => {
+  // Rows this outbox moved to `inFlight` and has not moved out since. A row
+  // that is `inFlight` in the store but not here came from another tab.
+  const sentHere = new Set<string>();
+
   const requireRow = (mutationId: string): Partial<OutboxRow> => {
     if (!store.raw.hasRow(OUTBOX_TABLE, mutationId)) {
       throw new Error(`Outbox mutation not found: ${mutationId}`);
@@ -209,6 +243,11 @@ export const createOutbox = ({
       throw new Error(`Illegal outbox transition "${from}" → "${to}" (mutation ${mutationId})`);
     }
     store.raw.setCell(OUTBOX_TABLE, mutationId, "status", to);
+    if (to === "inFlight") {
+      sentHere.add(mutationId);
+    } else {
+      sentHere.delete(mutationId);
+    }
     return row;
   };
 
@@ -304,8 +343,17 @@ export const createOutbox = ({
     // enqueueOrder is the durable FIFO key (a monotonic integer, immune to
     // locale/timezone drift); createdAt is only a tiebreak for legacy rows
     // that predate the cell (order defaults to 0).
+    // Two tabs can hand out the same order before either merges the other's
+    // queue; ascending mutationId breaks that tie the same way in every tab.
     entries.sort(
-      (a, b) => a.order - b.order || a.mutation.createdAt.localeCompare(b.mutation.createdAt)
+      (a, b) =>
+        a.order - b.order ||
+        (a.order === 0 ? a.mutation.createdAt.localeCompare(b.mutation.createdAt) : 0) ||
+        (a.mutation.mutationId < b.mutation.mutationId
+          ? -1
+          : a.mutation.mutationId > b.mutation.mutationId
+            ? 1
+            : 0)
     );
     return entries.map((entry) => entry.mutation);
   };
@@ -583,6 +631,23 @@ export const createOutbox = ({
     return false;
   };
 
+  const releaseForeignInFlight = ({userId}: {userId: string}): string[] => {
+    const released: string[] = [];
+    const table = store.raw.getTable(OUTBOX_TABLE);
+    for (const [mutationId, row] of Object.entries(table)) {
+      const typedRow = row as Partial<OutboxRow>;
+      if (typedRow.status !== "inFlight" || (typedRow.userId ?? "") !== userId) {
+        continue;
+      }
+      if (sentHere.has(mutationId)) {
+        continue;
+      }
+      store.raw.setCell(OUTBOX_TABLE, mutationId, "status", "queued");
+      released.push(mutationId);
+    }
+    return released;
+  };
+
   return {
     clearForUser,
     countByStatus,
@@ -600,6 +665,7 @@ export const createOutbox = ({
     markQueuedAfterErrorNack,
     prune,
     recoverStartupState,
+    releaseForeignInFlight,
     requeue,
     restoreConflicted,
   };

@@ -29,6 +29,20 @@ are listed at the end with the command to run by hand. A test in
 `scripts/ci/prepush/plan.test.ts` fails when the mapping gains a parameter that
 `prepush` neither runs nor lists.
 
+## Docs code and package lists
+
+```bash
+bun run check:docs-code      # fenced @terreno/* imports name real exports; no removed APIs
+bun run check:package-lists  # package lists match the workspace manifests
+bun run packages:sync        # regenerate the package lists
+```
+
+`check:docs-code` prints `file:line` for each bad import or removed name. Fix the snippet. If
+the block is meant to show broken or third-party code, put
+`<!-- docs-code: ignore -- <reason> -->` on the line before it. A migration or history page
+that must name a removed API gets an entry with a reason in
+`scripts/check-docs-code/allow/*.json`. CircleCI runs both checks in `docs-code-check`.
+
 ## Typecheck
 
 Every package has a `typecheck` script that runs `tsc` with its
@@ -193,7 +207,7 @@ Production deploys never run it. To re-run it:
    ```bash
    cd example-frontend
    SMOKE_BASE_URL=https://pr-<n>--terreno-frontend.netlify.app \
-     SMOKE_API_URL=https://pr-<n>---terreno-backend-example-7knxlrnpqq-uc.a.run.app \
+     SMOKE_API_URL=https://pr-<n>---<backend-host> \
      bun run smoke:deployed
    ```
 

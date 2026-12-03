@@ -29,7 +29,7 @@ src/
   betterAuthApp.ts       # Better Auth TerrenoPlugin
   permissions.ts         # Permission system
   errors.ts              # APIError and error middleware
-  expressServer.ts       # setupServer and middleware stack
+  expressServer.ts       # AuthOptions, request logging, createRouter, cronjob, wrapScript
   terrenoApp.ts          # TerrenoApp class with register pattern
   rateLimit/             # Default-on HTTP rate limiting (memory / redis / mongo)
   audit/                 # Opt-in AuditApp, AuditEvent factory, recorder (no barrel)
@@ -49,7 +49,7 @@ src/
 
 ## Server Setup
 
-### TerrenoApp (Recommended)
+### TerrenoApp
 
 Fluent API with a register pattern:
 
@@ -90,34 +90,13 @@ RBAC uses `persistRbacAuditToAuditEvent` as `createAccess({auditSink})`. HTTP ha
 `AuditEvent`. Writes are best-effort. Default retain forever. Operator guide:
 `docs/how-to/audit-log.md`.
 
-### setupServer (Legacy)
-
-Callback-based pattern:
-
-```typescript
-import {setupServer, modelRouter} from "@terreno/api";
-
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    router.use("/todos", modelRouter(Todo, options));
-  },
-});
-```
-
-Both patterns create the same middleware stack (CORS, auth, logging, OpenAPI).
-
 ## modelRouter
 
 Auto-generates RESTful CRUD APIs for Mongoose models with permissions, population, filtering, and lifecycle hooks.
 
-**Two signatures:**
+Use the path-first form and register the result on `TerrenoApp` (sync only works with this form):
 
 ```typescript
-// 1. Router signature (for setupServer):
-router.use("/todos", modelRouter(Todo, options));
-
-// 2. Registration signature (for TerrenoApp):
 const todoRouter = modelRouter("/todos", Todo, options);
 app.register(todoRouter);
 ```
@@ -139,7 +118,7 @@ app.register(todoRouter);
 ### All Options
 
 ```typescript
-modelRouter(Model, {
+modelRouter("/your-models", Model, {
   // Permissions (required) — empty array [] disables the method
   permissions: {
     create: [Permissions.IsAuthenticated],
@@ -222,19 +201,21 @@ Endpoints:
 Add GitHub OAuth login to your API:
 
 ```typescript
-import {githubUserPlugin, setupServer} from "@terreno/api";
+import {githubUserPlugin, TerrenoApp} from "@terreno/api";
 
 // Add GitHub fields to user schema
 userSchema.plugin(githubUserPlugin);
 
-setupServer({
+// githubAuth is part of legacy Passport/JWT auth, so it needs legacyAuth: true
+new TerrenoApp({
   userModel: User,
+  legacyAuth: true,
   githubAuth: {
     clientId: process.env.GITHUB_CLIENT_ID!,
     clientSecret: process.env.GITHUB_CLIENT_SECRET!,
     callbackURL: process.env.GITHUB_CALLBACK_URL!,
   },
-});
+}).start();
 ```
 
 Key exports:
@@ -277,12 +258,11 @@ const betterAuthConfig: BetterAuthConfig = {
   },
 };
 
-const app = new TerrenoApp({
-  userModel: User,
-  plugins: [
-    new BetterAuthApp({config: betterAuthConfig, userModel: User}),
-  ],
-});
+// Register Better Auth before routes that read req.user (registrations mount in order)
+const app = new TerrenoApp({userModel: User, legacyAuth: false})
+  .register(new BetterAuthApp({config: betterAuthConfig, userModel: User}))
+  .register(todoRouter)
+  .start();
 ```
 
 Key exports:
@@ -298,7 +278,7 @@ Better Auth automatically:
 - Syncs Better Auth users to your Mongoose User model (requires `betterAuthId` field)
 - Supports email/password signup and login
 - Serves public `GET {basePath}/terreno/methods` (enabled providers, email/password, sign-up,
-  linking mode); login screens read it with rtk `useAuthMethods(authClient)` instead of
+  linking mode); login screens read it with `useAuthMethods(authClient)` from `@terreno/syncdb/auth` instead of
   hard-coding providers
 
 Auth features are config fields, not hand-added plugins: `accountLinking`, `twoFactor`,
@@ -390,9 +370,9 @@ Runtime validation of incoming requests against OpenAPI schemas using AJV. Valid
 ### Enabling Validation
 
 ```typescript
-import {configureOpenApiValidator, setupServer} from "@terreno/api";
+import {configureOpenApiValidator, TerrenoApp} from "@terreno/api";
 
-// Enable validation before setting up the server
+// Enable validation before building the app
 configureOpenApiValidator({
   removeAdditional: true,
   coerceTypes: true,
@@ -402,12 +382,8 @@ configureOpenApiValidator({
   },
 });
 
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    // Routes will automatically validate when enabled
-  },
-});
+// Registered model routers validate automatically when enabled
+new TerrenoApp({userModel: User}).register(todoRouter).start();
 ```
 
 Options: `validateRequests` (default: true), `validateResponses` (default: false), `coerceTypes` (default: true), `removeAdditional` (default: true), `logValidationErrors` (default: true).
@@ -523,7 +499,7 @@ Rules:
 
 - `title` must be a stable summary of the problem type; put per-occurrence text in `detail` and the wrapped error in `cause` (never concatenate them into `title`).
 - Use `isAPIError(error)` to detect APIErrors — never check `error.name`.
-- Constructing an APIError does not log. `apiErrorMiddleware` (added automatically by `setupServer`) logs `warn` for 4xx / `error` for 5xx, captures to Sentry with a fingerprint on `name + code + status` (falls back to `name` when `code` is absent), and serializes the JSONAPI body (`disableExternalErrorTracking` is included only when `true`, for client-side Sentry suppression).
+- Constructing an APIError does not log. `apiErrorMiddleware` (added automatically by `TerrenoApp`) logs `warn` for 4xx / `error` for 5xx, captures to Sentry with a fingerprint on `name + code + status` (falls back to `name` when `code` is absent), and serializes the JSONAPI body (`disableExternalErrorTracking` is included only when `true`, for client-side Sentry suppression).
 
 ## Mongoose Conventions
 
@@ -549,48 +525,49 @@ Rules:
   - `findOneOrNoneFor(Model, query)` from `./plugins` — same semantics as `findOneOrNone` but works from framework code where the consumer's model may or may not have the plugin applied
 - Define methods by direct assignment: `schema.methods = {bar() {}}`
 - Define statics by direct assignment: `schema.statics = {baz() {}}`
-- All model types live in `src/modelInterfaces.ts` or `src/types/models/`
+- All model types live in `src/types/models/<name>Types.ts`
 
 ### Model Type Pattern
 
+Follow `example-backend/src/types/models/todoTypes.ts`:
+
 ```typescript
-export type YourModelMethods = {
+import type {FindExactlyOnePlugin, FindOneOrNonePlugin} from "@terreno/api";
+import type mongoose from "mongoose";
+
+type YourModelMethods = {
   customMethod: (this: YourModelDocument, param: string) => Promise<void>;
 };
-export type YourModelStatics = DefaultStatics<YourModelDocument> & {
+
+interface YourModelStatics
+  extends FindExactlyOnePlugin<YourModelDocument>,
+    FindOneOrNonePlugin<YourModelDocument> {
   customStatic: (this: YourModelModel, param: string) => Promise<YourModelDocument>;
-};
-export type YourModelModel = DefaultModel<YourModelDocument> & YourModelStatics;
+}
+
+export interface YourModelModel
+  extends mongoose.Model<YourModelDocument, object, YourModelMethods>,
+    YourModelStatics {}
+
 export type YourModelSchema = mongoose.Schema<YourModelDocument, YourModelModel, YourModelMethods>;
-export type YourModelDocument = DefaultDoc & YourModelMethods & {
+
+export interface YourModelDocument extends mongoose.Document, YourModelMethods {
   fieldName: string;
-};
+  created: Date;
+  updated: Date;
+  deleted: boolean;
+}
 ```
 
 ### User Type Casting
 
-- In routes: `req.user` is `UserDocument | undefined`
-- In @terreno/api callbacks: `const user = u as unknown as UserDocument`
-- Never use `as any as UserDocument`
+- Register the app user once: `declare module "@terreno/api" {interface TerrenoRegister {user: UserDocument}}`. `user` in actions, `queryFilter`, permissions, and hooks is then typed with no cast.
+- In routes: `import type {} from "@terreno/api/expressUser"` once so `req.user` is the registered user.
+- Never cast the user to `UserDocument` (neither through `unknown` nor through `any`)
 
-## setupServer
+## TerrenoApp Middleware Stack (in order)
 
-```typescript
-import {setupServer} from "@terreno/api";
-
-setupServer({
-  userModel: User,
-  addRoutes: (router, options) => {
-    router.use("/todos", modelRouter(Todo, {...options, ...}));
-  },
-  corsOrigin: true,
-  authOptions: {generateJWTPayload: (user) => ({sub: user._id, admin: user.admin})},
-});
-```
-
-### Middleware Stack (in order)
-
-1. CORS → 2. JSON parser → 3. Auth setup → 4. Auth routes → 5. Request logging → 6. Sentry → 7. OpenAPI ETag → 8. OpenAPI middleware → 9. Swagger UI (if enabled) → 10. User routes → 11. Error middleware
+1. Request context → 2. CORS → 3. `addMiddleware` → 4. JSON parser → 5. Auth (Passport JWT when `legacyAuth`, Better Auth session) → 6. Rate limit → 7. Auth routes → 8. Request logging → 9. Sentry → 10. OpenAPI (ETag, spec) → 11. Swagger UI (if enabled) → 12. Registered model routers and plugins → 13. `configureApp` → 14. `/auth/me` → 15. Error middleware
 
 ### Environment Variables
 
@@ -604,11 +581,13 @@ setupServer({
 The `TerrenoPlugin` interface provides a standard way to extend Terreno applications with reusable functionality:
 
 ```typescript
-import type {TerrenoPlugin} from "@terreno/api";
+import type http from "node:http";
+import type {TerrenoApp} from "@terreno/api";
 import type express from "express";
 
 export interface TerrenoPlugin {
-  register(app: express.Application): void;
+  register(app: express.Application, openApi?: unknown, terrenoApp?: TerrenoApp): void;
+  onServerCreated?(server: http.Server): void;
 }
 ```
 
@@ -636,17 +615,12 @@ export class MyPlugin implements TerrenoPlugin {
 **Using a plugin:**
 
 ```typescript
-import {setupServer} from "@terreno/api";
+import {TerrenoApp} from "@terreno/api";
 import {MyPlugin} from "./plugins/myPlugin";
 
-const myPlugin = new MyPlugin({enabled: true});
-
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    myPlugin.register(router as any);
-  },
-});
+new TerrenoApp({userModel: User})
+  .register(new MyPlugin({enabled: true}))
+  .start();
 ```
 
 **Example:** See `@terreno/api-health` for a complete plugin implementation with health check endpoints.

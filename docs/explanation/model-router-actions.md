@@ -84,6 +84,13 @@ Handlers receive a single context object:
 | `body` | parsed body (see below) | parsed body |
 | `query` | parsed query | parsed query |
 
+`user` is typed as your app's user. Register it once with
+`declare module "@terreno/api" { interface TerrenoRegister { user: AppUser } }` and `user` in
+action handlers, `queryFilter`, and permission functions is `AppUser | undefined`, with no cast.
+Without a registration it is the framework `User`. To type `req.user` the same way, add
+`import type {} from "@terreno/api/expressUser";` once in a `.ts` file; it is opt-in, so an app
+that already declares `Express.Request.user` is unaffected.
+
 Return a plain value from the handler; the framework responds with `{data: <value>}` and status `200` (or `action.status` if set). If the handler writes the response itself (`res.json`, streaming), return without relying on auto-wrap — the framework skips wrapping when `res.headersSent` is true.
 
 Set `unwrapResponse: true` to send the return value itself as the body, with `action.status`, instead of `{data: <value>}`. An `undefined` return sends an empty body (useful with `status: 204`). Use it when converting an existing `router.post` route whose clients expect the bare shape. OpenAPI documents the `response` schema without the `data` wrapper for these actions. `unwrapResponse` affects REST only; MCP always returns the value as the tool's JSON text.
@@ -125,7 +132,7 @@ Instance actions load the document by `id` before the handler runs. Missing docu
 
 ## OpenAPI and SDK codegen
 
-When `openApi` is configured on the router (automatic with `TerrenoApp` and `setupServer`), each action is documented on first route registration. Operations use:
+When `openApi` is configured on the router (automatic with `TerrenoApp`), each action is documented on first route registration. Operations use:
 
 - **Tag** — model collection name by default; override with `action.tag`.
 - **operationId** — `{tag}_{actionName}` (e.g. `todos_markComplete`) for stable generated hook names (`store/apiSdk.ts`) after SDK regeneration.
@@ -159,11 +166,27 @@ The tool behaves like the REST route:
 
 Action tools are collected from every registered router when `/mcp` mounts, alongside CRUD and `registerMCPTool` tools. A disabled action (`permissions: []`) is not exposed. Tool names must be unique across all tools; a collision fails at boot.
 
+## Action names are one path segment
+
+An action name is a single URL segment: a collection action mounts at `/<name>` and an
+instance action at `/:id/<name>`. Names start with a letter, are at least two characters,
+and use only letters, digits, `_`, and `-` (`/^[A-Za-z][A-Za-z0-9_-]+$/`).
+
+A name containing `/` fails at boot with a message suggesting a kebab-case name. Nested paths
+are not supported because the name is also the OpenAPI `operationId` suffix and the generated
+SDK hook name, and a multi-segment name would overlap the `/:id/:action` and `/:id/:field`
+array routes.
+
+To model `POST /foods/review-queue/next`, use a collection action named `review-queue-next`
+(`POST /foods/review-queue-next`), or a `review-queue` action whose body or query selects the
+operation (for example `{op: "next"}`).
+
 ## Collision detection
 
 At router build time, Terreno rejects:
 
-- Empty action names or names that do not match `/^[A-Za-z][A-Za-z0-9_-]+$/`
+- Empty action names, names containing `/`, or names that do not match
+  `/^[A-Za-z][A-Za-z0-9_-]+$/` (so one-character names are rejected)
 - Instance action names that match a Mongoose array field path (which would collide with `POST /:id/:field` array routes)
 - A collection action named `bulk` on a router with `bulk` enabled (which would shadow
   `POST /bulk`; see [bulk writes](../reference/api.md#modelrouter-bulk-writes))

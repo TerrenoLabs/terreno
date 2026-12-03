@@ -4061,3 +4061,144 @@ describe("debug event stream: reconcile decisions", () => {
     await client.stop();
   });
 });
+
+// Plan docs/plans/2026-11-13-syncdb-cross-tab-safety.md (T2/T6): a merge can bring in a row
+// another tab left inFlight; the client must queue it again and replay.
+describe("a merge that brings in another tab's inFlight row", () => {
+  interface CapturedPersister {
+    hooks: Parameters<PersisterFactory>[0]["hooks"];
+    store: Parameters<PersisterFactory>[0]["store"];
+  }
+
+  const drain = async (predicate: () => boolean): Promise<void> => {
+    for (let turn = 0; turn < 100 && !predicate(); turn += 1) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  };
+
+  const startClient = async (): Promise<{
+    captured: () => CapturedPersister;
+    client: ReturnType<typeof createSyncDb>;
+    harness: Harness;
+  }> => {
+    let captured: CapturedPersister | undefined;
+    const persisterFactory: PersisterFactory = (args) => {
+      captured = {hooks: args.hooks, store: args.store};
+      return memoryPersisterFactory(args);
+    };
+    const harness = makeHarness({persisterFactory});
+    const client = createSyncDb(harness.config);
+    await client.start();
+    return {
+      captured: (): CapturedPersister => {
+        if (captured === undefined) {
+          throw new Error("the persister factory was not called");
+        }
+        return captured;
+      },
+      client,
+      harness,
+    };
+  };
+
+  const writeForeignRow = ({
+    mutationId,
+    store,
+    userId,
+  }: {
+    mutationId: string;
+    store: CapturedPersister["store"];
+    userId: string;
+  }): void => {
+    store.setRow("_outbox", mutationId, {
+      args: JSON.stringify({title: "from tab B"}),
+      attemptCount: 1,
+      collection: "todos",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      enqueueOrder: 1,
+      entityId: `e-${mutationId}`,
+      errorNackCount: 0,
+      operation: "create",
+      status: "inFlight",
+      userId,
+    });
+  };
+
+  it("hands the client's onMerged to a custom persister factory in its hooks", async () => {
+    const {captured, client} = await startClient();
+
+    expect(typeof captured().hooks?.onMerged).toBe("function");
+    await client.stop();
+  });
+
+  it("sends the stuck mutation once when onMerged runs, and leaves it no longer inFlight", async () => {
+    const {captured, client, harness} = await startClient();
+    writeForeignRow({mutationId: "mForeign", store: captured().store, userId: "u1"});
+    expect(harness.transport.sentMutations).toHaveLength(0);
+
+    captured().hooks?.onMerged?.();
+    await drain(() => harness.transport.sentMutations.length > 0);
+    await drain(() => captured().store.getCell("_outbox", "mForeign", "status") !== "inFlight");
+
+    expect(harness.transport.sentMutations.map((sent) => sent.mutationId)).toEqual(["mForeign"]);
+    expect(captured().store.getCell("_outbox", "mForeign", "status")).not.toBe("inFlight");
+    await client.stop();
+  });
+
+  it("raises the outbox order counter past merged rows when onMerged runs", async () => {
+    const {captured, client} = await startClient();
+    const store = captured().store;
+    store.setRow("_outbox", "mHigh", {
+      args: JSON.stringify({title: "from tab B"}),
+      attemptCount: 0,
+      collection: "todos",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      enqueueOrder: 9,
+      entityId: "e-mHigh",
+      errorNackCount: 0,
+      operation: "create",
+      status: "queued",
+      userId: "u1",
+    });
+    store.setValue("outboxMaxEnqueueOrder", 2);
+
+    captured().hooks?.onMerged?.();
+
+    expect(store.getValue("outboxMaxEnqueueOrder")).toBe(9);
+    await client.stop();
+  });
+
+  it("sends nothing when onMerged runs and no inFlight row is foreign", async () => {
+    const {captured, client, harness} = await startClient();
+
+    captured().hooks?.onMerged?.();
+    await drain(() => harness.transport.sentMutations.length > 0);
+
+    expect(harness.transport.sentMutations).toHaveLength(0);
+    await client.stop();
+  });
+
+  it("does not send another user's inFlight row when onMerged runs", async () => {
+    const {captured, client, harness} = await startClient();
+    writeForeignRow({mutationId: "mOther", store: captured().store, userId: "u2"});
+
+    captured().hooks?.onMerged?.();
+    await drain(() => harness.transport.sentMutations.length > 0);
+
+    expect(harness.transport.sentMutations).toHaveLength(0);
+    expect(captured().store.getCell("_outbox", "mOther", "status")).toBe("inFlight");
+    await client.stop();
+  });
+
+  it("does not send a foreign row on onMerged while offline", async () => {
+    const {captured, client, harness} = await startClient();
+    client.goOffline();
+    writeForeignRow({mutationId: "mForeign", store: captured().store, userId: "u1"});
+
+    captured().hooks?.onMerged?.();
+    await drain(() => harness.transport.sentMutations.length > 0);
+
+    expect(harness.transport.sentMutations).toHaveLength(0);
+    await client.stop();
+  });
+});

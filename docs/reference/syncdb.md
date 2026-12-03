@@ -1,6 +1,6 @@
 # @terreno/syncdb
 
-Local-first data layer for Terreno frontends. A TinyBase `MergeableStore` on device is the UI source of truth: reads come from the local store, writes apply optimistically into a durable outbox, and the server reconciles asynchronously over a socket delta protocol with HTTP snapshot catch-up. It is also the frontend's request client, session, feature-flag, and app-utility layer; Terreno 58 removed `@terreno/rtk` and Redux ([upgrade guide](../how-to/migrate-rtk-to-syncdb.md)).
+Local-first data layer for Terreno frontends. A TinyBase `MergeableStore` on device is the UI source of truth: reads come from the local store, writes apply optimistically into a durable outbox, and the server reconciles asynchronously over a socket delta protocol with HTTP snapshot catch-up. It is also the frontend's request client, session, feature-flag, and app-utility layer ([upgrade guide for older frontends](../how-to/migrate-rtk-to-syncdb.md)).
 
 ## Table of Contents
 
@@ -47,8 +47,7 @@ Local-first data layer for Terreno frontends. A TinyBase `MergeableStore` on dev
   React Native `ErrorUtils`, and web `window` errors to `POST {baseUrl}/__terreno/browser-logs`,
   which `read_logs` / `last_error` read back. An `ErrorUtils` error that the previous handler
   rethrows (the web default) is left to the `window` listeners, so a caught error is not logged.
-  It does nothing outside `__DEV__`. Moved here from
-  `@terreno/rtk`, which keeps a deprecated re-export.
+  It does nothing outside `__DEV__`.
 
 ## Installation
 
@@ -129,7 +128,7 @@ const todoRouter = modelRouter("/todos", Todo, {
     read: [Permissions.IsOwner],
     update: [Permissions.IsOwner],
   },
-  preCreate: (body, req) => ({...body, ownerId: (req.user as unknown as UserDocument)?._id}),
+  preCreate: (body, req) => ({...body, ownerId: (req.user)?._id}),
   queryFilter: OwnerQueryFilter,
   sync: {
     scope: {type: "owner"}, // stream = todos|owner:{ownerId}
@@ -283,6 +282,7 @@ before anything else has confirmed one.
 | `persisterFactory` | `PersisterFactory` | platform default (IndexedDB web, expo-sqlite native) | Storage backend override |
 | `keyProvider` | `KeyProvider` | server-derived via `GET /sync/key` | Web encryption key provider |
 | `idbGetImpl` / `idbSetImpl` | test hooks | — | Simulate IndexedDB failures (tests only) |
+| `saveDebounceMs` | `number` | `500` | Web default persister: trailing debounce before a change is written to IndexedDB; `0` writes on every change. Ignored on native and with a custom `persisterFactory` ([details](../how-to/use-syncdb-correctly.md#how-much-data-to-sync)) |
 | `reconcileIntervalMs` | `number` | `300000` (5 min); `0` disables | Periodic reconcile + outbox replay timer |
 | `seqJumpReconcileMinIntervalMs` | `number` | `30000` (30s) | Per-stream rate limit for seq-jump-triggered reconciles |
 | `now` | `() => number` | `Date.now` | Injectable clock (tests) |
@@ -604,8 +604,7 @@ it. `appHeaders()` returns `App-Version` (Expo config version) and `App-Platform
 
 ## Auth
 
-`@terreno/syncdb/auth` holds the Better Auth client and the session state that replace
-`@terreno/rtk`'s `createBetterAuthClient` and Better Auth Redux slice. It needs the
+`@terreno/syncdb/auth` holds the Better Auth client and the session state. It needs the
 optional peers `better-auth`, `@better-auth/expo`, `expo-secure-store`,
 `@react-native-async-storage/async-storage`, and `react`.
 
@@ -752,8 +751,7 @@ Test ids: `${testID}-screen`, `-loading`, `-client-name`, `-redirect-warning`, `
 
 ### JWT auth (legacy)
 
-For backends on `@terreno/api`'s JWT routes (`/auth/login`, `/auth/refresh_token`). Ported
-from `@terreno/rtk`'s `generateAuthSlice` and `emptyApi` base query; no Redux.
+For backends on `@terreno/api`'s JWT routes (`/auth/login`, `/auth/refresh_token`).
 
 ```tsx
 import {jwtAuthAdapter, SessionProvider, useJwtAuth, useSession} from "@terreno/syncdb/auth";
@@ -830,8 +828,7 @@ Token helpers (all take an optional `{storage, now}`):
 
 ## App utilities
 
-`@terreno/syncdb/app` holds app-shell helpers that replace their `@terreno/rtk`
-versions. It needs `react`, `react-native`, and `expo-constants`, all optional peer
+`@terreno/syncdb/app` holds app-shell helpers. It needs `react`, `react-native`, and `expo-constants`, all optional peer
 dependencies. `useMCPTools` lives in `@terreno/syncdb/mcp` because it also needs the optional
 `@modelcontextprotocol/client` peer, which it imports at the top level.
 
@@ -1224,10 +1221,34 @@ The derived key is cached in IndexedDB, so the flush in `stop()` never fetches
 If the key fetch fails (an offline cold start), `start()` still resolves and the next
 save retries the fetch.
 
-Saves are debounced (500 ms). The store is serialized once per write, not once per
+Saves are debounced (500 ms; `saveDebounceMs` on `createSyncDb` changes it). The store is serialized once per write, not once per
 transaction: autosave compares TinyBase's content hashes (O(1)) to skip saves the last
 write already covered, so a bootstrap of many pages costs a few writes instead of one
-full-store serialization per page.
+full-store serialization per page. A save waiting out the debounce is written at once when
+the page is hidden (`visibilitychange`) or unloaded (`pagehide`); this is best effort.
+
+Every save rewrites the whole store. The first write larger than `largeStoreWarnBytes`
+(an option of `createEncryptedIndexedDbPersister`, default 5 MiB; `0` turns it off) logs
+one `console.warn` per persister naming the size and the remedies (`queryCollections` with
+`useWindowQuery`, or a larger `saveDebounceMs`). The persister's `getLastSaveStats()`
+returns `{bytes, durationMs}` for the last successful write, or `undefined` before the
+first.
+
+Each database's object store holds two records:
+
+| Key | Holds |
+| --- | --- |
+| `content` | The whole store as one AES-GCM encrypted blob (unchanged format) |
+| `writeToken` | A random id (`crypto.randomUUID()`) replaced on every write |
+
+Every write runs under the Web Lock `terreno-syncdb:<name>` (unlocked where
+`navigator.locks` is missing). A save that finds a `writeToken` other than the one it last
+read or wrote merges the stored content into memory first, but only for the same user and
+schema version. Wipes write without merging. See
+[More than one tab](../explanation/local-first-data.md#more-than-one-tab).
+
+**Storage compatibility:** the `content` record keeps its key and format. `writeToken` is a
+new sibling record that older builds ignore, so upgrading and rolling back need no migration.
 
 Undecryptable persisted data triggers wipe + re-bootstrap by default (`onDecryptFailure` to override). Storage read errors surface `persistence: "error"` without overwriting the blob.
 
@@ -1280,4 +1301,4 @@ Backend sync requires a MongoDB replica set (`MONGO_URI` with `replicaSet=`) for
   (`terreno-syncdb-codegen --api-out`) or `useApiQuery` / `useApiMutation`. Eligible
   admin String-`_id` collection CRUD uses windowed syncdb; other admin requests use
   admin-frontend's host-bound fetch client. See
-  [How to upgrade from @terreno/rtk to @terreno/syncdb](../how-to/migrate-rtk-to-syncdb.md).
+  [How to upgrade to @terreno/syncdb](../how-to/migrate-rtk-to-syncdb.md).

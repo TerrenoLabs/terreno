@@ -116,3 +116,42 @@ describe("without IndexedDB available", () => {
     });
   });
 });
+
+describe("idbSetMany", () => {
+  it("writes every entry so each is readable afterwards", async () => {
+    const {idbSetMany} = await import("./idb");
+    const databaseName = uniqueDbName();
+    await idbSetMany({
+      databaseName,
+      entries: [
+        {key: "content", value: new Uint8Array([1, 2])},
+        {key: "writeToken", value: "tok-1"},
+      ],
+    });
+    expect(
+      Array.from((await idbGet<Uint8Array>({databaseName, key: "content"})) as Uint8Array)
+    ).toEqual([1, 2]);
+    expect(await idbGet<string>({databaseName, key: "writeToken"})).toBe("tok-1");
+  });
+
+  it("is atomic: when one entry cannot be stored, none are written", async () => {
+    const {idbSetMany} = await import("./idb");
+    const databaseName = uniqueDbName();
+    await idbSet({databaseName, key: "content", value: "old"});
+    let error: unknown;
+    try {
+      await idbSetMany({
+        databaseName,
+        entries: [
+          {key: "content", value: "new"},
+          {key: "writeToken", value: () => "not cloneable"},
+        ],
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect((error as {name?: string} | undefined)?.name).toBe("DataCloneError");
+    expect(await idbGet<string>({databaseName, key: "content"})).toBe("old");
+    expect(await idbGet({databaseName, key: "writeToken"})).toBeUndefined();
+  });
+});

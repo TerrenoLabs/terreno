@@ -6,6 +6,12 @@
       "local": true
     },
     {
+      "name": "compile",
+      "run": "bun run compile",
+      "timeout": 1800,
+      "local": true
+    },
+    {
       "name": "test-api",
       "run": "cd api && circleci testsuite run \"api-impacted\" --local --analyze-tests=impacted",
       "role": "gate",

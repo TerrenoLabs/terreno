@@ -168,7 +168,7 @@ REST API framework providing:
 - **modelRouter**: Auto-generates CRUD endpoints for Mongoose models
 - **Permissions**: `IsAuthenticated`, `IsOwner`, `IsAdmin`, `IsAuthenticatedOrReadOnly`
 - **Query Filters**: `OwnerQueryFilter` for filtering list queries by owner
-- **setupServer**: Express server setup with auth, OpenAPI, and middleware
+- **TerrenoApp**: Express server setup with auth, OpenAPI, and middleware
 - **APIError**: Standardized error handling
 - **logger**: Winston-based logging
 
@@ -176,7 +176,7 @@ Key imports:
 ```typescript
 import {
   modelRouter,
-  setupServer,
+  TerrenoApp,
   Permissions,
   OwnerQueryFilter,
   APIError,

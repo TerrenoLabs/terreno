@@ -8,7 +8,12 @@ import {resolveDebugLog, type SyncDebugLog, type SyncDebugLogOptions} from "./de
 import {registerSyncDbDevtools} from "./debug/devtools";
 import {getConflict, listConflicts, pruneGhostConflicts} from "./mutations/conflicts";
 import {generateEntityId, isObjectIdHex, type SyncIdFormat} from "./mutations/entityIds";
-import {createOutbox, generateMutationId, type Outbox} from "./mutations/outbox";
+import {
+  createOutbox,
+  generateMutationId,
+  type Outbox,
+  reconcileOutboxOrder,
+} from "./mutations/outbox";
 import {resolveConflict as applyConflictResolution} from "./mutations/resolveConflict";
 import {createDefaultPersisterFactory} from "./persisters/defaultPersisterFactory";
 import type {DefaultPersisterFactoryConfig, PersisterFactory} from "./persisters/types";
@@ -130,6 +135,13 @@ export interface SyncDbConfig {
    */
   idbGetImpl?: DefaultPersisterFactoryConfig["idbGetImpl"];
   idbSetImpl?: DefaultPersisterFactoryConfig["idbSetImpl"];
+  /**
+   * Trailing debounce in ms before a change is written to IndexedDB (web
+   * default persister; default 500). Every save rewrites the whole store, so a
+   * large store saves less often with a larger value. 0 writes on every change.
+   * Ignored on native and when `persisterFactory` is overridden.
+   */
+  saveDebounceMs?: number;
   /** Periodic reconcile interval in ms; 0 disables (default 5 minutes). */
   reconcileIntervalMs?: number;
   /**
@@ -1550,6 +1562,22 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
       console.warn(`[syncdb] failed to persist local data for "${config.name}"`, error);
       notifyStatusChange();
     };
+    // Another tab's saved write was merged in. Raise the order counter past its
+    // queued rows, and queue its `inFlight` rows here: that tab may be gone, and
+    // the server applies a mutation id once, so a second send is safe.
+    const onMerged = (): void => {
+      // Another tab's queue may carry higher orders than this tab's counter.
+      reconcileOutboxOrder({store});
+      if (!currentUserId) {
+        return;
+      }
+      const released = outbox.releaseForeignInFlight({userId: currentUserId});
+      if (released.length === 0) {
+        return;
+      }
+      notifyStatusChange();
+      void replayOutbox().catch(warn("merged-row replay failed"));
+    };
     const factory =
       config.persisterFactory ??
       createDefaultPersisterFactory({
@@ -1558,7 +1586,9 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
         keyProvider,
         onDecryptFailure,
         onLoadFailure,
+        onMerged,
         onSaveFailure,
+        saveDebounceMs: config.saveDebounceMs,
         userId,
       });
     // `hooks` is always passed (even to a custom persisterFactory) so a host
@@ -1567,7 +1597,7 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
     // above (at creation time) and ignores this second copy.
     const created = factory({
       databaseName: config.name,
-      hooks: {onDecryptFailure, onLoadFailure, onSaveFailure},
+      hooks: {onDecryptFailure, onLoadFailure, onMerged, onSaveFailure},
       store: store.raw,
     });
     persister = created;

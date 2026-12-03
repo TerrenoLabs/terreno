@@ -36,6 +36,20 @@ selects only the test files your change affects. In CI, a package job triggered 
 upstream package runs `circleci testsuite run "<package>"` with no coverage gate. See
 [Smarter Testing and chunk](smarter-testing.md).
 
+## Docs code and package lists
+
+```bash
+bun run check:docs-code      # fenced @terreno/* imports name real exports; no removed APIs
+bun run check:package-lists  # package lists match the workspace manifests
+bun run packages:sync        # regenerate the package lists
+```
+
+`check:docs-code` prints `file:line` for each bad import or removed name. Fix the snippet. If
+the block is meant to show broken or third-party code, put
+`<!-- docs-code: ignore -- <reason> -->` on the line before it. A migration or history page
+that must name a removed API gets an entry with a reason in
+`scripts/check-docs-code/allow/*.json`. CircleCI runs both checks in `docs-code-check`.
+
 ## Typecheck
 
 Every package has a `typecheck` script that runs `tsc` with its

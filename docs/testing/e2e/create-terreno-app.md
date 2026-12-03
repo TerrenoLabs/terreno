@@ -11,6 +11,7 @@ bun run compile && bun run --cwd create-terreno-app smoke   # or, from the root:
 | Tier | What it covers | Command |
 | --- | --- | --- |
 | Unit and integration | Argument parsing, `--yes` defaults, the overwrite guard, and the content of every generated file, through `runCli`, `writeScaffold`, and `generateAllFiles`, plus the CLI's exit codes as a subprocess (`src/__tests__/*.test.ts`). None of them builds the generated app | `bun run --cwd create-terreno-app test:ci` |
+| Doc snippets | Every how-to, tutorial, and reference page and package README with a `backend/`-titled code block: those blocks are written over a freshly generated app and `tsc --noEmit -p backend` must exit 0 (`src/__tests__/docSnippets.compile.test.ts`; skips with a printed reason until the workspace is compiled). `frontend/`-titled blocks are not compiled: they need the generated `store/syncDbSdk.ts`, which only exists after codegen against a running backend, so `bun run check:docs-code` (imports name real exports) is their only check | `bun run compile && bun test create-terreno-app/src/__tests__/docSnippets.compile.test.ts` |
 | Smoke | The compiled binary generates an app, and the generated backend bundles against the workspace packages | `bun run --cwd create-terreno-app smoke` |
 | E2E | none: the generated frontend and backend are not booted. Booting them needs a network `bun install` | none |
 | Manual regression | Cases in `docs/regression/` | none |

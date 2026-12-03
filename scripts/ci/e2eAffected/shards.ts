@@ -132,6 +132,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "syncdb-conflicts",
       "syncdb-storage",
       "syncdb-chaos",
+      "syncdb-cross-tab",
     ],
   },
   {

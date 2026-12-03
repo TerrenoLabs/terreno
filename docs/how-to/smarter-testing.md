@@ -15,9 +15,13 @@ to the job's **Tests** tab.
 3. From the repo root, run one package or all of them:
 
 ```bash
-chunk validate test-blocks   # one package
-chunk validate               # install, then every package in .chunk/config.json
+chunk validate               # install, compile, then every package in .chunk/config.json
+chunk validate test-blocks   # one package; needs compiled dist/ (run `bun run compile` first)
 ```
+
+A package's tests import sibling packages from their compiled `dist/`, so `chunk validate`
+compiles the workspace before any test command. When you run one package's command, compile
+first after you pull or switch branches.
 
 The first run in a package runs and then analyzes every test file once: blocks takes 6 s, api
 about 25 minutes (9 minutes to run, 15 to analyze 188 files one at a time). Later runs run and

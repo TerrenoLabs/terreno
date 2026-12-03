@@ -127,3 +127,4 @@ export const sortBlockErrors = (errors: readonly BlockError[]): BlockError[] =>
     }
     return left.code < right.code ? -1 : 1;
   });
+// CI probe: exercises the Smarter Testing path in ai-ci and ui-ci. Do not merge.

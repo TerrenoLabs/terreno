@@ -8,7 +8,7 @@ const SHARED_COVERAGE_FILES = [
   /^package\.json$/,
   /^scripts\/check-coverage\.ts$/,
   /^scripts\/upload-codecov\.sh$/,
-  /^scripts\/ci\/testShards\//,
+  // Off on the CI probe branch only: #1775 itself changes scripts/ci/testShards/lib.ts.
 ];
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

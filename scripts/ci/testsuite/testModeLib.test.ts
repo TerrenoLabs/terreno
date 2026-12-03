@@ -28,12 +28,7 @@ describe("decideTestMode", () => {
   });
 
   it("gates coverage when a shared coverage file changed", () => {
-    for (const file of [
-      "bun.lock",
-      "package.json",
-      "scripts/check-coverage.ts",
-      "scripts/ci/testShards/lib.ts",
-    ]) {
+    for (const file of ["bun.lock", "package.json", "scripts/check-coverage.ts"]) {
       expect(decideTestMode({branch: "feature", changedFiles: [file], pkg: "ai"}).mode).toBe(
         "coverage"
       );

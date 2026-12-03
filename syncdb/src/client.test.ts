@@ -4145,6 +4145,29 @@ describe("a merge that brings in another tab's inFlight row", () => {
     await client.stop();
   });
 
+  it("raises the outbox order counter past merged rows when onMerged runs", async () => {
+    const {captured, client} = await startClient();
+    const store = captured().store;
+    store.setRow("_outbox", "mHigh", {
+      args: JSON.stringify({title: "from tab B"}),
+      attemptCount: 0,
+      collection: "todos",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      enqueueOrder: 9,
+      entityId: "e-mHigh",
+      errorNackCount: 0,
+      operation: "create",
+      status: "queued",
+      userId: "u1",
+    });
+    store.setValue("outboxMaxEnqueueOrder", 2);
+
+    captured().hooks?.onMerged?.();
+
+    expect(store.getValue("outboxMaxEnqueueOrder")).toBe(9);
+    await client.stop();
+  });
+
   it("sends nothing when onMerged runs and no inFlight row is foreign", async () => {
     const {captured, client, harness} = await startClient();
 

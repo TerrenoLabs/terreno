@@ -63,7 +63,7 @@ None — no canvas.
 
 Supporting skills: `terreno:terreno-frontend-tests`, `terreno:terreno-data-fetching`, `terreno:update-docs`; `terreno:debug-syncdb-with-mcp` when a browser run misbehaves. Unit commands run from `syncdb/` (`bun test --only-failures <path>`). The browser spec runs with `bun run --cwd example-frontend test:e2e syncdb-cross-tab.spec.ts` and needs the replica-set MongoDB described in `docs/how-to/run-tests-locally.md`.
 
-- [ ] **T1** — Reproduce the cross-tab loss with expected-fail tests
+- [x] **T1** — Reproduce the cross-tab loss with expected-fail tests
   - Depends on: none
   - Files: syncdb/src/persisters/crossTab.test.ts, example-frontend/e2e/syncdb-cross-tab.spec.ts, example-frontend/e2e/helpers/syncdbSuite.ts, example-frontend/e2e/fixtures/testUsers.ts
   - Criteria:
@@ -81,7 +81,7 @@ Supporting skills: `terreno:terreno-frontend-tests`, `terreno:terreno-data-fetch
   - Test skills: terreno-frontend-tests
   - Verification: `cd syncdb && bun test src/persisters/crossTab.test.ts` (reports the expected failure as passing); `bun run --cwd example-frontend test:e2e syncdb-cross-tab.spec.ts` (expected failure). Temporarily removing each marker shows the real failure; restore before commit.
 
-- [ ] **T2** — Merge before write, under a lock, with a write token
+- [x] **T2** — Merge before write, under a lock, with a write token
   - Depends on: T1
   - Files: syncdb/src/persisters/encryptedIndexedDbPersister.ts, syncdb/src/persisters/crossTabLock.ts, syncdb/src/storage/idb.ts, syncdb/src/storage/wipe.ts, syncdb/src/persisters/defaultPersisterFactory.web.ts, syncdb/src/persisters/types.ts, syncdb/src/persisters/crossTab.test.ts, syncdb/src/persisters/encryptedIndexedDbPersister.test.ts, changelog/unreleased/syncdb-cross-tab-merge.md
   - Criteria:
@@ -124,7 +124,7 @@ Supporting skills: `terreno:terreno-frontend-tests`, `terreno:terreno-data-fetch
   - Docs: none in this task (T4 writes them once the browser proof passes).
   - Verification: `cd syncdb && bun test src/persisters/ src/storage/`
 
-- [ ] **T6** — Keep the outbox send order correct after a merge
+- [x] **T6** — Keep the outbox send order correct after a merge
   - Depends on: T2 (uses the `onMerged` hook T2 adds)
   - Files: syncdb/src/mutations/outbox.ts, syncdb/src/mutations/outboxMergeOrder.test.ts, syncdb/src/sync/replayCoordinator.ts, syncdb/src/persisters/defaultPersisterFactory.web.ts, syncdb/src/persisters/types.ts
   - Why: queued writes are sent in one global order (`enqueueOrder`, INV-1 in `syncdb/src/sync/replayCoordinator.ts`). Each tab numbers its writes from a counter stored in the store (`outboxMaxEnqueueOrder`, `syncdb/src/mutations/outbox.ts`). A merge keeps whichever tab's counter was written last, which can be lower than orders already in the merged queue, so a later update could be numbered, and sent, before the create it depends on.
@@ -146,7 +146,7 @@ Supporting skills: `terreno:terreno-frontend-tests`, `terreno:terreno-data-fetch
   - Test skills: terreno-frontend-tests
   - Verification: `cd syncdb && bun test src/mutations/ src/sync/`
 
-- [ ] **T3** — Flush when the page is hidden (best effort)
+- [x] **T3** — Flush when the page is hidden (best effort)
   - Depends on: T2 (same file)
   - Files: syncdb/src/persisters/encryptedIndexedDbPersister.ts, syncdb/src/persisters/pageHideFlush.test.ts, changelog/unreleased/syncdb-flush-on-page-hide.md
   - Criteria:
@@ -167,7 +167,7 @@ Supporting skills: `terreno:terreno-frontend-tests`, `terreno:terreno-data-fetch
   - Test skills: terreno-frontend-tests
   - Verification: `cd syncdb && bun test src/persisters/pageHideFlush.test.ts src/persisters/`
 
-- [ ] **T4** — Two-tab browser proof and documentation
+- [x] **T4** — Two-tab browser proof and documentation
   - Depends on: T2, T3, T6
   - Files: example-frontend/e2e/syncdb-cross-tab.spec.ts, docs/explanation/local-first-data.md, docs/reference/syncdb.md, docs/how-to/use-syncdb-correctly.md, docs/testing/e2e/example-frontend.md
   - Criteria:
@@ -182,7 +182,7 @@ Supporting skills: `terreno:terreno-frontend-tests`, `terreno:terreno-data-fetch
   - Test skills: terreno-frontend-tests
   - Verification: `bun run --cwd example-frontend test:e2e syncdb-cross-tab.spec.ts`; the docs check from `terreno:update-docs`.
 
-- [ ] **T5** — Warn when the persisted store is large; `saveDebounceMs` on `createSyncDb`
+- [x] **T5** — Warn when the persisted store is large; `saveDebounceMs` on `createSyncDb`
   - Depends on: T3 (same persister file), T4 (same two docs pages)
   - Files: syncdb/src/persisters/encryptedIndexedDbPersister.ts, syncdb/src/persisters/types.ts, syncdb/src/client.ts, syncdb/src/persisters/storeSizeWarning.test.ts, syncdb/src/client.test.ts, docs/how-to/use-syncdb-correctly.md, docs/reference/syncdb.md, changelog/unreleased/syncdb-large-store-warning.md
   - Criteria:
@@ -251,5 +251,5 @@ Compatibility record (required by the request): on-device storage — the encryp
 
 ## Sign-off
 
-Status: approved 2026-11-13
+Status: approved 2026-11-13. Delivered in PR #1772 (T1–T6).
 Cut: 2 rounds (fresh subagent each), 19 findings: 16 fixed, 2 moved to questions (per-partition scope → Q1 fundamental; refuse-to-write on owner mismatch → Q4 with the liveness reason), 1 rebutted in part (a real-browser spec for the page-hide flush would be flaky by design; the claim was cut to best effort instead). Round 2's two blocking findings (outbox order after a merge; `idbSetImpl` compatibility) were fixed by adding T6 and a compatibility rule in T2; no third round was run, so T6 is unreviewed.

@@ -1,7 +1,6 @@
 import type {AnyPersister} from "tinybase/persisters";
 
 import {createKeyProviderCodec, createLocalKeyProvider} from "../crypto/keyProviders";
-import {reconcileOutboxOrder} from "../mutations/outbox";
 import {createEncryptedIndexedDbPersister} from "./encryptedIndexedDbPersister";
 import {memoryPersisterFactory} from "./memoryPersister";
 import type {DefaultPersisterFactoryConfig, PersisterFactory} from "./types";
@@ -65,21 +64,15 @@ export const createDefaultPersisterFactory = (
     const persister = createEncryptedIndexedDbPersister({
       codec: createKeyProviderCodec({keyProvider, userId}),
       databaseName,
-      // The user the in-memory store belongs to (set by store.setLastUserId); the
-      // persister merges another tab's write only when the record on disk matches it.
-      getOwnerUserId: (): string | undefined => {
-        const userId = store.getValue("lastUserId");
-        return typeof userId === "string" && userId !== "" ? userId : undefined;
-      },
       idbGetImpl: config.idbGetImpl,
       idbSetImpl: config.idbSetImpl,
+      // Merge another tab's write before saving (same user and schema version only).
+      mergeOtherTabs: true,
       onDecryptFailure,
       onLoadFailure,
-      // Another tab's queue may carry higher orders than this tab's counter.
-      onMerged: (): void => {
-        reconcileOutboxOrder({store: {raw: store}});
-        onMergedHook?.();
-      },
+      // The client repairs its outbox after a merge (order counter, rows the
+      // other tab left in flight); the persister only reports that one happened.
+      onMerged: onMergedHook,
       onSaveFailure,
       saveDebounceMs: config.saveDebounceMs,
       store,

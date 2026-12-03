@@ -37,9 +37,9 @@ const makeHarness = (options: {largeStoreWarnBytes?: number} = {}): Harness => {
   const persister = createEncryptedIndexedDbPersister({
     codec: identityCodec,
     databaseName: DB,
-    getOwnerUserId: (): string | undefined => store.getLastUserId(),
     idbGetImpl,
     idbSetImpl,
+    mergeOtherTabs: true,
     saveDebounceMs: 0,
     store: store.raw,
     ...options,

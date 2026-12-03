@@ -109,10 +109,10 @@ const makeHarness = (
   const persister = createEncryptedIndexedDbPersister({
     codec: identityCodec,
     databaseName: DB,
-    getOwnerUserId: (): string | undefined => store.getLastUserId(),
     idbGetImpl,
     idbSetImpl,
     idbSetManyImpl,
+    mergeOtherTabs: true,
     onSaveFailure: (error: unknown): void => {
       failures.push(error);
     },

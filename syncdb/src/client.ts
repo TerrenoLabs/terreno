@@ -8,7 +8,12 @@ import {resolveDebugLog, type SyncDebugLog, type SyncDebugLogOptions} from "./de
 import {registerSyncDbDevtools} from "./debug/devtools";
 import {getConflict, listConflicts, pruneGhostConflicts} from "./mutations/conflicts";
 import {generateEntityId, isObjectIdHex, type SyncIdFormat} from "./mutations/entityIds";
-import {createOutbox, generateMutationId, type Outbox} from "./mutations/outbox";
+import {
+  createOutbox,
+  generateMutationId,
+  type Outbox,
+  reconcileOutboxOrder,
+} from "./mutations/outbox";
 import {resolveConflict as applyConflictResolution} from "./mutations/resolveConflict";
 import {createDefaultPersisterFactory} from "./persisters/defaultPersisterFactory";
 import type {DefaultPersisterFactoryConfig, PersisterFactory} from "./persisters/types";
@@ -1557,10 +1562,12 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
       console.warn(`[syncdb] failed to persist local data for "${config.name}"`, error);
       notifyStatusChange();
     };
-    // Another tab's saved write was merged in. Its `inFlight` rows were being
-    // sent by that tab, which may be gone: queue them here so they still reach
-    // the server (it applies a mutation id once, so a second send is safe).
+    // Another tab's saved write was merged in. Raise the order counter past its
+    // queued rows, and queue its `inFlight` rows here: that tab may be gone, and
+    // the server applies a mutation id once, so a second send is safe.
     const onMerged = (): void => {
+      // Another tab's queue may carry higher orders than this tab's counter.
+      reconcileOutboxOrder({store});
       if (!currentUserId) {
         return;
       }

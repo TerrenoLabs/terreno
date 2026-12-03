@@ -256,7 +256,7 @@ describe("outcomes for a row another tab already settled", () => {
   }
 });
 
-describe("web persister factory wires onMerged to reconcileOutboxOrder", () => {
+describe("a merge through the web persister factory, with reconcileOutboxOrder as onMerged", () => {
   it("raises the merging tab's counter to the highest merged order", async () => {
     const databaseName = `outbox-merge-order-${Date.now()}`;
     const keyProvider = createLocalKeyProvider();
@@ -266,7 +266,12 @@ describe("web persister factory wires onMerged to reconcileOutboxOrder", () => {
     }> => {
       const store = makeStore();
       store.setLastUserId({userId: USER});
-      const persister = createDefaultPersisterFactory({keyProvider, saveDebounceMs: 0})({
+      // The client passes the same handler (client.ts onMerged).
+      const persister = createDefaultPersisterFactory({
+        keyProvider,
+        onMerged: (): void => reconcileOutboxOrder({store}),
+        saveDebounceMs: 0,
+      })({
         databaseName,
         store: store.raw,
       });

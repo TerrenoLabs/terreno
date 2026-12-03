@@ -92,7 +92,7 @@ export const createEncryptedIndexedDbPersister = ({
   idbGetImpl = idbGet,
   idbSetImpl,
   idbSetManyImpl,
-  getOwnerUserId,
+  mergeOtherTabs = false,
   onMerged,
   locks,
   lifecycleTarget,
@@ -122,12 +122,11 @@ export const createEncryptedIndexedDbPersister = ({
   /** Test-only override for the atomic multi-key write (default: the real `idbSetMany`). */
   idbSetManyImpl?: typeof idbSetMany;
   /**
-   * The user id recorded in the in-memory store. When passed, a save that
-   * finds another tab's write merges it first, but only when the record on
-   * disk belongs to the same user (or both have none) and has the same schema
-   * version. Omitted: the persister never merges.
+   * When true, a save that finds another tab's write merges it first, but only
+   * when the record on disk has the same `lastUserId` (or neither has one) and
+   * the same `schemaVersion` as the in-memory store. Default false: never merges.
    */
-  getOwnerUserId?: () => string | undefined;
+  mergeOtherTabs?: boolean;
   /** Invoked after a merge changed the in-memory store. */
   onMerged?: () => void;
   /** Lock manager override (default: `navigator.locks`; none: writes run unlocked). */
@@ -199,7 +198,7 @@ export const createEncryptedIndexedDbPersister = ({
    * version. Returns whether the in-memory store changed.
    */
   const mergeFromDisk = async (): Promise<boolean> => {
-    if (!getOwnerUserId) {
+    if (!mergeOtherTabs) {
       return false;
     }
     let content: MergeableContent;
@@ -213,7 +212,7 @@ export const createEncryptedIndexedDbPersister = ({
       // Not this tab's key or not a record at all: never merge, never wipe from a save.
       return false;
     }
-    if (ownerOf(contentValue(content, "lastUserId")) !== ownerOf(getOwnerUserId())) {
+    if (ownerOf(contentValue(content, "lastUserId")) !== ownerOf(store.getValue("lastUserId"))) {
       return false;
     }
     if (

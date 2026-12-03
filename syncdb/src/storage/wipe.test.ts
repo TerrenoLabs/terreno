@@ -126,13 +126,13 @@ describe("wipeLocalData with a merging persister", () => {
       createEncryptedIndexedDbPersister({
         codec,
         databaseName,
-        getOwnerUserId: () => store.getLastUserId(),
         idbGetImpl: (async (args: Parameters<typeof idbGet>[0]) => {
           if (args.key === "content") {
             contentReads.count += 1;
           }
           return idbGet(args);
         }) as typeof idbGet,
+        mergeOtherTabs: true,
         saveDebounceMs: 0,
         store: store.raw,
       });

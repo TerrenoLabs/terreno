@@ -35,8 +35,8 @@ const makeFakeLocks = (): FakeLocks => {
 
 interface TabOptions {
   codec?: PayloadCodec;
-  /** undefined: the store's own last user (as the factory passes). null: option not passed. */
-  getOwnerUserId?: (() => string | undefined) | null;
+  /** Default true (as the web factory passes); false: the persister never merges. */
+  mergeOtherTabs?: boolean;
   locks?: FakeLocks;
   onDecryptFailure?: () => void;
   onMerged?: () => void;
@@ -59,7 +59,7 @@ interface Tab {
  * Two tabs of one browser share one IndexedDB record but each hold their own
  * in-memory store. The shared Map stands in for that record.
  *
- * Each tab records its user on its store and passes `getOwnerUserId` (the
+ * Each tab records its user on its store and passes `mergeOtherTabs` (the
  * persister never merges without it), so the disk content carries the owner.
  */
 const makeTab = (shared: Map<string, unknown>, options: TabOptions = {}): Tab => {
@@ -103,13 +103,7 @@ const makeTab = (shared: Map<string, unknown>, options: TabOptions = {}): Tab =>
       shared.set(`${databaseName}/${key}`, value);
     }
   };
-  const ownerOption =
-    options.getOwnerUserId === null
-      ? {}
-      : {
-          getOwnerUserId:
-            options.getOwnerUserId ?? ((): string | undefined => store.getLastUserId()),
-        };
+  const ownerOption = {mergeOtherTabs: options.mergeOtherTabs ?? true};
   const persister = createEncryptedIndexedDbPersister({
     codec: options.codec ?? identityCodec,
     databaseName: DB,
@@ -213,7 +207,7 @@ describe("cross-tab persistence", () => {
   });
 
   // Plan docs/plans/2026-11-13-syncdb-cross-tab-safety.md (T2): the persister
-  // merges only with `getOwnerUserId`, and the owner is the `lastUserId` stored
+  // merges only with `mergeOtherTabs`, and the owner is the `lastUserId` stored
   // in the content, so makeTab now passes both. Scenario unchanged from T1.
   it("a second tab's save keeps the first tab's queued outbox row", async () => {
     const shared = new Map<string, unknown>();
@@ -371,9 +365,9 @@ describe("cross-tab persistence", () => {
   });
 
   describe("owner guard", () => {
-    it("never merges when getOwnerUserId is not passed", async () => {
+    it("never merges when mergeOtherTabs is not set", async () => {
       const shared = new Map<string, unknown>();
-      const b = makeTab(shared, {getOwnerUserId: null});
+      const b = makeTab(shared, {mergeOtherTabs: false});
       await b.persister.load();
       const a = await loadFresh(shared);
       queueOutboxRow(a.store);
@@ -621,11 +615,11 @@ describe("cross-tab persistence", () => {
       const persister = createEncryptedIndexedDbPersister({
         codec: identityCodec,
         databaseName: DB,
-        getOwnerUserId: () => store.getLastUserId(),
         idbGetImpl: (async () => undefined) as typeof idbGet,
         idbSetImpl: (async ({key}: {key: string}) => {
           calls.push(key);
         }) as typeof idbSet,
+        mergeOtherTabs: true,
         saveDebounceMs: 0,
         store: store.raw,
       });

@@ -9,10 +9,9 @@ import {OUTBOX_TABLE} from "../storage/types";
 import {createDefaultPersisterFactory} from "./defaultPersisterFactory.web";
 
 // Plan docs/plans/2026-11-13-syncdb-cross-tab-safety.md (T2): the web factory reports a
-// merge that changed the store through `config.onMerged`, after the order is reconciled.
+// merge that changed the store through `config.onMerged`, once the merged rows are in the store.
 
 const USER = "user-1";
-const COUNTER = "outboxMaxEnqueueOrder";
 
 let dbCounter = 0;
 
@@ -75,10 +74,10 @@ const tick = async (): Promise<void> => {
 };
 
 describe("web persister factory onMerged", () => {
-  it("calls config.onMerged once when a save merges another tab's write, after the order is reconciled", async () => {
+  it("calls config.onMerged once when a save merges another tab's write, with the merged rows in place", async () => {
     dbCounter += 1;
     const databaseName = `on-merged-${dbCounter}-${Date.now()}`;
-    const counterSeenInHook: unknown[] = [];
+    const mergedRowSeenInHook: boolean[] = [];
     let calls = 0;
     const a = await makeTab({databaseName});
     let b: Tab | undefined;
@@ -86,19 +85,18 @@ describe("web persister factory onMerged", () => {
       databaseName,
       onMerged: (): void => {
         calls += 1;
-        counterSeenInHook.push(b?.store.raw.getValue(COUNTER));
+        mergedRowSeenInHook.push(b?.store.raw.hasRow(OUTBOX_TABLE, "m2") ?? false);
       },
     });
     queueRows(a.store);
     await a.save();
     await tick();
-    b.store.raw.setValue(COUNTER, 0);
 
     await b.save();
 
     expect(b.store.raw.hasRow(OUTBOX_TABLE, "m2")).toBe(true);
     expect(calls).toBe(1);
-    expect(counterSeenInHook).toEqual([2]);
+    expect(mergedRowSeenInHook).toEqual([true]);
   });
 
   it("does not call config.onMerged when the save has nothing to merge", async () => {

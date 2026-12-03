@@ -575,7 +575,8 @@ export const isUserDisabled = (user: unknown): boolean =>
 export const setupAuth = (
   app: express.Application,
   userModel: UserModel,
-  authOptions?: AuthOptions
+  authOptions?: AuthOptions,
+  setupOptions: {skipUrlencodedParser?: boolean} = {}
 ): void => {
   if (!userModel.createStrategy) {
     throw new APIError({status: 500, title: "setupAuth userModel must have .createStrategy()"});
@@ -747,6 +748,10 @@ export const setupAuth = (
     return next();
   };
   app.use(decodeJWTMiddleware);
+  // TerrenoApp mounts its own urlencoded parser after the rate limiter.
+  if (setupOptions.skipUrlencodedParser) {
+    return;
+  }
   // express 5's urlencoded() handler type doesn't match RequestHandler directly
   app.use(express.urlencoded({extended: false}) as unknown as express.RequestHandler);
 };

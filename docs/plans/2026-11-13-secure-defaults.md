@@ -192,7 +192,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: none (request parsing only)
   - Docs: `TerrenoApp` options in T16
   - Test skills: terreno-backend-tests
-- [ ] **T5** — Run the rate limiter before body parsing
+- [x] **T5** — Run the rate limiter before body parsing
   - Depends on: T4
   - Files: api/src/terrenoApp.ts, api/src/terrenoApp.bodyOrder.test.ts, changelog/unreleased/rate-limit-before-body-parsing.md
   - Criteria: in `build()` the JSON and urlencoded parsers mount after the rate-limit middleware. JWT decode and the Better Auth session middleware stay ahead of the limiter, so authenticated keys still use the user id. The middleware-order comment at `api/src/terrenoApp.ts:180-190` matches the new order.

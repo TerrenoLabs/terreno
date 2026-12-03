@@ -233,10 +233,10 @@ export interface TerrenoAppOptions {
  * 1. CORS
  * 2. Optional `beforeJsonSetup` (configure the app before JSON parsing)
  * 3. Custom middleware (via addMiddleware)
- * 4. JSON and urlencoded body parsers (stash `req.rawBody`)
- * 5. Auth routes (/auth/login, /auth/signup, etc.)
- * 6. JWT authentication setup
- * 7. Request logging
+ * 4. JWT authentication setup (decode only)
+ * 5. HTTP rate limiting (unless `rateLimit: false`)
+ * 6. JSON and urlencoded body parsers (stash `req.rawBody`)
+ * 7. Auth routes (/auth/login, /auth/signup, etc.), request logging
  * 8. Sentry scopes
  * 9. OpenAPI middleware (including JSON `requestId` on object responses)
  * 10. GitHub OAuth routes (if enabled)
@@ -517,9 +517,6 @@ export class TerrenoApp {
       }
     }
 
-    app.use(createJsonBodyParser({options: options.bodyParser, reporter: secureDefaults}));
-    app.use(express.urlencoded(urlencodedBodyParserOptions) as unknown as express.RequestHandler);
-
     // JWT decode before rate limiting so authenticated keys use userId.
     // Auth routes mount after the limiter so login is in the auth bucket.
     if (!options.authOptions) {
@@ -527,7 +524,9 @@ export class TerrenoApp {
     }
     const authOptions = options.authOptions;
     if (legacyAuth) {
-      setupAuth(app, passportUserModel(options.userModel), authOptions);
+      setupAuth(app, passportUserModel(options.userModel), authOptions, {
+        skipUrlencodedParser: true,
+      });
     }
     app.use((req, res, next) => {
       updateRequestContextFromRequest(req, res);
@@ -554,6 +553,10 @@ export class TerrenoApp {
       const store = createRateLimitStore(rateLimit);
       app.use(createRateLimitMiddleware(store, rateLimit));
     }
+
+    // Body parsers run after the limiter so oversized or malformed bodies are still counted.
+    app.use(createJsonBodyParser({options: options.bodyParser, reporter: secureDefaults}));
+    app.use(express.urlencoded(urlencodedBodyParserOptions) as unknown as express.RequestHandler);
 
     addTerrenoDevBrowserLogsRoute(app);
 

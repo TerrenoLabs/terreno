@@ -22,6 +22,7 @@ Problem-oriented, practical steps. Use these when you know what you want to do.
 - [Release automation](release-automation.md) — Let agents merge release notes and roadmap updates; publish only merged notes
 - [Set up tests in a Terreno app](set-up-app-tests.md) — Bun backend and frontend tests, Playwright web E2E, Maestro on iOS/Android
 - [Run tests locally](run-tests-locally.md) — Map every CircleCI test job to a Cursor Cloud / laptop command
+- [Smarter Testing and chunk](smarter-testing.md) — Run only the tests a change affects; how package CI picks coverage or testsuite
 - [GitHub Actions CI](github-actions-ci.md) — Cut PR runtime: docs previews, compile-once e2e, pinned Bun
 - [Add feature flags](add-feature-flags.md) — Add feature flags, A/B testing, and OpenFeature migration
 - [Track errors with Sentry or GlitchTip](error-tracking.md) — `initErrorTracking` for the API and Expo/web: DSN, environment, release, credential redaction

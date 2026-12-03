@@ -1,0 +1,22 @@
+# CircleCI Smarter Testing suites for @terreno/admin-backend. Run from this directory.
+# `admin-backend` runs in CI (free features only); `admin-backend-impacted` adds test impact analysis for local and
+# `chunk validate` runs, with impact data kept under .circleci/ (git-ignored).
+# Docs: docs/how-to/smarter-testing.md
+---
+name: admin-backend
+discover: bun ../scripts/ci/testsuite/bunAtoms.ts discover
+run: bun ../scripts/ci/testsuite/bunAtoms.ts run --out "<< outputs.junit-directory >>" --bun-arg --timeout=120000 << test.atoms >>
+options:
+  store-test-results: true
+---
+name: admin-backend-impacted
+discover: bun ../scripts/ci/testsuite/bunAtoms.ts discover
+run: bun ../scripts/ci/testsuite/bunAtoms.ts run --out "<< outputs.junit-directory >>" --bun-arg --timeout=120000 << test.atoms >>
+analysis: bun ../scripts/ci/testsuite/bunAtoms.ts analysis --out "<< outputs.lcov-directory >>" --bun-arg --timeout=120000 << test.atoms >>
+options:
+  test-impact-analysis: true
+  impact-key: admin-backend-local
+  full-test-run-paths:
+    - bunfig.toml
+    - package.json
+    - tsconfig.json

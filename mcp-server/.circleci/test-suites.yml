@@ -1,0 +1,22 @@
+# CircleCI Smarter Testing suites for @terreno/mcp. Run from this directory.
+# `mcp-server` runs in CI (free features only); `mcp-server-impacted` adds test impact analysis for local and
+# `chunk validate` runs, with impact data kept under .circleci/ (git-ignored).
+# Docs: docs/how-to/smarter-testing.md
+---
+name: mcp-server
+discover: bun ../scripts/ci/testsuite/bunAtoms.ts discover
+run: bun ../scripts/ci/testsuite/bunAtoms.ts run --out "<< outputs.junit-directory >>" --bun-arg --max-concurrency=1 << test.atoms >>
+options:
+  store-test-results: true
+---
+name: mcp-server-impacted
+discover: bun ../scripts/ci/testsuite/bunAtoms.ts discover
+run: bun ../scripts/ci/testsuite/bunAtoms.ts run --out "<< outputs.junit-directory >>" --bun-arg --max-concurrency=1 << test.atoms >>
+analysis: bun ../scripts/ci/testsuite/bunAtoms.ts analysis --out "<< outputs.lcov-directory >>" --bun-arg --max-concurrency=1 << test.atoms >>
+options:
+  test-impact-analysis: true
+  impact-key: mcp-server-local
+  full-test-run-paths:
+    - bunfig.toml
+    - package.json
+    - tsconfig.json

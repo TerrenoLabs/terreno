@@ -777,6 +777,26 @@ Blocks playground: `BlocksPlayground`.
 The example AI screen demonstrates a consumer selecting one of four bundled mascot
 images once per mount.
 
+#### Typing during a reply
+
+The composer stays enabled while `isStreaming` is true. During a reply the submit button
+(`gpt-submit`) reads **Queue**. Pressing it (or Enter on web) adds the trimmed text to a queue
+shown above the composer (`gpt-queue`). Each item (`gpt-queue-item-{i}`) has a remove control
+(`gpt-queue-remove-{i}`). Suggested prompts and block `reply` actions pressed during a reply
+queue the same way.
+
+When `isStreaming` turns false, the whole queue goes to `onSubmit` once, as one prompt with the
+items joined by a blank line (`"\n\n"`). The queue holds instead, with a line saying why
+(`gpt-queue-held`), when the reply ended on a pending ask or the host passes
+`lastTurnFailed`. A held queue stays held, even across the turn that answers the ask, until
+the user presses **Send**. Send then sends the queue plus any typed text as one prompt. The
+queue lives in memory only: it is cleared when `currentHistoryId` changes or **New chat** is
+pressed.
+
+| Prop | Type | Description |
+| --- | --- | --- |
+| `lastTurnFailed` | `boolean` | True when the last turn ended in an error. A queue left from that turn is held instead of sent. |
+
 #### Asks
 
 `GPTChat` shows an [agent ask](agent-ui-asks.md) as an `AskCard` in the transcript. Set `ask` on

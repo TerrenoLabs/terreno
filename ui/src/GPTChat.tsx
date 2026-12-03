@@ -160,6 +160,11 @@ export interface GPTChatProps {
   /** Callback names the host will run. A callback outside this list is disabled. */
   hostActions?: readonly string[];
   isStreaming?: boolean;
+  /**
+   * True when the last turn ended in an error. Messages queued during that turn are held instead
+   * of sent when the reply ends, until the user presses Send.
+   */
+  lastTurnFailed?: boolean;
   /** Available MCP tools to display in the tools panel. */
   mcpTools?: MCPToolDetail[];
   mcpServers?: MCPServerStatus[];
@@ -1583,6 +1588,68 @@ const ApiKeyModal = ({
 
 /** Pixels of content below the viewport before "Scroll to bottom" appears. */
 const SCROLL_TO_BOTTOM_THRESHOLD = 100;
+/** Separator between queued messages when they go out as one prompt. */
+const QUEUE_SEPARATOR = "\n\n";
+
+type QueueHoldReason = "ask" | "error";
+
+const QUEUE_HOLD_TEXT: Record<QueueHoldReason, string> = {
+  ask: "Waiting for your answer above. Press Send to send anyway.",
+  error: "The last reply failed. Press Send to send anyway.",
+};
+
+const hasPendingAsk = (messages: GPTChatMessage[]): boolean =>
+  messages.some((message) => message.ask?.status === "pending");
+
+const MessageQueue = ({
+  holdReason,
+  onRemove,
+  queue,
+}: {
+  holdReason: QueueHoldReason | null;
+  onRemove: (index: number) => void;
+  queue: string[];
+}): React.ReactElement | null => {
+  if (queue.length === 0) {
+    return null;
+  }
+  return (
+    <Box gap={1} marginBottom={2}>
+      <Box border="default" gap={1} padding={2} rounding="md" testID="gpt-queue">
+        <Text color="secondaryDark" size="sm">
+          Queued — sends when the reply finishes
+        </Text>
+        {queue.map((item, index) => (
+          <Box
+            alignItems="center"
+            direction="row"
+            gap={2}
+            justifyContent="between"
+            key={`queue-${index}`}
+          >
+            <Box flex="grow">
+              <Text size="sm" testID={`gpt-queue-item-${index}`}>
+                {item}
+              </Text>
+            </Box>
+            <IconButton
+              accessibilityLabel="Remove queued message"
+              iconName="xmark"
+              onClick={() => onRemove(index)}
+              testID={`gpt-queue-remove-${index}`}
+              variant="muted"
+            />
+          </Box>
+        ))}
+      </Box>
+      {holdReason ? (
+        <Text color="secondaryDark" size="sm" testID="gpt-queue-held">
+          {QUEUE_HOLD_TEXT[holdReason]}
+        </Text>
+      ) : null}
+    </Box>
+  );
+};
 /** Height the composer grows to before its text scrolls. */
 const COMPOSER_MAX_HEIGHT = 200;
 
@@ -1596,6 +1663,7 @@ export const GPTChat = ({
   histories,
   hostActions,
   isStreaming = false,
+  lastTurnFailed = false,
   mcpTools,
   mcpServers,
   onAskSubmit,
@@ -1642,6 +1710,8 @@ export const GPTChat = ({
   const [blockOverrides, setBlockOverrides] = useState<Record<string, Record<string, Block>>>({});
   const [pendingElements, setPendingElements] = useState<Record<string, string[]>>({});
   const [appendedByMessage, setAppendedByMessage] = useState<Record<string, GPTChatMessage[]>>({});
+  const [queue, setQueue] = useState<string[]>([]);
+  const [queueHoldReason, setQueueHoldReason] = useState<QueueHoldReason | null>(null);
   const [blockHistoryId, setBlockHistoryId] = useState(currentHistoryId);
   const historyIdRef = useRef(currentHistoryId);
   historyIdRef.current = currentHistoryId;
@@ -1650,7 +1720,55 @@ export const GPTChat = ({
     setBlockOverrides({});
     setPendingElements({});
     setAppendedByMessage({});
+    setQueue([]);
+    setQueueHoldReason(null);
   }
+
+  const clearQueue = useCallback((): void => {
+    setQueue([]);
+    setQueueHoldReason(null);
+  }, []);
+
+  const enqueue = useCallback((text: string): void => {
+    setQueue((current) => [...current, text]);
+  }, []);
+
+  const handleRemoveQueued = useCallback(
+    (index: number): void => {
+      const next = queue.filter((_item, itemIndex) => itemIndex !== index);
+      setQueue(next);
+      if (next.length === 0) {
+        setQueueHoldReason(null);
+      }
+    },
+    [queue]
+  );
+
+  const handleCreateHistory = useCallback((): void => {
+    clearQueue();
+    onCreateHistory();
+  }, [clearQueue, onCreateHistory]);
+
+  // When a reply ends, send everything queued during it as one prompt, unless the turn ended
+  // waiting on an ask or failed; then hold the queue until the user sends it explicitly.
+  const wasStreamingRef = useRef(isStreaming);
+  useEffect(() => {
+    const wasStreaming = wasStreamingRef.current;
+    wasStreamingRef.current = isStreaming;
+    if (!wasStreaming || isStreaming || queue.length === 0 || queueHoldReason) {
+      return;
+    }
+    if (hasPendingAsk(currentMessages)) {
+      setQueueHoldReason("ask");
+      return;
+    }
+    if (lastTurnFailed) {
+      setQueueHoldReason("error");
+      return;
+    }
+    clearQueue();
+    onSubmit(queue.join(QUEUE_SEPARATOR));
+  }, [clearQueue, currentMessages, isStreaming, lastTurnFailed, onSubmit, queue, queueHoldReason]);
 
   const runBlockCallback = useCallback(
     async (event: BlockChatEvent): Promise<void> => {
@@ -1705,6 +1823,10 @@ export const GPTChat = ({
   const handleBlockEvent = useCallback(
     (event: BlockChatEvent): void => {
       if (event.action.kind === "reply") {
+        if (isStreaming) {
+          enqueue(event.action.text);
+          return;
+        }
         onSubmit(event.action.text);
         return;
       }
@@ -1714,18 +1836,28 @@ export const GPTChat = ({
       }
       onBlockAction?.(event);
     },
-    [onBlockAction, onSubmit, runBlockCallback]
+    [enqueue, isStreaming, onBlockAction, onSubmit, runBlockCallback]
   );
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = useCallback((): void => {
     const trimmed = inputValue.trim();
-    if (!trimmed || isStreaming) {
+    if (isStreaming) {
+      if (!trimmed) {
+        return;
+      }
+      enqueue(trimmed);
+      setInputValue("");
+      return;
+    }
+    const prompt = [...queue, trimmed].filter(Boolean).join(QUEUE_SEPARATOR);
+    if (!prompt) {
       return;
     }
     setIsScrolledUp(false);
-    onSubmit(trimmed);
+    clearQueue();
+    onSubmit(prompt);
     setInputValue("");
-  }, [inputValue, isStreaming, onSubmit]);
+  }, [clearQueue, enqueue, inputValue, isStreaming, onSubmit, queue]);
 
   // On web: Enter sends, Shift+Enter inserts a new line
   const handleSubmitRef = useRef(handleSubmit);
@@ -1876,11 +2008,12 @@ export const GPTChat = ({
   const handleSuggestedPrompt = useCallback(
     (prompt: string) => {
       if (isStreaming) {
+        enqueue(prompt);
         return;
       }
       onSubmit(prompt);
     },
-    [isStreaming, onSubmit]
+    [enqueue, isStreaming, onSubmit]
   );
 
   const handleOpenApiKeyModal = useCallback(() => {
@@ -1927,7 +2060,7 @@ export const GPTChat = ({
               <IconButton
                 accessibilityLabel="New chat"
                 iconName="plus"
-                onClick={onCreateHistory}
+                onClick={handleCreateHistory}
                 testID="gpt-new-chat-button"
               />
             </Box>
@@ -2035,6 +2168,7 @@ export const GPTChat = ({
             scrollToBottom={scrollToBottom}
           />
           <AttachmentSection attachments={attachments} onRemoveAttachment={onRemoveAttachment} />
+          <MessageQueue holdReason={queueHoldReason} onRemove={handleRemoveQueued} queue={queue} />
 
           {/* Input */}
           <Box direction="row" gap={2} testID="gpt-composer">
@@ -2063,7 +2197,6 @@ export const GPTChat = ({
             <Box flex="grow" justifyContent="center">
               <TextArea
                 blurOnSubmit={false}
-                disabled={isStreaming}
                 grow
                 inputRef={handleInputRef}
                 maxHeight={COMPOSER_MAX_HEIGHT}
@@ -2075,11 +2208,11 @@ export const GPTChat = ({
             </Box>
             <Box justifyContent="center" testID="gpt-composer-send">
               <Button
-                disabled={!inputValue.trim() || isStreaming}
+                disabled={!inputValue.trim() && (isStreaming || queue.length === 0)}
                 iconName="paper-plane"
                 onClick={handleSubmit}
                 testID="gpt-submit"
-                text="Send"
+                text={isStreaming ? "Queue" : "Send"}
               />
             </Box>
           </Box>

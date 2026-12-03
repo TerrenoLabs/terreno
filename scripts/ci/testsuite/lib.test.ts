@@ -187,6 +187,29 @@ describe("runBunTasks", () => {
     expect(written.join("")).toContain("=== bad (exit 1) ===");
   });
 
+  it("prints a heartbeat naming the processes still running", async () => {
+    let finish: () => void = () => {};
+    const run: RunShardProcess = () =>
+      new Promise((resolve) => {
+        finish = () => resolve({exitCode: 0, output: ""});
+      });
+    const written: string[] = [];
+    const done = runBunTasks({
+      cwd: "/pkg",
+      env: {},
+      heartbeatMs: 5,
+      limit: 1,
+      run,
+      tasks: [{args: ["test"], env: {}, label: "shard 1/1"}],
+      write: (text) => written.push(text),
+    });
+    while (!written.some((text) => text.startsWith("[testsuite] still running: shard 1/1"))) {
+      await Bun.sleep(5);
+    }
+    finish();
+    expect((await done).exitCode).toBe(0);
+  });
+
   it("returns 0 when every process passes", async () => {
     const run: RunShardProcess = async () => ({exitCode: 0, output: ""});
     const {exitCode} = await runBunTasks({

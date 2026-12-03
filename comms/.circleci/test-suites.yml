@@ -1,6 +1,7 @@
 # CircleCI Smarter Testing suites for @terreno/comms. Run from this directory.
 # `comms` runs in CI (free features only); `comms-impacted` adds test impact analysis for local and
-# `chunk validate` runs, with impact data kept under .circleci/ (git-ignored).
+# `chunk validate` runs, with impact data kept under .circleci/ (git-ignored). Bun flags and
+# environment for this package live in scripts/ci/testsuite/packages.ts.
 # Docs: docs/how-to/smarter-testing.md
 ---
 name: comms
@@ -20,3 +21,4 @@ options:
     - bunfig.toml
     - package.json
     - tsconfig.json
+    - src/tests/bunSetup.ts

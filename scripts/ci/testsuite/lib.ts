@@ -127,10 +127,15 @@ export const buildBunTasks = ({
   return {tasks};
 };
 
-/** Runs the tasks at most `limit` at a time and returns 1 when any process failed. */
+/**
+ * Runs the tasks at most `limit` at a time and returns 1 when any process failed. Output is held
+ * per process so logs never interleave, so a heartbeat names the running processes once a
+ * minute: CircleCI kills a job that prints nothing for ten minutes.
+ */
 export const runBunTasks = async ({
   cwd,
   env,
+  heartbeatMs = 60_000,
   limit,
   run,
   tasks,
@@ -140,20 +145,33 @@ export const runBunTasks = async ({
 }: {
   cwd: string;
   env: Record<string, string | undefined>;
+  heartbeatMs?: number;
   limit: number;
   run: RunShardProcess;
   tasks: readonly BunTask[];
   write?: (text: string) => void;
 }): Promise<{exitCode: number}> => {
-  const results = await runPool(
-    tasks.map((task) => async () => {
-      const {exitCode, output} = await run({args: task.args, cwd, env: {...env, ...task.env}});
-      write(`\n=== ${task.label} (exit ${exitCode}) ===\n${output}`);
-      return exitCode;
-    }),
-    limit
-  );
-  return {exitCode: results.every((code) => code === 0) ? 0 : 1};
+  const running = new Set<string>();
+  const startedAt = performance.now();
+  const heartbeat = setInterval(() => {
+    const seconds = Math.round((performance.now() - startedAt) / 1000);
+    write(`[testsuite] still running: ${[...running].join(", ")} (${seconds}s)\n`);
+  }, heartbeatMs);
+  try {
+    const results = await runPool(
+      tasks.map((task) => async () => {
+        running.add(task.label);
+        const {exitCode, output} = await run({args: task.args, cwd, env: {...env, ...task.env}});
+        running.delete(task.label);
+        write(`\n=== ${task.label} (exit ${exitCode}) ===\n${output}`);
+        return exitCode;
+      }),
+      limit
+    );
+    return {exitCode: results.every((code) => code === 0) ? 0 : 1};
+  } finally {
+    clearInterval(heartbeat);
+  }
 };
 
 /**

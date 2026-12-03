@@ -6,13 +6,18 @@
  *   bun ../scripts/ci/testsuite/bunAtoms.ts run --out <junit dir> [--bun-arg <arg>]... <atom>...
  *   bun ../scripts/ci/testsuite/bunAtoms.ts analysis --out <lcov dir> [--bun-arg <arg>]... <atom>
  *
+ * The package's own flags and environment come from `SUITE_PACKAGES` (packages.ts), keyed by
+ * the package directory name.
+ *
  * Docs: docs/how-to/smarter-testing.md
  */
 import {mkdirSync} from "node:fs";
 import {availableParallelism} from "node:os";
+import {basename} from "node:path";
 
 import {resolveShardCount, spawnBun} from "../testShards/lib";
 import {buildBunTasks, discoverAtoms, parseBunAtomsArgs, runBunTasks} from "./lib";
+import {SUITE_PACKAGES} from "./packages";
 
 const readStdinAtoms = async (): Promise<string[]> => {
   if (process.stdin.isTTY) {
@@ -46,11 +51,18 @@ const main = async (): Promise<void> => {
     console.error(error);
     process.exit(2);
   }
+  const suitePackage = SUITE_PACKAGES[basename(cwd)];
+  if (!suitePackage) {
+    console.error(
+      `No SUITE_PACKAGES entry for ${basename(cwd)} (scripts/ci/testsuite/packages.ts)`
+    );
+    process.exit(2);
+  }
   const outDir = parsed.outDir as string;
   mkdirSync(outDir, {recursive: true});
   const {error: taskError, tasks} = buildBunTasks({
     atoms,
-    bunArgs: parsed.bunArgs,
+    bunArgs: [...suitePackage.bunArgs, ...parsed.bunArgs],
     groups: total,
     mode: parsed.mode,
     outDir,
@@ -59,7 +71,13 @@ const main = async (): Promise<void> => {
     console.error(taskError);
     process.exit(2);
   }
-  const {exitCode} = await runBunTasks({cwd, env: process.env, limit: total, run: spawnBun, tasks});
+  const {exitCode} = await runBunTasks({
+    cwd,
+    env: {...process.env, ...suitePackage.env},
+    limit: total,
+    run: spawnBun,
+    tasks,
+  });
   process.exit(exitCode);
 };
 

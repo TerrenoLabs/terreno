@@ -1,6 +1,7 @@
 # CircleCI Smarter Testing suites for @terreno/api. Run from this directory.
 # `api` runs in CI (free features only); `api-impacted` adds test impact analysis for local and
-# `chunk validate` runs, with impact data kept under .circleci/ (git-ignored).
+# `chunk validate` runs, with impact data kept under .circleci/ (git-ignored). Bun flags and
+# environment for this package live in scripts/ci/testsuite/packages.ts.
 # Docs: docs/how-to/smarter-testing.md
 ---
 name: api
@@ -20,3 +21,5 @@ options:
     - bunfig.toml
     - package.json
     - tsconfig.json
+    - src/tests/testEnv.ts
+    - src/tests/bunSetup.ts

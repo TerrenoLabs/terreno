@@ -55,6 +55,7 @@ import {
 import {contextThresholds, estimateHistoryTokens} from "./contextBudget";
 import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
+import {ToolControl} from "./defineTool";
 import {errorMessage, HARNESS_ERRORS, harnessError} from "./errors";
 import {HarnessDeltaWriter, insertMessages, type ResolvedStreamingOptions} from "./events";
 import {
@@ -70,6 +71,7 @@ import {
 import {loadContextHistory} from "./history";
 import {internalRuntime} from "./internalRuntime";
 import {callModelWithFallback, HarnessModelCallError, isContextOverflowError} from "./modelCall";
+import {queueResetContinue, writeResetBoundary} from "./reset";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
 
@@ -118,6 +120,8 @@ interface AgentToolInput {
 }
 
 interface AgentToolResult {
+  /** Note the tool handed off with (`toolControl`); the turn then resets the context. */
+  handoff?: string;
   /** Text the tool sent through `api.output`, when any. */
   streamedOutput?: string;
   value: unknown;
@@ -628,6 +632,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       return;
     }
     const streamed: string[] = [];
+    let handoff: string | undefined;
     let value: unknown;
     try {
       const api = await toolHookApi({conversationId, extensions, rt});
@@ -663,12 +668,16 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       } catch (error: unknown) {
         throw new ToolExecuteError(toolName, error);
       }
+      const control = returned instanceof ToolControl ? returned : undefined;
+      if (control?.handoff?.trim()) {
+        handoff = control.handoff;
+      }
       value = toJsonValue(
         await runAfterTool({
           api,
           call: {args: args.data, toolCallId, toolName},
           extensions,
-          result: toJsonValue(returned),
+          result: toJsonValue(control ? control.result : returned),
         })
       );
     } catch (error: unknown) {
@@ -685,6 +694,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       return;
     }
     const result: AgentToolResult = {value};
+    if (handoff) {
+      result.handoff = handoff;
+    }
     if (streamed.length > 0) {
       result.streamedOutput = streamed.join("");
     }
@@ -1119,6 +1131,25 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     };
 
     const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;
+    const notes = outcomes
+      .map((outcome) => (outcome as HarnessChildOutcome).result as AgentToolResult | undefined)
+      .map((result) => result?.handoff)
+      .filter((note): note is string => Boolean(note));
+    if (notes.length > 0) {
+      // The tool results, boundary and event commit together; the "handoff" phase then
+      // queues the continue and ends the turn, so a crash between them replays only that.
+      await commit({phase: "handoff", state: {step, text}}, async (writeContext) => {
+        await writes(writeContext);
+        await writeResetBoundary({
+          boundaryRequestId: `handoff-boundary:${writeContext.task._id}`,
+          conversationId,
+          models,
+          note: notes.join("\n\n"),
+          session: writeContext.session,
+        });
+      });
+      return;
+    }
     if (step >= conversation.agent.maxSteps) {
       await commit(
         {terminal: {result: {finishReason: "max-steps", steps: step, text}, status: "completed"}},
@@ -1130,6 +1161,28 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       return;
     }
     await commit({phase: "request", state: {step, text}}, writes);
+  };
+
+  /** Second half of a handoff: queue "Continue." and end the turn. Safe to replay. */
+  const handoff = async (
+    task: HarnessTaskView<AgentTurnInput, AgentTurnState>,
+    rt: HarnessTaskRuntime<AgentTurnState, HarnessTurnResult>
+  ): Promise<void> => {
+    const {conversationId} = task.input;
+    const {step, text} = task.state;
+    const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;
+    await commit(
+      {terminal: {result: {finishReason: "handoff", steps: step, text}, status: "completed"}},
+      async (writeContext) => {
+        await queueResetContinue({
+          conversationId,
+          models,
+          requestId: `handoff:${writeContext.task._id}`,
+          session: writeContext.session,
+        });
+        await releaseConversationIn(writeContext);
+      }
+    );
   };
 
   const turn = defineTask<AgentTurnInput, AgentTurnState, HarnessTurnResult>({
@@ -1144,6 +1197,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     name: AGENT_TURN_TASK_NAME,
     phases: {
       // A model request has no side effect, so an interrupted one is simply re-requested.
+      handoff: {replay: "safe", run: handoff},
       request: {replay: "safe", run: request},
       // Tool children are idempotent per phase visit, so re-running the fan-out is safe.
       tools: {replay: "safe", run: runTools},

@@ -973,8 +973,11 @@ export interface HarnessMessageModel
 
 /** Result of a completed `terreno.agent.turn` task. */
 export interface HarnessTurnResult {
-  /** `stop` when the model answered without tool calls; `max-steps` when the cap ended it. */
-  finishReason: "max-steps" | "stop";
+  /**
+   * `stop` when the model answered without tool calls; `max-steps` when the cap ended it;
+   * `handoff` when a tool reset the context and queued a fresh turn.
+   */
+  finishReason: "handoff" | "max-steps" | "stop";
   /** Parsed structured output, when the agent declares `output`. */
   output?: unknown;
   /** Model requests made in the turn. */
@@ -1027,6 +1030,8 @@ export const HARNESS_EVENT_TYPES = {
   approvalRequested: "approval.requested",
   /** Conversation stream: a compaction boundary was committed to the transcript. */
   contextCompacted: "context.compacted",
+  /** Conversation stream: a reset boundary was committed to the transcript. */
+  contextReset: "context.reset",
   /** Conversation stream: coalesced model text while a request streams; expires. */
   delta: "delta",
   /** Conversation stream: a transcript message was committed. */

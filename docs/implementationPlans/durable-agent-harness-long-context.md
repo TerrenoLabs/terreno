@@ -188,7 +188,7 @@ None — no UI.
   - Blast radius: none (read-only).
   - Skills: terreno-backend-api
 
-- [ ] **T6** — Reset / handoff from a tool or the host
+- [x] **T6** — Reset / handoff from a tool or the host
   - Depends on: T4
   - Files: ai/src/harness/agentLoop.ts, ai/src/harness/conversation.ts, ai/src/harness/reset.test.ts, ai/src/harness/defineTool.ts, ai/src/harness/events.ts, ai/src/types/harness.ts
   - Build: `toolControl(result, {handoff: note})` marks a tool result as a handoff. When any tool in a step hands off, the turn records the tool results, commits a `reset` boundary (`text` = the notes joined by blank lines, `coversToSeq` = the last seq), appends `context.reset {boundarySeq}`, ends with `finishReason: "handoff"`, and queues input `"Continue."` with `requestId: "handoff:<turnTaskId>"`. `conversation.reset({note, requestId})` does the same from the host when idle.

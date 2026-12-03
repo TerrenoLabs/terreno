@@ -213,7 +213,7 @@ export {
 } from "./conversation";
 export {defineAgent} from "./defineAgent";
 export {defineTask} from "./defineTask";
-export {defineTool} from "./defineTool";
+export {defineTool, toolControl} from "./defineTool";
 export {HarnessDefinitionError} from "./definitionError";
 export {HARNESS_ERRORS, type HarnessErrorKind, type HarnessErrorKindName} from "./errors";
 export type {

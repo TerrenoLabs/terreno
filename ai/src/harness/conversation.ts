@@ -38,6 +38,7 @@ import {
   type HistorySearchResult,
   searchConversationHistory,
 } from "./historySearch";
+import {queueResetContinue, writeResetBoundary} from "./reset";
 import {inTransaction} from "./transaction";
 
 /** A turn is already running and the submission did not say what to do (`submit`). */
@@ -345,6 +346,78 @@ export class HarnessConversationHandle {
     }
     wake();
     return task;
+  }
+
+  /**
+   * Replace the context with a reset boundary holding `note`, queue "Continue." and start
+   * the turn that runs it. Only while the conversation is idle (else
+   * `HarnessConversationBusyError`). A repeated `requestId` returns the first boundary and
+   * writes nothing.
+   */
+  async reset({
+    note,
+    requestId,
+  }: {
+    note: string;
+    requestId: string;
+  }): Promise<HarnessMessageDocument> {
+    if (typeof note !== "string" || !note.trim()) {
+      throw harnessError({detail: "reset requires a non-empty note", kind: "invalidRequest"});
+    }
+    if (typeof requestId !== "string" || !requestId.trim()) {
+      throw harnessError({detail: "reset requires a requestId", kind: "invalidRequest"});
+    }
+    const {models} = this.context;
+    const conversationId = this.document._id;
+    const boundaryRequestId = `reset:${requestId}`;
+    const findRepeat = (): Promise<HarnessMessageDocument | null> =>
+      models.message.findOneOrNone({conversationId, requestId: boundaryRequestId});
+    const repeat = await findRepeat();
+    if (repeat) {
+      return repeat;
+    }
+    const conversation = await this.load();
+    if (!(await releaseFinishedTurn({conversation, models})) || conversation.queued.length > 0) {
+      throw new HarnessConversationBusyError(this.id, String(conversation.activeTurnTaskId));
+    }
+    const boundary = await inTransaction(async (session) => {
+      // Fence on the conversation staying idle with an empty queue until the commit.
+      const fenced = await models.conversation.updateOne(
+        {
+          _id: conversationId,
+          "queued.0": {$exists: false},
+          status: HARNESS_CONVERSATION_STATUSES.idle,
+        },
+        {$set: {status: HARNESS_CONVERSATION_STATUSES.idle}},
+        {session}
+      );
+      if (fenced.matchedCount === 0) {
+        return null;
+      }
+      const written = await writeResetBoundary({
+        boundaryRequestId,
+        conversationId: this.id,
+        models,
+        note,
+        session,
+      });
+      await queueResetContinue({
+        conversationId: this.id,
+        models,
+        requestId: `reset-continue:${requestId}`,
+        session,
+      });
+      return written;
+    });
+    if (!boundary) {
+      const winner = await findRepeat();
+      if (winner) {
+        return winner;
+      }
+      throw new HarnessConversationBusyError(this.id);
+    }
+    await startNextQueuedTurn({context: this.context, conversationId});
+    return boundary;
   }
 
   /**

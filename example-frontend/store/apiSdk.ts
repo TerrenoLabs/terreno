@@ -156,6 +156,7 @@ export type AnnouncementsImportReleaseArgs = {
     audienceType?: "staff" | "patient" | "all";
     displayMode?: "modal" | "banner" | "feed";
     expiresAt?: string;
+    minAppVersion?: string;
     minBuildNumber?: number;
     platforms?: ("ios" | "android" | "web")[];
     priority?: number;
@@ -174,6 +175,7 @@ export type AnnouncementsImportReleaseArgs = {
     audienceType?: "staff" | "patient" | "all";
     displayMode?: "modal" | "banner" | "feed";
     expiresAt?: string;
+    minAppVersion?: string;
     minBuildNumber?: number;
     platforms?: ("ios" | "android" | "web")[];
     priority?: number;
@@ -1482,6 +1484,7 @@ export type GetAdminAnnouncementsRes = {
     body: string;
     displayMode?: "modal" | "banner" | "feed";
     expiresAt?: string;
+    minAppVersion?: string;
     minBuildNumber?: number;
     platforms?: ("ios" | "android" | "web")[];
     primaryAction?: {
@@ -1559,6 +1562,7 @@ export type GetAdminAnnouncementsByIdRes = {
   body: string;
   displayMode?: "modal" | "banner" | "feed";
   expiresAt?: string;
+  minAppVersion?: string;
   minBuildNumber?: number;
   platforms?: ("ios" | "android" | "web")[];
   primaryAction?: {
@@ -2420,6 +2424,7 @@ export type GetAdminMcpOauthClientsRes = {
     clientId: string;
     clientName?: string;
     clientSecretHash?: string;
+    dynamicallyRegistered?: boolean;
     grantTypes?: string[];
     redirectUris?: string[];
     responseTypes?: string[];
@@ -2483,6 +2488,7 @@ export type GetAdminMcpOauthClientsByIdRes = {
   clientId: string;
   clientName?: string;
   clientSecretHash?: string;
+  dynamicallyRegistered?: boolean;
   grantTypes?: string[];
   redirectUris?: string[];
   responseTypes?: string[];
@@ -4122,6 +4128,7 @@ export type GetAnnouncementsRes = {
     body: string;
     displayMode?: "modal" | "banner" | "feed";
     expiresAt?: string;
+    minAppVersion?: string;
     minBuildNumber?: number;
     platforms?: ("ios" | "android" | "web")[];
     primaryAction?: {
@@ -4194,6 +4201,7 @@ export type GetAnnouncementsByIdRes = {
   body: string;
   displayMode?: "modal" | "banner" | "feed";
   expiresAt?: string;
+  minAppVersion?: string;
   minBuildNumber?: number;
   platforms?: ("ios" | "android" | "web")[];
   primaryAction?: {
@@ -4281,6 +4289,7 @@ export const useLazyGetAnnouncementsConfigQuery = (
 export type GetAnnouncementsFeedArgs = {
   platform?: "ios" | "android" | "web";
   version?: number;
+  appVersion?: string;
   limit?: number;
   page?: number;
 };
@@ -4307,7 +4316,13 @@ export type GetAnnouncementsFeedRes = {
 
 export const getAnnouncementsFeedRequest = (arg: GetAnnouncementsFeedArgs): ApiRequestArgs => ({
   method: "GET",
-  params: {limit: arg.limit, page: arg.page, platform: arg.platform, version: arg.version},
+  params: {
+    appVersion: arg.appVersion,
+    limit: arg.limit,
+    page: arg.page,
+    platform: arg.platform,
+    version: arg.version,
+  },
   url: `/announcements/feed`,
 });
 
@@ -4398,6 +4413,7 @@ export const useLazyGetAnnouncementsOverviewQuery = (
 export type GetAnnouncementsPendingArgs = {
   platform?: "ios" | "android" | "web";
   version?: number;
+  appVersion?: string;
 };
 
 export type GetAnnouncementsPendingRes = {
@@ -4422,7 +4438,7 @@ export const getAnnouncementsPendingRequest = (
   arg: GetAnnouncementsPendingArgs
 ): ApiRequestArgs => ({
   method: "GET",
-  params: {platform: arg.platform, version: arg.version},
+  params: {appVersion: arg.appVersion, platform: arg.platform, version: arg.version},
   url: `/announcements/pending`,
 });
 
@@ -6729,6 +6745,7 @@ export type PatchAdminAnnouncementsByIdArgs = {
     body?: string;
     displayMode?: "modal" | "banner" | "feed";
     expiresAt?: string;
+    minAppVersion?: string;
     minBuildNumber?: number;
     platforms?: ("ios" | "android" | "web")[];
     primaryAction?: {
@@ -6763,6 +6780,7 @@ export type PatchAdminAnnouncementsByIdRes = {
   body: string;
   displayMode?: "modal" | "banner" | "feed";
   expiresAt?: string;
+  minAppVersion?: string;
   minBuildNumber?: number;
   platforms?: ("ios" | "android" | "web")[];
   primaryAction?: {
@@ -7194,6 +7212,7 @@ export type PatchAnnouncementsByIdArgs = {
     body?: string;
     displayMode?: "modal" | "banner" | "feed";
     expiresAt?: string;
+    minAppVersion?: string;
     minBuildNumber?: number;
     platforms?: ("ios" | "android" | "web")[];
     primaryAction?: {
@@ -7228,6 +7247,7 @@ export type PatchAnnouncementsByIdRes = {
   body: string;
   displayMode?: "modal" | "banner" | "feed";
   expiresAt?: string;
+  minAppVersion?: string;
   minBuildNumber?: number;
   platforms?: ("ios" | "android" | "web")[];
   primaryAction?: {
@@ -7670,6 +7690,7 @@ export type PostAdminAnnouncementsArgs = {
   body?: string;
   displayMode?: "modal" | "banner" | "feed";
   expiresAt?: string;
+  minAppVersion?: string;
   minBuildNumber?: number;
   platforms?: ("ios" | "android" | "web")[];
   primaryAction?: {
@@ -7703,6 +7724,7 @@ export type PostAdminAnnouncementsRes = {
   body: string;
   displayMode?: "modal" | "banner" | "feed";
   expiresAt?: string;
+  minAppVersion?: string;
   minBuildNumber?: number;
   platforms?: ("ios" | "android" | "web")[];
   primaryAction?: {
@@ -9027,6 +9049,7 @@ export type PostAnnouncementsArgs = {
   body?: string;
   displayMode?: "modal" | "banner" | "feed";
   expiresAt?: string;
+  minAppVersion?: string;
   minBuildNumber?: number;
   platforms?: ("ios" | "android" | "web")[];
   primaryAction?: {
@@ -9060,6 +9083,7 @@ export type PostAnnouncementsRes = {
   body: string;
   displayMode?: "modal" | "banner" | "feed";
   expiresAt?: string;
+  minAppVersion?: string;
   minBuildNumber?: number;
   platforms?: ("ios" | "android" | "web")[];
   primaryAction?: {
@@ -9103,6 +9127,7 @@ export type PostAnnouncementsByIdAcknowledgeArgs = {
   id: string;
   platform?: "ios" | "android" | "web";
   version?: number;
+  appVersion?: string;
 };
 
 export type PostAnnouncementsByIdAcknowledgeRes = {
@@ -9113,7 +9138,7 @@ export const postAnnouncementsByIdAcknowledgeRequest = (
   arg: PostAnnouncementsByIdAcknowledgeArgs
 ): ApiRequestArgs => ({
   method: "POST",
-  params: {platform: arg.platform, version: arg.version},
+  params: {appVersion: arg.appVersion, platform: arg.platform, version: arg.version},
   url: `/announcements/${encodeURIComponent(String(arg.id))}/acknowledge`,
 });
 
@@ -9136,6 +9161,7 @@ export type PostAnnouncementsByIdClickArgs = {
   id: string;
   platform?: "ios" | "android" | "web";
   version?: number;
+  appVersion?: string;
   body: {
     action: "primaryAction";
     platform?: "ios" | "android" | "web";
@@ -9151,7 +9177,7 @@ export const postAnnouncementsByIdClickRequest = (
 ): ApiRequestArgs => ({
   body: arg.body,
   method: "POST",
-  params: {platform: arg.platform, version: arg.version},
+  params: {appVersion: arg.appVersion, platform: arg.platform, version: arg.version},
   url: `/announcements/${encodeURIComponent(String(arg.id))}/click`,
 });
 
@@ -9168,6 +9194,7 @@ export type PostAnnouncementsByIdImpressionArgs = {
   id: string;
   platform?: "ios" | "android" | "web";
   version?: number;
+  appVersion?: string;
   body?: {
     platform?: "ios" | "android" | "web";
   };
@@ -9182,7 +9209,7 @@ export const postAnnouncementsByIdImpressionRequest = (
 ): ApiRequestArgs => ({
   body: arg.body,
   method: "POST",
-  params: {platform: arg.platform, version: arg.version},
+  params: {appVersion: arg.appVersion, platform: arg.platform, version: arg.version},
   url: `/announcements/${encodeURIComponent(String(arg.id))}/impression`,
 });
 

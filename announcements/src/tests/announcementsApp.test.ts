@@ -144,6 +144,7 @@ describe("AnnouncementsApp", () => {
     assert.lengthOf(imported, 2);
     assert.equal(imported[0]?.status, "draft");
     assert.equal(imported[0]?.minBuildNumber, 1842);
+    assert.equal(imported[0]?.minAppVersion, "1.14.0");
     assert.deepEqual(imported[0]?.platforms, ["ios", "android"]);
     assert.equal(imported[0]?.release?.version, "1.14.0");
 
@@ -702,6 +703,131 @@ describe("AnnouncementsApp", () => {
 
     const feedOmitted = await userAgent.get("/announcements/feed?platform=web").expect(200);
     assert.isAtLeast(feedOmitted.body.data.length, 2);
+  });
+
+  it("GET pending, feed, and help hide release notes until the client reaches minAppVersion", async () => {
+    await Announcement.deleteMany({});
+    const helpApp = buildApp({help: {enabled: true}});
+    const helpAgent = await authAsUser(helpApp, "notAdmin");
+
+    const live = await Announcement.create({
+      body: "Shipped in 2.4.0",
+      displayMode: "feed",
+      minAppVersion: "2.4.0",
+      publishedAt: DateTime.utc().toJSDate(),
+      status: "published",
+      title: "Live in 2.4.0",
+      version: 1,
+    });
+    const upcoming = await Announcement.create({
+      body: "Ships in 2.5.0",
+      displayMode: "modal",
+      minAppVersion: "2.5.0",
+      publishedAt: DateTime.utc().toJSDate(),
+      status: "published",
+      title: "Coming in 2.5.0",
+      version: 1,
+    });
+    const ungated = await Announcement.create({
+      body: "No version gate",
+      displayMode: "feed",
+      publishedAt: DateTime.utc().toJSDate(),
+      status: "published",
+      title: "Ungated note",
+      version: 1,
+    });
+
+    const feedIds = async (query: string): Promise<string[]> => {
+      const res = await userAgent.get(`/announcements/feed?platform=web${query}`).expect(200);
+      return (res.body.data as Array<{id: string}>).map((item) => item.id).sort();
+    };
+
+    // An older app sees only ungated notes.
+    assert.deepEqual(await feedIds("&appVersion=2.3.9"), [ungated._id.toString()]);
+    // Equal to the minimum counts as live.
+    assert.deepEqual(
+      await feedIds("&appVersion=2.4.0"),
+      [live._id.toString(), ungated._id.toString()].sort()
+    );
+    assert.deepEqual(
+      await feedIds("&appVersion=2.5.0"),
+      [live._id.toString(), ungated._id.toString(), upcoming._id.toString()].sort()
+    );
+    // A client that reports no (or an invalid) app version predates the gate.
+    assert.deepEqual(await feedIds(""), [ungated._id.toString()]);
+    assert.deepEqual(await feedIds("&appVersion=not-a-version"), [ungated._id.toString()]);
+
+    const pendingOld = await userAgent
+      .get("/announcements/pending?platform=web&appVersion=2.4.9")
+      .expect(200);
+    assert.isNull(pendingOld.body.data.current);
+    const pendingNew = await userAgent
+      .get("/announcements/pending?platform=web&appVersion=2.5.0")
+      .expect(200);
+    assert.strictEqual(pendingNew.body.data.current?.id, upcoming._id.toString());
+
+    await userAgent
+      .post(`/announcements/${upcoming._id}/impression?appVersion=2.4.0`)
+      .send({platform: "web"})
+      .expect(404);
+
+    await helpAgent.get(`/announcements/help/${upcoming._id}?appVersion=2.4.0`).expect(404);
+    await helpAgent.get(`/announcements/help/${upcoming._id}?appVersion=2.5.0`).expect(200);
+    const search = await helpAgent
+      .get("/announcements/help/search?q=2.5.0&appVersion=2.4.0")
+      .expect(200);
+    assert.strictEqual(search.body.total, 0);
+    const searchLive = await helpAgent
+      .get("/announcements/help/search?q=2.5.0&appVersion=2.5.0")
+      .expect(200);
+    assert.strictEqual(searchLive.body.total, 1);
+  });
+
+  it("rejects an announcement whose minAppVersion is not semver", async () => {
+    await adminAgent
+      .post("/announcements")
+      .send({body: "Body", minAppVersion: "two point four", title: "Bad version"})
+      .expect(400);
+  });
+
+  it("lets a release pack override the minAppVersion taken from release.version", async () => {
+    const uploadApp = buildApp({uploadToken: "release-upload-secret"});
+    await supertest(uploadApp)
+      .post("/announcements/import-release")
+      .set("Authorization", "Bearer release-upload-secret")
+      .send({
+        announcements: [
+          {body: "Default", slug: "default-gate", title: "Default gate"},
+          {body: "Override", minAppVersion: "1.15.0", slug: "override-gate", title: "Override"},
+        ],
+        release: {product: "example", version: "1.14.0"},
+      })
+      .expect(200);
+
+    const defaulted = await Announcement.findExactlyOne({releaseSlug: "default-gate"});
+    assert.equal(defaulted.minAppVersion, "1.14.0");
+    const overridden = await Announcement.findExactlyOne({releaseSlug: "override-gate"});
+    assert.equal(overridden.minAppVersion, "1.15.0");
+
+    await supertest(uploadApp)
+      .post("/announcements/import-release")
+      .set("Authorization", "Bearer release-upload-secret")
+      .send({
+        announcements: [{body: "Bad", minAppVersion: "1.x", slug: "bad-gate", title: "Bad"}],
+        release: {product: "example", version: "1.14.0"},
+      })
+      .expect(400);
+
+    await supertest(uploadApp)
+      .post("/announcements/import-release")
+      .set("Authorization", "Bearer release-upload-secret")
+      .send({
+        announcements: [{body: "Calendar", slug: "calendar-version", title: "Calendar"}],
+        release: {product: "example", version: "2026.12"},
+      })
+      .expect(200);
+    const calendar = await Announcement.findExactlyOne({releaseSlug: "calendar-version"});
+    assert.isUndefined(calendar.minAppVersion);
   });
 
   it("filters pending by audienceType composed with matchAudience", async () => {

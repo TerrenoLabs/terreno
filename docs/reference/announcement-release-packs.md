@@ -64,6 +64,7 @@ Frontmatter overrides manifest defaults. Supported fields are:
 | `acknowledgementPolicy` | No | `required` or `dismiss-only`. |
 | `platforms` | No | Any non-empty subset of `ios`, `android`, and `web`. |
 | `priority` | No | Higher values appear first. |
+| `minAppVersion` | No | Per-item semver override for `release.version`, e.g. a note for a feature that lands one release later. |
 | `minBuildNumber` | No | Per-item override for the release build number. |
 | `publishAt`, `expiresAt` | No | ISO 8601 timestamps. |
 | `audience` | No | Consumer-defined targeting object. |
@@ -74,7 +75,7 @@ Frontmatter overrides manifest defaults. Supported fields are:
 The format has three separate versions:
 
 1. `schema` versions the pack contract. The current value is `terreno.announcement-pack/v1`.
-2. `release.version` is the user-facing product version and is stored with each imported announcement.
+2. `release.version` is the user-facing product version and is stored with each imported announcement. When it is semver (`1.14.0`), it also becomes each announcement's `minAppVersion` unless the announcement overrides it, so a pack can be imported and published before the release ships: apps below that version never see it. Non-semver versions (`2026.12`) set no app-version gate.
 3. `release.buildNumber` is the client build and becomes `minBuildNumber` unless an announcement overrides it.
 
 The announcement model's numeric `version` is server-managed content revision metadata. Do not put it in a pack. Editing the title or body of an already-published imported announcement increments it and re-shows required content where applicable.

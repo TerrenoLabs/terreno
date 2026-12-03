@@ -1,12 +1,13 @@
 import {APIError, asyncHandler, authenticateMiddleware} from "@terreno/api";
 import {type Request, type Response, Router} from "express";
+import {parseQueryAppVersion} from "./appVersion";
 import {buildHelpStatusFilter, matchesHelpQueries, toHelpDetail, toHelpSummary} from "./help";
 import {Announcement} from "./models/announcement";
 import {
   isAnnouncementVisibleNow,
   matchAudienceByType,
   parseQueryVersion,
-  passesMinBuildNumber,
+  passesClientVersion,
 } from "./pending";
 import type {AcknowledgementPolicy, AnnouncementDocument, MatchAudienceFunction} from "./types";
 
@@ -95,6 +96,7 @@ export const registerAnnouncementHelpRoutes = ({
       const includeArchived = parseIncludeArchived(req);
       const limit = parseLimit(req);
       const queryVersion = parseQueryVersion(req.query.version);
+      const appVersion = parseQueryAppVersion(req.query.appVersion);
       const statuses = buildHelpStatusFilter(includeArchived);
 
       const candidates = (await Announcement.find({status: {$in: statuses}}).lean()) as Array<
@@ -105,7 +107,7 @@ export const registerAnnouncementHelpRoutes = ({
         if (!isAnnouncementHelpVisible(doc)) {
           continue;
         }
-        if (!passesMinBuildNumber({announcement: doc, queryVersion})) {
+        if (!passesClientVersion({announcement: doc, appVersion, queryVersion})) {
           continue;
         }
         const matchesAudience = await matchesAnnouncementAudience(user, doc);
@@ -135,6 +137,7 @@ export const registerAnnouncementHelpRoutes = ({
 
       const includeArchived = parseIncludeArchived(req);
       const queryVersion = parseQueryVersion(req.query.version);
+      const appVersion = parseQueryAppVersion(req.query.appVersion);
       const statuses = buildHelpStatusFilter(includeArchived);
       const announcement = (await Announcement.findById(req.params.id).lean()) as
         | (AnnouncementDocument & {requiresAcknowledgement?: boolean})
@@ -145,7 +148,7 @@ export const registerAnnouncementHelpRoutes = ({
       if (!isAnnouncementHelpVisible(announcement)) {
         throw new APIError({status: 404, title: "Update note not found"});
       }
-      if (!passesMinBuildNumber({announcement, queryVersion})) {
+      if (!passesClientVersion({announcement, appVersion, queryVersion})) {
         throw new APIError({status: 404, title: "Update note not found"});
       }
       const matchesAudience = await matchesAnnouncementAudience(user, announcement);

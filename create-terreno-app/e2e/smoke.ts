@@ -1,7 +1,7 @@
 /**
  * Real-process smoke for create-terreno-app. Run `bun e2e/smoke.ts` after `bun run compile`.
  *
- * Runs the compiled `create-terreno-app` binary with `--yes` in an empty temp directory, with
+ * Runs the compiled `create-terreno-app` binary with `--yes --no-install` in an empty temp directory, with
  * stdin at end-of-input, so it must finish on its flags alone. It checks that every package the
  * generated backend imports is declared in its `package.json`. Then it links the backend's
  * `node_modules` to the monorepo's, so every `@terreno/*` dependency resolves to its workspace
@@ -515,7 +515,11 @@ const run = async (): Promise<void> => {
   const parentDir = realpathSync(mkdtempSync(join(tmpdir(), "create-terreno-app-smoke-")));
 
   try {
-    const generated = await runBin({args: [APP_NAME, "--yes"], bin: resolveBin(), cwd: parentDir});
+    const generated = await runBin({
+      args: [APP_NAME, "--yes", "--no-install"],
+      bin: resolveBin(),
+      cwd: parentDir,
+    });
     const appDir = join(parentDir, APP_NAME);
     if (generated.exitCode !== 0) {
       throw new Error(

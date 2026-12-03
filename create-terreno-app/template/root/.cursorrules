@@ -12,12 +12,8 @@ A full-stack application built with the Terreno framework.
 Uses [Bun](https://bun.sh/) as the package manager.
 
 ```bash
-# Backend
-cd backend && bun run dev    # Start backend on port 4000
-
-# Frontend
-cd frontend && bun run web   # Start web frontend
-cd frontend && bun run sdk   # Regenerate store/apiSdk.ts after backend changes
+bun run dev    # Start MongoDB, seed, the backend (port 4000) and the web frontend (port 8082)
+bun run sdk    # Regenerate store/apiSdk.ts and syncDbSdk.ts after backend changes (backend running)
 ```
 
 ## Code Style

@@ -50,7 +50,7 @@ const resolveVersion = ({name, version}: {name: string; version: string}): strin
 };
 
 /** Publishable manifest: versions resolved and no `private` flag. */
-const resolveManifest = (text: string): string => {
+const resolveManifest = ({isAppRoot, text}: {isAppRoot: boolean; text: string}): string => {
   const manifest = JSON.parse(text) as Record<string, unknown>;
   for (const field of DEPENDENCY_FIELDS) {
     const deps = manifest[field] as DependencyMap | undefined;
@@ -61,7 +61,10 @@ const resolveManifest = (text: string): string => {
       deps[name] = resolveVersion({name, version});
     }
   }
-  delete manifest.private;
+  // The app root stays private: it is a project, not a package the template could publish.
+  if (!isAppRoot) {
+    delete manifest.private;
+  }
   return JSON.stringify(manifest, null, 2);
 };
 
@@ -69,6 +72,6 @@ const files: Record<string, string> = {};
 for (const full of listFiles(TEMPLATE_DIR)) {
   const rel = relative(TEMPLATE_DIR, full).split("\\").join("/");
   const text = readFileSync(full, "utf8");
-  files[rel] = rel.endsWith("/package.json") ? resolveManifest(text) : text;
+  files[rel] = rel.endsWith("/package.json") ? resolveManifest({isAppRoot: rel === "root/package.json", text}) : text;
 }
 writeFileSync(OUTPUT, `${JSON.stringify({files}, null, 2)}\n`);

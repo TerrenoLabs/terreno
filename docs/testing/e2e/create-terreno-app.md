@@ -22,7 +22,7 @@ runs at the `process` layer. It never imports the package's source. It finds the
 through the `create-terreno-app` entry in the package's `bin`, the way `bunx` does, and runs it
 with `runBin`. Then it:
 
-1. Runs `create-terreno-app smoke-app --yes` in a new, empty temp directory. `runBin` gives the
+1. Runs `create-terreno-app smoke-app --yes --no-install` in a new, empty temp directory. `runBin` gives the
    CLI end-of-input on stdin, so it must finish on its flags alone: a prompt would get no answer
    and the CLI would not print `Created <dir>`. The CLI must exit 0, print `Created <dir>`, and
    write the backend and frontend entry files (`backend/src/index.ts`, `backend/src/server.ts`,

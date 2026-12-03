@@ -10,27 +10,22 @@ A full-stack application built with the Terreno framework.
 ## Development
 
 ```bash
-# Install dependencies
-cd backend && bun install
-cd frontend && bun install
+# Start MongoDB, seed, the API (port 4000) and the web app (port 8082)
+bun run dev
 
-# Start backend (port 4000)
-cd backend && bun run dev
-
-# Start frontend (port 8082)
-cd frontend && bun run web
-
-# Regenerate frontend/store/apiSdk.ts after backend changes (backend running)
-cd frontend && bun run sdk
+# Regenerate frontend/store/apiSdk.ts and syncDbSdk.ts after backend changes (backend running)
+bun run sdk
 ```
+
+`bun install` runs in the app root, `backend/` and `frontend/` (each has its own lockfile).
 
 ## Adding Features
 
-1. Create model in `backend/src/models/`
-2. Create route in `backend/src/api/`
-3. Register route in `backend/src/server.ts`
-4. Regenerate API hooks: `cd frontend && bun run sdk` (writes `store/apiSdk.ts`)
-5. Create screens in `frontend/app/`
+1. Create the model in `backend/src/models/` with `syncPlugin` and `isDeletedPlugin` for a synced collection
+2. Create the route in `backend/src/api/` with `modelRouter("/path", Model, {sync: {...}, permissions})`
+3. Register the route in `backend/src/server.ts`
+4. Regenerate the hooks: `bun run sdk` (a synced collection also goes in the `--collections` list of the `sync-sdk` script in `frontend/package.json`)
+5. Create screens in `frontend/app/` that read and write with `useQuery` / `useMutate` from `@terreno/syncdb/react`
 
 ## Code Style
 

@@ -116,6 +116,7 @@ const PINNED_PATHS = [
   "frontend/store/apiSdk.ts",
   "frontend/store/syncdb.ts",
   "frontend/tsconfig.json",
+  "package.json",
   "pier.toml",
 ];
 

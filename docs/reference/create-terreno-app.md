@@ -22,7 +22,7 @@ dependencies pin `^<create-terreno-app version>`.
 ## CLI
 
 ```bash
-bunx create-terreno-app <appName> --display-name <string> [--description <string>] [--mcp-server-url <url>] [--minimal] [--yes]
+bunx create-terreno-app <appName> --display-name <string> [--description <string>] [--mcp-server-url <url>] [--minimal] [--no-install] [--yes]
   [--bundle-id <id>] [--expo [--expo-account <name>] [--expo-platform <ios|android|all>]]
 ```
 
@@ -33,13 +33,14 @@ bunx create-terreno-app <appName> --display-name <string> [--description <string
 | `--description` | no | empty |
 | `--mcp-server-url` | no | hosted Terreno MCP URL |
 | `--minimal` | no | omit the `Todo` example (no Todo files, empty `SYNC_COLLECTIONS`, no `sync-sdk` script, welcome home tab) |
+| `--no-install` | no | off. Skips the `bun install` runs described below |
 | `--yes` | no | off |
 | `--bundle-id` | no | unset. Written as `ios.bundleIdentifier` and `android.package` in `frontend/app.json`. Dot-separated letters and digits, each part starting with a letter |
 | `--expo` | no | off. Runs the [Expo setup](#expo-setup) after writing files |
 | `--expo-account` | no (needs `--expo`) | the signed-in Expo account |
 | `--expo-platform` | no (needs `--expo`) | `all`. Platforms that get build credentials: `ios`, `android`, or `all` |
 
-Writes `<cwd>/<appName>/`. Refuses a non-empty target except `.git` / `.gitignore`. Without `--expo` it does not run `bun install`, Mongo, or seed, and it never prompts.
+Writes `<cwd>/<appName>/`. Refuses a non-empty target except `.git` / `.gitignore`. It runs `bun install` in the app root, `backend/` and `frontend/` (in that order, output streamed), unless `--no-install` is given; it never runs Mongo or seed, and it never prompts. A failed install exits `1`, prints which directory failed and the command to retry, and keeps the files. The app root `package.json` is private, depends on `@terreno/cli`, and has the scripts `dev` (`terreno dev`), `seed`, and `sdk`; `backend/` and `frontend/` stay separate installs. `--mcp` does not install.
 
 `frontend/eas.json` is always written, with `development`, `preview`, and `production` build profiles.
 
@@ -58,7 +59,7 @@ A failed `dependencies`, `login`, or `project` step stops the setup and the CLI 
 
 `--expo` creates a real project on the Expo account. Leave it off in tests and CI smoke runs.
 
-Printed next steps install, seed, then start the backend. SDK and web run in a second terminal while the backend is up.
+Printed next steps are `cd <appName>` and `bun run dev`. With `--no-install` the three `bun install` lines come first.
 
 The generated Profile tab uses `@terreno/ui` `TapToEdit` with `PATCH /auth/me` for name and email. Changing the email there does not change the Better Auth sign-in email. Passwords are changed on the Security screen. Fonts come from `@terreno/ui`. `app.json` leaves icon/splash/favicon unset. `metro.config.js` pins `jspdf` so Metro can bundle admin PDF export. Generated tsconfigs use no TypeScript 6 deprecated options and no `ignoreDeprecations` (see [TypeScript configuration](../explanation/typescript-configuration.md)). Auth routes use `<Stack.Protected>`.
 

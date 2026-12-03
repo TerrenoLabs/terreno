@@ -86,6 +86,7 @@ const EXPECTED_PATHS = [
   "frontend/store/syncdb.ts",
   "frontend/tsconfig.json",
   "frontend/utils/errorReporting.ts",
+  "package.json",
   "pier.toml",
 ];
 const TERRENO_RANGE = `^${packageJson.version}`;

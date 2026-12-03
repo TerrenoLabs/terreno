@@ -531,7 +531,7 @@ Scaffold the app with the published CLI (not an MCP tool):
 bunx create-terreno-app ${appName} --display-name "${appDisplayName}"
 \`\`\`
 
-Then follow the CLI next-step commands: install, seed, start MongoDB as a replica set, start the backend, and in another terminal run frontend \`bun run sdk\` then \`bun run web\`.
+The CLI installs dependencies. Then run \`cd ${appName} && bun run dev\`, which starts MongoDB, seeds the logins, and runs the backend and the web app. After backend route changes, run \`bun run sdk\` in the app root.
 
 The application should include:
 - Better Auth login (email/password via \`@terreno/ui\` LoginScreen)

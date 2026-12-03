@@ -420,7 +420,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests
   - Docs: `create-terreno-app/README.md`, `docs/reference/create-terreno-app.md`, `docs/reference/cli.md` (`--minimal`).
 
-- [ ] **T13** — Give the scaffold a root `bun run dev` and install dependencies on create
+- [x] **T13** — Give the scaffold a root `bun run dev` and install dependencies on create
   - Depends on: T3, T6, T12
   - Files: create-terreno-app/template/root/package.json, create-terreno-app/template/root/README.md, create-terreno-app/template/root/CLAUDE.md, create-terreno-app/template/root/.cursorrules, create-terreno-app/template/root/.gitignore, create-terreno-app/src/writeScaffold.ts, create-terreno-app/src/cli.ts, create-terreno-app/src/install.ts, create-terreno-app/src/__tests__/cli.test.ts, create-terreno-app/src/__tests__/generate.test.ts, create-terreno-app/e2e/smoke.ts, cli/src/linkTerreno.ts, cli/src/linkTerreno.test.ts, mcp-server/src/bootstrap.ts (the bootstrap prompt's command list), mcp-server tests for that prompt, create-terreno-app/README.md, docs/reference/create-terreno-app.md, docs/how-to/create-a-terreno-app.md, docs/testing/e2e/create-terreno-app.md, changelog/unreleased/scaffold-one-command-dev.md
   - Criteria:

@@ -53,6 +53,7 @@ import {runStartupMigrations, type StartupMigrationsOption} from "./migrations/r
 import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
 import {openApiEtagMiddleware} from "./openApiEtag";
 import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
+import {findUnsafePopulatePaths} from "./populateDefaults";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
 import {createRateLimitStore} from "./rateLimit/createStore";
 import {createRateLimitMiddleware} from "./rateLimit/middleware";
@@ -472,6 +473,23 @@ export class TerrenoApp {
     });
     app.locals.secureDefaults = secureDefaults;
     checkSecretStrength(secureDefaults);
+    // A registration fact, not a production one, so it runs in every NODE_ENV.
+    for (const registration of this.registrations) {
+      if (!this.isModelRouterRegistration(registration)) {
+        continue;
+      }
+      const unsafePaths = findUnsafePopulatePaths({
+        modelName: registration.model.modelName,
+        populatePaths: registration.options.populatePaths,
+      });
+      for (const key of unsafePaths) {
+        secureDefaults.reportOrThrow({
+          code: "populate-without-fields",
+          key,
+          message: `populatePaths entry ${key} returns the whole referenced document, which skips that model's permissions. Add a \`fields\` allowlist (for example fields: ["name"]).`,
+        });
+      }
+    }
     if (process.env.NODE_ENV === "production") {
       assertSafeCorsOrigin({corsOrigin: options.corsOrigin, reporter: secureDefaults});
     }

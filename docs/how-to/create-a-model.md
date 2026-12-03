@@ -120,6 +120,14 @@ export const addTodoRoutes = (router: Router) => {
 };
 ``````
 
+### Limit populated fields
+
+A `populatePaths` entry returns the whole referenced document unless it has a `fields` allowlist, and a populated document skips the referenced model's permissions. `TerrenoApp.build()` flags an entry with no `fields`, or with only `-` blocklist fields: it warns under `secureDefaults: "warn"` and throws under `"enforce"`.
+
+``````typescript
+populatePaths: [{fields: ["name"], path: "ownerId"}],
+``````
+
 ## Field description guidelines
 
 When writing field descriptions:

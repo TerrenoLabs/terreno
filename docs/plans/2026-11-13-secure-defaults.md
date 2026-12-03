@@ -372,7 +372,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Docs: `docs/how-to/create-a-terreno-app.md`
   - Test skills: terreno-backend-tests
   - Coordination: the scaffold is also being reworked by the group that owns findings 1.2 and 1.5. This task changes three lines in the templates; whichever lands second rebases.
-- [ ] **T17** — Flag populate paths that return whole documents
+- [x] **T17** — Flag populate paths that return whole documents
   - Depends on: T10
   - Files: api/src/populateDefaults.ts, api/src/populateDefaults.test.ts, api/src/terrenoApp.ts, docs/how-to/create-a-model.md, changelog/unreleased/populate-fields-check.md
   - Criteria: at `build()`, every `ModelRouterRegistration` passed to `TerrenoApp.register` is checked: a `populatePaths` entry with no `fields`, or with only `-` (blocklist) fields, calls `reportOrThrow` with code `populate-without-fields` and key `<Model>.<path>`. The message says a populated document skips the referenced model's permissions and names `fields`. Routers built inside framework plugins are not checked. This is the hours-sized part of finding 3.5; first-class field control is X1.

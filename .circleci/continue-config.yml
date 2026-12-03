@@ -869,6 +869,8 @@ jobs:
             bun run compile
             bun run types
             bun run test:coverage
+            bun run typecheck:benchmarks
+            bun run performance:renders
             bash ../scripts/upload-codecov.sh ui
       - check_new_file_lcov:
           package: ui

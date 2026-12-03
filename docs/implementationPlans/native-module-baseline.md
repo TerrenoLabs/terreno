@@ -1,6 +1,6 @@
 # Implementation Plan: Native module baseline for the next major release
 
-**Status:** In progress (Phase 1 and diagnostics story landed on `release-58.0.0`; EAS builds pending)
+**Status:** In progress — Phase 1 and diagnostics story shipped in #1310 (Terreno 58); iOS/Android EAS dev-build acceptance checks remain unverified
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1026
 **Priority:** High
 **Effort:** Small batch (code) — coordination cost is the release itself

@@ -9,6 +9,7 @@
 
 import type {BetterAuthPlugin} from "better-auth";
 import {createAuthEndpoint} from "better-auth/api";
+import {resolveSignUpOpen} from "./betterAuthFeatures";
 
 /**
  * How a sign-in with a new method relates to an existing account with the same email.
@@ -67,7 +68,10 @@ const accountLinkingMode = (options: MethodsContext["options"]): BetterAuthAccou
 /**
  * Reads the enabled sign-in methods from a Better Auth context.
  */
-export const readBetterAuthMethods = (context: MethodsContext): BetterAuthMethods => {
+export const readBetterAuthMethods = (
+  context: MethodsContext,
+  isSignUpOpen = true
+): BetterAuthMethods => {
   const {options, socialProviders} = context;
   const emailPassword = options.emailAndPassword?.enabled === true;
   // Read from the final plugin list, so a plugin added through `config.plugins` counts too.
@@ -78,7 +82,7 @@ export const readBetterAuthMethods = (context: MethodsContext): BetterAuthMethod
     multiSession: pluginIds.has("multi-session"),
     passkey: pluginIds.has("passkey"),
     providers: [...new Set(socialProviders.map((provider) => provider.id))].sort(),
-    signUp: emailPassword && options.emailAndPassword?.disableSignUp !== true,
+    signUp: emailPassword && isSignUpOpen && options.emailAndPassword?.disableSignUp !== true,
     twoFactor: pluginIds.has("two-factor"),
   };
 };
@@ -87,9 +91,12 @@ export const readBetterAuthMethods = (context: MethodsContext): BetterAuthMethod
  * The Better Auth plugin `createBetterAuth` always adds for `GET {basePath}/terreno/methods`.
  * The endpoint is public: it needs no session and reveals only what the login screen shows.
  */
-export const createMethodsPlugin = (): BetterAuthPlugin => {
+export const createMethodsPlugin = (
+  isSignUpOpen?: () => boolean | Promise<boolean>
+): BetterAuthPlugin => {
   const terrenoMethods = createAuthEndpoint("/terreno/methods", {method: "GET"}, async (ctx) => {
-    return ctx.json(readBetterAuthMethods(ctx.context as unknown as MethodsContext));
+    const isOpen = isSignUpOpen ? await resolveSignUpOpen(isSignUpOpen) : true;
+    return ctx.json(readBetterAuthMethods(ctx.context as unknown as MethodsContext, isOpen));
   });
   return {
     endpoints: {terrenoMethods},

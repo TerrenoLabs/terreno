@@ -1,5 +1,7 @@
 # SyncDB Phase C Design (syncdb-2)
 
+**Status:** Complete — C1–C8 shipped with the syncdb-2 hardening (#976): `computeStableFrontier`, `SyncScopeMove`, `syncPhaseC.test.ts`
+
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1081
 Design authority doc for Phase C (server protocol correctness). Hand this verbatim to a
 Sonnet implementer. Read alongside `terreno-syncdb-2.md` (INV-1..4, C1-C8). C5 (mutation

@@ -1,10 +1,19 @@
 import {afterAll, beforeAll, describe, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {assert} from "chai";
 
 import {generateAllFiles} from "../generate.js";
+import {generateMcpServerFiles} from "../generateMcp.js";
 
 /**
  * Type-checks a freshly generated app against this monorepo's workspace packages (AC10:
@@ -19,6 +28,7 @@ const TSC = join(WORKSPACE_NODE_MODULES, ".bin", "tsc");
 const REQUIRED_DIST = [
   "admin-backend/dist/index.d.ts",
   "admin-frontend/dist/index.d.ts",
+  "admin-spa/src/dist/index.d.ts",
   "api/dist/index.d.ts",
   "api-health/dist/index.d.ts",
   "syncdb/dist/api/client.d.ts",
@@ -86,6 +96,121 @@ describe.skipIf(!canCompile)("generated app compiles", () => {
     () => {
       const {exitCode, output} = runTsc(join(appDir, "backend"));
       assert.equal(exitCode, 0, output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+});
+
+describe.skipIf(!canCompile)("generated MCP server compiles", () => {
+  let appDir = "";
+
+  beforeAll(() => {
+    appDir = mkdtempSync(join(tmpdir(), "create-terreno-app-mcp-compile-"));
+    for (const file of generateMcpServerFiles({
+      // Backticks, a backslash and an apostrophe must all survive as string literals.
+      appDisplayName: "Compile `app` \\ it's",
+      appName: "compile-mcp",
+    })) {
+      const target = join(appDir, file.path);
+      mkdirSync(dirname(target), {recursive: true});
+      writeFileSync(target, file.content);
+    }
+    symlinkSync(WORKSPACE_NODE_MODULES, join(appDir, "backend", "node_modules"), "dir");
+  });
+
+  afterAll(() => {
+    if (appDir) {
+      rmSync(appDir, {force: true, recursive: true});
+    }
+  });
+
+  test(
+    "MCP backend type-checks",
+    () => {
+      const {exitCode, output} = runTsc(join(appDir, "backend"));
+      assert.equal(exitCode, 0, output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+
+  test(
+    "the generated backend workflow's lint command passes on a fresh scaffold",
+    () => {
+      const result = Bun.spawnSync([join(WORKSPACE_NODE_MODULES, ".bin", "biome"), "check", "."], {
+        cwd: join(appDir, "backend"),
+        stderr: "pipe",
+        stdout: "pipe",
+      });
+      const output = `${result.stdout.toString()}${result.stderr.toString()}`;
+      assert.equal(result.exitCode, 0, output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+
+  test(
+    "production refuses to start on the generated development .env",
+    () => {
+      const dotenv = readFileSync(join(appDir, "backend", ".env"), "utf8");
+      const env: Record<string, string> = {PATH: process.env.PATH ?? ""};
+      for (const line of dotenv.split("\n")) {
+        const match = /^([A-Z_]+)=(.*)$/.exec(line);
+        if (match) {
+          env[match[1]] = match[2];
+        }
+      }
+      env.NODE_ENV = "production";
+      const result = Bun.spawnSync(["bun", "run", "src/server.ts"], {
+        cwd: join(appDir, "backend"),
+        env,
+        stderr: "pipe",
+        stdout: "pipe",
+        timeout: 60_000,
+      });
+      const output = `${result.stdout.toString()}${result.stderr.toString()}`;
+      assert.notEqual(result.exitCode, 0, output);
+      assert.include(output, "generated development config");
+    },
+    COMPILE_TIMEOUT_MS
+  );
+
+  test(
+    "production refuses a cleartext http PUBLIC_API_URL",
+    () => {
+      const env: Record<string, string> = {
+        BETTER_AUTH_SECRET: "prod-better-auth-secret",
+        NODE_ENV: "production",
+        PATH: process.env.PATH ?? "",
+        PUBLIC_API_URL: "http://mcp.example.com",
+        REFRESH_TOKEN_SECRET: "prod-refresh-secret",
+        SESSION_SECRET: "prod-session-secret",
+        // Bun loads backend/.env on its own; override its development marker.
+        TERRENO_DEV_ENV: "",
+        TOKEN_SECRET: "prod-token-secret",
+      };
+      const result = Bun.spawnSync(["bun", "run", "src/server.ts"], {
+        cwd: join(appDir, "backend"),
+        env,
+        stderr: "pipe",
+        stdout: "pipe",
+        timeout: 60_000,
+      });
+      const output = `${result.stdout.toString()}${result.stderr.toString()}`;
+      assert.notEqual(result.exitCode, 0, output);
+      assert.include(output, "PUBLIC_API_URL must be this server's public https origin", output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+
+  test(
+    "the generated backend workflow's test command passes on a fresh scaffold",
+    () => {
+      const result = Bun.spawnSync(["bun", "test"], {
+        cwd: join(appDir, "backend"),
+        stderr: "pipe",
+        stdout: "pipe",
+      });
+      const output = `${result.stdout.toString()}${result.stderr.toString()}`;
+      assert.equal(result.exitCode, 0, output);
     },
     COMPILE_TIMEOUT_MS
   );

@@ -8270,6 +8270,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "format": "date-time",
                             "type": "string",
                           },
+                          "dynamicallyRegistered": {
+                            "description": "True for a client created by POST /oauth/register. Counts toward its caps",
+                            "type": "boolean",
+                          },
                           "grantTypes": {
                             "description": "OAuth grant types the client may use",
                             "items": {
@@ -8598,6 +8602,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "description": "When this document was created",
                       "format": "date-time",
                       "type": "string",
+                    },
+                    "dynamicallyRegistered": {
+                      "description": "True for a client created by POST /oauth/register. Counts toward its caps",
+                      "type": "boolean",
                     },
                     "grantTypes": {
                       "description": "OAuth grant types the client may use",
@@ -16979,6 +16987,14 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
           {
             "in": "query",
             "name": "scope",
+            "required": false,
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "tag",
             "required": false,
             "schema": {
               "type": "string",

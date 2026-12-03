@@ -1,6 +1,6 @@
 # Implementation Plan: The AI Development Loop (Boost)
 
-**Status:** Approved — key decisions recorded (2026-07-29)
+**Status:** Complete — shipped in #1560 (verified 2026-11-30)
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1014
 **Priority:** High
 **Effort:** Big batch

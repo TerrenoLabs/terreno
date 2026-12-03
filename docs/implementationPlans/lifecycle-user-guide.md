@@ -1,6 +1,6 @@
 # An end-user guide that grows with every feature
 
-**Status:** Proposed
+**Status:** Complete — shipped in #1633
 **Roadmap:** Area=`dx`, Target=`Next`, Impact=`Feature`
 **Branch:** user-guide
 **Roadmap issue:** https://github.com/TerrenoLabs/terreno/issues/1642

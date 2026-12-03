@@ -65,8 +65,8 @@ const customStyle: StyleProp<ViewStyle> = {
 
 ## Theme modes
 
-`TerrenoProvider` defaults to the Flourish Health light mode exported from
-Figma. Select the matching Figma dark mode explicitly or follow the operating
+`TerrenoProvider` defaults to the light mode exported from the Terreno
+Figma file. Select the matching Figma dark mode explicitly or follow the operating
 system:
 
 ``````tsx
@@ -99,7 +99,7 @@ const AppearanceSetting = () => {
 };
 ``````
 
-Dark `surface.warningLight` uses `warning200`. The lighter warning orange, `warning100`, is 2.52:1 against warning text and misses WCAG AA. Striped `DataTable` rows use `neutral900` in dark mode instead of `surface.neutralLight`, which is too light for ghost and link text. Highlighted `DataTable` cells switch to `text.inverted` when `text.primary` is below 4.5:1 on that fill. Inverted `MarkdownView` code uses `surface.neutralDark` when `surface.neutralLight` is below 4.5:1 against that text, and blockquotes do the same with `surface.baseAlternate`. Primary `Button` labels use `text.secondaryDark` when that pair meets 4.5:1 on `surface.primary`, and `text.inverted` otherwise, so `setTheme(darkThemeConfig)` stays readable without changing `colorScheme`. The demo palette generator emits status `050` steps so custom palettes update those dark error, success, and warning surfaces.
+Dark `surface.warningLight` uses `warning200`. The lighter warning orange, `warning100`, is 2.52:1 against warning text and misses WCAG AA. Striped `DataTable` rows use `neutral900` in dark mode instead of `surface.neutralLight`, which is too light for ghost and link text. Highlighted `DataTable` cells switch to `text.inverted` when `text.primary` is below 4.5:1 on that fill. Inverted `MarkdownView` code uses `surface.neutralDark` when `surface.neutralLight` is below 4.5:1 against that text, and blockquotes do the same with `surface.baseAlternate`. Primary `Button` fills use `surface.primaryDark`: `primary500` (`#0C80A7`) in light mode and `primary300` (`#40B8E0`) in dark mode. Labels stay `text.inverted`. Light-mode `surface.primary` stays `primary400` (`#0E9DCD`). A custom `SurfaceThemeConfig` may omit `primaryDark`; theme resolution and `Button` then use that config's `primary` role. `IconButton`, `Slider`, and highlighted `DataTable` cells still use `surface.primary`. Applying `setTheme(darkThemeConfig)` keeps those labels on the dark primary fill without changing `colorScheme`. The demo palette generator emits status `050` steps so custom palettes update those dark error, success, and warning surfaces.
 
 `themeColorSchemeOptions` labels those values Light, Dark, and Follow system.
 `useTheme()` also returns the resolved `colorScheme` (`"light"` or `"dark"`)

@@ -15,6 +15,19 @@ export interface DriftItem {
 const INTERNAL_LEAKAGE_REGEX =
   /\.cursor\/rules|\.claude\/rules|\.claude\/skills|\.cursor\/skills|flourish-terreno|flourish-backend|mcp\.terreno\.flourish\.health|a\.run\.app|\bPRO-\d+\b|\bFH-\d+\b/gi;
 
+/**
+ * Leakage hits a page may contain on purpose, keyed by repo-relative path.
+ * Keep each entry narrow and say why; remove it once the reason is gone.
+ */
+const LEAKAGE_ALLOWLIST: Record<string, string[]> = {
+  // The rulesync output directories are what this page documents.
+  "docs/explanation/agent-guidelines.md": [".cursor/rules", ".claude/rules"],
+  // The legacy hosted MCP hostname stays as the documented fallback until mcp.terreno.app resolves (#1561).
+  "docs/how-to/set-up-terreno-mcp.md": ["mcp.terreno.flourish.health"],
+  // Same legacy hostname and reason as above (#1561).
+  "README.md": ["mcp.terreno.flourish.health"],
+};
+
 /** Reference page for each generated agent plugin published from the plugin matrix job. */
 const AGENT_PLUGIN_REFERENCE_PAGES: Record<string, string> = {
   "plugins/terreno-claude": "docs/reference/lifecycle-plugin.md",
@@ -22,15 +35,34 @@ const AGENT_PLUGIN_REFERENCE_PAGES: Record<string, string> = {
 };
 
 /** Package directories from `working-directory:` steps and `directory: [...]` matrices. */
-export const parsePublishWorkingDirectories = (yaml: string): string[] => {
-  const workingDirectories = [...yaml.matchAll(/working-directory:\s*([A-Za-z0-9._-]+)/g)].map(
+/**
+ * Reads every package list in the CircleCI release job: the `packages=(...)` arrays and the
+ * `for package in ...; do` master version bump loop.
+ *
+ * @param yaml - Contents of `.circleci/continue-config.yml`.
+ * @returns One sorted package directory list per release list found, in file order.
+ */
+export const parseCircleReleasePackageLists = (yaml: string): string[][] => {
+  const arrayLists = [...yaml.matchAll(/packages=\(([^)]*)\)/g)].map((match) => match[1]);
+  const loopLists = [...yaml.matchAll(/for package in ([A-Za-z0-9 _-]+); do/g)].map(
     (match) => match[1]
   );
-  const matrixDirectories = [...yaml.matchAll(/^\s*directory:\s*\[([^\]]+)\]/gm)].flatMap((match) =>
-    match[1].split(",").map((entry) => entry.trim())
+  return [...arrayLists, ...loopLists].map((list) =>
+    list
+      .split(/\s+/)
+      .filter((entry) => entry.length > 0)
+      .sort()
   );
-  return [...new Set([...workingDirectories, ...matrixDirectories])].sort();
 };
+
+/**
+ * Package directories the CircleCI tag release publishes (the union of its release lists).
+ *
+ * @param yaml - Contents of `.circleci/continue-config.yml`.
+ * @returns Unique sorted package directories.
+ */
+export const parseCircleReleasePackages = (yaml: string): string[] =>
+  [...new Set(parseCircleReleasePackageLists(yaml).flat())].sort();
 
 export const referencePageForPackage = (packageDir: string): string => {
   const pluginReference = AGENT_PLUGIN_REFERENCE_PAGES[packageDir];
@@ -123,7 +155,7 @@ export const checkPublishedPackageDocs = ({
   return issues;
 };
 
-const checkInternalLeakage = ({
+export const checkInternalLeakage = ({
   filePaths,
   repoRoot,
 }: {
@@ -135,11 +167,14 @@ const checkInternalLeakage = ({
     if (!existsSync(filePath)) {
       continue;
     }
-    const hits = findInternalLeakageHits(readFileSync(filePath, "utf8"));
+    const relative = filePath.startsWith(repoRoot) ? filePath.slice(repoRoot.length + 1) : filePath;
+    const allowed = LEAKAGE_ALLOWLIST[relative] ?? [];
+    const hits = findInternalLeakageHits(readFileSync(filePath, "utf8")).filter(
+      (hit) => !allowed.includes(hit)
+    );
     if (hits.length === 0) {
       continue;
     }
-    const relative = filePath.startsWith(repoRoot) ? filePath.slice(repoRoot.length + 1) : filePath;
     issues.push({
       message: `Internal leakage in ${relative}: ${hits.join(", ")}`,
       severity: "error",
@@ -225,9 +260,10 @@ const runDocsAudit = (repoRoot = REPO_ROOT): DriftItem[] => {
     }
   }
 
-  const publishYamlPath = join(repoRoot, ".github/workflows/publish-on-tag.yml");
-  const packageDirs = existsSync(publishYamlPath)
-    ? parsePublishWorkingDirectories(readFileSync(publishYamlPath, "utf8"))
+  // The CircleCI tag release is the publish path; publish-on-tag.yml is only a manual fallback.
+  const releaseConfigPath = join(repoRoot, ".circleci/continue-config.yml");
+  const packageDirs = existsSync(releaseConfigPath)
+    ? parseCircleReleasePackages(readFileSync(releaseConfigPath, "utf8"))
     : [];
   issues.push(...checkPublishedPackageDocs({packageDirs, repoRoot}));
 

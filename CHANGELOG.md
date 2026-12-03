@@ -20,6 +20,59 @@ Upgrade notes for consumer action live in [`mcp-server/src/docs/upgrades/`](mcp-
 
 Unreleased changes live in [`changelog/unreleased/`](changelog/unreleased/). Add one Markdown file per feature (see that directory's README) instead of editing this section.
 
+## [58.3.2] - 2026-11-29
+
+### Added
+
+- `create-terreno-app --expo` and `terreno bootstrap app --expo` set up Expo after writing the app: they install the frontend dependencies, sign in with `eas login` (or use `EXPO_TOKEN`), create the EAS project with `eas init`, and set up Android and iOS build credentials with `eas credentials:configure-build`. `--expo-account` picks the owning Expo account and `--expo-platform` limits the credentials step. `--bundle-id` writes the iOS bundle identifier and Android package into `app.json`. Generated apps now include `frontend/eas.json` with `development`, `preview`, and `production` build profiles. Without `--expo` the scaffold is unchanged apart from that file.
+- `create-terreno-app --mcp` and `terreno bootstrap mcp` scaffold a backend-only MCP server (no `frontend/`) with the `/console` operator panel. See [Create an MCP server](docs/how-to/create-an-mcp-server.md).
+- `mcpRequireAuth` on `@terreno/api`: `/mcp` answers 401 to any request without a valid credential, including `initialize` and `tools/list`.
+- `mcpOAuth.isEnabled` switches MCP OAuth on and off at runtime. While off, discovery and `/oauth/*` answer 404 and OAuth tokens are refused; service tokens keep working.
+- `clientIdMetadataDocuments.isEnabled` and `consentWhileEnabled` switch Claude's client identity on and off at runtime, with the built-in consent page restricted to admins while it is on.
+- `signUp.isOpen` on the Better Auth config opens and closes sign-up per request; a closed sign-up answers 400 `SIGN_UP_DISABLED` without revealing which emails have accounts.
+- The generated server reads these three switches from the console's Configuration screen.
+- A stored Claude-identity client is refused at authorize, token, refresh, and `/mcp` once its URL leaves `allowedClientIds`, even with the runtime switch on.
+
+## [58.3.1] - 2026-11-28
+
+### Added
+
+- `create-terreno-app` now wires error tracking: the backend calls `initErrorTracking` from `@terreno/api/sentry` (`backend/src/instrument.ts`, loaded first), the frontend calls `initErrorTracking` from `@terreno/syncdb/errorTracking`, `backend/.env.example` documents `SENTRY_DSN`, and a generated `pier.toml` carries a `public_env` stanza for the web DSN.
+
+## [58.3.0] - 2026-11-28
+
+### Added
+
+- `@terreno/api` exports `initErrorTracking(options?)` (import it from `@terreno/api/sentry`, which loads neither Express nor Mongoose), an opt-in helper that starts `@sentry/bun` for Sentry or any Sentry-protocol server such as a self-hosted GlitchTip. It does nothing without a DSN (`SENTRY_DSN`), tags events with an environment (`SENTRY_ENVIRONMENT`, `ERROR_TRACKING_ENVIRONMENT` or `NODE_ENV`) and a release (`SENTRY_RELEASE` or `RELEASE`), turns tracing off, collects no user data, and redacts the `Authorization`, `Cookie` and `Set-Cookie` headers and any field named like `token`, `secret` or `password` before an event leaves the process. `redactSensitiveEvent` is exported for apps with their own `beforeSend`. Existing `Sentry.init` calls are unaffected. See [Track errors with Sentry or GlitchTip](docs/how-to/error-tracking.md).
+- `@terreno/syncdb/errorTracking` exports `initErrorTracking(options?)`, the Expo and web counterpart of the API helper. It starts `@sentry/react` on web and `@sentry/react-native` on native (the SDK import is a platform file, so a web bundle never contains `@sentry/react-native`). Web reads the DSN from the runtime config Pier serves at `/pier-config.js` (`window.__PIER_CONFIG__.public.EXPO_PUBLIC_SENTRY_DSN`) before `EXPO_PUBLIC_SENTRY_DSN`; native reads `EXPO_PUBLIC_SENTRY_DSN` only. It turns personal data and tracing off, redacts credentials from events, and does nothing without a DSN. `captureApiError` and `isExternalTrackingDisabled` honor the server's `disableExternalErrorTracking`, and an unhandled `ApiError` carrying it is dropped. `@sentry/react` and `@sentry/react-native` are optional peer dependencies. See [Track errors with Sentry or GlitchTip](docs/how-to/error-tracking.md).
+
+### Fixed
+
+- `@terreno/test`: `authAsUser` now accepts a served app's URL (a string) as well as an Express app, and keeps one loopback server per agent. Previously a URL threw `The "options" argument must be of type object`, and two concurrent streaming requests on one agent dropped the second when the first finished.
+
+## [58.2.0] - 2026-11-24
+
+### Added
+
+- `@terreno/api` MCP OAuth accepts Client ID Metadata Documents, so a Claude.ai connector can use "Use Claude's published identity" with no client to create. List the accepted ids in `mcpOAuth.clientIdMetadataDocuments.allowedClientIds` (for example `https://claude.ai/oauth/mcp-oauth-client-metadata`). `/oauth/authorize` fetches an allowlisted id's document with no redirects, a 5 second timeout, and a 16 KiB cap, caches it for 10 minutes, and stores it as a public `McpOAuthClient` (`McpOAuthClient.upsertFromMetadataDocument`). The metadata then has `client_id_metadata_document_supported: true`. A revoked metadata-document client stays revoked, and no other URL is ever fetched.
+- `mcpOAuth.consent.mode: "builtin"` serves a consent page from the API at `/oauth/consent/:request`. It asks for email, password, and an authenticator code on every approval, checks them against Better Auth in-process without creating a session, refuses a reused code, and locks consent for an email after five failures in 15 minutes (`McpOAuthConsentAttempt`). `consentUrl` is optional in this mode. It needs a `BetterAuthApp` whose config sets `twoFactor`.
+- `mcpOAuth.consent.requireAdmin` and `requireTwoFactor` limit who may approve a connection. The JSON approve endpoint answers 403 to anyone else and leaves the request pending; the built-in page shows an error.
+- `GET /oauth/authorize/:request` and the approve endpoint now refuse a client revoked after authorize with 400 `The client was revoked`.
+
+### Changed
+
+- `@terreno/ui` default `primary500` is `#0C80A7`. `primary300` stays `#40B8E0` and `primary400` stays `#0E9DCD`. Light-mode `surface.primary` still maps to `primary400`. New `surface.primaryDark` maps to `primary500` in light mode and `primary300` in dark mode. Primary `Button` fills use `surface.primaryDark` (`#0C80A7` in light mode, `#40B8E0` in dark mode), including the active fill for variants other than primary and destructive. Dark-mode `border.ai` follows `primary500`, so it is `#0C80A7`. `IconButton`, `Slider`, and `DataTable` still use `surface.primary`. Custom theme configs may omit `surface.primaryDark`. Theme resolution copies `surface.primary` into that role, and `Button` uses `surface.primary` when a computed theme has no `primaryDark`, so older custom themes keep a primary fill.
+
+### Fixed
+
+- `@terreno/admin-spa` publishes with its web export again. 58.1.1 shipped without `dist/`, so `AdminSpaServeApp` answered `/console` with 503. Both release paths (CircleCI `publish-release` and the GitHub `publish-on-tag` fallback) now run `build:web` before `npm publish`, and refuse to publish when `dist/server/_expo/routes.json` or `dist/client/_expo` is missing.
+
+## [58.1.1] - 2026-11-21
+
+### Added
+
+- AI observability traces now show their tags in the admin trace list and detail views, and the traces list can be filtered by tag with a new `tag` query parameter.
+
 ## [58.1.0] - 2026-11-21
 
 Upgrade note: [`mcp-server/src/docs/upgrades/58.1.0.md`](mcp-server/src/docs/upgrades/58.1.0.md).

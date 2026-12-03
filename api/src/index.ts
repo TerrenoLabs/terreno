@@ -71,6 +71,7 @@ export {
 } from "./consentStatus";
 export * from "./envConfigurationPlugin";
 export * from "./errors";
+export {type ErrorTrackingOptions, initErrorTracking, redactSensitiveEvent} from "./errorTracking";
 export * from "./expressServer";
 export {
   FRAMEWORK_MODEL_PUBLIC_NAMES,
@@ -99,9 +100,12 @@ export {
   buildProtectedResourceMetadata,
   MCP_OAUTH_GRANT_PRESETS,
   type McpOAuthAppOption,
+  type McpOAuthClientIdMetadataDocumentsOption,
+  type McpOAuthConsentOption,
   type McpOAuthGrant,
   type McpOAuthGrantAccess,
   type McpOAuthGrantPreset,
+  type McpOAuthMetadataFetch,
   type McpOAuthOptions,
   type ResolvedMcpOAuthOptions,
   resolveMcpOAuthOption,
@@ -155,6 +159,7 @@ export * from "./models/consentForm";
 export * from "./models/consentResponse";
 export {McpOAuthAuthorization} from "./models/mcpOAuthAuthorization";
 export {McpOAuthClient} from "./models/mcpOAuthClient";
+export {McpOAuthConsentAttempt} from "./models/mcpOAuthConsentAttempt";
 export {McpOAuthRevokedFamily} from "./models/mcpOAuthRevokedFamily";
 export {McpOAuthFamilyRevokedError, McpOAuthToken} from "./models/mcpOAuthToken";
 export {McpRequestLog} from "./models/mcpRequestLog";
@@ -344,10 +349,14 @@ export type {
   McpOAuthAuthorizationStatus,
   McpOAuthClientDocument,
   McpOAuthConfidentialClientOptions,
+  McpOAuthConsentAttemptDocument,
+  McpOAuthConsentAttemptKind,
+  McpOAuthMetadataDocumentClient,
   McpOAuthRevokedFamilyDocument,
   McpOAuthTokenDocument,
   McpOAuthTokenEndpointAuthMethod,
 } from "./types/mcpOAuth";
+export type {RegisteredUser, TerrenoRegister} from "./types/register";
 export * from "./utils";
 export * from "./versionCheckPlugin";
 export type {

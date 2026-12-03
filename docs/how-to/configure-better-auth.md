@@ -225,6 +225,17 @@ Notes:
   - With `oauthProxy`, the production server finishes a preview's OAuth sign-in and decides
     whether it may create a user, so the preview follows production's sign-up mode. Give both
     the same `signUp.mode`.
+- **Open and close sign-up at runtime.** Give `signUp.isOpen` (sync or async) to decide per
+  request, for example from a setting an admin edits in a console:
+  `signUp: {mode: "closed", isOpen: () => isSignUpOpen()}`. It overrides `mode`. While it
+  returns `false`, `POST {basePath}/sign-up/*` answers 400 `{code: "SIGN_UP_DISABLED"}` before
+  any user lookup, so an existing email gets the same answer as a new one (no account
+  enumeration). A `user.create.before` backstop in the `terreno-sign-up-runtime` plugin covers
+  social and other paths: a social callback that would create a user redirects with
+  `error=signup_disabled`. Sign-in for existing users is unaffected, and
+  `GET {basePath}/terreno/methods` reports the current `signUp` value. If `isOpen` throws or
+  rejects, sign-up is treated as closed. Keep it cheap (cache it): it runs on every sign-up
+  and every user creation.
 - **Trusted providers.** Better Auth skips the verified-email check for `trustedProviders` on
   sign-in, on an explicit `/link-social`, and on its callback. List only providers that prove
   the user owns the email they report. A provider that lets users set any email lets an

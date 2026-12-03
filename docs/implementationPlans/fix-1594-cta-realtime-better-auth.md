@@ -38,4 +38,4 @@ None.
 
 ## Sign-off
 
-Status: approved 2026-10-19 (tap: #1594)
+Status: approved 2026-10-19 (tap: #1594); complete — shipped in #1599 (verified 2026-11-30)

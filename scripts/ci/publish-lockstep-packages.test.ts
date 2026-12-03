@@ -1,8 +1,12 @@
 import {describe, it} from "bun:test";
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {assert} from "chai";
 
+import {
+  parseCircleReleasePackageLists,
+  parseCircleReleasePackages,
+} from "../../website/scripts/docs-audit";
 import {PUBLISHED_PACKAGES} from "../check-license-coverage/lib";
 
 const repoRoot = join(import.meta.dir, "../..");
@@ -17,23 +21,54 @@ const dogfoodSkill = readFileSync(
   "utf8"
 );
 
+// Workspace packages npm should carry: not private and published with public access.
+const publicWorkspacePackages = (): string[] => {
+  const rootPackage = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as {
+    workspaces: string[] | {packages: string[]};
+  };
+  const workspaces = Array.isArray(rootPackage.workspaces)
+    ? rootPackage.workspaces
+    : rootPackage.workspaces.packages;
+  return workspaces
+    .filter((workspace) => existsSync(join(repoRoot, workspace, "package.json")))
+    .filter((workspace) => {
+      const pkg = JSON.parse(readFileSync(join(repoRoot, workspace, "package.json"), "utf8")) as {
+        private?: boolean;
+        publishConfig?: {access?: string};
+      };
+      return pkg.private !== true && pkg.publishConfig?.access === "public";
+    })
+    .sort();
+};
+
 describe("lockstep publish package lists", () => {
+  it("publishes and version-bumps every public workspace package in the CircleCI release", () => {
+    const lists = parseCircleReleasePackageLists(circleConfig);
+    assert.lengthOf(lists, 3, "compile, publish, and master version bump lists");
+    const expected = publicWorkspacePackages();
+    assert.include(expected, "cli");
+    for (const list of lists) {
+      assert.deepEqual(list, expected);
+    }
+    assert.deepEqual(parseCircleReleasePackages(circleConfig), expected);
+  });
+
   it("includes announcements in CircleCI tag publish and master version bump", () => {
     assert.include(circleConfig, "announcements");
     assert.match(
       circleConfig,
-      /api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb/
+      /api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli/
     );
   });
 
   it("includes create-terreno-app in CircleCI tag publish and master version bump", () => {
     assert.match(
       circleConfig,
-      /packages=\(\s*\n\s*api test blocks ui admin-backend admin-frontend admin-spa ai\s*\n\s*api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb\s*\n\s*\)/
+      /packages=\(\s*\n\s*api test blocks ui admin-backend admin-frontend admin-spa ai\s*\n\s*api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli\s*\n\s*\)/
     );
     assert.match(
       circleConfig,
-      /for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb; do/
+      /for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli; do/
     );
   });
 

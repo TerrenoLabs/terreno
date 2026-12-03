@@ -1,4 +1,5 @@
 import {describe, expect, it} from "bun:test";
+import {StyleSheet} from "react-native";
 
 import {Body} from "./Body";
 import {Text} from "./Text";
@@ -84,5 +85,18 @@ describe("Body", () => {
       </Body>
     );
     expect(toJSON()).toMatchSnapshot();
+  });
+
+  it("fills a parent with a set height so loading content is not collapsed on native", () => {
+    const {toJSON} = renderWithTheme(
+      <Body loading>
+        <Text>Behind the spinner</Text>
+      </Body>
+    );
+    const root = toJSON() as {children: {props: {style: unknown}}[]; props: {style: unknown}};
+    // The keyboard view and its content container both fill; without that the inner flex Box
+    // has an auto-height parent and native layout collapses it, hiding the children.
+    expect(StyleSheet.flatten(root.props.style as never)).toMatchObject({flex: 1});
+    expect(StyleSheet.flatten(root.children[0]?.props.style as never)).toMatchObject({flex: 1});
   });
 });

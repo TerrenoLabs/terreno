@@ -87,6 +87,12 @@ exports[`Body renders correctly with default props 1`] = `
   ],
   "props": {
     "behavior": "position",
+    "contentContainerStyle": {
+      "flex": 1,
+    },
+    "style": {
+      "flex": 1,
+    },
   },
   "type": "KeyboardAvoidingView",
 }
@@ -203,6 +209,12 @@ exports[`Body renders with scroll enabled 1`] = `
   ],
   "props": {
     "behavior": "position",
+    "contentContainerStyle": {
+      "flex": 1,
+    },
+    "style": {
+      "flex": 1,
+    },
   },
   "type": "KeyboardAvoidingView",
 }
@@ -305,6 +317,12 @@ exports[`Body renders with loading state 1`] = `
   ],
   "props": {
     "behavior": "position",
+    "contentContainerStyle": {
+      "flex": 1,
+    },
+    "style": {
+      "flex": 1,
+    },
   },
   "type": "KeyboardAvoidingView",
 }
@@ -397,6 +415,12 @@ exports[`Body renders with custom padding 1`] = `
   ],
   "props": {
     "behavior": "position",
+    "contentContainerStyle": {
+      "flex": 1,
+    },
+    "style": {
+      "flex": 1,
+    },
   },
   "type": "KeyboardAvoidingView",
 }
@@ -489,6 +513,12 @@ exports[`Body renders with custom height 1`] = `
   ],
   "props": {
     "behavior": "position",
+    "contentContainerStyle": {
+      "flex": 1,
+    },
+    "style": {
+      "flex": 1,
+    },
   },
   "type": "KeyboardAvoidingView",
 }
@@ -664,6 +694,12 @@ exports[`Body renders with keyboard avoiding by default 1`] = `
   ],
   "props": {
     "behavior": "position",
+    "contentContainerStyle": {
+      "flex": 1,
+    },
+    "style": {
+      "flex": 1,
+    },
   },
   "type": "KeyboardAvoidingView",
 }

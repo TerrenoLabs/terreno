@@ -35,6 +35,11 @@ export const Body = ({
   if (avoidKeyboard === false) {
     return renderBody();
   } else {
-    return <KeyboardAvoidingView behavior="position">{renderBody()}</KeyboardAvoidingView>;
+    return (
+      // The inner Box fills its parent with flex, so both of these views need a height to give it.
+      <KeyboardAvoidingView behavior="position" contentContainerStyle={{flex: 1}} style={{flex: 1}}>
+        {renderBody()}
+      </KeyboardAvoidingView>
+    );
   }
 };

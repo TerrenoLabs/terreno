@@ -19,4 +19,4 @@ tags:
 - assertVisible:
     text: ".*Enter your password.*"
 - assertVisible:
-    id: "login-screen-email-input"
+    id: "login-screen-password-input"

@@ -1,7 +1,7 @@
 import {describe, expect, it} from "bun:test";
 import {fireEvent} from "@testing-library/react-native";
 import type {ScaledSize} from "react-native";
-import {useWindowDimensions} from "react-native";
+import {StyleSheet, useWindowDimensions} from "react-native";
 
 import {MarkdownEditor} from "./MarkdownEditor";
 import {renderWithTheme} from "./test-utils";
@@ -106,6 +106,23 @@ describe("MarkdownEditor", () => {
     );
     expect(wide.getByTestId("editor")).toBeTruthy();
     restoreWide();
+  });
+
+  it("gives the panes a zero flex basis only when they sit side by side", () => {
+    const zeroBasisCount = (width: number): number => {
+      const restore = setWindowWidth(width);
+      const {UNSAFE_root} = renderWithTheme(
+        <MarkdownEditor onChange={(): void => {}} title="Notes" value="text" />
+      );
+      restore();
+      return UNSAFE_root.findAll(
+        (node) =>
+          typeof node.type === "string" && StyleSheet.flatten(node.props.style)?.flexBasis === 0
+      ).length;
+    };
+    // Stacked panes with a zero basis collapse to zero height on native and hide "Edit".
+    expect(zeroBasisCount(375)).toBe(0);
+    expect(zeroBasisCount(1024)).toBe(2);
   });
 
   it("clamps the editor row count for small max heights", () => {

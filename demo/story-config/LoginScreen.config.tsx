@@ -101,7 +101,7 @@ export const LoginScreenConfiguration: DemoConfiguration = {
     "Continue with email": {
       interactions: [
         {action: "expectText", value: "Enter your password"},
-        {action: "expectVisible", targetTestID: "login-screen-email-input"},
+        {action: "expectVisible", targetTestID: "login-screen-password-input"},
       ],
       description: "Password step after choosing a remembered email account.",
       render: () => <LoginScreenContinueEmail />,

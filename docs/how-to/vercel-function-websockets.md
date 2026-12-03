@@ -88,7 +88,7 @@ Vercel pins one connection to one Function instance for its lifetime, and Fluid 
 What that means for Terreno:
 
 - **Sync deltas work across instances.** Each instance runs its own MongoDB change-stream watchers, so a write on any instance reaches the sockets on every instance through the database. You pay for one set of watchers per instance.
-- **In-memory rooms and direct emits do not.** `socket.join` and `io.to(room).emit` reach only sockets on the same instance. Use a cross-instance Socket.IO adapter for those. `RealtimeApp` accepts `adapter: "redis"` with `redisUrl` (or `VALKEY_URL` / `REDIS_URL`), but it only logs the URL; it does not install an adapter. Install `@socket.io/redis-adapter` yourself and call `io.adapter(...)` on `realtimeApp.getIo()` (see `api/src/realtime/realtimeApp.ts`).
+- **Your own rooms and direct emits do not.** An app's own `socket.join` and `io.to(room).emit` reach only sockets on the same instance. Sync needs no adapter, but if your app uses rooms of its own, install a cross-instance Socket.IO adapter (for example `@socket.io/redis-adapter`) and attach it with `realtimeApp.getIo().adapter(...)`. `RealtimeApp`'s deprecated `adapter: "redis"` option attaches nothing. See [Running more than one instance](../explanation/local-first-data.md#running-more-than-one-instance).
 - **Presence, counters, and pub/sub** belong in Redis or MongoDB, not process memory.
 - **Old and new deployments overlap.** For up to one max duration after a deploy, old instances still serve sockets. Keep socket event shapes backward compatible across one deploy.
 

@@ -246,7 +246,7 @@ Supporting skills for every task: `terreno:terreno-backend-api`, `terreno:terren
   - Test skills: terreno-backend-tests
   - Verification: the commands listed under Cases.
 
-- [ ] **T9** — Document running more than one instance
+- [x] **T9** — Document running more than one instance
   - Depends on: T2, T3, T7 (describes what they ship)
   - Files: docs/explanation/local-first-data.md, docs/how-to/websocket-integration.md, docs/how-to/vercel-function-websockets.md, docs/how-to/deploy-backend-to-cloud-run.md
   - Criteria: `docs/explanation/local-first-data.md` gains a section "Running more than one instance" that states, in this order: every instance opens one change stream scoped to the synced collections; each instance emits deltas only to sockets connected to it, so no Socket.IO adapter is needed for sync or feature flags; sticky sessions are required when the polling transport is allowed; the 100 mutations per second budget (`api/src/sync/syncBatch.ts`) is counted per instance; resume tokens live in process memory, and a client that reconnects to another instance catches up through its cursor; an app's own `io.to(room).emit` reaches only local sockets unless it attaches an adapter with `getIo().adapter(...)`; a dedicated realtime role is possible by registering `RealtimeApp` only on some instances (the example gates it on `BACKEND_SERVICE`). The three how-to pages link to the section and no longer suggest an adapter is needed for sync (`vercel-function-websockets.md` line 91 is reworded to scope the adapter advice to an app's own rooms).

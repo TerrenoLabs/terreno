@@ -64,6 +64,36 @@ the driver's resume token (which advances even while the filtered stream sees no
 so no change is skipped or delivered twice. The handler still checks the sync registry for
 every event as a second guard.
 
+## Running more than one instance
+
+Sync runs on any number of API instances without shared state between them:
+
+1. **One change stream per instance.** Every instance with `RealtimeApp` opens its own change
+   stream, scoped to the synced collections as above. A write through any instance reaches
+   MongoDB, and every instance's stream sees it.
+2. **No Socket.IO adapter.** Each instance emits deltas only to the sockets connected to it.
+   Because every instance watches the same database, every connected client still gets every
+   delta it may read. Sync and feature-flag live updates need no Socket.IO adapter and no
+   Redis.
+3. **Sticky sessions when polling is allowed.** The default socket transports are polling
+   then WebSocket. Polling sends one session over several HTTP requests, which must reach the
+   same instance, so turn on session affinity at the load balancer (the Cloud Run module does).
+   Without it, pass `socketTransports: ["websocket"]` to `createSyncDb`.
+4. **The mutation budget is per instance.** The 100 mutations per second per user
+   (`MAX_SYNC_MUTATIONS_PER_SECOND` in `api/src/sync/syncBatch.ts`) is counted in each
+   process, so N instances allow up to N times that in the worst case. It protects one
+   process from a runaway client; a cluster-wide limit belongs in front of the app.
+5. **Resume tokens stay in process memory.** An instance resumes its own stream after an
+   error. A client that reconnects to a different instance does not need that token: it
+   catches up from its own sync cursor, as on any reconnect.
+6. **Your own rooms are local.** An app's own `io.to(room).emit(...)` reaches only sockets on
+   the same instance. To fan those out across instances, attach an adapter yourself with
+   `realtimeApp.getIo().adapter(...)`. `RealtimeApp`'s deprecated `adapter: "redis"` option
+   attaches nothing.
+7. **A dedicated realtime role is optional.** Register `RealtimeApp` only on the instances
+   that should hold sockets and run change streams. The example backend does this with
+   `BACKEND_SERVICE` (`websockets` or `all` registers it; any other value, such as `api`, does not).
+
 ## Tradeoffs
 
 **Gains:** instant UI, offline writes with a durable outbox, simpler screen code, and one write path on the server (sync and REST share `modelRouter`).

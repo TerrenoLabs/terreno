@@ -26,13 +26,15 @@ describe("demo app config", () => {
   });
 
   it("turns off the default focus highlight only in the test APK", () => {
-    expect(resolveConfig("true").plugins).toContain(withNoDefaultFocusHighlight);
-    expect(resolveConfig(undefined).plugins ?? []).not.toContain(withNoDefaultFocusHighlight);
+    const pluginsOf = (config: ExpoConfig): unknown[] => (config.plugins ?? []) as unknown[];
+    expect(pluginsOf(resolveConfig("true"))).toContain(withNoDefaultFocusHighlight);
+    expect(pluginsOf(resolveConfig(undefined))).not.toContain(withNoDefaultFocusHighlight);
   });
 
   it("writes defaultFocusHighlightEnabled=false into the app theme", async () => {
     const config = withNoDefaultFocusHighlight({name: "demo", slug: "demo"});
-    const mod = (config.mods?.android as {styles?: StylesMod} | undefined)?.styles;
+    const {mods} = config as {mods?: {android?: {styles?: StylesMod}}};
+    const mod = mods?.android?.styles;
     expect(mod).toBeDefined();
     const xml = {resources: {style: [{$: {name: "AppTheme", parent: "Theme.AppCompat"}, item: []}]}};
     const result = (await mod?.({modResults: xml} as never)) as {

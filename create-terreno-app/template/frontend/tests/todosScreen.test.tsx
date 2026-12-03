@@ -11,7 +11,7 @@ import {SafeAreaProvider} from "react-native-safe-area-context";
 import type {ReactTestInstance} from "react-test-renderer";
 import {setSyncDbReady} from "@/store/syncdb";
 
-import TodosScreen from "./index";
+import TodosScreen from "@/app/(tabs)/index";
 
 const SAFE_AREA_METRICS = {
   frame: {height: 844, width: 390, x: 0, y: 0},

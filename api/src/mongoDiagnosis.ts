@@ -5,7 +5,7 @@ export const DEPLOYMENT_BASELINE_URL =
 
 const PROBE_TIMEOUT_MS = 2000;
 
-export type MongoFailureKind = "standalone" | "wrongSetName" | "unreachable" | "unknown";
+type MongoFailureKind = "standalone" | "wrongSetName" | "unreachable" | "unknown";
 
 export interface MongoConnectionFailure {
   kind: MongoFailureKind;

@@ -79,6 +79,9 @@
     // Setting `entry` replaces Knip's default `{index,cli,main}` patterns for that
     // workspace, so those defaults are repeated wherever extra entries are added.
     ".": {
+      // scripts/ci/bootstrapAppCheck.test.ts parses the workflow with `yaml`, resolved from the
+      // catalog hoist rather than a root dependency.
+      "ignoreDependencies": ["yaml"],
       // Root `package.json` `test` is `bun run --filter '*' test:ci`, so the Bun plugin
       // never sees `scripts/**/*.test.ts` or `.github/scripts/**/*.test.ts`.
       "entry": [
@@ -404,7 +407,9 @@
       "bun": false,
       // Production-only (`!`) exceptions for dependencies statically imported from
       // src/index.ts. Default-mode Knip still detects genuinely unused dependencies.
+      // `mongodb-memory-server` is started by database.test.ts through the catalog hoist.
       "ignoreDependencies": [
+        "mongodb-memory-server",
         "@ai-sdk/google!",
         "@ai-sdk/google-vertex!",
         "@google-cloud/opentelemetry-cloud-trace-exporter!",
@@ -552,16 +557,22 @@
       "entry": [
         "{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "src/{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
-        "e2e/smoke.{ts,spec.ts}"
-      ]
+        "e2e/smoke.{ts,spec.ts}",
+        "e2e/devSmoke.ts"
+      ],
+      // Exercised by mongo.test.ts only; production code reaches it through ensureDevMongo.
+      "ignoreIssues": {"src/dev/mongo.ts": ["exports"]}
     },
     "create-terreno-app": {
       "entry": [
         "{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "src/{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "e2e/smoke.{ts,spec.ts}",
+        "e2e/template.ts",
         "scripts/buildTemplate.ts"
-      ]
+      ],
+      // e2e/template.ts spawns `terreno dev` from the workspace cli.
+      "ignoreBinaries": ["dev"]
     },
     // The scaffold's backend source, linted and typechecked here and bundled by buildTemplate.ts.
     // It is generated into new apps, not imported, so every source file is an entry: the app's
@@ -578,6 +589,8 @@
     "create-terreno-app/template/frontend": {
       "entry": [
         "app/**/*.tsx!",
+        "e2e/**/*.ts",
+        "tests/**/*.{ts,tsx}",
         "constants/**/*.ts!",
         "lib/**/*.ts!",
         "minimal/**/*.tsx!",
@@ -594,7 +607,8 @@
         "expo-updates",
         "jspdf",
         "lodash",
-        "luxon"
+        "luxon",
+        "react-test-renderer"
       ]
     },
     "website": {

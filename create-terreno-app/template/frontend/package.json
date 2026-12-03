@@ -12,6 +12,7 @@
     "better-auth": "catalog:",
     "expo": "catalog:",
     "expo-constants": "catalog:",
+    "expo-font": "catalog:",
     "expo-network": "catalog:",
     "expo-router": "catalog:",
     "expo-secure-store": "catalog:",

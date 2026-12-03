@@ -50,7 +50,7 @@ const lineSplitter = (
   };
 };
 
-export const spawnProcess = ({command, cwd, env, onLine}: SpawnOptions): SpawnedProcess => {
+const spawnProcess = ({command, cwd, env, onLine}: SpawnOptions): SpawnedProcess => {
   const [file, ...args] = command;
   const child = nodeSpawn(file as string, args, {cwd, env, stdio: ["ignore", "pipe", "pipe"]});
   const splitters = [lineSplitter(onLine), lineSplitter(onLine)];

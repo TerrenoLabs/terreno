@@ -60,7 +60,7 @@ const EXPECTED_PATHS = [
   "frontend/app/(tabs)/admin/configuration.tsx",
   "frontend/app/(tabs)/admin/index.tsx",
   "frontend/app/(tabs)/index.tsx",
-  "frontend/app/(tabs)/index.test.tsx",
+  "frontend/tests/todosScreen.test.tsx",
   "frontend/bunfig.toml",
   "frontend/e2e/helpers/login.ts",
   "frontend/e2e/todos.spec.ts",

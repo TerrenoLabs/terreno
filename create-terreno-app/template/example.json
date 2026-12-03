@@ -4,7 +4,7 @@
     "backend/src/api/todos.ts",
     "backend/src/models/todo.ts",
     "backend/src/types/models/todoTypes.ts",
-    "frontend/app/(tabs)/index.test.tsx",
+    "frontend/tests/todosScreen.test.tsx",
     "frontend/e2e/todos.spec.ts",
     "frontend/store/syncDbSdk.ts"
   ],

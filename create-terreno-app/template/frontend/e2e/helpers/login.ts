@@ -1,7 +1,7 @@
 import type {Page} from "@playwright/test";
 
 // The user `terreno dev` seeds into a managed database (T3).
-export const SEEDED_USER = {email: "test@example.com", password: "testpassword123"};
+const SEEDED_USER = {email: "test@example.com", password: "testpassword123"};
 
 /** Signs in through the login screen and waits for the Todos screen. */
 export const loginAs = async (page: Page, user = SEEDED_USER): Promise<void> => {

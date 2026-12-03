@@ -14,9 +14,9 @@ const DEFAULT_SET_NAME = "rs0";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const ALREADY_INITIALIZED = 23;
 
-export type MongoKind = "replicaSet" | "standalone" | "unreachable" | "wrongSetName";
+type MongoKind = "replicaSet" | "standalone" | "unreachable" | "wrongSetName";
 
-export interface MongoProbe {
+interface MongoProbe {
   kind: MongoKind;
   setName?: string;
 }

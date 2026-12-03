@@ -1,4 +1,4 @@
-import {afterEach, describe, expect, test} from "bun:test";
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
@@ -69,8 +69,22 @@ describe("getUpgradeGuideMarkdown", () => {
 
 describe("updateNotes help", () => {
   const previousDocsDir = process.env.TERRENO_MCP_DOCS_DIR;
+  const previousProjectRoot = process.env.TERRENO_PROJECT_ROOT;
+  // An empty project root: no app.json, so help search sends no appVersion unless a test sets it.
+  const emptyProjectRoot = join("/tmp", `terreno-mcp-help-empty-root-${Date.now()}`);
+  mkdirSync(emptyProjectRoot, {recursive: true});
+
+  beforeEach(() => {
+    process.env.TERRENO_PROJECT_ROOT = emptyProjectRoot;
+  });
 
   afterEach(() => {
+    if (previousProjectRoot) {
+      process.env.TERRENO_PROJECT_ROOT = previousProjectRoot;
+    } else {
+      delete process.env.TERRENO_PROJECT_ROOT;
+    }
+    delete process.env.TERRENO_HELP_APP_VERSION;
     if (previousDocsDir) {
       process.env.TERRENO_MCP_DOCS_DIR = previousDocsDir;
     } else {
@@ -343,5 +357,45 @@ describe("updateNotes help", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+  test("sends the app's expo.version as appVersion when the project has one", async () => {
+    const projectRoot = join("/tmp", `terreno-mcp-help-app-${Date.now()}`);
+    mkdirSync(join(projectRoot, "frontend"), {recursive: true});
+    mkdirSync(join(projectRoot, "backend"), {recursive: true});
+    writeFileSync(
+      join(projectRoot, "package.json"),
+      JSON.stringify({workspaces: ["frontend", "backend"]})
+    );
+    writeFileSync(join(projectRoot, "frontend", "package.json"), "{}");
+    writeFileSync(join(projectRoot, "backend", "package.json"), "{}");
+    writeFileSync(
+      join(projectRoot, "frontend", "app.json"),
+      JSON.stringify({expo: {version: "2.4.0"}})
+    );
+    process.env.TERRENO_PROJECT_ROOT = projectRoot;
+    process.env.TERRENO_HELP_API_URL = "http://localhost:4000";
+
+    const originalFetch = globalThis.fetch;
+    const requested: string[] = [];
+    globalThis.fetch = fakeFetch(async (input) => {
+      requested.push(String(input));
+      if (String(input).includes("/help/search")) {
+        return new Response(JSON.stringify({data: []}), {status: 200});
+      }
+      return new Response(JSON.stringify({data: {id: "n1"}}), {status: 200});
+    });
+    try {
+      await searchUpdateNotes({queries: ["billing"], source: "announcement"});
+      await getUpdateNote({id: "announcement:n1"});
+      process.env.TERRENO_HELP_APP_VERSION = "3.0.0-beta.1";
+      await getUpdateNote({id: "announcement:n1", includeArchived: true});
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    expect(requested).toEqual([
+      "http://localhost:4000/announcements/help/search?limit=10&appVersion=2.4.0&q=billing",
+      "http://localhost:4000/announcements/help/n1?appVersion=2.4.0",
+      "http://localhost:4000/announcements/help/n1?includeArchived=true&appVersion=3.0.0-beta.1",
+    ]);
   });
 });

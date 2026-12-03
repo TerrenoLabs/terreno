@@ -105,7 +105,9 @@ When an announcement has `minAppVersion` set:
 
 - `?appVersion=2.3.9` hides the item when `minAppVersion` is `2.4.0`
 - `?appVersion=2.4.0` (or higher) shows it; comparison follows semver precedence, so `2.10.0` > `2.9.0` and `2.4.0-rc.1` < `2.4.0`
-- omitting `appVersion`, or sending a value that is not semver, **hides** gated items. Unlike `version`, this gate fails closed: a client that reports no app version predates the gate and does not have the feature
+- on pending, feed, and the acknowledge / impression / click actions, omitting `appVersion` or sending a value that is not semver **hides** gated items. Unlike `version`, this gate fails closed: a client that reports no app version predates the gate and does not have the feature
+
+Help routes (`/help/search`, `/help/:id`) are the exception: without `appVersion` they answer as if the caller runs the latest release, so support tools and the MCP server that cannot tell the user's app version still find every note.
 
 Announcements without `minAppVersion` are unaffected. `minAppVersion` must be semver; the API returns **400** otherwise.
 
@@ -172,6 +174,9 @@ Set these environment variables on the MCP server to include live announcements:
 |----------|-------------|
 | `TERRENO_HELP_API_URL` | Backend base URL (e.g. `http://localhost:4000`) |
 | `TERRENO_HELP_API_TOKEN` | Optional Bearer token for authenticated help routes |
+| `TERRENO_HELP_APP_VERSION` | Optional app version sent as `appVersion`. Without it, the tools read `expo.version` from the project's frontend `app.json` (or a root `app.json`); when neither exists they send none |
+
+Help routes treat a missing `appVersion` as the latest release: notes with a `minAppVersion` stay searchable. With `appVersion`, notes above that version are hidden, as in the feed.
 
 ## Consumer UI
 

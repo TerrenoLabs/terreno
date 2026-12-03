@@ -8,8 +8,29 @@ import {
   matchAudienceByType,
   parseQueryVersion,
   passesClientVersion,
+  passesMinBuildNumber,
 } from "./pending";
 import type {AcknowledgementPolicy, AnnouncementDocument, MatchAudienceFunction} from "./types";
+
+/**
+ * Help callers (MCP, CLI, support tools) often do not know the user's app version. Without
+ * `appVersion` they are treated as running the latest release, so gated notes stay searchable;
+ * with it, notes above that version are hidden like in the feed.
+ */
+const passesHelpVersion = ({
+  announcement,
+  appVersion,
+  queryVersion,
+}: {
+  announcement: AnnouncementDocument;
+  appVersion?: string;
+  queryVersion?: number;
+}): boolean => {
+  if (appVersion === undefined) {
+    return passesMinBuildNumber({announcement, queryVersion});
+  }
+  return passesClientVersion({announcement, appVersion, queryVersion});
+};
 
 const defaultIsStaff = (user: unknown): boolean => (user as {admin?: boolean}).admin === true;
 
@@ -107,7 +128,7 @@ export const registerAnnouncementHelpRoutes = ({
         if (!isAnnouncementHelpVisible(doc)) {
           continue;
         }
-        if (!passesClientVersion({announcement: doc, appVersion, queryVersion})) {
+        if (!passesHelpVersion({announcement: doc, appVersion, queryVersion})) {
           continue;
         }
         const matchesAudience = await matchesAnnouncementAudience(user, doc);
@@ -148,7 +169,7 @@ export const registerAnnouncementHelpRoutes = ({
       if (!isAnnouncementHelpVisible(announcement)) {
         throw new APIError({status: 404, title: "Update note not found"});
       }
-      if (!passesClientVersion({announcement, appVersion, queryVersion})) {
+      if (!passesHelpVersion({announcement, appVersion, queryVersion})) {
         throw new APIError({status: 404, title: "Update note not found"});
       }
       const matchesAudience = await matchesAnnouncementAudience(user, announcement);

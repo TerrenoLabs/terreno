@@ -772,6 +772,10 @@ describe("AnnouncementsApp", () => {
       .expect(404);
 
     await helpAgent.get(`/announcements/help/${upcoming._id}?appVersion=2.4.0`).expect(404);
+    // Help callers that cannot tell the app version are treated as running the latest release.
+    await helpAgent.get(`/announcements/help/${upcoming._id}`).expect(200);
+    const searchLatest = await helpAgent.get("/announcements/help/search?q=2.5.0").expect(200);
+    assert.strictEqual(searchLatest.body.total, 1);
     await helpAgent.get(`/announcements/help/${upcoming._id}?appVersion=2.5.0`).expect(200);
     const search = await helpAgent
       .get("/announcements/help/search?q=2.5.0&appVersion=2.4.0")

@@ -82,7 +82,7 @@ The announcement model's numeric `version` is server-managed content revision me
 
 ## Example pack
 
-`example-backend/announcements/releases/1.14.0/` is a complete pack with a required staff modal, a patient banner, and a changelog feed item. The example backend ships a loader that parses the pack, validates it with `announcementReleaseImportSchema`, and prints or uploads the JSON body:
+`example-backend/announcements/releases/1.14.0/` is a complete pack with a required staff modal, a patient banner, and a changelog feed item. Its defaults set `minAppVersion: "1.0.0"` because the example app ships as `expo.version` `1.0.0`; without it, `release.version` would hide the notes until the app reaches `1.14.0`. The example backend ships a loader that parses the pack, validates it with `announcementReleaseImportSchema`, and prints or uploads the JSON body:
 
 ```bash
 cd example-backend

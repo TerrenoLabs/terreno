@@ -7,6 +7,7 @@ import {type ModelRouterOptions, modelRouter} from "./api";
 import {type UserModel as AuthUserModel, addAuthRoutes, setupAuth} from "./auth";
 import {apiUnauthorizedMiddleware} from "./errors";
 import {OwnerQueryFilter, Permissions} from "./permissions";
+import {isDeletedPlugin} from "./plugins";
 import {authAsUser, type Food, FoodModel, getBaseServer, setupDb, UserModel} from "./tests";
 
 // A sort field whose getter changes the stored type: the range must use the stored number.
@@ -19,6 +20,13 @@ const scoreSchema = new mongoose.Schema({
   },
 });
 const CursorScoreModel = mongoose.model("CursorScore", scoreSchema);
+
+// A soft-delete model: isDeletedPlugin hides deleted rows unless the filter names `deleted`.
+const softSchema = new mongoose.Schema<{deleted?: boolean; title?: string}>({
+  title: {description: "The title", type: String},
+});
+softSchema.plugin(isDeletedPlugin);
+const CursorSoftModel = mongoose.model("CursorSoft", softSchema);
 
 type Doc = {_id: string; name?: string; calories?: number};
 
@@ -497,6 +505,26 @@ describe("cursor pagination", () => {
     }
     const pages = await walk(supertest(app), "pagination=cursor&limit=1&sort=score", "/scores");
     expect(idsOf(pages)).toEqual(ids);
+  });
+
+  it("walks every page of a list that asks for deleted rows", async () => {
+    await CursorSoftModel.collection.deleteMany({});
+    app.use(
+      "/soft",
+      modelRouter(CursorSoftModel, {
+        allowAnonymous: true,
+        permissions: {create: [], delete: [], list: [Permissions.IsAny], read: [], update: []},
+        queryFields: ["deleted"],
+      } as unknown as ModelRouterOptions<unknown>)
+    );
+    app.use(apiUnauthorizedMiddleware);
+    const deletedIds: string[] = [];
+    for (const title of ["a", "b", "c"]) {
+      deletedIds.push(String((await CursorSoftModel.create({deleted: true, title}))._id));
+    }
+    await CursorSoftModel.create({title: "live"});
+    const pages = await walk(supertest(app), "pagination=cursor&limit=1&deleted=true", "/soft");
+    expect(idsOf(pages)).toEqual(deletedIds);
   });
 
   describe("OwnerQueryFilter router", () => {

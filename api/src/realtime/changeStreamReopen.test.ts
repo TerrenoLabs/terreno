@@ -322,6 +322,47 @@ describe("change stream reopen on registry change", () => {
     ).toHaveLength(1);
   }, 10_000);
 
+  it("ignores a change event from a replaced stream", async () => {
+    const LateModel = makeModel("ReopenStaleChangeC");
+    register(ModelA, "/reopenA");
+    watcher.startChangeStreamWatcher(createMockIo().io, {}, true);
+    register(ModelB, "/reopenB");
+    await waitUntil(() => watchSpy.mock.calls.length === 2, {label: "the first reopen"});
+
+    streams[1].emit("change", {_id: {_data: "live-token"}, operationType: "invalidate"});
+    // A buffered event from the replaced stream arrives after the live one.
+    streams[0].emit("change", {_id: {_data: "stale-token"}, operationType: "invalidate"});
+
+    register(LateModel, "/reopenStaleChangeC");
+    await waitUntil(() => watchSpy.mock.calls.length === 3, {label: "the second reopen"});
+
+    expect(optionsOf([watchSpy.mock.calls[2]]).resumeAfter).toEqual({_data: "live-token"});
+  });
+
+  it("ignores a history-lost error from a replaced stream", async () => {
+    const LateModel = makeModel("ReopenStaleErrorC");
+    const {emitted, io} = createMockIo();
+    register(ModelA, "/reopenA");
+    watcher.startChangeStreamWatcher(io, {}, true);
+    register(ModelB, "/reopenB");
+    await waitUntil(() => watchSpy.mock.calls.length === 2, {label: "the first reopen"});
+    streams[1].emit("change", {_id: {_data: "live-token"}, operationType: "invalidate"});
+
+    const rejection = Object.assign(new Error("resume point may no longer be in the oplog"), {
+      code: 286,
+      codeName: "ChangeStreamHistoryLost",
+    });
+    streams[0].emit("error", rejection);
+    await drain();
+
+    expect(emitted.filter((entry) => entry.args[0] === watcher.SYNC_RESYNC_EVENT)).toHaveLength(0);
+    expect(watchSpy).toHaveBeenCalledTimes(2);
+
+    register(LateModel, "/reopenStaleErrorC");
+    await waitUntil(() => watchSpy.mock.calls.length === 3, {label: "the second reopen"});
+    expect(optionsOf([watchSpy.mock.calls[2]]).resumeAfter).toEqual({_data: "live-token"});
+  });
+
   it("logs no 'Change stream closed' warning and schedules no backoff on a registry reopen", async () => {
     const warnSpy = spyOn(logger, "warn");
     try {

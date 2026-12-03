@@ -128,6 +128,18 @@ export const addPopulateToQuery = (
 const PAGINATION_QUERY_PARAMS = ["after", "limit", "page", "pagination", "sort", "totalMode"];
 
 /** Cursor mode is on with `pagination=cursor` or a non-empty `after`. */
+/**
+ * Adds a clause to a list filter while keeping its top-level keys, so query plugins that read
+ * them (`isDeletedPlugin` checks `deleted`) still see what the caller asked for.
+ */
+const withAndClause = (
+  base: Record<string, unknown>,
+  clause: Record<string, unknown>
+): Record<string, unknown> => ({
+  ...base,
+  $and: [...(Array.isArray(base.$and) ? base.$and : []), clause],
+});
+
 const isListCursorRequest = (query: Request["query"]): boolean =>
   query.pagination === "cursor" || (typeof query.after === "string" && query.after !== "");
 
@@ -1159,9 +1171,10 @@ const _buildModelRouter = <T>(
         const anchor =
           anchorId === undefined
             ? null
-            : ((await findOneOrNoneFor(model, {
-                $and: [query, {_id: anchorId}],
-              } as never)) as Document | null);
+            : ((await findOneOrNoneFor(
+                model,
+                withAndClause(query, {_id: anchorId}) as never
+              )) as Document | null);
         if (!anchor) {
           throw new BadRequestError({
             code: "invalid-cursor",
@@ -1170,24 +1183,22 @@ const _buildModelRouter = <T>(
             title: "Invalid cursor",
           });
         }
-        findQuery = {
-          $and: [
-            query,
-            buildCursorFilter({
-              anchorId: anchor._id,
-              anchorSortValue:
-                cursorSort.field === "_id"
-                  ? anchor._id
-                  : cursorSortValue(
-                      // The stored value, not a getter's transform of it, bounds the range.
-                      anchor.get(cursorSort.field, null, {getters: false}),
-                      cursorSort.field
-                    ),
-              direction: cursorSort.direction,
-              sortField: cursorSort.field,
-            }),
-          ],
-        };
+        findQuery = withAndClause(
+          query,
+          buildCursorFilter({
+            anchorId: anchor._id,
+            anchorSortValue:
+              cursorSort.field === "_id"
+                ? anchor._id
+                : cursorSortValue(
+                    // The stored value, not a getter's transform of it, bounds the range.
+                    anchor.get(cursorSort.field, null, {getters: false}),
+                    cursorSort.field
+                  ),
+            direction: cursorSort.direction,
+            sortField: cursorSort.field,
+          })
+        );
       }
 
       let builtQuery = model.find(findQuery).limit(limit + 1);

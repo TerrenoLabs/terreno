@@ -857,6 +857,11 @@ const openChangeStream = ({
     stream.on("error", () => markOpened());
 
     stream.on("change", async (rawChange: ChangeStreamDocument) => {
+      if (generation !== watcherGeneration || watcherStopped) {
+        // A replaced stream can still deliver buffered events; the new stream owns the
+        // resume token and the deltas from here on.
+        return;
+      }
       try {
         // Task 9.16: record the resume token FIRST, for every delivered change, including ones
         // the handler then skips. captureResumeToken prefers the driver's token on reopen,
@@ -918,6 +923,10 @@ const openChangeStream = ({
     stream.on("error", (err: Error) => {
       Sentry.captureException(err);
       logger.error(`[realtime] Change stream error: ${err?.message || err}`);
+      if (generation !== watcherGeneration || watcherStopped) {
+        // A replaced stream's error must not clear the live token or send a resync hint.
+        return;
+      }
       if (isHistoryLostError(err)) {
         // The oplog no longer contains the resume point, so the gap can never be replayed.
         // Reopen from NOW and tell clients to re-bootstrap: their cursors may sit below

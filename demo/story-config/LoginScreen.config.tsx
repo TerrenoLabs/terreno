@@ -99,6 +99,8 @@ export const LoginScreenConfiguration: DemoConfiguration = {
       render: () => <LoginScreenEditAccounts />,
     },
     "Continue with email": {
+      androidExcludeReason:
+        "Autofocuses the password field on open, so the soft keyboard races the screenshot.",
       interactions: [
         {action: "expectText", value: "Enter your password"},
         {action: "expectVisible", targetTestID: "login-screen-password-input"},

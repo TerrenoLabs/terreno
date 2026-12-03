@@ -104,3 +104,25 @@ export const defaultDemoMajor = ({
 export const demoVersionOptions = (manifest: DemoVersionManifest): DemoVersionOption[] => {
   return manifest.versions.map((version) => ({label: version.label, value: String(version.major)}));
 };
+
+/**
+ * The same page on another major's deploy. Each major is its own host, so the current path,
+ * query, and hash carry over onto the target's origin.
+ */
+export const versionPageUrl = ({
+  hash = "",
+  pathname = "/",
+  search = "",
+  targetUrl,
+}: {
+  hash?: string;
+  pathname?: string;
+  search?: string;
+  targetUrl: string;
+}): string => {
+  const url = new URL(targetUrl);
+  url.pathname = pathname;
+  url.search = search;
+  url.hash = hash;
+  return url.toString();
+};

@@ -19,38 +19,23 @@ exports[`Body renders correctly with default props 1`] = `
                     {
                       "$$typeof": Symbol(react.test.json),
                       "children": [
-                        {
-                          "$$typeof": Symbol(react.test.json),
-                          "children": [
-                            "Body content",
-                          ],
-                          "props": {
-                            "numberOfLines": 0,
-                            "selectable": undefined,
-                            "style": {
-                              "color": "#1C1C1C",
-                              "fontFamily": "text-regular",
-                              "fontSize": 14,
-                              "textAlign": "left",
-                            },
-                            "testID": undefined,
-                          },
-                          "type": "Text",
-                        },
+                        "Body content",
                       ],
-                      "props": {},
-                      "type": "View",
+                      "props": {
+                        "numberOfLines": 0,
+                        "selectable": undefined,
+                        "style": {
+                          "color": "#1C1C1C",
+                          "fontFamily": "text-regular",
+                          "fontSize": 14,
+                          "textAlign": "left",
+                        },
+                        "testID": undefined,
+                      },
+                      "type": "Text",
                     },
                   ],
-                  "props": {
-                    "onPointerEnter": [Function: AsyncFunction],
-                    "onPointerLeave": [Function: AsyncFunction],
-                    "style": {
-                      "height": "100%",
-                      "padding": 24,
-                    },
-                    "testID": undefined,
-                  },
+                  "props": {},
                   "type": "View",
                 },
               ],
@@ -59,6 +44,7 @@ exports[`Body renders correctly with default props 1`] = `
                 "onPointerLeave": [Function: AsyncFunction],
                 "style": {
                   "height": "100%",
+                  "padding": 24,
                 },
                 "testID": undefined,
               },
@@ -66,31 +52,30 @@ exports[`Body renders correctly with default props 1`] = `
             },
           ],
           "props": {
+            "onPointerEnter": [Function: AsyncFunction],
+            "onPointerLeave": [Function: AsyncFunction],
             "style": {
-              "display": "flex",
-              "flex": 1,
+              "height": "100%",
             },
+            "testID": undefined,
           },
-          "type": "SafeAreaView",
+          "type": "View",
         },
       ],
       "props": {
-        "behavior": "padding",
-        "keyboardVerticalOffset": undefined,
         "style": {
           "display": "flex",
           "flex": 1,
         },
       },
-      "type": "KeyboardAvoidingView",
+      "type": "SafeAreaView",
     },
   ],
   "props": {
-    "behavior": "position",
-    "contentContainerStyle": {
-      "flex": 1,
-    },
+    "behavior": "padding",
+    "keyboardVerticalOffset": undefined,
     "style": {
+      "display": "flex",
       "flex": 1,
     },
   },
@@ -120,139 +105,7 @@ exports[`Body renders with scroll enabled 1`] = `
                         {
                           "$$typeof": Symbol(react.test.json),
                           "children": [
-                            {
-                              "$$typeof": Symbol(react.test.json),
-                              "children": [
-                                "Scrollable content",
-                              ],
-                              "props": {
-                                "numberOfLines": 0,
-                                "selectable": undefined,
-                                "style": {
-                                  "color": "#1C1C1C",
-                                  "fontFamily": "text-regular",
-                                  "fontSize": 14,
-                                  "textAlign": "left",
-                                },
-                                "testID": undefined,
-                              },
-                              "type": "Text",
-                            },
-                          ],
-                          "props": {},
-                          "type": "View",
-                        },
-                      ],
-                      "props": {
-                        "onPointerEnter": [Function: AsyncFunction],
-                        "onPointerLeave": [Function: AsyncFunction],
-                        "style": {
-                          "height": "100%",
-                          "padding": 24,
-                        },
-                        "testID": undefined,
-                      },
-                      "type": "View",
-                    },
-                  ],
-                  "props": {
-                    "onPointerEnter": [Function: AsyncFunction],
-                    "onPointerLeave": [Function: AsyncFunction],
-                    "style": {
-                      "height": "100%",
-                    },
-                    "testID": undefined,
-                  },
-                  "type": "View",
-                },
-              ],
-              "props": {
-                "contentContainerStyle": {
-                  "alignContent": undefined,
-                  "alignItems": undefined,
-                  "justifyContent": undefined,
-                },
-                "horizontal": false,
-                "keyboardShouldPersistTaps": "handled",
-                "nestedScrollEnabled": true,
-                "onScroll": [Function],
-                "ref": {
-                  "current": null,
-                },
-                "scrollEventThrottle": 50,
-                "style": {
-                  "height": "100%",
-                },
-              },
-              "type": "ScrollView",
-            },
-          ],
-          "props": {
-            "style": {
-              "display": "flex",
-              "flex": 1,
-            },
-          },
-          "type": "SafeAreaView",
-        },
-      ],
-      "props": {
-        "behavior": "padding",
-        "keyboardVerticalOffset": undefined,
-        "style": {
-          "display": "flex",
-          "flex": 1,
-        },
-      },
-      "type": "KeyboardAvoidingView",
-    },
-  ],
-  "props": {
-    "behavior": "position",
-    "contentContainerStyle": {
-      "flex": 1,
-    },
-    "style": {
-      "flex": 1,
-    },
-  },
-  "type": "KeyboardAvoidingView",
-}
-`;
-
-exports[`Body renders with loading state 1`] = `
-{
-  "$$typeof": Symbol(react.test.json),
-  "children": [
-    {
-      "$$typeof": Symbol(react.test.json),
-      "children": [
-        {
-          "$$typeof": Symbol(react.test.json),
-          "children": [
-            {
-              "$$typeof": Symbol(react.test.json),
-              "children": [
-                {
-                  "$$typeof": Symbol(react.test.json),
-                  "children": [
-                    {
-                      "$$typeof": Symbol(react.test.json),
-                      "children": null,
-                      "props": {
-                        "accessibilityLabel": "Loading",
-                        "color": "#1C1C1C",
-                        "size": "large",
-                      },
-                      "type": "ActivityIndicator",
-                    },
-                    {
-                      "$$typeof": Symbol(react.test.json),
-                      "children": [
-                        {
-                          "$$typeof": Symbol(react.test.json),
-                          "children": [
-                            "Content",
+                            "Scrollable content",
                           ],
                           "props": {
                             "numberOfLines": 0,
@@ -296,31 +149,133 @@ exports[`Body renders with loading state 1`] = `
             },
           ],
           "props": {
+            "contentContainerStyle": {
+              "alignContent": undefined,
+              "alignItems": undefined,
+              "justifyContent": undefined,
+            },
+            "horizontal": false,
+            "keyboardShouldPersistTaps": "handled",
+            "nestedScrollEnabled": true,
+            "onScroll": [Function],
+            "ref": {
+              "current": null,
+            },
+            "scrollEventThrottle": 50,
             "style": {
-              "display": "flex",
-              "flex": 1,
+              "height": "100%",
             },
           },
-          "type": "SafeAreaView",
+          "type": "ScrollView",
         },
       ],
       "props": {
-        "behavior": "padding",
-        "keyboardVerticalOffset": undefined,
         "style": {
           "display": "flex",
           "flex": 1,
         },
       },
-      "type": "KeyboardAvoidingView",
+      "type": "SafeAreaView",
     },
   ],
   "props": {
-    "behavior": "position",
-    "contentContainerStyle": {
+    "behavior": "padding",
+    "keyboardVerticalOffset": undefined,
+    "style": {
+      "display": "flex",
       "flex": 1,
     },
+  },
+  "type": "KeyboardAvoidingView",
+}
+`;
+
+exports[`Body renders with loading state 1`] = `
+{
+  "$$typeof": Symbol(react.test.json),
+  "children": [
+    {
+      "$$typeof": Symbol(react.test.json),
+      "children": [
+        {
+          "$$typeof": Symbol(react.test.json),
+          "children": [
+            {
+              "$$typeof": Symbol(react.test.json),
+              "children": [
+                {
+                  "$$typeof": Symbol(react.test.json),
+                  "children": null,
+                  "props": {
+                    "accessibilityLabel": "Loading",
+                    "color": "#1C1C1C",
+                    "size": "large",
+                  },
+                  "type": "ActivityIndicator",
+                },
+                {
+                  "$$typeof": Symbol(react.test.json),
+                  "children": [
+                    {
+                      "$$typeof": Symbol(react.test.json),
+                      "children": [
+                        "Content",
+                      ],
+                      "props": {
+                        "numberOfLines": 0,
+                        "selectable": undefined,
+                        "style": {
+                          "color": "#1C1C1C",
+                          "fontFamily": "text-regular",
+                          "fontSize": 14,
+                          "textAlign": "left",
+                        },
+                        "testID": undefined,
+                      },
+                      "type": "Text",
+                    },
+                  ],
+                  "props": {},
+                  "type": "View",
+                },
+              ],
+              "props": {
+                "onPointerEnter": [Function: AsyncFunction],
+                "onPointerLeave": [Function: AsyncFunction],
+                "style": {
+                  "height": "100%",
+                  "padding": 24,
+                },
+                "testID": undefined,
+              },
+              "type": "View",
+            },
+          ],
+          "props": {
+            "onPointerEnter": [Function: AsyncFunction],
+            "onPointerLeave": [Function: AsyncFunction],
+            "style": {
+              "height": "100%",
+            },
+            "testID": undefined,
+          },
+          "type": "View",
+        },
+      ],
+      "props": {
+        "style": {
+          "display": "flex",
+          "flex": 1,
+        },
+      },
+      "type": "SafeAreaView",
+    },
+  ],
+  "props": {
+    "behavior": "padding",
+    "keyboardVerticalOffset": undefined,
     "style": {
+      "display": "flex",
       "flex": 1,
     },
   },
@@ -347,38 +302,23 @@ exports[`Body renders with custom padding 1`] = `
                     {
                       "$$typeof": Symbol(react.test.json),
                       "children": [
-                        {
-                          "$$typeof": Symbol(react.test.json),
-                          "children": [
-                            "Content",
-                          ],
-                          "props": {
-                            "numberOfLines": 0,
-                            "selectable": undefined,
-                            "style": {
-                              "color": "#1C1C1C",
-                              "fontFamily": "text-regular",
-                              "fontSize": 14,
-                              "textAlign": "left",
-                            },
-                            "testID": undefined,
-                          },
-                          "type": "Text",
-                        },
+                        "Content",
                       ],
-                      "props": {},
-                      "type": "View",
+                      "props": {
+                        "numberOfLines": 0,
+                        "selectable": undefined,
+                        "style": {
+                          "color": "#1C1C1C",
+                          "fontFamily": "text-regular",
+                          "fontSize": 14,
+                          "textAlign": "left",
+                        },
+                        "testID": undefined,
+                      },
+                      "type": "Text",
                     },
                   ],
-                  "props": {
-                    "onPointerEnter": [Function: AsyncFunction],
-                    "onPointerLeave": [Function: AsyncFunction],
-                    "style": {
-                      "height": "100%",
-                      "padding": 64,
-                    },
-                    "testID": undefined,
-                  },
+                  "props": {},
                   "type": "View",
                 },
               ],
@@ -387,6 +327,7 @@ exports[`Body renders with custom padding 1`] = `
                 "onPointerLeave": [Function: AsyncFunction],
                 "style": {
                   "height": "100%",
+                  "padding": 64,
                 },
                 "testID": undefined,
               },
@@ -394,31 +335,30 @@ exports[`Body renders with custom padding 1`] = `
             },
           ],
           "props": {
+            "onPointerEnter": [Function: AsyncFunction],
+            "onPointerLeave": [Function: AsyncFunction],
             "style": {
-              "display": "flex",
-              "flex": 1,
+              "height": "100%",
             },
+            "testID": undefined,
           },
-          "type": "SafeAreaView",
+          "type": "View",
         },
       ],
       "props": {
-        "behavior": "padding",
-        "keyboardVerticalOffset": undefined,
         "style": {
           "display": "flex",
           "flex": 1,
         },
       },
-      "type": "KeyboardAvoidingView",
+      "type": "SafeAreaView",
     },
   ],
   "props": {
-    "behavior": "position",
-    "contentContainerStyle": {
-      "flex": 1,
-    },
+    "behavior": "padding",
+    "keyboardVerticalOffset": undefined,
     "style": {
+      "display": "flex",
       "flex": 1,
     },
   },
@@ -445,38 +385,23 @@ exports[`Body renders with custom height 1`] = `
                     {
                       "$$typeof": Symbol(react.test.json),
                       "children": [
-                        {
-                          "$$typeof": Symbol(react.test.json),
-                          "children": [
-                            "Content",
-                          ],
-                          "props": {
-                            "numberOfLines": 0,
-                            "selectable": undefined,
-                            "style": {
-                              "color": "#1C1C1C",
-                              "fontFamily": "text-regular",
-                              "fontSize": 14,
-                              "textAlign": "left",
-                            },
-                            "testID": undefined,
-                          },
-                          "type": "Text",
-                        },
+                        "Content",
                       ],
-                      "props": {},
-                      "type": "View",
+                      "props": {
+                        "numberOfLines": 0,
+                        "selectable": undefined,
+                        "style": {
+                          "color": "#1C1C1C",
+                          "fontFamily": "text-regular",
+                          "fontSize": 14,
+                          "textAlign": "left",
+                        },
+                        "testID": undefined,
+                      },
+                      "type": "Text",
                     },
                   ],
-                  "props": {
-                    "onPointerEnter": [Function: AsyncFunction],
-                    "onPointerLeave": [Function: AsyncFunction],
-                    "style": {
-                      "height": 500,
-                      "padding": 24,
-                    },
-                    "testID": undefined,
-                  },
+                  "props": {},
                   "type": "View",
                 },
               ],
@@ -484,7 +409,8 @@ exports[`Body renders with custom height 1`] = `
                 "onPointerEnter": [Function: AsyncFunction],
                 "onPointerLeave": [Function: AsyncFunction],
                 "style": {
-                  "height": "100%",
+                  "height": 500,
+                  "padding": 24,
                 },
                 "testID": undefined,
               },
@@ -492,31 +418,30 @@ exports[`Body renders with custom height 1`] = `
             },
           ],
           "props": {
+            "onPointerEnter": [Function: AsyncFunction],
+            "onPointerLeave": [Function: AsyncFunction],
             "style": {
-              "display": "flex",
-              "flex": 1,
+              "height": "100%",
             },
+            "testID": undefined,
           },
-          "type": "SafeAreaView",
+          "type": "View",
         },
       ],
       "props": {
-        "behavior": "padding",
-        "keyboardVerticalOffset": undefined,
         "style": {
           "display": "flex",
           "flex": 1,
         },
       },
-      "type": "KeyboardAvoidingView",
+      "type": "SafeAreaView",
     },
   ],
   "props": {
-    "behavior": "position",
-    "contentContainerStyle": {
-      "flex": 1,
-    },
+    "behavior": "padding",
+    "keyboardVerticalOffset": undefined,
     "style": {
+      "display": "flex",
       "flex": 1,
     },
   },
@@ -525,6 +450,63 @@ exports[`Body renders with custom height 1`] = `
 `;
 
 exports[`Body renders without keyboard avoiding when avoidKeyboard is false 1`] = `
+{
+  "$$typeof": Symbol(react.test.json),
+  "children": [
+    {
+      "$$typeof": Symbol(react.test.json),
+      "children": [
+        {
+          "$$typeof": Symbol(react.test.json),
+          "children": [
+            {
+              "$$typeof": Symbol(react.test.json),
+              "children": [
+                "Content",
+              ],
+              "props": {
+                "numberOfLines": 0,
+                "selectable": undefined,
+                "style": {
+                  "color": "#1C1C1C",
+                  "fontFamily": "text-regular",
+                  "fontSize": 14,
+                  "textAlign": "left",
+                },
+                "testID": undefined,
+              },
+              "type": "Text",
+            },
+          ],
+          "props": {},
+          "type": "View",
+        },
+      ],
+      "props": {
+        "onPointerEnter": [Function: AsyncFunction],
+        "onPointerLeave": [Function: AsyncFunction],
+        "style": {
+          "height": "100%",
+          "padding": 24,
+        },
+        "testID": undefined,
+      },
+      "type": "View",
+    },
+  ],
+  "props": {
+    "onPointerEnter": [Function: AsyncFunction],
+    "onPointerLeave": [Function: AsyncFunction],
+    "style": {
+      "height": "100%",
+    },
+    "testID": undefined,
+  },
+  "type": "View",
+}
+`;
+
+exports[`Body renders with keyboard avoiding by default 1`] = `
 {
   "$$typeof": Symbol(react.test.json),
   "children": [
@@ -600,104 +582,6 @@ exports[`Body renders without keyboard avoiding when avoidKeyboard is false 1`] 
     "keyboardVerticalOffset": undefined,
     "style": {
       "display": "flex",
-      "flex": 1,
-    },
-  },
-  "type": "KeyboardAvoidingView",
-}
-`;
-
-exports[`Body renders with keyboard avoiding by default 1`] = `
-{
-  "$$typeof": Symbol(react.test.json),
-  "children": [
-    {
-      "$$typeof": Symbol(react.test.json),
-      "children": [
-        {
-          "$$typeof": Symbol(react.test.json),
-          "children": [
-            {
-              "$$typeof": Symbol(react.test.json),
-              "children": [
-                {
-                  "$$typeof": Symbol(react.test.json),
-                  "children": [
-                    {
-                      "$$typeof": Symbol(react.test.json),
-                      "children": [
-                        {
-                          "$$typeof": Symbol(react.test.json),
-                          "children": [
-                            "Content",
-                          ],
-                          "props": {
-                            "numberOfLines": 0,
-                            "selectable": undefined,
-                            "style": {
-                              "color": "#1C1C1C",
-                              "fontFamily": "text-regular",
-                              "fontSize": 14,
-                              "textAlign": "left",
-                            },
-                            "testID": undefined,
-                          },
-                          "type": "Text",
-                        },
-                      ],
-                      "props": {},
-                      "type": "View",
-                    },
-                  ],
-                  "props": {
-                    "onPointerEnter": [Function: AsyncFunction],
-                    "onPointerLeave": [Function: AsyncFunction],
-                    "style": {
-                      "height": "100%",
-                      "padding": 24,
-                    },
-                    "testID": undefined,
-                  },
-                  "type": "View",
-                },
-              ],
-              "props": {
-                "onPointerEnter": [Function: AsyncFunction],
-                "onPointerLeave": [Function: AsyncFunction],
-                "style": {
-                  "height": "100%",
-                },
-                "testID": undefined,
-              },
-              "type": "View",
-            },
-          ],
-          "props": {
-            "style": {
-              "display": "flex",
-              "flex": 1,
-            },
-          },
-          "type": "SafeAreaView",
-        },
-      ],
-      "props": {
-        "behavior": "padding",
-        "keyboardVerticalOffset": undefined,
-        "style": {
-          "display": "flex",
-          "flex": 1,
-        },
-      },
-      "type": "KeyboardAvoidingView",
-    },
-  ],
-  "props": {
-    "behavior": "position",
-    "contentContainerStyle": {
-      "flex": 1,
-    },
-    "style": {
       "flex": 1,
     },
   },

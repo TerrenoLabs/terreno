@@ -8,6 +8,7 @@ import {
   demoVersionsUrl,
   fetchDemoVersionManifest,
   majorFromVersion,
+  versionPageUrl,
 } from "./demoVersions";
 
 const fixture: DemoVersionManifest = {
@@ -129,5 +130,26 @@ describe("majorFromVersion and demoVersionsUrl", (): void => {
     assert.equal(demoVersionsUrl(undefined), PRODUCTION_VERSIONS_URL);
     assert.equal(demoVersionsUrl(""), PRODUCTION_VERSIONS_URL);
     assert.equal(demoVersionsUrl("http://localhost:9999/v.json"), "http://localhost:9999/v.json");
+  });
+});
+
+describe("versionPageUrl", () => {
+  it("keeps the current story, query, and hash on the target deploy", () => {
+    assert.strictEqual(
+      versionPageUrl({
+        hash: "#props",
+        pathname: "/demo/Button",
+        search: "?story=primary",
+        targetUrl: "https://v56.demo.example.com/",
+      }),
+      "https://v56.demo.example.com/demo/Button?story=primary#props"
+    );
+  });
+
+  it("lands on the target's home page when there is no path", () => {
+    assert.strictEqual(
+      versionPageUrl({targetUrl: "https://v56.demo.example.com"}),
+      "https://v56.demo.example.com/"
+    );
   });
 });

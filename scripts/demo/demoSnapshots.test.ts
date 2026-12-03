@@ -7,6 +7,7 @@ import {
   goldenPath,
   isPixelIdentical,
   isSameClip,
+  isSameLayout,
   parseSnapshotArgs,
   type SnapshotResult,
   snapshotAction,
@@ -216,6 +217,31 @@ describe("isPixelIdentical", () => {
         expected: base,
       })
     ).toBe(false);
+  });
+});
+
+describe("isSameLayout", () => {
+  const rects = [
+    {height: 20, width: 100, x: 8, y: 8},
+    {height: 20, width: 100, x: 8, y: 40},
+  ];
+
+  it("is not settled on the first read", () => {
+    expect(isSameLayout({next: rects})).toBe(false);
+  });
+
+  it("treats sub-pixel jitter on any rect as the same layout", () => {
+    const jittered = [rects[0], {...rects[1], y: 40.3}];
+    expect(isSameLayout({next: jittered, previous: rects})).toBe(true);
+  });
+
+  it("sees a rect that moved a whole pixel or more", () => {
+    const moved = [rects[0], {...rects[1], y: 41}];
+    expect(isSameLayout({next: moved, previous: rects})).toBe(false);
+  });
+
+  it("sees a rect that appeared or disappeared", () => {
+    expect(isSameLayout({next: rects.slice(0, 1), previous: rects})).toBe(false);
   });
 });
 

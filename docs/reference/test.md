@@ -597,7 +597,8 @@ container and runs the whole catalog, one `--shard` per container. How to run it
   screenshot (`takeScreenshot` with `cropOn`) *before* any step runs. That is the same state the
   web golden records. A screenshot taken after the steps would catch spinners, pressed states,
   and open modals. On native, `DemoPreviewFrame` mounts `demo-preview-root` only after the
-  Nunito, Titillium Web, and signature fonts load (`demo/previewFonts.ts`). Otherwise the first
+  Nunito, Titillium Web, and signature fonts load (`TERRENO_FONTS` from `@terreno/ui`, the same
+  map the components load). Otherwise the first
   frame can paint in the system font and the golden flakes. The test APK (`APPIUM_CI=true`)
   turns off Android's default focus highlight, which would otherwise outline the first
   focusable view of any story that runs after a `type` step. When a flow fails before

@@ -18,7 +18,8 @@ Feature-branch aliases (`pr-*`) never appear in the dropdown.
 ## How the dropdown finds the versions
 
 Each major is a separate deploy, so the dropdown does not switch code inside one bundle. It
-navigates to the chosen major's URL.
+navigates to the chosen major's URL. On web it keeps the current path, query, and hash, so the
+reader lands on the same story in the other major.
 
 1. The production demo deploy (`scripts/ci/netlify-deploy.sh demo production`, CircleCI job
    `deploy-demo` on master) runs `scripts/demo/publishDemoVersions.ts`. It writes

@@ -150,6 +150,14 @@ export const isSameClip = ({next, previous}: {next: Rect; previous?: Rect}): boo
   );
 };
 
+/** True when two reads list the same rects, each within the sub-pixel jitter isSameClip allows. */
+export const isSameLayout = ({next, previous}: {next: Rect[]; previous?: Rect[]}): boolean => {
+  if (!previous || previous.length !== next.length) {
+    return false;
+  }
+  return next.every((rect, index) => isSameClip({next: rect, previous: previous[index]}));
+};
+
 /**
  * `--update` keeps a golden whose pixels did not change, so re-encoding the same render does not
  * churn the PNG bytes in git.

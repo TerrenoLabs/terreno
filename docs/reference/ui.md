@@ -15,6 +15,7 @@ React Native UI component library (a large component library). Layout (Box, Page
 - Authentication: `SocialLoginButton`, `LoginScreen`, `TwoFactorChallengeScreen`, `SignUpScreen`
 - Account security: `LinkedAccountsCard`, `PasswordCard`, `PasskeysCard`, `SessionsCard`, `TwoFactorSettingsCard`, `AccountSecurityScreen`
 - Theming: `TerrenoProvider`, `useTheme`, custom icon registry (`icons` prop)
+- Fonts: `TERRENO_FONTS` (every bundled font module, for `expo-font`'s `useFonts` or a splash-screen gate), plus the `TERRENO_TEXT_FONTS`, `TERRENO_HEADING_FONTS`, and `TERRENO_SIGNATURE_FONTS` slices that `TerrenoFontProvider` and `TypedSignatureField` load
 - **Type re-exports:** `StyleProp`, `ViewStyle` (re-exported from react-native to avoid version conflicts)
 
 ## Performance-sensitive imports

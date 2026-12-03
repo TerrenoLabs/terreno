@@ -97,8 +97,8 @@ describe("Body", () => {
       children: {props: {style: unknown}}[];
       props: {style: unknown};
     };
-    // The keyboard view and its content container both fill; without that the inner flex Box
-    // has an auto-height parent and native layout collapses it, hiding the children.
+    // Box's keyboard view and its safe-area child both fill; without that the inner Box has an
+    // auto-height parent and native layout collapses it, hiding the children.
     expect(StyleSheet.flatten(root.props.style as never)).toMatchObject({flex: 1});
     expect(StyleSheet.flatten(root.children[0]?.props.style as never)).toMatchObject({flex: 1});
   });

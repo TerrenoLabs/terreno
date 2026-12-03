@@ -116,7 +116,7 @@ describe("DemoVersionSelect", () => {
     }
   });
 
-  it("replaces the current page with the chosen major's deploy on web by default", async () => {
+  it("replaces the current page with the same story on the chosen major's deploy on web", async () => {
     const originalOS = Platform.OS;
     const globals = globalThis as {window?: unknown};
     const originalWindow = globals.window;
@@ -135,6 +135,9 @@ describe("DemoVersionSelect", () => {
           assign: (url: string): void => {
             assigned.push(url);
           },
+          hash: "#props",
+          pathname: "/demo/Button",
+          search: "?story=primary",
         },
       };
 
@@ -142,7 +145,9 @@ describe("DemoVersionSelect", () => {
         UNSAFE_getAllByType(SelectField)[0]?.props.onChange("58");
       });
 
-      assert.deepEqual(assigned, ["https://v58--terreno-demo.netlify.app"]);
+      assert.deepEqual(assigned, [
+        "https://v58--terreno-demo.netlify.app/demo/Button?story=primary#props",
+      ]);
       assert.equal(openURL.mock.calls.length, 0, "web does not open a new tab");
     } finally {
       (Platform as {OS: string}).OS = originalOS;

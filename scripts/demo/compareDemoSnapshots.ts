@@ -21,6 +21,7 @@ import {
   goldenPath,
   isPixelIdentical,
   isSameClip,
+  isSameLayout,
   parseSnapshotArgs,
   type Rect,
   type SnapshotResult,
@@ -134,7 +135,7 @@ const preparePage = async (page: Page): Promise<void> => {
 
 const readContentRects = async (
   page: Page
-): Promise<{layout: string; rects: Rect[]; root: Rect}> => {
+): Promise<{layout: Rect[]; rects: Rect[]; root: Rect}> => {
   const {clipped, root} = await page.evaluate(
     (
       testId
@@ -205,7 +206,7 @@ const readContentRects = async (
   );
   // The unclipped positions change while a list scrolls inside its frame even when the crop does
   // not, so settling waits on them too.
-  const layout = JSON.stringify(clipped.map(({rect}) => rect));
+  const layout = clipped.map(({rect}) => rect);
   return {layout, rects: clipped.map(visibleRect), root};
 };
 
@@ -230,7 +231,7 @@ const newSnapshotContext = (browser: Browser): Promise<BrowserContext> => {
 const waitForSettledClip = async (page: Page): Promise<Rect> => {
   const deadline = DateTime.utc().plus({milliseconds: SETTLE_TIMEOUT_MS});
   let previous: Rect | undefined;
-  let previousLayout: string | undefined;
+  let previousLayout: Rect[] | undefined;
   let stableReads = 0;
   for (;;) {
     const {layout, rects, root} = await readContentRects(page);
@@ -241,7 +242,7 @@ const waitForSettledClip = async (page: Page): Promise<Rect> => {
     const clip = contentClip({padding: CROP_PADDING_PX, rects, root});
     stableReads =
       isSameClip({next: clip, previous}) &&
-      layout === previousLayout &&
+      isSameLayout({next: layout, previous: previousLayout}) &&
       imagesLoaded &&
       rects.length > 0
         ? stableReads + 1

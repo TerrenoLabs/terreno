@@ -11,6 +11,7 @@ import {
   demoVersionsUrl,
   fetchDemoVersionManifest,
   majorFromVersion,
+  versionPageUrl,
 } from "../demoVersions";
 
 const BUNDLE_MAJOR = majorFromVersion(uiPackage.version);
@@ -18,9 +19,11 @@ const BUNDLE_MAJOR = majorFromVersion(uiPackage.version);
 type ManifestFetch = Parameters<typeof fetchDemoVersionManifest>[0]["fetchImpl"];
 
 const navigateToVersion = (url: string): void => {
-  // Each major is its own deploy; replace this page rather than opening a new tab.
+  // Each major is its own deploy; replace this page rather than opening a new tab, and keep the
+  // story the reader is on.
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    window.location.assign(url);
+    const {hash, pathname, search} = window.location;
+    window.location.assign(versionPageUrl({hash, pathname, search, targetUrl: url}));
     return;
   }
   void Linking.openURL(url);

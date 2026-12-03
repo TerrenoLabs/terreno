@@ -171,6 +171,41 @@ describe("collectDocPages", () => {
   it("returns an empty list for an empty docs tree", () => {
     expect(collectDocPages({docsDir})).toEqual([]);
   });
+
+  it("returns an empty list when the docs folder does not exist", () => {
+    expect(collectDocPages({docsDir: join(docsDir, "missing")})).toEqual([]);
+  });
+
+  it("skips legacy reference pages and underscore-prefixed files", () => {
+    writeDoc("reference/legacy/rtk.md", "# RTK\n\nRemoved.\n");
+    writeDoc("how-to/_partial.md", "# Partial\n\nHidden.\n");
+    writeDoc("how-to/_shared/inner.md", "# Inner\n\nHidden.\n");
+    writeDoc("how-to/kept.md", "# Kept\n\nShown.\n");
+    expect(collectDocPages({docsDir}).map((p) => p.relativePath)).toEqual(["how-to/kept.md"]);
+  });
+
+  it("skips fenced code and markup before the first paragraph", () => {
+    writeDoc(
+      "how-to/code.md",
+      "# Code\n\nimport X from 'y';\n\n```ts\nconst a = 1.\n```\n\n:::note\n\nAfter the code. More.\n"
+    );
+    expect(collectDocPages({docsDir})[0].description).toBe("After the code.");
+  });
+
+  it("ends the paragraph at a code fence or markup line", () => {
+    writeDoc("how-to/fence.md", "# Fence\n\nFirst line\n```ts\nconst a = 1;\n```\n");
+    writeDoc("how-to/table.md", "# Table\n\nLead line\n| a | b |\n");
+    const byPath = Object.fromEntries(
+      collectDocPages({docsDir}).map((p) => [p.relativePath, p.description])
+    );
+    expect(byPath["how-to/fence.md"]).toBe("First line");
+    expect(byPath["how-to/table.md"]).toBe("Lead line");
+  });
+
+  it("leaves the description empty when the page has no prose", () => {
+    writeDoc("how-to/empty.md", "# Only a heading\n\n```ts\nconst a = 1;\n```\n");
+    expect(collectDocPages({docsDir})[0].description).toBe("");
+  });
 });
 
 describe("pageUrl", () => {

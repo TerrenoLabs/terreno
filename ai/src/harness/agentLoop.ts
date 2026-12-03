@@ -18,7 +18,7 @@ import {
   type ToolSet,
 } from "ai";
 import {DateTime} from "luxon";
-import mongoose from "mongoose";
+import type mongoose from "mongoose";
 import type {ModelPrice} from "../observability/types";
 import {withStrippedJsonFencesModel} from "../service/jsonFenceModel";
 import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
@@ -44,13 +44,13 @@ import type {
 } from "../types/harness";
 import {HARNESS_MESSAGE_ROLES, HARNESS_WHEN_BUSY} from "../types/harness";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
-import {createTaskRecords, type HarnessCommitWrites, type HarnessModels} from "./commit";
+import type {HarnessCommitWrites, HarnessModels} from "./commit";
 import {
   type CompactionInput,
   type CompactionResult,
   createCompactionTask,
-  findInFlightCompaction,
   placeCompaction,
+  startConversationCompaction,
 } from "./compaction";
 import {contextThresholds, estimateHistoryTokens} from "./contextBudget";
 import {costUsd} from "./cost";
@@ -60,6 +60,7 @@ import {
   applyDocWrites,
   createDocReader,
   createDocStager,
+  findStaleDocWrites,
   type HarnessDocRegistry,
   type StagedDocWrite,
 } from "./documents";
@@ -274,7 +275,50 @@ const toModelMessages = (
       }
     }
   }
-  return messages;
+  return dropUnpairedToolParts(messages);
+};
+
+/**
+ * A request must not carry a tool call without its result or a result without its call; a
+ * provider rejects it. A fork cut at a tool call (or between parallel results) leaves such
+ * pairs, so the unpaired parts are left out of what the model sees.
+ */
+const dropUnpairedToolParts = (messages: ModelMessage[]): ModelMessage[] => {
+  const called = new Set<string>();
+  const answered = new Set<string>();
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) {
+      continue;
+    }
+    for (const part of message.content) {
+      if (part.type === "tool-call") {
+        called.add(part.toolCallId);
+      } else if (part.type === "tool-result") {
+        answered.add(part.toolCallId);
+      }
+    }
+  }
+  const kept: ModelMessage[] = [];
+  for (const message of messages) {
+    if (message.role === "assistant" && Array.isArray(message.content)) {
+      const content = message.content.filter(
+        (part) => part.type !== "tool-call" || answered.has(part.toolCallId)
+      );
+      if (content.length > 0) {
+        kept.push({...message, content});
+      }
+    } else if (message.role === "tool") {
+      const content = message.content.filter(
+        (part) => part.type !== "tool-result" || called.has(part.toolCallId)
+      );
+      if (content.length > 0) {
+        kept.push({...message, content});
+      }
+    } else {
+      kept.push(message);
+    }
+  }
+  return kept;
 };
 
 /** AI SDK tools without `execute`: the model's calls come back to the turn, which runs them. */
@@ -556,15 +600,11 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     conversationId: string;
     userId?: mongoose.Types.ObjectId;
   }): Promise<void> => {
-    if (await findInFlightCompaction({conversationId, models})) {
-      return;
-    }
-    await createTaskRecords({
+    await startConversationCompaction({
       definition: compaction as unknown as HarnessTaskDefinition,
       input: {conversationId} satisfies CompactionInput,
       models,
-      options: {userId},
-      ownership: {id: new mongoose.Types.ObjectId(conversationId), kind: "conversation"},
+      userId,
     });
   };
 
@@ -719,7 +759,15 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     if (streamed.length > 0) {
       result.streamedOutput = streamed.join("");
     }
-    await rt.commit({terminal: {result, status: "completed"}});
+    // The task's span shows what the tool returned; staged document values stay in the
+    // stored outcome only, since they may hold data the trace should not carry.
+    const traced: AgentToolResult = {...result};
+    delete traced.docs;
+    await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
+      {terminal: {result, status: "completed"}},
+      undefined,
+      {traceOutput: traced}
+    );
   };
 
   const tool = defineTask<AgentToolInput, unknown, AgentToolResult>({
@@ -799,14 +847,35 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           logger.warn("Compaction before the request did not complete", {conversationId});
         }
         ({boundary, messages: history} = await loadContextHistory({conversationId, models}));
+        // Compaction cannot shrink the turn's own messages. A request that is still estimated
+        // past the window would only be rejected by the provider, so stop here.
+        const contextWindow = agent.context?.contextWindow ?? 0;
+        if ((await estimateHistoryTokens({boundary, history, models})) >= contextWindow) {
+          await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
+            {
+              terminal: {
+                error: errorMessage(
+                  harnessError({
+                    detail: `The request is estimated past the ${contextWindow}-token context window even after compaction, so the turn was stopped`,
+                    kind: "contextOverflow",
+                  })
+                ),
+                status: "failed",
+              },
+            },
+            releaseConversationIn
+          );
+          return;
+        }
       } else if (estimate >= thresholds.backgroundAt) {
         await startBackgroundCompaction({conversationId, userId: conversation.userId});
       }
     }
     // The prompt record may predate the boundary, so look it up across the whole transcript.
-    const lastPromptRecord = await models.message
-      .findOne({conversationId, "parts.type": "system-prompt"})
-      .sort({seq: -1});
+    const [lastPromptRecord] = await models.message
+      .find({conversationId, "parts.type": "system-prompt"})
+      .sort({seq: -1})
+      .limit(1);
     const tools = buildToolSet(resolveTools(agent, extensions), conversation.agent.tools);
     const steering = await pendingSteering({conversation, models});
     // Steering messages join this request after the stored transcript; the commit stores them.
@@ -1134,8 +1203,34 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         return;
       }
       const first = await allocateSeqs({conversationId, count: results.length, models, session});
+      // A tool's staged documents land with its result message, stamped with its seq. A
+      // document another writer changed after the tool loaded it is not overwritten: that
+      // tool's result becomes an error the model can act on.
+      const parts = [...results];
+      for (const [index, outcome] of outcomes.entries()) {
+        const staged = (outcome as HarnessChildOutcome).result as AgentToolResult | undefined;
+        if (outcome?.status !== "completed" || !staged?.docs?.length) {
+          continue;
+        }
+        if ((await findStaleDocWrites({models, session, writes: staged.docs})).length > 0) {
+          parts[index] = {
+            ...(parts[index] as HarnessToolResultPart),
+            isError: true,
+            output: `${HARNESS_ERRORS.docConflict.code}: a document this tool changed was changed by another call since the tool read it, so nothing it wrote was saved; call it again`,
+          };
+          continue;
+        }
+        await applyDocWrites({
+          docs: context.docs,
+          models,
+          seq: first + index,
+          session,
+          task: turn,
+          writes: staged.docs,
+        });
+      }
       await insertMessages({
-        messages: results.map((part, index) => ({
+        messages: parts.map((part, index) => ({
           conversationId: conversation._id,
           parts: [part],
           role: HARNESS_MESSAGE_ROLES.tool,
@@ -1148,21 +1243,6 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         models,
         session,
       });
-      // A tool's staged documents land with its result message, stamped with its seq.
-      for (const [index, outcome] of outcomes.entries()) {
-        const staged = (outcome as HarnessChildOutcome).result as AgentToolResult | undefined;
-        if (outcome?.status !== "completed" || !staged?.docs?.length) {
-          continue;
-        }
-        await applyDocWrites({
-          docs: context.docs,
-          models,
-          seq: first + index,
-          session,
-          task: turn,
-          writes: staged.docs,
-        });
-      }
     };
 
     const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;

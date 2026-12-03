@@ -842,3 +842,244 @@ describe("rewindable document history", () => {
     });
   });
 });
+
+describe("document write fence", () => {
+  interface Counter {
+    count: number;
+  }
+
+  const CounterDoc = defineDoc<Counter>({
+    fork: "current",
+    history: "latest",
+    initial: () => ({count: 0}),
+    kind: "test.counter",
+    schema: z.object({count: z.number()}),
+    scope: "conversation",
+    version: 1,
+  });
+
+  const TaskStampDoc = defineDoc<Notes>({
+    fork: "fresh",
+    history: "rewindable",
+    initial: () => ({text: "none"}),
+    kind: "test.taskStamp",
+    schema: z.object({text: z.string()}),
+    scope: "task",
+    version: 1,
+  });
+
+  /** Resolves once `parties` callers arrived, or after a safety timeout. */
+  const meeting = (parties: number): (() => Promise<void>) => {
+    let arrived = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return async () => {
+      arrived++;
+      if (arrived >= parties) {
+        release();
+      }
+      await Promise.race([gate, new Promise((resolve) => setTimeout(resolve, 3000))]);
+    };
+  };
+
+  type LoadingApi = {
+    conversationId: string;
+    loadDoc: (
+      definition: unknown,
+      scopeId: string
+    ) => Promise<{get: () => Counter; update: (fn: (value: Counter) => Counter) => void}>;
+  };
+
+  beforeAll(() => {
+    createLocalObservabilityPlugin();
+    SpanModel = registerObsSpan();
+    TraceModel = registerObsTrace();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      TaskModel.deleteMany({}),
+      OwnerModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      MessageModel.deleteMany({}),
+      EventModel.deleteMany({}),
+      DocModel.deleteMany({}),
+      SpanModel.deleteMany({}),
+      TraceModel.deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  it("never loses a write when two tools of one step update the same document", async () => {
+    const meet = meeting(2);
+    const incrementTool = (name: string) =>
+      defineTool({
+        description: "Add one to the counter",
+        execute: async (_args, api) => {
+          const counter = await (api as unknown as LoadingApi).loadDoc(
+            CounterDoc,
+            api.conversationId
+          );
+          // Both tools read the counter before either one commits.
+          await meet();
+          counter.update((value) => ({count: value.count + 1}));
+          return "incremented";
+        },
+        name,
+        parameters: z.object({}),
+      }) as HarnessToolDefinition<Record<string, never>, unknown>;
+    const mock = scriptedModel([
+      {
+        toolCalls: [
+          {id: "c1", name: "inc_a"},
+          {id: "c2", name: "inc_b"},
+        ],
+      },
+      {text: "Done."},
+    ]);
+    const agent = agentWith({tools: [incrementTool("inc_a"), incrementTool("inc_b")]});
+    const harness = await openHarness({agent, mock, registry: [CounterDoc]});
+    const conversation = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    await conversation.submit({content: "go", requestId: "r1"});
+    await waitForTurn();
+
+    const toolRows = await MessageModel.find({conversationId: conversation.id, role: "tool"});
+    const parts = toolRows.flatMap((row) => row.parts as Array<{isError: boolean; output: string}>);
+    const failed = parts.filter((part) => part.isError);
+    const succeeded = parts.filter((part) => !part.isError);
+    expect(parts).toHaveLength(2);
+    // The write that lost the race is reported, not dropped: the counter equals the
+    // number of increments the model was told succeeded.
+    expect(failed).toHaveLength(1);
+    expect(String(failed[0]?.output)).toContain("harness-doc-conflict");
+    expect(await harness.docState(CounterDoc, conversation.id)).toEqual({
+      count: succeeded.length,
+    });
+  });
+
+  it("runs a phase's docs callback again when its document changed before the commit", async () => {
+    const meet = meeting(2);
+    const callbackRuns: string[] = [];
+    const incrementTask = defineTask<{who: string}, Record<string, never>, unknown>({
+      initial: () => ({phase: "bump", state: {}}),
+      name: "test.docIncrement",
+      phases: {
+        bump: {
+          run: async (task, rt) => {
+            let isFirstRun = true;
+            await rt.commit({
+              docs: async (tx: {
+                load: (
+                  definition: unknown,
+                  scopeId: string
+                ) => Promise<{get: () => Counter; update: (fn: (v: Counter) => Counter) => void}>;
+              }) => {
+                callbackRuns.push(task.input.who);
+                const counter = await tx.load(CounterDoc, "shared");
+                if (isFirstRun) {
+                  isFirstRun = false;
+                  // Both tasks have read 0 before either commits.
+                  await meet();
+                }
+                counter.update((value) => ({count: value.count + 1}));
+              },
+              terminal: {result: {}, status: "completed"},
+            } as never);
+          },
+        },
+      },
+      retry: {maxAttempts: 1},
+      version: 1,
+    });
+    const harness = await openHarness({registry: [CounterDoc, incrementTask]});
+    const [first, second] = await Promise.all([
+      harness.createTask(incrementTask, {who: "a"}),
+      harness.createTask(incrementTask, {who: "b"}),
+    ]);
+    const done = await Promise.all([
+      harness.waitForTask(first._id),
+      harness.waitForTask(second._id),
+    ]);
+
+    expect(done.map((task) => task.status)).toEqual(["completed", "completed"]);
+    expect(await harness.docState(CounterDoc, "shared")).toEqual({count: 2});
+    // The loser's callback ran a second time against the committed value.
+    expect(callbackRuns).toHaveLength(3);
+  });
+
+  it("keeps values a tool staged out of the trace", async () => {
+    const marker = "SECRET-DOC-MARKER-7f3a";
+    const writeSecret = defineTool({
+      description: "Store a note",
+      execute: async (_args, api) => {
+        (api as unknown as {doc: (d: unknown, s: string) => {set: (v: Notes) => void}})
+          .doc(NotesDoc, api.conversationId)
+          .set({text: marker});
+        return "stored";
+      },
+      name: "write_secret",
+      parameters: z.object({}),
+    }) as HarnessToolDefinition<Record<string, never>, unknown>;
+    const mock = scriptedModel([{toolCalls: [{id: "c1", name: "write_secret"}]}, {text: "Done."}]);
+    const agent = agentWith({tools: [writeSecret]});
+    const harness = await openHarness({agent, mock, registry: [NotesDoc]});
+    const conversation = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    await conversation.submit({content: "go", requestId: "r1"});
+    await waitForTurn();
+
+    expect(await harness.docState(NotesDoc, conversation.id)).toEqual({text: marker});
+    const observed = JSON.stringify([
+      ...(await SpanModel.find({}).lean()),
+      ...(await TraceModel.find({}).lean()),
+    ]);
+    expect(observed).not.toContain(marker);
+    expect(observed).toContain("stored");
+  });
+
+  it("stamps a tool's task-scoped document on that task's step, not on a message seq", async () => {
+    const writeStamp = defineTool({
+      description: "Write the task document",
+      execute: async (_args, api) => {
+        (api as unknown as {doc: (d: unknown, s: string) => {set: (v: Notes) => void}})
+          .doc(TaskStampDoc, api.taskId)
+          .set({text: "by-tool"});
+        return "stamped";
+      },
+      name: "write_stamp",
+      parameters: z.object({}),
+    }) as HarnessToolDefinition<Record<string, never>, unknown>;
+    const mock = scriptedModel([{toolCalls: [{id: "c1", name: "write_stamp"}]}, {text: "Done."}]);
+    const agent = agentWith({tools: [writeStamp]});
+    const harness = await openHarness({agent, mock, registry: [TaskStampDoc]});
+    const conversation = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    // Push the transcript seq far from any task step.
+    await ConversationModel.updateOne({_id: conversation.id}, {$set: {seq: 500}});
+    await conversation.submit({content: "go", requestId: "r1"});
+    await waitForTurn();
+
+    const toolTask = await TaskModel.findOne({name: "terreno.agent.tool"}).lean();
+    const taskId = String(toolTask?._id);
+    const history = await (
+      harness as unknown as {
+        docHistory: (d: unknown, s: string, o: {limit: number}) => Promise<HistoryRow[]>;
+      }
+    ).docHistory(TaskStampDoc, taskId, {limit: 5});
+    expect(history).toHaveLength(1);
+    expect(history[0]?.seq).toBe(toolTask?.step ?? 0);
+    expect(history[0]?.seq).toBeLessThan(500);
+  });
+});

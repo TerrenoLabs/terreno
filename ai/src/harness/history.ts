@@ -24,7 +24,7 @@ export const loadConversationChain = async ({
   let currentId = conversationId;
   let bound = Number.POSITIVE_INFINITY;
   for (;;) {
-    const row = await conversationModel.findOne({_id: currentId}).select("parent").lean();
+    const [row] = await conversationModel.find({_id: currentId}, {parent: 1}).limit(1).lean();
     const parent = row?.parent;
     if (!parent?.conversationId || typeof parent.seq !== "number") {
       return chain;
@@ -63,13 +63,14 @@ export const loadContextHistory = async ({
   const segments: HarnessMessageDocument[][] = [];
   for (const link of chain) {
     const seqBound = link.maxSeq === undefined ? {} : {$lte: link.maxSeq};
-    const found = await models.message
-      .findOne({
+    const [found] = await models.message
+      .find({
         conversationId: link.conversationId,
         "parts.type": "boundary",
         ...(link.maxSeq === undefined ? {} : {seq: seqBound}),
       })
-      .sort({seq: -1});
+      .sort({seq: -1})
+      .limit(1);
     if (!found) {
       segments.push(
         await models.message

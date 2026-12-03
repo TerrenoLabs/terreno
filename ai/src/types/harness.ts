@@ -184,6 +184,8 @@ export interface HarnessTaskDocument extends mongoose.Document<mongoose.Types.Ob
   ownership: HarnessOwnership;
   phase: string;
   requestId?: string;
+  /** Idempotency keys of callers whose request was coalesced onto this task. */
+  requestIdAliases?: string[];
   retry?: HarnessRetryPolicy;
   rootSpanId: mongoose.Types.ObjectId;
   rootTaskId: mongoose.Types.ObjectId;
@@ -947,6 +949,8 @@ export interface HarnessQueuedSubmission {
 
 export interface HarnessConversationDocument extends mongoose.Document<mongoose.Types.ObjectId> {
   activeTurnTaskId?: mongoose.Types.ObjectId;
+  /** The compaction task that holds this conversation's single compaction slot. */
+  compactionTaskId?: mongoose.Types.ObjectId;
   agent: HarnessConversationAgent;
   created: Date;
   deleted: boolean;
@@ -1108,6 +1112,8 @@ export type HarnessDocsWriter = (tx: HarnessDocsTransaction) => Promise<void> | 
 export interface HarnessDocDocument extends mongoose.Document<mongoose.Types.ObjectId> {
   created: Date;
   kind: string;
+  /** Counts committed writes; a write based on a loaded value is fenced on it. Absent means 0. */
+  revision?: number;
   scopeId: string;
   seq: number;
   updated: Date;

@@ -421,4 +421,66 @@ describe("conversation forks", () => {
     expect(parentResult.matches).toHaveLength(5);
     expect(JSON.stringify(parentResult.matches)).not.toContain("needle child");
   });
+
+  it("sends no tool call without its result when forked at a tool call or between parallel results", async () => {
+    const {harness, parent, scripted} = await setup();
+    await MessageModel.insertMany([
+      {conversationId: parent.id, parts: [{text: "start", type: "text"}], role: "user", seq: 1},
+      {
+        conversationId: parent.id,
+        parts: [
+          {input: {}, toolCallId: "call-a", toolName: "lookup", type: "tool-call"},
+          {input: {}, toolCallId: "call-b", toolName: "lookup", type: "tool-call"},
+        ],
+        role: "assistant",
+        seq: 2,
+      },
+      {
+        conversationId: parent.id,
+        parts: [
+          {
+            isError: false,
+            output: "RESULT-A",
+            toolCallId: "call-a",
+            toolName: "lookup",
+            type: "tool-result",
+          },
+        ],
+        role: "tool",
+        seq: 3,
+        toolCallId: "call-a",
+        toolName: "lookup",
+      },
+      {
+        conversationId: parent.id,
+        parts: [
+          {
+            isError: false,
+            output: "RESULT-B",
+            toolCallId: "call-b",
+            toolName: "lookup",
+            type: "tool-result",
+          },
+        ],
+        role: "tool",
+        seq: 4,
+        toolCallId: "call-b",
+        toolName: "lookup",
+      },
+    ]);
+    await ConversationModel.updateOne({_id: parent.id}, {$set: {seq: 4}});
+
+    const atCall = await parent.fork({atSeq: 2});
+    await runTurn({conversation: atCall, harness, text: "after-call"});
+    const betweenResults = await parent.fork({atSeq: 3});
+    await runTurn({conversation: betweenResults, harness, text: "between"});
+
+    const [first, second] = scripted.calls;
+    expect(promptText(first)).not.toContain("call-a");
+    expect(promptText(first)).toContain("start");
+    // Forked after the first result only: that pair stays, the unanswered call goes.
+    expect(promptText(second)).toContain("RESULT-A");
+    expect(promptText(second)).toContain("call-a");
+    expect(promptText(second)).not.toContain("call-b");
+  });
 });

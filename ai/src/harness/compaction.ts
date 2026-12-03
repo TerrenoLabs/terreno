@@ -18,7 +18,7 @@ import {
 } from "../types/harness";
 import type {AgentLoopContext} from "./agentLoop";
 import {COMPACTION_TASK_NAME} from "./agentTaskNames";
-import type {HarnessCommitWrites, HarnessModels} from "./commit";
+import {createTaskRecords, type HarnessCommitWrites, type HarnessModels} from "./commit";
 import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
 import {HARNESS_ERRORS, harnessError} from "./errors";
@@ -35,7 +35,7 @@ import {allocateSeqs} from "./seqs";
 import {inTransaction} from "./transaction";
 
 /** Window assumed for an agent that sets no `context.contextWindow`. */
-export const DEFAULT_CONTEXT_WINDOW = 128_000;
+const DEFAULT_CONTEXT_WINDOW = 128_000;
 /** Tokens of each summarizer request kept free for its answer. */
 const SUMMARIZER_HEADROOM_TOKENS = 4096;
 /** Characters per token the chunker assumes when it estimates a prompt's size. */
@@ -46,7 +46,7 @@ const FRAMING_CHARS = 512;
 const ESCAPE_MARGIN = 0.02;
 
 /** Governed prompt: the summarizer's only instructions. Change it through ai-prompt-governance. */
-export const COMPACTION_SYSTEM_PROMPT = [
+const COMPACTION_SYSTEM_PROMPT = [
   "You maintain the running memory of a long conversation between a user and an AI agent.",
   "You receive the current summary (possibly empty) and the next part of the transcript.",
   "Write the updated summary: fold the new transcript into the current summary and return the whole result.",
@@ -111,7 +111,7 @@ const hasToolCall = (message: HarnessMessageDocument): boolean =>
  * boundary. It stops before the messages of the turn running now (that turn is still
  * using them) and never ends on a tool call whose results are not stored yet.
  */
-export const compactableMessages = ({
+const compactableMessages = ({
   activeTurnTaskId,
   messages,
 }: {
@@ -205,14 +205,15 @@ export const placeCompaction = async ({
     let taskId: mongoose.Types.ObjectId | string | undefined = candidate?.taskId;
     let result = candidate?.result;
     if (!candidate) {
-      const task = await models.task
-        .findOne({
+      const [task] = await models.task
+        .find({
           name: COMPACTION_TASK_NAME,
           "ownership.id": conversationId,
           "ownership.kind": "conversation",
           status: HARNESS_TASK_STATUSES.completed,
         })
         .sort({_id: -1})
+        .limit(1)
         .session(activeSession);
       taskId = task?._id;
       result = task?.outcome?.result as CompactionResult | undefined;
@@ -222,22 +223,25 @@ export const placeCompaction = async ({
     }
     if (isIdleRequired) {
       const idle = await models.conversation
-        .findOne({_id: conversationId, status: HARNESS_CONVERSATION_STATUSES.idle}, {_id: 1})
+        .find({_id: conversationId, status: HARNESS_CONVERSATION_STATUSES.idle}, {_id: 1})
+        .limit(1)
         .session(activeSession);
-      if (!idle) {
+      if (idle.length === 0) {
         return null;
       }
     }
     const requestId = placementKey(taskId);
     const placed = await models.message
-      .findOne({conversationId, requestId}, {_id: 1})
+      .find({conversationId, requestId}, {_id: 1})
+      .limit(1)
       .session(activeSession);
-    if (placed) {
+    if (placed.length > 0) {
       return null;
     }
-    const newest = await models.message
-      .findOne({conversationId, "parts.type": "boundary"})
+    const [newest] = await models.message
+      .find({conversationId, "parts.type": "boundary"})
       .sort({seq: -1})
+      .limit(1)
       .session(activeSession);
     const newestPart = newest?.parts.find((part) => part.type === "boundary");
     if (newestPart?.type === "boundary" && newestPart.coversToSeq >= result.coversToSeq) {
@@ -364,7 +368,10 @@ export const createCompactionTask = (
     const eligible = compactableMessages({
       activeTurnTaskId:
         isBusy && conversation.activeTurnTaskId ? String(conversation.activeTurnTaskId) : undefined,
-      messages: after.filter((message) => !message.parts.some((p) => p.type === "system-prompt")),
+      // Aborted rows are skipped by prompt assembly; they must not reach the summary either.
+      messages: after.filter(
+        (message) => !message.aborted && !message.parts.some((p) => p.type === "system-prompt")
+      ),
     });
     const last = eligible.at(-1);
     if (!last) {
@@ -417,7 +424,19 @@ export const createCompactionTask = (
             ? {
                 attempts: [] as ModelCallAttempt[],
                 model: {modelId: "backend", provider: "agent"} as HarnessModelRef,
-                result: await backendSummarize({prompt, signal: rt.signal}),
+                result: await backendSummarize({prompt, signal: rt.signal}).catch(
+                  (backendError: unknown) => {
+                    // A backend that reports an overflow takes the same halving path as a model.
+                    if (isContextOverflowError(backendError) && !rt.signal.aborted) {
+                      throw new HarnessModelCallError(
+                        backendError instanceof Error ? backendError.message : "Context overflow",
+                        [],
+                        backendError
+                      );
+                    }
+                    throw backendError;
+                  }
+                ),
               }
             : await callModelWithFallback({
                 call: async (model) => {
@@ -530,38 +549,89 @@ export const createCompactionTask = (
   });
 };
 
-/** The newest compaction task of a conversation that has not finished, if any. */
-export const findInFlightCompaction = (args: {
-  conversationId: string;
-  models: HarnessModels;
-}): Promise<HarnessTaskDocument | null> => queryInFlightCompaction({...args, order: -1});
+/** Thrown inside the create transaction when another caller took the compaction slot. */
+class CompactionSlotTakenError extends Error {}
 
-/** The oldest unfinished compaction task; the tie-break when concurrent creates race. */
-export const findOldestInFlightCompaction = (args: {
-  conversationId: string;
-  models: HarnessModels;
-}): Promise<HarnessTaskDocument | null> => queryInFlightCompaction({...args, order: 1});
+const isUnfinished = (task: HarnessTaskDocument): boolean =>
+  ![
+    HARNESS_TASK_STATUSES.completed,
+    HARNESS_TASK_STATUSES.failed,
+    HARNESS_TASK_STATUSES.aborted,
+  ].includes(task.status as never);
 
-const queryInFlightCompaction = async ({
-  conversationId,
+/**
+ * Start the conversation's compaction, or return the one already in flight. The slot is a
+ * compare-and-set on the conversation row made in the same transaction that creates the
+ * task, so concurrent callers (manual or automatic) never both create one. A caller's
+ * `requestKey` is remembered on whichever task it ends up with, even after that task ends.
+ */
+export const startConversationCompaction = async ({
+  definition,
+  input,
   models,
-  order,
+  requestKey,
+  userId,
 }: {
-  conversationId: string;
+  definition: HarnessTaskDefinition;
+  input: CompactionInput;
   models: HarnessModels;
-  order: 1 | -1;
-}): Promise<HarnessTaskDocument | null> =>
-  models.task
-    .findOne({
-      name: COMPACTION_TASK_NAME,
-      "ownership.id": conversationId,
-      "ownership.kind": "conversation",
-      status: {
-        $nin: [
-          HARNESS_TASK_STATUSES.completed,
-          HARNESS_TASK_STATUSES.failed,
-          HARNESS_TASK_STATUSES.aborted,
-        ],
-      },
-    })
-    .sort({_id: order});
+  requestKey?: string;
+  userId?: mongoose.Types.ObjectId;
+}): Promise<{isNew: boolean; task: HarnessTaskDocument}> => {
+  const {conversationId} = input;
+  const remember = async (task: HarnessTaskDocument): Promise<HarnessTaskDocument> => {
+    if (requestKey && task.requestId !== requestKey) {
+      await models.task.updateOne({_id: task._id}, {$addToSet: {requestIdAliases: requestKey}});
+    }
+    return task;
+  };
+  for (let attempt = 0; attempt < 10; attempt++) {
+    if (requestKey) {
+      const repeat = await models.task.findOneOrNone({
+        $or: [{requestId: requestKey}, {requestIdAliases: requestKey}],
+        deleted: {$in: [false, true]},
+      });
+      if (repeat) {
+        return {isNew: false, task: repeat};
+      }
+    }
+    const [conversation] = await models.conversation
+      .find({_id: conversationId}, {compactionTaskId: 1})
+      .limit(1);
+    const held = conversation?.compactionTaskId;
+    if (held) {
+      const holder = await models.task.findOneOrNone({_id: held});
+      if (holder && isUnfinished(holder)) {
+        return {isNew: false, task: await remember(holder)};
+      }
+    }
+    try {
+      const task = await createTaskRecords({
+        definition,
+        input,
+        models,
+        options: {requestId: requestKey, userId},
+        ownership: {id: new mongoose.Types.ObjectId(conversationId), kind: "conversation"},
+        writes: async ({session, task: created}) => {
+          const claimed = await models.conversation.updateOne(
+            {_id: conversationId, compactionTaskId: held ?? null},
+            {$set: {compactionTaskId: created._id}},
+            {session}
+          );
+          if (claimed.matchedCount === 0) {
+            throw new CompactionSlotTakenError();
+          }
+        },
+      });
+      return {isNew: true, task};
+    } catch (error: unknown) {
+      if (!(error instanceof CompactionSlotTakenError)) {
+        throw error;
+      }
+    }
+  }
+  throw harnessError({
+    detail: `Could not take the compaction slot of conversation ${conversationId}`,
+    kind: "internal",
+  });
+};

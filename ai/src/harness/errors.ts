@@ -61,6 +61,12 @@ export const HARNESS_ERRORS = {
     status: 500,
     title: "Invalid harness definition",
   },
+  /** A document changed between the read a write was based on and its commit. */
+  docConflict: {
+    code: "harness-doc-conflict",
+    status: 409,
+    title: "Document changed since it was loaded",
+  },
   /** A `defineDoc` definition is not in this harness registry. */
   docNotRegistered: {
     code: "harness-doc-not-registered",

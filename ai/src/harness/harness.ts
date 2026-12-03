@@ -215,6 +215,7 @@ export {
   HarnessApprovalConflictError,
 } from "./approvals";
 export {HarnessCommitConflictError} from "./commit";
+export {estimateContextTokens} from "./contextBudget";
 export {
   HarnessConversationBusyError,
   HarnessConversationHandle,
@@ -240,6 +241,7 @@ export {
   wrapTool,
 } from "./extensions";
 export {HarnessApp, type HarnessAppOptions} from "./harnessApp";
+export {historySearch} from "./historySearch";
 export {
   HarnessModelCallError,
   isRetryableModelError,

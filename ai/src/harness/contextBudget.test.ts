@@ -1,6 +1,10 @@
 import {describe, expect, it} from "bun:test";
 import {estimateContextTokens} from "./contextBudget";
-import {defineAgent, type HarnessModelRef} from "./harness";
+import {
+  defineAgent,
+  type HarnessModelRef,
+  estimateContextTokens as publicEstimateContextTokens,
+} from "./harness";
 
 const MODEL: HarnessModelRef = {modelId: "budget-model", provider: "mock"};
 
@@ -14,6 +18,10 @@ const agentWithContext = (context: Record<string, unknown>) =>
   } as never);
 
 describe("estimateContextTokens", () => {
+  it("is exported from the public harness entry point", () => {
+    expect(publicEstimateContextTokens).toBe(estimateContextTokens);
+  });
+
   it("is chars/4 when no request has reported usage yet", () => {
     expect(estimateContextTokens({texts: ["x".repeat(400)]})).toBe(100);
   });

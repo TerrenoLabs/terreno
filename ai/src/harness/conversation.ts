@@ -20,17 +20,12 @@ import {
   HARNESS_EVENT_TYPES,
   HARNESS_MESSAGE_ROLES,
   HARNESS_SUBMIT_DISPOSITIONS,
-  HARNESS_TASK_STATUSES,
   HARNESS_TERMINAL_STATUSES,
   HARNESS_WHEN_BUSY,
 } from "../types/harness";
 import type {AgentTurnInput} from "./agentLoop";
 import {createTaskRecords, type HarnessModels} from "./commit";
-import {
-  type CompactionInput,
-  findInFlightCompaction,
-  findOldestInFlightCompaction,
-} from "./compaction";
+import {startConversationCompaction} from "./compaction";
 import {copyDocsToFork, type HarnessDocRegistry} from "./documents";
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendEvents, insertMessages} from "./events";
@@ -369,52 +364,19 @@ export class HarnessConversationHandle {
       throw harnessError({detail: "compact requestId must be non-empty", kind: "invalidRequest"});
     }
     const conversation = await this.load();
-    const key = requestId ? `harness-compaction:${this.id}:${requestId}` : undefined;
-    if (key) {
-      const repeat = await models.task.findOneOrNone({
-        deleted: {$in: [false, true]},
-        requestId: key,
-      });
-      if (repeat) {
-        return repeat;
-      }
-    }
-    const inFlight = await findInFlightCompaction({conversationId: this.id, models});
-    if (inFlight) {
-      return inFlight;
-    }
-    const input: CompactionInput = {
-      conversationId: this.id,
-      ...(instructions ? {instructions} : {}),
-    };
-    const task = await createTaskRecords({
+    const {isNew, task} = await startConversationCompaction({
       definition: this.context.compact,
-      input,
+      input: {
+        conversationId: this.id,
+        ...(instructions ? {instructions} : {}),
+      },
       models,
-      options: {requestId: key, userId: conversation.userId},
-      ownership: {id: conversation._id, kind: "conversation"},
+      requestKey: requestId ? `harness-compaction:${this.id}:${requestId}` : undefined,
+      userId: conversation.userId,
     });
-    // The check above and the create are not atomic. Two concurrent calls both create; the
-    // oldest in-flight task wins and a still-pending loser is aborted, so every caller
-    // returns the same task.
-    const winner = await findOldestInFlightCompaction({conversationId: this.id, models});
-    if (winner && String(winner._id) !== String(task._id)) {
-      await models.task.updateOne(
-        {_id: task._id, status: HARNESS_TASK_STATUSES.pending},
-        {
-          $set: {
-            outcome: {
-              error: "A compaction is already in flight",
-              status: HARNESS_TASK_STATUSES.aborted,
-            },
-            status: HARNESS_TASK_STATUSES.aborted,
-          },
-        }
-      );
+    if (isNew) {
       wake();
-      return winner;
     }
-    wake();
     return task;
   }
 

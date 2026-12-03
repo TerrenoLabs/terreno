@@ -12,6 +12,12 @@ const harnessDocSchema = new mongoose.Schema<HarnessDocDocument, HarnessDocModel
       required: true,
       type: String,
     },
+    revision: {
+      default: 0,
+      description:
+        "Count of committed writes; a write based on a loaded value only commits at the revision it read",
+      type: Number,
+    },
     scopeId: {
       description: "Conversation id or task id the document is scoped to",
       required: true,

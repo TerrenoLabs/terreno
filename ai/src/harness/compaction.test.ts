@@ -78,6 +78,17 @@ const promptText = (call: Call | undefined): string => JSON.stringify(call?.prom
 
 const estimatedTokens = (call: Call): number => Math.ceil(promptText(call).length / 4);
 
+const waitFor = async (predicate: () => Promise<boolean>): Promise<void> => {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    if (await predicate()) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("waitFor timed out");
+};
+
 const openHarnesses: Harness[] = [];
 const gates: Gate[] = [];
 
@@ -444,6 +455,148 @@ describe("terreno.conversation.compact", () => {
     hold.release();
     await harness.waitForTask(first._id, {timeout: {seconds: 15}});
     expect(await boundaries(conversation.id)).toHaveLength(1);
+  });
+
+  it("creates exactly one task for many concurrent callers, even once a runner is active", async () => {
+    const hold = newGate();
+    const summarizer = mockModel({
+      modelId: SUMMARIZER.modelId,
+      step: async () => {
+        await hold.promise;
+        return "SUMMARY-1";
+      },
+    });
+    const {conversation, harness} = await setup({summarizer});
+    await seedMessages({conversationId: conversation.id, count: 10});
+
+    const first = await conversation.compact({});
+    // Let the runner claim and start the first task before the others arrive.
+    await waitFor(async () => summarizer.calls.length > 0);
+    const rest = await Promise.all(Array.from({length: 6}, () => conversation.compact({})));
+
+    for (const task of rest) {
+      expect(String(task._id)).toBe(String(first._id));
+    }
+    expect(await TaskModel.countDocuments({name: COMPACT_TASK})).toBe(1);
+    hold.release();
+    await harness.waitForTask(first._id, {timeout: {seconds: 15}});
+    expect(await boundaries(conversation.id)).toHaveLength(1);
+  });
+
+  it("remembers the requestId of a call coalesced onto a task in flight", async () => {
+    const hold = newGate();
+    const summarizer = mockModel({
+      modelId: SUMMARIZER.modelId,
+      step: async () => {
+        await hold.promise;
+        return "SUMMARY-1";
+      },
+    });
+    const {conversation, harness} = await setup({summarizer});
+    await seedMessages({conversationId: conversation.id, count: 10});
+
+    const winner = await conversation.compact({requestId: "first"});
+    const coalesced = await conversation.compact({requestId: "second"});
+    expect(String(coalesced._id)).toBe(String(winner._id));
+    hold.release();
+    await harness.waitForTask(winner._id, {timeout: {seconds: 15}});
+
+    const retried = await conversation.compact({requestId: "second"});
+    expect(String(retried._id)).toBe(String(winner._id));
+    expect(await TaskModel.countDocuments({name: COMPACT_TASK})).toBe(1);
+  });
+
+  it("starts a new compaction once the previous one has ended", async () => {
+    const {conversation, harness} = await setup();
+    await seedMessages({conversationId: conversation.id, count: 10});
+
+    const first = await conversation.compact({});
+    await harness.waitForTask(first._id, {timeout: {seconds: 15}});
+    await MessageModel.insertMany(
+      Array.from({length: 14}, (_, index) => ({
+        conversationId: conversation.id,
+        parts: [{text: `LATER-${index}`, type: "text"}],
+        role: index % 2 === 0 ? "user" : "assistant",
+        seq: 12 + index,
+      }))
+    );
+    const second = await conversation.compact({});
+
+    expect(String(second._id)).not.toBe(String(first._id));
+    expect(await TaskModel.countDocuments({name: COMPACT_TASK})).toBe(2);
+  });
+
+  it("leaves aborted messages out of the summarizer's transcript", async () => {
+    const {conversation, harness, summarizer} = await setup();
+    await seedMessages({conversationId: conversation.id, count: 10});
+    await MessageModel.updateOne(
+      {conversationId: conversation.id, seq: 5},
+      {$set: {aborted: true, parts: [{text: "ABORTED-PARTIAL-TEXT", type: "text"}]}}
+    );
+
+    const task = await conversation.compact({});
+    const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+
+    expect(done.status).toBe("completed");
+    expect(summarizer.calls.length).toBeGreaterThanOrEqual(1);
+    for (const call of summarizer.calls) {
+      expect(promptText(call)).not.toContain("ABORTED-PARTIAL-TEXT");
+      expect(promptText(call)).toContain("MSG-4");
+    }
+  });
+
+  it("halves a chunk when the backend summarizer reports a context overflow", async () => {
+    const prompts: string[] = [];
+    const agent = defineAgent({
+      context: {
+        summarize: async ({prompt}: {prompt: string}) => {
+          prompts.push(prompt);
+          if (prompts.length === 1) {
+            throw httpError(400, "context_length_exceeded: prompt is too long");
+          }
+          return {text: "BACKEND-SUMMARY", usage: {inputTokens: 1, outputTokens: 1}};
+        },
+      },
+      instructions: "Answer the clinician.",
+      model: PRIMARY,
+      name: "test.compaction.backendOverflow",
+      tools: [],
+    });
+    const {conversation, harness} = await setup({agent});
+    await seedMessages({conversationId: conversation.id, count: 10});
+
+    const task = await conversation.compact({});
+    const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+
+    expect(done.status).toBe("completed");
+    // The first chunk overflowed and was halved: the retry is shorter, and the other half
+    // follows as its own call.
+    expect(prompts).toHaveLength(3);
+    expect(prompts[1]?.length).toBeLessThan(prompts[0]?.length ?? 0);
+    expect(boundaryPart((await boundaries(conversation.id))[0])?.text).toBe("BACKEND-SUMMARY");
+  });
+
+  it("fails with harness-compaction-overflow when the backend summarizer overflows twice", async () => {
+    const agent = defineAgent({
+      context: {
+        summarize: async () => {
+          throw httpError(400, "prompt is too long: 300000 tokens > 200000 maximum");
+        },
+      },
+      instructions: "Answer the clinician.",
+      model: PRIMARY,
+      name: "test.compaction.backendOverflowTwice",
+      tools: [],
+    });
+    const {conversation, harness} = await setup({agent});
+    await seedMessages({conversationId: conversation.id, count: 10});
+
+    const task = await conversation.compact({});
+    const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+
+    expect(done.status).toBe("failed");
+    expect(JSON.stringify(done.toObject())).toContain("harness-compaction-overflow");
+    expect(await boundaries(conversation.id)).toHaveLength(0);
   });
 
   it("is idempotent on requestId, even after the task finished", async () => {

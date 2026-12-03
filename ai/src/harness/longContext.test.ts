@@ -223,6 +223,22 @@ describe("token budget and automatic compaction", () => {
     expect(prompt).not.toContain("MSG-40 ");
   });
 
+  it("stops the turn instead of sending a request compaction left over the window", async () => {
+    // The turn's own message is not compactable, so a ~12,000-token prompt in a 2,000-token
+    // window stays oversized after the (empty) compaction.
+    const {conversation, harness, primary} = await setup({
+      agent: agentWith({backgroundTokens: 500, contextWindow: 2000, reserveTokens: 500}),
+    });
+
+    const turn = await conversation.submit({content: "x".repeat(48_000), requestId: "r1"});
+    const done = await harness.waitForTask(turn._id, {timeout: {seconds: 30}});
+
+    expect(done.status).toBe("failed");
+    expect(String(done.outcome?.error)).toContain("context window");
+    expect(primary.calls).toHaveLength(0);
+    expect(await boundaries(conversation.id)).toHaveLength(0);
+  });
+
   it("counts the last request's reported input tokens toward the next request's estimate", async () => {
     // The first turn's history is tiny, but the model reports 19,000 input tokens (> 18000).
     const primary = mockModel({inputTokens: 19_000, modelId: PRIMARY.modelId, text: "Noted."});

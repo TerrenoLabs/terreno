@@ -16,7 +16,7 @@ import type {
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import type {HarnessModels} from "./commit";
 import {HarnessDefinitionError} from "./definitionError";
-import {harnessError} from "./errors";
+import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendEvents, appendTaskEvents} from "./events";
 import {inTransaction} from "./transaction";
 
@@ -26,6 +26,8 @@ export type HarnessDocRegistry = Map<string, AnyHarnessDocDefinition>;
 /** One document write waiting for its commit. Plain JSON, so a tool task can carry it. */
 export interface StagedDocWrite {
   kind: string;
+  /** Revision the value was loaded at; the write commits only if the document is still there. */
+  revision?: number;
   scopeId: string;
   value: unknown;
 }
@@ -92,6 +94,25 @@ const requireScopeId = (kind: string, scopeId: unknown): string => {
   return scopeId;
 };
 
+const readDocState = async ({
+  definition,
+  docs,
+  models,
+  scopeId,
+}: {
+  definition: HarnessDocDefinition<unknown>;
+  docs: HarnessDocRegistry;
+  models: HarnessModels;
+  scopeId: string;
+}): Promise<{revision: number; value: unknown}> => {
+  const registered = requireDefinition(docs, definition.kind);
+  const id = requireScopeId(definition.kind, scopeId);
+  const row = await models.doc.findOneOrNone({kind: registered.kind, scopeId: id});
+  return row
+    ? {revision: row.revision ?? 0, value: row.value}
+    : {revision: 0, value: registered.initial()};
+};
+
 /** The latest committed value of a document; `initial()` when it was never written. */
 export const createDocReader = ({
   docs,
@@ -100,17 +121,15 @@ export const createDocReader = ({
   docs: HarnessDocRegistry;
   models: HarnessModels;
 }): HarnessDocReader => {
-  return (async (definition: HarnessDocDefinition<unknown>, scopeId: string) => {
-    const registered = requireDefinition(docs, definition.kind);
-    const id = requireScopeId(definition.kind, scopeId);
-    const row = await models.doc.findOneOrNone({kind: registered.kind, scopeId: id});
-    return row ? row.value : registered.initial();
-  }) as HarnessDocReader;
+  return (async (definition: HarnessDocDefinition<unknown>, scopeId: string) =>
+    (await readDocState({definition, docs, models, scopeId})).value) as HarnessDocReader;
 };
 
 interface HandleState {
   isLoaded: boolean;
   isStaged: boolean;
+  /** Revision the loaded value came from; only set by `load`. */
+  revision?: number;
   value?: unknown;
 }
 
@@ -126,7 +145,6 @@ export const createDocStager = ({
   docs: HarnessDocRegistry;
   models: HarnessModels;
 }): HarnessDocsTransaction & {writes: () => StagedDocWrite[]} => {
-  const read = createDocReader({docs, models});
   const states = new Map<string, HandleState>();
   const stateOf = (kind: string, scopeId: string): HandleState => {
     const key = keyOf(kind, scopeId);
@@ -179,7 +197,9 @@ export const createDocStager = ({
     const handle = doc(definition, scopeId);
     const state = stateOf(definition.kind, scopeId);
     if (!state.isStaged && !state.isLoaded) {
-      state.value = await read(definition, scopeId);
+      const read = await readDocState({definition, docs, models, scopeId});
+      state.value = read.value;
+      state.revision = read.revision;
       state.isLoaded = true;
     }
     return handle;
@@ -192,7 +212,12 @@ export const createDocStager = ({
         continue;
       }
       const [kind, scopeId] = key.split("\u0000") as [string, string];
-      out.push({kind, scopeId, value: state.value});
+      out.push({
+        kind,
+        ...(state.revision === undefined ? {} : {revision: state.revision}),
+        scopeId,
+        value: state.value,
+      });
     }
     return out;
   };
@@ -216,6 +241,41 @@ export const stageDocWrites = async ({
 };
 
 /**
+ * The staged writes whose document is no longer at the revision they were loaded at.
+ * Reads through `session`, so inside a transaction it sees the state the commit will write
+ * over. A write staged without `load` has no revision and is never stale.
+ */
+export const findStaleDocWrites = async ({
+  models,
+  session,
+  writes,
+}: {
+  models: HarnessModels;
+  session: ClientSession;
+  writes: ReadonlyArray<StagedDocWrite>;
+}): Promise<StagedDocWrite[]> => {
+  const stale: StagedDocWrite[] = [];
+  for (const write of writes) {
+    if (write.revision === undefined) {
+      continue;
+    }
+    const [row] = await models.doc
+      .find({kind: write.kind, scopeId: write.scopeId}, {revision: 1}, {session})
+      .limit(1);
+    if ((row?.revision ?? 0) !== write.revision) {
+      stale.push(write);
+    }
+  }
+  return stale;
+};
+
+/** Whether `error` is the `harness-doc-conflict` a stale document write throws. */
+export const isDocConflictError = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  (error as {code?: unknown}).code === HARNESS_ERRORS.docConflict.code;
+
+/**
  * Upsert staged documents and append one `doc.updated` event each, inside the commit's
  * transaction. `seq` is the conversation's message seq (conversation scope) or the task's
  * step (task scope) unless `seq` is given. Call after the commit's message writes.
@@ -235,22 +295,41 @@ export const applyDocWrites = async ({
   task?: HarnessTaskDocument;
   writes: ReadonlyArray<StagedDocWrite>;
 }): Promise<void> => {
+  const stale = await findStaleDocWrites({models, session, writes});
+  if (stale.length > 0) {
+    throw harnessError({
+      detail: `Document ${stale.map((write) => `"${write.kind}" (${write.scopeId})`).join(", ")} changed since it was loaded; load it again and redo the change`,
+      kind: "docConflict",
+    });
+  }
   const now = DateTime.now().toJSDate();
   for (const write of writes) {
     const definition = requireDefinition(docs, write.kind);
     const isConversation = definition.scope === "conversation";
     // Event streams are keyed by ObjectId; any other scope id reports on the task's stream.
     let stamped = seq ?? task?.step ?? 0;
-    // A scope id that is not an ObjectId names no conversation, so its seq stays 0.
     if (isConversation && seq === undefined) {
-      const conversation = !OBJECT_ID_PATTERN.test(write.scopeId)
-        ? null
-        : await models.conversation.findOne({_id: write.scopeId}, {seq: 1}, {session});
+      // A scope id that is not an ObjectId names no conversation, so its seq stays 0.
+      const [conversation] = !OBJECT_ID_PATTERN.test(write.scopeId)
+        ? []
+        : await models.conversation.find({_id: write.scopeId}, {seq: 1}, {session}).limit(1);
       stamped = conversation?.seq ?? 0;
+    } else if (!isConversation) {
+      // A task-scoped version is stamped on the timeline of the task it names, which is not
+      // always the committing task (a turn commits its tools' documents) and never a
+      // transcript seq.
+      const [scopeTask] =
+        task && String(task._id) === write.scopeId
+          ? [task]
+          : !OBJECT_ID_PATTERN.test(write.scopeId)
+            ? []
+            : await models.task.find({_id: write.scopeId}, {step: 1}, {session}).limit(1);
+      stamped = scopeTask?.step ?? task?.step ?? 0;
     }
     await models.doc.updateOne(
       {kind: write.kind, scopeId: write.scopeId},
       {
+        $inc: {revision: 1},
         $set: {
           seq: stamped,
           updated: now,
@@ -358,9 +437,10 @@ export const rewindDocument = async <T>({
   if (!Number.isFinite(options.toSeq)) {
     throw harnessError({detail: "rewindDoc: toSeq must be a number", kind: "invalidRequest"});
   }
-  const target = await models.docVersion
-    .findOne({kind: registered.kind, scopeId: id, seq: {$lte: options.toSeq}})
+  const [target] = await models.docVersion
+    .find({kind: registered.kind, scopeId: id, seq: {$lte: options.toSeq}})
     .sort({_id: -1, seq: -1})
+    .limit(1)
     .lean();
   const value = (target ? target.value : registered.initial()) as T;
   const task =
@@ -442,10 +522,13 @@ export const copyDocsToFork = async ({
     const target = {kind: definition.kind, scopeId: parentId};
     const source =
       definition.fork === "asOf"
-        ? await models.docVersion
-            .findOne({...target, seq: {$lte: atSeq}}, null, {session})
-            .sort({_id: -1, seq: -1})
-            .lean()
+        ? (
+            await models.docVersion
+              .find({...target, seq: {$lte: atSeq}}, null, {session})
+              .sort({_id: -1, seq: -1})
+              .limit(1)
+              .lean()
+          )[0]
         : await models.doc.findOneOrNone(target);
     if (source) {
       writes.push({kind: definition.kind, scopeId: childId, value: source.value});

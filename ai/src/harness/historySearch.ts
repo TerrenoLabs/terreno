@@ -2,13 +2,14 @@ import {z} from "zod";
 
 import type {HarnessMessagePart} from "../types/harness";
 import {defineTool} from "./defineTool";
+import {harnessError} from "./errors";
 import {defineExtension} from "./extensions";
 import {loadConversationChain} from "./history";
 import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessMessage} from "./models/harnessMessage";
 
-export const HISTORY_SEARCH_DEFAULT_LIMIT = 20;
-export const HISTORY_SEARCH_MAX_LIMIT = 50;
+const HISTORY_SEARCH_DEFAULT_LIMIT = 20;
+const HISTORY_SEARCH_MAX_LIMIT = 50;
 const SNIPPET_MAX_CHARS = 500;
 
 export interface HistorySearchMatch {
@@ -30,6 +31,19 @@ export interface HistorySearchOptions {
   /** 1–50, default 20. */
   limit?: number;
 }
+
+/** One definition of valid arguments, used by the tool and by `conversation.searchHistory`. */
+const searchArguments = z.object({
+  beforeSeq: z.number().int().optional().describe("Only search messages before this seq"),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(HISTORY_SEARCH_MAX_LIMIT)
+    .optional()
+    .describe("Maximum matches, 1-50 (default 20)"),
+  query: z.string().min(1).describe("Literal text to find"),
+});
 
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -67,7 +81,16 @@ export const searchConversationHistory = async ({
   options?: HistorySearchOptions;
   query: string;
 }): Promise<HistorySearchResult> => {
-  const limit = options.limit ?? HISTORY_SEARCH_DEFAULT_LIMIT;
+  const checked = searchArguments.safeParse({...options, query});
+  if (!checked.success) {
+    throw harnessError({
+      detail: `searchHistory: ${checked.error.issues
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ")}`,
+      kind: "invalidRequest",
+    });
+  }
+  const limit = checked.data.limit ?? HISTORY_SEARCH_DEFAULT_LIMIT;
   const pattern = new RegExp(escapeRegex(query), "i");
   const chain = await loadConversationChain({
     conversationId,
@@ -116,17 +139,7 @@ const searchHistoryTool = defineTool({
   execute: async ({beforeSeq, limit, query}, {conversationId}) =>
     searchConversationHistory({conversationId, options: {beforeSeq, limit}, query}),
   name: "search_history",
-  parameters: z.object({
-    beforeSeq: z.number().int().optional().describe("Only search messages before this seq"),
-    limit: z
-      .number()
-      .int()
-      .min(1)
-      .max(HISTORY_SEARCH_MAX_LIMIT)
-      .optional()
-      .describe("Maximum matches, 1-50 (default 20)"),
-    query: z.string().min(1).describe("Literal text to find"),
-  }),
+  parameters: searchArguments,
   replay: "safe",
 });
 

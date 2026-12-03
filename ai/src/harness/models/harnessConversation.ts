@@ -49,6 +49,12 @@ const harnessConversationSchema = new mongoose.Schema<
         type: [String],
       },
     },
+    compactionTaskId: {
+      description:
+        "Compaction task holding the conversation's single compaction slot; free once that task has ended",
+      ref: "HarnessTask",
+      type: mongoose.Schema.Types.ObjectId,
+    },
     ownerKey: {
       description:
         "Deterministic key of the rt.runAgent call (phase visit, attempt, call index) that created this subagent conversation",

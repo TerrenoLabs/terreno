@@ -4,7 +4,7 @@ import type {HarnessModels} from "./commit";
 const CHARS_PER_TOKEN = 4;
 
 export const DEFAULT_RESERVE_TOKENS = 16_384;
-export const DEFAULT_BACKGROUND_TOKENS = 32_768;
+const DEFAULT_BACKGROUND_TOKENS = 32_768;
 
 /**
  * Tokens the next request will use: the input the last request reported plus a chars/4
@@ -60,12 +60,13 @@ export const estimateHistoryTokens = async ({
   if (!lastAssistant?.turnTaskId) {
     return estimateContextTokens({texts: allTexts});
   }
-  const turn = await models.task.findOne({_id: lastAssistant.turnTaskId}, {traceId: 1});
-  const span = turn
+  const turn = await models.task.findOneOrNone({_id: lastAssistant.turnTaskId});
+  const [span] = turn
     ? await models.span
-        .findOne({kind: "LLM", traceId: turn.traceId, "usage.inputTokens": {$exists: true}})
+        .find({kind: "LLM", traceId: turn.traceId, "usage.inputTokens": {$exists: true}})
         .sort({_id: -1})
-    : null;
+        .limit(1)
+    : [];
   const lastInputTokens = span?.usage?.inputTokens;
   if (typeof lastInputTokens !== "number") {
     return estimateContextTokens({texts: allTexts});

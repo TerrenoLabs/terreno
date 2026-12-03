@@ -15,7 +15,13 @@ import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {generateToStream} from "../tests/generateStream";
 import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
-import {defineAgent, Harness, type HarnessModelRef, InProcessRunner} from "./harness";
+import {
+  defineAgent,
+  Harness,
+  type HarnessModelRef,
+  InProcessRunner,
+  historySearch as publicHistorySearch,
+} from "./harness";
 import {historySearch} from "./historySearch";
 import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessEvent} from "./models/harnessEvent";
@@ -180,6 +186,32 @@ describe("search_history", () => {
     expect(result.matches[0]?.role).toBe("assistant");
     expect(result.matches[0]?.text).toContain("ZEPHYR-9");
     expect(result.more).toBe(false);
+  });
+
+  it("is exported from the public harness entry point", () => {
+    expect(publicHistorySearch).toBe(historySearch);
+  });
+
+  it("applies the tool's argument limits to conversation.searchHistory", async () => {
+    const {conversation} = await setup();
+    await seedTexts({conversationId: conversation.id, texts: ["needle one"]});
+
+    const detailOf = async (call: Promise<unknown>): Promise<string> => {
+      try {
+        await call;
+      } catch (error: unknown) {
+        return String((error as {detail?: string}).detail);
+      }
+      return "did not throw";
+    };
+    expect(await detailOf(conversation.searchHistory(""))).toContain("query");
+    expect(await detailOf(conversation.searchHistory("needle", {limit: 10_000}))).toContain(
+      "limit"
+    );
+    expect(await detailOf(conversation.searchHistory("needle", {limit: 0}))).toContain("limit");
+    expect(await detailOf(conversation.searchHistory("needle", {beforeSeq: 1.5}))).toContain(
+      "beforeSeq"
+    );
   });
 
   it("matches a query containing regex metacharacters as literal text", async () => {

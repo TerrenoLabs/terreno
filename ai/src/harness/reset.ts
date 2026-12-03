@@ -7,7 +7,7 @@ import {appendEvents, insertMessages} from "./events";
 import {allocateSeqs} from "./seqs";
 
 /** Text of the input queued after a reset so the agent starts the fresh context. */
-export const RESET_CONTINUE_TEXT = "Continue.";
+const RESET_CONTINUE_TEXT = "Continue.";
 
 /**
  * Commit a `reset` boundary covering every message so far, append `context.reset`, and

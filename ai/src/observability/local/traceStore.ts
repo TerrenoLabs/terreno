@@ -29,12 +29,31 @@ export interface TraceListSort {
 /** Newest first, matching the admin Traces screen default. */
 export const DEFAULT_TRACE_LIST_SORT = "-startedAt";
 
+/** Inclusive bounds for a numeric range filter. Either side may be omitted. */
+export interface TraceNumberBounds {
+  max?: number;
+  min?: number;
+}
+
+/**
+ * Range filters on a trace's numbers. `cost` is USD, `latencyMs` is end minus start in
+ * milliseconds (unfinished traces never match), and the token ranges use the trace's summed usage.
+ */
+export interface TraceRangeFilters {
+  cost?: TraceNumberBounds;
+  inputTokens?: TraceNumberBounds;
+  latencyMs?: TraceNumberBounds;
+  outputTokens?: TraceNumberBounds;
+}
+
 export interface TraceListQuery {
   flaggedForDataset?: boolean;
   from?: string;
   hasScore?: boolean;
   limit?: number;
   page?: number;
+  /** Cost, latency, and token ranges. Each bound is optional and combines with the others. */
+  ranges?: TraceRangeFilters;
   /** One prompt name, or several to match traces that used any of them. */
   prompt?: string | string[];
   promptVersion?: number;
@@ -58,10 +77,13 @@ export interface TraceSpanNode {
   children: TraceSpanNode[];
   durationMs?: number;
   endedAt?: string;
+  environment?: string;
   error?: string;
   id: string;
   input?: unknown;
   kind: TraceRecord["spans"][number]["kind"];
+  metadata?: Record<string, unknown>;
+  modelParameters?: Record<string, unknown>;
   name: string;
   output?: unknown;
   parentSpanId?: string;
@@ -74,10 +96,12 @@ export interface TraceSpanNode {
 
 export interface TraceDetail {
   endedAt?: string;
+  environment?: string;
   errorSummary?: string;
   flaggedForDataset: boolean;
   id: string;
   input?: unknown;
+  metadata?: Record<string, unknown>;
   name: string;
   output?: unknown;
   prompts: TraceRecord["prompts"];
@@ -158,6 +182,70 @@ const usageWithoutUndefinedCost = (
     return rest;
   }
   return usage;
+};
+
+/** Rejects non-finite or negative range bounds so a bad query never reaches a Mongo filter. */
+const numberBound = (value: unknown, label: string): number | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    throw new APIError({status: 400, title: `${label} must be a non-negative number`});
+  }
+  return value;
+};
+
+const boundsOperator = (bounds: TraceNumberBounds): Record<string, number> => {
+  return {
+    ...(bounds.min === undefined ? {} : {$gte: bounds.min}),
+    ...(bounds.max === undefined ? {} : {$lte: bounds.max}),
+  };
+};
+
+/**
+ * Builds the `$and` clauses for the cost, latency, and token ranges.
+ *
+ * Cost and token ranges read the stored usage, so a trace with no usage never matches them.
+ * Latency is `endedAt - startedAt` and only exists for finished traces, so an unfinished trace
+ * never matches a latency range.
+ */
+const traceRangeClauses = (ranges?: TraceRangeFilters): Array<Record<string, unknown>> => {
+  const clauses: Array<Record<string, unknown>> = [];
+  const usageFields: Array<[keyof TraceRangeFilters, string]> = [
+    ["cost", "usage.costUsd"],
+    ["inputTokens", "usage.inputTokens"],
+    ["outputTokens", "usage.outputTokens"],
+  ];
+  for (const [key, field] of usageFields) {
+    const bounds = ranges?.[key];
+    if (!bounds) {
+      continue;
+    }
+    const min = numberBound(bounds.min, `${key} min`);
+    const max = numberBound(bounds.max, `${key} max`);
+    if (min === undefined && max === undefined) {
+      continue;
+    }
+    clauses.push({[field]: boundsOperator({max, min})});
+  }
+  const latency = ranges?.latencyMs;
+  if (latency) {
+    const min = numberBound(latency.min, "latencyMs min");
+    const max = numberBound(latency.max, "latencyMs max");
+    if (min !== undefined || max !== undefined) {
+      const elapsed = {$subtract: ["$endedAt", "$startedAt"]};
+      clauses.push({
+        $expr: {
+          $and: [
+            {$ne: [{$ifNull: ["$endedAt", null]}, null]},
+            ...(min === undefined ? [] : [{$gte: [elapsed, min]}]),
+            ...(max === undefined ? [] : [{$lte: [elapsed, max]}]),
+          ],
+        },
+      });
+    }
+  }
+  return clauses;
 };
 
 const isTraceListSortKey = (value: string): value is TraceListSortKey => {
@@ -355,9 +443,11 @@ export class LocalTraceStore {
     const created = await ObsTrace.create({
       ...(traceId ? {_id: traceId} : {}),
       endedAt: parseDate(trace.endedAt),
+      environment: trace.environment,
       errorSummary: firstErrorSummary(trace),
       flaggedForDataset: trace.flaggedForDataset ?? false,
       input: trace.input,
+      metadata: trace.metadata,
       name: trace.name,
       output: trace.output,
       prompts: trace.prompts,
@@ -377,9 +467,12 @@ export class LocalTraceStore {
       await ObsSpan.create({
         durationMs: span.durationMs,
         endedAt: parseDate(span.endedAt),
+        environment: span.environment,
         error: span.error,
         input: span.input,
         kind: span.kind,
+        metadata: span.metadata,
+        modelParameters: span.modelParameters,
         name: span.name,
         output: span.output,
         sensitive: span.sensitive,
@@ -565,6 +658,7 @@ export class LocalTraceStore {
       const ids = await scoredTraceIds({comment: {$nin: [null, ""]}, source: "user-feedback"});
       idConstraints.push({_id: query.hasComment ? {$in: ids} : {$nin: ids}});
     }
+    idConstraints.push(...traceRangeClauses(query.ranges));
     if (idConstraints.length > 0) {
       filter.$and = [...((filter.$and as unknown[] | undefined) ?? []), ...idConstraints];
     }
@@ -618,7 +712,9 @@ export class LocalTraceStore {
         scoreCount: scores.length,
         spanCount: spans.length,
       }),
+      environment: trace.environment,
       input: trace.input,
+      metadata: trace.metadata,
       output: trace.output,
       scores: scores.map((score) => {
         return {
@@ -681,9 +777,12 @@ export class LocalTraceStore {
       _id: mongoose.Types.ObjectId;
       durationMs?: number;
       endedAt?: Date;
+      environment?: string;
       error?: string;
       input?: unknown;
       kind: TraceSpanNode["kind"];
+      metadata?: Record<string, unknown>;
+      modelParameters?: Record<string, unknown>;
       name: string;
       output?: unknown;
       parentSpanId?: mongoose.Types.ObjectId;
@@ -700,10 +799,13 @@ export class LocalTraceStore {
         children: [],
         durationMs: span.durationMs,
         endedAt: toIso(span.endedAt),
+        environment: span.environment,
         error: span.error,
         id: String(span._id),
         input: span.input,
         kind: span.kind,
+        metadata: span.metadata,
+        modelParameters: span.modelParameters,
         name: span.name,
         output: span.output,
         parentSpanId: span.parentSpanId ? String(span.parentSpanId) : undefined,

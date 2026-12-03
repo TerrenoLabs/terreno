@@ -84,6 +84,15 @@ const listParams = (args: TraceListQueryArgs): Record<string, unknown> => {
   if (args.hasComment !== undefined) {
     params.hasComment = args.hasComment;
   }
+  for (const key of ["cost", "inputTokens", "latencyMs", "outputTokens"] as const) {
+    const range = args[key];
+    if (range?.min !== undefined) {
+      params[`${key}Min`] = range.min;
+    }
+    if (range?.max !== undefined) {
+      params[`${key}Max`] = range.max;
+    }
+  }
   return params;
 };
 

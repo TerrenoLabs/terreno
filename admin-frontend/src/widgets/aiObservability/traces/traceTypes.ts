@@ -34,10 +34,15 @@ export interface TraceSpanNode {
   children: TraceSpanNode[];
   durationMs?: number;
   endedAt?: string;
+  environment?: string;
   error?: string;
   id: string;
   input?: unknown;
   kind: string;
+  /** App-defined key/value tags recorded on this step. */
+  metadata?: Record<string, unknown>;
+  /** Model settings the call ran with (temperature, max tokens, ...). */
+  modelParameters?: Record<string, unknown>;
   name: string;
   output?: unknown;
   parentSpanId?: string;
@@ -58,10 +63,20 @@ export interface TraceScore {
 }
 
 export interface TraceDetail extends TraceListItem {
+  /** Deployment environment the trace ran in, e.g. `production`. */
+  environment?: string;
   input?: unknown;
+  /** App-defined key/value tags recorded on the whole trace. */
+  metadata?: Record<string, unknown>;
   output?: unknown;
   scores: TraceScore[];
   spans: TraceSpanNode[];
+}
+
+/** Inclusive bounds for a numeric filter. Either side may be left empty. */
+export interface TraceNumberRange {
+  max?: number;
+  min?: number;
 }
 
 export interface TraceListResponse {
@@ -83,10 +98,18 @@ export const TRACE_FEEDBACK_SIGNALS = [
 export type TraceFeedbackSignal = (typeof TRACE_FEEDBACK_SIGNALS)[number];
 
 export interface TraceListFilters {
+  /** Cost in USD. */
+  cost?: TraceNumberRange;
   flaggedForDataset?: boolean;
   from: string;
   /** Traces with (or without) an end-user comment. */
   hasComment?: boolean;
+  /** Input tokens summed over the trace. */
+  inputTokens?: TraceNumberRange;
+  /** End minus start, in milliseconds. Unfinished traces never match. */
+  latencyMs?: TraceNumberRange;
+  /** Output tokens summed over the trace. */
+  outputTokens?: TraceNumberRange;
   hasScore?: boolean;
   /** Prompt names; a trace matches when it used any of them. */
   prompts: string[];
@@ -130,8 +153,12 @@ export const DEFAULT_TRACE_SORT = "-startedAt";
 
 /** DataTable filter field keys used by the Traces screen. */
 export const TRACE_FILTER_FIELDS = {
+  cost: "cost",
   hasComment: "hasComment",
   hasScore: "hasScore",
+  inputTokens: "inputTokens",
+  latencyMs: "latencyMs",
+  outputTokens: "outputTokens",
   prompt: "prompt",
   sensitive: "sensitive",
   sessionId: "sessionId",
@@ -175,10 +202,40 @@ const optionalBoolean = (value: unknown): boolean | undefined => {
   return undefined;
 };
 
+/** Numeric filters the DataTable edits as `{$gte, $lte}` ranges. */
+const RANGE_FILTER_KEYS = ["cost", "inputTokens", "latencyMs", "outputTokens"] as const;
+
+const finiteNumber = (value: unknown): number | undefined => {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+};
+
+/** Reads a DataTable `numberRange` value; empty on both sides means no filter. */
+const numberRangeFromValue = (value: unknown): TraceNumberRange | undefined => {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const record = value as {$gte?: unknown; $lte?: unknown};
+  const min = finiteNumber(record.$gte);
+  const max = finiteNumber(record.$lte);
+  if (min === undefined && max === undefined) {
+    return undefined;
+  }
+  return {...(min === undefined ? {} : {min}), ...(max === undefined ? {} : {max})};
+};
+
 /** Maps list filters to the DataTable's controlled `filterValues`. */
 export const traceFiltersToFilterValues = (filters: TraceListFilters): Record<string, unknown> => {
   const values: Record<string, unknown> = {};
   const fields = TRACE_FILTER_FIELDS;
+  for (const key of RANGE_FILTER_KEYS) {
+    const range = filters[key];
+    if (range) {
+      values[fields[key]] = {
+        ...(range.min === undefined ? {} : {$gte: range.min}),
+        ...(range.max === undefined ? {} : {$lte: range.max}),
+      };
+    }
+  }
   if (filters.status) {
     values[fields.status] = [filters.status];
   }
@@ -259,6 +316,12 @@ export const filterValuesToTraceFilters = (
   const hasComment = optionalBoolean(values[fields.hasComment]);
   if (hasComment !== undefined) {
     filters.hasComment = hasComment;
+  }
+  for (const key of RANGE_FILTER_KEYS) {
+    const range = numberRangeFromValue(values[fields[key]]);
+    if (range) {
+      filters[key] = range;
+    }
   }
   if (previous?.flaggedForDataset !== undefined) {
     filters.flaggedForDataset = previous.flaggedForDataset;

@@ -206,8 +206,8 @@ const optionalBoolean = (value: unknown): boolean | undefined => {
   return undefined;
 };
 
-/** Numeric filters the DataTable edits as `{$gte, $lte}` ranges. */
-const RANGE_FILTER_KEYS = ["cost", "inputTokens", "latencyMs", "outputTokens"] as const;
+/** Numeric filters the DataTable edits as `{$gte, $lte}` ranges. Shared with the list query builder. */
+export const RANGE_FILTER_KEYS = ["cost", "inputTokens", "latencyMs", "outputTokens"] as const;
 
 const finiteNumber = (value: unknown): number | undefined => {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;

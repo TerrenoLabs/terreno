@@ -191,7 +191,7 @@ None — no canvas: a small change to the existing composer. Sketch the build fo
   - Test skills: terreno-frontend-tests
 - [x] **T6** — Example app wires Send now and interrupted replies; e2e; user guide
   - Depends on: T1, T5
-  - Files: example-frontend/app/(tabs)/ai.tsx, example-frontend/types/gptHistory.ts, example-frontend/store/apiSdk.ts and example-frontend/store/syncDbSdk.ts (regenerated with `bun run sdk` / `bun run sync-sdk`, never hand-edited), example-frontend/e2e/ai-chat.spec.ts, example-frontend/e2e/helpers/mockGpt.ts, docs/user-guide/ai/chat.md
+  - Files: example-frontend/app/(tabs)/ai.tsx, example-frontend/types/gptHistory.ts, example-frontend/store/syncDbSdk.ts (regenerated with `bun run sync-sdk`, never hand-edited; plan edit: store/apiSdk.ts needs no change, because `/gpt/prompt` is an SSE route the request codegen does not cover), example-frontend/e2e/ai-chat.spec.ts, example-frontend/e2e/helpers/mockGpt.ts, docs/user-guide/ai/chat.md
   - Criteria:
     - `onSendNow` aborts the current `/gpt/prompt` reader (new `AbortController` for the prompt fetch), marks the local streaming reply `isInterrupted`, and posts the prompt with `interrupt: true` through the same submit path (attachments included as today).
     - A stream `{interrupted: true}` event (from the prompt or resume stream) marks the reply `isInterrupted`; synced history rows with `status: "interrupted"` map to `isInterrupted`.
@@ -241,5 +241,5 @@ None — no canvas: a small change to the existing composer. Sketch the build fo
 
 ## Sign-off
 
-Status: approved 2026-12-03
+Status: Complete — shipped in #1781 (T1–T6); approved 2026-12-03
 Cut: 1 round, 10 findings: 10 fixed (F1–F10), 0 moved, 0 rebutted. Second round skipped: fixes were local edits to criteria, cases, and files, not structural.

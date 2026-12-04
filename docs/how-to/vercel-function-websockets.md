@@ -49,22 +49,24 @@ Export the `http.Server`, not the Express app. Vercel would wrap a bare Express 
 
 Socket.IO clients default to HTTP long-polling first. Vercel's page says the client must use the WebSocket transport (`transports: ['websocket']`). On Functions, each polling request is an ordinary invocation that can land on any instance, so a polling handshake can fail with `Session ID unknown`. Do not use long-polling against a Function.
 
-Both Terreno clients default to `["polling", "websocket"]` (polling helps local dev survive server restarts). Override it for Vercel:
+The `@terreno/syncdb` client defaults to `["polling", "websocket"]` (polling helps local dev survive server restarts). Override it for Vercel:
 
 ```typescript
-import {useSocketConnection} from "@terreno/rtk";
 import {createSyncDb} from "@terreno/syncdb";
-
-const {socket} = useSocketConnection({
-  baseUrl,
-  getAuthToken,
-  shouldConnect: Boolean(userId),
-  transports: ["websocket"],
-});
 
 export const syncDb = createSyncDb({
   // ...name, collections, authProvider, baseUrl
   socketTransports: ["websocket"],
+});
+```
+
+Every socket listener in the app rides this one connection, so `useSocketEvent` from `@terreno/syncdb/react` needs no transport setting of its own:
+
+```typescript
+import {useSocketEvent} from "@terreno/syncdb/react";
+
+useSocketEvent("announcementPublished", (payload) => {
+  console.info("announcement", payload);
 });
 ```
 
@@ -74,8 +76,7 @@ export const syncDb = createSyncDb({
 
 A connection closes when the Function reaches max duration: 300 seconds by default. Clients must reconnect, resubscribe, and reload state.
 
-- `@terreno/rtk` `useSocketConnection` reconnects with backoff (5 attempts, 1 to 5 seconds) and reconnects on token refresh.
-- `@terreno/syncdb` resubscribes its streams after the socket reconnects and catches up through its reconcile path.
+- `@terreno/syncdb` reconnects automatically (Socket.IO `reconnection: true`), reads a fresh token from its `authProvider` on every attempt, resubscribes its streams, and catches up through its reconcile path. `useSocketEvent` listeners survive the reconnect.
 
 A reconnect may land on a different instance, or on a newer deployment. Nothing in the client may assume the server remembers it.
 
@@ -104,7 +105,7 @@ Other limits that matter for a Terreno backend: 4.5 MB request and response bodi
 2. Expect one request to `/socket.io/?EIO=4&transport=websocket` with status **101**, and frames flowing in its **Messages** tab.
 3. Filter by `transport=polling`. There should be no polling requests. Any hit means a client still uses the default transports and will fail intermittently.
 4. Leave the tab open past the Function max duration. The socket closes and a new 101 appears within a few seconds.
-5. For more detail, set `WEBSOCKETS_DEBUG` to the string `"true"` in `app.json` `extra` (read by `rtk/src/constants.ts`) and rebuild, then watch the console for connect and disconnect logs. On the backend, set the `WEBSOCKETS_DEBUG=true` environment variable (`example-backend/src/conf.ts`) and watch the Vercel runtime logs.
+5. For more detail on the client, `useSyncStatus().isOnline` from `@terreno/syncdb/react` is `true` only while the sync socket is connected; with `createSyncDb({debug: true})` the sync debug log also records each `transport connected` and `transport disconnected` event. On the backend, set the `WEBSOCKETS_DEBUG=true` environment variable (`example-backend/src/conf.ts`) and watch the Vercel runtime logs.
 
 From a shell, the upgrade can be checked without a browser:
 

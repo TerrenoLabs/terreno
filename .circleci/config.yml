@@ -9,6 +9,11 @@ parameters:
   run-e2e-load:
     type: boolean
     default: false
+  # Weekly docs sweep (scripts/docs-agent/sweep.ts). A CircleCI scheduled trigger on master
+  # sends {"run-docs-sweep": true}; see docs/how-to/circleci.md (Docs agents).
+  run-docs-sweep:
+    type: boolean
+    default: false
   run-cd:
     type: boolean
     default: false
@@ -72,6 +77,7 @@ workflows:
     unless:
       or:
         - << pipeline.parameters.run-e2e-load >>
+        - << pipeline.parameters.run-docs-sweep >>
         - << pipeline.parameters.run-cd >>
         - << pipeline.parameters.run-demo-deploy >>
         - not:
@@ -110,10 +116,20 @@ workflows:
             \.github/hooks/.* run-rulesync true
             \.github/skills/.* run-rulesync true
             \.codex/.* run-rulesync true
+            .*\.md$ run-docs-code true
+            \.rulesync/rules/.* run-docs-code true
+            scripts/check-docs-code/.* run-docs-code true
+            scripts/docs-agent/.* run-docs-code true
+            scripts/package-list/.* run-docs-code true
+            package\.json run-docs-code true
+            .*/package\.json$ run-docs-code true
+            .*/src/.*\.tsx?$ run-docs-code true
             \.dependency-cruiser.* run-repo-policies true
             knip\.jsonc run-repo-policies true
             scripts/static-analysis/.* run-repo-policies true
             scripts/check-circleci-parity/.* run-repo-policies true
+            website/(src|scripts)/.* run-repo-policies true
+            website/package\.json run-repo-policies true
             scripts/bootstrapLoop/.* run-bootstrap-loop true
             scripts/check-circleci-parity/.* run-bootstrap-loop true
             api/.* run-api true
@@ -129,6 +145,9 @@ workflows:
             ui/.* run-ui true
             demo/.* run-ui true
             demo/.* run-ui-demo true
+            scripts/demo/.* run-ui true
+            scripts/demo/.* run-maestro-demo true
+            scripts/ci/build-demo-android-apk\.sh run-maestro-demo true
             scripts/check-demo-coverage\.ts run-ui-demo true
             scripts/check-demo-coverage\.test.ts run-ui-demo true
             comms/.* run-comms true
@@ -145,7 +164,10 @@ workflows:
             test/.* run-jobs true
             mcp-server/.* run-mcp-server true
             ui/src/.* run-mcp-server true
+            demo/demo-catalog\.json run-mcp-server true
             create-terreno-app/.* run-create-terreno-app true
+            docs/(how-to|tutorials|reference)/.* run-create-terreno-app true
+            .*/README\.md run-create-terreno-app true
             (admin-backend|admin-frontend|admin-spa|ai|announcements|api|api-health|blocks|cli|comms|create-terreno-app|demo|example-backend|example-frontend|feature-flags|jobs|mcp-server|syncdb|test|ui)/.* run-smoke true
             scripts/ci/smoke/.* run-smoke true
             \.circleci/continue-config\.yml run-smoke true
@@ -363,6 +385,7 @@ workflows:
             example-frontend/.* run-cd-backend true
             mcp-server/.* run-cd-mcp true
             ui/.* run-cd-mcp true
+            demo/demo-catalog\.json run-cd-mcp true
 
   # Manual/scheduled trigger: {"run-e2e-load": true} on the setup pipeline.
   # Continuation uses a differently named parameter so CircleCI does not treat
@@ -373,6 +396,14 @@ workflows:
       - continuation/continue:
           configuration_path: .circleci/continue-config.yml
           parameters: '{"e2e-load":true}'
+
+  # Same split as e2e-load-setup: the continuation parameter has a different name.
+  docs-sweep-setup:
+    when: << pipeline.parameters.run-docs-sweep >>
+    jobs:
+      - continuation/continue:
+          configuration_path: .circleci/continue-config.yml
+          parameters: '{"docs-sweep":true}'
 
   manual-setup:
     when:

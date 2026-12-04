@@ -440,6 +440,302 @@ have their own demo stories.
 registered `DemoConfig` demo and story through `renderWithTheme` from
 `@terreno/ui`'s test utilities (`demo/storiesSmoke.test.tsx`).
 
+### Demo web checks
+
+`bun run demo:web-checks [--only=<Component>] [--shard=<i>/<n>] [--concurrency=<n>] [--base-url=<url>]`
+(`scripts/demo/runWebStoryChecks.ts`) checks every stable registered demo story in Chromium
+against a demo web build. The CircleCI `demo-web-checks` job runs it, with no `--only`, for
+`ui/**` and `demo/**` pull requests. How to run it: [Run Terreno tests locally](../how-to/run-tests-locally.md#demo-web-checks-demo-web-checks).
+
+- **Catalog.** The `/dev` layout publishes `buildStoryManifest(DemoConfig)`
+  (`demo/storyManifest.ts`) on `globalThis.__TERRENO_DEMO_STORY_MANIFEST__` on web. Each row is
+  `{component, story, id, stability, excludeReason?, interactions}`. A story with no `stability`
+  is stable. Stories hidden from demo mode (`showInDemo: false`) are still checked. The
+  `<Component> / demo` entry is not a story and is not checked.
+- **Story selection.** Stable stories run. `stability: "exclude"` stories are skipped and
+  reported with their `excludeReason`. `--only` matches a component name, ignoring case, and
+  fails when nothing matches.
+- **Every stable story needs steps.** A stable story with an empty `interactions` list fails
+  the command, and `catalogIssues` (`demo/catalogContract.ts`) reports it as
+  `<Component> / <story> is stable but has no interaction steps`. `demo/catalogProof.test.ts`
+  fails while the real catalog has any such story or an exclusion with no reason. Give each
+  story at least one `expectText` or `expectRole` that proves it rendered meaningful content,
+  plus `press` and `type` steps when the story is interactive. Otherwise set
+  `stability: "exclude"` with a specific `excludeReason` (for example the axe rule it breaks,
+  a live network call, a native-only module, or random data).
+- **Speed and sharding.** One Chromium checks `--concurrency` stories at once (default 4), each
+  on a fresh page in a per-lane browser context that keeps the bundle in its HTTP cache.
+  `--shard=<i>/<n>` (1-based) checks the i-th of n slices: the selected stories are sorted by
+  id and dealt round-robin, so shard sizes differ by at most one and the split does not depend
+  on registration order. `--only` filters before the shard. The CircleCI job sets
+  `parallelism` and passes `--shard=$((CIRCLE_NODE_INDEX + 1))/$CIRCLE_NODE_TOTAL`.
+  `demo:snapshots:compare` takes the same `--shard` and `--concurrency` flags.
+- **Steps.** Each `interactions` step maps to one browser action. Targets are `targetTestID`
+  (`getByTestId`) or `role` plus optional `name` (`getByRole`, exact name). Steps search the
+  whole page, so modals opened through a portal are reachable.
+
+  | `action` | Needs | Browser action |
+  | --- | --- | --- |
+  | `press` | `targetTestID` or `role` | Click the first match |
+  | `type` | a target and `value` | Fill the first match |
+  | `expectText` | `value`; optional target to scope the search | The text is visible |
+  | `expectRole` | `role`; plus `targetTestID` or `name` | The testID element has that `role` attribute, or an element with that role and name is visible |
+  | `expectVisible` | `targetTestID` | The testID element is visible (for icons, images, and other content with no text or role) |
+
+- **Accessibility.** axe runs on the story root (`demo-preview-root`) before the steps, with
+  `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, and `wcag22aa`. `critical` and `serious` fail,
+  `moderate` and violations with no impact warn, and `minor` is ignored. Iframe content is not
+  scanned (`.exclude("iframe")`): axe cannot inject into the sandboxed `srcdoc` frame that
+  `HtmlFrame` renders and would wait forever. A story that does not finish within 90 seconds
+  fails with `story timed out`, so one hung story cannot stall a lane.
+- **Result.** The command exits 1 when any story fails or no stable story ran. Uncaught page
+  errors fail a story, except React's recoverable hydration errors. Output goes to
+  `demo/web-checks-output/` (git-ignored): `report.json` (`report-<i>-of-<n>.json` with
+  `--shard`) and one screenshot per failing story. Each result carries per-check verdicts
+  (`checks: {render, interaction, accessibility}`, each `pass`, `fail`, or `not-run`) for the
+  story health file.
+
+### Demo story health
+
+`bun run demo:story-health [--web-dir=<dir>] [--snapshots-dir=<dir>] [--android-dir=<dir>] [--out=<file>] [--junit=<file>] [--summary=<file>]`
+(`scripts/demo/writeStoryHealth.ts`, logic in `scripts/demo/storyHealthReport.ts`) merges every
+`report.json` and `report-<i>-of-<n>.json` in `demo/web-checks-output/`,
+`demo/demo-snapshots-output/`, and `demo/android-checks-output/` into `demo/story-health.json`. The component page
+(`demo/app/demo/[component].tsx`, `demo/components/StoryHealth.tsx`) shows that file as one row
+per story: the four checks on web and Android, each `pass`, `fail`, or `not-run`.
+
+- **Schema** (`demo/storyHealth.ts`). `{version: 1, commit?, stories}`. `stories` maps a story id
+  (`<Component> / <story>`) to a platform (`web`, `android`) to
+  `{render, interaction, accessibility, visual, axeWarnings?, excludedReason?, failures?}`.
+  A missing file, story, or platform reads as `not-run`. A run with no Android report leaves
+  every Android cell `not-run`.
+  A gap in sharded reports is different: when a folder holds `report-1-of-10.json` but not
+  `report-7-of-10.json`, that shard died before writing its report, and the command exits 1 and
+  names the missing files.
+- **Web sources.**
+
+  | Check | Source | Pass | Fail | Not-run |
+  | --- | --- | --- | --- | --- |
+  | Render | `demo:web-checks` | The story root (`demo-preview-root`) appeared in Chromium and no unexpected page error fired | The root never appeared, or a page error fired | The stable story has no steps |
+  | Accessibility | `demo:web-checks` | axe found no `serious` or `critical` violation | axe found one, or did not finish | The story did not render |
+  | Interaction | `demo:web-checks` | Every step ran | A step failed or timed out, or the stable story has no steps | The story did not render |
+  | Visual | `demo:snapshots:compare` | `match` or `updated` | `missing`, `mismatch`, or `error` | No snapshot report has the story |
+
+  Render comes from the browser run, not from `demo/storiesSmoke.test.tsx`. That test mounts
+  every story in the Bun renderer but writes no per-story results, so it cannot feed the file.
+  `axeWarnings` counts moderate and no-impact axe findings. An excluded story has every check
+  `not-run` and its `excludedReason`.
+- **Android sources.** Every Android check comes from `demo:android-checks`
+  ([Android report](#android-report)). `failures` holds the story's report `errors`.
+
+  | Check | Pass | Fail | Not-run |
+  | --- | --- | --- | --- |
+  | Render | The story root showed: the flow passed, or it wrote its story root screenshot | The flow stopped before the story root showed | The story is excluded, its run threw, or the report has no `render` |
+  | Accessibility | Every tree-checked `expectRole` has its Android class | A role check failed, or the story never opened | The story has no tree-checked `expectRole`, or is excluded |
+  | Interaction | The Maestro flow exited 0 | The flow failed, or the story's run threw (Maestro or adb could not start) | The story is excluded |
+  | Visual | The cropped PNG matches its golden | Missing screenshot or golden, or a mismatch | The story is excluded, or its run threw |
+
+  Render reads the screenshot because every generated flow waits for `demo-preview-root` and
+  then takes the cropped screenshot before its first step. A PNG on disk means the root
+  rendered. An Android-excluded story (`androidExcludeReason`) has its reason only on the
+  Android cells; its web cells come from the web reports.
+- **Exit code.** 1 when any check failed or there is neither a web nor an Android report, after
+  writing every file.
+  The writer uses only Node built-ins, so CI runs it without `bun install`.
+- **Committed stub.** `demo/story-health.json` is committed as `{"stories": {}, "version": 1}`,
+  so a build without CI results shows every check as `not-run`. Running the writer locally
+  overwrites it; restore the stub before you commit.
+- **CircleCI.** Each `demo-web-checks` shard copies its reports, failure screenshots, and PNG
+  diffs to `/tmp/demo-health` and persists them to the workspace, then fails at the end if its
+  checks failed. `demo-story-health` requires `demo-web-checks` with `[success, failed]`, so it
+  runs after failing shards too. It attaches the workspace, runs `demo:story-health`, and stores
+  `story-health.json`, `story-health/summary.md`, and the PNG diffs as artifacts. The check
+  summary is JUnit (`store_test_results`), one testcase per story and check: the job's Tests tab
+  lists each failed story id and check. The job does not comment on the pull request
+  (`scripts/ci/demoStoryHealth.test.ts` asserts the config has no `gh pr comment`).
+- **Android fan-in.** `demo-story-health` cannot require `demo-android-checks`: CircleCI
+  `requires` only names jobs in the same workflow. `demo-story-health` is in the `ui` workflow
+  (`run-ui`). `demo-android-checks` is in `maestro-demo` (`run-maestro-demo`), and the two
+  start on different paths (`blocks/**` only starts `ui`, `.maestro/flows/demo/**` only starts
+  `maestro-demo`). So `maestro-demo` has its own fan-in, `demo-android-story-health`. It requires
+  `demo-android-checks` with `[success, failed]` and runs the same writer with `--android-dir`.
+  It stores the same three outputs under `story-health-android/` and JUnit with an `android`
+  testsuite. Each file fills its own platform and leaves the other `not-run`. For both in one
+  file, download both jobs' report folders and run `demo:story-health` with `--web-dir`,
+  `--snapshots-dir`, and `--android-dir`. A shard that fails before its checks run (emulator
+  boot, APK install) persists no report, so its stories are missing from the Android file and
+  read as `not-run` while the shard is red.
+- **Production.** `deploy-demo` runs in a separate master pipeline and cannot reach the pull
+  request workspace, so the production demo builds with the committed stub and shows every
+  check as `not-run` until a deploy job writes the health file before its export.
+
+### Demo Android checks
+
+`bun run demo:android-checks [--only=<Component>] [--shard=<i>/<n>] [--update] [--device=<serial>]`
+(`scripts/demo/runAndroidStoryChecks.ts`) runs the stable demo stories on an Android device
+that has the standalone demo APK installed (`scripts/ci/build-demo-android-apk.sh`). For
+`ui/**` and `demo/**` pull requests, CircleCI's `demo-android-build` job builds the APK once.
+The `demo-android-checks` job then installs it on a Pixel 6 API 34 emulator in each `parallelism`
+container and runs the whole catalog, one `--shard` per container. How to run it:
+[Run Terreno tests locally](../how-to/run-tests-locally.md#demo-android-checks-demo-android-checks).
+
+| Flag | Effect |
+| --- | --- |
+| `--only=<Component>` | Run one component's stories (case-insensitive). |
+| `--shard=<i>/<n>` | Run the i-th of n slices. Runnable and skipped stories are each sorted by id and dealt round-robin, so every story and every skip reason lands in exactly one shard. This is the same split as `demo:web-checks`. |
+| `--update` | Write a missing or changed golden from this device. Use it only to bootstrap; goldens come from CI. |
+| `--device=<serial>` | adb serial. Defaults to `ANDROID_SERIAL`. |
+| `--seed-from=<dir>` | Needs no device. Copies `actual/<Component>/<story-slug>.png` from a downloaded `demo-android-checks` artifact folder into `demo/rendered-snapshots/android/`. It only copies PNGs whose story has a generated flow, and copies each golden once (first path in sorted order) when several containers' artifacts sit in the folder. It ignores `diff/` and Maestro's copies, and exits 1 when it copies nothing. |
+
+- **Flows.** `bun run demo:maestro:generate [--check]` writes one flow per stable story to
+  `.maestro/flows/demo/generated/<Component>/<story-slug>.yaml`, except stories with an
+  `androidExcludeReason`. It also writes `manifest.json`, which lists each story's flow, golden,
+  role checks, and warnings, plus the skipped stories. It deletes flows of removed stories.
+  `demo/generatedMaestroFlows.test.ts` builds the same files from `DemoConfig` in the Bun test
+  runner. It fails when a committed file differs, a stable story has no flow, or a flow is left
+  over from a removed story.
+- **Story.** Each flow stops the app and opens
+  `terreno://dev/<Component>?story=<name>&theme=light&reducedMotion=1`. This is the native twin
+  of the web `/dev` route. The flow waits for `demo-preview-root` and takes the cropped
+  screenshot (`takeScreenshot` with `cropOn`) *before* any step runs. That is the same state the
+  web golden records. A screenshot taken after the steps would catch spinners, pressed states,
+  and open modals. On native, `DemoPreviewFrame` mounts `demo-preview-root` only after the
+  Nunito, Titillium Web, and signature fonts load (`TERRENO_FONTS` from `@terreno/ui`, the same
+  map the components load). Otherwise the first
+  frame can paint in the system font and the golden flakes. The test APK (`APPIUM_CI=true`)
+  turns off Android's default focus highlight, which would otherwise outline the first
+  focusable view of any story that runs after a `type` step. When a flow fails before
+  `demo-preview-root` appears (the app crashed while starting, the link never opened it, or
+  Maestro exited before reporting any step),
+  the runner launches it once more and records a warning on the story.
+- **Steps.** React Native exposes `testID` as the Android `resource-id` and `accessibilityLabel`
+  as `content-desc`. Maestro `text` selectors match either text or `content-desc`, and they are
+  full-match regexes, so catalog text is regex-escaped.
+
+  | `action` | Maestro commands |
+  | --- | --- |
+  | `press` | `tapOn` the `targetTestID` as `id`, or the role `name` as exact `text` |
+  | `type` | `tapOn` the target, then `inputText` with `value` |
+  | `expectText` | `assertVisible` with `text: ".*<value>.*"`, which is a substring match like Playwright `getByText`; a target first asserts the target is visible |
+  | `expectRole` | `assertVisible` on the target (`id` or exact `text`), plus the tree check below |
+
+- **Roles.** Maestro selectors cannot match a class, so the runner opens the story by deep link,
+  reads `maestro hierarchy`, and checks the class that React Native's accessibility delegate
+  reports for the role. A `targetTestID` must have that class. A `name` must be on a node of
+  that class, either as its own text or label or as its joined descendant text. Only
+  `expectRole` steps before the first `press` or `type` are tree-checked. Later steps, and roles
+  with no Android class, assert visibility and print a `WARN`.
+
+  | Web role | Android class |
+  | --- | --- |
+  | `button` | `android.widget.Button` |
+  | `checkbox` | `android.widget.CheckBox` |
+  | `radio` | `android.widget.RadioButton` |
+  | `switch` | `android.widget.Switch` |
+  | `slider` | `android.widget.SeekBar` |
+  | `textbox` | `android.widget.EditText` |
+  | `img` | `android.widget.ImageView` |
+  | any other (`heading`, `link`, ...) | none; visibility only |
+
+- **Snapshots.** The cropped PNG is compared with
+  `demo/rendered-snapshots/android/<Component>/<story-slug>.png` using the chart matcher and the
+  same tolerance as web. A missing golden fails unless `--update` writes it. Goldens must come
+  from the CI emulator: seed them with `--seed-from`.
+- **Screenshot location.** Maestro 2.11 writes a `takeScreenshot` with
+  `path: "<Component>/<slug>"` to
+  `<test-output-dir>/<session>/<flow name, "/" as "_">/takeScreenshot/<Component>/<slug>.png`.
+  `--flatten-debug-output` drops `<session>`, and a repeated flow name adds `-2` to the folder.
+  Without an artifacts bundle, Maestro writes `<Component>/<slug>.png` relative to its working
+  directory. The runner starts Maestro inside the story's output folder and takes the
+  `takeScreenshot/<Component>/<slug>.png` match, or else any `<Component>/<slug>.png`
+  (`findScreenshot` in `scripts/demo/androidReport.ts`).
+- **Result.** The command exits 1 when any story fails or no stable story ran. Stories with
+  `stability: "exclude"` print as `SKIP <id>: <reason>`. Stories with an `androidExcludeReason`
+  print as `SKIP <id>: Android only: <reason>`. Neither is ever in the failure list. When a story's
+  run throws (Maestro or adb cannot start, or a later step throws), that story fails with
+  `runner error: <message>` (interaction `fail`, the other checks `not-run`) and the run goes
+  on, so the report is always written (`checkStoriesSafely` in `scripts/demo/androidReport.ts`). Output goes to `demo/android-checks-output/`
+  (git-ignored): `actual/`, `diff/`, `maestro/` logs, and `report.json`
+  (`report-<i>-of-<n>.json` with `--shard`, the same naming as the web reports).
+- **CircleCI.** Each `demo-android-checks` container runs its shard with `|| status=$?` and
+  writes the exit code to `/tmp/demo-android-checks.status`, so a story failure does not stop
+  the job. It then copies its report to `/tmp/demo-health/android-checks-output/`, persists it
+  to the workspace, and uploads `demo/android-checks-output` as the `demo-android-checks`
+  artifact. A last step (`when: always`) fails the container when the status is not 0, or when
+  the file is missing because an earlier step failed. `persist_to_workspace` and
+  `store_artifacts` take no `when` key: CircleCI only allows it on `run` steps, so they run
+  only when every step before them passed.
+
+#### Android exclusions
+
+A stable story that cannot run on Android sets `androidExcludeReason` next to its
+`interactions`. Use it for a web-only component or markup, a step whose target exists only on
+web, or a native module the emulator lacks. Name the code that differs:
+
+```tsx
+Invoice: {
+  androidExcludeReason:
+    "the step checks testID html-frame-web, the web iframe; Android renders a WebView under html-frame-native (ui/src/HtmlFrame.tsx)",
+  interactions: [{action: "expectVisible", targetTestID: "html-frame-web"}],
+  render: () => <HtmlFrameDemo />,
+},
+```
+
+The story stays `stable`, so `demo:web-checks` and `demo:snapshots:compare` still run it. The
+generator writes no flow for it and lists it in `manifest.json` `skipped` with
+`platform: "android"`. A blank reason is a catalog issue (`demo/catalogContract.ts`). Stories
+excluded today: `HtmlFrame / Invoice`, and `Sidebar navigation (non-expo) / Default`,
+`Minimal`, and `ManyItems`. The native sidebar keeps its items in a sheet behind
+"Open navigation menu".
+
+#### Android report
+
+`demo/android-checks-output/report.json` (schema version 1, `scripts/demo/androidReport.ts`) is
+the per-run input for story health. Shards write one report each, `report-<i>-of-<n>.json`:
+
+```json
+{
+  "platform": "android",
+  "schemaVersion": 1,
+  "device": "emulator-5554",
+  "shard": {"index": 1, "total": 10},
+  "update": false,
+  "failedIds": ["Button / Sizes"],
+  "summary": {"passed": 27, "failed": 1, "skipped": 8},
+  "stories": {
+    "Button / Variants": {
+      "accessibility": "pass",
+      "interaction": "pass",
+      "render": "pass",
+      "visual": "pass",
+      "errors": [],
+      "warnings": []
+    },
+    "HtmlFrame / Invoice": {
+      "accessibility": "not-run",
+      "interaction": "not-run",
+      "render": "not-run",
+      "visual": "not-run",
+      "excludePlatform": "android",
+      "excludeReason": "the step checks testID html-frame-web, ..."
+    }
+  }
+}
+```
+
+`only` and `device` are left out of the JSON when unset. `shard` is `null` without `--shard`.
+
+| Field | Meaning |
+| --- | --- |
+| `stories` | Keyed by catalog story id, `<Component> / <story>`. It covers every story the run selected, ran or skipped. |
+| `accessibility` | `pass` or `fail` from the `maestro hierarchy` role checks; `not-run` when the story has no tree-checked `expectRole` step. |
+| `render` | `pass` when the flow passed or wrote its story root screenshot, `fail` when it stopped before the story root showed, `not-run` for skipped stories and runner errors. The health writer reads a row without it as `not-run`. |
+| `interaction` | `pass` or `fail` from the Maestro flow's exit code: deep link, story root, and every step. A runner error (the story's run threw) is `fail`. |
+| `visual` | `pass`, or `fail` on a missing screenshot, a missing golden, or a pixel or size mismatch. |
+| `excludeReason`, `excludePlatform` | Present only on skipped stories, where all four checks are `not-run`. `excludePlatform` is `android` for `androidExcludeReason` and `all` for `stability: "exclude"`. |
+| `errors`, `warnings` | The messages printed under `FAIL` and `WARN` for a story that ran. |
+| `failedIds` | Story ids with any error. It never contains a skipped story. |
+
 Pull requests also run the `New file coverage` workflow. Every newly added workspace
 `.ts` or `.tsx` implementation file must have at least 90% function coverage and 90%
 line coverage. Test, spec, story, generated OpenAPI SDK, `dist`, isolated-test,

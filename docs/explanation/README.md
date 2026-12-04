@@ -27,7 +27,7 @@ Understanding-oriented documentation: concepts, architecture, and context.
 - [Organization tenancy](organizations.md) — Optional Membership-backed tenancy, context, and isolation boundaries
 - [Configuration system](configuration-system.md) — Runtime configuration with database persistence
 - [Dependency management](dependency-management.md) — Catalog pins, exercise tests, fingerprint freeze
-- [Modular API design](modular-api-design.md) — 🚧 Why TerrenoApp replaces setupServer
+- [Modular API design](modular-api-design.md) — 🚧 Why the server is built with TerrenoApp and registered plugins
 - [modelRouter actions](model-router-actions.md) — Named collection and instance operations on modelRouter
 - [Explicit `any` policy](explicit-any-policy.md) — Require rationale markers and ratchet usage per file
 - [No barrel imports](no-barrel-imports.md) — Import concrete modules, not `index` re-export barrels

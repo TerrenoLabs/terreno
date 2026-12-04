@@ -32,6 +32,7 @@
     "twilio": "^6.1.1",
     "zod": "catalog:"
   },
+  "description": "Example Express backend using @terreno/api",
   "devDependencies": {
     "@biomejs/biome": "^2.5.14",
     "@terreno/test": "workspace:*",

@@ -9,6 +9,8 @@ import type {
   HarnessCommit,
   HarnessConversationModel,
   HarnessCreateTaskOptions,
+  HarnessDocModel,
+  HarnessDocVersionModel,
   HarnessEventModel,
   HarnessEventStreamModel,
   HarnessInboxEventModel,
@@ -45,6 +47,8 @@ import {inTransaction} from "./transaction";
 export interface HarnessModels {
   approval: HarnessApprovalModel;
   conversation: HarnessConversationModel;
+  doc: HarnessDocModel;
+  docVersion: HarnessDocVersionModel;
   event: HarnessEventModel;
   eventStream: HarnessEventStreamModel;
   inbox: HarnessInboxEventModel;
@@ -496,8 +500,14 @@ export const createChildTaskRecords = async ({
   }
 };
 
-const describeNext = (next: HarnessCommit<unknown, unknown>): Record<string, unknown> => {
+const describeNext = (
+  next: HarnessCommit<unknown, unknown>,
+  traceOutput?: unknown
+): Record<string, unknown> => {
   if ("terminal" in next) {
+    if (traceOutput !== undefined && next.terminal.status === "completed") {
+      return {terminal: {result: traceOutput, status: next.terminal.status}};
+    }
     return {terminal: next.terminal};
   }
   return {phase: next.phase, state: next.state};
@@ -670,6 +680,7 @@ export const commitPhase = async ({
   phaseStartedAt,
   task,
   testHooks,
+  traceOutput,
   writes,
 }: {
   /** Set when the phase failed for good; recorded as the task's `attempt`. */
@@ -680,6 +691,8 @@ export const commitPhase = async ({
   phaseStartedAt: DateTime;
   task: HarnessTaskDocument;
   testHooks?: HarnessTestHooks;
+  /** Span output of a completed terminal commit, when it must differ from the stored result. */
+  traceOutput?: unknown;
   /** Extra rows committed in the same transaction (agent messages, LLM spans). */
   writes?: HarnessCommitWrites;
 }): Promise<HarnessTaskDocument> => {
@@ -712,7 +725,12 @@ export const commitPhase = async ({
     close: isTerminal
       ? {
           error,
-          output: next.terminal.status === "failed" ? {error} : next.terminal.result,
+          output:
+            next.terminal.status === "failed"
+              ? {error}
+              : traceOutput === undefined
+                ? next.terminal.result
+                : traceOutput,
           status: isFailure ? "error" : "ok",
         }
       : undefined,
@@ -723,7 +741,7 @@ export const commitPhase = async ({
       error,
       input: {attempt: task.attempt, state: task.state},
       name: task.phase,
-      output: describeNext(next),
+      output: describeNext(next, traceOutput),
       startedAt: phaseStartedAt,
       status: isFailure ? "error" : "ok",
     },

@@ -6,7 +6,12 @@ import {StorybookContainer} from "./StorybookContainer";
 export const TextAreas = (): React.ReactElement => {
   return (
     <StorybookContainer>
-      <TextArea id="none" onChange={() => {}} placeholder="Here's some placeholder text." />
+      <TextArea
+        id="none"
+        onChange={() => {}}
+        placeholder="Here's some placeholder text."
+        testID="text-area-basic"
+      />
     </StorybookContainer>
   );
 };
@@ -25,7 +30,13 @@ export const WithLabelTextArea = (): React.ReactElement => {
 export const TextAreaDisabled = (): React.ReactElement => {
   return (
     <StorybookContainer>
-      <TextArea disabled id="none" onChange={() => {}} placeholder="This is disabled" />
+      <TextArea
+        disabled
+        id="none"
+        onChange={() => {}}
+        placeholder="This is disabled"
+        testID="text-area-disabled"
+      />
     </StorybookContainer>
   );
 };

@@ -97,7 +97,7 @@ The audit was code-reading only. Each finding was re-checked at `4f1c5370`.
 
 Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-audit`. Per task where named.
 
-- [ ] **T1** — Add a docs-code check that fails on unknown `@terreno/*` imports
+- [x] **T1** — Add a docs-code check that fails on unknown `@terreno/*` imports
   - Depends on: none
   - Files: scripts/check-docs-code/lib.ts, scripts/check-docs-code/lib.test.ts, scripts/check-docs-code/check.ts, scripts/check-docs-code/config.ts, package.json, .circleci/continue-config.yml, .circleci/config.yml, scripts/ci/prepush/plan.ts, scripts/ci/prepush/plan.test.ts, .rulesync/rules/00-root.md, .rulesync/rules/01-claudecode-root.md, generated rule outputs (`bun run rules`)
   - Effort: 1.5 days
@@ -129,7 +129,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: every pull request that changes a `.md` file, a `package.json` or package source now runs one extra small job; `scripts/ci/prepush/plan.test.ts` and `check:circleci-parity` read the same filters and are updated in this task
   - Test skills: none in the repository for `scripts/`; follow `scripts/check-upgrade-docs/lib.test.ts`
 
-- [ ] **T2** — Fail on removed API names outside migration pages
+- [x] **T2** — Fail on removed API names outside migration pages
   - Depends on: T1
   - Files: scripts/check-docs-code/lib.ts, scripts/check-docs-code/lib.test.ts, scripts/check-docs-code/config.ts, scripts/check-docs-code/check.ts, scripts/check-docs-code/allow/history.json, scripts/check-docs-code/allow/rules.json, .rulesync/rules/00-root.md, .rulesync/rules/01-claudecode-root.md, generated rule outputs (`bun run rules`)
   - Effort: 1 day
@@ -151,7 +151,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none; follow `scripts/check-upgrade-docs/lib.test.ts`
 
-- [ ] **T3** — Correct every agent rule under `.rulesync/rules/`
+- [x] **T3** — Correct every agent rule under `.rulesync/rules/`
   - Depends on: T2
   - Files: .rulesync/rules/00-root.md, .rulesync/rules/01-claudecode-root.md, .rulesync/rules/api/00-api.md, .rulesync/rules/example-backend/00-example-backend.md, .rulesync/rules/ai/00-ai.md, .rulesync/rules/mcp-server/00-mcp-server.md, .rulesync/rules/admin-frontend/00-admin-frontend.md, .rulesync/rules/demo/00-demo.md, .rulesync/rules/ui/00-ui.md, generated rule outputs (`bun run rules`). `syncdb/00-syncdb.md` is not edited; T2's `allow/rules.json` covers it. The `terreno_migrate_to_terreno_app` row in `mcp-server/00-mcp-server.md` is reworded to "Migrate a pre-0.21 server to `TerrenoApp`" so no allow entry is needed
   - Effort: 1 day
@@ -170,7 +170,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none. Supporting skills: `update-agent-docs`, `terreno-backend-api`, `terreno-ui`
 
-- [ ] **T4** — Correct package READMEs
+- [x] **T4** — Correct package READMEs
   - Depends on: T13
   - Files: api/README.md, syncdb/README.md, scripts/check-docs-code/allow/readmes.json
   - Effort: 3 hours
@@ -186,7 +186,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none. Supporting skills: `update-docs`
 
-- [ ] **T5** — Correct the API reference
+- [x] **T5** — Correct the API reference
   - Depends on: T13
   - Files: docs/reference/api.md, docs/reference/account-security.md, api/src/requestContext.ts, api/src/accountSecurity/accountSecurityApp.ts, api/src/accountSecurity/securityNotifications.ts
   - Effort: 1 day
@@ -203,7 +203,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none. Supporting skills: `update-docs`, `terreno-backend-api`
 
-- [ ] **T6** — Correct the UI reference and the remaining reference pages
+- [x] **T6** — Correct the UI reference and the remaining reference pages
   - Depends on: T2
   - Files: docs/reference/ui.md, docs/reference/syncdb.md, docs/reference/admin-spa.md, docs/reference/environment-variables.md, docs/reference/mcp-server.md, docs/reference/comms.md, docs/reference/ai.md, docs/reference/README.md, scripts/check-docs-code/allow/reference.json
   - Effort: 0.5 day
@@ -218,7 +218,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none. Supporting skills: `update-docs`, `terreno-ui`
 
-- [ ] **T7** — Correct how-to and explanation pages
+- [x] **T7** — Correct how-to and explanation pages
   - Depends on: T13
   - Files: docs/how-to/add-github-oauth.md, docs/how-to/configure-better-auth.md, docs/how-to/generate-the-client-sdk.md, docs/how-to/generate-a-rest-cli.md, docs/how-to/README.md, docs/how-to/use-syncdb-correctly.md, docs/README.md, docs/explanation/authentication.md, docs/explanation/modular-api-design.md, docs/explanation/model-router-actions.md, docs/explanation/deployment-baseline.md, docs/explanation/README.md, scripts/check-docs-code/allow/guides.json
   - Effort: 0.5 day
@@ -233,7 +233,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none. Supporting skills: `update-docs`
 
-- [ ] **T8** — Remove `@terreno/rtk` as a current package from live docs
+- [x] **T8** — Remove `@terreno/rtk` as a current package from live docs
   - Depends on: T2
   - Files: docs/how-to/vercel-function-websockets.md, docs/how-to/deploy-to-vercel.md, docs/how-to/set-up-terreno-mcp.md, docs/how-to/debug-with-mcp.md, docs/explanation/agent-guidelines.md, docs/explanation/local-first-data.md, docs/testing/e2e/rtk.md, docs/testing/e2e.md, scripts/check-docs-code/allow/rtk.json
   - Effort: 3 hours
@@ -248,7 +248,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none. Supporting skills: `update-docs`, `terreno-data-fetching`
 
-- [ ] **T9** — Correct installable skills and package `.ai` guidelines
+- [x] **T9** — Correct installable skills and package `.ai` guidelines
   - Depends on: T2
   - Files: plugins/terreno-planning/skills/terreno-backend-api/SKILL.md, plugins/terreno-planning/skills/terreno-backend-api/references/server-setup.md, plugins/terreno-planning/skills/terreno-backend-api/references/model-router.md, plugins/terreno-planning/skills/terreno-ui/SKILL.md, plugins/terreno-planning/skills/mongoose-schema-safety/SKILL.md, plugins/terreno-planning/skills/building-terreno-apps/SKILL.md, plugins/terreno-planning/skills/generate-sdk/SKILL.md, plugins/terreno-planning/skills/terreno-data-fetching/SKILL.md, plugins/terreno-planning/skills/terreno-data-fetching/references/realtime.md, plugins/terreno-planning/skills/upgrading-terreno/SKILL.md, .rulesync/skills/build-terreno-app/SKILL.md, .rulesync/skills/deploy-vercel/SKILL.md, .rulesync/skills/deploy-vercel/references/troubleshooting.md, .rulesync/skills/test-expo-release-locally/SKILL.md, api/.ai/guidelines/core.md, api/.ai/skills/mongoose-schema-safety/SKILL.md, ui/.ai/guidelines/core.md, generated skill outputs (`bun run skills:sync` and `bun run rules`), mcp-server/src/docs/guidelines/** (`bun run --cwd mcp-server sync-package-guidelines`), scripts/check-docs-code/allow/skills.json
   - Effort: 0.5 day
@@ -264,8 +264,9 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none. Supporting skills: `update-agent-docs`, `mongoose-schema-safety`
   - Note: runs after T3 in practice when both regenerate `.claude/` copies; T3 writes rule copies and T9 writes skill copies, which are different files
+  - Note: the `plugins/terreno-planning/skills/` files in this task now live only in TerrenoLabs/terreno-skills (moved in #1712) and were not corrected here: terreno-backend-api (incl. references/server-setup.md and references/model-router.md), terreno-ui, the mongoose-schema-safety plugin copy, building-terreno-apps, generate-sdk, terreno-data-fetching (incl. references/realtime.md), upgrading-terreno.
 
-- [ ] **T10** — Make the MCP model validator and server template name real APIs
+- [x] **T10** — Make the MCP model validator and server template name real APIs
   - Depends on: none
   - Files: mcp-server/src/tools.ts, mcp-server/src/__tests__/tools.test.ts, mcp-server/src/docs/templates/bootstrap/backend/server.template.md
   - Effort: 3 hours
@@ -282,7 +283,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none (text output only; no stored state)
   - Test skills: `terreno-backend-tests`
 
-- [ ] **T11** — Generate the package lists from workspace manifests
+- [x] **T11** — Generate the package lists from workspace manifests
   - Depends on: T3, T13
   - Files: scripts/package-list/lib.ts, scripts/package-list/lib.test.ts, scripts/package-list/generate.ts, package.json, README.md, CHANGELOG.md, docs/explanation/versioning-policy.md, .rulesync/rules/00-root.md, generated rule outputs (`bun run rules`), demo/package.json, example-backend/package.json, example-frontend/package.json, website/package.json, .circleci/continue-config.yml, scripts/ci/prepush/plan.ts, scripts/ci/prepush/plan.test.ts
   - Effort: 1 day
@@ -310,7 +311,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none; follow `scripts/whats-new/` (generate plus `--check`)
 
-- [ ] **T12** — State one version and support policy
+- [x] **T12** — State one version and support policy
   - Depends on: T11
   - Files: SECURITY.md, docs/explanation/versioning-policy.md, CHANGELOG.md, README.md
   - Effort: 3 hours
@@ -326,7 +327,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none. Supporting skills: `update-docs`
 
-- [ ] **T13** — Take `create-a-model.md` through sync and compile titled doc code in a generated app
+- [x] **T13** — Take `create-a-model.md` through sync and compile titled doc code in a generated app
   - Depends on: T2
   - Files: docs/how-to/create-a-model.md, create-terreno-app/src/__tests__/docSnippets.compile.test.ts, create-terreno-app/src/__tests__/docSnippets.ts, docs/testing/e2e/create-terreno-app.md, .circleci/config.yml, scripts/ci/prepush/plan.ts, scripts/ci/prepush/plan.test.ts
   - Effort: 1.5 days
@@ -351,7 +352,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Test skills: `terreno-backend-tests`. Supporting skills: `update-docs`, `mongoose-schema-safety`, `terreno-backend-api`, `generate-sdk`
   - Note: `create-terreno-app-ci` already compiles the packages this test needs. This task makes its path filter also fire on `docs/(how-to|tutorials|reference)/.*` and `.*/README\.md` in `.circleci/config.yml` and the prepush plan; `bun run check:circleci-parity` and `bun test scripts/ci/prepush/` pass. It depends on T2 for the check, and T2 already orders it after T1, which writes the same CI files.
 
-- [ ] **T14** — Add the "Build a todo app" tutorial
+- [x] **T14** — Add the "Build a todo app" tutorial
   - Depends on: T13
   - Files: docs/tutorials/build-a-todo-app.md, docs/tutorials/README.md, docs/tutorials/getting-started.md, website/sidebars.ts (only if the tutorials sidebar is not autogenerated), docs/regression/docs.md, docs/regression/README.md
   - Effort: 1.5 days
@@ -373,7 +374,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: `terreno-backend-tests`. Supporting skills: `update-docs`, `building-terreno-apps`, `terreno-data-fetching`
 
-- [ ] **T15** — Publish `llms.txt` and `llms-full.txt` on the docs site
+- [x] **T15** — Publish `llms.txt` and `llms-full.txt` on the docs site
   - Depends on: none
   - Files: website/scripts/generate-llms-txt.ts, website/scripts/generate-llms-txt.test.ts, website/package.json, website/.gitignore, website/README.md
   - Effort: 0.5 day
@@ -401,12 +402,12 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Blast radius: none
   - Test skills: none; follow `website/scripts/generate-component-docs.test.ts`
 
-- [ ] **T16** — Enforce the check on the full scope and document it
+- [x] **T16** — Enforce the check on the full scope and document it
   - Depends on: T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15
   - Files: scripts/check-docs-code/config.ts, README.md, .circleci/continue-config.yml, docs/explanation/static-analysis.md, docs/explanation/agent-guidelines.md, docs/how-to/run-tests-locally.md, CONTRIBUTING.md, changelog/unreleased/docs-match-the-code.md
   - Effort: 3 hours
   - Criteria:
-    - `config.ts` `include` is: `.rulesync/rules/**/*.md`, `.rulesync/skills/**/*.md`, `plugins/terreno-planning/skills/**/*.md`, `*/.ai/**/*.md`, `README.md`, `*/README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/tutorials/**/*.md`, `docs/how-to/**/*.md`, `docs/reference/**/*.md`, `docs/explanation/**/*.md`, `docs/testing/**/*.md`, `mcp-server/src/docs/prompts/*.md`, `mcp-server/src/docs/templates/**/*.md`.
+    - `config.ts` `include` is: `.rulesync/rules/**/*.md`, `.rulesync/skills/**/*.md`, `*/.ai/**/*.md`, `README.md`, `*/README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/tutorials/**/*.md`, `docs/how-to/**/*.md`, `docs/reference/**/*.md`, `docs/explanation/**/*.md`, `docs/testing/**/*.md`, `mcp-server/src/docs/prompts/*.md`, `mcp-server/src/docs/templates/**/*.md`.
     - `bun run check:docs-code` with no arguments exits 0, and the informational `|| true` timing step from T1 is removed from the CI job.
     - `grep -rn "@terreno/rtk" docs/reference --include='*.md'` returns only `docs/reference/legacy/`.
     - `grep -rlwE 'setupServer|modelRouterOptions|findOneOrThrow|modelInterfaces|@terreno/rtk'` over the include globs returns only files that have an entry in `allow/*.json`.
@@ -422,6 +423,7 @@ Supporting skills for the whole plan: `update-docs`, `update-agent-docs`, `docs-
   - Cases: none (untestable: configuration and prose; proven by the commands in Criteria)
   - Blast radius: none
   - Test skills: none. Supporting skills: `update-docs`
+  - Note: `plugins/terreno-planning/skills/**/*.md` dropped — the plugin moved to TerrenoLabs/terreno-skills in #1712; T9 corrected only the in-repo skills.
 
 ## Open questions (recommendation assumed)
 

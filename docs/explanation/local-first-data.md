@@ -94,6 +94,45 @@ Sync runs on any number of API instances without shared state between them:
    that should hold sockets and run change streams. The example backend does this with
    `BACKEND_SERVICE` (`websockets` or `all` registers it; any other value, such as `api`, does not).
 
+## More than one tab
+
+On the web, every open tab of the same app holds its own copy of the store in memory, and
+all of them save to the same encrypted record in IndexedDB. A save never simply replaces
+that record. Each save runs under a [Web Lock](https://developer.mozilla.org/docs/Web/API/Web_Locks_API)
+named for the database (`terreno-syncdb:<name>`) and reads a small `writeToken` record kept
+beside the store. The token is a random id that every write replaces. When it differs from
+the one this tab last read or wrote, another tab has written since. The save then reads and
+decrypts that tab's record and merges it into memory (a CRDT merge, cell by cell, so the
+later edit wins and a row deleted in one tab stays deleted) before writing the result and a
+fresh token. A tab that is alone pays one extra small read per save.
+
+What that means in practice:
+
+- **No lost offline writes.** Two tabs can each queue writes while offline. Whichever saves
+  second keeps both tabs' queued writes, so closing one tab no longer drops its queue.
+- **Not live.** A tab does not show another tab's offline changes the moment they happen. It
+  picks them up the next time it saves (any local write) or when it reloads.
+- **The same write can be sent twice.** After a merge, both tabs may hold, and send, the same
+  queued write. The server applies each mutation id once, so the second send is a no-op.
+  Queued writes keep one global order across tabs. A write the other tab had already started
+  sending comes back to this tab marked in flight; this tab queues it again and sends it, so
+  it still reaches the server if that tab closed before the send finished.
+- **Only the same user merges.** A tab merges the record on disk only when it belongs to the
+  same signed-in user (or neither has one) and was written by the same schema version.
+  Otherwise the save overwrites it, as it did before. A wipe (sign-out, user switch, schema or
+  decrypt failure) never merges.
+- **Flush on page hide.** When a tab is hidden (`visibilitychange`) or unloaded (`pagehide`),
+  a save waiting out the debounce is written straight away. This is best effort: the write is
+  asynchronous, and a browser that discards the page at once can still lose a write made in
+  its last moments.
+- **Without Web Locks** (older browsers), the same read-merge-write steps run unlocked. Two
+  tabs saving in the same instant can then still overwrite each other; any later save by
+  either tab merges again.
+
+A tab still running a build from before this change writes without replacing the token, so
+a newer tab does not see that write, and its next save can overwrite it. Reloading every
+open tab onto the new build closes that gap.
+
 ## Tradeoffs
 
 **Gains:** instant UI, offline writes with a durable outbox, simpler screen code, and one write path on the server (sync and REST share `modelRouter`).

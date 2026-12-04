@@ -47,6 +47,10 @@ export const TableDateConfiguration: DemoConfiguration = {
   },
   stories: {
     Annotations: {
+      interactions: [
+        {action: "expectText", value: "Default"},
+        {action: "expectText", value: "Annotated"},
+      ],
       render: TableDateAnnotation,
     },
   },

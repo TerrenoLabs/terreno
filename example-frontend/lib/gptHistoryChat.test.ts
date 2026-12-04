@@ -2,7 +2,7 @@ import {describe, expect, it} from "bun:test";
 
 import type {GptHistory} from "@/types/gptHistory";
 
-import {mapHistoryToChat} from "./gptHistoryChat";
+import {componentCaption, mapHistoryToChat} from "./gptHistoryChat";
 
 const historyWith = (prompts: GptHistory["prompts"]): GptHistory =>
   ({
@@ -45,5 +45,81 @@ describe("mapHistoryToChat", () => {
     expect(chat.id).toBe("6650f1c2a1b2c3d4e5f60718");
     expect(chat.title).toBe("Trip ideas");
     expect(chat.prompts.map((message) => message.role)).toEqual(["user", "assistant"]);
+  });
+});
+
+describe("componentCaption", () => {
+  it("counts the blocks of a block document", () => {
+    expect(componentCaption("v: 1\nblocks:\n  - type: divider\n")).toBe("1 component");
+    expect(
+      componentCaption("v: 1\nblocks:\n  - type: divider\n  - type: divider\n  - type: divider\n")
+    ).toBe("3 components");
+  });
+
+  it("gives no caption for plain text", () => {
+    expect(componentCaption("Lisbon and Porto.")).toBeUndefined();
+  });
+});
+
+describe("mapHistoryToChat content", () => {
+  it("maps text, image, and file parts", () => {
+    const chat = mapHistoryToChat(
+      historyWith([
+        {
+          content: [
+            {text: "Look at these", type: "text"},
+            {mimeType: "image/png", type: "image", url: "https://example.com/a.png"},
+            {filename: "notes.pdf", mimeType: "application/pdf", type: "file"},
+          ],
+          text: "Look at these",
+          type: "user",
+        },
+      ] as GptHistory["prompts"])
+    );
+
+    expect(chat.prompts[0]?.contentParts).toEqual([
+      {text: "Look at these", type: "text"},
+      {mimeType: "image/png", type: "image", url: "https://example.com/a.png"},
+      {filename: "notes.pdf", mimeType: "application/pdf", type: "file", url: ""},
+    ]);
+  });
+
+  it("captions a block reply and keeps tool calls, tool results, and trace ids", () => {
+    const chat = mapHistoryToChat(
+      historyWith([
+        {
+          args: {city: "Lisbon"},
+          text: "Tool call: weather",
+          toolCallId: "call_1",
+          toolName: "weather",
+          type: "tool-call",
+        },
+        {
+          result: {tempC: 21},
+          text: "Tool result: weather",
+          toolCallId: "call_1",
+          toolName: "weather",
+          type: "tool-result",
+        },
+        {
+          status: "complete",
+          text: "v: 1\nblocks:\n  - type: divider\n",
+          traceId: "trace-1",
+          type: "assistant",
+        },
+      ] as GptHistory["prompts"])
+    );
+
+    expect(chat.prompts[0]?.toolCall).toEqual({
+      args: {city: "Lisbon"},
+      toolCallId: "call_1",
+      toolName: "weather",
+    });
+    expect(chat.prompts[1]?.toolResult).toEqual({
+      result: {tempC: 21},
+      toolCallId: "call_1",
+      toolName: "weather",
+    });
+    expect(chat.prompts[2]).toMatchObject({blockNote: "1 component", traceId: "trace-1"});
   });
 });

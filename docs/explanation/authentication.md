@@ -264,7 +264,9 @@ Add claims with `authOptions.generateJWTPayload`. `id`, `sid`, and `te` always w
 custom claims:
 
 ``````typescript
-setupServer({
+new TerrenoApp({
+  legacyAuth: true,
+  userModel: User,
   authOptions: {
     generateJWTPayload: (user) => ({
       sub: user._id,
@@ -539,7 +541,9 @@ router.get("/public", [
 Add custom fields to JWT payload:
 
 ``````typescript
-setupServer({
+new TerrenoApp({
+  legacyAuth: true,
+  userModel: User,
   authOptions: {
     generateJWTPayload: (user) => ({
       sub: user._id,

@@ -78,6 +78,9 @@ parameters:
   run-rulesync:
     type: boolean
     default: false
+  run-docs-code:
+    type: boolean
+    default: false
   run-syncdb:
     type: boolean
     default: false
@@ -102,6 +105,10 @@ parameters:
   # Set only by setup continuation when the setup trigger `run-e2e-load` is true.
   # Different name from the setup parameter to avoid CircleCI continuation conflicts.
   e2e-load:
+    type: boolean
+    default: false
+  # Set only by setup continuation when the setup trigger `run-docs-sweep` is true.
+  docs-sweep:
     type: boolean
     default: false
   run-deploy-demo:
@@ -139,6 +146,9 @@ parameters:
   # API-triggered pipelines error with "Unexpected argument(s)". The setup job
   # maps these onto force-cd / force-demo-deploy / preview-cleanup-pr / e2e-load.
   run-e2e-load:
+    type: boolean
+    default: false
+  run-docs-sweep:
     type: boolean
     default: false
   run-cd:
@@ -541,7 +551,7 @@ commands:
               app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent ai-image-generation gpt-skills" ;;
               admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security admin-ai-configuration" ;;
               admin-table) specs="admin-table-search-filter admin-table-bulk-actions admin-custom-screens admin-comms-back harness-approvals harness-intake harness-runs" ;;
-              syncdb) specs="syncdb-load-delta syncdb-offline syncdb-conflicts syncdb-storage syncdb-chaos" ;;
+              syncdb) specs="syncdb-load-delta syncdb-offline syncdb-conflicts syncdb-storage syncdb-chaos syncdb-cross-tab" ;;
               *) specs="$shard" ;;
             esac
             files=()
@@ -766,6 +776,7 @@ jobs:
             echo "run-e2e=<< pipeline.parameters.run-e2e >>"
             echo "run-repo-policies=<< pipeline.parameters.run-repo-policies >>"
             echo "run-rulesync=<< pipeline.parameters.run-rulesync >>"
+            echo "run-docs-code=<< pipeline.parameters.run-docs-code >>"
 
   api-ci:
     executor: node22_mongo
@@ -869,6 +880,8 @@ jobs:
             bun run compile
             bun run types
             bun run test:coverage
+            bun run typecheck:benchmarks
+            bun run performance:renders
             bash ../scripts/upload-codecov.sh ui
       - check_new_file_lcov:
           package: ui
@@ -1096,9 +1109,9 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
-      # generatedApp.compile.test.ts type-checks a scaffolded app against these packages' dist.
+      # generatedApp.compile.test.ts and docSnippets.compile.test.ts type-check a scaffolded app against these packages' dist.
       - compile_packages:
-          packages: api blocks jobs api-health admin-backend ui syncdb admin-frontend
+          packages: api blocks jobs api-health admin-backend ui syncdb admin-frontend admin-spa
       - run:
           name: Lint / compile / test create-terreno-app
           working_directory: ~/project/create-terreno-app
@@ -1698,6 +1711,22 @@ jobs:
               exit 1
             fi
 
+  docs-code-check:
+    executor: node22
+    resource_class: small
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Docs name only real @terreno/* exports; package lists match the manifests
+          command: |
+            set -euo pipefail
+            bun run check:docs-code
+            bun test scripts/check-docs-code/
+            bun run check:package-lists
+            bun test scripts/package-list/
+            bun test scripts/docs-agent/
+
   dco:
     executor: node22
     resource_class: small
@@ -1799,6 +1828,150 @@ jobs:
               echo "Architectural review failed (non-blocking, matches GHA continue-on-error)"
               exit 0
             }
+
+  # Advisory docs check: compares a PR's package source changes with the docs pages that
+  # cover them and posts one sticky comment (scripts/docs-agent/check.ts). Like
+  # architectural-pr-review, it runs master's script, never the PR's, and skips forks. The
+  # model gets text only (no tools, no repository, no GitHub token). It always passes.
+  docs-check:
+    executor: node22
+    resource_class: small
+    steps:
+      - skip_if_fork_pull_request
+      - run:
+          name: Skip when docs check secrets are missing
+          command: |
+            set -euo pipefail
+            if [ -z "${CURSOR_API_KEY:-}" ] || [ -z "${GITHUB_TOKEN:-}" ]; then
+              echo "CURSOR_API_KEY or GITHUB_TOKEN missing. Attach terreno-agentic and terreno-github-api to this job. Skipping."
+              circleci step halt
+            fi
+      - checkout
+      - run:
+          name: Reset to origin/master (trusted docs check script)
+          command: |
+            set -euo pipefail
+            git fetch origin master
+            git checkout --force origin/master
+            if [ ! -f scripts/docs-agent/check.ts ]; then
+              echo "scripts/docs-agent/check.ts is not on master yet. Skipping."
+              circleci step halt
+            fi
+      - resolve_preview_pr_number
+      - install_bun_and_deps
+      - run:
+          name: Install Cursor Agent CLI
+          command: |
+            set -euo pipefail
+            curl https://cursor.com/install -fsS | bash
+            echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+      # Three stages so the model's process never holds GITHUB_TOKEN: prepare and post use it;
+      # review runs the model under env -u GITHUB_TOKEN. State passes through /tmp/docs-check.
+      - run:
+          name: Fetch the PR and build the docs check prompt
+          command: |
+            set -euo pipefail
+            mkdir -p /tmp/docs-check
+            bun scripts/docs-agent/check.ts --stage prepare --out /tmp/docs-check || {
+              echo "docs-check could not prepare (advisory; not failing the build)"
+              exit 0
+            }
+      - run:
+          name: Compare code changes with docs (no GitHub token)
+          no_output_timeout: 5m
+          command: |
+            set -euo pipefail
+            # shellcheck disable=SC1090
+            source "$BASH_ENV"
+            # Advisory: a failure or hang here never fails the build (timeout is below the
+            # step's no_output_timeout plus the agent's own 10 min limit).
+            timeout 12m env -u GITHUB_TOKEN bun scripts/docs-agent/check.ts --stage review --out /tmp/docs-check || {
+              echo "docs-check review produced no verdict (advisory; not failing the build)"
+              exit 0
+            }
+      - run:
+          name: Post the docs check comment
+          command: |
+            set -euo pipefail
+            # A skipped PR or a review with no result posts nothing; the script exits 0 either way.
+            timeout 5m bun scripts/docs-agent/check.ts --stage post --out /tmp/docs-check || {
+              echo "docs-check could not post (advisory; not failing the build)"
+              exit 0
+            }
+
+  # Weekly docs sweep on master (scripts/docs-agent/sweep.ts), in two jobs. docs-sweep runs
+  # check:docs-code and the docs audit, has an agent fix drift and update pages for code merged
+  # in the last 8 days, keeps only doc-page edits, re-checks, and persists a doc-pages-only
+  # patch. It has no GitHub token (terreno-agentic only). docs-sweep-publish starts from a fresh
+  # checkout and install, so nothing the agent ran or wrote (git hooks, node_modules, BASH_ENV)
+  # is there; it re-validates the patch, then force-pushes the rolling docs-sweep branch and
+  # opens or updates its one PR. Replaces the GitHub Actions docs-audit cron.
+  docs-sweep:
+    executor: node22
+    resource_class: medium
+    steps:
+      - run:
+          name: Require docs sweep secrets
+          command: |
+            set -euo pipefail
+            if [ -z "${CURSOR_API_KEY:-}" ]; then
+              echo "Missing required secrets: CURSOR_API_KEY (attach terreno-agentic)"
+              exit 1
+            fi
+            if [ -n "${GITHUB_TOKEN:-}" ]; then
+              echo "GITHUB_TOKEN must not reach the agent job; attach terreno-github-api to docs-sweep-publish only"
+              exit 1
+            fi
+      - checkout
+      - install_bun_and_deps
+      # docs-audit reads ui's generated types, as the GitHub Actions job did.
+      - compile_packages:
+          packages: blocks ui
+      - run:
+          name: Generate UI types for the docs audit
+          working_directory: ~/project/ui
+          command: bun run types
+      - run:
+          name: Install Cursor Agent CLI
+          command: |
+            set -euo pipefail
+            curl https://cursor.com/install -fsS | bash
+            echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Sweep docs
+          no_output_timeout: 45m
+          command: |
+            set -euo pipefail
+            # shellcheck disable=SC1090
+            source "$BASH_ENV"
+            mkdir -p /tmp/docs-sweep
+            # persist_to_workspace fails on an empty directory; publish ignores this marker and
+            # does nothing when sweep.json is absent (no doc edits).
+            date -u +%FT%TZ > /tmp/docs-sweep/edited-at
+            bun scripts/docs-agent/sweep.ts --stage edit --out /tmp/docs-sweep
+      - persist_to_workspace:
+          root: /tmp/docs-sweep
+          paths: ["."]
+
+  docs-sweep-publish:
+    executor: node22
+    resource_class: small
+    steps:
+      - run:
+          name: Require docs sweep publish secrets
+          command: |
+            set -euo pipefail
+            if [ -z "${GITHUB_TOKEN:-}" ]; then
+              echo "Missing required secrets: GITHUB_TOKEN (attach terreno-github-api)"
+              exit 1
+            fi
+      - checkout
+      - install_bun_and_deps
+      - attach_workspace:
+          at: /tmp/docs-sweep
+      - run:
+          name: Open or update the docs-sweep PR
+          command: bun scripts/docs-agent/sweep.ts --stage publish --out /tmp/docs-sweep
 
   # Risk-scored PR review by the terreno-approval-agent GitHub App (brewery approve).
   # Policy (.brewery.json, docs/approval-rubric.md) is read from origin/master, so a PR
@@ -2840,7 +3013,7 @@ jobs:
 
 workflows:
   # Never put GITHUB_TOKEN, CURSOR_API_KEY, or the approval App key in project env
-  # vars (injected into every job); scope them to these three jobs through contexts.
+  # vars (injected into every job); scope them to these jobs through contexts.
   always:
     jobs:
       - dco:
@@ -2851,6 +3024,11 @@ workflows:
           filters:
             branches:
               ignore: /ci-bench\/.*/
+      - docs-check:
+          context: [terreno-github-api, terreno-agentic]
+          filters:
+            branches:
+              ignore: [/ci-bench\/.*/, docs-sweep]
       - approve:
           context: [terreno-github-api, terreno-approve]
           requires: [dco, architectural-pr-review]
@@ -2862,6 +3040,11 @@ workflows:
     when: << pipeline.parameters.run-rulesync >>
     jobs:
       - rulesync-check
+
+  docs-code:
+    when: << pipeline.parameters.run-docs-code >>
+    jobs:
+      - docs-code-check
 
   syncdb:
     when: << pipeline.parameters.run-syncdb >>
@@ -3025,6 +3208,21 @@ workflows:
 
   # Started when setup continues with {"e2e-load": true} after a
   # {"run-e2e-load": true} setup-pipeline trigger.
+  docs-sweep:
+    when: << pipeline.parameters.docs-sweep >>
+    jobs:
+      - docs-sweep:
+          context: [terreno-agentic]
+          filters:
+            branches:
+              only: master
+      - docs-sweep-publish:
+          context: [terreno-github-api]
+          requires: [docs-sweep]
+          filters:
+            branches:
+              only: master
+
   e2e-load:
     when: << pipeline.parameters.e2e-load >>
     jobs:

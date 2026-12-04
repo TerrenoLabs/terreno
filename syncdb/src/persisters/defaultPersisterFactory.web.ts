@@ -44,6 +44,7 @@ export const createDefaultPersisterFactory = (
     const onDecryptFailure = hooks?.onDecryptFailure ?? config.onDecryptFailure;
     const onLoadFailure = hooks?.onLoadFailure ?? config.onLoadFailure;
     const onSaveFailure = hooks?.onSaveFailure ?? config.onSaveFailure;
+    const onMergedHook = hooks?.onMerged ?? config.onMerged;
     if (typeof globalThis.indexedDB === "undefined") {
       if (!hasWarnedNoIndexedDb) {
         hasWarnedNoIndexedDb = true;
@@ -65,8 +66,13 @@ export const createDefaultPersisterFactory = (
       databaseName,
       idbGetImpl: config.idbGetImpl,
       idbSetImpl: config.idbSetImpl,
+      // Merge another tab's write before saving (same user and schema version only).
+      mergeOtherTabs: true,
       onDecryptFailure,
       onLoadFailure,
+      // The client repairs its outbox after a merge (order counter, rows the
+      // other tab left in flight); the persister only reports that one happened.
+      onMerged: onMergedHook,
       onSaveFailure,
       saveDebounceMs: config.saveDebounceMs,
       store,

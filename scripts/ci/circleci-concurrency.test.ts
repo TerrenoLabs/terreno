@@ -60,6 +60,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "syncdb-conflicts",
     "syncdb-storage",
     "syncdb-chaos",
+    "syncdb-cross-tab",
   ],
 };
 

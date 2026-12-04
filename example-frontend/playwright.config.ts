@@ -85,6 +85,7 @@ const syncdbFiles = [
   "syncdb-conflicts",
   "syncdb-storage",
   "syncdb-chaos",
+  "syncdb-cross-tab",
   "syncdb-loadlab",
 ];
 

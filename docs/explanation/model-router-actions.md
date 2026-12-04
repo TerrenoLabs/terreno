@@ -132,7 +132,7 @@ Instance actions load the document by `id` before the handler runs. Missing docu
 
 ## OpenAPI and SDK codegen
 
-When `openApi` is configured on the router (automatic with `TerrenoApp` and `setupServer`), each action is documented on first route registration. Operations use:
+When `openApi` is configured on the router (automatic with `TerrenoApp`), each action is documented on first route registration. Operations use:
 
 - **Tag** — model collection name by default; override with `action.tag`.
 - **operationId** — `{tag}_{actionName}` (e.g. `todos_markComplete`) for stable generated hook names (`store/apiSdk.ts`) after SDK regeneration.

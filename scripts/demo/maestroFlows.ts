@@ -179,15 +179,30 @@ const targetSelector = (step: WebInteractionStep): Record<string, string> | unde
 };
 
 /**
- * True when a flow failed before the story root ever appeared: the app crashed while starting
- * (an emulator-only Hermes SIGSEGV did this) or the deep link never opened it. The story itself
- * never ran, so the runner retries such a flow once.
+ * True when a flow failed before the story root ever appeared, so the story itself never ran and
+ * the runner retries it once. Two shapes: the app crashed while starting or the deep link never
+ * opened it (an emulator-only Hermes SIGSEGV did this), or Maestro lost its device driver and
+ * exited before reporting any step.
  */
 export const isLaunchFailure = ({output, status}: {output: string; status: number}): boolean => {
   if (status === 0) {
     return false;
   }
-  return new RegExp(`id: ${STORY_ROOT_TEST_ID} is visible\\.\\.\\. FAILED`).test(output);
+  const rootNeverAppeared = new RegExp(`id: ${STORY_ROOT_TEST_ID} is visible\\.\\.\\. FAILED`);
+  const reportedAStep = /\.\.\. (COMPLETED|FAILED|SKIPPED|WARNED)/;
+  return rootNeverAppeared.test(output) || !reportedAStep.test(output);
+};
+
+/**
+ * Runs a cold start once more when the first one throws (the story never opened), and reports
+ * whether it had to. A second failure propagates.
+ */
+export const openWithOneRelaunch = <T>(open: () => T): {retried: boolean; value: T} => {
+  try {
+    return {retried: false, value: open()};
+  } catch {
+    return {retried: true, value: open()};
+  }
 };
 
 export const stepToMaestroCommands = (step: WebInteractionStep): MaestroCommand[] => {

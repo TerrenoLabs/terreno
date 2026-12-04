@@ -960,6 +960,9 @@ jobs:
           command: |
             set -euo pipefail
             mkdir -p /tmp/demo-health/web-checks-output /tmp/demo-health/demo-snapshots-output
+            # persist_to_workspace fails on an empty directory, which would also skip the artifact
+            # uploads after it; story-health only reads report-*.json, so the marker is ignored.
+            touch /tmp/demo-health/web-checks-output/.staged /tmp/demo-health/demo-snapshots-output/.staged
             cp demo/web-checks-output/report-*.json demo/web-checks-output/*.png /tmp/demo-health/web-checks-output/ 2>/dev/null || true
             cp demo/demo-snapshots-output/report-*.json /tmp/demo-health/demo-snapshots-output/ 2>/dev/null || true
             if [ -d demo/demo-snapshots-output/diff ]; then
@@ -2501,9 +2504,13 @@ jobs:
       # never collide in the workspace (docs/reference/test.md, "Android report").
       - run:
           name: Stage shard report for demo-android-story-health
+          when: always
           command: |
             set -euo pipefail
             mkdir -p /tmp/demo-health/android-checks-output
+            # persist_to_workspace fails on an empty directory, which would also skip the artifact
+            # upload after it; story-health only reads report-*.json, so the marker is ignored.
+            touch /tmp/demo-health/android-checks-output/.staged
             cp demo/android-checks-output/report-*.json /tmp/demo-health/android-checks-output/ 2>/dev/null || true
       - persist_to_workspace:
           root: /tmp/demo-health

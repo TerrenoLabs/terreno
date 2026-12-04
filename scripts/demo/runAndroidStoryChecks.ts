@@ -49,6 +49,7 @@ import {
   GENERATED_MANIFEST,
   type HierarchyNode,
   isLaunchFailure,
+  openWithOneRelaunch,
   parseAndroidCheckArgs,
   parseHierarchyOutput,
   selectAndroidStories,
@@ -217,9 +218,16 @@ const checkStory = ({
   update: boolean;
 }): AndroidStoryOutcome => {
   const accessibilityErrors: string[] = [];
+  const launchWarnings: string[] = [];
   if (plan.roleChecks.length > 0) {
     try {
-      const tree = openStoryTree({device, plan});
+      // Same startup flake the flow retry below covers: the story never opened, so relaunch once.
+      const {retried, value: tree} = openWithOneRelaunch(() => openStoryTree({device, plan}));
+      if (retried) {
+        launchWarnings.push(
+          "accessibility tree: app did not open the story on the first launch; retried once"
+        );
+      }
       for (const check of plan.roleChecks) {
         const failure = findRoleCheckFailure({check, tree});
         if (failure) {
@@ -249,7 +257,6 @@ const checkStory = ({
       command: "maestro",
       cwd: logDir,
     });
-  const launchWarnings: string[] = [];
   let flow = runFlow();
   if (isLaunchFailure(flow)) {
     // The story never ran, so a second launch is a fresh attempt, not a retry of a failed check.

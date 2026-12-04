@@ -77,6 +77,26 @@ export const findReports = (dir: string): string[] => {
     .map((name) => join(dir, name));
 };
 
+/**
+ * Shard reports (`report-<i>-of-<n>.json`) that should be in a directory but are not, so a shard
+ * that died before writing its report fails the fan-in instead of reading as "not run".
+ */
+export const missingShardReports = (paths: readonly string[]): string[] => {
+  const shards = paths
+    .map((path) => /report-(\d+)-of-(\d+)\.json$/.exec(path))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map((match) => ({index: Number(match[1]), total: Number(match[2])}));
+  const total = Math.max(0, ...shards.map((shard) => shard.total));
+  const present = new Set(shards.map((shard) => shard.index));
+  const missing: string[] = [];
+  for (let index = 1; index <= total; index++) {
+    if (!present.has(index)) {
+      missing.push(`report-${index}-of-${total}.json`);
+    }
+  }
+  return missing;
+};
+
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, "utf8")) as T;
 
 const writeText = ({path, text}: {path: string; text: string}): void => {
@@ -113,6 +133,17 @@ export const writeStoryHealth = (argv: readonly string[]): number => {
   console.info(
     `Wrote ${args.out} from ${webPaths.length} web, ${snapshotPaths.length} snapshot, and ${androidPaths.length} Android reports.`
   );
+  const missing = [
+    ...missingShardReports(webPaths).map((name) => join(args.webDir, name)),
+    ...missingShardReports(snapshotPaths).map((name) => join(args.snapshotsDir, name)),
+    ...missingShardReports(androidPaths).map((name) => join(args.androidDir, name)),
+  ];
+  if (missing.length > 0) {
+    console.error(
+      `Missing shard reports (the shard failed before writing one): ${missing.join(", ")}`
+    );
+    return 1;
+  }
   return failedStoryChecks(health).length > 0 ? 1 : 0;
 };
 

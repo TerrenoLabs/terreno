@@ -3,7 +3,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {findReports, writeStoryHealth} from "./writeStoryHealth";
+import {findReports, missingShardReports, writeStoryHealth} from "./writeStoryHealth";
 
 let dir: string;
 
@@ -62,6 +62,23 @@ const args = (): string[] => [
   `--junit=${join(dir, "junit/story-health.xml")}`,
   `--summary=${join(dir, "summary.md")}`,
 ];
+
+describe("missingShardReports", () => {
+  it("names the shards that never wrote a report", () => {
+    expect(missingShardReports(["out/report-1-of-3.json", "out/report-3-of-3.json"])).toEqual([
+      "report-2-of-3.json",
+    ]);
+  });
+
+  it("is empty when every shard reported", () => {
+    expect(missingShardReports(["report-1-of-2.json", "report-2-of-2.json"])).toEqual([]);
+  });
+
+  it("is empty for an unsharded run", () => {
+    expect(missingShardReports(["out/report.json"])).toEqual([]);
+    expect(missingShardReports([])).toEqual([]);
+  });
+});
 
 describe("findReports", () => {
   it("finds report.json and every shard report, sorted", () => {

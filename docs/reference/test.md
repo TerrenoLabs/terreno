@@ -509,6 +509,9 @@ per story: the four checks on web and Android, each `pass`, `fail`, or `not-run`
   `{render, interaction, accessibility, visual, axeWarnings?, excludedReason?, failures?}`.
   A missing file, story, or platform reads as `not-run`. A run with no Android report leaves
   every Android cell `not-run`.
+  A gap in sharded reports is different: when a folder holds `report-1-of-10.json` but not
+  `report-7-of-10.json`, that shard died before writing its report, and the command exits 1 and
+  names the missing files.
 - **Web sources.**
 
   | Check | Source | Pass | Fail | Not-run |
@@ -602,7 +605,8 @@ container and runs the whole catalog, one `--shard` per container. How to run it
   frame can paint in the system font and the golden flakes. The test APK (`APPIUM_CI=true`)
   turns off Android's default focus highlight, which would otherwise outline the first
   focusable view of any story that runs after a `type` step. When a flow fails before
-  `demo-preview-root` appears (the app crashed while starting or the link never opened it),
+  `demo-preview-root` appears (the app crashed while starting, the link never opened it, or
+  Maestro exited before reporting any step),
   the runner launches it once more and records a warning on the story.
 - **Steps.** React Native exposes `testID` as the Android `resource-id` and `accessibilityLabel`
   as `content-desc`. Maestro `text` selectors match either text or `content-desc`, and they are

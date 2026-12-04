@@ -9,6 +9,7 @@ import {
   findRoleCheckFailure,
   type HierarchyNode,
   isLaunchFailure,
+  openWithOneRelaunch,
   parseAndroidCheckArgs,
   parseGenerateArgs,
   parseHierarchyOutput,
@@ -435,5 +436,44 @@ describe("isLaunchFailure", () => {
 
   it("ignores a passing flow", () => {
     expect(isLaunchFailure({output: crashed, status: 0})).toBe(false);
+  });
+
+  it("spots a flow that exited before reporting any step", () => {
+    const noSteps = [
+      "Running on pixel6-api34",
+      " > Flow InfoTooltipButton / Long",
+      "",
+      "==== Debug output (logs & screenshots) ====",
+    ].join("\n");
+    expect(isLaunchFailure({output: noSteps, status: 1})).toBe(true);
+  });
+});
+
+describe("openWithOneRelaunch", () => {
+  it("returns the first launch when it opens", () => {
+    expect(openWithOneRelaunch(() => "tree")).toEqual({retried: false, value: "tree"});
+  });
+
+  it("relaunches once when the first launch throws", () => {
+    let attempts = 0;
+    const open = (): string => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error("story did not open within 60s");
+      }
+      return "tree";
+    };
+    expect(openWithOneRelaunch(open)).toEqual({retried: true, value: "tree"});
+    expect(attempts).toBe(2);
+  });
+
+  it("gives up after the second launch fails", () => {
+    let attempts = 0;
+    const open = (): string => {
+      attempts += 1;
+      throw new Error(`launch ${attempts} failed`);
+    };
+    expect(() => openWithOneRelaunch(open)).toThrow("launch 2 failed");
+    expect(attempts).toBe(2);
   });
 });

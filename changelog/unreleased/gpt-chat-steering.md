@@ -1,0 +1,5 @@
+---
+category: Added
+---
+
+GPT chat steering. `GPTChat` (`@terreno/ui`) keeps the composer enabled while a reply streams: what the user sends waits in a queue above the composer (the submit button reads "Queue") and goes out as one message when the reply ends, unless the reply ended waiting on a question or with an error (pass the new `lastTurnFailed` prop). New optional `onSendNow` prop shows a "Send now" button that sends the queue and the input at once, and `GPTChatMessage.isInterrupted` captions a stopped reply "Stopped". `@terreno/ai`: `POST /gpt/prompt` accepts `interrupt: true` to stop the reply the conversation is still streaming (also on another server instance) before running the new prompt; the partial reply is saved with the new `interrupted` status, unanswered host tool calls get a cancelled result, and the stopped stream ends `{interrupted: true}`, `{done}`. New `interruptWaitMs` route option (default 10 seconds). Clients that predate `interrupted` treat it as a finished reply.

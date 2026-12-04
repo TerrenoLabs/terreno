@@ -117,13 +117,15 @@ export interface GptHistoryPromptAsk {
 }
 
 /** Lifecycle of an assistant reply that is persisted while it streams. */
-export type GptHistoryPromptStatus = "streaming" | "complete" | "error";
+export type GptHistoryPromptStatus = "streaming" | "complete" | "error" | "interrupted";
 
 export interface GptHistoryPrompt {
   model?: string;
   rating?: "up" | "down";
   /** Observability trace id of an assistant reply (written by the chat turn). */
   traceId?: string;
+  /** Set on a streaming reply the user asked to stop. */
+  interruptRequested?: boolean;
   /** Set on assistant replies produced by /gpt/prompt. "streaming" while partial text is persisted. */
   status?: GptHistoryPromptStatus;
   /** Identifies one /gpt/prompt reply so resume clients can follow it. */
@@ -475,6 +477,11 @@ export interface GptRouteOptions {
   streamResumePollIntervalMs?: number;
   /** A streaming reply with no persisted update for this long is treated as interrupted. Defaults to 60000ms. */
   streamStaleAfterMs?: number;
+  /**
+   * How long a prompt sent with `interrupt: true` waits for the reply it stops to save before it
+   * saves that reply as interrupted itself and runs. Defaults to 10000ms.
+   */
+  interruptWaitMs?: number;
 }
 
 export interface GptHistoryRouteOptions {

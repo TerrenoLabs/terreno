@@ -155,15 +155,18 @@ const userToken = async (api: APIRequestContext, user: E2EUser): Promise<string>
  * Stores a conversation through `POST /gpt/histories` as `user`: the user's prompt, then the
  * assistant's `reply`. Callbacks find the reply's blocks at `prompts[1]` (`msg-1`). The history
  * reaches a signed-in app over sync (`gpt/histories`), as one saved by `/gpt/prompt` does.
+ * `replyStatus` saves the reply's lifecycle status, e.g. `interrupted` for a stopped reply.
  */
 export const seedGptHistory = async ({
   prompt,
   reply,
+  replyStatus,
   title,
   user,
 }: {
   prompt: string;
   reply: string;
+  replyStatus?: "complete" | "error" | "interrupted";
   title: string;
   user: E2EUser;
 }): Promise<SeededHistory> => {
@@ -173,7 +176,7 @@ export const seedGptHistory = async ({
     data: {
       prompts: [
         {text: prompt, type: "user"},
-        {text: reply, type: "assistant"},
+        {text: reply, type: "assistant", ...(replyStatus ? {status: replyStatus} : {})},
       ],
       title,
     },

@@ -599,6 +599,9 @@
     // the backend, the scaffold is generated into new apps, so every source file is an entry and
     // only dependencies can still go unused.
     "create-terreno-app/template/frontend": {
+      // The scaffold's theme keeps both `colors` and a default export, for whichever import style
+      // a new app's own code uses.
+      "ignoreIssues": {"constants/theme.ts": ["duplicates"]},
       "entry": [
         "app/**/*.tsx!",
         "e2e/**/*.ts",

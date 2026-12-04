@@ -67,7 +67,11 @@ const probeSetName = async (
   } catch {
     return {reachable: false};
   } finally {
-    await client.close().catch(() => undefined);
+    try {
+      await client.close();
+    } catch {
+      // A client that never connected can fail to close; the probe result already stands.
+    }
   }
 };
 

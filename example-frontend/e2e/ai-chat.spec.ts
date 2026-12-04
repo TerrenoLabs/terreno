@@ -668,34 +668,35 @@ test.describe("AI Chat", () => {
 
   test("user can send now to interrupt a reply", async ({page}) => {
     const gpt = await holdGptStream(page);
+    const historyId = "mock-history-send-now";
+    // Send now needs the conversation's id, so the reply it stops is in an existing chat.
+    await startConversation(page, gpt, historyId);
 
     await page.getByTestId("gpt-input").fill("Plan a trip to Europe");
     await page.getByTestId("gpt-submit").click();
-    await expect.poll(() => gpt.requests.length).toBe(1);
+    await expect.poll(() => gpt.requests.length).toBe(2);
 
     await page.getByTestId("gpt-input").fill("Just Portugal, keep it short");
     await page.getByTestId("gpt-send-now").click();
 
     // The new prompt goes out at once with interrupt, and the reply it cut off shows Stopped.
-    await expect.poll(() => gpt.requests.length).toBe(2);
-    expect(gpt.requests[1]).toMatchObject({
+    await expect.poll(() => gpt.requests.length).toBe(3);
+    expect(gpt.requests[2]).toMatchObject({
+      historyId,
       interrupt: true,
       prompt: "Just Portugal, keep it short",
     });
-    await expect(page.getByTestId("gpt-message-stopped-1")).toBeVisible();
+    await expect(page.getByTestId("gpt-message-stopped-3")).toBeVisible();
     await expect(page.getByTestId("gpt-queue")).toHaveCount(0);
 
-    await gpt.release([
-      {text: "Lisbon, then Porto. "},
-      {done: true, historyId: "mock-history-send-now", title: "Trip"},
-    ]);
+    await gpt.release([{text: "Lisbon, then Porto. "}, {done: true, historyId, title: "Trip"}]);
     await expect(page.getByText("Lisbon, then Porto.")).toBeVisible();
     await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
     // The stopped reply keeps its caption after the new turn ends, and nothing else is stopped.
-    await expect(page.getByTestId("gpt-message-stopped-1")).toBeVisible();
+    await expect(page.getByTestId("gpt-message-stopped-3")).toBeVisible();
     await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(1);
     await expect(page.getByText("Failed to get response. Please try again.")).toHaveCount(0);
-    expect(gpt.requests).toHaveLength(2);
+    expect(gpt.requests).toHaveLength(3);
   });
 
   test("queued message waits when the reply asks a question", async ({page}) => {

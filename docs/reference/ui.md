@@ -479,9 +479,15 @@ const [isOn, setIsOn] = useState(false);
 | `defaultValue` | `boolean?` | Initial active state when uncontrolled. Defaults to `false`. Ignored when `value` is set. |
 | `onChange` | `(value: boolean) => void` | Called with the new state each time the user toggles. Never called while disabled. |
 | `disabled` | `boolean?` | Blocks presses and keyboard activation, keeps the current state, and uses the disabled fill. |
+| `showIcon` | `boolean?` | Turns the state-dependent icon on: `activeIconName` while active, no icon while inactive. Defaults to `false` (never an icon). |
+| `activeIconName` | `IconName?` | Icon shown while active when `showIcon` is true. Defaults to `"check"`. |
 
-`ToggleButton` also accepts the other `Button` props that suit a toggle: `text`, `iconName`,
-`iconPosition`, `fullWidth`, `accessibilityLabel`, `pressAnimation`, `testID`, `wrapText`, and the
+`ToggleButton` shows no icon by default. Set `showIcon` to turn the icon on: it then shows
+`activeIconName` (default `"check"`) while the button is active and no icon while it is inactive.
+This is the only prop that changes with the toggle state; `Button` has no state-dependent props, so
+`ToggleButton` computes `iconName` from its own state. It does not accept `iconName`. It also accepts
+the other `Button` props that suit a toggle: `text`, `iconPosition`, `fullWidth`,
+`accessibilityLabel`, `pressAnimation`, `testID`, `wrapText`, and the
 tooltip props. It does not accept `onClick`, `variant`, `size`, `state`, `pressed`, `loading`, or
 the confirmation props.
 
@@ -492,6 +498,8 @@ the confirmation props.
   activate it, and focus stays on it after each toggle.
 - The active fill is the `Button` active fill (`surface.secondaryDark`), so a theme change to
   `Button` changes `ToggleButton` with it.
+- With `showIcon`, the button is wider while active because the icon adds its own width. The width
+  changes when the user toggles, so leave room for it in a row or use `fullWidth`.
 
 A `Button` whose `onClick` returns a promise shows its loading state until the promise settles. A
 `Button` whose `onClick` returns nothing never enters the loading state, so a press keeps the same

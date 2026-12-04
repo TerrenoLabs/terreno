@@ -5,9 +5,11 @@ import {Button} from "./Button";
 import type {ToggleButtonProps} from "./Common";
 
 export const ToggleButton: React.FC<ToggleButtonProps> = ({
+  activeIconName = "check",
   defaultValue = false,
   disabled = false,
   onChange,
+  showIcon = false,
   value,
   ...buttonProps
 }) => {
@@ -30,6 +32,7 @@ export const ToggleButton: React.FC<ToggleButtonProps> = ({
     <Button
       {...buttonProps}
       disabled={disabled}
+      iconName={showIcon && isActive ? activeIconName : undefined}
       onClick={handleClick}
       pressed={isActive}
       size="sm"

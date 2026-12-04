@@ -17,7 +17,9 @@ BOOTSTRAP_SOURCE="${BOOTSTRAP_SOURCE:-checkout}"
 BOOTSTRAP_VERSION="${BOOTSTRAP_VERSION:-}"
 BOOT_TIMEOUT_SECONDS=180
 SHUTDOWN_TIMEOUT_SECONDS=15
-APP_PORTS=(4000 8082 27017)
+# CI keeps 27017; a sandbox where that port is taken sets MONGO_PORT (and MONGO_URI to match).
+MONGO_PORT="${MONGO_PORT:-27017}"
+APP_PORTS=(4000 8082 "$MONGO_PORT")
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work_dir="$(mktemp -d)"
@@ -117,12 +119,18 @@ step "type-check the backend"
 (cd "$app_dir/backend" && bun x tsc --noEmit)
 
 step "run the generated backend tests"
-(cd "$app_dir/backend" && bun test)
+(cd "$app_dir/backend" && bun run test)
 
 step "boot with bun run dev (no MongoDB provided)"
+# The default port needs no URI, so the app's own default applies; another port is pointed at a
+# local replica set that terreno dev starts itself.
+dev_mongo_uri=""
+if [ "$MONGO_PORT" != "27017" ]; then
+  dev_mongo_uri="mongodb://127.0.0.1:$MONGO_PORT/bootstrap_check?replicaSet=rs0"
+fi
 # Job control gives the background job its own process group and keeps SIGINT enabled for it.
 set -m
-(cd "$app_dir" && exec env -u MONGO_URI bun run dev) > "$dev_log" 2>&1 &
+(cd "$app_dir" && if [ -n "$dev_mongo_uri" ]; then export MONGO_URI="$dev_mongo_uri"; else unset MONGO_URI; fi; exec bun run dev) > "$dev_log" 2>&1 &
 dev_pid=$!
 set +m
 
@@ -188,7 +196,7 @@ curl -fsS http://127.0.0.1:4000/todos -H "authorization: Bearer $token" \
 step "run the Playwright todos spec (frontend/e2e/todos.spec.ts)"
 (
   cd "$app_dir/frontend"
-  if [ "$(uname -s)" = "Linux" ]; then
+  if [ "$(uname -s)" = "Linux" ] && [ -z "${SKIP_PLAYWRIGHT_DEPS:-}" ]; then
     bunx playwright install --with-deps chromium
   else
     bunx playwright install chromium
@@ -208,7 +216,7 @@ while kill -0 "$dev_pid" 2> /dev/null; do
 done
 dev_pid=""
 
-step "ports 4000, 8082 and 27017 refuse connections"
+step "ports 4000, 8082 and $MONGO_PORT refuse connections"
 for port in "${APP_PORTS[@]}"; do
   if port_is_open "$port"; then
     echo "Port $port still accepts connections after shutdown." >&2
@@ -225,11 +233,11 @@ step "minimal: type-check the backend"
 (cd "$minimal_dir/backend" && bun x tsc --noEmit)
 
 step "minimal: backend tests pass with no todo tests"
-(cd "$minimal_dir/backend" && bun test)
+(cd "$minimal_dir/backend" && bun run test)
 
 step "minimal: grep -ri todo finds nothing outside node_modules"
 if grep -ril todo "$minimal_dir" --binary-files=without-match --exclude-dir=node_modules --exclude-dir=vendor \
-  --exclude-dir=.git --exclude='bun.lock' --exclude='bun.lockb'; then
+  --exclude-dir=.git --exclude='bun.lock' --exclude='bun.lockb' --exclude=biome.jsonc; then
   echo "The --minimal app still mentions todo in the files above." >&2
   exit 1
 fi

@@ -3,7 +3,7 @@ import type {Page} from "@playwright/test";
 // The user `terreno dev` seeds into a managed database (T3).
 const SEEDED_USER = {email: "test@example.com", password: "testpassword123"};
 
-/** Signs in through the login screen and waits for the Todos screen. */
+/** Signs in through the login screen and waits for the home screen. */
 export const loginAs = async (page: Page, user = SEEDED_USER): Promise<void> => {
   await page.goto("/login");
   await page.getByTestId("login-screen").waitFor({state: "visible"});

@@ -1,4 +1,4 @@
-import {beforeAll, beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
+import {beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
 import {AuditApp, flushAuditRecorderForTests, TerrenoApp} from "@terreno/api";
 import {expectAPIError, registerGcsMock} from "@terreno/test";
 import type express from "express";
@@ -9,11 +9,13 @@ import {FileAttachment} from "../models/fileAttachment";
 import {GptSkill} from "../models/gptSkill";
 import type {UploadFileParams, UploadFileResult} from "../service/fileStorage";
 import {authAsUser, ensureTestUsers, UserModel} from "../tests/helpers";
+import {addFileRoutes} from "./files";
 import {addSkillRoutes} from "./skills";
 
 // In-memory @google-cloud/storage, so the real FileStorageService can run in one case below.
 const gcs = registerGcsMock();
 const fileStorageModule = import("../service/fileStorage.js");
+let FileStorageServiceClass: Awaited<typeof fileStorageModule>["FileStorageService"];
 
 const SKILL_MD = "---\nname: poster-style\ndescription: Poster look\n---\n# Steps";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -38,7 +40,7 @@ describe("POST /gpt/skills/upload", () => {
   const buildApp = (
     withStorage = true,
     withAudit = false,
-    fileStorageService: unknown = withStorage ? {delete: remove, upload} : undefined
+    fileStorageService: unknown = withStorage ? {delete: remove, storeObject: upload} : undefined
   ): express.Application => {
     const terreno = new TerrenoApp({
       configureApp: (router, options) => {
@@ -46,6 +48,13 @@ describe("POST /gpt/skills/upload", () => {
           fileStorageService,
           openApiOptions: options,
         } as never);
+        if (fileStorageService instanceof FileStorageServiceClass) {
+          addFileRoutes(router, {
+            fileStorageService,
+            gcsBucket: "test-bucket",
+            openApiOptions: options,
+          });
+        }
       },
       skipListen: true,
       userModel: UserModel as never,
@@ -59,6 +68,7 @@ describe("POST /gpt/skills/upload", () => {
   const uploadCalls = (): UploadFileParams[] => upload.mock.calls.map((c) => c[0]);
 
   beforeAll(async () => {
+    FileStorageServiceClass = (await fileStorageModule).FileStorageService;
     await ensureTestUsers();
     const user = await UserModel.findOne({email: "notAdmin@example.com"});
     userId = user!._id as mongoose.Types.ObjectId;
@@ -178,37 +188,48 @@ describe("POST /gpt/skills/upload", () => {
     expect(remove.mock.calls[0][0]).toStartWith("first-key/");
   });
 
-  it("leaves no object or skill when an attachment write fails after its object is stored", async () => {
+  it("keeps a global skill's files out of /files so the uploader cannot delete them", async () => {
     gcs.reset();
-    await FileAttachment.deleteMany({});
-    const realCreate = FileAttachment.create.bind(FileAttachment);
-    let creates = 0;
-    const create = spyOn(FileAttachment, "create").mockImplementation((async (
-      ...args: Parameters<typeof FileAttachment.create>
-    ) => {
-      creates += 1;
-      if (creates === 2) {
-        throw new Error("attachment write failed");
-      }
-      return realCreate(...args);
-    }) as never);
-    try {
-      const {FileStorageService} = await fileStorageModule;
-      const storage = new FileStorageService({bucketName: "test-bucket"});
-      const agent = await authAsUser(buildApp(true, false, storage), "notAdmin");
-      const res = await agent
+    await FileAttachment.collection.deleteMany({});
+    const storage = new FileStorageServiceClass({bucketName: "test-bucket"});
+    const agent = await authAsUser(buildApp(true, false, storage), "admin");
+    const res = await agent
+      .post("/gpt/skills/upload")
+      .field("scope", "global")
+      .attach("file", zipOf({"ref.png": PNG, "SKILL.md": SKILL_MD}), {
+        contentType: "application/zip",
+        filename: "s.zip",
+      });
+    expect(res.status).toBe(201);
+    const saved = await GptSkill.findById(res.body.data._id);
+    const gcsKey = saved?.files[0].gcsKey ?? "";
+    expect(gcsKey).toStartWith(`skills/${res.body.data._id}/`);
+    expect(await FileAttachment.countDocuments({})).toBe(0);
+
+    const deleteRes = await agent.delete(`/files/${gcsKey}`);
+    expectAPIError(deleteRes, {status: 404, title: "File not found"});
+    expect(gcs.listObjects()).toEqual([`test-bucket/${gcsKey}`]);
+    expect(await storage.download(gcsKey)).toEqual(Buffer.from(PNG));
+  });
+
+  it("reads storage from a getter on each upload, so runtime GCS changes apply", async () => {
+    let current: unknown;
+    const agent = await authAsUser(
+      buildApp(true, false, () => current),
+      "notAdmin"
+    );
+    const send = () =>
+      agent
         .post("/gpt/skills/upload")
-        .attach("file", zipOf({"a.png": PNG, "b.png": PNG, "SKILL.md": SKILL_MD}), {
+        .attach("file", zipOf({"ref.png": PNG, "SKILL.md": SKILL_MD}), {
           contentType: "application/zip",
           filename: "s.zip",
         });
-      expect(res.status).toBe(500);
-    } finally {
-      create.mockRestore();
-    }
-    expect(gcs.fileMocks.save).toHaveBeenCalledTimes(2);
-    expect(gcs.listObjects()).toEqual([]);
-    expect(await GptSkill.countDocuments({})).toBe(0);
+    expectAPIError(await send(), {status: 400, title: "File storage is not configured"});
+    current = {delete: remove, storeObject: upload};
+    const res = await send();
+    expect(res.status).toBe(201);
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 
   it("forbids a non-admin uploading with scope=global", async () => {

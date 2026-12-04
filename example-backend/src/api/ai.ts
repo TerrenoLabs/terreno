@@ -816,10 +816,8 @@ export const addAiRoutes = (
   };
   addGptHistoryRoutes(router, {...options, chat});
   addGptRoutes(router, chat);
-  addSkillRoutes(router, {
-    ...(fileStorageService ? {fileStorageService} : {}),
-    openApiOptions: options,
-  });
+  // A getter, like the file routes, so skill files follow GCS configured at runtime.
+  addSkillRoutes(router, {fileStorageService: initFileStorageService, openApiOptions: options});
   // Always mounted so the routes are in OpenAPI and pick up GCS configured at runtime from
   // Profile settings; they answer 503 until storage is configured.
   addFileRoutes(router, {

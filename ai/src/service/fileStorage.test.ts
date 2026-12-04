@@ -50,6 +50,26 @@ describe("FileStorageService", () => {
     });
   });
 
+  describe("storeObject", () => {
+    it("saves the object under the key prefix with no FileAttachment", async () => {
+      const service = new FileStorageService({bucketName: "test-bucket"});
+      const userId = new mongoose.Types.ObjectId();
+      const buffer = Buffer.from("skill file");
+
+      const result = await service.storeObject({
+        buffer,
+        filename: "ref one.png",
+        keyPrefix: "skills/abc",
+        mimeType: "image/png",
+        userId,
+      });
+
+      expect(result.gcsKey).toMatch(new RegExp(`^skills/abc/${userId}/\\d+-ref_one\\.png$`));
+      expect(gcs.getObject({bucket: "test-bucket", name: result.gcsKey})?.contents).toEqual(buffer);
+      expect(await FileAttachment.countDocuments({gcsKey: result.gcsKey})).toBe(0);
+    });
+  });
+
   describe("upload failures", () => {
     it("deletes the stored object when creating its attachment fails", async () => {
       const service = new FileStorageService({bucketName: "test-bucket"});

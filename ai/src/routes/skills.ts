@@ -14,12 +14,17 @@ import mongoose from "mongoose";
 import multer from "multer";
 
 import {GptSkill, setSkillFileStorage} from "../models/gptSkill";
-import type {FileStorageService} from "../service/fileStorage";
+import {
+  type OwnedObjectStorage,
+  type OwnedObjectStorageSource,
+  resolveOwnedObjectStorage,
+} from "../service/fileStorage";
 import {parseSkillPackage} from "../service/skillPackage";
 import type {GptSkillDocument, GptSkillFile} from "../types/skills";
 
 interface SkillRouteOptions {
-  fileStorageService?: Pick<FileStorageService, "delete" | "upload">;
+  /** Storage for skill package files; pass a getter when GCS can be configured at runtime. */
+  fileStorageService?: OwnedObjectStorageSource;
   openApiOptions?: Record<string, unknown>;
 }
 
@@ -115,7 +120,7 @@ const readUpload = (req: express.Request, res: express.Response): Promise<Expres
   });
 
 const deleteStoredFiles = async (
-  storage: Pick<FileStorageService, "delete">,
+  storage: OwnedObjectStorage,
   files: GptSkillFile[]
 ): Promise<void> => {
   for (const file of files) {
@@ -133,7 +138,7 @@ const uploadSkill = async ({
   req,
   res,
 }: {
-  fileStorageService?: Pick<FileStorageService, "delete" | "upload">;
+  fileStorageService?: OwnedObjectStorageSource;
   req: express.Request;
   res: express.Response;
 }): Promise<Record<string, unknown>> => {
@@ -145,7 +150,7 @@ const uploadSkill = async ({
   }
 
   const parsed = await parseSkillPackage({buffer: upload.buffer, filename: upload.originalname});
-  const storage = parsed.files.length ? fileStorageService : undefined;
+  const storage = parsed.files.length ? resolveOwnedObjectStorage(fileStorageService) : undefined;
   if (parsed.files.length && !storage) {
     throw new APIError({status: 400, title: "File storage is not configured"});
   }
@@ -167,8 +172,9 @@ const uploadSkill = async ({
       if (!storage) {
         break;
       }
+      // No FileAttachment: the skill owns these objects, so /files can't delete them.
       const result = await storage
-        .upload({
+        .storeObject({
           buffer: Buffer.from(file.data),
           filename: file.filename,
           keyPrefix: `skills/${skill._id}`,

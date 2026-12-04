@@ -1,7 +1,7 @@
 import {APIError, createdUpdatedPlugin, isDeletedPlugin, logger} from "@terreno/api";
 import mongoose from "mongoose";
 
-import type {FileStorageService} from "../service/fileStorage";
+import {type OwnedObjectStorageSource, resolveOwnedObjectStorage} from "../service/fileStorage";
 import {SKILL_MAX_INSTRUCTIONS_LENGTH} from "../service/skillPackage";
 import type {GptSkillDocument, GptSkillFile, GptSkillModel} from "../types/skills";
 
@@ -21,19 +21,18 @@ const SKILL_MAX_FILES = 20;
 const SKILL_MAX_FILES_BYTES = 10 * 1024 * 1024;
 
 // The model has no route options, so the routes hand it the storage service at registration.
-let skillFileStorage: Pick<FileStorageService, "delete"> | undefined;
+// A getter is resolved on each delete, so storage configured at runtime is used.
+let skillFileStorage: OwnedObjectStorageSource | undefined;
 
-export const setSkillFileStorage = (
-  service: Pick<FileStorageService, "delete"> | undefined
-): void => {
+export const setSkillFileStorage = (service: OwnedObjectStorageSource | undefined): void => {
   skillFileStorage = service;
 };
 
 const removeSkillFiles = (files: GptSkillFile[] | undefined): void => {
-  if (!skillFileStorage || !files?.length) {
+  const storage = resolveOwnedObjectStorage(skillFileStorage);
+  if (!storage || !files?.length) {
     return;
   }
-  const storage = skillFileStorage;
   for (const file of files) {
     storage.delete(file.gcsKey).catch((error: unknown) => {
       logger.warn(`Failed to delete skill file ${file.gcsKey}: ${String(error)}`);

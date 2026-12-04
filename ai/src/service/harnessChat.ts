@@ -2,15 +2,16 @@ import {randomUUID} from "node:crypto";
 import {APIError} from "@terreno/api";
 import type express from "express";
 import {Duration} from "luxon";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 
 import type {HarnessConversationHandle} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
 import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
-import {HARNESS_EVENT_TYPES} from "../types/harness";
+import {GPT_CHAT_AGENT_NAME, HARNESS_EVENT_TYPES} from "../types/harness";
 import {
   type ChatTurnSink,
   generateTitle,
@@ -19,8 +20,7 @@ import {
   saveTitle,
 } from "./chatTurn";
 
-/** The agent a chat runs as; the harness registry must list it. */
-export const GPT_CHAT_AGENT_NAME = "terreno.gpt.chat";
+export {GPT_CHAT_AGENT_NAME};
 
 const EVENT_POLL_INTERVAL = Duration.fromObject({milliseconds: 40});
 const EVENT_PAGE_SIZE = 200;
@@ -44,6 +44,84 @@ interface ChatConversation {
   /** Set when this request created the history, which a failed submit removes again. */
   isNew: boolean;
 }
+
+/**
+ * A conversation the bulk migration made has no registry agent to copy (the migration runs
+ * without a harness), so its snapshot holds placeholders. The first turn fills in the registry
+ * agent's prompt, step limit, fallbacks and model provider, keeping the model id it used.
+ */
+const adoptRegistryAgent = async ({
+  conversationId,
+  harness,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  harness: NonNullable<GptRouteOptions["harness"]>;
+}): Promise<void> => {
+  const agent = harness.agent(GPT_CHAT_AGENT_NAME);
+  if (!agent) {
+    return;
+  }
+  // The filter makes this a no-op for any conversation the harness created itself.
+  await registerHarnessConversation().updateOne(
+    {
+      _id: conversationId,
+      "agent.model.provider": {$exists: false},
+      migratedFrom: {$exists: true},
+    },
+    {
+      $set: {
+        "agent.fallbackModels": (agent.fallbackModels ?? []).map(({modelId, provider}) => ({
+          modelId,
+          provider,
+        })),
+        "agent.instructions": agent.instructions,
+        "agent.maxSteps": agent.maxSteps,
+        "agent.model.provider": agent.model.provider,
+      },
+    }
+  );
+};
+
+/**
+ * Safety net for a history the one-shot migration has not reached: copies it into a
+ * conversation in one transaction, then the turn runs on it.
+ */
+const migrateOnDemand = async ({
+  harness,
+  historyId,
+}: {
+  harness: NonNullable<GptRouteOptions["harness"]>;
+  historyId: mongoose.Types.ObjectId;
+}): Promise<mongoose.Types.ObjectId | undefined> => {
+  const agent = harness.agent(GPT_CHAT_AGENT_NAME);
+  const session = await mongoose.startSession();
+  try {
+    let conversationId: mongoose.Types.ObjectId | undefined;
+    // A request that migrates the same history at once conflicts, retries, and reads the winner's id.
+    await session.withTransaction(async () => {
+      conversationId = (
+        await migrateGptHistory({
+          agent: agent
+            ? {
+                fallbackModels: agent.fallbackModels?.map(({modelId, provider}) => ({
+                  modelId,
+                  provider,
+                })),
+                instructions: agent.instructions,
+                maxSteps: agent.maxSteps,
+                model: {...agent.model},
+              }
+            : undefined,
+          historyId,
+          session,
+        })
+      ).conversationId;
+    });
+    return conversationId;
+  } finally {
+    await session.endSession();
+  }
+};
 
 /**
  * The conversation a request runs in. A new chat gets a conversation and a history that
@@ -70,6 +148,7 @@ const resolveChat = async ({
     | mongoose.Types.ObjectId
     | undefined;
   if (existing && existingConversationId) {
+    await adoptRegistryAgent({conversationId: existingConversationId, harness});
     return {
       conversation: await harness.conversation(existingConversationId),
       historyId: existing._id,
@@ -77,11 +156,14 @@ const resolveChat = async ({
     };
   }
   if (existing && existing.prompts.length > 0) {
-    throw new APIError({
-      detail: "This chat was started on the legacy engine and has not been migrated yet.",
-      status: 409,
-      title: "history-not-migrated",
-    });
+    const migrated = await migrateOnDemand({harness, historyId: existing._id});
+    if (migrated) {
+      return {
+        conversation: await harness.conversation(migrated),
+        historyId: existing._id,
+        isNew: false,
+      };
+    }
   }
   const agent = harness.agent(GPT_CHAT_AGENT_NAME);
   if (!agent) {

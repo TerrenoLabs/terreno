@@ -1039,6 +1039,13 @@ const startTurn = async ({
 }): Promise<TurnStart> => {
   const {attachments, historyId, projectId, prompt} = body;
   const loaded = await loadHistory({historyId, projectId, userId});
+  if (loaded.conversationId) {
+    throw new APIError({
+      detail: "This chat runs on the durable engine; the legacy engine cannot answer it.",
+      status: 409,
+      title: "history-on-durable-engine",
+    });
+  }
   const isNewHistory = !historyId;
 
   if (askAnswer) {

@@ -55,6 +55,18 @@ const harnessConversationSchema = new mongoose.Schema<
       ref: "HarnessTask",
       type: mongoose.Schema.Types.ObjectId,
     },
+    migratedFrom: {
+      description:
+        "GptHistory this conversation was migrated from; set only on a chat that started on the legacy engine",
+      index: {sparse: true},
+      ref: "GptHistory",
+      type: mongoose.Schema.Types.ObjectId,
+    },
+    migratedSeq: {
+      description:
+        "Highest message seq the GptHistory migration wrote; a message past it means the harness has run on the conversation",
+      type: Number,
+    },
     ownerKey: {
       description:
         "Deterministic key of the rt.runAgent call (phase visit, attempt, call index) that created this subagent conversation",

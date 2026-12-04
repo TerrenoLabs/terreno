@@ -159,7 +159,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Blast radius: the `gpt/histories` sync collection receives projected writes → case: a sync delta for the history arrives.
   - Skills: terreno-backend-api, terreno-backend-tests, mongoose-schema-safety, ai-prompt-governance
 
-- [ ] **T2** — Migration: per-history on demand, bulk migration, legacy-engine refusal
+- [x] **T2** — Migration: per-history on demand, bulk migration, legacy-engine refusal
   - Depends on: T1
   - Files: ai/src/migrations/gptHistoryToHarness.ts, ai/src/migrations/gptHistoryToHarness.test.ts, ai/src/service/harnessChat.ts, ai/src/service/chatTurn.ts, ai/src/index.ts, example-backend/migrations/20261210120000-gpt-history-to-harness.ts, docs/how-to/run-mongodb-migrations.md
   - Build: `migrateGptHistory({historyId, session})` creates the conversation (owner `userId`, agent snapshot from the last model used, `migratedFrom: historyId`) and messages in order (user, assistant, tool-call, tool-result; attachments → file parts; `streaming` rows → `aborted: true`), then sets `conversationId`, in one transaction. Idempotent. `migrateGptHistoriesToHarness({db, dryRun, batchSize})` runs it for every unmigrated history. The harness engine calls `migrateGptHistory` on demand instead of T1's 409. The legacy engine refuses a history with `conversationId` → 409 `history-on-durable-engine`. The example-backend migration wraps the bulk function; its `down` deletes conversations with `migratedFrom` and unsets `conversationId` only for histories with no turns after migration, and reports the rest (irreversible once the harness has written to them).

@@ -14,6 +14,7 @@ import {seedSteps} from "./scripts/seed-test-data";
 import {start} from "./server";
 
 const expectedId = "20260910120000-todos-title-owner-index";
+const gptMigrationId = "20261210120000-gpt-history-to-harness";
 
 const migrationsCollection = (): mongoose.Collection<MigrationStoreDoc> => {
   return mongoose.connection.collection<MigrationStoreDoc>(MIGRATIONS_COLLECTION);
@@ -24,7 +25,7 @@ describe("example-backend migrations", () => {
     const loaded = await checkMigrationFiles({dir: resolveExampleMigrationsDir()});
     assert.deepEqual(
       loaded.map((migration) => migration.id),
-      [expectedId]
+      [expectedId, gptMigrationId]
     );
     assert.isFunction(loaded[0]?.down);
     assert.exists(loaded[0]?.schemaAfter);
@@ -35,8 +36,8 @@ describe("example-backend migrations", () => {
       connect: async () => mongoose.connection,
       dir: resolveExampleMigrationsDir(),
     });
-    assert.deepEqual(result.applied, [expectedId]);
-    assert.deepEqual(result.reversed, [expectedId]);
+    assert.deepEqual(result.applied, [expectedId, gptMigrationId]);
+    assert.deepEqual(result.reversed, [gptMigrationId, expectedId]);
     assert.isNull(result.skippedIrreversible);
   });
 

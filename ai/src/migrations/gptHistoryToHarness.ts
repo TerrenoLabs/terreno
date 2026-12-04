@@ -1,0 +1,297 @@
+import {logger} from "@terreno/api";
+import mongoose from "mongoose";
+
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {GptHistory} from "../models/gptHistory";
+import {
+  GPT_CHAT_AGENT_NAME,
+  HARNESS_AGENT_DEFAULT_MAX_STEPS,
+  type HarnessConversationAgent,
+  type HarnessFilePart,
+  type HarnessMessagePart,
+  type HarnessMessageRole,
+} from "../types/harness";
+import type {GptHistoryPrompt} from "../types/index";
+
+type Db = NonNullable<mongoose.Connection["db"]>;
+
+interface MessageDraft {
+  aborted: boolean;
+  parts: HarnessMessagePart[];
+  role: HarnessMessageRole;
+  status?: "ok";
+  toolCallId?: string;
+  toolName?: string;
+}
+
+const DEFAULT_BATCH_SIZE = 100;
+
+const filePartOf = (part: NonNullable<GptHistoryPrompt["content"]>[number]): HarnessFilePart => {
+  const file = part as {filename?: string; gcsKey?: string; mimeType?: string; url?: string};
+  return {
+    ...(file.filename ? {filename: file.filename} : {}),
+    ...(file.gcsKey ? {gcsKey: file.gcsKey} : {}),
+    ...(file.mimeType ? {mediaType: file.mimeType} : {}),
+    type: "file",
+    ...(file.url ? {url: file.url} : {}),
+  };
+};
+
+/** A user row's parts: its multipart content when it has any, otherwise its text. */
+const userPartsOf = (row: GptHistoryPrompt): HarnessMessagePart[] => {
+  if (!row.content?.length) {
+    return row.text ? [{text: row.text, type: "text"}] : [];
+  }
+  return row.content.flatMap((part): HarnessMessagePart[] => {
+    if (part.type !== "text") {
+      return [filePartOf(part)];
+    }
+    return part.text ? [{text: part.text, type: "text"}] : [];
+  });
+};
+
+/**
+ * The harness messages a history's rows become, in order. Consecutive tool-call rows share
+ * one assistant message; each tool result is its own tool message. Rows the harness does not
+ * keep as transcript (system prompts, empty rows) are dropped.
+ */
+const messagesFor = (prompts: ReadonlyArray<GptHistoryPrompt>): MessageDraft[] => {
+  const drafts: MessageDraft[] = [];
+  let previous: GptHistoryPrompt | undefined;
+  for (const row of prompts) {
+    const before = previous;
+    previous = row;
+    if (row.type === "user") {
+      const parts = userPartsOf(row);
+      if (parts.length > 0) {
+        drafts.push({aborted: false, parts, role: "user"});
+      }
+      continue;
+    }
+    if (row.type === "assistant") {
+      const parts = userPartsOf(row);
+      if (parts.length > 0) {
+        drafts.push({aborted: row.status === "streaming", parts, role: "assistant"});
+      }
+      continue;
+    }
+    if (row.type === "tool-call") {
+      const part: HarnessMessagePart = {
+        input: row.args ?? {},
+        toolCallId: row.toolCallId ?? "",
+        toolName: row.toolName ?? "",
+        type: "tool-call",
+      };
+      const last = drafts[drafts.length - 1];
+      if (before?.type === "tool-call" && last?.role === "assistant") {
+        last.parts.push(part);
+        continue;
+      }
+      drafts.push({aborted: false, parts: [part], role: "assistant"});
+      continue;
+    }
+    if (row.type === "tool-result") {
+      drafts.push({
+        aborted: false,
+        parts: [
+          {
+            isError: false,
+            output: row.result,
+            toolCallId: row.toolCallId ?? "",
+            toolName: row.toolName ?? "",
+            type: "tool-result",
+          },
+        ],
+        role: "tool",
+        status: "ok",
+        toolCallId: row.toolCallId,
+        toolName: row.toolName,
+      });
+    }
+  }
+  return drafts;
+};
+
+/** The model of the history's last assistant reply, which the conversation continues with. */
+const lastModelOf = (prompts: ReadonlyArray<GptHistoryPrompt>): string | undefined =>
+  [...prompts].reverse().find((row) => row.type === "assistant" && row.model)?.model;
+
+export interface MigrateGptHistoryResult {
+  conversationId?: mongoose.Types.ObjectId;
+  /** False when the history already had a conversation or had no transcript to copy. */
+  isMigrated: boolean;
+}
+
+/**
+ * Copies one legacy `GptHistory` into a harness conversation and points the history at it.
+ * Run it inside `session`'s transaction: the conversation, its messages and the history's
+ * `conversationId` commit together, so a failure leaves the history on the legacy engine.
+ * A history that already has a conversation is returned untouched (idempotent). `prompts`
+ * is left as is, so ratings keep their index. `agent` overrides fields of the snapshot, which
+ * is the chat agent named `terreno.gpt.chat` and the last model the history used.
+ */
+export const migrateGptHistory = async ({
+  agent,
+  historyId,
+  session,
+}: {
+  agent?: Partial<HarnessConversationAgent>;
+  historyId: string | mongoose.Types.ObjectId;
+  session: mongoose.ClientSession;
+}): Promise<MigrateGptHistoryResult> => {
+  const history = await GptHistory.findById(historyId).session(session).lean();
+  if (!history) {
+    return {isMigrated: false};
+  }
+  if (history.conversationId) {
+    return {conversationId: history.conversationId, isMigrated: false};
+  }
+  const drafts = messagesFor(history.prompts ?? []);
+  if (drafts.length === 0) {
+    return {isMigrated: false};
+  }
+  const modelId = lastModelOf(history.prompts);
+  const [conversation] = await registerHarnessConversation().create(
+    [
+      {
+        agent: {
+          // The harness reads these on every request; a registry agent's values replace them.
+          instructions: "",
+          maxSteps: HARNESS_AGENT_DEFAULT_MAX_STEPS,
+          name: GPT_CHAT_AGENT_NAME,
+          ...agent,
+          model: {...agent?.model, ...(modelId ? {modelId} : {})},
+        },
+        migratedFrom: history._id,
+        migratedSeq: drafts.length,
+        ownership: {kind: "root"},
+        seq: drafts.length,
+        userId: history.userId,
+      },
+    ],
+    {session}
+  );
+  await registerHarnessMessage().insertMany(
+    drafts.map((draft, index) => ({...draft, conversationId: conversation._id, seq: index + 1})),
+    {session}
+  );
+  // A concurrent migration of the same history wins; this one rolls back.
+  const claimed = await GptHistory.updateOne(
+    {_id: history._id, conversationId: {$exists: false}},
+    {$set: {conversationId: conversation._id}},
+    {session}
+  );
+  if (claimed.modifiedCount !== 1) {
+    throw new Error(`GptHistory ${history._id} was migrated by another process`);
+  }
+  return {conversationId: conversation._id, isMigrated: true};
+};
+
+export interface MigrateGptHistoriesResult {
+  dryRun: boolean;
+  failed: number;
+  /** Histories migrated, or with `dryRun` the ones that would be. */
+  migrated: number;
+}
+
+/**
+ * Migrates every history that has a transcript and no conversation, `batchSize` at a time,
+ * each in its own transaction. A history that fails is logged and counted, and the rest go on.
+ * `dryRun` counts and writes nothing. Safe to rerun.
+ */
+export const migrateGptHistoriesToHarness = async ({
+  batchSize = DEFAULT_BATCH_SIZE,
+  db,
+  dryRun,
+}: {
+  batchSize?: number;
+  db: Db;
+  dryRun: boolean;
+}): Promise<MigrateGptHistoriesResult> => {
+  const histories = db.collection<{_id: mongoose.Types.ObjectId}>(GptHistory.collection.name);
+  const result: MigrateGptHistoriesResult = {dryRun, failed: 0, migrated: 0};
+  let after: mongoose.Types.ObjectId | undefined;
+  for (;;) {
+    const batch = await histories
+      .find({
+        conversationId: {$exists: false},
+        "prompts.0": {$exists: true},
+        ...(after ? {_id: {$gt: after}} : {}),
+      })
+      .project<{_id: mongoose.Types.ObjectId}>({_id: 1})
+      .sort({_id: 1})
+      .limit(batchSize)
+      .toArray();
+    if (batch.length === 0) {
+      return result;
+    }
+    after = batch[batch.length - 1]._id;
+    for (const {_id} of batch) {
+      if (dryRun) {
+        result.migrated += 1;
+        continue;
+      }
+      try {
+        let isMigrated = false;
+        await mongoose.connection.transaction(async (session) => {
+          isMigrated = (await migrateGptHistory({historyId: _id, session})).isMigrated;
+        });
+        result.migrated += isMigrated ? 1 : 0;
+      } catch (error: unknown) {
+        result.failed += 1;
+        logger.error("GptHistory migration failed", {error: String(error), historyId: String(_id)});
+      }
+    }
+  }
+};
+
+export interface RevertGptHistoryMigrationResult {
+  dryRun: boolean;
+  /** Conversations the harness has written to since migration; they stay. */
+  kept: number;
+  reverted: number;
+}
+
+/**
+ * Undoes `migrateGptHistoriesToHarness` for histories nothing has written to since: deletes
+ * the conversation and its messages and unsets the history's `conversationId`. A conversation
+ * that has a message past the migrated ones, or a later turn, is left and counted in `kept`,
+ * because its transcript exists only on the harness.
+ */
+export const revertGptHistoryMigration = async ({
+  dryRun,
+}: {
+  dryRun: boolean;
+}): Promise<RevertGptHistoryMigrationResult> => {
+  const Conversation = registerHarnessConversation();
+  const Message = registerHarnessMessage();
+  const result: RevertGptHistoryMigrationResult = {dryRun, kept: 0, reverted: 0};
+  const conversations = await Conversation.find({migratedFrom: {$exists: true}})
+    .select({migratedFrom: 1, migratedSeq: 1, seq: 1})
+    .lean();
+  for (const conversation of conversations) {
+    const hasLaterMessage = await Message.exists({
+      conversationId: conversation._id,
+      seq: {$gt: conversation.migratedSeq ?? 0},
+    });
+    if (hasLaterMessage || conversation.seq !== conversation.migratedSeq) {
+      result.kept += 1;
+      continue;
+    }
+    result.reverted += 1;
+    if (dryRun) {
+      continue;
+    }
+    await mongoose.connection.transaction(async (session) => {
+      await Message.deleteMany({conversationId: conversation._id}, {session});
+      await Conversation.deleteOne({_id: conversation._id}, {session});
+      await GptHistory.updateOne(
+        {_id: conversation.migratedFrom, conversationId: conversation._id},
+        {$unset: {conversationId: ""}},
+        {session}
+      );
+    });
+  }
+  return result;
+};

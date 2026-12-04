@@ -889,6 +889,15 @@ export interface HarnessSystemPromptPart {
   type: "system-prompt";
 }
 
+/** An attachment on a user message: an image or a file, by url and/or durable storage key. */
+export interface HarnessFilePart {
+  filename?: string;
+  gcsKey?: string;
+  mediaType?: string;
+  type: "file";
+  url?: string;
+}
+
 export interface HarnessToolResultPart {
   isError: boolean;
   output: unknown;
@@ -908,6 +917,7 @@ export interface HarnessBoundaryPart {
 
 export type HarnessMessagePart =
   | HarnessBoundaryPart
+  | HarnessFilePart
   | HarnessSystemPromptPart
   | HarnessTextPart
   | HarnessToolCallPart
@@ -954,6 +964,10 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
   agent: HarnessConversationAgent;
   created: Date;
   deleted: boolean;
+  /** The `GptHistory` this conversation was migrated from, when it came from the legacy engine. */
+  migratedFrom?: mongoose.Types.ObjectId;
+  /** Highest message `seq` the migration wrote; later messages mean the harness has run on it. */
+  migratedSeq?: number;
   /** Which `rt.runAgent` call of the owning task created this subagent conversation. */
   ownerKey?: string;
   ownership: HarnessOwnership;
@@ -1153,6 +1167,9 @@ export type HarnessDocVersionModel = mongoose.Model<HarnessDocVersionDocument>;
 // ---------------------------------------------------------------------------------------
 
 /** Every `HarnessEvent` type. Conversation streams and task streams carry different ones. */
+/** The agent a GPT chat runs as; the harness registry must list it. */
+export const GPT_CHAT_AGENT_NAME = "terreno.gpt.chat";
+
 export const HARNESS_EVENT_TYPES = {
   /** Task stream: an approval was approved, rejected, or expired. */
   approvalDecided: "approval.decided",

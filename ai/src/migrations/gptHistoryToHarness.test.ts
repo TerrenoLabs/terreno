@@ -1,0 +1,620 @@
+import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {SyncApp, TerrenoApp} from "@terreno/api";
+import {expectAPIError} from "@terreno/test";
+import type {LanguageModel} from "ai";
+import type express from "express";
+import mongoose from "mongoose";
+
+import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
+import {AIDataset} from "../models/aiDataset";
+import {GptHistory} from "../models/gptHistory";
+import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {registerObsSpan} from "../observability/local/models/obsSpan";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {addGptRoutes} from "../routes/gpt";
+import {addGptHistoryRoutes} from "../routes/gptHistories";
+import {AIService} from "../service/aiService";
+import {projectGptHistory} from "../service/gptProjection";
+import {
+  conversationOf,
+  createScriptedModel,
+  modelCall,
+  type ScriptedModel,
+  textStep,
+} from "../tests/chatHarness";
+import {
+  type AiTestUserDoc,
+  authAsUser,
+  ensureTestUsers,
+  historyRouterOptions,
+  terrenoUserModel,
+} from "../tests/helpers";
+import type {GptRouteOptions} from "../types";
+import {migrateGptHistoriesToHarness, migrateGptHistory} from "./gptHistoryToHarness";
+
+setDefaultTimeout(30_000);
+
+const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
+
+const CHAT_AGENT = defineAgent({
+  context: {compactionModel: MODEL_REF},
+  fallbackModels: [MODEL_REF],
+  instructions: "You are a helpful chat agent.",
+  model: MODEL_REF,
+  name: "terreno.gpt.chat",
+});
+
+const userIdOf = (user: AiTestUserDoc): string =>
+  String((user as AiTestUserDoc & {_id: mongoose.Types.ObjectId})._id);
+
+interface Part {
+  [key: string]: unknown;
+  text?: string;
+  type: string;
+}
+
+interface Msg {
+  aborted: boolean;
+  parts: Part[];
+  role: string;
+  seq: number;
+}
+
+interface Conv {
+  agent: {model: {modelId: string}};
+  migratedFrom: string;
+  userId: string;
+}
+
+interface Hist {
+  prompts: Array<{text: string; type: string}>;
+}
+
+const plain = <T>(value: unknown): T => JSON.parse(JSON.stringify(value)) as T;
+
+const TEXT_PROMPTS = [
+  {text: "What is 2+2?", type: "user"},
+  {model: "old-model", status: "complete", text: "Four.", type: "assistant"},
+  {text: "And 3+3?", type: "user"},
+  {model: "old-model", status: "complete", text: "Six.", type: "assistant"},
+];
+
+const TOOL_PROMPTS = [
+  {text: "Look up plans", type: "user"},
+  {
+    args: {region: "us"},
+    text: "Tool call: lookupPlans",
+    toolCallId: "call_1",
+    toolName: "lookupPlans",
+    type: "tool-call",
+  },
+  {
+    result: {plans: ["team"]},
+    text: "Tool result: lookupPlans",
+    toolCallId: "call_1",
+    toolName: "lookupPlans",
+    type: "tool-result",
+  },
+  {model: "old-model", status: "complete", text: "There is one plan: team.", type: "assistant"},
+];
+
+const ATTACHMENT_PROMPTS = [
+  {
+    content: [
+      {text: "What is in this?", type: "text"},
+      {
+        gcsKey: "uploads/cat.png",
+        mimeType: "image/png",
+        type: "image",
+        url: "https://example.com/cat.png",
+      },
+    ],
+    text: "What is in this?",
+    type: "user",
+  },
+  {model: "old-model", status: "complete", text: "A cat.", type: "assistant"},
+];
+
+describe("GptHistory to harness migration", () => {
+  const MessageModel = registerHarnessMessage();
+  const ConversationModel = registerHarnessConversation();
+  const TaskModel = registerHarnessTask();
+  const openHarnesses: Harness[] = [];
+  let ownerId: string;
+
+  const openHarness = async (model: ScriptedModel): Promise<Harness> => {
+    const harness = await Harness.open({
+      commitWriters: [projectGptHistory],
+      models: () => model as unknown as LanguageModel,
+      registry: [CHAT_AGENT],
+      runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
+    } as unknown as Parameters<typeof Harness.open>[0]);
+    openHarnesses.push(harness);
+    await harness.start();
+    return harness;
+  };
+
+  const buildApp = ({
+    harness,
+    model,
+  }: {
+    harness?: Harness;
+    model: ScriptedModel;
+  }): express.Application =>
+    new TerrenoApp({
+      configureApp: (router, options) => {
+        const chat = {
+          aiService: new AIService({model: model as unknown as LanguageModel}),
+          harness,
+          openApiOptions: options,
+        } as GptRouteOptions;
+        addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
+        addGptRoutes(router, chat);
+      },
+      skipListen: true,
+      userModel: terrenoUserModel,
+    })
+      .register(new SyncApp())
+      .build();
+
+  const createHistory = async (prompts: unknown[]): Promise<string> => {
+    const history = await GptHistory.create({prompts, userId: ownerId} as never);
+    return history._id.toString();
+  };
+
+  const migrateInTransaction = async (historyId: string): Promise<void> => {
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await migrateGptHistory({historyId, session});
+      });
+    } finally {
+      await session.endSession();
+    }
+  };
+
+  const conversationIdOf = async (historyId: string): Promise<mongoose.Types.ObjectId> => {
+    const history = await GptHistory.findById(historyId);
+    return history?.get("conversationId") as mongoose.Types.ObjectId;
+  };
+
+  beforeAll(async () => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+    const [, notAdmin] = await ensureTestUsers();
+    ownerId = userIdOf(notAdmin);
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      MessageModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      TaskModel.deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  describe("migrateGptHistory", () => {
+    it("copies a text history into a conversation whose messages keep the original order", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+
+      await migrateInTransaction(historyId);
+
+      const conversationId = await conversationIdOf(historyId);
+      expect(conversationId).toBeInstanceOf(mongoose.Types.ObjectId);
+      const conversation = plain<Conv>(await ConversationModel.findById(conversationId));
+      expect(conversation.userId).toBe(ownerId);
+      expect(conversation.migratedFrom).toBe(historyId);
+      expect(conversation.agent.model.modelId).toBe("old-model");
+      const messages = plain<Msg[]>(await MessageModel.find({conversationId}).sort({seq: 1}));
+      expect(messages.map((message) => message.role)).toEqual([
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+      ]);
+      expect(messages.map((message) => message.parts[0].text)).toEqual([
+        "What is 2+2?",
+        "Four.",
+        "And 3+3?",
+        "Six.",
+      ]);
+      expect(messages.map((message) => message.seq)).toEqual([1, 2, 3, 4]);
+    });
+
+    it("a follow-up turn on a migrated history appends to the projected rows", async () => {
+      const model = createScriptedModel({steps: [textStep("Nine.")]});
+      const harness = await openHarness(model);
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateInTransaction(historyId);
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+      // A follow-up turn goes through the projection writer on top of the migrated rows.
+      const res = await agent
+        .post("/gpt/prompt")
+        .send({historyId, prompt: "And 4+5?"})
+        .buffer(true)
+        .parse(((
+          r: {on: (e: string, h: (c: Buffer) => void) => void},
+          cb: (e: null, b: string) => void
+        ) => {
+          let body = "";
+          r.on("data", (chunk: Buffer) => {
+            body += chunk.toString();
+          });
+          r.on("end", () => cb(null, body));
+        }) as never);
+      expect(res.status).toBe(200);
+
+      const history = plain<Hist>(await GptHistory.findById(historyId));
+      const rows = history.prompts.map((row) => ({
+        text: row.text,
+        type: row.type,
+      }));
+      expect(rows.slice(0, 4)).toEqual(TEXT_PROMPTS.map(({text, type}) => ({text, type})));
+      expect(rows.slice(4)).toEqual([
+        {text: "And 4+5?", type: "user"},
+        {text: "Nine.", type: "assistant"},
+      ]);
+    });
+
+    describe("round trip: projecting the migrated messages reproduces the original prompts", () => {
+      const roundTrip = async (prompts: Array<Record<string, unknown>>): Promise<unknown[]> => {
+        const historyId = await createHistory(prompts);
+        await migrateInTransaction(historyId);
+        const conversationId = await conversationIdOf(historyId);
+        const messages = await MessageModel.find({conversationId}).sort({seq: 1});
+        // Clear the original rows so the projected rows can only come from the migrated messages.
+        await GptHistory.collection.updateOne(
+          {_id: new mongoose.Types.ObjectId(historyId)},
+          {$set: {prompts: []}}
+        );
+        await mongoose.connection.transaction(async (session) => {
+          await projectGptHistory({conversationId, messages, session});
+        });
+        const projected = plain<Hist>(await GptHistory.findById(historyId));
+        return projected.prompts;
+      };
+
+      // Fields the projection does not carry (the model name) are left out of the comparison.
+      const withoutModel = (prompts: Array<Record<string, unknown>>): unknown[] =>
+        prompts.map(({model: _model, ...rest}) => rest);
+
+      it("reproduces a text history", async () => {
+        const rows = await roundTrip(TEXT_PROMPTS);
+
+        expect(rows).toHaveLength(TEXT_PROMPTS.length);
+        expect(rows).toMatchObject(withoutModel(TEXT_PROMPTS) as never);
+      });
+
+      // Reads the migrated messages back as prompts rows (the projector only carries text rows).
+      const messagesAsPrompts = async (
+        prompts: Array<Record<string, unknown>>
+      ): Promise<Array<Record<string, unknown>>> => {
+        const historyId = await createHistory(prompts);
+        await migrateInTransaction(historyId);
+        const conversationId = await conversationIdOf(historyId);
+        const messages = plain<Msg[]>(await MessageModel.find({conversationId}).sort({seq: 1}));
+        const rows: Array<Record<string, unknown>> = [];
+        for (const message of messages) {
+          for (const part of message.parts) {
+            if (part.type === "tool-call") {
+              rows.push({
+                args: part.input,
+                toolCallId: part.toolCallId,
+                toolName: part.toolName,
+                type: "tool-call",
+              });
+            } else if (part.type === "tool-result") {
+              rows.push({
+                result: part.output,
+                toolCallId: part.toolCallId,
+                toolName: part.toolName,
+                type: "tool-result",
+              });
+            } else if (part.type === "text") {
+              rows.push({text: part.text, type: message.role});
+            }
+          }
+        }
+        return rows;
+      };
+
+      it("reproduces a history with a tool call and a tool result", async () => {
+        const rows = await messagesAsPrompts(TOOL_PROMPTS);
+
+        expect(rows).toEqual([
+          {text: "Look up plans", type: "user"},
+          {
+            args: {region: "us"},
+            toolCallId: "call_1",
+            toolName: "lookupPlans",
+            type: "tool-call",
+          },
+          {
+            result: {plans: ["team"]},
+            toolCallId: "call_1",
+            toolName: "lookupPlans",
+            type: "tool-result",
+          },
+          {text: "There is one plan: team.", type: "assistant"},
+        ]);
+      });
+
+      it("reproduces a history with an attachment", async () => {
+        const historyId = await createHistory(ATTACHMENT_PROMPTS);
+        await migrateInTransaction(historyId);
+        const conversationId = await conversationIdOf(historyId);
+        const messages = plain<Msg[]>(await MessageModel.find({conversationId}).sort({seq: 1}));
+
+        const [userMessage, assistantMessage] = messages;
+        expect(userMessage.parts[0]).toEqual({text: "What is in this?", type: "text"});
+        const attachment = userMessage.parts.find((part) => part.type !== "text");
+        expect(attachment).toMatchObject({mediaType: "image/png"});
+        expect(JSON.stringify(attachment)).toContain("https://example.com/cat.png");
+        expect(assistantMessage.parts[0].text).toBe("A cat.");
+      });
+    });
+
+    it("copies tool calls and results as tool-call and tool-result parts in order", async () => {
+      const historyId = await createHistory(TOOL_PROMPTS);
+
+      await migrateInTransaction(historyId);
+
+      const conversationId = await conversationIdOf(historyId);
+      const messages = plain<Msg[]>(await MessageModel.find({conversationId}).sort({seq: 1}));
+      expect(messages.map((message) => message.role)).toEqual([
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+      ]);
+      expect(messages[1].parts).toContainEqual({
+        input: {region: "us"},
+        toolCallId: "call_1",
+        toolName: "lookupPlans",
+        type: "tool-call",
+      });
+      expect(messages[2].parts).toContainEqual({
+        isError: false,
+        output: {plans: ["team"]},
+        toolCallId: "call_1",
+        toolName: "lookupPlans",
+        type: "tool-result",
+      });
+      expect(messages[3].parts[0].text).toBe("There is one plan: team.");
+    });
+
+    it("turns an attachment into a file part on the user message", async () => {
+      const historyId = await createHistory(ATTACHMENT_PROMPTS);
+
+      await migrateInTransaction(historyId);
+
+      const conversationId = await conversationIdOf(historyId);
+      const messages = plain<Msg[]>(await MessageModel.find({conversationId}).sort({seq: 1}));
+      expect(messages).toHaveLength(2);
+      const userParts = messages[0].parts as Array<{type: string; text?: string}>;
+      expect(userParts[0]).toEqual({text: "What is in this?", type: "text"});
+      expect(userParts.some((part) => part.type === "file" || part.type === "image")).toBe(true);
+      expect(JSON.stringify(userParts)).toContain("https://example.com/cat.png");
+    });
+
+    it("saves a streaming row as an aborted message", async () => {
+      const historyId = await createHistory([
+        {text: "Tell me a story", type: "user"},
+        {status: "streaming", streamId: "s1", text: "Once upon", type: "assistant"},
+      ]);
+
+      await migrateInTransaction(historyId);
+
+      const conversationId = await conversationIdOf(historyId);
+      const messages = plain<Msg[]>(await MessageModel.find({conversationId}).sort({seq: 1}));
+      expect(messages).toHaveLength(2);
+      expect(messages[0].aborted).toBe(false);
+      expect(messages[1].role).toBe("assistant");
+      expect(messages[1].aborted).toBe(true);
+      expect(messages[1].parts[0].text).toBe("Once upon");
+    });
+
+    it("is idempotent: a second call adds no conversation or message", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateInTransaction(historyId);
+      const conversationId = await conversationIdOf(historyId);
+
+      await migrateInTransaction(historyId);
+
+      expect(await ConversationModel.countDocuments({})).toBe(1);
+      expect(await MessageModel.countDocuments({})).toBe(4);
+      expect(String(await conversationIdOf(historyId))).toBe(String(conversationId));
+    });
+
+    it("rolls back the conversation and messages when the transaction aborts", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+      const session = await mongoose.startSession();
+      try {
+        await expect(
+          session.withTransaction(async () => {
+            await migrateGptHistory({historyId, session});
+            throw new Error("abort after migrate");
+          })
+        ).rejects.toThrow("abort after migrate");
+      } finally {
+        await session.endSession();
+      }
+
+      expect(await ConversationModel.countDocuments({})).toBe(0);
+      expect(await MessageModel.countDocuments({})).toBe(0);
+      expect((await GptHistory.findById(historyId))?.get("conversationId")).toBeUndefined();
+    });
+  });
+
+  describe("migrateGptHistoriesToHarness", () => {
+    it("migrates every unmigrated history: 3 histories give 3 conversations", async () => {
+      const ids = [
+        await createHistory(TEXT_PROMPTS),
+        await createHistory(TOOL_PROMPTS),
+        await createHistory(ATTACHMENT_PROMPTS),
+      ];
+
+      await migrateGptHistoriesToHarness({
+        batchSize: 2,
+        db: mongoose.connection.db as never,
+        dryRun: false,
+      });
+
+      expect(await ConversationModel.countDocuments({})).toBe(3);
+      const counts: number[] = [];
+      for (const id of ids) {
+        counts.push(
+          await MessageModel.countDocuments({conversationId: await conversationIdOf(id)})
+        );
+      }
+      expect(counts).toEqual([4, 4, 2]);
+    });
+
+    it("a rerun creates no new rows", async () => {
+      await createHistory(TEXT_PROMPTS);
+      await createHistory(TOOL_PROMPTS);
+      const options = {batchSize: 10, db: mongoose.connection.db as never, dryRun: false};
+      await migrateGptHistoriesToHarness(options);
+      const conversations = await ConversationModel.countDocuments({});
+      const messages = await MessageModel.countDocuments({});
+
+      await migrateGptHistoriesToHarness(options);
+
+      expect(await ConversationModel.countDocuments({})).toBe(conversations);
+      expect(await MessageModel.countDocuments({})).toBe(messages);
+      expect(conversations).toBe(2);
+    });
+
+    it("a dry run reports and writes nothing", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+
+      const result = await migrateGptHistoriesToHarness({
+        batchSize: 10,
+        db: mongoose.connection.db as never,
+        dryRun: true,
+      });
+
+      expect(result).toBeDefined();
+      expect(await ConversationModel.countDocuments({})).toBe(0);
+      expect(await MessageModel.countDocuments({})).toBe(0);
+      expect((await GptHistory.findById(historyId))?.get("conversationId")).toBeUndefined();
+    });
+
+    it("leaves a history with no prompts alone", async () => {
+      await createHistory([]);
+
+      await migrateGptHistoriesToHarness({
+        batchSize: 10,
+        db: mongoose.connection.db as never,
+        dryRun: false,
+      });
+
+      expect(await MessageModel.countDocuments({})).toBe(0);
+    });
+  });
+
+  describe("engines", () => {
+    it("the harness engine migrates an unmigrated history on demand, then answers with prior context", async () => {
+      const model = createScriptedModel({steps: [textStep("Nine.")]});
+      const harness = await openHarness(model);
+      const historyId = await createHistory(TEXT_PROMPTS);
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+      const res = await agent.post("/gpt/prompt").send({historyId, prompt: "And 4+5?"});
+
+      expect(res.status).toBe(200);
+      expect(res.text).not.toContain("history-not-migrated");
+      expect(await conversationIdOf(historyId)).toBeInstanceOf(mongoose.Types.ObjectId);
+      expect(await ConversationModel.countDocuments({})).toBe(1);
+      const seen = JSON.stringify(conversationOf(modelCall(model, 0)));
+      expect(seen).toContain("What is 2+2?");
+      expect(seen).toContain("Four.");
+      expect(seen).toContain("And 3+3?");
+      expect(seen).toContain("And 4+5?");
+    });
+
+    it("a bulk-migrated conversation takes the registry agent's prompt and provider on its first turn", async () => {
+      const model = createScriptedModel({steps: [textStep("Nine.")]});
+      const harness = await openHarness(model);
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateInTransaction(historyId);
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+      const res = await agent.post("/gpt/prompt").send({historyId, prompt: "And 4+5?"});
+
+      expect(res.status).toBe(200);
+      const conversation = await ConversationModel.findById(await conversationIdOf(historyId));
+      expect(conversation?.agent.instructions).toBe("You are a helpful chat agent.");
+      expect(conversation?.agent.model.provider).toBe("mock-provider");
+      expect(conversation?.agent.model.modelId).toBe("old-model");
+    });
+
+    it("the legacy engine answers 409 history-on-durable-engine for a migrated history", async () => {
+      const model = createScriptedModel({steps: [textStep("never")]});
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateInTransaction(historyId);
+      const agent = await authAsUser(buildApp({model}), "notAdmin");
+
+      const res = await agent.post("/gpt/prompt").send({historyId, prompt: "hi"});
+
+      expectAPIError(res, {status: 409});
+      expect(JSON.stringify(res.body)).toContain("history-on-durable-engine");
+      expect(model.doStream).not.toHaveBeenCalled();
+      const history = await GptHistory.findById(historyId);
+      expect(history?.prompts).toHaveLength(4);
+    });
+
+    it("the legacy engine still answers an unmigrated history", async () => {
+      const model = createScriptedModel({steps: [textStep("legacy reply")]});
+      const historyId = await createHistory(TEXT_PROMPTS);
+      const agent = await authAsUser(buildApp({model}), "notAdmin");
+
+      const res = await agent.post("/gpt/prompt").send({historyId, prompt: "hi"});
+
+      expect(res.status).toBe(200);
+      expect(res.text).toContain("legacy reply");
+    });
+  });
+
+  describe("blast radius", () => {
+    it("AIDataset.historyId still points at the same GptHistory after migration", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+      const dataset = await AIDataset.create({
+        columns: [{name: "n", type: "number"}],
+        historyId,
+        rowCount: 1,
+        rows: [[1]],
+        userId: ownerId,
+      } as never);
+
+      await migrateInTransaction(historyId);
+
+      const reloaded = await AIDataset.findById(dataset._id);
+      expect(String(reloaded?.get("historyId"))).toBe(historyId);
+      expect(await GptHistory.findById(historyId)).not.toBeNull();
+    });
+
+    it("a sync client reading gpt/histories receives the conversationId field", async () => {
+      const model = createScriptedModel({steps: []});
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateInTransaction(historyId);
+      const conversationId = await conversationIdOf(historyId);
+      const agent = await authAsUser(buildApp({model}), "notAdmin");
+
+      const res = await agent.get(`/gpt/histories/${historyId}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.conversationId).toBe(String(conversationId));
+    });
+  });
+});

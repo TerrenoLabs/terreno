@@ -379,28 +379,6 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     expect(histories.flatMap((history) => history.prompts)).toHaveLength(0);
   });
 
-  it("answers 409 history-not-migrated for a history that has prompts and no conversationId", async () => {
-    const model = createScriptedModel({steps: []});
-    const harness = await openHarness({model});
-    const history = await GptHistory.create({
-      prompts: [
-        {text: "old question", type: "user"},
-        {status: "complete", text: "old answer", type: "assistant"},
-      ],
-      userId: ownerId,
-    });
-    const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
-
-    const res = await agent
-      .post("/gpt/prompt")
-      .send({historyId: history._id.toString(), prompt: "hi"});
-
-    expectAPIError(res, {status: 409});
-    expect(JSON.stringify(res.body)).toContain("history-not-migrated");
-    expect(await ConversationModel.countDocuments({})).toBe(0);
-    expect(model.doStream).not.toHaveBeenCalled();
-  });
-
   it("does not project a compaction boundary, so a rating index keeps pointing at its prompt", async () => {
     const model = createScriptedModel({steps: [textStep("first reply"), textStep("second reply")]});
     const harness = await openHarness({model});

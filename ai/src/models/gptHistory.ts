@@ -216,7 +216,9 @@ gptHistorySchema.virtual("ownerId").get(function () {
   return this.userId;
 });
 
-export const GptHistory = mongoose.model<GptHistoryDocument, GptHistoryModel>(
-  "GptHistory",
-  gptHistorySchema
-);
+// Reused when already registered: a migration file loads this package from `dist` beside `src`.
+export const GptHistory = (mongoose.models.GptHistory ??
+  mongoose.model<GptHistoryDocument, GptHistoryModel>(
+    "GptHistory",
+    gptHistorySchema
+  )) as GptHistoryModel;

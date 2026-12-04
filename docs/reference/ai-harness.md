@@ -1360,8 +1360,24 @@ await harness.start();
 | Request | Same body. This phase runs plain text turns: `askResponse`, `attachments` and `interrupt` answer 400. `model` replaces the agent's model id for a new chat. `x-request-id` is the turn's idempotency key. |
 | New chat | Creates a `HarnessConversation` (owner `userId`, agent `terreno.gpt.chat`) and a `GptHistory` whose `conversationId` points at it, then submits the prompt. |
 | Frames | `{started, historyId, streamId}` (`streamId` is the turn task id), `{text}` per `delta`, `{replace: "text", text}` when the committed reply differs from the streamed text, `{error}` for a failed turn, then `{done, historyId, title}`. Every frame carries an `id:` line holding its event `seq`. A commit that fails ends the stream with `{error}` and no `done`. |
-| Errors before the stream | 400 bad body, 404 unknown history, 403 another user's history, 409 `history-not-migrated` (a history with `prompts` and no `conversationId`). |
+| Errors before the stream | 400 bad body, 404 unknown history, 403 another user's history. |
+| Unmigrated history | A history with `prompts` and no `conversationId` is migrated on demand (`migrateGptHistory`, one transaction), then the turn runs on it. |
+| Legacy engine | `/gpt/prompt` without `harness` answers 409 `history-on-durable-engine` for a history that has a `conversationId`. |
 | `GptHistory.conversationId` | ObjectId, sparse index. A history with it runs on the harness; the legacy engine ignores it. |
+
+### Migrating legacy histories
+
+`@terreno/ai/migrations/gptHistoryToHarness` exports:
+
+| Function | Behavior |
+| --- | --- |
+| `migrateGptHistory({historyId, session, agent?})` | Creates a `HarnessConversation` (owner `userId`, `migratedFrom: historyId`, `migratedSeq`, last model used) and its messages in `prompts` order, then sets `conversationId`. Run it inside the session's transaction. Idempotent. `prompts` is not changed, so ratings keep their index. A `streaming` assistant row becomes an `aborted` message. Tool-call rows become one assistant message of `tool-call` parts, tool-result rows `tool` messages, attachments `file` parts. |
+| `migrateGptHistoriesToHarness({db, dryRun, batchSize})` | Runs it for every history with `prompts` and no `conversationId`, one transaction each. `dryRun` writes nothing. Returns `{dryRun, failed, migrated}`. |
+| `revertGptHistoryMigration({dryRun})` | Deletes migrated conversations nothing has written to since, and unsets `conversationId`. Others are kept and counted. |
+
+The example-backend wraps these in `migrations/20261210120000-gpt-history-to-harness.ts`. A
+conversation the bulk migration made takes the registry agent's prompt, step limit, fallbacks and
+model provider on its first turn.
 
 `projectGptHistory` keeps `GptHistory.prompts` a projection of the transcript. Per commit it
 `$push`es only the rows that commit adds (`{type, text, status, model, traceId, streamId}`), in the

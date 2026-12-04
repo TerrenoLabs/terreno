@@ -48,6 +48,12 @@
       "require": "./dist/aiAdminApp.js",
       "types": "./dist/aiAdminApp.d.ts"
     },
+    "./migrations/gptHistoryToHarness": {
+      "default": "./dist/migrations/gptHistoryToHarness.js",
+      "import": "./dist/migrations/gptHistoryToHarness.js",
+      "require": "./dist/migrations/gptHistoryToHarness.js",
+      "types": "./dist/migrations/gptHistoryToHarness.d.ts"
+    },
     "./harness": {
       "default": "./dist/harness/harness.js",
       "import": "./dist/harness/harness.js",

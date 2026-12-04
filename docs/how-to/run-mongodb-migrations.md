@@ -143,3 +143,11 @@ Dry-run is allowed in production without those. Non-production wet apply does no
 ## History and lock
 
 Applied ids live in Mongo collection `terreno_migrations` (lock row `_id: "_lock"`). Do not wipe that collection in seed `--reset`. See [Seed a database](seed-a-database.md).
+
+## Move GPT histories to the durable harness
+
+Apps that turn on `harness` in `addGptRoutes` run the one-shot migration first. Add a wrapper
+file that calls `migrateGptHistoriesToHarness` and `revertGptHistoryMigration` from
+`@terreno/ai/migrations/gptHistoryToHarness` (see `example-backend/migrations/20261210120000-gpt-history-to-harness.ts`),
+then run `migrate:up` as a deploy step. `up` is safe to rerun. `down` removes only conversations the
+harness has not written to; it reports the rest, because their transcript exists only there.

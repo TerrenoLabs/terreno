@@ -405,7 +405,7 @@ When `fileStorageService` is set, `data:` attachments are uploaded with `FileSto
 | `{interrupted: true}` | both | The user stopped the reply; `{done}` follows |
 | `{done: true, historyId, title?}` | both | Reply finished |
 
-`GET /gpt/histories/:id/stream` re-attaches after a reload or remount. Pass `offset` as the number of characters the client already shows, usually the stored placeholder `text`. The endpoint polls the stored history (`streamResumePollIntervalMs`, default 500 ms), so it works across server instances. A `streaming` reply with no update for `streamStaleAfterMs` (default 60 s) is marked `error`.
+`GET /gpt/histories/:id/stream` re-attaches after a reload or remount. Pass `offset` as the number of characters the client already shows, usually the stored placeholder `text`. The endpoint polls the stored history (`streamResumePollIntervalMs`, default 500 ms), so it works across server instances. A `streaming` reply with no update for `streamStaleAfterMs` (default 60 s) is marked `error`. Without `streamId` it follows the reply still streaming or, when the latest reply was stopped, that `interrupted` reply: it sends the stored text, then `{interrupted: true}` and `{done}`, with no `{error}`. A follower whose reply is interrupted while it watches ends the same way.
 
 #### Interrupting a reply
 

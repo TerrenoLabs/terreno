@@ -135,9 +135,9 @@ None — no canvas: a small change to the existing composer. Sketch the build fo
     - A finishes normally between the flag check and the abort → A's row stays `complete`, B runs normally
   - Blast radius: same rows as T1; no new readers
   - Test skills: terreno-backend-tests
-- [ ] **T3** — Resume stream treats `interrupted` as finished
+- [x] **T3** — Resume stream treats `interrupted` as finished
   - Depends on: T2 (shares `ai/src/routes/gpt.test.ts`)
-  - Files: ai/src/routes/gpt.ts, ai/src/routes/gpt.test.ts
+  - Files: ai/src/routes/gpt.ts, ai/src/routes/routes.test.ts (where the resume-route tests live), docs/reference/ai.md
   - Criteria: `GET /gpt/histories/:id/stream` on an `interrupted` reply sends the final text, `{interrupted: true}`, then `{done}`, with no `{error}`; a follower attached while the reply is streaming sees the same when it gets interrupted.
   - Seam: `GET /gpt/histories/:id/stream` (HTTP route, SSE)
   - Interface: SSE events `{resumed}`, text/replace events, `{interrupted: true}`, `{done: true, historyId}`

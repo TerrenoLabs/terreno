@@ -1,9 +1,14 @@
 import {describe, expect, it} from "bun:test";
+import {mkdtemp, readFile, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import path from "node:path";
 import {MockImageModelV3, MockLanguageModelV3} from "ai/test";
 
 import {
+  createGoogleModels,
   DEFAULT_GRAPHIC_DIRECTOR_MODEL,
   DEFAULT_GRAPHIC_IMAGE_MODEL,
+  defaultGraphicOutDir,
   type GraphicCritique,
   type GraphicFiles,
   type GraphicLogger,
@@ -305,5 +310,54 @@ describe("runGraphicCli", () => {
     const code = await runGraphicCli({argv: ["--brief", "Splash"], env: {}, logger});
     expect(code).toBe(1);
     expect(logger.errors[0]).toContain("GEMINI_API_KEY");
+  });
+});
+
+describe("defaultGraphicOutDir", () => {
+  it("slugs the brief under .graphics with a timestamp", () => {
+    expect(defaultGraphicOutDir({brief: "App Icon: Teal!"})).toMatch(
+      /^\.graphics\/app-icon-teal-\d{8}-\d{6}$/
+    );
+  });
+
+  it("falls back to 'graphic' when the brief has no letters or digits", () => {
+    expect(defaultGraphicOutDir({brief: "!!!"})).toMatch(/^\.graphics\/graphic-\d{8}-\d{6}$/);
+  });
+});
+
+describe("createGoogleModels", () => {
+  it("builds the director and image models from the configured ids", async () => {
+    const {director, imageModel} = await createGoogleModels({
+      config: {
+        apiKey: "key",
+        directorModelId: "gemini-4-argon",
+        imageModelId: "gemini-nano-banana-2.1",
+      },
+    });
+    expect((director as {modelId: string}).modelId).toBe("gemini-4-argon");
+    expect((imageModel as {modelId: string}).modelId).toBe("gemini-nano-banana-2.1");
+  });
+});
+
+describe("generateGraphic on disk", () => {
+  it("reads a JPEG starting image and writes rounds and the log to a new directory", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "graphic-test-"));
+    const from = path.join(dir, "start.jpeg");
+    await writeFile(from, PNG_BYTES);
+    const outDir = path.join(dir, "nested", "out");
+
+    const result = await generateGraphic({
+      args: {aspect: "1:1", brief: "Icon", feedback: "Bolder", from, rounds: 1},
+      director: createFakeDirector({critiques: [done]}).model,
+      directorModelId: DEFAULT_GRAPHIC_DIRECTOR_MODEL,
+      imageModel: createFakeImageModel().model,
+      imageModelId: DEFAULT_GRAPHIC_IMAGE_MODEL,
+      logger: silentLogger(),
+      outDir,
+    });
+
+    expect(new Uint8Array(await readFile(result.rounds[0].file))).toEqual(PNG_BYTES);
+    const log = JSON.parse(await readFile(path.join(outDir, "graphic.json"), "utf8"));
+    expect(log.rounds).toHaveLength(1);
   });
 });

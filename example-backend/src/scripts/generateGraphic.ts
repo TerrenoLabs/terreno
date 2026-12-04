@@ -317,7 +317,8 @@ interface GoogleProvider {
   image: (modelId: string) => ImageModel;
 }
 
-const createGoogleModels = async ({
+/** Build the director and image models on the Gemini Developer API. */
+export const createGoogleModels = async ({
   config,
 }: {
   config: GraphicConfig;

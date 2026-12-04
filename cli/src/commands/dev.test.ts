@@ -398,6 +398,64 @@ describe("terreno dev", () => {
     expect(await result).toBe(0);
   });
 
+  describe("seeding", () => {
+    const managedDeps = () => ({
+      ...deps(),
+      ensureMongo: async (options: {uri: string}) => ({
+        managed: true,
+        stop: async (): Promise<void> => {},
+        uri: options.uri,
+      }),
+    });
+    const runManaged = (args: string[] = []): Promise<number> =>
+      runDevCommand(parseArgs(["dev", ...args]), io, false, managedDeps() as never);
+    const seedCall = (): SpawnCall | undefined => calls.find((c) => c.command.includes("seed"));
+    const seedScripts = {dev: "bun run src/index.ts", seed: "bun run src/scripts/seed.ts"};
+
+    it("seeds a managed database, then starts the app and lists the logins", async () => {
+      writeApp({backendScripts: seedScripts});
+      io.env.MONGO_URI = "mongodb://127.0.0.1:27017/my_app?replicaSet=rs0";
+      const result = runManaged();
+      await waitFor(() => seedCall() !== undefined, "seed spawn");
+      expect(stdout()).toContain("Seeding database my_app at 127.0.0.1:27017");
+      expect(seedCall()?.env.MONGO_URI).toContain("directConnection=true");
+      seedCall()?.onLine("created users");
+      seedCall()?.exit(0);
+      await waitFor(() => stdout().includes("Seeded logins"), "seeded banner");
+      expect(stdout()).toContain("[seed] created users");
+      expect(stdout()).toContain("Started MongoDB at 127.0.0.1:27017");
+      signalHandler?.("SIGINT");
+      expect(await result).toBe(0);
+    });
+
+    it("returns the seed script's exit code and starts nothing else", async () => {
+      writeApp({backendScripts: seedScripts});
+      const result = runManaged();
+      await waitFor(() => seedCall() !== undefined, "seed spawn");
+      seedCall()?.exit(2);
+      expect(await result).toBe(2);
+      expect(stdout()).toContain("The seed script exited with code 2.");
+      expect(calls.length).toBe(1);
+    });
+
+    it("stops the seed and returns 0 when interrupted while seeding", async () => {
+      writeApp({backendScripts: seedScripts});
+      const result = runManaged();
+      await waitFor(() => seedCall() !== undefined, "seed spawn");
+      signalHandler?.("SIGINT");
+      expect(await result).toBe(0);
+      expect(seedCall()?.kills).toEqual(["SIGTERM"]);
+    });
+
+    it("--seed refuses a non-loopback database", async () => {
+      writeApp({backendScripts: seedScripts});
+      io.env.MONGO_URI = "mongodb://[2001:db8::1]:27017/app?replicaSet=rs0";
+      expect(await run(["--seed"])).toBe(1);
+      expect(stderr()).toContain("Refusing to seed a non-local database (2001:db8::1)");
+      expect(calls).toEqual([]);
+    });
+  });
+
   it("SIGTERM stops both children and returns 0", async () => {
     writeApp();
     const result = run([]);

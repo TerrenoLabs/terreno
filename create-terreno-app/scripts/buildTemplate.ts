@@ -4,7 +4,7 @@ import {readFileSync, writeFileSync} from "node:fs";
 import {relative, resolve} from "node:path";
 import rootPackageJson from "../../package.json" with {type: "json"};
 import packageJson from "../package.json" with {type: "json"};
-import {listTemplateFiles} from "./templateFiles";
+import {listTemplateFiles} from "./templateFiles.js";
 
 const TEMPLATE_DIR = resolve(import.meta.dir, "../template");
 const OUTPUT = resolve(import.meta.dir, "../src/template.generated.json");
@@ -49,10 +49,19 @@ const resolveManifest = ({isAppRoot, text}: {isAppRoot: boolean; text: string}):
   return JSON.stringify(manifest, null, 2);
 };
 
-const files: Record<string, string> = {};
-for (const full of listTemplateFiles(TEMPLATE_DIR)) {
-  const rel = relative(TEMPLATE_DIR, full).split("\\").join("/");
-  const text = readFileSync(full, "utf8");
-  files[rel] = rel.endsWith("/package.json") ? resolveManifest({isAppRoot: rel === "root/package.json", text}) : text;
+/** Writes every template file, keyed by its path under `templateDir`, to `output` as JSON. */
+export const buildTemplate = ({output, templateDir}: {output: string; templateDir: string}): void => {
+  const files: Record<string, string> = {};
+  for (const full of listTemplateFiles(templateDir)) {
+    const rel = relative(templateDir, full).split("\\").join("/");
+    const text = readFileSync(full, "utf8");
+    files[rel] = rel.endsWith("/package.json")
+      ? resolveManifest({isAppRoot: rel === "root/package.json", text})
+      : text;
+  }
+  writeFileSync(output, `${JSON.stringify({files}, null, 2)}\n`);
+};
+
+if (import.meta.main) {
+  buildTemplate({output: OUTPUT, templateDir: TEMPLATE_DIR});
 }
-writeFileSync(OUTPUT, `${JSON.stringify({files}, null, 2)}\n`);

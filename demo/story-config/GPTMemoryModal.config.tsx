@@ -23,7 +23,12 @@ export const GPTMemoryModalConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Empty: {render: () => <GPTMemoryModalEmpty />},
+    Empty: {
+      interactions: [
+        {action: "press", name: "Open empty memory", role: "button"},
+      ],
+      render: () => <GPTMemoryModalEmpty />,
+    },
   },
   usage: {
     do: ["Keep visible false until the user opens the editor."],

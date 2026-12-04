@@ -216,6 +216,7 @@ export const SocialLoginButton: FC<SocialLoginButtonProps> = ({
         {Boolean(loading) && (
           <Box marginLeft={2}>
             <ActivityIndicator
+              accessibilityLabel="Loading"
               color={isDisabled ? theme.text.secondaryLight : textColor}
               size="small"
             />

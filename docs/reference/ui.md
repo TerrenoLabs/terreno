@@ -15,6 +15,7 @@ React Native UI component library (a large component library). Layout (Box, Page
 - Authentication: `SocialLoginButton`, `LoginScreen`, `TwoFactorChallengeScreen`, `SignUpScreen`
 - Account security: `LinkedAccountsCard`, `PasswordCard`, `PasskeysCard`, `SessionsCard`, `TwoFactorSettingsCard`, `AccountSecurityScreen`
 - Theming: `TerrenoProvider`, `useTheme`, custom icon registry (`icons` prop)
+- Fonts: `TERRENO_FONTS` (every bundled font module, for `expo-font`'s `useFonts` or a splash-screen gate), plus the `TERRENO_TEXT_FONTS`, `TERRENO_HEADING_FONTS`, and `TERRENO_SIGNATURE_FONTS` slices that `TerrenoFontProvider` and `TypedSignatureField` load
 - **Type re-exports:** `StyleProp`, `ViewStyle` (re-exported from react-native to avoid version conflicts)
 
 ## Performance-sensitive imports
@@ -269,6 +270,17 @@ and diffs each fixture against `demo/rendered-snapshots/<id>.png`.
 `demo/chartVisual/fixtureCatalog.ts`. Operator steps:
 [Compare rendered chart snapshots](../how-to/compare-chart-rendered-snapshots.md).
 
+### Demo story visual regression
+
+`bun run demo:snapshots:compare [--only=<Component>] [--update] [--shard=<i>/<n>] [--concurrency=<n>] [--base-url=<url>]` opens each
+stable demo story at `/dev/<Component>?story=<name>`, crops a screenshot to the rendered
+content inside the story root, and diffs it against
+`demo/rendered-snapshots/web/<Component>/<story-slug>.png` with the chart pixel matcher
+(`scripts/charts/compareChartImages.ts`). A missing golden fails unless `--update` writes it;
+excluded stories are skipped. Actual and diff PNGs go to `demo/demo-snapshots-output/`
+(git-ignored). The CircleCI `demo-web-checks` job runs it for every stable story, sharded across containers. Operator steps:
+[Compare demo story snapshots](../how-to/compare-demo-snapshots.md).
+
 ## Notification components
 
 Presentational only — no syncdb import. Wire data from your app's sync layer.
@@ -420,6 +432,13 @@ Pass `variableHeight` when rows are not the same height. Each row stays in norma
   variableHeight
 />
 ```
+
+### Body keyboard avoidance
+
+`Body` fills its parent and, by default, avoids the soft keyboard through `Box`'s keyboard view
+(padding on iOS, height on Android) inside a safe area. It has no second, position-shifting
+keyboard view, so opening the keyboard applies one offset. `avoidKeyboard={false}` turns keyboard
+avoidance and the safe-area wrapper off; the body still grows to fill a parent with a set height.
 
 ### Button Layout Behavior
 

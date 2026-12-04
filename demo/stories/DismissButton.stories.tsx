@@ -25,11 +25,13 @@ export const DismissButtonDemo: React.FC = (): React.ReactElement => {
 export const DismissButtonSecondary: React.FC = (): React.ReactElement => {
   const onClick = useCallback((): void => {}, []);
   return (
-    <DismissButton
-      accessibilityHint="Does nothing in this story"
-      accessibilityLabel="Dismiss"
-      color="secondaryDark"
-      onClick={onClick}
-    />
+    <Box alignSelf="start" testID="dismiss-button-secondary">
+      <DismissButton
+        accessibilityHint="Does nothing in this story"
+        accessibilityLabel="Dismiss"
+        color="secondaryDark"
+        onClick={onClick}
+      />
+    </Box>
   );
 };

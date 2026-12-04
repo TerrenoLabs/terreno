@@ -229,6 +229,7 @@ export * from "./table/TableRow";
 export * from "./table/TableText";
 export * from "./table/TableTitle";
 export * from "./table/tableContext";
+export * from "./terrenoFonts";
 export * from "./UnifiedAddressAutoComplete";
 export * from "./Unifier";
 export type * from "./UpgradeRequiredScreen";

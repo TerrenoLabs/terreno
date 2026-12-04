@@ -37,7 +37,19 @@ export const SideDrawerConfiguration: DemoConfiguration = {
   demo: DefaultDemo,
   demoOptions: {},
   stories: {
-    Left: {render: () => <DrawerStory position="left" />},
-    Right: {render: () => <DrawerStory position="right" />},
+    Left: {
+      interactions: [
+        {action: "press", name: "Open drawer", role: "button"},
+        {action: "expectText", value: "Drawer Heading"},
+      ],
+      render: () => <DrawerStory position="left" />,
+    },
+    Right: {
+      interactions: [
+        {action: "press", name: "Open drawer", role: "button"},
+        {action: "expectText", value: "Drawer Heading"},
+      ],
+      render: () => <DrawerStory position="right" />,
+    },
   },
 };

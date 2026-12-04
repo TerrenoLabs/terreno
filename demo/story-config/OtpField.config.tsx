@@ -48,11 +48,32 @@ export const OtpFieldConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Six digits": {
+      interactions: [
+        {action: "expectText", value: "Type or paste a 6-digit code."},
+        {action: "type", targetTestID: "otp-field-demo-cell-1", value: "4"},
+      ],
       description: "Type or paste a code; the result line shows the completed code.",
       render: () => <OtpFieldDemo />,
     },
-    "Four digits": {render: () => <OtpFieldFourDigits />},
-    Error: {render: () => <OtpFieldError />},
-    Disabled: {render: () => <OtpFieldDisabled />},
+    "Four digits": {
+      interactions: [
+        {action: "expectText", value: "PIN"},
+        {action: "type", targetTestID: "otp-field-four-cell-1", value: "7"},
+      ],
+      render: () => <OtpFieldFourDigits />,
+    },
+    Error: {
+      interactions: [
+        {action: "expectText", value: "Verification code"},
+        {action: "expectText", value: "That code didn't work. Try again."},
+      ],
+      render: () => <OtpFieldError />,
+    },
+    Disabled: {
+      interactions: [
+        {action: "expectText", value: "Verification code"},
+      ],
+      render: () => <OtpFieldDisabled />,
+    },
   },
 };

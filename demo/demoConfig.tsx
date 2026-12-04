@@ -193,6 +193,9 @@ interface DemoConfigurationBase {
   // Stories represent different states of the component and different examples of using it.
   stories: {
     [name: string]: {
+      // A stable story that cannot run on Android (web-only markup, a step with no Android
+      // equivalent): the web checks still run it, the Android checks skip it with this reason.
+      androidExcludeReason?: string;
       description?: string;
       excludeReason?: string;
       interactions?: DemoInteractionStep[];
@@ -284,7 +287,13 @@ const OpenAPIContextConfiguration: DemoConfigurationBase = {
     web: "ready",
   },
   stories: {
-    "Field metadata": {render: () => OpenAPIContextStories()},
+    "Field metadata": {
+      interactions: [
+        {action: "expectText", value: "OpenAPI field metadata"},
+        {action: "press", targetTestID: "openapi-bump-parent-clickable"},
+      ],
+      render: () => OpenAPIContextStories(),
+    },
   },
   usage: {
     do: [

@@ -23,7 +23,13 @@ export const ConflictSheetConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Empty: {render: () => <ConflictSheetEmpty />},
+    Empty: {
+      interactions: [
+        {action: "expectText", value: "Empty list still dismisses."},
+        {action: "press", name: "Open empty conflict sheet", role: "button"},
+      ],
+      render: () => <ConflictSheetEmpty />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

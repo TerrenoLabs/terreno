@@ -42,10 +42,37 @@ export const SegmentedControlConfiguration: DemoConfiguration = {
   demo: SegmentedControlDemo,
   demoOptions: {},
   stories: {
-    Default: {render: DefaultControl},
-    Large: {render: LargeControl},
-    Overflow: {render: OverflowControl},
-    WithBadges: {render: WithBadges},
-    ScrollingWithBadges: {render: ScrollingWithBadges},
+    Default: {
+      interactions: [
+        {action: "expectText", value: "Three"},
+      ],
+      render: DefaultControl,
+    },
+    Large: {
+      interactions: [
+        {action: "expectText", value: "Three"},
+      ],
+      render: LargeControl,
+    },
+    Overflow: {
+      interactions: [
+        {action: "expectText", value: "Three Four Five Six Seven"},
+      ],
+      render: OverflowControl,
+    },
+    WithBadges: {
+      interactions: [
+        {action: "expectText", value: "Inbox"},
+        {action: "expectText", value: "Sent"},
+      ],
+      render: WithBadges,
+    },
+    ScrollingWithBadges: {
+      interactions: [
+        {action: "expectText", value: "Inbox"},
+        {action: "expectText", value: "Sent"},
+      ],
+      render: ScrollingWithBadges,
+    },
   },
 };

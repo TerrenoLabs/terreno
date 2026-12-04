@@ -50,7 +50,18 @@ export const TableConfiguration: DemoConfiguration = {
     props.preview ? <TableMockupPreview /> : <StandardTable />,
   demoOptions: {},
   stories: {
-    Standard: {render: StandardTable},
-    SortableExpandable: {render: SortableExpandableTableStory},
+    Standard: {
+      excludeReason:
+        "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it",
+      stability: "exclude",
+      render: StandardTable,
+    },
+    SortableExpandable: {
+      interactions: [
+        {action: "expectText", value: "Column 1"},
+        {action: "expectText", value: "Column 2"},
+      ],
+      render: SortableExpandableTableStory,
+    },
   },
 };

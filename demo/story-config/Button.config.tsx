@@ -134,18 +134,72 @@ export const ButtonConfiguration: DemoConfiguration = {
     Variants: {
       interactions: [
         {action: "expectText", value: "Default/Primary"},
+        {action: "expectRole", role: "button", targetTestID: "button-variant-primary"},
         {action: "press", targetTestID: "button-variant-primary"},
       ],
       render: () => <ButtonVariants />,
     },
-    States: {render: () => <ButtonStates />},
-    Sizes: {render: () => <ButtonSizes />},
-    IconPosition: {render: () => <ButtonIconPosition />},
-    Loading: {render: () => <ButtonLoading />},
-    Confirmation: {render: () => <ConfirmationButton />},
-    FullWidth: {render: () => <FullWidthButtons />},
-    PressAnimations: {render: () => <ButtonPressAnimations />},
-    Multiline: {render: () => <MultilineButtons />, showInDemo: false},
-    WrapText: {render: () => <WrapTextButtons />},
+    States: {
+      interactions: [
+        {action: "expectRole", name: "Primary default", role: "button"},
+        {action: "press", name: "Primary active", role: "button"},
+      ],
+      render: () => <ButtonStates />,
+    },
+    Sizes: {
+      interactions: [
+        {action: "expectText", value: "Small (sm)"},
+        {action: "press", name: "Secondary", role: "button"},
+      ],
+      render: () => <ButtonSizes />,
+    },
+    IconPosition: {
+      interactions: [
+        {action: "expectRole", name: "Icon default", role: "button"},
+        {action: "press", name: "Icon Right", role: "button"},
+      ],
+      render: () => <ButtonIconPosition />,
+    },
+    Loading: {
+      interactions: [
+        {action: "expectRole", role: "button", targetTestID: "button-loading-async"},
+        {action: "press", targetTestID: "button-loading-async"},
+      ],
+      render: () => <ButtonLoading />,
+    },
+    Confirmation: {
+      interactions: [
+        {action: "press", targetTestID: "button-confirmation-custom"},
+        {action: "expectText", value: "A Custom Title"},
+        {action: "expectText", value: "And some custom text body!"},
+      ],
+      render: () => <ConfirmationButton />,
+    },
+    FullWidth: {
+      interactions: [
+        {action: "expectText", value: "Column Layout - fullWidth"},
+        {action: "press", name: "Longer Button 2", role: "button"},
+      ],
+      render: () => <FullWidthButtons />,
+    },
+    PressAnimations: {
+      interactions: [
+        {action: "expectText", value: "Pressto press animations"},
+        {action: "press", name: "Primary Opacity", role: "button"},
+      ],
+      render: () => <ButtonPressAnimations />,
+    },
+    Multiline: {
+      interactions: [{action: "expectText", value: "And a second line"}],
+      render: () => <MultilineButtons />,
+      showInDemo: false,
+    },
+    WrapText: {
+      interactions: [
+        {action: "expectText", value: "wrapText"},
+        {action: "expectRole", name: "Save all changes now", role: "button"},
+      ],
+      render: () => <WrapTextButtons />,
+    },
   },
 };

@@ -38,7 +38,7 @@ export const registerRunningTurn = ({
   historyId: string;
   streamId: string;
 }): (() => void) => {
-  let resolveFinished: () => void = () => {};
+  let resolveFinished: (() => void) | undefined;
   const finished = new Promise<void>((resolve) => {
     resolveFinished = resolve;
   });
@@ -48,7 +48,7 @@ export const registerRunningTurn = ({
     if (runningTurns.get(historyId) === turn) {
       runningTurns.delete(historyId);
     }
-    resolveFinished();
+    resolveFinished?.();
   };
 };
 

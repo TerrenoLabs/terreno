@@ -1,0 +1,93 @@
+import {afterEach, describe, expect, it} from "bun:test";
+import {isAPIError} from "@terreno/api";
+import mongoose from "mongoose";
+
+import {GptHistory} from "../models/gptHistory";
+import {interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
+
+const seedStreamingHistory = async (
+  userId: mongoose.Types.ObjectId
+): Promise<{historyId: string}> => {
+  const history = await GptHistory.create({
+    prompts: [
+      {text: "Plan a trip", type: "user"},
+      {status: "streaming", streamId: "s1", text: "Lisbon", type: "assistant"},
+    ],
+    userId,
+  });
+  return {historyId: history._id.toString()};
+};
+
+describe("interruptRunningTurn", () => {
+  afterEach(async () => {
+    await GptHistory.collection.deleteMany({});
+  });
+
+  it("does nothing for an id that is not an ObjectId", async () => {
+    await interruptRunningTurn({historyId: "not-an-id", userId: new mongoose.Types.ObjectId()});
+    await interruptRunningTurn({historyId: 42, userId: new mongoose.Types.ObjectId()});
+  });
+
+  it("does nothing for a conversation that does not exist", async () => {
+    const historyId = new mongoose.Types.ObjectId().toString();
+
+    await interruptRunningTurn({historyId, userId: new mongoose.Types.ObjectId()});
+
+    expect(await GptHistory.findById(historyId)).toBeNull();
+  });
+
+  it("refuses to stop another user's reply and leaves it streaming", async () => {
+    const {historyId} = await seedStreamingHistory(new mongoose.Types.ObjectId());
+
+    const error = await interruptRunningTurn({
+      historyId,
+      userId: new mongoose.Types.ObjectId(),
+    }).catch((caught: unknown) => caught);
+
+    expect(isAPIError(error) ? error.status : undefined).toBe(403);
+    const stored = await GptHistory.findById(historyId);
+    expect(stored?.prompts[1]?.status).toBe("streaming");
+    expect(stored?.prompts[1]?.interruptRequested).toBeFalsy();
+  });
+
+  it("aborts a turn running here and returns once that turn has finished", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const {historyId} = await seedStreamingHistory(userId);
+    const controller = new AbortController();
+    const unregister = registerRunningTurn({controller, historyId, streamId: "s1"});
+    // The stand-in turn saves its reply as interrupted and unregisters once it sees the abort.
+    controller.signal.addEventListener("abort", () => {
+      void GptHistory.updateOne(
+        {_id: historyId, "prompts.streamId": "s1"},
+        {$set: {"prompts.$.status": "interrupted"}}
+      ).then(unregister);
+    });
+
+    await interruptRunningTurn({historyId, pollIntervalMs: 10, userId, waitMs: 2000});
+
+    expect(controller.signal.aborted).toBe(true);
+    const stored = await GptHistory.findById(historyId);
+    expect(stored?.prompts[1]).toMatchObject({
+      interruptRequested: true,
+      status: "interrupted",
+      text: "Lisbon",
+    });
+  });
+
+  it("does nothing when no reply is streaming", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const history = await GptHistory.create({
+      prompts: [
+        {text: "Hi", type: "user"},
+        {status: "complete", text: "Hello", type: "assistant"},
+      ],
+      userId,
+    });
+
+    await interruptRunningTurn({historyId: history._id.toString(), userId});
+
+    const stored = await GptHistory.findById(history._id);
+    expect(stored?.prompts[1]).toMatchObject({status: "complete", text: "Hello"});
+    expect(stored?.prompts[1]?.interruptRequested).toBeFalsy();
+  });
+});

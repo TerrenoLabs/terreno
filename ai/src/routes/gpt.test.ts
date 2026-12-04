@@ -4140,11 +4140,11 @@ describe("/gpt/prompt interrupt", () => {
   describe("an interrupt from another instance", () => {
     const TICK_MS = 20;
     const STOP_WITHIN_MS = 1000;
-    const TIMED_OUT = Symbol("timed out");
+    const TIMED_OUT: unique symbol = Symbol("timed out");
 
     /** Resolves with the settled value, or TIMED_OUT when it takes longer than `ms`. */
     const within = async <T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> =>
-      Promise.race([promise, sleep(ms).then(() => TIMED_OUT)]);
+      Promise.race([promise, sleep(ms).then((): typeof TIMED_OUT => TIMED_OUT)]);
 
     /** Sets only the stored flag, as another server instance does: no request, no registry. */
     const requestInterruptInMongo = async (historyId: string): Promise<void> => {

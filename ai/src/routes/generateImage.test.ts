@@ -256,6 +256,17 @@ describe("generate_image tool", () => {
       expect(serialized).not.toContain("aGVsbG8=");
     });
 
+    it("asks Google and Vertex image models for TEXT and IMAGE output", async () => {
+      await runTurn();
+      const {providerOptions} = imageModel.doGenerate.mock.calls[0][0] as {
+        providerOptions?: Record<string, unknown>;
+      };
+      expect(providerOptions).toEqual({
+        google: {responseModalities: ["TEXT", "IMAGE"]},
+        vertex: {responseModalities: ["TEXT", "IMAGE"]},
+      });
+    });
+
     it("uses a data: url when no storage is configured", async () => {
       const {events} = await runTurn();
       const url = String((imageEvents(events)[0].image as {url: string}).url);

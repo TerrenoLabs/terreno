@@ -13,6 +13,12 @@ import {findVisibleSkill} from "./skills";
 export const GENERATE_IMAGE_TOOL_NAME = "generate_image";
 
 const DEFAULT_MAX_CALLS_PER_TURN = 4;
+
+/** Gemini image models return only text unless the request asks for image output too. */
+export const IMAGE_OUTPUT_PROVIDER_OPTIONS = {
+  google: {responseModalities: ["TEXT", "IMAGE"]},
+  vertex: {responseModalities: ["TEXT", "IMAGE"]},
+};
 const MAX_PROMPT_LENGTH = 4000;
 const MAX_REFERENCES = 4;
 const SKILL_REF_PATTERN = /^skill:([a-z0-9-]{1,64})\/(.+)$/;
@@ -224,6 +230,7 @@ export const createGenerateImageTool = ({
             },
           ],
           model,
+          providerOptions: IMAGE_OUTPUT_PROVIDER_OPTIONS,
         });
         const file = result.files.find((candidate) => isImageType(candidate.mediaType));
         if (!file) {

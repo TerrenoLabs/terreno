@@ -64,7 +64,11 @@ import {
 } from "./asks";
 import {assertFileUploadsEnabled} from "./fileUploadsGate";
 import {fillMissingActionIds} from "./fillActionIds";
-import {createGenerateImageTool, GENERATE_IMAGE_TOOL_NAME} from "./generateImageTool";
+import {
+  createGenerateImageTool,
+  GENERATE_IMAGE_TOOL_NAME,
+  IMAGE_OUTPUT_PROVIDER_OPTIONS,
+} from "./generateImageTool";
 import {
   COMPACT_SURFACE_SYSTEM_PROMPT,
   TITLE_GENERATION_PROMPT,
@@ -2200,12 +2204,7 @@ export const runChatTurn = async ({
     const result = streamText({
       messages,
       model: aiService.model,
-      providerOptions: !supportsTools
-        ? {
-            google: {responseModalities: ["TEXT", "IMAGE"]},
-            vertex: {responseModalities: ["TEXT", "IMAGE"]},
-          }
-        : undefined,
+      providerOptions: supportsTools ? undefined : IMAGE_OUTPUT_PROVIDER_OPTIONS,
       stopWhen: allTools ? stepCountIs(maxSteps ?? 5) : stepCountIs(1),
       system: system ?? undefined,
       temperature: aiService.defaultTemperature,

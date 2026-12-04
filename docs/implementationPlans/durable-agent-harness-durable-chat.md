@@ -39,16 +39,24 @@ the same view.
   history, so it does not matter whether the migration or the engine goes first. The
   legacy engine refuses a harness-backed history with 409, so switching the engine off
   never corrupts one.
-- **Steering and abort.** A prompt sent while a turn is busy is queued by default (today
-  two prompts both get answered); `whenBusy: "steer"` steers instead.
-  `POST /gpt/histories/:id/abort` stops the foreground turn, or with `scope: "all"` also
-  every background task the conversation owns. A client disconnect stops nothing.
+- **Queue and Send now, from #1781 (D6).** PR #1781 already gives `/gpt/prompt` its
+  steering contract on the legacy engine: GPTChat queues messages typed during a reply
+  and sends them as one prompt when it ends, and **Send now** sends `interrupt: true`,
+  which stops the running reply (saved `interrupted` with its partial text, open tool
+  calls cancelled), sends `{interrupted: true}` before `{done}`, and starts the new turn.
+  The harness engine keeps that contract exactly: `interrupt: true` aborts the active
+  turn task through the harness (which already reaches other instances) and the
+  projection marks the reply `interrupted`. A prompt that arrives while a turn is busy
+  without `interrupt` (another client) is queued on the conversation and answered after
+  it. `POST /gpt/histories/:id/abort` (API only, no new control) stops the foreground
+  turn, or with `scope: "all"` also every background task the conversation owns, as the
+  parent task 4.2 asks. A client disconnect stops nothing.
 - **One view for everyone, opt-in.** With header `x-terreno-chat-view: 1` the stream also
   carries `{view}` frames: a server-built `GptChatViewState` (messages, in-progress text,
   status, queued count, pending ask), so a second browser joining mid-turn renders the same
   screen. Without the header the frame types are exactly today's.
-- **Frontend.** `GPTChat` gets a Stop control and can send while streaming (steer/queue).
-  `@terreno/syncdb/react` gets `useGptConversation({historyId})`: send, steer, abort,
+- **Frontend.** `GPTChat` already has Queue and Send now (#1781); no UI change here.
+  `@terreno/syncdb/react` gets `useGptConversation({historyId})`: send (with `interrupt`), abort,
   resume with `Last-Event-ID`, and `view`, which it builds from `text` / `done` frames
   when the server sends none. example-frontend's chat screen replaces its hand-written
   parser and resume code with it.
@@ -73,12 +81,11 @@ the same view.
 | T5 | Asks and host-tool approvals pause and resume a harness turn | T4 | ai, harness | supertest |
 | T6 | uiBlocks, prompt registry, sessions, sensitive, demo mode, trace parity | T5 | ai | supertest |
 | T7 | Durable resume from harness events, any instance | T6 | ai | supertest (two apps) |
-| T8 | Queueing, steering and foreground/background abort | T6, T7 | ai | supertest |
+| T8 | `interrupt: true`, server-side queueing and foreground/background abort | T6, T7 | ai | supertest |
 | T9 | Opt-in `{view}` frames | T8 | ai | supertest |
 | T10 | History routes on the projection: ratings, title, delete, writes, headless turn | T9 | ai | supertest |
-| T11 | `GPTChat` Stop control and send-while-streaming | none | ui, demo | ui tests |
 | T12 | `useGptConversation` hook in `@terreno/syncdb/react` | T9 | syncdb | bun tests |
-| T13 | example-backend chat on the harness + example-frontend on the hook | T10, T11, T12 | example-backend, example-frontend | Playwright |
+| T13 | example-backend chat on the harness + example-frontend on the hook | T10, T12 | example-backend, example-frontend | Playwright |
 | T14 | Crash, reconnect and multi-client proof | T13 | ai, e2e, CI | process test + Playwright |
 | T15 | Docs, user guide, changelog | T14 | docs | docs-audit |
 
@@ -94,7 +101,7 @@ E2E: 4 rows: a process-level crash test, 2 browser specs against the real backen
 still mocks `/gpt/prompt` and proves only the frontend.
 Regression: None — no hard-to-automate change.
 User guide: G1 updates `docs/user-guide/ai/chat.md`.
-Design: the Stop control replaces the send icon while a reply streams (T11).
+Design: None — no UI change; the Queue and Send now controls come from #1781.
 Out of scope: removing the legacy engine, chats shared by several users, a harness-native
 chat client API (see Expansions).
 Open risks: parity gaps in rarely used paths; T6 lists each with a test comparing frames
@@ -108,7 +115,7 @@ engine runs. T1 writes only the changed tail (`$push` / `$set` on `prompts.N`).
 | ID | Spec or flow | Layer | Proves | Written in |
 | --- | --- | --- | --- | --- |
 | E1 | `example-backend/src/ai/harnessChat.crash.test.ts` | process | A reply survives a backend restart: the real API process is SIGKILLed mid-reply (slow demo chat model), restarted, and `GET /gpt/histories/:id/stream` returns the rest of the reply and `done`; GptHistory has exactly one assistant prompt | T14 |
-| E2 | `example-frontend/e2e/ai-chat-harness.spec.ts` "user chats on the durable engine" | browser | Against the real example-backend (demo chat model, no mocks): send, streamed reply, a tool call, a choice ask answered, a rating, Stop, and a steering message, each visible on screen | T13 |
+| E2 | `example-frontend/e2e/ai-chat-harness.spec.ts` "user chats on the durable engine" | browser | Against the real example-backend (demo chat model, no mocks): send, streamed reply, a tool call, a choice ask answered, a rating, a queued message sent after the reply, and Send now stopping a reply (shown "Stopped") and starting the new turn, each visible on screen | T13 |
 | E3 | `example-frontend/e2e/ai-chat-harness.spec.ts` "reply continues after a dropped connection" and "two browsers see the same chat" | browser | With the network cut mid-reply (`context.setOffline`) and restored, the same reply finishes with no duplicate; a second browser context opened mid-reply shows the same streaming text and final reply | T14 |
 | E4 | `example-frontend/e2e/ai-chat.spec.ts` (existing, mocked) | browser | The chat screen still renders every frame type it did before, now through the hook | T13 |
 | E5 | `ai/e2e/smoke.ts` | http | The compiled `AiApp` with a harness streams a reply over real HTTP with today's `text` / `done` frames | T1 |
@@ -121,14 +128,11 @@ None — no hard-to-automate change; the new user-visible behaviors are automate
 
 | ID | Page | Change | Audience | Written in |
 | --- | --- | --- | --- | --- |
-| G1 | docs/user-guide/ai/chat.md | update: the Stop button, sending a follow-up while the AI is still answering, replies continue after a refresh or reconnect, the same chat on several devices | user | T15 |
+| G1 | docs/user-guide/ai/chat.md | update: replies continue after a refresh or reconnect, and the same chat shows on several devices (Queue and Send now are already documented by #1781) | user | T15 |
 
 ## Design
 
-No canvas. One control changes: while a reply streams, `GPTChat`'s send button shows a
-stop icon (`stop`, test id `gpt-chat-stop-button`) and the input stays enabled. Pressing
-Stop calls `onStop`; typing and sending calls `onSubmit` as usual. T11 builds it and E2
-shows it.
+None — no UI change. The chat screen keeps #1781's Queue and Send now controls.
 
 ## Tasks
 
@@ -199,11 +203,11 @@ shows it.
   - Cases: disconnect after 2 of 5 deltas, resume on a second `TerrenoApp` on the same replica set with `Last-Event-ID` → the remaining text exactly once, then `done`; `?offset=12` → text from character 12 exactly once; after the turn finished → text + `done` immediately; runner abandoned mid-turn (expired lease), new harness started → the turn completes and the stream ends with `done`, one assistant prompt; another user → 403; no token → 401.
   - Skills: terreno-backend-api, backend-test-env
 
-- [ ] **T8** — Queueing, steering and foreground/background abort
+- [ ] **T8** — `interrupt: true`, server-side queueing and foreground/background abort
   - Depends on: T6, T7
   - Files: ai/src/routes/gpt.ts, ai/src/routes/gptHistories.ts, ai/src/service/harnessChat.ts, ai/src/service/harnessChatControl.test.ts
-  - Build: a `/gpt/prompt` while the history's turn is busy uses `whenBusy` (body; default `queue`, or `steer`); the response attaches to the running turn's stream. `abort` instanceAction on `gpt/histories` (owner only; body `{reason?, scope?: "foreground" | "all"}`): `foreground` aborts the active turn task; `all` also aborts every background task the conversation owns. The stream ends `{done, aborted: true}`; the projected assistant row gets `status: "error"` and keeps its text.
-  - Cases: queue → two turns in order, both answered; steer → the next model request contains the steering text and one turn finishes; abort foreground → `done` with `aborted: true`, row `error`, the next prompt works; abort `all` with a background child task running → both aborted; abort while idle → 409 `harness-conversation-idle`; non-owner → 403; no token → 401.
+  - Build: on the harness engine, `/gpt/prompt` with `interrupt: true` aborts the history's active turn task (`harness.abort`, which reaches a turn running on another instance), the projection saves that reply with status `interrupted`, its partial text and cancelled results for unanswered tool calls, the interrupted stream ends `{interrupted: true}` then `{done}`, and the new prompt starts a turn that sees the partial reply. A turn that has not stopped within `interruptWaitMs` (default 10 s, as in #1781) is marked interrupted anyway. A prompt without `interrupt` while a turn is busy is queued on the conversation (harness `whenBusy: "queue"`) and its stream attaches to its own turn when it starts. `abort` instanceAction on `gpt/histories` (owner only; body `{reason?, scope?: "foreground" | "all"}`): `foreground` aborts the active turn task; `all` also aborts every background task the conversation owns; the stream ends `{interrupted: true}`, `{done}`.
+  - Cases: `interrupt: true` mid-reply → the first stream ends `{interrupted: true}`, `{done}`; the reply is projected `interrupted` with the text so far; an open tool call gets a cancelled result; the new turn's model request contains the partial reply; the same on a second `TerrenoApp` instance on the same replica set; a turn that ignores the abort for 10 s (fake clock) → marked interrupted; resume stream on an interrupted reply → treated as finished; a second prompt without `interrupt` while busy → answered after the first, two assistant prompts in order; abort foreground → `{interrupted: true}`, `{done}`, the next prompt works; abort `all` with a background child task running → both aborted; abort while idle → 409 `harness-conversation-idle`; non-owner → 403; no token → 401; the frame sequence for `interrupt: true` equals the legacy engine's for the same input (#1781 tests as the reference).
   - Skills: terreno-backend-api, model-router-actions
 
 - [ ] **T9** — Opt-in `{view}` frames
@@ -220,24 +224,17 @@ shows it.
   - Cases: rate index 1 → stored and trace feedback recorded; rename; delete, then `/gpt/prompt` with that id → 404; PATCH with `prompts` → 200, prompts unchanged; sync push with a changed prompt text → unchanged on the server, and the pushing syncdb client (fake transport) receives a delta that restores its local `prompts` with no conflict left in its outbox; POST with 2 prompts → conversation with 2 messages; headless turn → `{historyId, text, title?, pendingAsk?}`; non-owner on each route → 403; no token → 401.
   - Skills: terreno-backend-api, model-router-actions
 
-- [ ] **T11** — `GPTChat` Stop control and send-while-streaming
-  - Depends on: none
-  - Files: ui/src/GPTChat.tsx, ui/src/GPTChat.test.tsx, ui/src/Common.ts, demo/stories/GPTChat.stories.tsx
-  - Build: props `onStop?: () => void` and `allowSendWhileStreaming?: boolean` (default false, today's behavior). While `isStreaming` and `onStop` is set, the send button shows icon `stop` (test id `gpt-chat-stop-button`, accessibility label "Stop response") and calls `onStop`. With `allowSendWhileStreaming`, the input stays enabled and a typed message is submitted. Demo story shows both.
-  - Cases: streaming with `onStop` → stop button rendered, press calls `onStop` once; without `onStop` → today's disabled send; `allowSendWhileStreaming` → input enabled, submit calls `onSubmit`; default → input disabled while streaming (unchanged).
-  - Skills: terreno-ui, terreno-frontend-tests
-
 - [ ] **T12** — `useGptConversation` hook in `@terreno/syncdb/react`
   - Depends on: T9
   - Files: syncdb/src/react/useGptConversation.ts, syncdb/src/react/useGptConversation.test.tsx, syncdb/src/react/sseReader.ts, syncdb/src/react/sseReader.test.ts, syncdb/src/react/index.ts, docs/reference/syncdb.md
-  - Build: `useGptConversation({historyId?, baseUrl?, authProvider?})` → `{view, isStreaming, error, send({prompt, attachments?, whenBusy?}), abort({scope?}), answerAsk(response), reconnect()}`. Sends `x-terreno-chat-view: 1`. Parses `id:` / `data:` frames (`sseReader`). With no `{view}` frames (legacy engine), builds `view` from `text`, tool and `done` frames. Reconnects with `Last-Event-ID` (backoff 1, 2, 4 s; at most 5 tries). Uses the session token from the shared `authProvider`.
-  - Cases: fake fetch stream view/text/done → `view` updates and `isStreaming` false at `done`; drop after id 7 → reconnects to the resume URL with `Last-Event-ID: 7`; a stream with only `text` + `done` frames → `view.messages` ends with the reply; 401 → `error` set, no reconnect; `send` while busy passes `whenBusy`; unmount closes the reader.
+  - Build: `useGptConversation({historyId?, baseUrl?, authProvider?})` → `{view, isStreaming, error, send({prompt, attachments?, interrupt?}), abort({scope?}), answerAsk(response), reconnect()}`. Sends `x-terreno-chat-view: 1`. Parses `id:` / `data:` frames (`sseReader`). With no `{view}` frames (legacy engine), builds `view` from `text`, tool and `done` frames. Reconnects with `Last-Event-ID` (backoff 1, 2, 4 s; at most 5 tries). Uses the session token from the shared `authProvider`.
+  - Cases: fake fetch stream view/text/done → `view` updates and `isStreaming` false at `done`; drop after id 7 → reconnects to the resume URL with `Last-Event-ID: 7`; a stream with only `text` + `done` frames → `view.messages` ends with the reply; 401 → `error` set, no reconnect; `send({interrupt: true})` puts `interrupt: true` in the body; a `{interrupted: true}` frame marks the reply interrupted in `view`; unmount closes the reader.
   - Skills: terreno-frontend-tests, terreno-data-fetching
 
 - [ ] **T13** — example-backend chat on the harness + example-frontend on the hook
-  - Depends on: T10, T11, T12
+  - Depends on: T10, T12
   - Files: example-backend/src/server.ts, example-backend/src/api/ai.ts, example-backend/src/ai/chatDemoModel.ts, example-frontend/app/(tabs)/ai.tsx, example-frontend/e2e/helpers/mockGpt.ts, example-frontend/e2e/ai-chat.spec.ts, example-frontend/e2e/ai-chat-harness.spec.ts, example-frontend/playwright.config.ts, scripts/ci/e2eAffected/shards.ts, scripts/ci/circleci-concurrency.test.ts, .circleci/continue-config.yml
-  - Build: example-backend passes its harness to the AI routes (it already disables the harness without a replica set, and chat then stays on the legacy engine), moves `createPerRequestTools` (`example-backend/src/api/ai.ts:842`, the per-user todo tools) to `createConversationTools`; the chat screen's pasted Gemini key keeps working through the in-memory store (one backend process in e2e). `CHAT_DEMO_MODEL=true` selects a deterministic chat model (scripted text, one tool call, one choice ask), set in the Playwright backend env like `CLINIC_DEMO_MODEL`. ai.tsx drops `readSseEvents`, `resumeStream` and `findStreamingReply`, renders from `useGptConversation().view`, passes `onStop` and `allowSendWhileStreaming`. `mockGpt.ts` frames gain `id:` lines. New spec added to all three shard lists.
+  - Build: example-backend passes its harness to the AI routes (it already disables the harness without a replica set, and chat then stays on the legacy engine), moves `createPerRequestTools` (`example-backend/src/api/ai.ts:842`, the per-user todo tools) to `createConversationTools`; the chat screen's pasted Gemini key keeps working through the in-memory store (one backend process in e2e). `CHAT_DEMO_MODEL=true` selects a deterministic chat model (scripted text, one tool call, one choice ask), set in the Playwright backend env like `CLINIC_DEMO_MODEL`. ai.tsx drops `readSseEvents`, `resumeStream` and `findStreamingReply`, renders from `useGptConversation().view`, and keeps #1781's Queue and Send now wiring (Send now → `send({interrupt: true})`). `mockGpt.ts` frames gain `id:` lines. New spec added to all three shard lists.
   - Cases: E2 (including a todo tool call that lists only the signed-in user's todos) and E4.
   - Skills: terreno-frontend-tests, verify-ui-changes
 
@@ -250,8 +247,8 @@ shows it.
 
 - [ ] **T15** — Docs, user guide, changelog
   - Depends on: T14
-  - Files: docs/user-guide/ai/chat.md, docs/reference/ai.md, docs/reference/ui.md, docs/explanation/durable-agent-harness.md, docs/how-to/run-mongodb-migrations.md, changelog/unreleased/durable-gpt-chat.md, docs/tasks/durable-agent-harness.md
-  - Build: reference for the harness engine (options, `commitWriters`, facade rules, projection rules, `whenBusy`, `abort`, the view header, unsupported request tools and per-request keys), `GPTChat` props, migration how-to with the order and `down` limits; user guide G1 in on-screen words; mark 4.1–4.3 done in the parent task list (4.3 now names `useGptConversation` in `@terreno/syncdb`).
+  - Files: docs/user-guide/ai/chat.md, docs/reference/ai.md, docs/explanation/durable-agent-harness.md, docs/how-to/run-mongodb-migrations.md, changelog/unreleased/durable-gpt-chat.md, docs/tasks/durable-agent-harness.md
+  - Build: reference for the harness engine (options, `commitWriters`, facade rules, projection rules, `interrupt` and queueing on the harness, `abort`, the view header, unsupported request tools and per-request keys), migration how-to with the order and `down` limits; user guide G1 in on-screen words; mark 4.1–4.3 done in the parent task list (4.3 now names `useGptConversation` in `@terreno/syncdb`).
   - Cases: none (untestable: prose); the `docs-audit` skill reports no undocumented export.
   - Skills: update-docs
 
@@ -268,7 +265,6 @@ shows it.
 
 | ID | Question | Recommendation | Why | If answered differently | Tasks affected |
 | --- | --- | --- | --- | --- | --- |
-| Q1 | Default `whenBusy` for a prompt sent mid-turn? | `queue` | Today a second prompt is also answered; queueing keeps that, steering is opt-in | Default `steer`: T8 cases flip | T8, T12 |
 | Q2 | Remove the legacy in-request engine later? | Keep it, no deprecation warning yet | Apps without a replica set cannot run a Harness | Add a deprecation log now and plan removal | T1 |
 
 ## Expansions (follow up later)
@@ -288,6 +284,7 @@ shows it.
 | D3 | One PR per phase | Yes (2026-12-01) | This IP ships alone |
 | D4 | How does a per-request API key work on the durable engine? | Memory only (2026-12-02) | T6: no secret at rest; a crash resume elsewhere asks the client to resend |
 | D5 | Build order | 3 → 4 → 5 → 6 (2026-12-02) | This phase is built second, after Phase 3 merges |
+| D6 | PR #1781 (GPT chat Queue / Send now) overlaps this phase | "Adopt #1781, replan" (2026-12-04) | The facade keeps #1781's `interrupt: true` contract; T8 rewritten; the planned GPTChat Stop task removed; this phase builds after #1781 merges, branched off Phase 3 |
 
 ## Sign-off
 

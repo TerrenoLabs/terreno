@@ -38,6 +38,7 @@ describe("terreno dev", () => {
   let stdoutLines: string[];
   let stderrLines: string[];
   let calls: SpawnCall[];
+  let ignoreSigterm: Set<string>;
   let fetchUrls: string[];
   let signalHandler: ((signal: string) => void) | undefined;
   let slept: number;
@@ -113,6 +114,9 @@ describe("terreno dev", () => {
         exited,
         kill: (signal: string): void => {
           call.kills.push(signal);
+          if (signal === "SIGTERM" && ignoreSigterm.has(options.command.join(" "))) {
+            return;
+          }
           resolveExit(143);
         },
       };
@@ -132,6 +136,7 @@ describe("terreno dev", () => {
     stdoutLines = [];
     stderrLines = [];
     calls = [];
+    ignoreSigterm = new Set();
     fetchUrls = [];
     signalHandler = undefined;
     slept = 0;
@@ -445,6 +450,17 @@ describe("terreno dev", () => {
       signalHandler?.("SIGINT");
       expect(await result).toBe(0);
       expect(seedCall()?.kills).toEqual(["SIGTERM"]);
+    });
+
+    it("forces a seed that ignores SIGTERM to exit when interrupted", async () => {
+      writeApp({backendScripts: seedScripts});
+      ignoreSigterm.add("bun run seed");
+      const result = runManaged();
+      await waitFor(() => seedCall() !== undefined, "seed spawn");
+      signalHandler?.("SIGINT");
+      expect(await result).toBe(0);
+      expect(seedCall()?.kills[0]).toBe("SIGTERM");
+      expect(seedCall()?.kills.at(-1)).toBe("SIGKILL");
     });
 
     it("--seed refuses a non-loopback database", async () => {

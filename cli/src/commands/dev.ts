@@ -229,6 +229,26 @@ export const runDevCommand = async (
     });
   };
 
+  // A child can swallow SIGTERM while it boots, so repeat it, then force the exit.
+  const waitForStop = async (procs: SpawnedProcess[]): Promise<void> => {
+    let allExited = false;
+    const done = Promise.all(procs.map((proc) => proc.exited)).then(() => {
+      allExited = true;
+    });
+    // Most children exit at once; only start the retry timer for one that has not.
+    await Promise.race([done, new Promise((resolve) => setTimeout(resolve, 0))]);
+    for (let waited = 0; !allExited; waited += STOP_RETRY_MS) {
+      await Promise.race([done, deps.sleep(STOP_RETRY_MS)]);
+      if (allExited) {
+        break;
+      }
+      const signal = waited + STOP_RETRY_MS >= STOP_KILL_MS ? "SIGKILL" : "SIGTERM";
+      for (const proc of procs) {
+        proc.kill(signal);
+      }
+    }
+  };
+
   const stopAll = async (): Promise<void> => {
     for (const {proc} of children) {
       if (killed.has(proc) || exitedOnOwn.has(proc)) {
@@ -237,22 +257,7 @@ export const runDevCommand = async (
       killed.add(proc);
       proc.kill("SIGTERM");
     }
-    // A child can swallow SIGTERM while it boots, so repeat it, then force the exit.
-    const live = children.filter(({proc}) => killed.has(proc));
-    let allExited = false;
-    const done = Promise.all(live.map((child) => child.exited)).then(() => {
-      allExited = true;
-    });
-    for (let waited = 0; !allExited; waited += STOP_RETRY_MS) {
-      await Promise.race([done, new Promise((resolve) => setTimeout(resolve, STOP_RETRY_MS))]);
-      if (allExited) {
-        break;
-      }
-      const signal = waited + STOP_RETRY_MS >= STOP_KILL_MS ? "SIGKILL" : "SIGTERM";
-      for (const {proc} of live) {
-        proc.kill(signal);
-      }
-    }
+    await waitForStop(children.filter(({proc}) => killed.has(proc)).map(({proc}) => proc));
     await Promise.all(children.map((child) => child.exited));
   };
 
@@ -273,7 +278,7 @@ export const runDevCommand = async (
       ]);
       if (outcome.kind === "signal") {
         seedProc.kill("SIGTERM");
-        await seedProc.exited;
+        await waitForStop([seedProc]);
         return 0;
       }
       if (signalled) {

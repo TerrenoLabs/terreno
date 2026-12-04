@@ -21,6 +21,11 @@ describe("generateAllFiles minimal", () => {
     assert.deepEqual(offenders, []);
   });
 
+  test("no minimal file content mentions todo", () => {
+    const offenders = minimal.filter((f) => /todo/i.test(f.content)).map((f) => f.path);
+    assert.deepEqual(offenders, []);
+  });
+
   test("minimal omits the generated synced SDK", () => {
     assert.notInclude(
       minimal.map((f) => f.path),

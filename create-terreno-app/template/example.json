@@ -15,6 +15,7 @@
     }
   },
   "replace": {
-    "frontend/app/(tabs)/index.tsx": "frontend/minimal/homeScreen.tsx"
+    "frontend/app/(tabs)/index.tsx": "frontend/minimal/homeScreen.tsx",
+    "frontend/store/apiSdk.ts": "frontend/minimal/apiSdk.ts"
   }
 }

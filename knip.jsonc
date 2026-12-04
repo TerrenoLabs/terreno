@@ -610,7 +610,7 @@
         "tests/**/*.{ts,tsx}",
         "constants/**/*.ts!",
         "lib/**/*.ts!",
-        "minimal/**/*.tsx!",
+        "minimal/**/*.{ts,tsx}!",
         "store/**/*.ts!",
         "utils/**/*.ts!",
         "metro.config.js!"

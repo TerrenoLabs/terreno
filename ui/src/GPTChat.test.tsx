@@ -2309,6 +2309,18 @@ describe("GPTChat message queue", () => {
     assert.equal(onSubmit.mock.calls.length, 0);
   });
 
+  it("keeps the queue when a new chat gets its first id", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({currentHistoryId: undefined, isStreaming: true, onSubmit}));
+    await send(utils, "a");
+
+    utils.rerender(chat({currentHistoryId: "h1", isStreaming: true, onSubmit}));
+    assert.isOk(utils.getByTestId("gpt-queue-item-0"));
+    utils.rerender(chat({currentHistoryId: "h1", isStreaming: false, onSubmit}));
+
+    assert.deepEqual(onSubmit.mock.calls, [["a"]]);
+  });
+
   it("clears the queue when New chat is pressed", async () => {
     const onSubmit = mock((_prompt: string) => {});
     const onCreateHistory = mock(() => {});

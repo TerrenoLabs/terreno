@@ -1743,8 +1743,11 @@ export const GPTChat = ({
     setBlockOverrides({});
     setPendingElements({});
     setAppendedByMessage({});
-    setQueue([]);
-    setQueueHoldReason(null);
+    // A new chat getting its first id is the same conversation: keep what the user queued.
+    if (blockHistoryId !== undefined) {
+      setQueue([]);
+      setQueueHoldReason(null);
+    }
   }
 
   const clearQueue = useCallback((): void => {

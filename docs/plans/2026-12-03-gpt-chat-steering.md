@@ -189,7 +189,7 @@ None — no canvas: a small change to the existing composer. Sketch the build fo
     - after send now, rerender isStreaming false → no extra `onSubmit` (queue already emptied)
   - Blast radius: demo coverage check (`scripts/check-demo-coverage.test.ts`) reads story config → keep it passing
   - Test skills: terreno-frontend-tests
-- [ ] **T6** — Example app wires Send now and interrupted replies; e2e; user guide
+- [x] **T6** — Example app wires Send now and interrupted replies; e2e; user guide
   - Depends on: T1, T5
   - Files: example-frontend/app/(tabs)/ai.tsx, example-frontend/types/gptHistory.ts, example-frontend/store/apiSdk.ts and example-frontend/store/syncDbSdk.ts (regenerated with `bun run sdk` / `bun run sync-sdk`, never hand-edited), example-frontend/e2e/ai-chat.spec.ts, example-frontend/e2e/helpers/mockGpt.ts, docs/user-guide/ai/chat.md
   - Criteria:

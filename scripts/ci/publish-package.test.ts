@@ -68,6 +68,25 @@ describe("publish-package.sh", () => {
     assert.ok(gate < script.indexOf("bun run test:ci"));
   });
 
+  it("rebuilds the create-terreno-app template at the stamped version, even when prebuilt", () => {
+    const prepare = script.indexOf("prepare-package-publish.mjs");
+    const rebuild = script.indexOf("bun scripts/buildTemplate.ts");
+    const gate = script.indexOf('if [ "${TERRENO_PUBLISH_PREBUILT:-}" != "1" ]; then');
+    assert.ok(prepare !== -1 && rebuild > prepare, "rebuild after the version is stamped");
+    assert.ok(rebuild < gate, "rebuild must not sit behind the prebuilt gate");
+    assert.match(script, /"\$package_directory" = "create-terreno-app"/);
+  });
+
+  it("publishes the GitHub cli job with workspace links for the build and pins them just before npm publish", () => {
+    const start = publishOnTag.indexOf("  publish-cli:");
+    const job = publishOnTag.slice(start, publishOnTag.indexOf("\n  publish-", start + 5) || undefined);
+    const compile = job.indexOf("run: bun run compile");
+    const replace = job.indexOf("Replace catalog and workspace references");
+    const publish = job.indexOf("npm publish");
+    assert.ok(compile !== -1 && replace > compile && publish > replace);
+    assert.ok(!job.slice(replace, publish).includes("bun install"), "no reinstall after the rewrite");
+  });
+
   it("refuses to publish a build:web package without its server export", () => {
     const guard = script.indexOf('if [ ! -f "$package_directory/dist/server/_expo/routes.json" ]');
     assert.notEqual(guard, -1, "expected a dist/server/_expo/routes.json guard");

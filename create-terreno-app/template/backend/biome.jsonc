@@ -37,7 +37,7 @@
       "semicolons": "always",
       "trailingCommas": "es5"
     },
-    // TODO: Remove once we don't need to import React from 'react' in our JSX files.
+    // Remove once we don't need to import React from 'react' in our JSX files.
     "jsxRuntime": "reactClassic"
   },
   "linter": {

@@ -11,6 +11,7 @@ import {runDevCommand} from "./dev";
 interface Spawned {
   command: string[];
   cwd: string;
+  env?: Record<string, string>;
   exit: (code: number) => void;
   onLine: (line: string) => void;
 }
@@ -86,7 +87,12 @@ describe("terreno dev seeding", () => {
       sleep: async (): Promise<void> => {
         await tick();
       },
-      spawn: (spawnOptions: {command: string[]; cwd: string; onLine: (line: string) => void}) => {
+      spawn: (spawnOptions: {
+        command: string[];
+        cwd: string;
+        env?: Record<string, string>;
+        onLine: (line: string) => void;
+      }) => {
         let resolveExit: (code: number) => void = () => {};
         const exited = new Promise<number>((resolve) => {
           resolveExit = resolve;
@@ -94,6 +100,7 @@ describe("terreno dev seeding", () => {
         const spawned: Spawned = {
           command: spawnOptions.command,
           cwd: spawnOptions.cwd,
+          env: spawnOptions.env,
           exit: resolveExit,
           onLine: spawnOptions.onLine,
         };
@@ -209,6 +216,22 @@ describe("terreno dev seeding", () => {
     );
     expect(spawns.length).toBe(0);
     expect(existsSync(marker())).toBe(false);
+  });
+
+  it("--seed refuses a replica-set URI that lists a remote member after a loopback one", async () => {
+    const code = await run(["--seed"], {
+      managed: false,
+      uri: "mongodb://127.0.0.1:27017,db.internal.example:27017/app?replicaSet=rs0",
+    });
+    expect(code).toBe(1);
+    expect(stderrLines.join("\n")).toContain("Refusing to seed a non-local database");
+    expect(spawns.length).toBe(0);
+  });
+
+  it("--seed pins the seed process to a direct connection", async () => {
+    await runToReady(["--seed"]);
+    const seedSpawn = seedSpawns()[0];
+    expect(seedSpawn?.env?.MONGO_URI).toBe(`${MANAGED_URI}&directConnection=true`);
   });
 
   it("--seed --no-seed exits 1 with a clear message", async () => {

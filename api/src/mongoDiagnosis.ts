@@ -17,11 +17,24 @@ export interface MongoDeployment {
   setName?: string;
 }
 
-const URI_PATTERN = /^mongodb:\/\/(?:[^@/]*@)?([^/?]+)(?:\/[^?]*)?(?:\?(.*))?$/;
-const URI_CREDENTIALS_PATTERN = /(mongodb(?:\+srv)?:\/\/)[^@/\s]*@/g;
+const URI_PATTERN = /^mongodb:\/\/([^/?]*)(?:\/[^?]*)?(?:\?(.*))?$/;
+// Greedy up to the last `@` of the authority, so a password holding an unescaped `@` is fully masked.
+const URI_CREDENTIALS_PATTERN = /(mongodb(?:\+srv)?:\/\/)[^/?\s]*@/g;
+const URI_QUERY_PATTERN = /(mongodb(?:\+srv)?:\/\/[^\s?]*)\?\S*/g;
+// Options the unauthenticated probe needs to reach a TLS-only server; nothing secret.
+const PROBE_OPTION_NAMES = [
+  "tls",
+  "ssl",
+  "tlsAllowInvalidCertificates",
+  "tlsAllowInvalidHostnames",
+];
 
-/** Replaces any `user:pass@` in a URI (or text containing one) with `***@`. */
-const maskCredentials = (text: string): string => text.replace(URI_CREDENTIALS_PATTERN, "$1***@");
+/**
+ * Strips `user:pass@` and the query string (which can hold tlsCertificateKeyFilePassword,
+ * authMechanismProperties and similar secrets) from any URI in the text.
+ */
+const maskCredentials = (text: string): string =>
+  text.replace(URI_CREDENTIALS_PATTERN, "$1***@").replace(URI_QUERY_PATTERN, "$1?***");
 
 const errorText = (error: unknown): string =>
   maskCredentials(error instanceof Error ? error.message : String(error));
@@ -30,9 +43,17 @@ export const describeStandaloneMongo = (hostPort: string): string =>
   `MongoDB at ${hostPort} is a standalone server, but sync and realtime need a replica set (a single node is enough). Run terreno dev to start one, or restart mongod with --replSet rs0 and run rs.initiate(). See ${DEPLOYMENT_BASELINE_URL}`;
 
 const probeSetName = async (
-  host: string
+  host: string,
+  options: URLSearchParams
 ): Promise<{reachable: true; setName?: string} | {reachable: false}> => {
-  const client = new mongoose.mongo.MongoClient(`mongodb://${host}/?directConnection=true`, {
+  const probeParams = new URLSearchParams({directConnection: "true"});
+  for (const name of PROBE_OPTION_NAMES) {
+    const value = options.get(name);
+    if (value !== null) {
+      probeParams.set(name, value);
+    }
+  }
+  const client = new mongoose.mongo.MongoClient(`mongodb://${host}/?${probeParams.toString()}`, {
     connectTimeoutMS: PROBE_TIMEOUT_MS,
     serverSelectionTimeoutMS: PROBE_TIMEOUT_MS,
   });
@@ -70,13 +91,15 @@ export const describeMongoConnectionFailure = async ({
     if (!match) {
       return unknown();
     }
-    const host = match[1].split(",")[0];
-    const requestedSet = new URLSearchParams(match[2] ?? "").get("replicaSet");
-    const probe = await probeSetName(host);
+    const authority = match[1];
+    const host = authority.slice(authority.lastIndexOf("@") + 1).split(",")[0];
+    const options = new URLSearchParams(match[2] ?? "");
+    const requestedSet = options.get("replicaSet");
+    const probe = await probeSetName(host, options);
     if (!probe.reachable) {
       return {
         kind: "unreachable",
-        message: `Nothing is listening at ${host}. Run terreno dev to start MongoDB, or check the host and port in your connection string (${maskCredentials(uri)}). See ${DEPLOYMENT_BASELINE_URL}`,
+        message: `Nothing is listening at ${host}. Run terreno dev to start MongoDB, or check the host and port in your connection string (${host}). See ${DEPLOYMENT_BASELINE_URL}`,
       };
     }
     if (!probe.setName) {

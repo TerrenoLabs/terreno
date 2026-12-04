@@ -77,8 +77,55 @@ const parseMongoUri = (uri: string): ParsedMongoUri => {
 
 const hostPort = (parsed: ParsedMongoUri): string => `${parsed.host}:${parsed.port}`;
 
-const directUri = (parsed: ParsedMongoUri): string =>
-  `mongodb://${parsed.prefix}${parsed.host.includes(":") ? `[${parsed.host}]` : parsed.host}:${parsed.port}/?directConnection=true`;
+// Options the probe must keep to reach a TLS-only or non-default-auth server.
+const PROBE_OPTION_NAMES = [
+  "tls",
+  "ssl",
+  "tlsAllowInvalidCertificates",
+  "tlsAllowInvalidHostnames",
+  "tlsCAFile",
+  "tlsCertificateKeyFile",
+  "tlsCertificateKeyFilePassword",
+  "authSource",
+  "authMechanism",
+];
+
+const directUri = (parsed: ParsedMongoUri): string => {
+  const params = new URLSearchParams({directConnection: "true"});
+  const original = new URLSearchParams(parsed.query);
+  for (const name of PROBE_OPTION_NAMES) {
+    const value = original.get(name);
+    if (value !== null) {
+      params.set(name, value);
+    }
+  }
+  return `mongodb://${parsed.prefix}${parsed.host.includes(":") ? `[${parsed.host}]` : parsed.host}:${parsed.port}/?${params.toString()}`;
+};
+
+/** True when every listed host is loopback and the URI is not an SRV record. */
+export const isLoopbackOnlyUri = (uri: string): boolean => {
+  if (uri.startsWith("mongodb+srv://")) {
+    return false;
+  }
+  const rest = uri.replace(/^mongodb:\/\//, "");
+  const slash = rest.indexOf("/");
+  const authority = slash === -1 ? rest : rest.slice(0, slash);
+  const hosts = authority.slice(authority.lastIndexOf("@") + 1).split(",");
+  return hosts.every((entry) => {
+    const bracket = /^\[([^\]]+)\]/.exec(entry);
+    const host =
+      bracket?.[1] ?? (entry.includes(":") ? entry.slice(0, entry.lastIndexOf(":")) : entry);
+    return LOOPBACK_HOSTS.has(host);
+  });
+};
+
+/** Adds directConnection=true so a forced seed writes only to the host it was approved for. */
+export const pinSeedUri = (uri: string): string => {
+  if (/[?&]directConnection=/.test(uri)) {
+    return uri;
+  }
+  return `${uri}${uri.includes("?") ? "&" : "?"}directConnection=true`;
+};
 
 const withClient = async <T>(
   uri: string,
@@ -136,10 +183,12 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 const initiateAndWait = async ({
   exitedEarly,
   host,
+  isCancelled,
   port,
   setName,
 }: {
   exitedEarly: () => boolean;
+  isCancelled: () => boolean;
   host: string;
   port: string;
   setName: string;
@@ -148,6 +197,9 @@ const initiateAndWait = async ({
   let initiated = false;
   let lastError: unknown;
   for (let waited = 0; waited < READY_TIMEOUT_MS; waited += READY_INTERVAL_MS) {
+    if (isCancelled()) {
+      throw new Error("Cancelled while waiting for MongoDB to become a primary.");
+    }
     if (exitedEarly()) {
       throw new Error("mongod exited before it was ready. See mongod.log in the dev data dir.");
     }
@@ -188,11 +240,13 @@ export const ensureDevMongo = async ({
   dataDir,
   deps,
   io,
+  isCancelled = () => false,
   uri,
 }: {
   dataDir: string;
   deps: MongoDeps;
   io: CliIo;
+  isCancelled?: () => boolean;
   uri: string;
 }): Promise<DevMongo> => {
   const parsed = parseMongoUri(uri);
@@ -281,6 +335,7 @@ export const ensureDevMongo = async ({
     await initiateAndWait({
       exitedEarly: () => hasExited,
       host: "127.0.0.1",
+      isCancelled,
       port: parsed.port,
       setName,
     });

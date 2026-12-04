@@ -59,10 +59,13 @@ const TodoRow: React.FC<{
         <Box alignItems="center" direction="row" flex="grow" gap={2}>
           <Box
             accessibilityHint="Toggles whether this todo is completed"
-            accessibilityLabel={completed ? "Mark as not done" : "Mark as done"}
+            accessibilityLabel={`${completed ? "Mark as not done" : "Mark as done"}: ${todo.title}`}
+            accessibilityRole="checkbox"
+            accessibilityState={{checked: completed}}
             onClick={handleToggle}
+            testID={`todos-item-checkbox-${id}`}
           >
-            <CheckBox selected={completed} size="md" testID={`todos-item-checkbox-${id}`} />
+            <CheckBox selected={completed} size="md" />
           </Box>
           <Text color={completed ? "secondaryLight" : "primary"} underline={completed}>
             {todo.title}
@@ -169,7 +172,7 @@ const TodosScreen: React.FC = () => {
             value={title}
           />
           <Button
-            disabled={!isReady}
+            disabled={!isReady || !title.trim()}
             iconName="plus"
             onClick={handleAdd}
             testID="todos-add-button"

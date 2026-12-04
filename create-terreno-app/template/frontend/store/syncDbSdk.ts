@@ -51,6 +51,4 @@ export const {
   useUpdateMutation: useUpdateTodo,
   useDeleteMutation: useDeleteTodo,
   useWindowQuery: useTodosWindow,
-} = createCollectionHooks<Todo, CreateTodoBody, UpdateTodoBody>({
-  collection: "todos",
-});
+} = createCollectionHooks<Todo, CreateTodoBody, UpdateTodoBody>({collection: "todos"});

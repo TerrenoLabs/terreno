@@ -18,6 +18,7 @@ import {dirname, join, resolve, sep} from "node:path";
 import {fileURLToPath} from "node:url";
 import {freePort, runBin, smokeMongoUri, spawnUntilReady, stopSmokeMongo} from "@terreno/test";
 import {Glob} from "bun";
+import {isTestSource} from "./testSources";
 
 const APP_NAME = "smoke-app";
 const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -81,13 +82,15 @@ const undeclaredImports = ({
 }): string[] => {
   const transpiler = new Bun.Transpiler({loader: "ts"});
   const imported = new Set(
-    Array.from(new Glob("src/**/*.ts").scanSync(backendDir)).flatMap((file) =>
-      transpiler
-        .scanImports(readFileSync(join(backendDir, file), "utf8"))
-        .map(({path}) => path)
-        .filter((path) => !path.startsWith(".") && !path.startsWith("node:"))
-        .map(packageName)
-    )
+    Array.from(new Glob("src/**/*.ts").scanSync(backendDir))
+      .filter((file) => !isTestSource(file))
+      .flatMap((file) =>
+        transpiler
+          .scanImports(readFileSync(join(backendDir, file), "utf8"))
+          .map(({path}) => path)
+          .filter((path) => !path.startsWith(".") && !path.startsWith("node:"))
+          .map(packageName)
+      )
   );
   return [...imported].filter((name) => !builtinModules.includes(name) && !dependencies[name]);
 };

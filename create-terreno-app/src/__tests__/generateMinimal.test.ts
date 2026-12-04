@@ -103,3 +103,16 @@ describe("parseCliArgs --minimal", () => {
     assert.isNotTrue((parseCliArgs(["my-app", "--yes"]) as {minimal?: boolean}).minimal);
   });
 });
+
+describe("generateAllFiles minimal with JSX metacharacters in the display name", () => {
+  test("home screen keeps the display name inside a string expression and transpiles", () => {
+    const files = generateAllFiles({
+      appDisplayName: "Sample <Studio> {x}",
+      appName: "sample",
+      minimal: true,
+    });
+    const home = contentOf(files, "frontend/app/(tabs)/index.tsx");
+    assert.include(home, '{"Welcome to Sample <Studio> {x}"}');
+    new Bun.Transpiler({loader: "tsx"}).transformSync(home);
+  });
+});

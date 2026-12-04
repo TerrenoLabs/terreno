@@ -89,9 +89,31 @@ describe("mongoDiagnosis", () => {
         uri: `mongodb://alice:secret@127.0.0.1:${port}/app`,
       });
 
-      expect(result.message).toContain("***@");
       expect(result.message).not.toContain("secret");
       expect(result.message).not.toContain("alice");
+    });
+
+    it("leaks no query-string secret or '@'-bearing password fragment", async () => {
+      const port = await getFreePort();
+      const result = await describeMongoConnectionFailure({
+        error: new Error("connect ECONNREFUSED"),
+        uri: `mongodb://u:p@ss@127.0.0.1:${port}/app?tlsCertificateKeyFilePassword=hunter2`,
+      });
+
+      expect(result.kind).toBe("unreachable");
+      expect(result.message).toContain(`Nothing is listening at 127.0.0.1:${port}`);
+      expect(result.message).not.toContain("hunter2");
+      expect(result.message).not.toContain("ss@");
+      expect(result.message).not.toContain("p@");
+    });
+
+    it("masks query-string secrets in the original error text", async () => {
+      const result = await describeMongoConnectionFailure({
+        error: new Error("bad uri mongodb://h/app?tlsCertificateKeyFilePassword=hunter2 here"),
+        uri: "not a uri at all",
+      });
+
+      expect(result.message).not.toContain("hunter2");
     });
 
     it("masks credentials that appear in the original error text", async () => {

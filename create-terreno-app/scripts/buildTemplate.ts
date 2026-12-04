@@ -1,35 +1,16 @@
 // Bundles create-terreno-app/template/** into src/template.generated.json so the compiled
 // generator ships the template without reading the repository at runtime. Runs first in `compile`.
-import {readdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
-import {join, relative, resolve} from "node:path";
+import {readFileSync, writeFileSync} from "node:fs";
+import {relative, resolve} from "node:path";
 import rootPackageJson from "../../package.json" with {type: "json"};
 import packageJson from "../package.json" with {type: "json"};
+import {listTemplateFiles} from "./templateFiles";
 
 const TEMPLATE_DIR = resolve(import.meta.dir, "../template");
 const OUTPUT = resolve(import.meta.dir, "../src/template.generated.json");
-// An explicit list, not git state: a stray local install must never reach the output.
-const SKIPPED = new Set(["node_modules", "dist", ".expo", ".terreno", "bun.lock", "log"]);
-// Tests and dev runs inside the template write winston logs next to package.json.
-const isLogFile = (entry: string): boolean => entry.endsWith(".log");
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies"] as const;
 
 type DependencyMap = Record<string, string>;
-
-const listFiles = (dir: string): string[] => {
-  const files: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    if (SKIPPED.has(entry) || isLogFile(entry)) {
-      continue;
-    }
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) {
-      files.push(...listFiles(full));
-      continue;
-    }
-    files.push(full);
-  }
-  return files.sort();
-};
 
 const resolveVersion = ({name, version}: {name: string; version: string}): string => {
   if (version === "workspace:*") {
@@ -69,7 +50,7 @@ const resolveManifest = ({isAppRoot, text}: {isAppRoot: boolean; text: string}):
 };
 
 const files: Record<string, string> = {};
-for (const full of listFiles(TEMPLATE_DIR)) {
+for (const full of listTemplateFiles(TEMPLATE_DIR)) {
   const rel = relative(TEMPLATE_DIR, full).split("\\").join("/");
   const text = readFileSync(full, "utf8");
   files[rel] = rel.endsWith("/package.json") ? resolveManifest({isAppRoot: rel === "root/package.json", text}) : text;

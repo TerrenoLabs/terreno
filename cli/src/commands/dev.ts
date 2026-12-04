@@ -2,7 +2,14 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import path from "node:path";
 
 import {parseEnvFile} from "../dev/envFile";
-import {defaultMongoDeps, defaultMongoUri, ensureDevMongo, mongoHostPort} from "../dev/mongo";
+import {
+  defaultMongoDeps,
+  defaultMongoUri,
+  ensureDevMongo,
+  isLoopbackOnlyUri,
+  mongoHostPort,
+  pinSeedUri,
+} from "../dev/mongo";
 import {type DevDeps, processDeps, type SpawnedProcess} from "../dev/processes";
 import type {CliIo} from "../io";
 import {flagBoolean, flagString, type ParsedArgs} from "../parseArgs";
@@ -117,19 +124,46 @@ export const runDevCommand = async (
   const mongoUri =
     io.env.MONGO_URI || readEnvFile(backendDir).MONGO_URI || defaultMongoUri(backendDir);
 
+  // Listen before MongoDB starts, so an interrupt while it boots still reaches mongo.stop().
+  let settle: (event: DevEvent) => void = () => {};
+  const firstEvent = new Promise<DevEvent>((resolve) => {
+    settle = resolve;
+  });
+  let signalled = false;
+  const unsubscribe = deps.onSignal(() => {
+    signalled = true;
+    settle({kind: "signal"});
+  });
+
   let mongo: Awaited<ReturnType<typeof ensureDevMongo>>;
   try {
     mongo = deps.ensureMongo
-      ? await deps.ensureMongo({dataDir, io, spawn: deps.spawn, uri: mongoUri})
+      ? await deps.ensureMongo({
+          dataDir,
+          io,
+          isCancelled: () => signalled,
+          spawn: deps.spawn,
+          uri: mongoUri,
+        })
       : await ensureDevMongo({
           dataDir,
           deps: defaultMongoDeps(deps.spawn),
           io,
+          isCancelled: () => signalled,
           uri: mongoUri,
         });
   } catch (error) {
+    unsubscribe();
+    if (signalled) {
+      return 0;
+    }
     io.stderr(error instanceof Error ? error.message : String(error));
     return 1;
+  }
+  if (signalled) {
+    unsubscribe();
+    await mongo.stop();
+    return 0;
   }
   io.stdout(
     mongo.managed
@@ -142,15 +176,17 @@ export const runDevCommand = async (
   const mongoHost = hostOf(mongoAddress);
   const markerPath = path.join(dataDir, "seeded");
   const hasSeedScript = hasScript(backendDir, "seed");
-  if (forceSeed && !LOOPBACK_HOSTS.has(mongoHost)) {
+  if (forceSeed && !(LOOPBACK_HOSTS.has(mongoHost) && isLoopbackOnlyUri(mongo.uri))) {
     io.stderr(
       `Refusing to seed a non-local database (${mongoHost}). Run the seed script yourself if you mean it.`
     );
+    unsubscribe();
     await mongo.stop();
     return 1;
   }
   if (forceSeed && !hasSeedScript) {
     io.stderr(`The backend at ${backendDir} has no "seed" script in its package.json.`);
+    unsubscribe();
     await mongo.stop();
     return 1;
   }
@@ -166,11 +202,6 @@ export const runDevCommand = async (
   const children: Array<{exited: Promise<number>; name: string; proc: SpawnedProcess}> = [];
   const killed = new Set<SpawnedProcess>();
   const exitedOnOwn = new Set<SpawnedProcess>();
-  let settle: (event: DevEvent) => void = () => {};
-  const firstEvent = new Promise<DevEvent>((resolve) => {
-    settle = resolve;
-  });
-
   const start = (
     name: string,
     prefix: string,
@@ -221,7 +252,6 @@ export const runDevCommand = async (
     await Promise.all(children.map((child) => child.exited));
   };
 
-  const unsubscribe = deps.onSignal(() => settle({kind: "signal"}));
   let cancelled = false;
 
   try {
@@ -230,7 +260,7 @@ export const runDevCommand = async (
       const seedProc = deps.spawn({
         command: ["bun", "run", "seed"],
         cwd: backendDir,
-        env: baseEnv,
+        env: {...baseEnv, MONGO_URI: pinSeedUri(mongo.uri)},
         onLine: (line) => io.stdout(`[seed] ${line}`),
       });
       const outcome = await Promise.race([

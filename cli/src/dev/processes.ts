@@ -19,6 +19,7 @@ export interface DevDeps {
   ensureMongo?: (options: {
     dataDir: string;
     io: CliIo;
+    isCancelled?: () => boolean;
     spawn: (options: SpawnOptions) => SpawnedProcess;
     uri: string;
   }) => Promise<{managed: boolean; stop: () => Promise<void>; uri: string}>;

@@ -17,7 +17,7 @@ BOOTSTRAP_SOURCE="${BOOTSTRAP_SOURCE:-checkout}"
 BOOTSTRAP_VERSION="${BOOTSTRAP_VERSION:-}"
 BOOT_TIMEOUT_SECONDS=180
 SHUTDOWN_TIMEOUT_SECONDS=15
-# CI keeps 27017; a sandbox where that port is taken sets MONGO_PORT (and MONGO_URI to match).
+# CI keeps 27017; a sandbox where that port is taken sets MONGO_PORT; the script points the dev job's MONGO_URI at it.
 MONGO_PORT="${MONGO_PORT:-27017}"
 APP_PORTS=(4000 8082 "$MONGO_PORT")
 
@@ -237,7 +237,7 @@ step "minimal: backend tests pass with no todo tests"
 
 step "minimal: grep -ri todo finds nothing outside node_modules"
 if grep -ril todo "$minimal_dir" --binary-files=without-match --exclude-dir=node_modules --exclude-dir=vendor \
-  --exclude-dir=.git --exclude='bun.lock' --exclude='bun.lockb' --exclude=biome.jsonc; then
+  --exclude-dir=.git --exclude='bun.lock' --exclude='bun.lockb'; then
   echo "The --minimal app still mentions todo in the files above." >&2
   exit 1
 fi

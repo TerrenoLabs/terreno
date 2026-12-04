@@ -1583,6 +1583,17 @@ jobs:
           VERSION="${{ needs.check-changes.outputs.version }}"
           node -e "const fs = require('fs'); const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')); pkg.version = '$VERSION'; fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');"
 
+      - name: Compile workspace dependencies
+        run: node ../.github/scripts/compile-workspace-deps.js
+
+      - name: Compile
+        run: bun run compile
+
+      - name: Run tests
+        run: bun run test
+
+      # After compile and tests, which need the workspace links: the published manifest pins the
+      # tag version of workspace packages that may not be on npm yet.
       - name: Replace catalog and workspace references
         run: |
           node -e "
@@ -1606,18 +1617,6 @@ jobs:
           "
         env:
           VERSION: ${{ needs.check-changes.outputs.version }}
-
-      - name: Install dependencies after replacement
-        run: bun install
-
-      - name: Compile workspace dependencies
-        run: node ../.github/scripts/compile-workspace-deps.js
-
-      - name: Compile
-        run: bun run compile
-
-      - name: Run tests
-        run: bun run test
 
       - name: Publish to npm
         run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"

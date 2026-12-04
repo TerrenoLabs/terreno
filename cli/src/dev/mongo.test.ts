@@ -7,7 +7,7 @@ import path from "node:path";
 import {MongoMemoryReplSet, MongoMemoryServer} from "mongodb-memory-server-core";
 
 import type {CliIo} from "../io";
-import {ensureDevMongo, probeMongo} from "./mongo";
+import {ensureDevMongo, isLoopbackOnlyUri, pinSeedUri, probeMongo} from "./mongo";
 
 const freePort = (): Promise<number> =>
   new Promise((resolve, reject) => {
@@ -261,5 +261,66 @@ describe("probeMongo / ensureDevMongo", () => {
       "Could not download a MongoDB binary for this platform (offline). Install MongoDB yourself and start it with --replSet rs0, or set MONGO_URI to a replica set."
     );
     expect(calls.length).toBe(0);
+  }, 30_000);
+});
+
+describe("isLoopbackOnlyUri / pinSeedUri", () => {
+  it("accepts only loopback hosts and rejects SRV and mixed host lists", () => {
+    expect(isLoopbackOnlyUri("mongodb://127.0.0.1:27017/app?replicaSet=rs0")).toBe(true);
+    expect(isLoopbackOnlyUri("mongodb://u:p@localhost:1,[::1]:2/app")).toBe(true);
+    expect(isLoopbackOnlyUri("mongodb://127.0.0.1:27017,db.example:27017/app")).toBe(false);
+    expect(isLoopbackOnlyUri("mongodb+srv://localhost/app")).toBe(false);
+    expect(isLoopbackOnlyUri("mongodb://db.example/app")).toBe(false);
+  });
+
+  it("adds directConnection=true once", () => {
+    expect(pinSeedUri("mongodb://127.0.0.1:1/app")).toBe(
+      "mongodb://127.0.0.1:1/app?directConnection=true"
+    );
+    expect(pinSeedUri("mongodb://127.0.0.1:1/app?replicaSet=rs0")).toBe(
+      "mongodb://127.0.0.1:1/app?replicaSet=rs0&directConnection=true"
+    );
+    expect(pinSeedUri("mongodb://h/app?directConnection=false")).toBe(
+      "mongodb://h/app?directConnection=false"
+    );
+  });
+});
+
+describe("ensureDevMongo cancellation", () => {
+  it("stops the mongod it started when cancelled while waiting for the primary", async () => {
+    const dataDir = mkdtempSync(path.join(tmpdir(), "terreno-dev-cancel-"));
+    const port = await freePort();
+    const kills: string[] = [];
+    let cancelled = false;
+    const deps = {
+      resolveBinary: async (): Promise<string> => "/fake/mongod",
+      spawn: () => {
+        let resolveExit: (code: number) => void = () => {};
+        const exited = new Promise<number>((resolve) => {
+          resolveExit = resolve;
+        });
+        setTimeout(() => {
+          cancelled = true;
+        }, 100);
+        return {
+          exited,
+          kill: (signal: string): void => {
+            kills.push(signal);
+            resolveExit(143);
+          },
+        };
+      },
+    };
+    await expect(
+      ensureDevMongo({
+        dataDir,
+        deps: deps as never,
+        io: {cwd: dataDir, env: {}, fetch, stderr: () => {}, stdout: () => {}} as never,
+        isCancelled: () => cancelled,
+        uri: `mongodb://127.0.0.1:${port}/app?replicaSet=rs0`,
+      })
+    ).rejects.toThrow("Cancelled");
+    expect(kills).toEqual(["SIGTERM"]);
+    rmSync(dataDir, {force: true, recursive: true});
   }, 30_000);
 });

@@ -135,10 +135,14 @@ describe("TodosScreen", () => {
   it("does not add a todo for an empty or whitespace title", async () => {
     const mutate = spyOn(client, "mutate");
     const view = renderScreen(client);
+    expect(view.getByTestId("todos-add-button").props.accessibilityState?.disabled).toBe(true);
     await press(view.getByTestId("todos-add-button"));
     fireEvent.changeText(view.getByTestId("todos-title-input"), "   ");
+    expect(view.getByTestId("todos-add-button").props.accessibilityState?.disabled).toBe(true);
     await press(view.getByTestId("todos-add-button"));
     expect(mutate).not.toHaveBeenCalled();
+    fireEvent.changeText(view.getByTestId("todos-title-input"), "Real");
+    expect(view.getByTestId("todos-add-button").props.accessibilityState?.disabled).toBe(false);
   });
 
   it("marks an incomplete todo complete from its checkbox", async () => {
@@ -149,7 +153,10 @@ describe("TodosScreen", () => {
     });
     const mutate = spyOn(client, "mutate");
     const view = renderScreen(client);
-    await press(view.getByTestId(`todos-item-checkbox-${id}`));
+    const checkbox = view.getByTestId(`todos-item-checkbox-${id}-clickable`);
+    expect(checkbox.props.accessibilityRole).toBe("checkbox");
+    expect(checkbox.props.accessibilityState).toMatchObject({checked: false});
+    await press(checkbox);
     expect(mutate).toHaveBeenCalledTimes(1);
     expect(mutate.mock.calls[0]?.[0]).toMatchObject({
       collection: "todos",

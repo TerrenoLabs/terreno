@@ -60,7 +60,7 @@ describe("check-bootstrap-app.sh: full variant", () => {
   });
 
   it("runs the generated backend tests and the todos Playwright spec", () => {
-    expect(script).toMatch(/bun test/);
+    expect(script).toMatch(/bun run test/);
     expect(script).toContain("e2e/todos.spec.ts");
     expect(script).toMatch(/playwright/i);
   });
@@ -69,6 +69,12 @@ describe("check-bootstrap-app.sh: full variant", () => {
     expect(script).toMatch(/SIGINT|kill -INT|kill -2/);
     expect(script).toContain("15");
     expect(script).toContain("27017");
+  });
+
+  it("reads the Mongo port from MONGO_PORT and checks every app port after shutdown", () => {
+    expect(script).toContain('MONGO_PORT="${MONGO_PORT:-27017}"');
+    expect(script).toMatch(/APP_PORTS=\(4000 8082 "\$MONGO_PORT"\)/);
+    expect(script).toMatch(/for port in "\$\{APP_PORTS\[@\]\}"; do\s+if port_is_open/);
   });
 
   it("prints the failing step and the last 50 lines of terreno dev output", () => {

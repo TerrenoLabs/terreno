@@ -78,6 +78,15 @@ describe("Body", () => {
     expect(toJSON()).toMatchSnapshot();
   });
 
+  it("leaves flex unset on the default body so its keyboard view does the filling", () => {
+    const {toJSON} = renderWithTheme(
+      <Body>
+        <Text>Content</Text>
+      </Body>
+    );
+    expect(JSON.stringify(toJSON())).not.toContain('"flex":0');
+  });
+
   it("still fills its parent when avoidKeyboard is false", () => {
     const {toJSON} = renderWithTheme(
       <Body avoidKeyboard={false}>

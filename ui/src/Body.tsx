@@ -23,9 +23,11 @@ export const Body = ({
   return (
     <Box
       avoidKeyboard={isAvoidingKeyboard}
-      flex={isAvoidingKeyboard ? undefined : "grow"}
       height="100%"
       scroll={scroll}
+      // Box styles every key it receives, and an undefined flex becomes flex: 0, so pass it only
+      // when it applies.
+      {...(isAvoidingKeyboard ? {} : {flex: "grow" as const})}
     >
       <Box height={height || "100%"} padding={padding !== undefined ? padding : 5}>
         {loading === true && (

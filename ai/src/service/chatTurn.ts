@@ -1996,6 +1996,14 @@ const runRegisteredTurn = async ({
     isSaved = true;
     return saved.firstRowIndex;
   };
+  /** Whether another turn has written to this conversation since this turn loaded it. */
+  const hasLaterRows = async (): Promise<boolean> => {
+    if (historyIsNew) {
+      return false;
+    }
+    const stored = await GptHistory.findById(history._id).select({prompts: 1}).lean();
+    return (stored?.prompts.length ?? 0) > history.prompts.length;
+  };
   // An ask whose call row is saved pending but that is not yet the conversation's pending ask.
   let unclaimedAsk: AskCall | undefined;
   let pausedPromptIndex = turn.promptIndex;
@@ -2042,6 +2050,11 @@ const runRegisteredTurn = async ({
   let lastPersistedAt = DateTime.now();
   const persistIntervalMs = options.streamPersistIntervalMs ?? DEFAULT_STREAM_PERSIST_INTERVAL_MS;
   const beginStreaming = async (): Promise<void> => {
+    // Stopped before the model's first part: the interrupted ending saves this turn's rows, after
+    // checking that the turn that stopped it has not written first.
+    if (abortController.signal.aborted) {
+      return;
+    }
     const earlyRows = await saveRows([
       ...record.rows,
       {
@@ -2237,7 +2250,16 @@ const runRegisteredTurn = async ({
     };
     try {
       if (!isSaved) {
-        await saveRows([...toolRows, reply]);
+        // Stopped before it saved anything (still in setup). When the interrupting turn stopped
+        // waiting and already wrote, these rows would land after it, so they are dropped.
+        if (await hasLaterRows()) {
+          logger.warn("Dropping a stopped GPT turn that a later turn already followed", {
+            historyId: history._id.toString(),
+            streamId,
+          });
+        } else {
+          await saveRows([...toolRows, reply]);
+        }
       } else if (toolRows.length === 0) {
         await GptHistory.updateOne(
           {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},

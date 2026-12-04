@@ -432,7 +432,8 @@ conversation is still streaming:
    `metadata.interrupted: true`, and ends its stream `{interrupted: true}`, `{done}`.
 4. The new prompt waits until the reply is no longer `streaming`, up to `interruptWaitMs`
    (default 10 seconds). After that it saves the reply as `interrupted` itself, logs a warning,
-   and goes on. Its user message and reply land after the interrupted rows, and its model sees
+   and goes on. A turn stopped during setup that outlasts this wait (a slow upload) saves nothing
+   once the new turn has written, so its rows never land after the new turn's. Its user message and reply land after the interrupted rows, and its model sees
    the partial reply.
 
 `interrupt` with no streaming reply (it already finished) is ignored, so a client can send it

@@ -4025,6 +4025,61 @@ describe("/gpt/prompt interrupt", () => {
     ]);
   });
 
+  it("drops a turn stopped in setup when the new turn stopped waiting and already wrote", async () => {
+    const uploadStarted = deferred();
+    const uploadRelease = deferred();
+    const fileStorageService = {
+      getSignedUrl: async (_key: string): Promise<string> => "data:image/png;base64,AA==",
+      upload: async ({filename, mimeType}: {filename: string; mimeType: string}) => {
+        uploadStarted.resolve();
+        await uploadRelease.promise;
+        return {
+          filename,
+          gcsKey: `uploads/${filename}`,
+          id: "file-1",
+          mimeType,
+          url: "data:image/png;base64,AA==",
+        };
+      },
+    } as unknown as GptRouteOptions["fileStorageService"];
+    const model = createScriptedModel({steps: [textStep(B_REPLY), textStep(B_REPLY)]});
+    const agent = await authAsUser(
+      buildApp({asks: true, fileStorageService, interruptWaitMs: 50, model}),
+      "notAdmin"
+    );
+    const [user] = await UserModel.find({email: "notAdmin@example.com"});
+    const existing = await GptHistory.create({
+      prompts: [
+        {text: "Hello", type: "user"},
+        {status: "complete", text: "Hi there", type: "assistant"},
+      ],
+      title: "Greeting",
+      userId: user._id,
+    });
+    const historyId = existing._id.toString();
+    const first = streamPrompt(agent, {
+      attachments: [{mimeType: "image/png", type: "image", url: "data:image/png;base64,AA=="}],
+      historyId,
+      prompt: FIRST_PROMPT,
+    });
+    await uploadStarted.promise;
+
+    // The upload outlasts interruptWaitMs, so turn B goes ahead and finishes first.
+    const second = await streamPrompt(agent, {historyId, interrupt: true, prompt: STOP_PROMPT});
+    uploadRelease.resolve();
+    const firstResult = await first;
+
+    expect(second.events.at(-1)).toMatchObject({done: true, historyId});
+    expectInterruptedEnd(firstResult.events, historyId);
+    expect(await storedRows(historyId)).toMatchObject([
+      {text: "Hello", type: "user"},
+      {text: "Hi there", type: "assistant"},
+      {text: STOP_PROMPT, type: "user"},
+      {status: "complete", text: B_REPLY, type: "assistant"},
+    ]);
+    expect(await storedRows(historyId)).toHaveLength(4);
+  });
+
   it("saves a reply as interrupted when the stop lands after the model finished but before the save", async () => {
     const invalidBlocks = "v: 1\nblocks:\n  - type: not_a_block\n";
     const model = createScriptedModel({steps: [textStep(invalidBlocks)]});

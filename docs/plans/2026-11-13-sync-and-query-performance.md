@@ -256,6 +256,19 @@ Supporting skills for every task: `terreno:terreno-backend-api`, `terreno:terren
   - Test skills: none
   - Verification: the docs check command from `terreno:update-docs`; links resolve.
 
+## Changed from original plan
+
+These changes were made during the build. The task text above is left as approved.
+
+1. **T4:** on a first page that overflows, `countDocuments(query)` runs after the find, not
+   beside it. The free path needs zero count calls when the page holds the whole result, and
+   that is only known once the find returns.
+2. **T5:** descending cursor walks place null and missing sort values last. `buildCursorFilter`
+   adds a `{field: null}` branch for descending sorts; the plan gave only the ascending
+   literal. Ascending walks place them first.
+3. **T4/T5:** `pagination`, `after`, and `totalMode` are reserved query parameters on list
+   routes. They are never applied as field filters, even when `queryFields` names them.
+
 ## Assumptions
 
 - A1. No app depends on the watcher seeing non-synced collections: since Terreno 58 the handler drops every event whose collection has no sync registry entry (`changeStreamWatcher.ts:646-651` at audit time), so narrowing the `$match` changes cost, not behaviour.

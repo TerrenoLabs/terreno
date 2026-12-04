@@ -40,18 +40,35 @@ export const NumberFieldConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Basic Number Field": {
+      interactions: [
+        {action: "type", targetTestID: "number-field-basic", value: "42"},
+      ],
       render: NumberFieldDemo,
     },
     "Number Field with Label": {
+      interactions: [
+        {action: "expectText", value: "Number field"},
+      ],
       render: NumberFieldWithLabelDemo,
     },
     "Decimal Field": {
+      interactions: [
+        {action: "expectText", value: "Decimal"},
+      ],
       render: NumberFieldDecimal,
     },
     "Number Field with Error Message": {
+      interactions: [
+        {action: "expectText", value: "Enter some number"},
+        {action: "expectText", value: "Provide actionable information"},
+      ],
       render: NumberFieldWithErrorMsgDemo,
     },
     "Disabled Number Field": {
+      interactions: [
+        {action: "expectText", value: "Number field title"},
+        {action: "expectText", value: "Tell the user why this is disabled."},
+      ],
       render: NumberFieldDisabledDemo,
     },
   },

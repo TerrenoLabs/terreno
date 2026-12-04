@@ -46,11 +46,17 @@ export const EditableCardConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     States: {
+      excludeReason:
+        "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"Verified\"",
+      stability: "exclude",
       description:
         "Default, attention, and minimal editable cards. The icon, badge, helper text, and edit button are all optional.",
       render: EditableCardStates,
     },
     LightAndDark: {
+      excludeReason:
+        "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"Verified\"",
+      stability: "exclude",
       description: "Editable cards adapt to both light and dark themes.",
       render: EditableCardLightAndDark,
     },

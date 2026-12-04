@@ -61,7 +61,8 @@ const CI_ONLY_HINTS: Record<string, string> = {
   "run-example-backend-docker": "docker build -f example-backend/Dockerfile .",
   "run-example-backend-script": "cd example-backend && bun run script --list",
   "run-maestro": "bun run maestro:test (needs the Maestro CLI and a running example-frontend)",
-  "run-maestro-demo": "bun run demo:maestro:test",
+  "run-maestro-demo":
+    "bun run demo:maestro:test; Android: install the demo APK (scripts/ci/build-demo-android-apk.sh) on an emulator, then bun run demo:android-checks (--only=<Component> for one component)",
   "run-mcp-server-docker": "docker build -f mcp-server/Dockerfile .",
   "run-smoke":
     "bun run smoke (after bun run compile, cd admin-spa && bun run build:web, cd demo && bun run export, cd example-frontend && bun run export:smoke); bun run smoke:local does all of it",
@@ -115,6 +116,7 @@ const repoPolicySteps = ({baseSha}: {baseSha: string}): PrepushStep[] => [
     command: "bun run check:user-guide && bun test scripts/userGuide/",
     name: "repo-policies: user guide",
   },
+  {command: "bun run test:ci", cwd: "website", name: "repo-policies: website unit tests"},
   {command: "bun run check:licenses", name: "repo-policies: license coverage"},
   {command: "bun run check:circleci-parity", name: "repo-policies: CircleCI path-filter parity"},
   {
@@ -211,6 +213,11 @@ export const planPrepush = ({
   }
   if (has("run-ui")) {
     steps.push({command: "bun run types", cwd: "ui", name: "ui-ci: types"});
+    steps.push({
+      command:
+        "bun test scripts/demo/ && (cd demo && bun run export) && bun run demo:web-checks && bun run demo:snapshots:compare",
+      name: "demo-web-checks: every stable story's interactions, axe, and visual snapshots",
+    });
   }
   if (has("run-ui") || has("run-ui-demo")) {
     steps.push({

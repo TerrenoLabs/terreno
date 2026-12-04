@@ -86,6 +86,11 @@ const harnessTaskSchema = new mongoose.Schema<HarnessTaskDocument, HarnessTaskMo
       description: "Caller idempotency key; a repeated create returns the existing task",
       type: String,
     },
+    requestIdAliases: {
+      default: undefined,
+      description: "Further idempotency keys of callers whose request was coalesced onto this task",
+      type: [String],
+    },
     retry: {
       backoffMs: {description: "Base retry backoff in milliseconds", type: Number},
       maxAttempts: {description: "Attempts allowed per phase before the task fails", type: Number},
@@ -168,6 +173,7 @@ harnessTaskSchema.plugin(isDeletedPlugin);
 harnessTaskSchema.plugin(findOneOrNone);
 harnessTaskSchema.plugin(findExactlyOne);
 harnessTaskSchema.index({requestId: 1}, {sparse: true, unique: true});
+harnessTaskSchema.index({requestIdAliases: 1}, {sparse: true});
 // Runner claim scan; compound index field order is query-significant.
 harnessTaskSchema.index(
   Object.fromEntries([

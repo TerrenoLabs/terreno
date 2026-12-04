@@ -47,6 +47,10 @@ export const TableIconButtonConfiguration: DemoConfiguration = {
   },
   stories: {
     States: {
+      interactions: [
+        {action: "expectText", value: "Edit"},
+        {action: "expectText", value: "Save and Close"},
+      ],
       render: TableIconButtonStates,
     },
   },

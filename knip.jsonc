@@ -313,6 +313,8 @@
         "src/{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "**/*.test.ts",
         "collectRegisteredStoryRenders.ts",
+        // Catalog builder: run by the `demo:catalog` generator test, not imported by the app.
+        "demoCatalog.ts",
         "jspdf-native-stub.js",
         "fingerprint.config.js",
         "chartVisual/ChartVisualGallery.tsx",

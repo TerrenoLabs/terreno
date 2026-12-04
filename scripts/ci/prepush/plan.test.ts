@@ -51,6 +51,12 @@ describe("planPrepush", () => {
     );
   });
 
+  it("runs the website unit tests when a website file changes", () => {
+    expect(stepNames(["website/src/demoEmbedUrl.ts"])).toContain(
+      "repo-policies: website unit tests"
+    );
+  });
+
   it("runs the docs-code check when a doc, rule, manifest or package source changes", () => {
     const step = "docs-code-check: doc imports name real exports";
     for (const path of [
@@ -127,6 +133,24 @@ describe("planPrepush", () => {
     const demo = plan.steps.find((step) => step.name.startsWith("ui-demo:"));
     expect(demo?.command).toContain("bun run test:ci");
     expect(demo?.command).toContain("check:demo-coverage");
+  });
+
+  it("mirrors demo-web-checks for demo, web check, and snapshot changes", () => {
+    for (const file of [
+      "demo/story-config/Button.config.tsx",
+      "scripts/demo/webStoryChecks.ts",
+      "scripts/demo/compareDemoSnapshots.ts",
+      "demo/rendered-snapshots/web/Button/variants.png",
+    ]) {
+      const plan = planPrepush({baseSha: BASE, changedFiles: [file], mappings: MAPPINGS});
+      const webChecks = plan.steps.find((step) => step.name.startsWith("demo-web-checks"));
+      expect(webChecks?.command).toContain("bun test scripts/demo/");
+      expect(webChecks?.command).toContain("bun run export");
+      // The whole stable catalog, not one component.
+      expect(webChecks?.command).toContain("bun run demo:web-checks");
+      expect(webChecks?.command).toContain("bun run demo:snapshots:compare");
+      expect(webChecks?.command).not.toContain("--only");
+    }
   });
 
   it("fingerprints untracked file contents for the rulesync drift check", () => {

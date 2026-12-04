@@ -965,6 +965,7 @@ describe("Harness ownership tree", () => {
           agents: new Map(),
           controllers: new Map(),
           definitions: new Map(definitions.map((definition) => [definition.key, definition])),
+          docs: new Map(),
           extensions: new Map(),
           models,
           wake: () => {

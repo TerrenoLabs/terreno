@@ -37,15 +37,29 @@ export const SignatureFieldConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Basic Signature Field": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+        {action: "expectText", value: "Clear"},
+      ],
       render: () => <SignatureFieldDemo />,
     },
     "Completed Signature Field": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+      ],
       render: () => <SignatureFieldDemoCompleted />,
     },
     "Signature Field Disabled": {
+      interactions: [
+        {action: "expectText", value: "Complete form before signing"},
+      ],
       render: () => <SignatureFieldDemoDisabled />,
     },
     "Error Signature Field": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+        {action: "expectText", value: "Clear"},
+      ],
       render: () => <SignatureFieldDemoWithError />,
     },
   },

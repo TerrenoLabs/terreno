@@ -45,7 +45,7 @@ style). The human picked stop-then-new-turn (D1).
 
 Tracer: T1 — `POST /gpt/prompt {interrupt: true}` against a turn that is mid-stream on the same server.
 E2E: 3 specs (browser) in `example-frontend/e2e/ai-chat.spec.ts`, written in T6.
-Regression: NATIVE-new-1 → docs/regression/ui-native.md (layout + keyboard on phones).
+Regression: NATIVE-005 (planned as NATIVE-new-1) → docs/regression/ui-native.md (layout + keyboard on phones).
 User guide: update `docs/user-guide/ai/chat.md` (T6).
 Design: None — no canvas; small composer change, ASCII sketch in `## Design`.
 Out of scope: Flourish wiring of Send now (X6), plain Stop button, persisted queue, editing queued items, mid-turn injection (see Expansions).
@@ -66,7 +66,7 @@ Destination: NATIVE → docs/regression/ui-native.md
 
 | ID | Case | Steps | Expected | Platforms | Automated by | Added |
 | --- | --- | --- | --- | --- | --- | --- |
-| NATIVE-new-1 | Queue and Send now on a phone | Signed in on a phone, open AI chat, send a prompt that gives a long reply; while it streams type "shorter please" and tap Queue, then type "stop" and tap Send now | Keyboard stays open while typing during the reply; the queued line shows above the composer; Send now stops the reply with "Stopped" under it and a new reply starts; Queue and Send now both fit beside the input without wrapping | iOS, Android | E1, E2 (web logic); layout and keyboard manual | gpt-chat-steering |
+| NATIVE-005 | Queue and Send now on a phone | Signed in on a phone, open AI chat, send a prompt that gives a long reply; while it streams type "shorter please" and tap Queue, then type "stop" and tap Send now | Keyboard stays open while typing during the reply; the queued line shows above the composer; Send now stops the reply with "Stopped" under it and a new reply starts; Queue and Send now sit on their own row under the input, which keeps its full width (plan edit: at 390px they left the input 0px wide beside it) | iOS, Android | E1, E2 (web logic); layout and keyboard manual | gpt-chat-steering |
 
 ## User guide
 

@@ -8,7 +8,7 @@ import {GptHistory} from "../models/gptHistory";
 export const INTERRUPTED_TOOL_RESULT = {cancelled: true, reason: "interrupted"} as const;
 
 /** How long an interrupting prompt waits for the stopped turn to save, by default. */
-export const DEFAULT_INTERRUPT_WAIT_MS = 10_000;
+const DEFAULT_INTERRUPT_WAIT_MS = 10_000;
 
 /** How often an interrupting prompt checks whether the stopped turn has saved, by default: the
  * resume stream's poll interval. A turn on this instance resolves the wait directly. */

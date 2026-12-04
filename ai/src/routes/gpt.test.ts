@@ -66,7 +66,7 @@ import {
   terrenoUserModel,
   UserModel,
 } from "../tests/helpers";
-import type {GptHistoryDocument} from "../types";
+import type {GptHistoryDocument, GptRouteOptions} from "../types";
 import {addGptRoutes} from "./gpt";
 import {addGptHistoryRoutes} from "./gptHistories";
 
@@ -3968,6 +3968,111 @@ describe("/gpt/prompt interrupt", () => {
       {text: STOP_PROMPT, type: "user"},
       {status: "complete", text: B_REPLY, type: "assistant"},
     ]);
+  });
+
+  it("stops a turn still in setup (uploading an attachment) when Send now arrives", async () => {
+    const uploadStarted = deferred();
+    const uploadRelease = deferred();
+    const fileStorageService = {
+      getSignedUrl: async (_key: string): Promise<string> => "data:image/png;base64,AA==",
+      upload: async ({filename, mimeType}: {filename: string; mimeType: string}) => {
+        uploadStarted.resolve();
+        await uploadRelease.promise;
+        return {
+          filename,
+          gcsKey: `uploads/${filename}`,
+          id: "file-1",
+          mimeType,
+          url: "data:image/png;base64,AA==",
+        };
+      },
+    } as unknown as GptRouteOptions["fileStorageService"];
+    // Turn A may still reach the model with its signal already aborted, so every step is B's.
+    const model = createScriptedModel({steps: [textStep(B_REPLY), textStep(B_REPLY)]});
+    const agent = await authAsUser(buildApp({asks: true, fileStorageService, model}), "notAdmin");
+    const [user] = await UserModel.find({email: "notAdmin@example.com"});
+    const existing = await GptHistory.create({
+      prompts: [
+        {text: "Hello", type: "user"},
+        {status: "complete", text: "Hi there", type: "assistant"},
+      ],
+      title: "Greeting",
+      userId: user._id,
+    });
+    const historyId = existing._id.toString();
+    const first = streamPrompt(agent, {
+      attachments: [{mimeType: "image/png", type: "image", url: "data:image/png;base64,AA=="}],
+      historyId,
+      prompt: FIRST_PROMPT,
+    });
+    await uploadStarted.promise;
+
+    const second = streamPrompt(agent, {historyId, interrupt: true, prompt: STOP_PROMPT});
+    // Turn B is waiting on turn A, which is still uploading; let the upload finish.
+    await sleep(100);
+    uploadRelease.resolve();
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    expectInterruptedEnd(firstResult.events, historyId);
+    expect(secondResult.events.at(-1)).toMatchObject({done: true, historyId});
+    expect(await storedRows(historyId)).toMatchObject([
+      {text: "Hello", type: "user"},
+      {text: "Hi there", type: "assistant"},
+      {text: FIRST_PROMPT, type: "user"},
+      {status: "interrupted", text: "", type: "assistant"},
+      {text: STOP_PROMPT, type: "user"},
+      {status: "complete", text: B_REPLY, type: "assistant"},
+    ]);
+  });
+
+  it("saves a reply as interrupted when the stop lands after the model finished but before the save", async () => {
+    const invalidBlocks = "v: 1\nblocks:\n  - type: not_a_block\n";
+    const model = createScriptedModel({steps: [textStep(invalidBlocks)]});
+    const repairStarted = deferred();
+    const repairRelease = deferred();
+    model.doGenerate.mockImplementation(async () => {
+      repairStarted.resolve();
+      await repairRelease.promise;
+      return {
+        content: [{text: invalidBlocks, type: "text" as const}],
+        finishReason: "stop" as const,
+        usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+      };
+    });
+    const agent = await authAsUser(
+      buildApp({asks: true, model, uiBlocks: {repair: true}}),
+      "notAdmin"
+    );
+    const [user] = await UserModel.find({email: "notAdmin@example.com"});
+    const existing = await GptHistory.create({
+      prompts: [
+        {text: "Hello", type: "user"},
+        {status: "complete", text: "Hi there", type: "assistant"},
+      ],
+      title: "Greeting",
+      userId: user._id,
+    });
+    const historyId = existing._id.toString();
+    const first = streamPrompt(agent, {historyId, prompt: FIRST_PROMPT});
+    await repairStarted.promise;
+
+    // Another instance asks to stop the reply while this turn is repairing its finished document.
+    await GptHistory.updateOne(
+      {_id: historyId, "prompts.status": "streaming"},
+      {$set: {"prompts.$.interruptRequested": true}}
+    );
+    repairRelease.resolve();
+    const firstResult = await first;
+
+    expectInterruptedEnd(firstResult.events, historyId);
+    const rows = await storedRows(historyId);
+    expect(rows.slice(0, 3)).toMatchObject([
+      {text: "Hello", type: "user"},
+      {text: "Hi there", type: "assistant"},
+      {text: FIRST_PROMPT, type: "user"},
+    ]);
+    expect(rows[3]).toMatchObject({status: "interrupted", type: "assistant"});
+    expect(rows).toHaveLength(4);
   });
 
   it("drops a late finish of a reply that was already saved as interrupted", async () => {

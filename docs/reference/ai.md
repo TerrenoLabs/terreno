@@ -416,11 +416,16 @@ conversation is still streaming:
 1. It sets `interruptRequested: true` on the streaming reply row (403 for another user's
    history, like any prompt).
 2. A turn running on the same server instance is aborted at once, even before its reply row is
-   saved: its `AbortSignal` reaches the model call and each host tool's `execute` options. A turn
+   saved, and even while it is still loading the history or uploading attachments: its
+   `AbortSignal` reaches the model call and each host tool's `execute` options. A turn on an
+   existing conversation counts as running from the moment its own interrupt (if any) is done; a
+   new conversation's first turn counts once it has an id. A turn
    on another instance checks its reply row on every persist tick (`streamPersistIntervalMs`,
    default 1 second), also while a tool runs and no text arrives, and aborts itself when the
    row has `interruptRequested` or is no longer `streaming`. Its partial-text writes only touch a
-   reply that is still open, so they never overwrite an interrupted reply.
+   reply that is still open, so they never overwrite an interrupted reply. The same holds for the
+   write that finishes the reply: a stop requested after the model finished but before the reply
+   was saved still saves it as `interrupted`, not `complete`.
 3. The stopped turn saves the text it had streamed with `status: "interrupted"`, gives every
    host tool call it left without a result a tool-result row
    `{cancelled: true, reason: "interrupted"}`, logs its `AIRequest` with

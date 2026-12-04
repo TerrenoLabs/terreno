@@ -74,6 +74,37 @@ describe("interruptRunningTurn", () => {
     });
   });
 
+  it("aborts every turn running here for the conversation, and unregisters each on its own", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const {historyId} = await seedStreamingHistory(userId);
+    const streaming = new AbortController();
+    const inSetup = new AbortController();
+    const unregisterStreaming = registerRunningTurn({
+      controller: streaming,
+      historyId,
+      streamId: "s1",
+    });
+    const unregisterInSetup = registerRunningTurn({controller: inSetup, historyId, streamId: "s2"});
+    streaming.signal.addEventListener("abort", () => {
+      void GptHistory.updateOne(
+        {_id: historyId, "prompts.streamId": "s1"},
+        {$set: {"prompts.$.status": "interrupted"}}
+      ).then(unregisterStreaming);
+    });
+    inSetup.signal.addEventListener("abort", unregisterInSetup);
+
+    await interruptRunningTurn({historyId, pollIntervalMs: 10, userId, waitMs: 2000});
+
+    expect(streaming.signal.aborted).toBe(true);
+    expect(inSetup.signal.aborted).toBe(true);
+    // Both turns unregistered, so a later interrupt finds nothing running here.
+    const later = new AbortController();
+    const unregisterLater = registerRunningTurn({controller: later, historyId, streamId: "s3"});
+    unregisterLater();
+    await interruptRunningTurn({historyId, pollIntervalMs: 10, userId, waitMs: 100});
+    expect(later.signal.aborted).toBe(false);
+  });
+
   it("does nothing when no reply is streaming", async () => {
     const userId = new mongoose.Types.ObjectId();
     const history = await GptHistory.create({

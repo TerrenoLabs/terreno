@@ -24,9 +24,10 @@ interface RunningTurn {
 /**
  * Turns running in this process, by conversation id. An interrupt for a turn here aborts it at
  * once, even before its reply row is saved; a turn on another instance notices the request on
- * its next persist tick.
+ * its next persist tick. A conversation can hold more than one turn (a request still in setup
+ * beside one that streams), so each id keeps a set and an interrupt stops them all.
  */
-const runningTurns = new Map<string, RunningTurn>();
+const runningTurns = new Map<string, Set<RunningTurn>>();
 
 /** Registers a running turn so an interrupt on this instance can abort it without waiting. */
 export const registerRunningTurn = ({
@@ -43,9 +44,12 @@ export const registerRunningTurn = ({
     resolveFinished = resolve;
   });
   const turn = {controller, finished, streamId};
-  runningTurns.set(historyId, turn);
+  const turns = runningTurns.get(historyId) ?? new Set<RunningTurn>();
+  turns.add(turn);
+  runningTurns.set(historyId, turns);
   return (): void => {
-    if (runningTurns.get(historyId) === turn) {
+    turns.delete(turn);
+    if (turns.size === 0 && runningTurns.get(historyId) === turns) {
       runningTurns.delete(historyId);
     }
     resolveFinished?.();
@@ -134,9 +138,9 @@ export const interruptRunningTurn = async ({
   if (history.userId.toString() !== userId?.toString()) {
     throw new APIError({status: 403, title: "Not authorized to access this history"});
   }
-  const local = runningTurns.get(historyId);
+  const locals = [...(runningTurns.get(historyId) ?? [])];
   const reply = history.prompts.findLast((p) => p.status === "streaming");
-  const streamId = reply?.streamId ?? local?.streamId;
+  const streamId = reply?.streamId ?? locals[0]?.streamId;
   if (!streamId) {
     return;
   }
@@ -144,12 +148,12 @@ export const interruptRunningTurn = async ({
     {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
     {$set: {"prompts.$.interruptRequested": true}}
   );
-  if (local) {
+  for (const local of locals) {
     local.controller.abort();
   }
   const deadline = DateTime.now().plus({milliseconds: waitMs});
-  if (local) {
-    await Promise.race([local.finished, sleep(waitMs)]);
+  if (locals.length > 0) {
+    await Promise.race([Promise.all(locals.map((local) => local.finished)), sleep(waitMs)]);
   }
   while (DateTime.now() < deadline && (await isStillStreaming(historyId, streamId))) {
     await sleep(pollIntervalMs);

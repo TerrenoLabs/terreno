@@ -1808,11 +1808,17 @@ export const runChatTurn = async (args: ChatTurnArgs): Promise<void> => {
   const abortController = new AbortController();
   const streamId = randomUUID();
   let unregisterTurn: (() => void) | undefined;
+  let registeredHistoryId: string | undefined;
   try {
     await runRegisteredTurn({
       ...args,
       abortController,
       onHistory: (historyId) => {
+        if (registeredHistoryId === historyId) {
+          return;
+        }
+        unregisterTurn?.();
+        registeredHistoryId = historyId;
         unregisterTurn = registerRunningTurn({controller: abortController, historyId, streamId});
       },
       streamId,
@@ -1876,6 +1882,12 @@ const runRegisteredTurn = async ({
       userId,
       waitMs: options.interruptWaitMs,
     });
+  }
+  // An existing conversation registers before setup (history load, attachment upload), so Send
+  // now during setup stops this turn too. It registers after its own interrupt, which would
+  // otherwise stop itself. A new conversation registers once it has an id.
+  if (typeof body.historyId === "string" && /^[0-9a-fA-F]{24}$/.test(body.historyId)) {
+    onHistory(body.historyId);
   }
 
   const turn = await startTurn({aiService, askAnswer, body, options, req, userId});
@@ -2007,6 +2019,20 @@ const runRegisteredTurn = async ({
     );
     return removed.modifiedCount > 0;
   };
+  // The reply row while it streams and no one has asked to stop it. Writes that finish the reply
+  // filter on this, so a stop requested at any point before they land wins over completion.
+  const openReply = (): {
+    _id: mongoose.Types.ObjectId;
+    prompts: {$elemMatch: {interruptRequested: {$ne: true}; status: "streaming"; streamId: string}};
+  } => ({
+    _id: history._id,
+    prompts: {$elemMatch: {interruptRequested: {$ne: true}, status: "streaming", streamId}},
+  });
+  const isInterruptPending = async (): Promise<boolean> =>
+    (await GptHistory.exists({
+      _id: history._id,
+      prompts: {$elemMatch: {interruptRequested: true, status: "streaming", streamId}},
+    })) !== null;
 
   // Open before the model runs so a failure that yields no part is still an SSE error.
   // The reply row is saved on the first part, after concurrent turns have loaded this history.
@@ -2047,10 +2073,6 @@ const runRegisteredTurn = async ({
       // Every tick also checks for an interrupt from another instance, even while a tool runs and
       // no text arrives. A reply that is no longer open (flagged, or saved elsewhere) stops this
       // turn, and its stored text is left alone.
-      const openReply = {
-        _id: history._id,
-        prompts: {$elemMatch: {interruptRequested: {$ne: true}, status: "streaming", streamId}},
-      };
       isTickInFlight = true;
       persistQueue = persistQueue
         .then(async () => {
@@ -2059,11 +2081,11 @@ const runRegisteredTurn = async ({
           }
           const isOpen = shouldWrite
             ? (
-                await GptHistory.updateOne(openReply, {
+                await GptHistory.updateOne(openReply(), {
                   $set: {"prompts.$.text": text, updated: DateTime.now().toJSDate()},
                 })
               ).matchedCount > 0
-            : (await GptHistory.exists(openReply)) !== null;
+            : (await GptHistory.exists(openReply())) !== null;
           if (!isOpen) {
             logger.debug("Stopping a turn whose reply was interrupted", {
               historyId: history._id.toString(),
@@ -2139,7 +2161,7 @@ const runRegisteredTurn = async ({
     try {
       if (isSaved) {
         const partial = record.streamingText;
-        let isReplyOpen = true;
+        let isReplyOpen: boolean;
         if (partial) {
           const updated = await GptHistory.updateOne(
             {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
@@ -2394,24 +2416,30 @@ const runRegisteredTurn = async ({
     const [onlyRow] = finalRows;
     const replacesPlaceholder =
       finalRows.length === 1 && onlyRow?.type === "assistant" && onlyRow.streamId === streamId;
+    let isReplyOpen: boolean;
     if (replacesPlaceholder) {
-      await GptHistory.updateOne(
-        {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
-        {
-          $set: {
-            "prompts.$.model": onlyRow.model,
-            "prompts.$.status": "complete",
-            "prompts.$.text": onlyRow.text,
-            ...(onlyRow.content ? {"prompts.$.content": onlyRow.content} : {}),
-            updated: DateTime.now().toJSDate(),
-          },
-        }
-      );
+      const completed = await GptHistory.updateOne(openReply(), {
+        $set: {
+          "prompts.$.model": onlyRow.model,
+          "prompts.$.status": "complete",
+          "prompts.$.text": onlyRow.text,
+          ...(onlyRow.content ? {"prompts.$.content": onlyRow.content} : {}),
+          updated: DateTime.now().toJSDate(),
+        },
+      });
+      isReplyOpen = completed.modifiedCount > 0;
     } else {
-      const isReplyOpen = await removeStreamingPlaceholder();
+      const removed = await GptHistory.updateOne(openReply(), {$pull: {prompts: {streamId}}});
+      isReplyOpen = removed.modifiedCount > 0;
       if (isReplyOpen && finalRows.length > 0) {
         await saveRows(finalRows);
       }
+    }
+    // Send now landed after the model finished but before the reply was saved: the user asked to
+    // stop it, so it is saved as interrupted rather than complete.
+    if (!isReplyOpen && (await isInterruptPending())) {
+      await endInterruptedTurn();
+      return;
     }
     unclaimedAsk = ask;
     const isPaused = ask

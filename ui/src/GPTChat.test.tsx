@@ -2440,6 +2440,38 @@ describe("GPTChat send now and stopped replies", () => {
     assert.isFalse(isDisabled(utils.getByTestId("gpt-send-now")));
   });
 
+  it("disables Send now while a new chat streams before it has an id", () => {
+    const utils = renderWithTheme(
+      chat({currentHistoryId: undefined, isStreaming: true, onSendNow: () => {}})
+    );
+    fireEvent.changeText(utils.getByTestId("gpt-input"), "x");
+
+    assert.isTrue(isDisabled(utils.getByTestId("gpt-send-now")));
+  });
+
+  it("puts Send now and Queue on their own row under the input below the desktop width", () => {
+    const utils = renderWithTheme(chat({isStreaming: true, onSendNow: () => {}}));
+    const row = utils.getByTestId("gpt-composer-actions");
+
+    assert.isOk(within(row).getByTestId("gpt-send-now"));
+    assert.isOk(within(row).getByTestId("gpt-submit"));
+  });
+
+  it("keeps Send now and Queue beside the input at desktop width", () => {
+    const setWindow = useWindowDimensions as (() => ScaledSize) & {
+      mockImplementation: (impl: () => ScaledSize) => void;
+    };
+    setWindow.mockImplementation(() => ({fontScale: 1, height: 900, scale: 2, width: 1280}));
+    try {
+      const utils = renderWithTheme(chat({isStreaming: true, onSendNow: () => {}}));
+
+      assert.isNull(utils.queryByTestId("gpt-composer-actions"));
+      assert.isOk(utils.getByTestId("gpt-send-now"));
+    } finally {
+      setWindow.mockImplementation(() => ({fontScale: 1, height: 812, scale: 2, width: 375}));
+    }
+  });
+
   it("renders no Send now while streaming without onSendNow", () => {
     const utils = renderWithTheme(chat({isStreaming: true}));
 

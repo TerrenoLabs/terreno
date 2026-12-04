@@ -790,11 +790,15 @@ items joined by a blank line (`"\n\n"`). The queue holds instead, with a line sa
 (`gpt-queue-held`), when the reply ended on a pending ask or the host passes
 `lastTurnFailed`. A held queue stays held, even across the turn that answers the ask, until
 the user presses **Send**. Send then sends the queue plus any typed text as one prompt. The
-queue lives in memory only: it is cleared when `currentHistoryId` changes or **New chat** is
-pressed.
+queue lives in memory only: it is cleared when `currentHistoryId` changes from one conversation
+to another or **New chat** is pressed. It is kept when a new chat gets its first id (the id goes
+from unset to set).
 
 Pass `onSendNow` to show **Send now** (`gpt-send-now`) beside the submit button during a reply
-and beside a held queue. It is disabled while the input and queue are both empty. Pressing it
+and beside a held queue. It is disabled while the input and queue are both empty, and while a
+new chat's first reply streams before `currentHistoryId` is set (the server stops a reply by its
+conversation id). Below the desktop width (`isSupportedDesktopWidth`), Send now and Queue move to
+their own row under the input (`gpt-composer-actions`) so the input keeps its width. Pressing it
 calls `onSendNow` once with the queued items, then the input text, joined by a blank line, and
 clears both, so the end of the reply sends nothing more. The host stops the running reply (for
 `@terreno/ai`, post the prompt with `interrupt: true`) and marks the partial reply

@@ -42,6 +42,7 @@ import {IconButton} from "./IconButton";
 import {LabeledCheckBox} from "./LabeledCheckBox";
 import {MarkdownView} from "./MarkdownView";
 import {Modal} from "./Modal";
+import {isSupportedDesktopWidth} from "./ResponsiveBreakpoint";
 import {SelectField} from "./SelectField";
 import {Spinner} from "./Spinner";
 import {Text} from "./Text";
@@ -1897,6 +1898,38 @@ export const GPTChat = ({
   }, [clearQueue, inputValue, onSendNow, queue]);
 
   const isSendNowVisible = Boolean(onSendNow) && (isStreaming || queueHoldReason !== null);
+  // A new chat has no id until its first reply starts, and the server can only stop a turn it can
+  // find by id, so Send now waits for the id rather than starting a second conversation.
+  const isSendNowBlocked = isStreaming && !currentHistoryId;
+  const {width: windowWidth} = useWindowDimensions();
+  // Below the desktop floor, Send now and Queue beside the input leave it no room to type, so
+  // they move to their own row under it.
+  const hasActionRow = isSendNowVisible && !isSupportedDesktopWidth({width: windowWidth});
+  const composerActions = (
+    <>
+      {isSendNowVisible ? (
+        <Box justifyContent="center" testID="gpt-composer-send-now">
+          <Button
+            disabled={(!inputValue.trim() && queue.length === 0) || isSendNowBlocked}
+            iconName="forward"
+            onClick={handleSendNow}
+            testID="gpt-send-now"
+            text="Send now"
+            variant="outline"
+          />
+        </Box>
+      ) : null}
+      <Box justifyContent="center" testID="gpt-composer-send">
+        <Button
+          disabled={!inputValue.trim() && (isStreaming || queue.length === 0)}
+          iconName="paper-plane"
+          onClick={handleSubmit}
+          testID="gpt-submit"
+          text={isStreaming ? "Queue" : "Send"}
+        />
+      </Box>
+    </>
+  );
 
   // On web: Enter sends, Shift+Enter inserts a new line
   const handleSubmitRef = useRef(handleSubmit);
@@ -2250,28 +2283,13 @@ export const GPTChat = ({
                 value={inputValue}
               />
             </Box>
-            {isSendNowVisible ? (
-              <Box justifyContent="center" testID="gpt-composer-send-now">
-                <Button
-                  disabled={!inputValue.trim() && queue.length === 0}
-                  iconName="forward"
-                  onClick={handleSendNow}
-                  testID="gpt-send-now"
-                  text="Send now"
-                  variant="outline"
-                />
-              </Box>
-            ) : null}
-            <Box justifyContent="center" testID="gpt-composer-send">
-              <Button
-                disabled={!inputValue.trim() && (isStreaming || queue.length === 0)}
-                iconName="paper-plane"
-                onClick={handleSubmit}
-                testID="gpt-submit"
-                text={isStreaming ? "Queue" : "Send"}
-              />
-            </Box>
+            {hasActionRow ? null : composerActions}
           </Box>
+          {hasActionRow ? (
+            <Box direction="row" gap={2} justifyContent="end" testID="gpt-composer-actions">
+              {composerActions}
+            </Box>
+          ) : null}
         </Box>
       </Box>
 

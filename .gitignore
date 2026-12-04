@@ -90,3 +90,6 @@ demo/chart-visual-output/
 
 # Vercel CLI link and build output (credential-bearing; never commit)
 .vercel
+
+# Graphics from `bun run graphic` (example-backend)
+.graphics/

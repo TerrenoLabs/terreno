@@ -75,18 +75,24 @@ const getGoogleModule = (): GoogleModule | undefined => {
 };
 
 const DEFAULT_MODEL = "gemini-3.8-flash";
+/** Nano Banana Pro on Vertex, where allow-lists name it. */
 const VERTEX_IMAGE_MODEL = "gemini-3-pro-image";
+/** Nano Banana 2.1, Google's default image model on the Gemini Developer API. */
+const GEMINI_IMAGE_MODEL = "gemini-nano-banana-2.1";
 
 /**
- * Curated fallback chat models (Gemini 3 family), used only when the live Google model listing cannot be retrieved
- * (no provider/API key configured, or the request failed). Kept to current Gemini 3
- * models so the picker never offers retired models.
+ * Curated fallback chat models, used only when the live Google model listing cannot be retrieved
+ * (no provider/API key configured, or the request failed). Kept to current Gemini 4 and 3 models,
+ * plus Nano Banana for image replies, so the picker never offers retired models.
  */
 const DEFAULT_CHAT_MODEL_IDS = [
   "gemini-3.8-flash",
+  "gemini-4-neon",
+  // Google deprecated Argon: from 2026-12-15 requests to it route to gemini-4-carbon.
+  "gemini-4-argon",
   "gemini-3.5-flash-lite",
   "gemini-3.1-pro-preview",
-  "gemini-3-pro-image",
+  GEMINI_IMAGE_MODEL,
 ];
 
 interface SelectableModel {
@@ -565,7 +571,7 @@ const createImageModel = (apiKey?: string) => {
     throw new APIError({status: 500, title: "No API key available for image generation."});
   }
   const provider = google.createGoogleGenerativeAI({apiKey: effectiveKey});
-  return provider.image(VERTEX_IMAGE_MODEL);
+  return provider.image(GEMINI_IMAGE_MODEL);
 };
 
 const GENERATE_IMAGE_DESCRIPTION =

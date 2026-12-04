@@ -75,6 +75,7 @@ Problem-oriented, practical steps. Use these when you know what you want to do.
 - [Validate a block document locally](agent-ui-blocks.md) — `terreno-blocks validate` for a whole-reply YAML document
 - [Add a stepper callback](agent-ui-blocks.md#add-a-stepper-callback) — `scaleStepperHostAction` or your own `handles: "stepper"` action; checklist ticks, copy buttons, the `richBlocks: false` opt-out, and the `blocks:smoke` model check are on the same page
 - [Give the agent photos](agent-ui-blocks.md#give-the-agent-photos) — Generate a stored photo library once and let the agent cite it with `findPhotos`
+- [Generate and iterate on a graphic](generate-graphics.md) — `bun run graphic`: Gemini 4 Neon directs and critiques, Nano Banana 2.1 draws and edits
 
 ## Admin
 

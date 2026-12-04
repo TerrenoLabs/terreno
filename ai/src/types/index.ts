@@ -163,6 +163,8 @@ export type GptHistoryPendingAsk = Ask & GptHistoryPendingAskState;
  * histories configure `idFormats: {"gpt/histories": "objectId"}`.
  */
 export interface GptHistoryDocument extends mongoose.Document<mongoose.Types.ObjectId> {
+  /** Harness conversation that runs this chat; `prompts` projects its transcript. */
+  conversationId?: mongoose.Types.ObjectId;
   created: Date;
   deleted: boolean;
   pendingAsk?: GptHistoryPendingAsk;
@@ -430,6 +432,11 @@ export interface GptRouteOptions {
    * routes are unchanged.
    */
   asks?: boolean | AsksOptions;
+  /**
+   * Run `/gpt/prompt` on the durable agent harness instead of the in-request engine. Open it
+   * with `commitWriters: [projectGptHistory]` and an agent named `terreno.gpt.chat`.
+   */
+  harness?: import("../harness/harness").Harness;
   /** Factory to create a LanguageModel from a per-request API key (x-ai-api-key header). */
   createModelFn?: (apiKey: string, modelId?: string) => import("ai").LanguageModel;
   /** Factory to create a LanguageModel on the server side without a per-request key (e.g. Vertex AI with ADC). Used for model switching when no x-ai-api-key header is present. Returns undefined if no provider is configured (falls through to demo mode). */

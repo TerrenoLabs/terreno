@@ -150,7 +150,8 @@ The `task` view passed to `run`: `{id, name, version, input, state, phase, attem
 | `mayApprove({approval, user, method?})` | Whether `user` passes the approval's approvers. `method` defaults to `"update"`. |
 | `approvableApprovals({user})` | Pending, unexpired approvals of live tasks that `user` may approve, oldest first. |
 | `sendEvent(id, event, payload?, {requestId?})` | Store an event in the task's inbox and wake the task when it waits on it. Works without a running runner. See [Events, waits, and sleep](#events-waits-and-sleep). |
-| `createConversation({agent, userId?})` | Start a conversation with a registered agent. See [Conversations](#conversations). |
+| `agent(name)` | A registered agent by name, or `undefined`. |
+| `createConversation({agent, model?, userId?})` | Start a conversation with a registered agent; `model` replaces the agent's model in the conversation's snapshot. See [Conversations](#conversations). |
 | `conversation(id)` | Load a conversation handle. Throws when it does not exist. |
 | `waitForTask(id, {timeout?, pollInterval?})` | Polls Mongo until the task is `completed`, `failed`, or `aborted`. An `interrupted` task is not terminal, so the wait times out unless someone resolves it. Defaults: 30 s timeout, 50 ms poll. Throws on timeout with the current status. |
 
@@ -189,6 +190,7 @@ prompt.
 | --- | --- | --- |
 | `registry` | `Array<task definition \| agent>` | Every `defineTask` definition (and version) and every `defineAgent` agent this process uses. The built-in `terreno.agent.turn@1` and `terreno.agent.tool@1` are always added. |
 | `models` | `({provider, modelId}) => LanguageModel` | Resolves an agent's model refs to Vercel AI SDK models. Required when `registry` lists an agent. |
+| `commitWriters` | `Array<({conversationId, messages, session}) => Promise<void>>` | Run inside every commit that inserts conversation messages, in that commit's transaction and after the rows are inserted. A throw aborts the whole commit (no message, event, or task change). See [Chat on the harness](#chat-on-the-harness). |
 | `env` | `ExecutionEnv` | Handed to phases as `rt.env` and to tools as `api.env`. Optional. |
 | `priceMap` | `Record<modelId, {inputPerMTok, outputPerMTok}>` | Prices LLM spans (`usage.costUsd`). Defaults to the registered `ObservabilityApp`'s `priceMap`, read at call time. |
 | `runner` | `HarnessRunner` | Default `new InProcessRunner()`. For many instances, `JobsRunner` (see [JobsRunner](#jobsrunner)). |
@@ -1328,6 +1330,43 @@ New event types (conversation stream unless noted; full table in [Event types](#
 | `context.reset` | `{boundarySeq}`, with the reset boundary |
 | `conversation.forked` | `{atSeq, childId}`, on the parent's stream |
 | `doc.updated` | `{kind, scopeId, seq}`, on the stream of the document's scope |
+
+## Chat on the harness
+
+`AiApp({harness})` (or `addGptRoutes(router, {harness, ...})`) runs `POST /gpt/prompt` on a
+`Harness` instead of the in-request engine. Without `harness`, nothing changes. Open the harness
+with the projector and an agent named `terreno.gpt.chat`:
+
+```typescript
+import {GPT_CHAT_AGENT_NAME, projectGptHistory} from "@terreno/ai";
+import {defineAgent, Harness} from "@terreno/ai/harness";
+
+const chatAgent = defineAgent({
+  context: {compactionModel: model},
+  instructions: "You are a helpful chat agent.",
+  model,
+  name: GPT_CHAT_AGENT_NAME,
+});
+const harness = await Harness.open({
+  commitWriters: [projectGptHistory],
+  models: resolveModel,
+  registry: [chatAgent],
+});
+await harness.start();
+```
+
+| Behavior | Detail |
+| --- | --- |
+| Request | Same body. This phase runs plain text turns: `askResponse`, `attachments` and `interrupt` answer 400. `model` replaces the agent's model id for a new chat. `x-request-id` is the turn's idempotency key. |
+| New chat | Creates a `HarnessConversation` (owner `userId`, agent `terreno.gpt.chat`) and a `GptHistory` whose `conversationId` points at it, then submits the prompt. |
+| Frames | `{started, historyId, streamId}` (`streamId` is the turn task id), `{text}` per `delta`, `{replace: "text", text}` when the committed reply differs from the streamed text, `{error}` for a failed turn, then `{done, historyId, title}`. Every frame carries an `id:` line holding its event `seq`. A commit that fails ends the stream with `{error}` and no `done`. |
+| Errors before the stream | 400 bad body, 404 unknown history, 403 another user's history, 409 `history-not-migrated` (a history with `prompts` and no `conversationId`). |
+| `GptHistory.conversationId` | ObjectId, sparse index. A history with it runs on the harness; the legacy engine ignores it. |
+
+`projectGptHistory` keeps `GptHistory.prompts` a projection of the transcript. Per commit it
+`$push`es only the rows that commit adds (`{type, text, status, model, traceId, streamId}`), in the
+commit's transaction, so a rating or read position keeps its index. Compaction boundaries and
+recorded system prompts are never projected. Tool calls and results are not projected yet.
 
 ## The agent turn task
 

@@ -7,12 +7,14 @@ import type {
   HarnessAbortOptions,
   HarnessAgentDefinition,
   HarnessApprovalDocument,
+  HarnessCommitWriter,
   HarnessCreateTaskOptions,
   HarnessDecideApprovalOptions,
   HarnessDocDefinition,
   HarnessExtensionDefinition,
   HarnessInboxEventDocument,
   HarnessLeaseSettings,
+  HarnessModelRef,
   HarnessModelResolver,
   HarnessResolveInterruptedOptions,
   HarnessRunner,
@@ -105,6 +107,7 @@ export type {
   HarnessChildOutcome,
   HarnessChildTaskOptions,
   HarnessCommit,
+  HarnessCommitWriter,
   HarnessConversationAgent,
   HarnessConversationDocument,
   HarnessConversationStatus,
@@ -257,6 +260,12 @@ export {
 export {HarnessSubagentError} from "./subagent";
 
 export interface HarnessOpenOptions {
+  /**
+   * Run inside every commit that inserts conversation messages (user, assistant and tool
+   * rows, boundaries), in that commit's transaction. A throw aborts the whole commit. Used
+   * to keep a projection (such as a chat history) in step with the transcript.
+   */
+  commitWriters?: ReadonlyArray<HarnessCommitWriter>;
   /** Handed to phases as `rt.env` and to tools as `api.env` (interface only in Phase 1). */
   env?: ExecutionEnv;
   /**
@@ -407,6 +416,7 @@ export class Harness {
     }
     const models: HarnessModels = {
       approval: registerHarnessApproval(),
+      commitWriters: options.commitWriters,
       conversation: registerHarnessConversation(),
       doc: registerHarnessDoc(),
       docVersion: registerHarnessDocVersion(),
@@ -438,7 +448,8 @@ export class Harness {
       agentTasks.tool as unknown as AnyHarnessTaskDefinition,
     ]);
     // Transactions cannot create collections or indexes on every server version.
-    await Promise.all(Object.values(models).map((model) => model.init()));
+    const {commitWriters: _commitWriters, ...modelsToInit} = models;
+    await Promise.all(Object.values(modelsToInit).map((model) => model.init()));
     return new Harness({
       agents,
       agentTasks,
@@ -741,10 +752,13 @@ export class Harness {
   async createConversation({
     agent,
     extensions,
+    model,
     userId,
   }: {
     agent: HarnessAgentDefinition;
     extensions?: ReadonlyArray<HarnessExtensionDefinition | string>;
+    /** Replaces the agent's model in this conversation's snapshot. */
+    model?: HarnessModelRef;
     userId?: mongoose.Types.ObjectId | string;
   }): Promise<HarnessConversationHandle> {
     if (this.agents.get(agent?.name) !== agent) {
@@ -768,8 +782,15 @@ export class Harness {
         });
       }
     }
+    const snapshot = conversationAgentSnapshot({
+      agent,
+      extensionNames,
+      extensions: this.extensions,
+    });
     const document = await this.models.conversation.create({
-      agent: conversationAgentSnapshot({agent, extensionNames, extensions: this.extensions}),
+      agent: model
+        ? {...snapshot, model: {modelId: model.modelId, provider: model.provider}}
+        : snapshot,
       ownership: {kind: "root"},
       userId,
     });
@@ -807,6 +828,11 @@ export class Harness {
     options: {reason: string; toSeq: number; userId: string}
   ): Promise<T> {
     return rewindDocument({definition, docs: this.docs, models: this.models, options, scopeId});
+  }
+
+  /** A registered agent by name, or undefined when the registry does not list it. */
+  agent(name: string): HarnessAgentDefinition | undefined {
+    return this.agents.get(name);
   }
 
   /** Load a conversation. Throws when it does not exist. */

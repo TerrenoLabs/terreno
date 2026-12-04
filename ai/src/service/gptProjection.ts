@@ -1,0 +1,104 @@
+import type mongoose from "mongoose";
+
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessTask} from "../harness/models/harnessTask";
+import {GptHistory} from "../models/gptHistory";
+import type {HarnessCommitWriter, HarnessMessageDocument} from "../types/harness";
+import type {GptHistoryPrompt} from "../types/index";
+
+/** The concatenated text parts of a message; other parts (tool calls, boundaries) add none. */
+const textOf = (message: HarnessMessageDocument): string =>
+  message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
+
+interface ProjectOptions {
+  messages: ReadonlyArray<HarnessMessageDocument>;
+  model?: string;
+  traceIds: ReadonlyMap<string, string>;
+}
+
+/**
+ * The `prompts[]` rows for the text a transcript adds. Boundaries and recorded system
+ * prompts are not projected, so a row's index never moves when the model's history is
+ * compacted or reset.
+ */
+const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[] => {
+  const rows: GptHistoryPrompt[] = [];
+  for (const message of [...messages].sort((a, b) => a.seq - b.seq)) {
+    const text = textOf(message);
+    if (message.role === "user" && text) {
+      rows.push({text, type: "user"});
+      continue;
+    }
+    if (message.role !== "assistant" || !text) {
+      continue;
+    }
+    const turnId = message.turnTaskId ? String(message.turnTaskId) : undefined;
+    const traceId = turnId ? traceIds.get(turnId) : undefined;
+    rows.push({
+      ...(model ? {model} : {}),
+      status: "complete",
+      ...(turnId ? {streamId: turnId} : {}),
+      text,
+      ...(traceId ? {traceId} : {}),
+      type: "assistant",
+    });
+  }
+  return rows;
+};
+
+const loadTraceIds = async ({
+  messages,
+  session,
+}: {
+  messages: ReadonlyArray<HarnessMessageDocument>;
+  session: mongoose.ClientSession;
+}): Promise<Map<string, string>> => {
+  const turnIds = [
+    ...new Set(
+      messages
+        .filter((message) => message.role === "assistant" && message.turnTaskId)
+        .map((message) => String(message.turnTaskId))
+    ),
+  ];
+  if (turnIds.length === 0) {
+    return new Map();
+  }
+  const tasks = await registerHarnessTask()
+    .find({_id: {$in: turnIds}})
+    .select({traceId: 1})
+    .session(session)
+    .lean();
+  return new Map(
+    tasks.filter((task) => task.traceId).map((task) => [String(task._id), String(task.traceId)])
+  );
+};
+
+/**
+ * Commit writer that keeps `GptHistory.prompts` in step with a harness conversation's
+ * transcript. It appends only the rows a commit adds (`$push`), inside the commit's
+ * transaction, so a failure rolls the message back too, and the rows a client already
+ * rated or read keep their index. A conversation no history points at is left alone.
+ */
+export const projectGptHistory: HarnessCommitWriter = async ({
+  conversationId,
+  messages,
+  session,
+}) => {
+  const history = await GptHistory.exists({conversationId}).session(session);
+  if (!history) {
+    return;
+  }
+  const traceIds = await loadTraceIds({messages, session});
+  const conversation = messages.some((message) => message.role === "assistant")
+    ? await registerHarnessConversation()
+        .findById(conversationId)
+        .select({"agent.model": 1})
+        .session(session)
+        .lean()
+    : null;
+  const rows = rowsFor({messages, model: conversation?.agent?.model?.modelId, traceIds});
+  if (rows.length === 0) {
+    return;
+  }
+  await GptHistory.updateOne({_id: history._id}, {$push: {prompts: {$each: rows}}}, {session});
+};

@@ -137,7 +137,7 @@ interface ChatTurnInterruptedEvent {
   interrupted: true;
 }
 
-type ChatTurnEvent =
+export type ChatTurnEvent =
   | ChatTurnAskEvent
   | ChatTurnInterruptedEvent
   | ChatTurnAskResolvedEvent
@@ -160,7 +160,8 @@ const DATA_URL_PATTERN = /^data:([^;,]*)((?:;[^;,]*)*?)(;base64)?,(.*)$/s;
 
 /** Receives a turn's events. `open` runs once, before the first event. */
 export interface ChatTurnSink {
-  emit: (event: ChatTurnEvent) => void;
+  /** `id` becomes the frame's SSE `id:` line (the durable engine sends the event seq). */
+  emit: (event: ChatTurnEvent, meta?: {id?: number}) => void;
   open: () => void;
 }
 
@@ -332,7 +333,7 @@ export const resolveAiService = (
 };
 
 /** Generate a short title for a conversation using a cheap model call. */
-const generateTitle = async (
+export const generateTitle = async (
   prompt: string,
   response: string,
   aiService: AIService,
@@ -425,7 +426,7 @@ const parseSurface = (surface: unknown): AskSurface => {
   return knownSurface;
 };
 
-const loadHistory = async ({
+export const loadHistory = async ({
   historyId,
   projectId,
   userId,
@@ -737,7 +738,7 @@ const appendTurnRows = async ({
  * Stores the generated title unless another turn titled the conversation first, and returns the
  * title the conversation ends up with.
  */
-const saveTitle = async ({
+export const saveTitle = async ({
   history,
   title,
 }: {

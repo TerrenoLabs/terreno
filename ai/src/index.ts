@@ -121,6 +121,8 @@ export {
   normalizeGeminiModelId,
 } from "./service/gemini";
 export {getMCPTools} from "./service/getMCPTools";
+export {projectGptHistory} from "./service/gptProjection";
+export {GPT_CHAT_AGENT_NAME} from "./service/harnessChat";
 export {MCPService} from "./service/mcpService";
 export type {ParseFailure, ParseResult, ParseSuccess} from "./service/parseAiJson";
 export {

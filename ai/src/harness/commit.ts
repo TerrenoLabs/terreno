@@ -7,6 +7,7 @@ import type {
   HarnessApprovalModel,
   HarnessChildTaskOptions,
   HarnessCommit,
+  HarnessCommitWriter,
   HarnessConversationModel,
   HarnessCreateTaskOptions,
   HarnessDocModel,
@@ -46,6 +47,8 @@ import {inTransaction} from "./transaction";
 
 export interface HarnessModels {
   approval: HarnessApprovalModel;
+  /** Run inside every commit that inserts conversation messages (`Harness.open`'s `commitWriters`). */
+  commitWriters?: ReadonlyArray<HarnessCommitWriter>;
   conversation: HarnessConversationModel;
   doc: HarnessDocModel;
   docVersion: HarnessDocVersionModel;

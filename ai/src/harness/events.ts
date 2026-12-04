@@ -273,6 +273,9 @@ export const insertMessages = async ({
     return [];
   }
   const created = await models.message.create([...messages], {ordered: true, session});
+  for (const writer of models.commitWriters ?? []) {
+    await writer({conversationId: first.conversationId, messages: created, session});
+  }
   await appendEvents({
     events: created.map((message) => ({
       payload: {message: message.toJSON()},

@@ -136,7 +136,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
 
 ## Tasks
 
-- [ ] **T1** — Harness engine behind `/gpt/prompt` for a text turn, GptHistory projection
+- [x] **T1** — Harness engine behind `/gpt/prompt` for a text turn, GptHistory projection
   - Depends on: none
   - Files: ai/src/service/harnessChat.ts, ai/src/service/harnessChat.test.ts, ai/src/service/gptProjection.ts, ai/src/service/gptProjection.test.ts, ai/src/routes/gpt.ts, ai/src/models/gptHistory.ts, ai/src/types/index.ts, ai/src/aiApp.ts, ai/src/harness/commit.ts, ai/src/harness/harness.ts, ai/src/types/harness.ts, ai/e2e/smoke.ts
   - Build:

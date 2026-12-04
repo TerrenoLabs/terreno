@@ -1,0 +1,281 @@
+import {randomUUID} from "node:crypto";
+import {APIError} from "@terreno/api";
+import type express from "express";
+import {Duration} from "luxon";
+import type mongoose from "mongoose";
+
+import type {HarnessConversationHandle} from "../harness/harness";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessEvent} from "../harness/models/harnessEvent";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {GptHistory} from "../models/gptHistory";
+import type {GptRouteOptions} from "../types";
+import {HARNESS_EVENT_TYPES} from "../types/harness";
+import {
+  type ChatTurnSink,
+  generateTitle,
+  loadHistory,
+  resolveAiService,
+  saveTitle,
+} from "./chatTurn";
+
+/** The agent a chat runs as; the harness registry must list it. */
+export const GPT_CHAT_AGENT_NAME = "terreno.gpt.chat";
+
+const EVENT_POLL_INTERVAL = Duration.fromObject({milliseconds: 40});
+const EVENT_PAGE_SIZE = 200;
+
+const sleep = (duration: Duration): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, duration.toMillis());
+  });
+
+interface TurnEventPayload {
+  outcome?: {error?: string};
+  requestKey?: string;
+  status?: string;
+  text?: string;
+  turnTaskId?: string;
+}
+
+interface ChatConversation {
+  conversation: HarnessConversationHandle;
+  historyId: mongoose.Types.ObjectId;
+  /** Set when this request created the history, which a failed submit removes again. */
+  isNew: boolean;
+}
+
+/**
+ * The conversation a request runs in. A new chat gets a conversation and a history that
+ * points at it before the first message is committed, because the commit's projection
+ * finds the history by `conversationId`.
+ */
+const resolveChat = async ({
+  body,
+  options,
+  userId,
+}: {
+  body: Record<string, unknown>;
+  options: GptRouteOptions;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<ChatConversation> => {
+  const harness = options.harness;
+  if (!harness) {
+    throw new APIError({status: 500, title: "No harness is configured"});
+  }
+  const existing = body.historyId
+    ? await loadHistory({historyId: body.historyId, projectId: body.projectId, userId})
+    : undefined;
+  const existingConversationId = existing?.get("conversationId") as
+    | mongoose.Types.ObjectId
+    | undefined;
+  if (existing && existingConversationId) {
+    return {
+      conversation: await harness.conversation(existingConversationId),
+      historyId: existing._id,
+      isNew: false,
+    };
+  }
+  if (existing && existing.prompts.length > 0) {
+    throw new APIError({
+      detail: "This chat was started on the legacy engine and has not been migrated yet.",
+      status: 409,
+      title: "history-not-migrated",
+    });
+  }
+  const agent = harness.agent(GPT_CHAT_AGENT_NAME);
+  if (!agent) {
+    throw new APIError({
+      detail: `The harness registry must list the "${GPT_CHAT_AGENT_NAME}" agent.`,
+      status: 500,
+      title: "harness-agent-missing",
+    });
+  }
+  const modelId = typeof body.model === "string" && body.model ? body.model : undefined;
+  const conversation = await harness.createConversation({
+    agent,
+    ...(modelId ? {model: {modelId, provider: agent.model.provider}} : {}),
+    userId,
+  });
+  if (existing) {
+    await GptHistory.updateOne({_id: existing._id}, {$set: {conversationId: conversation.id}});
+    return {conversation, historyId: existing._id, isNew: false};
+  }
+  const created = await GptHistory.create({
+    conversationId: conversation.id,
+    prompts: [],
+    userId,
+    ...(typeof body.projectId === "string" && body.projectId ? {projectId: body.projectId} : {}),
+  });
+  return {conversation, historyId: created._id, isNew: true};
+};
+
+const assertSupportedBody = (body: Record<string, unknown>): string => {
+  if (typeof body.prompt !== "string" || !body.prompt.trim()) {
+    throw new APIError({status: 400, title: "prompt is required"});
+  }
+  const unsupported = ["askResponse", "attachments", "interrupt"].filter(
+    (field) => body[field] !== undefined
+  );
+  if (unsupported.length > 0) {
+    throw new APIError({
+      detail: `${unsupported.join(", ")} not supported on the durable engine yet.`,
+      status: 400,
+      title: "Unsupported on the durable engine",
+    });
+  }
+  return body.prompt;
+};
+
+/** The text of the turn's assistant messages, which is what the history's reply row holds. */
+const replyTextOf = async ({
+  conversationId,
+  turnTaskId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  turnTaskId: string;
+}): Promise<string> => {
+  const messages = await registerHarnessMessage()
+    .find({conversationId, role: "assistant", turnTaskId})
+    .sort({seq: 1})
+    .lean();
+  return messages
+    .flatMap((message) => message.parts)
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("");
+};
+
+/**
+ * `/gpt/prompt` on the durable harness for a text turn: submit the prompt, then turn the
+ * conversation's event log into the SSE frames the legacy engine sends (`started`, `text`,
+ * `done`), each with an `id:` line holding the event's seq. `isClosed` reports a client
+ * that left; the turn keeps running on the harness either way.
+ */
+export const runHarnessChatTurn = async ({
+  body,
+  isClosed,
+  options,
+  req,
+  sink,
+}: {
+  body: Record<string, unknown>;
+  isClosed: () => boolean;
+  options: GptRouteOptions;
+  req: express.Request;
+  sink: ChatTurnSink;
+}): Promise<void> => {
+  const prompt = assertSupportedBody(body);
+  const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+  const aiService = resolveAiService(req, options, body.model as string | undefined);
+  const {conversation, historyId, isNew} = await resolveChat({body, options, userId});
+  const conversationId = conversation.document._id;
+  const historyIdText = String(historyId);
+  const requestId = req.header("x-request-id") || randomUUID();
+
+  // Headers go out before the submit, so a commit that fails ends the stream with `{error}`.
+  sink.open();
+  let turnTaskId: string;
+  try {
+    const turn = await conversation.submit({content: prompt, requestId});
+    turnTaskId = String(turn._id);
+  } catch (error: unknown) {
+    if (isNew) {
+      // Sync-enabled models are soft-deleted.
+      await GptHistory.updateOne({_id: historyId}, {$set: {deleted: true}});
+      await registerHarnessConversation().deleteOne({_id: conversationId});
+    }
+    throw error;
+  }
+
+  const events = registerHarnessEvent();
+  const [startedEvent] = await events
+    .find({streamId: conversationId, taskId: turnTaskId, type: HARNESS_EVENT_TYPES.turnStarted})
+    .select({seq: 1})
+    .limit(1)
+    .lean();
+  sink.emit(
+    {historyId: historyIdText, started: true, streamId: turnTaskId},
+    startedEvent ? {id: startedEvent.seq} : undefined
+  );
+
+  let cursor = startedEvent?.seq ?? 0;
+  let sentText = "";
+  let requestKey: string | undefined;
+  while (!isClosed()) {
+    const page = await events
+      .find({seq: {$gt: cursor}, streamId: conversationId})
+      .sort({seq: 1})
+      .limit(EVENT_PAGE_SIZE)
+      .lean();
+    for (const event of page) {
+      cursor = event.seq;
+      const payload = (event.payload ?? {}) as TurnEventPayload;
+      if (payload.turnTaskId !== turnTaskId) {
+        continue;
+      }
+      if (event.type === HARNESS_EVENT_TYPES.delta && payload.text) {
+        const isNewRequest = requestKey !== undefined && payload.requestKey !== requestKey;
+        requestKey = payload.requestKey;
+        // A retried model request restarts the reply, so the client replaces what it shows.
+        sentText = isNewRequest ? payload.text : sentText + payload.text;
+        sink.emit(isNewRequest ? {replace: "text", text: sentText} : {text: payload.text}, {
+          id: event.seq,
+        });
+        continue;
+      }
+      if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {
+        continue;
+      }
+      // Deltas are best effort; the committed reply is what the history holds.
+      const reply = await replyTextOf({conversationId, turnTaskId});
+      if (reply && reply !== sentText) {
+        sink.emit({replace: "text", text: reply}, {id: event.seq});
+      }
+      if (payload.status === "failed") {
+        sink.emit({error: payload.outcome?.error ?? "The reply failed"}, {id: event.seq});
+      }
+      const title = await titleFor({aiService, historyId, options, prompt, reply, req});
+      sink.emit({done: true, historyId: historyIdText, ...(title ? {title} : {})}, {id: event.seq});
+      return;
+    }
+    if (page.length === 0) {
+      await sleep(EVENT_POLL_INTERVAL);
+    }
+  }
+};
+
+/** The chat's title, generating one after the first reply. */
+const titleFor = async ({
+  aiService,
+  historyId,
+  options,
+  prompt,
+  reply,
+  req,
+}: {
+  aiService: ReturnType<typeof resolveAiService>;
+  historyId: mongoose.Types.ObjectId;
+  options: GptRouteOptions;
+  prompt: string;
+  reply: string;
+  req: express.Request;
+}): Promise<string | undefined> => {
+  const history = await GptHistory.findById(historyId).select({title: 1});
+  if (!history) {
+    return undefined;
+  }
+  if (history.title || !aiService || !reply) {
+    return history.title ?? undefined;
+  }
+  const generated = await generateTitle(
+    prompt,
+    reply,
+    aiService,
+    options,
+    req.headers["x-ai-api-key"] as string | undefined
+  );
+  if (!generated) {
+    return undefined;
+  }
+  return saveTitle({history, title: generated});
+};

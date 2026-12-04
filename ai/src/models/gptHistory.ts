@@ -169,6 +169,13 @@ const gptHistoryPromptSchema = new mongoose.Schema(
 
 const gptHistorySchema = new mongoose.Schema<GptHistoryDocument, GptHistoryModel>(
   {
+    conversationId: {
+      description:
+        "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. `prompts` is a projection of its transcript",
+      index: {sparse: true},
+      ref: "HarnessConversation",
+      type: mongoose.Schema.Types.ObjectId,
+    },
     pendingAsk: {
       description:
         "The ask this conversation is waiting on; cleared when the user answers or the ask is cancelled",

@@ -604,3 +604,13 @@ transcript. It is written inside a commit, so it appears or rolls back with the 
 fork point, and `rewindDoc` restores an older one with an audit span.
 
 API: [Long context](../reference/ai-harness.md#long-context).
+
+## Chat on the harness
+
+`/gpt/prompt` can run on the harness. The transcript is then the record, and `GptHistory.prompts`
+is a projection of it, written by a commit writer inside the commit that inserts the messages. A
+projection that fails therefore rolls the message back instead of drifting from it. The projector
+appends only the rows a commit adds and skips boundaries and recorded system prompts, so row
+indexes (ratings, scroll positions) stay stable when the model's history is compacted. The reply
+streams from the conversation's event log, so a turn does not depend on the HTTP connection that
+started it. API: [Chat on the harness](../reference/ai-harness.md#chat-on-the-harness).

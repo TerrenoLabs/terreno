@@ -18,6 +18,7 @@ import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {configureAiDatasets} from "../service/aiDatasets";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from "../service/chatTurn";
+import {runHarnessChatTurn} from "../service/harnessChat";
 import type {GptRouteOptions} from "../types";
 import {addGptActionRoutes} from "./gptActions";
 import {addGptDatasetRoutes} from "./gptDatasets";
@@ -59,8 +60,10 @@ const sleep = (ms: number): Promise<void> =>
 const createSseSink = (res: express.Response): SseSink => {
   let isOpen = false;
   return {
-    emit: (event) => {
-      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    emit: (event, meta) => {
+      res.write(
+        `${meta?.id === undefined ? "" : `id: ${meta.id}\n`}data: ${JSON.stringify(event)}\n\n`
+      );
     },
     isOpen: () => isOpen,
     open: () => {
@@ -131,8 +134,22 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
     // for both pre-stream (JSON) and mid-stream (SSE) errors.
     async (req: express.Request, res: express.Response) => {
       const sink = createSseSink(res);
+      let isClosed = false;
+      res.on("close", () => {
+        isClosed = true;
+      });
       try {
-        await runChatTurn({body: req.body ?? {}, options, req, sink});
+        if (options.harness) {
+          await runHarnessChatTurn({
+            body: req.body ?? {},
+            isClosed: () => isClosed,
+            options,
+            req,
+            sink,
+          });
+        } else {
+          await runChatTurn({body: req.body ?? {}, options, req, sink});
+        }
         res.end();
       } catch (error) {
         // Catch-all for errors thrown before or after SSE streaming

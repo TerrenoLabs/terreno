@@ -994,6 +994,17 @@ export interface HarnessMessageModel
     FindExactlyOnePlugin<HarnessMessageDocument>,
     FindOneOrNonePlugin<HarnessMessageDocument> {}
 
+/**
+ * Runs inside every commit that inserts conversation messages, in the commit's transaction
+ * and after the rows are inserted. Every write must pass `session`; a throw aborts the whole
+ * commit (no message, no event, no task change).
+ */
+export type HarnessCommitWriter = (context: {
+  conversationId: mongoose.Types.ObjectId;
+  messages: HarnessMessageDocument[];
+  session: mongoose.ClientSession;
+}) => Promise<void>;
+
 /** Result of a completed `terreno.agent.turn` task. */
 export interface HarnessTurnResult {
   /**

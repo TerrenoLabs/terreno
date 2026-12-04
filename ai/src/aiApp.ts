@@ -1,7 +1,7 @@
 import type {TerrenoPlugin} from "@terreno/api";
 import type {LanguageModel, Tool} from "ai";
 import type express from "express";
-
+import type {Harness} from "./harness/harness";
 import {addAiRequestsExplorerRoutes} from "./routes/aiRequestsExplorer";
 import {addFileRoutes} from "./routes/files";
 import {addGptRoutes} from "./routes/gpt";
@@ -36,6 +36,11 @@ export interface AiAppOptions {
    * Omit or pass `true` to leave uploads enabled whenever storage is configured.
    */
   fileUploadsEnabled?: import("./service/fileUploadsGate").FileUploadsEnabled;
+  /**
+   * Durable agent harness that runs `/gpt/prompt`. Open it with `commitWriters:
+   * [projectGptHistory]` and a registry that lists the `terreno.gpt.chat` agent.
+   */
+  harness?: Harness;
   /** Maximum number of tool-calling steps per chat request. Defaults to 5 when tools are present. */
   maxSteps?: number;
   /** MCP service for connecting to external tool servers. */
@@ -102,6 +107,7 @@ export class AiApp implements TerrenoPlugin {
       fileStorageService,
       fileUploadsEnabled,
       gcsBucket,
+      harness,
       maxSteps,
       mcpService,
       projects,
@@ -121,6 +127,7 @@ export class AiApp implements TerrenoPlugin {
       // Attachments are only uploaded when the file routes are mounted too
       fileStorageService: hasFileRoutes ? fileStorageService : undefined,
       fileUploadsEnabled,
+      harness,
       maxSteps,
       mcpService,
       openApiOptions,

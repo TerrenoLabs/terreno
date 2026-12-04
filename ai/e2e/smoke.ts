@@ -6,7 +6,8 @@
  * `smokeMongoUri()`. The child's `AIService` wraps a deterministic fake provider
  * (`MockLanguageModelV3` from `ai/test`) and runs with every provider key unset. The parent then
  * checks over real HTTP that a signed-in user's chat request streams back the fake provider's
- * text. Exits non-zero on the first failed check.
+ * text, once on the in-request engine and once with a durable `Harness` behind `/gpt/prompt`.
+ * Exits non-zero on the first failed check.
  */
 import {
   freePort,
@@ -20,6 +21,8 @@ import {DateTime} from "luxon";
 import type {Schema} from "mongoose";
 
 const SERVE_ARG = "serve";
+/** Set on the child that runs `/gpt/prompt` on the durable harness. */
+const HARNESS_ENV = "AI_SMOKE_HARNESS";
 const FAKE_REPLY = "Hello from the ai smoke's fake provider.";
 const FAKE_TITLE = "Smoke chat";
 
@@ -54,7 +57,9 @@ const ZERO_USAGE = {
  */
 const serve = async (): Promise<void> => {
   const {createdUpdatedPlugin, logger, TerrenoApp} = await import("@terreno/api");
-  const {AIService, AiApp} = await import("@terreno/ai");
+  const {AIService, AiApp, createLocalObservabilityPlugin, GPT_CHAT_AGENT_NAME, projectGptHistory} =
+    await import("@terreno/ai");
+  const {defineAgent, Harness} = await import("@terreno/ai/harness");
   const {MockLanguageModelV3} = await import("ai/test");
   const {default: mongoose} = await import("mongoose");
   const {default: passportLocalMongoose} = await import("passport-local-mongoose");
@@ -108,11 +113,29 @@ const serve = async (): Promise<void> => {
   };
 
   await mongoose.connect(process.env.MONGO_URI as string);
+  let harness: Awaited<ReturnType<typeof Harness.open>> | undefined;
+  if (process.env[HARNESS_ENV] === "1") {
+    createLocalObservabilityPlugin();
+    const modelRef = {modelId: "ai-smoke-fake-model", provider: "ai-smoke-fake-provider"};
+    harness = await Harness.open({
+      commitWriters: [projectGptHistory],
+      models: () => model,
+      registry: [
+        defineAgent({
+          context: {compactionModel: modelRef},
+          instructions: "You are a helpful chat agent.",
+          model: modelRef,
+          name: GPT_CHAT_AGENT_NAME,
+        }),
+      ],
+    });
+    await harness.start();
+  }
   const app = new TerrenoApp({
     loggingOptions: {logRequests: false},
     userModel: User as unknown as ConstructorParameters<typeof TerrenoApp>[0]["userModel"],
   })
-    .register(new AiApp({aiService: new AIService({model})}))
+    .register(new AiApp({aiService: new AIService({model}), harness}))
     .register(healthPlugin);
   app.start();
   await app.whenReady();
@@ -131,13 +154,14 @@ const expectStatus = async (res: Response, status: number, step: string): Promis
 const parseEvents = (body: string): ChatEvent[] =>
   body
     .split("\n\n")
-    .map((chunk) => chunk.trim())
-    .filter((chunk) => chunk.startsWith("data: "))
-    .map((chunk) => JSON.parse(chunk.slice("data: ".length)) as ChatEvent);
+    .map((chunk) => chunk.split("\n").find((line) => line.startsWith("data: ")))
+    .filter((line): line is string => line !== undefined)
+    .map((line) => JSON.parse(line.slice("data: ".length)) as ChatEvent);
 
-/** Parent: boots the child and sends one chat request over HTTP. */
-const run = async (): Promise<void> => {
+/** Boots the child on a free port and checks one chat turn over HTTP. */
+const checkEngine = async ({isHarness}: {isHarness: boolean}): Promise<void> => {
   const startedAt = DateTime.now();
+  const label = isHarness ? "durable harness" : "in-request engine";
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   let server: SpawnedProcess | undefined;
@@ -147,7 +171,10 @@ const run = async (): Promise<void> => {
       cmd: [process.execPath, __filename, SERVE_ARG],
       env: {
         ...Object.fromEntries(PROVIDER_ENV_KEYS.map((key) => [key, undefined])),
-        MONGO_URI: await smokeMongoUri({databaseName: "aiSmoke"}),
+        [HARNESS_ENV]: isHarness ? "1" : "0",
+        MONGO_URI: await smokeMongoUri({
+          databaseName: isHarness ? "aiSmokeHarness" : "aiSmoke",
+        }),
         PORT: String(port),
         REFRESH_TOKEN_SECRET: "ai-smoke-refresh-secret",
         SESSION_SECRET: "ai-smoke-session-secret",
@@ -162,7 +189,7 @@ const run = async (): Promise<void> => {
       await expectStatus(
         await fetch(`${baseUrl}/auth/signup`, {
           body: JSON.stringify({
-            email: `ai-smoke-${startedAt.toMillis()}@example.com`,
+            email: `ai-smoke-${startedAt.toMillis()}-${port}@example.com`,
             password: "ai-smoke-password-1",
           }),
           headers: {"Content-Type": "application/json"},
@@ -172,7 +199,7 @@ const run = async (): Promise<void> => {
         "POST /auth/signup"
       )
     ) as {data: {token: string}};
-    console.info("✅ POST /auth/signup signs in a user");
+    console.info(`✅ POST /auth/signup signs in a user (${label})`);
 
     const chat = await fetch(`${baseUrl}/gpt/prompt`, {
       body: JSON.stringify({prompt: "Say hello."}),
@@ -182,7 +209,8 @@ const run = async (): Promise<void> => {
       },
       method: "POST",
     });
-    const events = parseEvents(await expectStatus(chat, 200, "POST /gpt/prompt"));
+    const body = await expectStatus(chat, 200, "POST /gpt/prompt");
+    const events = parseEvents(body);
     const failed = events.find((event) => event.error);
     if (failed) {
       throw new Error(`POST /gpt/prompt: the stream reported an error: ${failed.error}`);
@@ -199,14 +227,27 @@ const run = async (): Promise<void> => {
         `POST /gpt/prompt: expected a done event with a history and the fake title, got ${JSON.stringify(done)}`
       );
     }
-    console.info("✅ POST /gpt/prompt streams the fake provider's reply");
+    if (isHarness && !/(^|\n)id: \d+\n/.test(body)) {
+      throw new Error(`POST /gpt/prompt: expected id lines on the durable engine, got ${body}`);
+    }
+    console.info(`✅ POST /gpt/prompt streams the fake provider's reply (${label})`);
   } catch (error: unknown) {
     if (server) {
-      console.error(`--- server output ---\n${server.output()}`);
+      console.error(`--- server output (${label}) ---\n${server.output()}`);
     }
     throw error;
   } finally {
     await server?.stop();
+  }
+};
+
+/** Parent: checks a chat turn on each engine, then stops the shared replica set. */
+const run = async (): Promise<void> => {
+  const startedAt = DateTime.now();
+  try {
+    await checkEngine({isHarness: false});
+    await checkEngine({isHarness: true});
+  } finally {
     await stopSmokeMongo();
   }
 

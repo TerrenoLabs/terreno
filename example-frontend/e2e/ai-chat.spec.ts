@@ -11,6 +11,8 @@ import {
   askCallRow,
   askResultRow,
   assistantRow,
+  type HeldGptStream,
+  holdGptStream,
   type MockAsk,
   mockFileUploads,
   mockGptAskStream,
@@ -121,6 +123,23 @@ const pickReceiptFiles = async (page: Page): Promise<void> => {
     {buffer: PNG_BYTES, mimeType: "image/png", name: "receipt.png"},
     {buffer: RECEIPT_CSV, mimeType: "text/csv", name: "items.csv"},
   ]);
+};
+
+/**
+ * Finishes one turn on a new chat, so the conversation has its id before the test queues. A
+ * real server sends the id in `{started}` as the reply begins; a held mock reply can only send it
+ * at the end, and GPTChat clears its queue when the open conversation changes.
+ */
+const startConversation = async (
+  page: Page,
+  gpt: HeldGptStream,
+  historyId: string
+): Promise<void> => {
+  await page.getByTestId("gpt-input").fill("Hi there");
+  await page.getByTestId("gpt-submit").click();
+  await expect.poll(() => gpt.requests.length).toBe(1);
+  await gpt.release([{text: "Hello! "}, {done: true, historyId, title: "Planning"}]);
+  await expect(page.getByText("Hello!")).toBeVisible();
 };
 
 test.describe("AI Chat", () => {
@@ -605,6 +624,133 @@ test.describe("AI Chat", () => {
     await saveChatShot(page, "blocks-chat-reply.png");
   });
 
+  test("user can queue messages while a reply streams", async ({page}) => {
+    const gpt = await holdGptStream(page);
+    await startConversation(page, gpt, "mock-history-queue");
+
+    await page.getByTestId("gpt-input").fill("Plan a trip to Europe");
+    await page.getByTestId("gpt-submit").click();
+    await expect.poll(() => gpt.requests.length).toBe(2);
+
+    // The reply is still streaming: Send reads Queue and each message waits above the composer.
+    await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Queue");
+    await page.getByTestId("gpt-input").fill("only look at Portugal");
+    await page.getByTestId("gpt-submit").click();
+    await page.getByTestId("gpt-input").fill("and under $800");
+    await page.getByTestId("gpt-submit").click();
+    await expect(page.getByTestId("gpt-queue")).toBeVisible();
+    await expect(page.getByTestId("gpt-queue-item-0")).toHaveText("only look at Portugal");
+    await expect(page.getByTestId("gpt-queue-item-1")).toHaveText("and under $800");
+    expect(gpt.requests).toHaveLength(2);
+
+    await gpt.release([
+      {text: "Here are some cities. "},
+      {done: true, historyId: "mock-history-queue", title: "Trip"},
+    ]);
+
+    // The reply's end sends the whole queue as one prompt, and the queue empties.
+    await expect.poll(() => gpt.requests.length).toBe(3);
+    expect(gpt.requests[2]).toMatchObject({
+      historyId: "mock-history-queue",
+      prompt: "only look at Portugal\n\nand under $800",
+    });
+    expect(gpt.requests[2]).not.toHaveProperty("interrupt");
+    await expect(page.getByTestId("gpt-queue")).toHaveCount(0);
+
+    await gpt.release([
+      {text: "Lisbon and Porto fit. "},
+      {done: true, historyId: "mock-history-queue", title: "Trip"},
+    ]);
+    await expect(page.getByText("Lisbon and Porto fit.")).toBeVisible();
+    expect(gpt.requests).toHaveLength(3);
+    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(0);
+  });
+
+  test("user can send now to interrupt a reply", async ({page}) => {
+    const gpt = await holdGptStream(page);
+
+    await page.getByTestId("gpt-input").fill("Plan a trip to Europe");
+    await page.getByTestId("gpt-submit").click();
+    await expect.poll(() => gpt.requests.length).toBe(1);
+
+    await page.getByTestId("gpt-input").fill("Just Portugal, keep it short");
+    await page.getByTestId("gpt-send-now").click();
+
+    // The new prompt goes out at once with interrupt, and the reply it cut off shows Stopped.
+    await expect.poll(() => gpt.requests.length).toBe(2);
+    expect(gpt.requests[1]).toMatchObject({
+      interrupt: true,
+      prompt: "Just Portugal, keep it short",
+    });
+    await expect(page.getByTestId("gpt-message-stopped-1")).toBeVisible();
+    await expect(page.getByTestId("gpt-queue")).toHaveCount(0);
+
+    await gpt.release([
+      {text: "Lisbon, then Porto. "},
+      {done: true, historyId: "mock-history-send-now", title: "Trip"},
+    ]);
+    await expect(page.getByText("Lisbon, then Porto.")).toBeVisible();
+    await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+    // The stopped reply keeps its caption after the new turn ends, and nothing else is stopped.
+    await expect(page.getByTestId("gpt-message-stopped-1")).toBeVisible();
+    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(1);
+    await expect(page.getByText("Failed to get response. Please try again.")).toHaveCount(0);
+    expect(gpt.requests).toHaveLength(2);
+  });
+
+  test("queued message waits when the reply asks a question", async ({page}) => {
+    const gpt = await holdGptStream(page);
+    const historyId = "mock-history-held-queue";
+    await startConversation(page, gpt, historyId);
+
+    await page.getByTestId("gpt-input").fill("Help me pick a plan");
+    await page.getByTestId("gpt-submit").click();
+    await expect.poll(() => gpt.requests.length).toBe(2);
+    await page.getByTestId("gpt-input").fill("the cheapest one is fine");
+    await page.getByTestId("gpt-submit").click();
+    await expect(page.getByTestId("gpt-queue-item-0")).toHaveText("the cheapest one is fine");
+
+    await gpt.release([
+      {ask: PLAN_ASK, historyId},
+      {done: true, historyId, pendingAsk: {toolCallId: PLAN_ASK.toolCallId}},
+    ]);
+
+    // The reply ended on an ask, so the queue holds instead of cancelling it.
+    await expect(page.getByTestId("gpt-ask-call_plan")).toBeVisible();
+    await expect(page.getByTestId("gpt-queue-held")).toBeVisible();
+    expect(gpt.requests).toHaveLength(2);
+
+    // Answering the ask leaves the queue in place.
+    await page.getByTestId("gpt-ask-call_plan-button-option:team").click();
+    await expect.poll(() => gpt.requests.length).toBe(3);
+    expect(gpt.requests[2]).toMatchObject({
+      askResponse: {action: "accept", toolCallId: "call_plan"},
+      historyId,
+    });
+    await gpt.release([
+      {askResolved: {action: "accept", toolCallId: "call_plan"}},
+      {text: "You picked the Team plan. "},
+      {done: true, historyId, title: "Choosing a plan"},
+    ]);
+    await expect(page.getByText("You picked the Team plan.")).toBeVisible();
+    await expect(page.getByTestId("gpt-queue-item-0")).toHaveText("the cheapest one is fine");
+    await expect(page.getByTestId("gpt-queue-held")).toBeVisible();
+    expect(gpt.requests).toHaveLength(3);
+
+    // Send now sends the held queue.
+    await page.getByTestId("gpt-send-now").click();
+    await expect.poll(() => gpt.requests.length).toBe(4);
+    expect(gpt.requests[3]).toMatchObject({historyId, prompt: "the cheapest one is fine"});
+    await expect(page.getByTestId("gpt-queue")).toHaveCount(0);
+    await gpt.release([
+      {text: "Then Starter is the one. "},
+      {done: true, historyId, title: "Choosing a plan"},
+    ]);
+    await expect(page.getByText("Then Starter is the one.")).toBeVisible();
+    // Nothing was streaming when Send now was pressed, so no reply is marked Stopped.
+    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(0);
+  });
+
   test.describe("rich roast reply", () => {
     const ROAST_PROMPT =
       "Give me a plan for a sunday lamb roast, I'm having friends over still figuring out numbers tbh";
@@ -949,5 +1095,37 @@ test.describe("AI chat feedback", () => {
       await page.waitForLoadState("networkidle");
       expect(feedbackRequests).toEqual([]);
     });
+  });
+});
+
+test.describe("AI chat stopped reply", () => {
+  let stopped: SeededHistory | undefined;
+  let stoppedTitle = "";
+
+  test.beforeEach(async ({page}) => {
+    stoppedTitle = `Stopped reply ${Date.now()}`;
+    // Saved over REST before login, so the stopped reply reaches the app through the first sync.
+    stopped = await seedGptHistory({
+      prompt: "Plan a trip to Europe",
+      reply: "Here are three options: 1. Lisb",
+      replyStatus: "interrupted",
+      title: stoppedTitle,
+      user: TEST_USER,
+    });
+    await loginAs(page);
+    await page.goto("/ai");
+    await page.getByTestId("gpt-history-sidebar").waitFor({state: "visible"});
+    await page.getByLabel(`Select chat: ${stoppedTitle}`).waitFor({state: "visible"});
+  });
+
+  test.afterEach(async () => {
+    await stopped?.remove();
+  });
+
+  test("user sees Stopped under a reply that was interrupted", async ({page}) => {
+    await page.getByLabel(`Select chat: ${stoppedTitle}`).click();
+
+    await expect(page.getByText("Here are three options: 1. Lisb")).toBeVisible();
+    await expect(page.getByTestId("gpt-message-stopped-1")).toHaveText("Stopped");
   });
 });

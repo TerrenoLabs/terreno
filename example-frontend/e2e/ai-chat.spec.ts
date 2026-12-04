@@ -751,6 +751,34 @@ test.describe("AI Chat", () => {
     await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(0);
   });
 
+  test("queued message waits when the reply fails", async ({page, consoleGuard}) => {
+    consoleGuard.allow("SSE error: The model is unavailable");
+    const gpt = await holdGptStream(page);
+    const historyId = "mock-history-failed-queue";
+    await startConversation(page, gpt, historyId);
+
+    await page.getByTestId("gpt-input").fill("Summarize my week");
+    await page.getByTestId("gpt-submit").click();
+    await expect.poll(() => gpt.requests.length).toBe(2);
+    await page.getByTestId("gpt-input").fill("and keep it short");
+    await page.getByTestId("gpt-submit").click();
+    await expect(page.getByTestId("gpt-queue-item-0")).toHaveText("and keep it short");
+
+    await gpt.release([{error: "The model is unavailable"}, {done: true, historyId}]);
+
+    // The reply failed, so the queue holds rather than sending into a broken turn.
+    await expect(page.getByText("Error: The model is unavailable")).toBeVisible();
+    await expect(page.getByTestId("gpt-queue-held")).toBeVisible();
+    await expect(page.getByTestId("gpt-queue-item-0")).toHaveText("and keep it short");
+    expect(gpt.requests).toHaveLength(2);
+
+    // Send sends the held queue once the user chooses to.
+    await page.getByTestId("gpt-submit").click();
+    await expect.poll(() => gpt.requests.length).toBe(3);
+    expect(gpt.requests[2]).toMatchObject({historyId, prompt: "and keep it short"});
+    await expect(page.getByTestId("gpt-queue")).toHaveCount(0);
+  });
+
   test.describe("rich roast reply", () => {
     const ROAST_PROMPT =
       "Give me a plan for a sunday lamb roast, I'm having friends over still figuring out numbers tbh";

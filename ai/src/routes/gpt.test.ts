@@ -1,5 +1,5 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, spyOn} from "bun:test";
-import {TerrenoApp} from "@terreno/api";
+import {logger, TerrenoApp} from "@terreno/api";
 import {askPromptSection, blocksPromptSection} from "@terreno/blocks";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import express from "express";
@@ -4135,5 +4135,248 @@ describe("/gpt/prompt interrupt", () => {
       {text: STOP_PROMPT, type: "user"},
       {status: "complete", text: B_REPLY, type: "assistant"},
     ]);
+  });
+
+  describe("an interrupt from another instance", () => {
+    const TICK_MS = 20;
+    const STOP_WITHIN_MS = 1000;
+    const TIMED_OUT = Symbol("timed out");
+
+    /** Resolves with the settled value, or TIMED_OUT when it takes longer than `ms`. */
+    const within = async <T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> =>
+      Promise.race([promise, sleep(ms).then(() => TIMED_OUT)]);
+
+    /** Sets only the stored flag, as another server instance does: no request, no registry. */
+    const requestInterruptInMongo = async (historyId: string): Promise<void> => {
+      await GptHistory.updateOne(
+        {_id: historyId, "prompts.status": "streaming"},
+        {$set: {"prompts.$.interruptRequested": true}}
+      );
+    };
+
+    const seedDeadTurn = async (extraRows: Record<string, unknown>[] = []): Promise<string> => {
+      const [user] = await UserModel.find({email: "notAdmin@example.com"});
+      const history = await GptHistory.create({
+        prompts: [
+          {text: "Hello", type: "user"},
+          {status: "streaming", streamId: "dead", text: "partial", type: "assistant"},
+          ...extraRows,
+        ],
+        userId: user._id,
+      });
+      return history._id.toString();
+    };
+
+    it("stops a streaming turn within a few persist ticks when only the stored flag is set", async () => {
+      const {model, release} = createSteerModel({text: PARTIAL});
+      const agent = await authAsUser(
+        buildApp({asks: true, model, streamPersistIntervalMs: TICK_MS}),
+        "notAdmin"
+      );
+      const first = streamPrompt(agent, {prompt: FIRST_PROMPT});
+      const historyId = await waitForStreaming(PARTIAL);
+
+      await requestInterruptInMongo(historyId);
+      const result = await within(first, STOP_WITHIN_MS);
+      release.resolve();
+
+      expect(result).not.toBe(TIMED_OUT);
+      const {events, status} = await first;
+      expect(status).toBe(200);
+      expectInterruptedEnd(events, historyId);
+      expect(JSON.stringify(events)).not.toContain('"error"');
+      expect(await storedRows(historyId)).toMatchObject([
+        {text: FIRST_PROMPT, type: "user"},
+        {status: "interrupted", text: PARTIAL, type: "assistant"},
+      ]);
+      expect(model.doStream).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops a turn held in a tool that emits no text, without waiting for the heartbeat", async () => {
+      const {release, slowTool, started} = createSlowTool();
+      const {model, release: releaseModel} = createSteerModel({toolCall: SLOW_CALL});
+      const agent = await authAsUser(
+        buildApp({asks: true, model, streamPersistIntervalMs: TICK_MS, tools: {slowTool}}),
+        "notAdmin"
+      );
+      const first = streamPrompt(agent, {prompt: FIRST_PROMPT});
+      await started.promise;
+      const historyId = await waitFor(async () => {
+        const history = await GptHistory.findOne({});
+        return history ? history._id.toString() : undefined;
+      });
+      await waitFor(async () =>
+        (await storedRows(historyId)).some(
+          (row) => row.type === "assistant" && row.status === "streaming"
+        )
+          ? true
+          : undefined
+      );
+
+      await requestInterruptInMongo(historyId);
+      const result = await within(first, STOP_WITHIN_MS);
+      release.resolve();
+      releaseModel.resolve();
+
+      expect(result).not.toBe(TIMED_OUT);
+      const {events} = await first;
+      expectInterruptedEnd(events, historyId);
+      expect(JSON.stringify(events)).not.toContain('"error"');
+      const rows = await storedRows(historyId);
+      const callIndex = rows.findIndex((row) => row.type === "tool-call");
+      expect(rows[callIndex + 1]).toMatchObject({
+        result: {cancelled: true, reason: "interrupted"},
+        toolCallId: "call_slow",
+        type: "tool-result",
+      });
+      expect(rows.filter((row) => row.type === "tool-result")).toHaveLength(1);
+      expect(rows.find((row) => row.type === "assistant")?.status).toBe("interrupted");
+    });
+
+    it("stops a turn when its row was saved as no longer streaming, and keeps that text", async () => {
+      const {release, slowTool, started} = createSlowTool();
+      const {model, release: releaseModel} = createSteerModel({
+        text: PARTIAL,
+        toolCall: SLOW_CALL,
+      });
+      const agent = await authAsUser(
+        buildApp({asks: true, model, streamPersistIntervalMs: TICK_MS, tools: {slowTool}}),
+        "notAdmin"
+      );
+      const first = streamPrompt(agent, {prompt: FIRST_PROMPT});
+      await started.promise;
+      const historyId = await waitForStreaming();
+
+      // Another instance saved the row as interrupted without the flag (e.g. an older server):
+      // the status alone must stop this turn and keep its writes off the row.
+      await GptHistory.updateOne(
+        {_id: historyId, "prompts.status": "streaming"},
+        {
+          $set: {
+            "prompts.$.status": "interrupted",
+            "prompts.$.text": "saved elsewhere",
+          },
+        }
+      );
+      const result = await within(first, STOP_WITHIN_MS);
+      release.resolve();
+      releaseModel.resolve();
+
+      expect(result).not.toBe(TIMED_OUT);
+      await first;
+      const rows = await storedRows(historyId);
+      expect(rows.find((row) => row.type === "assistant")).toMatchObject({
+        status: "interrupted",
+        text: "saved elsewhere",
+      });
+    });
+
+    it("finalizes a dead turn after interruptWaitMs, logs a warning, and runs the new turn", async () => {
+      const warnSpy = spyOn(logger, "warn").mockImplementation(() => logger);
+      try {
+        const model = createScriptedModel({steps: [textStep(B_REPLY)]});
+        const agent = await authAsUser(
+          buildApp({asks: true, interruptWaitMs: 50, model}),
+          "notAdmin"
+        );
+        const historyId = await seedDeadTurn();
+
+        const {events, status} = await streamPrompt(agent, {
+          historyId,
+          interrupt: true,
+          prompt: STOP_PROMPT,
+        });
+
+        expect(status).toBe(200);
+        expect(JSON.stringify(events)).not.toContain('"error"');
+        expect(events.at(-1)).toMatchObject({done: true, historyId});
+        expect(await storedRows(historyId)).toMatchObject([
+          {text: "Hello", type: "user"},
+          {status: "interrupted", text: "partial", type: "assistant"},
+          {text: STOP_PROMPT, type: "user"},
+          {status: "complete", text: B_REPLY, type: "assistant"},
+        ]);
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining("did not stop in time"),
+          expect.anything()
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it("gives a dead turn's unanswered tool call a cancelled result", async () => {
+      const model = createScriptedModel({steps: [textStep(B_REPLY)]});
+      const agent = await authAsUser(
+        buildApp({asks: true, interruptWaitMs: 50, model}),
+        "notAdmin"
+      );
+      const historyId = await seedDeadTurn([
+        {
+          args: {},
+          text: "slowTool",
+          toolCallId: "call_dead",
+          toolName: "slowTool",
+          type: "tool-call",
+        },
+      ]);
+
+      const {events} = await streamPrompt(agent, {historyId, interrupt: true, prompt: STOP_PROMPT});
+
+      expect(events.at(-1)).toMatchObject({done: true, historyId});
+      const rows = await storedRows(historyId);
+      const callIndex = rows.findIndex((row) => row.type === "tool-call");
+      expect(rows[callIndex + 1]).toMatchObject({
+        result: {cancelled: true, reason: "interrupted"},
+        toolCallId: "call_dead",
+        type: "tool-result",
+      });
+      expect(rows.find((row) => row.type === "assistant" && row.text === "partial")?.status).toBe(
+        "interrupted"
+      );
+      expect(rows.at(-1)).toMatchObject({status: "complete", text: B_REPLY, type: "assistant"});
+    });
+
+    it("does not wait the full default for a turn that stops by itself", async () => {
+      const {model, release} = createSteerModel({text: PARTIAL});
+      const agent = await authAsUser(
+        buildApp({asks: true, interruptWaitMs: 5000, model, streamPersistIntervalMs: TICK_MS}),
+        "notAdmin"
+      );
+      const first = streamPrompt(agent, {prompt: FIRST_PROMPT});
+      const historyId = await waitForStreaming(PARTIAL);
+
+      const second = await within(
+        streamPrompt(agent, {historyId, interrupt: true, prompt: STOP_PROMPT}),
+        STOP_WITHIN_MS
+      );
+      release.resolve();
+      await first;
+
+      expect(second).not.toBe(TIMED_OUT);
+    });
+
+    it("leaves a reply that finished normally as complete and runs the new turn", async () => {
+      const {model, release} = createSteerModel({text: PARTIAL});
+      const agent = await authAsUser(
+        buildApp({asks: true, model, streamPersistIntervalMs: TICK_MS}),
+        "notAdmin"
+      );
+      const first = streamPrompt(agent, {prompt: FIRST_PROMPT});
+      const historyId = await waitForStreaming(PARTIAL);
+      release.resolve();
+      const firstResult = await first;
+
+      const second = await streamPrompt(agent, {historyId, interrupt: true, prompt: STOP_PROMPT});
+
+      expect(JSON.stringify(firstResult.events)).not.toContain("interrupted");
+      expect(second.events.at(-1)).toMatchObject({done: true, historyId});
+      expect(await storedRows(historyId)).toMatchObject([
+        {text: FIRST_PROMPT, type: "user"},
+        {status: "complete", text: PARTIAL, type: "assistant"},
+        {text: STOP_PROMPT, type: "user"},
+        {status: "complete", text: B_REPLY, type: "assistant"},
+      ]);
+    });
   });
 });

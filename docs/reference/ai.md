@@ -391,7 +391,7 @@ When `fileStorageService` is set, `data:` attachments are uploaded with `FileSto
 
 #### Stream events and resume
 
-`/gpt/prompt` saves the user turn and a `status: "streaming"` assistant placeholder when the model produces its first part. Waiting until then lets two turns on one history both load it before either writes. While the reply streams, partial text is persisted about every second (`streamPersistIntervalMs`), plus a heartbeat every 10 seconds. A text reply replaces that placeholder in place with `status: "complete"`. On failure, partial text is kept with `status: "error"`; an empty placeholder is removed.
+`/gpt/prompt` saves the user turn and a `status: "streaming"` assistant placeholder when the model produces its first part. Waiting until then lets two turns on one history both load it before either writes. While the reply streams, partial text is persisted about every second (`streamPersistIntervalMs`), plus a heartbeat every 10 seconds; each tick also checks whether the reply was [interrupted](#interrupting-a-reply). A text reply replaces that placeholder in place with `status: "complete"`. On failure, partial text is kept with `status: "error"`; an empty placeholder is removed.
 
 | Event | Sent by | Meaning |
 |-------|---------|---------|
@@ -416,7 +416,11 @@ conversation is still streaming:
 1. It sets `interruptRequested: true` on the streaming reply row (403 for another user's
    history, like any prompt).
 2. A turn running on the same server instance is aborted at once, even before its reply row is
-   saved: its `AbortSignal` reaches the model call and each host tool's `execute` options.
+   saved: its `AbortSignal` reaches the model call and each host tool's `execute` options. A turn
+   on another instance checks its reply row on every persist tick (`streamPersistIntervalMs`,
+   default 1 second), also while a tool runs and no text arrives, and aborts itself when the
+   row has `interruptRequested` or is no longer `streaming`. Its partial-text writes only touch a
+   reply that is still open, so they never overwrite an interrupted reply.
 3. The stopped turn saves the text it had streamed with `status: "interrupted"`, gives every
    host tool call it left without a result a tool-result row
    `{cancelled: true, reason: "interrupted"}`, logs its `AIRequest` with

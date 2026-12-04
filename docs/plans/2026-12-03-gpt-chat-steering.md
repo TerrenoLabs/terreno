@@ -119,7 +119,7 @@ None — no canvas: a small change to the existing composer. Sketch the build fo
     - A started via headless `POST /gpt/histories/:id/turn` (asks on); `/gpt/prompt {interrupt: true}` → the headless response is 200 `{historyId, text: <partial>}` with no `error`; rows as in the first case
   - Blast radius: the headless `POST /gpt/histories/:id/turn` action runs the same turn code — it does not accept `interrupt`, but a turn it started can be interrupted from `/gpt/prompt` (case below; its JSON result returns the partial `text` and no `error`); reply rows are read by the resume route (T3), the synced `gpt/histories` collection (example app maps rows → messages, T6), `buildMessages` (covered here), admin AI request explorer (reads AIRequest metadata — no change needed, case: none)
   - Test skills: terreno-backend-tests
-- [ ] **T2** — Interrupt a turn running on another instance, with a bounded wait
+- [x] **T2** — Interrupt a turn running on another instance, with a bounded wait
   - Depends on: T1
   - Files: ai/src/service/chatTurn.ts, ai/src/routes/gpt.test.ts, docs/reference/ai.md
   - Criteria:

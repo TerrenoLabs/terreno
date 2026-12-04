@@ -1872,6 +1872,7 @@ const runRegisteredTurn = async ({
   if (body.interrupt === true) {
     await interruptRunningTurn({
       historyId: body.historyId,
+      pollIntervalMs: options.streamResumePollIntervalMs,
       userId,
       waitMs: options.interruptWaitMs,
     });
@@ -2011,6 +2012,7 @@ const runRegisteredTurn = async ({
   // The reply row is saved on the first part, after concurrent turns have loaded this history.
   sink.open();
   let lastPersistedText = "";
+  let isTickInFlight = false;
   let lastPersistedAt = DateTime.now();
   const persistIntervalMs = options.streamPersistIntervalMs ?? DEFAULT_STREAM_PERSIST_INTERVAL_MS;
   const beginStreaming = async (): Promise<void> => {
@@ -2031,29 +2033,52 @@ const runRegisteredTurn = async ({
     record.rows = [];
     sink.emit({historyId: history._id.toString(), started: true, streamId});
     persistTimer = setInterval(() => {
-      const text = record.streamingText;
-      const isHeartbeatDue = DateTime.now().diff(lastPersistedAt).toMillis() >= STREAM_HEARTBEAT_MS;
-      if (text === lastPersistedText && !isHeartbeatDue) {
+      // A slow database must not pile up ticks: skip this one while the last is still running.
+      if (isTickInFlight) {
         return;
       }
-      lastPersistedText = text;
-      lastPersistedAt = DateTime.now();
+      const text = record.streamingText;
+      const isHeartbeatDue = DateTime.now().diff(lastPersistedAt).toMillis() >= STREAM_HEARTBEAT_MS;
+      const shouldWrite = text !== lastPersistedText || isHeartbeatDue;
+      if (shouldWrite) {
+        lastPersistedText = text;
+        lastPersistedAt = DateTime.now();
+      }
+      // Every tick also checks for an interrupt from another instance, even while a tool runs and
+      // no text arrives. A reply that is no longer open (flagged, or saved elsewhere) stops this
+      // turn, and its stored text is left alone.
+      const openReply = {
+        _id: history._id,
+        prompts: {$elemMatch: {interruptRequested: {$ne: true}, status: "streaming", streamId}},
+      };
+      isTickInFlight = true;
       persistQueue = persistQueue
         .then(async () => {
-          await GptHistory.updateOne(
-            {_id: history._id, "prompts.streamId": streamId},
-            {
-              $set: {
-                "prompts.$.text": text,
-                updated: DateTime.now().toJSDate(),
-              },
-            }
-          );
+          if (abortController.signal.aborted) {
+            return;
+          }
+          const isOpen = shouldWrite
+            ? (
+                await GptHistory.updateOne(openReply, {
+                  $set: {"prompts.$.text": text, updated: DateTime.now().toJSDate()},
+                })
+              ).matchedCount > 0
+            : (await GptHistory.exists(openReply)) !== null;
+          if (!isOpen) {
+            logger.debug("Stopping a turn whose reply was interrupted", {
+              historyId: history._id.toString(),
+              streamId,
+            });
+            abortController.abort();
+          }
         })
         .catch((persistErr: unknown) => {
           logger.warn("Failed to persist partial GPT response", {
             error: persistErr instanceof Error ? persistErr.message : String(persistErr),
           });
+        })
+        .finally(() => {
+          isTickInFlight = false;
         });
     }, persistIntervalMs);
   };

@@ -41,6 +41,9 @@ describe("terreno dev", () => {
   let fetchUrls: string[];
   let signalHandler: ((signal: string) => void) | undefined;
   let slept: number;
+  let clock: number;
+  let fetchDelayMs: number;
+  let fetchSignals: Array<AbortSignal | null | undefined>;
   let healthyAfter: number;
   let io: CliIo;
   const realPlatform = process.platform;
@@ -72,13 +75,16 @@ describe("terreno dev", () => {
       stop: async (): Promise<void> => {},
       uri: options.uri,
     }),
-    fetch: stubFetch(async (input) => {
+    fetch: stubFetch(async (input, init) => {
       fetchUrls.push(String(input));
+      fetchSignals.push(init?.signal);
+      clock += fetchDelayMs;
       if (healthyAfter >= 0 && fetchUrls.length >= healthyAfter) {
         return new Response(JSON.stringify({healthy: true}), {status: 200});
       }
       throw new Error("ECONNREFUSED");
     }),
+    now: (): number => clock,
     onSignal: (handler: (signal: string) => void): (() => void) => {
       signalHandler = handler;
       return (): void => {
@@ -87,6 +93,7 @@ describe("terreno dev", () => {
     },
     sleep: async (ms: number): Promise<void> => {
       slept += ms;
+      clock += ms;
       await tick();
     },
     spawn: (options: {
@@ -128,6 +135,9 @@ describe("terreno dev", () => {
     fetchUrls = [];
     signalHandler = undefined;
     slept = 0;
+    clock = 0;
+    fetchDelayMs = 0;
+    fetchSignals = [];
     healthyAfter = 2;
     io = {
       cwd: root,
@@ -280,6 +290,112 @@ describe("terreno dev", () => {
     expect(byCwd("frontend")?.kills).toContain("SIGTERM");
     expect(slept).toBeGreaterThanOrEqual(59_500);
     expect(slept).toBeLessThanOrEqual(61_000);
+  });
+
+  it("counts slow /health requests toward the 60 s limit and bounds each request", async () => {
+    writeApp();
+    healthyAfter = -1;
+    fetchDelayMs = 10_000;
+    const code = await run([]);
+    expect(code).toBe(1);
+    expect(stderr()).toContain("The backend did not answer /health within 60 s.");
+    expect(fetchUrls.length).toBeLessThanOrEqual(6);
+    expect(fetchSignals.every((signal) => signal instanceof AbortSignal)).toBe(true);
+  });
+
+  it("returns 0 when Ctrl+C also makes a child exit non-zero", async () => {
+    writeApp();
+    const result = run([]);
+    await waitFor(() => stdout().includes("Ready"), "ready banner");
+    // The child sees Ctrl+C and exits before this process's own SIGINT handler runs.
+    byCwd("backend")?.exit(130);
+    for (let i = 0; i < 5; i += 1) {
+      await Promise.resolve();
+    }
+    signalHandler?.("SIGINT");
+    expect(await result).toBe(0);
+    expect(byCwd("frontend")?.kills).toEqual(["SIGTERM"]);
+  });
+
+  it("exits 1 when the frontend is missing or has no web script", async () => {
+    writeApp();
+    rmSync(path.join(root, "frontend"), {force: true, recursive: true});
+    expect(await run([])).toBe(1);
+    expect(stderr()).toContain("No frontend found at");
+
+    writeApp();
+    writeFileSync(path.join(root, "frontend", "package.json"), JSON.stringify({scripts: {}}));
+    expect(await run([])).toBe(1);
+    expect(stderr()).toContain('has no "web" script');
+    expect(calls).toEqual([]);
+  });
+
+  it("treats an unreadable backend package.json as having no dev script", async () => {
+    writeApp();
+    writeFileSync(path.join(root, "backend", "package.json"), "{not json");
+    expect(await run([])).toBe(1);
+    expect(stderr()).toContain('has no "dev" script');
+  });
+
+  it("--seed with no seed script exits 1 before spawning", async () => {
+    writeApp();
+    expect(await run(["--seed"])).toBe(1);
+    expect(stderr()).toContain('has no "seed" script');
+    expect(calls).toEqual([]);
+  });
+
+  it("exits 1 with the MongoDB error, or 0 when interrupted while MongoDB starts", async () => {
+    writeApp();
+    const failing = {
+      ...deps(),
+      ensureMongo: async (): Promise<never> => {
+        throw new Error("mongod exited before it was ready.");
+      },
+    };
+    expect(await runDevCommand(parseArgs(["dev"]), io, false, failing as never)).toBe(1);
+    expect(stderr()).toContain("mongod exited before it was ready.");
+
+    const interrupted = {
+      ...deps(),
+      ensureMongo: async (options: {isCancelled: () => boolean}): Promise<never> => {
+        signalHandler?.("SIGINT");
+        expect(options.isCancelled()).toBe(true);
+        throw new Error("Cancelled while waiting for MongoDB to become a primary.");
+      },
+    };
+    expect(await runDevCommand(parseArgs(["dev"]), io, false, interrupted as never)).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  it("stops MongoDB and spawns nothing when interrupted just as MongoDB is ready", async () => {
+    writeApp();
+    let stopped = false;
+    const lateSignal = {
+      ...deps(),
+      ensureMongo: async (options: {uri: string}) => {
+        signalHandler?.("SIGINT");
+        return {
+          managed: true,
+          stop: async (): Promise<void> => {
+            stopped = true;
+          },
+          uri: options.uri,
+        };
+      },
+    };
+    expect(await runDevCommand(parseArgs(["dev"]), io, false, lateSignal as never)).toBe(0);
+    expect(stopped).toBe(true);
+    expect(calls).toEqual([]);
+  });
+
+  it("uses the real clock when no fake clock is injected", async () => {
+    writeApp();
+    healthyAfter = 1;
+    const {now: _now, ...realClock} = deps();
+    const result = runDevCommand(parseArgs(["dev"]), io, false, realClock as never);
+    await waitFor(() => stdout().includes("Ready"), "ready banner");
+    signalHandler?.("SIGINT");
+    expect(await result).toBe(0);
   });
 
   it("SIGTERM stops both children and returns 0", async () => {

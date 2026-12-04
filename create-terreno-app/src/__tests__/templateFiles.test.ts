@@ -3,7 +3,7 @@ import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:f
 import {tmpdir} from "node:os";
 import {join, relative} from "node:path";
 import {assert} from "chai";
-import {listTemplateFiles} from "../../scripts/templateFiles";
+import {listTemplateFiles} from "../../scripts/templateFiles.js";
 
 const withTree = (build: (dir: string) => void, check: (dir: string) => void): void => {
   const dir = mkdtempSync(join(tmpdir(), "template-files-"));

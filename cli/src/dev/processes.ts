@@ -24,6 +24,8 @@ export interface DevDeps {
     uri: string;
   }) => Promise<{managed: boolean; stop: () => Promise<void>; uri: string}>;
   fetch: typeof fetch;
+  /** Monotonic milliseconds; tests inject a fake clock. Defaults to `performance.now()`. */
+  now?: () => number;
   onSignal: (handler: (signal: string) => void) => () => void;
   sleep: (ms: number) => Promise<void>;
   spawn: (options: SpawnOptions) => SpawnedProcess;

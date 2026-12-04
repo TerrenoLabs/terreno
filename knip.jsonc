@@ -578,7 +578,10 @@
       "project": [
         "**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         // Test-only helpers (docSnippets) are reached from tests, not production entries.
-        "!src/__tests__/**!"
+        "!src/__tests__/**!",
+        // Build and e2e helpers run from the repo, not from the published CLI.
+        "!e2e/**!",
+        "!scripts/**!"
       ],
       // e2e/template.ts spawns `terreno dev` from the workspace cli.
       "ignoreBinaries": ["dev"]

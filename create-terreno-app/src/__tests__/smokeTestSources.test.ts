@@ -1,6 +1,6 @@
 import {describe, test} from "bun:test";
 import {assert} from "chai";
-import {isTestSource} from "../../e2e/testSources";
+import {isTestSource} from "../../e2e/testSources.js";
 
 describe("isTestSource", () => {
   test("treats tests and the test preload as non-production", () => {

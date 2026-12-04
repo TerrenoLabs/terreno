@@ -18,6 +18,8 @@ const DEFAULT_PORT = "4000";
 const WEB_URL = "http://localhost:8082";
 const HEALTH_INTERVAL_MS = 500;
 const HEALTH_TIMEOUT_MS = 60_000;
+const HEALTH_REQUEST_TIMEOUT_MS = 2_000;
+const SIGNAL_GRACE_MS = 250;
 const STOP_RETRY_MS = 2_000;
 const STOP_KILL_MS = 10_000;
 
@@ -125,7 +127,7 @@ export const runDevCommand = async (
     io.env.MONGO_URI || readEnvFile(backendDir).MONGO_URI || defaultMongoUri(backendDir);
 
   // Listen before MongoDB starts, so an interrupt while it boots still reaches mongo.stop().
-  let settle: (event: DevEvent) => void = () => {};
+  let settle!: (event: DevEvent) => void;
   const firstEvent = new Promise<DevEvent>((resolve) => {
     settle = resolve;
   });
@@ -135,23 +137,19 @@ export const runDevCommand = async (
     settle({kind: "signal"});
   });
 
+  const ensureMongo =
+    deps.ensureMongo ??
+    ((options: Parameters<NonNullable<DevDeps["ensureMongo"]>>[0]) =>
+      ensureDevMongo({...options, deps: defaultMongoDeps(options.spawn)}));
   let mongo: Awaited<ReturnType<typeof ensureDevMongo>>;
   try {
-    mongo = deps.ensureMongo
-      ? await deps.ensureMongo({
-          dataDir,
-          io,
-          isCancelled: () => signalled,
-          spawn: deps.spawn,
-          uri: mongoUri,
-        })
-      : await ensureDevMongo({
-          dataDir,
-          deps: defaultMongoDeps(deps.spawn),
-          io,
-          isCancelled: () => signalled,
-          uri: mongoUri,
-        });
+    mongo = await ensureMongo({
+      dataDir,
+      io,
+      isCancelled: () => signalled,
+      spawn: deps.spawn,
+      uri: mongoUri,
+    });
   } catch (error) {
     unsubscribe();
     if (signalled) {
@@ -216,11 +214,17 @@ export const runDevCommand = async (
       onLine: (line) => io.stdout(`[${prefix}] ${line}`),
     });
     children.push({exited: proc.exited, name, proc});
-    void proc.exited.then((code) => {
+    void proc.exited.then(async (code) => {
       if (killed.has(proc)) {
         return;
       }
       exitedOnOwn.add(proc);
+      // Ctrl+C reaches the children too, and one can exit before this process sees the
+      // signal. Give the signal a moment to land so the interrupt, not the exit, wins.
+      await deps.sleep(SIGNAL_GRACE_MS);
+      if (signalled) {
+        return;
+      }
       settle({code: code === 0 ? 1 : code, kind: "exit"});
     });
   };
@@ -272,6 +276,9 @@ export const runDevCommand = async (
         await seedProc.exited;
         return 0;
       }
+      if (signalled) {
+        return 0;
+      }
       if (outcome.code !== 0) {
         io.stdout(`The seed script exited with code ${outcome.code}.`);
         return outcome.code;
@@ -289,10 +296,15 @@ export const runDevCommand = async (
       });
     }
 
+    // Bounded by wall-clock time: a slow or hung /health request still counts toward the limit.
     const waitForHealth = async (): Promise<boolean> => {
-      for (let waited = 0; waited < HEALTH_TIMEOUT_MS && !cancelled; waited += HEALTH_INTERVAL_MS) {
+      const now = deps.now ?? ((): number => performance.now());
+      const deadline = now() + HEALTH_TIMEOUT_MS;
+      while (!cancelled && now() < deadline) {
         try {
-          const response = await deps.fetch(`http://127.0.0.1:${port}/health`);
+          const response = await deps.fetch(`http://127.0.0.1:${port}/health`, {
+            signal: AbortSignal.timeout(HEALTH_REQUEST_TIMEOUT_MS),
+          });
           if (response.ok) {
             return true;
           }

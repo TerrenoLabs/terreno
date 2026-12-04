@@ -1,5 +1,5 @@
 import {afterAll, afterEach, beforeAll, describe, expect, it} from "bun:test";
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import net from "node:net";
 import {tmpdir} from "node:os";
 import path from "node:path";
@@ -7,7 +7,7 @@ import path from "node:path";
 import {MongoMemoryReplSet, MongoMemoryServer} from "mongodb-memory-server-core";
 
 import type {CliIo} from "../io";
-import {ensureDevMongo, isLoopbackOnlyUri, pinSeedUri, probeMongo} from "./mongo";
+import {defaultMongoDeps, ensureDevMongo, isLoopbackOnlyUri, pinSeedUri, probeMongo} from "./mongo";
 
 const freePort = (): Promise<number> =>
   new Promise((resolve, reject) => {
@@ -323,4 +323,41 @@ describe("ensureDevMongo cancellation", () => {
     expect(kills).toEqual(["SIGTERM"]);
     rmSync(dataDir, {force: true, recursive: true});
   }, 30_000);
+});
+
+describe("ensureDevMongo when mongod exits early", () => {
+  it("reports the early exit and keeps mongod's output in mongod.log", async () => {
+    const dataDir = mkdtempSync(path.join(tmpdir(), "terreno-dev-exit-"));
+    const port = await freePort();
+    const deps = {
+      resolveBinary: async (): Promise<string> => "/fake/mongod",
+      spawn: (options: {onLine: (line: string) => void}) => {
+        options.onLine("Address already in use");
+        return {exited: Promise.resolve(48), kill: (): void => {}};
+      },
+    };
+    await expect(
+      ensureDevMongo({
+        dataDir,
+        deps: deps as never,
+        io: {cwd: dataDir, env: {}, fetch, stderr: () => {}, stdout: () => {}} as never,
+        uri: `mongodb://127.0.0.1:${port}/app?replicaSet=rs0`,
+      })
+    ).rejects.toThrow("mongod exited before it was ready");
+    expect(readFileSync(path.join(dataDir, "mongod.log"), "utf8")).toContain(
+      "Address already in use"
+    );
+    rmSync(dataDir, {force: true, recursive: true});
+  }, 30_000);
+});
+
+describe("defaultMongoDeps", () => {
+  it("resolves the mongod binary from mongodb-memory-server's cache", async () => {
+    const spawn = (): never => {
+      throw new Error("not used");
+    };
+    const deps = defaultMongoDeps(spawn);
+    expect(deps.spawn).toBe(spawn);
+    expect(path.basename(await deps.resolveBinary())).toContain("mongod");
+  }, 120_000);
 });

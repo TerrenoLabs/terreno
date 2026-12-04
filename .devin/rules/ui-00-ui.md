@@ -185,7 +185,7 @@ testID="my-box"
 ```typescript
 <Button
   text="Submit"                        // Required
-  variant="primary"                    // primary | secondary | muted | outline | destructive
+  variant="primary"                    // primary | secondary | muted | outline | destructive | ghost
   onClick={handleSubmit}               // Required
   loading={isLoading}                  // Shows spinner
   disabled={isDisabled}

@@ -74,6 +74,8 @@ Run these from the repository root:
 | `bun run test:agent` | Run all package tests with passing cases suppressed (failures and summaries remain visible) |
 | `bun run check:no-barrel-imports` | Enforce no internal barrel imports |
 | `bun run check:source-rules` | Fail production sources that use `function`, `Date`, `throw new Error`, `console.log`, `findOne`, or `as any` |
+| `bun run check:docs-code` | Fail docs whose code blocks import missing `@terreno/*` exports or name removed APIs |
+| `bun run check:package-lists` | Fail when generated package lists drift from workspace manifests (`bun run packages:sync` regenerates them) |
 | `bun run check:changelog` | Validate `changelog/unreleased/` fragment files |
 | `bun run changelog:preview` | Preview assembled unreleased notes |
 | `bun run check:licenses` | Verify published packages ship a LICENSE |

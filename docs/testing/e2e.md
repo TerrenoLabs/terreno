@@ -74,9 +74,9 @@ the build.**
 | Browser smoke | Serves the static web export (`dist/`), not Metro, and runs under its own Playwright config so the package's main e2e suite and its CI shards never pick it up |
 | Helpers | `freePort`, `smokeMongoUri`, `spawnUntilReady`, `spawnExampleBackend`, `runBin` from `@terreno/test` ([reference](../reference/test.md#smoke-helpers)) |
 | Mongo | `smokeMongoUri()`: the CI sidecar when `TERRENO_TEST_MONGODB_URI` is set, otherwise an in-memory replica set |
-| Client packages | rtk, syncdb, and admin-frontend use `spawnExampleBackend()` and never import `@terreno/api` |
+| Client packages | syncdb and admin-frontend use `spawnExampleBackend()` and never import `@terreno/api` |
 | Output | One `✅` line per check, then `<package> smoke passed in <ms> ms`; exit 1 on the first failure |
-| Root runner | `bun run smoke` runs every workspace's `smoke` one at a time and prints each time; `bun run smoke api rtk` runs a subset |
+| Root runner | `bun run smoke` runs every workspace's `smoke` one at a time and prints each time; `bun run smoke api syncdb` runs a subset |
 | Package page | `docs/testing/e2e/<package>.md`, linked from [Package pages](#package-pages) |
 
 A server smoke hosts its own server by re-running its file with a `serve` argument, so each
@@ -224,7 +224,6 @@ and the smoke's measured time. Every smoke's budget is 30 s, excluding the build
 | [`@terreno/feature-flags`](e2e/feature-flags.md) | `feature-flags/e2e/smoke.ts` | http | 5–5.5 s |
 | [`@terreno/jobs`](e2e/jobs.md) | `jobs/e2e/smoke.ts` | http | 7.5–8.5 s |
 | [`@terreno/mcp`](e2e/mcp-server.md) | `mcp-server/e2e/smoke.ts` | process, http | 5.5–6 s |
-| [`@terreno/rtk`](e2e/rtk.md) | `rtk/e2e/smoke.ts` | http | 15–18 s |
 | [`@terreno/syncdb`](e2e/syncdb.md) | `syncdb/e2e/smoke.ts` | http, websocket | 15–19 s |
 | [`@terreno/test`](e2e/test.md) | `test/e2e/smoke.ts` | http | 2.5–3 s |
 | [`@terreno/ui`](e2e/ui.md) | `ui/e2e/smoke.spec.ts` | browser | 8.5–9 s |

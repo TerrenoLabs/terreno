@@ -29,6 +29,8 @@ export type PersisterFactory = ({
     onDecryptFailure?: () => void;
     onLoadFailure?: () => void;
     onSaveFailure?: (error: unknown) => void;
+    /** Another tab's saved write was merged into the store (web). */
+    onMerged?: () => void;
   };
 }) => SyncPersister;
 
@@ -40,12 +42,39 @@ export type PersisterFactory = ({
 export type SyncPersister = AnyPersister & {
   flush?: () => Promise<void>;
   /**
+   * Write the current in-memory content without reading or merging what is on
+   * disk. Wipes use it so an emptied store is not refilled from another tab's write.
+   */
+  overwrite?: () => Promise<void>;
+  /**
    * Resolve anything a save needs from the network (the web persister's
    * encryption key) up front, so a stop-time flush after the session has
    * ended can still write.
    */
   prepare?: () => Promise<void>;
+  /** Size and duration of the last successful write; undefined before the first. */
+  getLastSaveStats?: () => SaveStats | undefined;
 };
+
+/** What the web persister measured for one write to IndexedDB. */
+export interface SaveStats {
+  /** Bytes of the stored (encoded) record. */
+  bytes: number;
+  /** Milliseconds from serializing the store to the write completing. */
+  durationMs: number;
+}
+
+/** An event target that reports the page being hidden (`document`, `window`, or a test double). */
+export interface PageLifecycleTarget {
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
+  visibilityState?: () => string;
+}
+
+/** The part of the Web Locks API the web persister uses (`navigator.locks`). */
+export interface LockManagerLike {
+  request: (name: string, fn: () => Promise<void>) => Promise<unknown>;
+}
 
 /**
  * Options accepted by `createDefaultPersisterFactory` on every platform. Each
@@ -75,6 +104,8 @@ export interface DefaultPersisterFactoryConfig {
    * this silently (web only).
    */
   onSaveFailure?: (error: unknown) => void;
+  /** Invoked after another tab's saved write was merged into the store (web only). */
+  onMerged?: () => void;
   /** Trailing save debounce in ms; 0 disables debouncing (web only). */
   saveDebounceMs?: number;
   /** SQLite table name holding the JSON-serialized store (native only). */

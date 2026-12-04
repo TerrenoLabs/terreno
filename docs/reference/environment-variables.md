@@ -110,7 +110,7 @@ Resolution order for API base URL (`syncdb/src/config/resolveBaseUrls.ts`):
 3. `extra.BASE_URL` (production only, when env unset)
 4. Dev fallbacks: `hostUri`, experience URL, `localhost` on the dev API port
 
-`EXPO_PUBLIC_API_URL` is inlined only into app source. Code under `node_modules`, including `@terreno/rtk`, does not see the inlined value in a production export and falls back to `extra.BASE_URL`, so set both for production web builds. `example-frontend/scripts/vercelBuild.ts` writes `extra.BASE_URL` from `EXPO_PUBLIC_API_URL` before `expo export`.
+`EXPO_PUBLIC_API_URL` is inlined only into app source. Code under `node_modules`, including `@terreno/syncdb`, does not see the inlined value in a production export and falls back to `extra.BASE_URL`, so set both for production web builds. `example-frontend/scripts/vercelBuild.ts` writes `extra.BASE_URL` from `EXPO_PUBLIC_API_URL` before `expo export`.
 
 ### Per-environment values on hosting platforms
 

@@ -66,7 +66,8 @@ bunx create-terreno-app my-app --display-name "My App"
 ```
 
 The [getting started tutorial](docs/tutorials/getting-started.md) walks you from
-there to a running app in your browser.
+there to a running app in your browser. Then [build a todo app](docs/tutorials/build-a-todo-app.md)
+to add your first synced model, its API, and a screen that uses it.
 
 ### Work on Terreno itself
 
@@ -90,26 +91,30 @@ Local development, linking packages, and release steps: [CONTRIBUTING.md](CONTRI
 
 ## Packages
 
-Published together from [`.github/workflows/publish-on-tag.yml`](.github/workflows/publish-on-tag.yml):
+Generated from each workspace `package.json` by `bun run packages:sync`. Workspaces not marked `private` are published together from [`.github/workflows/publish-on-tag.yml`](.github/workflows/publish-on-tag.yml).
 
-- **api/** — REST API framework for Express/Mongoose (modelRouter, auth, OpenAPI) (published as `@terreno/api`)
-- **test/** — Shared Bun test helpers, MongoDB preload utilities, and HTTP fixtures (published as `@terreno/test`)
-- **ui/** — React Native UI component library for iOS, Android, and web (published as `@terreno/ui`)
-- **admin-backend/** — Admin panel backend plugin for `@terreno/api` (published as `@terreno/admin-backend`)
-- **admin-frontend/** — Admin panel frontend screens for `@terreno/api` backends (published as `@terreno/admin-frontend`)
-- **admin-spa/** — Standalone admin SPA (Expo Router web) plus Express serve plugin (published as `@terreno/admin-spa`)
-- **ai/** — Provider-agnostic AI service with streaming chat, request logging, and admin tools (published as `@terreno/ai`)
-- **blocks/** — Shared contracts for agent-driven UI: ask schemas, answer validation, simple cards, and JSON Schemas for native clients (published as `@terreno/blocks`)
-- **api-health/** — Health check plugin for `@terreno/api` (published as `@terreno/api-health`)
-- **comms/** — Pluggable mail, SMS, push, and verification providers (published as `@terreno/comms`)
-- **feature-flags/** — Feature flags and A/B testing plugin for `@terreno/api` (published as `@terreno/feature-flags`)
-- **jobs/** — Durable background jobs plugin for `@terreno/api` (published as `@terreno/jobs`)
-- **create-terreno-app/** — Scaffold CLI for a deployable full-stack Terreno app (published as unscoped `create-terreno-app`)
-- **cli/** — Operator CLI `terreno`: docs, codegen, bootstrap, and every MCP tool from a shell (published as `@terreno/cli`)
-- **mcp-server/** — MCP server that gives coding agents Terreno docs, codegen tools, and prompts (published as `@terreno/mcp`)
-- **syncdb/** — Frontend data layer: local-first collections (TinyBase, durable outbox, delta sync), request client with generated API hooks, auth session, and feature flags (published as `@terreno/syncdb`)
-
-Workspace apps (not published): **example-backend/**, **example-frontend/**, **demo/**.
+<!-- terreno:package-bullets:start -->
+- **admin-backend/** — Admin panel backend plugin for @terreno/api (`@terreno/admin-backend`)
+- **admin-frontend/** — Admin panel frontend screens for @terreno/api backends (`@terreno/admin-frontend`)
+- **admin-spa/** — Standalone admin SPA (Expo Router web) plus Express serve plugin (`@terreno/admin-spa`)
+- **ai/** — Provider-agnostic AI service with streaming chat, request logging, and admin tools (`@terreno/ai`)
+- **announcements/** — In-app product update announcements plugin for @terreno/api (`@terreno/announcements`)
+- **api/** — REST API framework for Express/Mongoose (modelRouter, auth, OpenAPI) (`@terreno/api`)
+- **api-health/** — Health check plugin for @terreno/api (`@terreno/api-health`)
+- **blocks/** — Shared contracts for agent-driven UI: ask schemas, simple cards, and whole-reply block documents (`@terreno/blocks`)
+- **cli/** — Terreno CLI for docs, codegen, app scaffolding, and OpenAPI-driven REST clients (`@terreno/cli`)
+- **comms/** — Pluggable mail, SMS, push, and verification providers (`@terreno/comms`)
+- **create-terreno-app/** — Scaffold a deployable Terreno full-stack app (`create-terreno-app`)
+- **demo/** — Demo app for showcasing and testing UI components (`terreno-demo`)
+- **example-backend/** — Example Express backend using @terreno/api (`@terreno/example-backend`)
+- **example-frontend/** — Example Expo app demonstrating full stack usage (`@terreno/example-frontend`)
+- **feature-flags/** — Feature flags and A/B testing plugin for @terreno/api (`@terreno/feature-flags`)
+- **jobs/** — Durable background jobs plugin for @terreno/api (`@terreno/jobs`)
+- **mcp-server/** — MCP server that gives coding agents Terreno docs, codegen tools, and prompts (`@terreno/mcp`)
+- **syncdb/** — Local-first data layer with TinyBase, durable outbox, and delta sync (`@terreno/syncdb`)
+- **test/** — Shared Bun test helpers, MongoDB preload utilities, and HTTP fixtures (`@terreno/test`)
+- **ui/** — React Native UI component library for iOS, Android, and web (`@terreno/ui`)
+<!-- terreno:package-bullets:end -->
 
 ## Architecture
 
@@ -211,7 +216,7 @@ Restart the assistant after saving.
 
 `@terreno/*` packages version in lockstep. Fetch notes for your range with the MCP tool `terreno_get_upgrade_guide`, or read `mcp-server/src/docs/upgrades/`. Format: `mcp-server/src/docs/upgrades/README.md`.
 
-If you still call `GET …/feature-flags/evaluate`, migrate using [Add feature flags](docs/how-to/add-feature-flags.md#migrating-from-get-evaluate-openfeature) (also in the 0.30.0 upgrade note).
+If you still call `GET …/feature-flags/evaluate`, migrate using [Add feature flags](docs/how-to/add-feature-flags.md#migrating-from-get-evaluate-openfeature).
 
 ## Roadmap
 

@@ -433,6 +433,13 @@ Pass `variableHeight` when rows are not the same height. Each row stays in norma
 />
 ```
 
+### Body keyboard avoidance
+
+`Body` fills its parent and, by default, avoids the soft keyboard through `Box`'s keyboard view
+(padding on iOS, height on Android) inside a safe area. It has no second, position-shifting
+keyboard view, so opening the keyboard applies one offset. `avoidKeyboard={false}` turns keyboard
+avoidance and the safe-area wrapper off; the body still grows to fill a parent with a set height.
+
 ### Button Layout Behavior
 
 Buttons automatically size to their content unless `fullWidth` is specified:

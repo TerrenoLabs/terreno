@@ -55,6 +55,8 @@ exports[`Body renders correctly with default props 1`] = `
             "onPointerEnter": [Function: AsyncFunction],
             "onPointerLeave": [Function: AsyncFunction],
             "style": {
+              "display": "flex",
+              "flex": 0,
               "height": "100%",
             },
             "testID": undefined,
@@ -141,6 +143,8 @@ exports[`Body renders with scroll enabled 1`] = `
                 "onPointerEnter": [Function: AsyncFunction],
                 "onPointerLeave": [Function: AsyncFunction],
                 "style": {
+                  "display": "flex",
+                  "flex": 0,
                   "height": "100%",
                 },
                 "testID": undefined,
@@ -163,6 +167,8 @@ exports[`Body renders with scroll enabled 1`] = `
             },
             "scrollEventThrottle": 50,
             "style": {
+              "display": "flex",
+              "flex": 0,
               "height": "100%",
             },
           },
@@ -255,6 +261,8 @@ exports[`Body renders with loading state 1`] = `
             "onPointerEnter": [Function: AsyncFunction],
             "onPointerLeave": [Function: AsyncFunction],
             "style": {
+              "display": "flex",
+              "flex": 0,
               "height": "100%",
             },
             "testID": undefined,
@@ -338,6 +346,8 @@ exports[`Body renders with custom padding 1`] = `
             "onPointerEnter": [Function: AsyncFunction],
             "onPointerLeave": [Function: AsyncFunction],
             "style": {
+              "display": "flex",
+              "flex": 0,
               "height": "100%",
             },
             "testID": undefined,
@@ -421,6 +431,8 @@ exports[`Body renders with custom height 1`] = `
             "onPointerEnter": [Function: AsyncFunction],
             "onPointerLeave": [Function: AsyncFunction],
             "style": {
+              "display": "flex",
+              "flex": 0,
               "height": "100%",
             },
             "testID": undefined,
@@ -498,6 +510,9 @@ exports[`Body renders without keyboard avoiding when avoidKeyboard is false 1`] 
     "onPointerEnter": [Function: AsyncFunction],
     "onPointerLeave": [Function: AsyncFunction],
     "style": {
+      "display": "flex",
+      "flexGrow": 1,
+      "flexShrink": 1,
       "height": "100%",
     },
     "testID": undefined,
@@ -561,6 +576,8 @@ exports[`Body renders with keyboard avoiding by default 1`] = `
             "onPointerEnter": [Function: AsyncFunction],
             "onPointerLeave": [Function: AsyncFunction],
             "style": {
+              "display": "flex",
+              "flex": 0,
               "height": "100%",
             },
             "testID": undefined,

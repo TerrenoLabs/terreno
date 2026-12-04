@@ -78,6 +78,18 @@ describe("Body", () => {
     expect(toJSON()).toMatchSnapshot();
   });
 
+  it("still fills its parent when avoidKeyboard is false", () => {
+    const {toJSON} = renderWithTheme(
+      <Body avoidKeyboard={false}>
+        <Text>Content</Text>
+      </Body>
+    );
+    const root = toJSON() as unknown as {props: {style: unknown}; type: string};
+    // No keyboard view, but the root still grows into a sized parent instead of collapsing.
+    expect(root.type).toBe("View");
+    expect(StyleSheet.flatten(root.props.style as never)).toMatchObject({flexGrow: 1});
+  });
+
   it("renders with keyboard avoiding by default", () => {
     const {toJSON} = renderWithTheme(
       <Body>

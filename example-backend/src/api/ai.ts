@@ -14,6 +14,7 @@ import {
   listGeminiApiModels,
   MCPService,
   normalizeVertexModelId,
+  resolveAiService,
   TemperaturePresets,
   type TerrenoVertexProvider,
   verifyVertexModelsEnabled,
@@ -78,12 +79,13 @@ const DEFAULT_MODEL = "gemini-3.8-flash";
 const VERTEX_IMAGE_MODEL = "gemini-3-pro-image";
 
 /**
- * Curated fallback chat models (Gemini 3 family), used only when the live Google model listing cannot be retrieved
- * (no provider/API key configured, or the request failed). Kept to current Gemini 3
+ * Curated fallback chat models (Gemini 3 and 4 families), used only when the live Google model listing cannot be retrieved
+ * (no provider/API key configured, or the request failed). Kept to current Gemini 3 and 4
  * models so the picker never offers retired models.
  */
 const DEFAULT_CHAT_MODEL_IDS = [
   "gemini-3.8-flash",
+  "gemini-4-argon",
   "gemini-3.5-flash-lite",
   "gemini-3.1-pro-preview",
   "gemini-3-pro-image",
@@ -141,6 +143,40 @@ const getVertexProvider = (): TerrenoVertexProvider | undefined => {
     project: process.env.GOOGLE_VERTEX_PROJECT,
   });
   return vertexProviderInstance;
+};
+
+let vertexAccessCheck: ((req: express.Request) => Promise<boolean>) | undefined;
+
+/**
+ * Install the per-request Vertex access check (see `utils/vertexAccess.ts`). Called once at server
+ * start, after Better Auth is registered.
+ */
+export const configureVertexAccess = (
+  check: ((req: express.Request) => Promise<boolean>) | undefined
+): void => {
+  vertexAccessCheck = check;
+};
+
+/** Clears the cached Vertex provider, AI service, and access check so a test can change env. */
+export const resetAiRouteStateForTests = (): void => {
+  vertexProviderInstance = undefined;
+  aiServiceInstance = undefined;
+  vertexAccessCheck = undefined;
+};
+
+/**
+ * Whether this request may use the server's own models. Only enforced when Vertex is configured:
+ * a Gemini-API-key-only server keeps serving everyone. With Vertex on and no check installed (for
+ * example Better Auth is off), nobody qualifies.
+ */
+export const canUseServerModel = async (req: express.Request): Promise<boolean> => {
+  if (!getVertexProvider()) {
+    return true;
+  }
+  if (!vertexAccessCheck) {
+    return false;
+  }
+  return vertexAccessCheck(req);
 };
 
 /** Pick a default model that respects the configured allow-list. */
@@ -262,7 +298,12 @@ const disabledCrud = {
 export const aiModelsRouter = modelRouter("/ai", GptHistory, {
   collectionActions: {
     models: {
-      handler: async () => {
+      handler: async ({req}) => {
+        // Users who may not use Vertex chat with their own Gemini key, so they get the curated
+        // list rather than the project's enabled Vertex models.
+        if (!(await canUseServerModel(req))) {
+          return {models: DEFAULT_CHAT_MODEL_IDS.map(toSelectableModel)};
+        }
         const models = await listAvailableModels();
         return {models};
       },
@@ -696,10 +737,11 @@ export const createJokeGeneratorTool = ({
     description:
       "Generate a joke about any topic. Uses the joke-generator observability prompt when it exists, otherwise a built-in prompt.",
     execute: async ({topic, style}: {topic: string; style?: string}) => {
+      // The caller's own key wins, so a user without Vertex access never reaches a server model.
       const svc =
         aiService ??
-        getAiService() ??
-        (apiKey ? new AIService({model: createModelFromKey(apiKey)}) : undefined);
+        (apiKey ? new AIService({model: createModelFromKey(apiKey)}) : undefined) ??
+        getAiService();
       if (!svc) {
         return {joke: `Why did the developer quit? Because they couldn't find their ${topic}!`};
       }
@@ -802,14 +844,14 @@ export const addAiRoutes = (
       })
       .build(),
     asyncHandler(async (req, res) => {
-      const requestApiKey = req.header("x-ai-api-key");
       // Without a server model or the user's key, the scripted demo model keeps the
       // summarize → trace → feedback loop runnable (as chat does).
       const effectiveAiService =
-        aiService ??
-        (requestApiKey
-          ? new AIService({model: createModelFromKey(requestApiKey)})
-          : createDemoAgentService());
+        (await resolveAiService(req, {
+          aiService,
+          canUseServerModel,
+          createModelFn: createModelFromKey,
+        })) ?? createDemoAgentService();
       const text = (req.body as {text?: string}).text?.trim();
       if (!text) {
         throw new APIError({status: 400, title: "text is required"});
@@ -838,6 +880,7 @@ export const addAiRoutes = (
   const chat: GptRouteOptions = {
     aiService: aiService ?? createDemoAgentService(),
     asks: {approvals: todoToolApprovals},
+    canUseServerModel,
     createModelFn: createModelFromKey,
     createRequestTools: createPerRequestTools as unknown as GptRouteOptions["createRequestTools"],
     createServerModelFn: createServerModel,

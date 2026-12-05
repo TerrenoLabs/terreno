@@ -93,6 +93,10 @@
         "scripts/ci/prepare-package-publish.mjs",
         "scripts/charts/compareRenderedSnapshots.ts",
         "scripts/captureListDetail.ts",
+        // Smarter Testing entries: `<package>/.circleci/test-suites.yml` and the package CI
+        // jobs run these by path (docs/how-to/smarter-testing.md).
+        "scripts/ci/testsuite/bunAtoms.ts",
+        "scripts/ci/testsuite/testMode.ts",
         // bootstrap-loop's cli.ts imports `commands/*.ts` by a runtime-built path and the
         // harness tests spawn `fixtures/` as subprocesses, so neither has a static importer.
         "scripts/bootstrapLoop/cli.ts",

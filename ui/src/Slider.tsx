@@ -164,6 +164,12 @@ export const Slider: FC<SliderProps> = ({
 
   const sliderElement = (
     <SliderComponent
+      // The field title names the slider, and the value range lets assistive tech read its
+      // position. react-native-web drops accessibilityValue, so pass the aria props directly.
+      accessibilityLabel={title}
+      aria-valuemax={maximumValue}
+      aria-valuemin={minimumValue}
+      aria-valuenow={value}
       disabled={disabled}
       maximumTrackTintColor={maxTrackColor}
       maximumValue={maximumValue}

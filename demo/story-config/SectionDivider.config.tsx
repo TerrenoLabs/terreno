@@ -55,9 +55,33 @@ export const SectionDividerConfiguration: DemoConfiguration = {
   demo: SectionDividerDemo,
   demoOptions: {},
   stories: {
-    Basic: {render: () => SectionDividerDemo()},
-    InCard: {render: () => SectionDividerInCard()},
-    InList: {render: () => SectionDividerInList()},
-    Spacing: {render: () => SectionDividerSpacing()},
+    Basic: {
+      interactions: [
+        {action: "expectText", value: "Section 1"},
+        {action: "expectText", value: "Section 2"},
+      ],
+      render: () => SectionDividerDemo(),
+    },
+    InCard: {
+      interactions: [
+        {action: "expectText", value: "Card Title"},
+        {action: "expectText", value: "This is some content in a card."},
+      ],
+      render: () => SectionDividerInCard(),
+    },
+    InList: {
+      interactions: [
+        {action: "expectText", value: "Settings"},
+        {action: "expectText", value: "About"},
+      ],
+      render: () => SectionDividerInList(),
+    },
+    Spacing: {
+      interactions: [
+        {action: "expectText", value: "Content with minimal spacing"},
+        {action: "expectText", value: "Next section"},
+      ],
+      render: () => SectionDividerSpacing(),
+    },
   },
 };

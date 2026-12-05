@@ -40,9 +40,18 @@ export const AccordionConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Accordion Demo": {
+      interactions: [
+        {action: "expectText", value: "Accordion Title"},
+        {action: "expectText", value: "Some children content"},
+        {action: "press", targetTestID: "accordion-toggle"},
+      ],
       render: () => AccordionDevDemo(),
     },
     "Accordion OnToggle Demo": {
+      interactions: [
+        {action: "expectText", value: "Sm Title"},
+        {action: "press", targetTestID: "accordion-toggle"},
+      ],
       render: () => AccordionOnToggleDemo(),
     },
   },

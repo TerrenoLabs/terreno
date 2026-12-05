@@ -62,7 +62,11 @@ export const AccountSecurityScreen: FC<AccountSecurityScreenProps> = ({
           testID={`${testID}-loading`}
         >
           {/* The ui Spinner waits 300ms before showing; a page load wants feedback at once. */}
-          <ActivityIndicator color={theme.primitives.neutral400} size="large" />
+          <ActivityIndicator
+            accessibilityLabel="Loading"
+            color={theme.primitives.neutral400}
+            size="large"
+          />
           <Text color="secondaryLight">Loading your security settings…</Text>
         </View>
       );

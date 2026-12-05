@@ -184,6 +184,8 @@ export interface HarnessTaskDocument extends mongoose.Document<mongoose.Types.Ob
   ownership: HarnessOwnership;
   phase: string;
   requestId?: string;
+  /** Idempotency keys of callers whose request was coalesced onto this task. */
+  requestIdAliases?: string[];
   retry?: HarnessRetryPolicy;
   rootSpanId: mongoose.Types.ObjectId;
   rootTaskId: mongoose.Types.ObjectId;
@@ -237,13 +239,15 @@ export interface HarnessTaskView<In, State> {
 
 /** Move to another phase, optionally replacing state (omitted state is kept). */
 export interface HarnessPhaseCommit<State> {
+  /** Document writes that land in this commit's transaction. */
+  docs?: HarnessDocsWriter;
   phase: string;
   state?: State;
 }
 
 export type HarnessTerminalCommit<Out> =
-  | {terminal: {result?: Out; status: "completed"}}
-  | {terminal: {error: string; status: "failed"}};
+  | {docs?: HarnessDocsWriter; terminal: {result?: Out; status: "completed"}}
+  | {docs?: HarnessDocsWriter; terminal: {error: string; status: "failed"}};
 
 export type HarnessCommit<State, Out> = HarnessPhaseCommit<State> | HarnessTerminalCommit<Out>;
 
@@ -356,6 +360,8 @@ export interface HarnessTaskRuntime<State, Out> {
    * that re-runs (replay, retry) sends its output again.
    */
   output: (text: string) => Promise<void>;
+  /** The latest committed value of a document (`initial()` when never written). */
+  readDoc: HarnessDocReader;
   /** Aborted when the task is aborted or this run loses its lease; stop work promptly. */
   signal: AbortSignal;
   /**
@@ -599,6 +605,17 @@ export const HARNESS_AGENT_DEFAULT_MAX_STEPS = 10;
 /** What a tool's `execute` receives besides its arguments. */
 export interface HarnessToolApi {
   conversationId: string;
+  /**
+   * A document handle. Writes are validated now and staged; they commit with the turn's
+   * record of this tool's result, and a tool that throws stages nothing. `get` and `update`
+   * need the value loaded first with `loadDoc`, unless the doc was `set` already.
+   * Throws `harness-doc-not-registered` for a definition missing from the registry.
+   */
+  doc: HarnessDocAccessor;
+  /** Load the committed value so `get` and `update` work, then return the handle. */
+  loadDoc: HarnessDocLoader;
+  /** The latest committed value of a document (`initial()` when never written). */
+  readDoc: HarnessDocReader;
   /** Execution environment from `Harness.open({env})`, when one was given. */
   env?: ExecutionEnv;
   /** Append progress text; recorded on the tool's span (`output.streamedOutput`). */
@@ -636,7 +653,29 @@ export interface AnyHarnessToolDefinition
   parameters: z.ZodType<unknown>;
 }
 
+/** How an agent keeps a long conversation within its model's context window. */
+export interface HarnessAgentContextOptions {
+  /** Model that writes compaction summaries; default the agent's own model. */
+  compactionModel?: HarnessModelRef;
+  /** Tokens the model accepts per request. Default 128,000 for compaction chunking. */
+  contextWindow?: number;
+  /** Tokens kept free for the reply; a request estimated past `contextWindow - reserveTokens` waits for compaction. Default 16,384. */
+  reserveTokens?: number;
+  /** Tokens before the reserve at which a background compaction starts. Default 32,768. */
+  backgroundTokens?: number;
+  /**
+   * The agent backend's own summarizer. When set, compaction calls it instead of any AI SDK
+   * model; `compactionModel` is then unused.
+   */
+  summarize?: (input: {
+    prompt: string;
+    signal: AbortSignal;
+  }) => Promise<{text: string; usage?: {inputTokens?: number; outputTokens?: number}}>;
+}
+
 export interface HarnessAgentDefinitionInput {
+  /** Long-conversation settings; see `HarnessAgentContextOptions`. */
+  context?: HarnessAgentContextOptions;
   /** Tried in order once the primary model's retryable failures exhaust `modelRetry`. */
   fallbackModels?: HarnessModelRef[];
   /** System prompt for every request. */
@@ -678,6 +717,8 @@ export interface HarnessHookApi {
    * call's task), so a decision survives a re-run of the request or the tool call.
    */
   memo: HarnessMemo;
+  /** The latest committed value of a document (`initial()` when never written). */
+  readDoc: HarnessDocReader;
   /** Aborted when the turn is aborted or this run loses its lease. */
   signal: AbortSignal;
   /** The task running the hook: the turn for sections and `beforeModelRequest`, the tool call for tool hooks. */
@@ -856,7 +897,17 @@ export interface HarnessToolResultPart {
   type: "tool-result";
 }
 
+/** Marks where model history restarts: a compaction summary or a reset handoff note. */
+export interface HarnessBoundaryPart {
+  /** Messages with `seq` up to this are replaced by `text` in the model's history. */
+  coversToSeq: number;
+  kind: "compaction" | "reset";
+  text: string;
+  type: "boundary";
+}
+
 export type HarnessMessagePart =
+  | HarnessBoundaryPart
   | HarnessSystemPromptPart
   | HarnessTextPart
   | HarnessToolCallPart
@@ -898,12 +949,16 @@ export interface HarnessQueuedSubmission {
 
 export interface HarnessConversationDocument extends mongoose.Document<mongoose.Types.ObjectId> {
   activeTurnTaskId?: mongoose.Types.ObjectId;
+  /** The compaction task that holds this conversation's single compaction slot. */
+  compactionTaskId?: mongoose.Types.ObjectId;
   agent: HarnessConversationAgent;
   created: Date;
   deleted: boolean;
   /** Which `rt.runAgent` call of the owning task created this subagent conversation. */
   ownerKey?: string;
   ownership: HarnessOwnership;
+  /** Set on a fork: the conversation it reads by reference, up to and including `seq`. */
+  parent?: {conversationId: mongoose.Types.ObjectId; seq: number};
   queued: HarnessQueuedSubmission[];
   /** Highest message `seq` handed out so far. */
   seq: number;
@@ -941,8 +996,11 @@ export interface HarnessMessageModel
 
 /** Result of a completed `terreno.agent.turn` task. */
 export interface HarnessTurnResult {
-  /** `stop` when the model answered without tool calls; `max-steps` when the cap ended it. */
-  finishReason: "max-steps" | "stop";
+  /**
+   * `stop` when the model answered without tool calls; `max-steps` when the cap ended it;
+   * `handoff` when a tool reset the context and queued a fresh turn.
+   */
+  finishReason: "handoff" | "max-steps" | "stop";
   /** Parsed structured output, when the agent declares `output`. */
   output?: unknown;
   /** Model requests made in the turn. */
@@ -984,6 +1042,102 @@ export interface HarnessSubmitResult {
 }
 
 // ---------------------------------------------------------------------------------------
+// Documents (`defineDoc`)
+// ---------------------------------------------------------------------------------------
+
+/** Options of `defineDoc`. */
+export interface HarnessDocDefinitionInput<T> {
+  /** How a fork of the conversation starts this document. */
+  fork: "asOf" | "current" | "fresh";
+  /** `rewindable` keeps a version per write. */
+  history: "latest" | "rewindable";
+  /** The value before the first write. */
+  initial: () => T;
+  /** Unique within a harness registry. */
+  kind: string;
+  /** Checked on every write. */
+  schema: z.ZodType<T>;
+  /** What `scopeId` names: a conversation id or a task id. */
+  scope: "conversation" | "task";
+  /** Bump when `schema` changes shape; stored on each row. */
+  version: number;
+}
+
+export interface HarnessDocDefinition<T = unknown> extends HarnessDocDefinitionInput<T> {
+  entryKind: "doc";
+}
+
+/** Any document definition, whatever its value type. */
+export interface AnyHarnessDocDefinition
+  extends Omit<HarnessDocDefinition<never>, "initial" | "schema"> {
+  initial: () => unknown;
+  schema: z.ZodType<unknown>;
+}
+
+/** Read and stage writes for one document. */
+export interface HarnessDocHandle<T> {
+  /** The staged value, else the loaded one. Throws when neither is available. */
+  get: () => T;
+  set: (value: T) => void;
+  update: (fn: (value: T) => T) => void;
+}
+
+/** `tx.doc` / `api.doc`: a handle for `(definition, scopeId)`. */
+export type HarnessDocAccessor = <T>(
+  definition: HarnessDocDefinition<T>,
+  scopeId: string
+) => HarnessDocHandle<T>;
+
+/** Loads the committed value, then returns the handle. */
+export type HarnessDocLoader = <T>(
+  definition: HarnessDocDefinition<T>,
+  scopeId: string
+) => Promise<HarnessDocHandle<T>>;
+
+/** Latest committed value outside a commit. */
+export type HarnessDocReader = <T>(
+  definition: HarnessDocDefinition<T>,
+  scopeId: string
+) => Promise<T>;
+
+/** What a commit's `docs` callback receives. */
+export interface HarnessDocsTransaction {
+  doc: HarnessDocAccessor;
+  load: HarnessDocLoader;
+}
+
+export type HarnessDocsWriter = (tx: HarnessDocsTransaction) => Promise<void> | void;
+
+/** Stored document; unique per `(kind, scopeId)`. */
+export interface HarnessDocDocument extends mongoose.Document<mongoose.Types.ObjectId> {
+  created: Date;
+  kind: string;
+  /** Counts committed writes; a write based on a loaded value is fenced on it. Absent means 0. */
+  revision?: number;
+  scopeId: string;
+  seq: number;
+  updated: Date;
+  value?: unknown;
+  version: number;
+}
+
+export interface HarnessDocModel
+  extends mongoose.Model<HarnessDocDocument>,
+    FindExactlyOnePlugin<HarnessDocDocument>,
+    FindOneOrNonePlugin<HarnessDocDocument> {}
+
+/** One recorded value of a `history: "rewindable"` document. */
+export interface HarnessDocVersionDocument extends mongoose.Document<mongoose.Types.ObjectId> {
+  created: Date;
+  kind: string;
+  scopeId: string;
+  seq: number;
+  value?: unknown;
+}
+
+export type HarnessDocVersionModel = mongoose.Model<HarnessDocVersionDocument>;
+
+// ---------------------------------------------------------------------------------------
 // Event log (SSE source)
 // ---------------------------------------------------------------------------------------
 
@@ -993,8 +1147,16 @@ export const HARNESS_EVENT_TYPES = {
   approvalDecided: "approval.decided",
   /** Task stream: `rt.approval` created a pending approval. */
   approvalRequested: "approval.requested",
+  /** Conversation stream: a compaction boundary was committed to the transcript. */
+  contextCompacted: "context.compacted",
+  /** Conversation stream: a reset boundary was committed to the transcript. */
+  contextReset: "context.reset",
+  /** Conversation stream (the parent's): `fork` created a child conversation. */
+  conversationForked: "conversation.forked",
   /** Conversation stream: coalesced model text while a request streams; expires. */
   delta: "delta",
+  /** Stream of the document's scope: a `defineDoc` document was written. */
+  docUpdated: "doc.updated",
   /** Conversation stream: a transcript message was committed. */
   messageCreated: "message.created",
   /** Conversation stream: `send` queued a message or added it to the active turn. */

@@ -42,28 +42,50 @@ export const GPTChatConfiguration: DemoConfiguration = {
   demoOptions: {size: "lg"},
   stories: {
     Transcript: {
+      excludeReason:
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\"",
+      stability: "exclude",
       description:
         "User bubbles, plain assistant text, one row per tool, and image actions beside ratings.",
       render: () => <GPTChatTranscript />,
     },
     Blocks: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div",
+      stability: "exclude",
       description:
         "Assistant reply rendered as blocks: metrics, card, chart, table, and actions on the page.",
       render: () => <GPTChatBlocks />,
     },
     Empty: {
+      interactions: [
+        {action: "expectText", value: "Empty"},
+        {action: "expectText", value: "No messages — suggested prompts only. No backend."},
+        {action: "expectRole", name: "Send", role: "button"},
+      ],
       description: "No messages, with suggested prompts.",
       render: () => <GPTChatEmpty />,
     },
     Mascot: {
+      interactions: [
+        {action: "expectText", value: "Mascot"},
+        {action: "expectText", value: "Empty chat with a consumer-supplied mascot."},
+      ],
       description: "Empty chat with a consumer-supplied mascot above suggested prompts.",
       render: () => <GPTChatMascot />,
     },
     NoHistory: {
+      interactions: [
+        {action: "expectText", value: "No history sidebar"},
+        {action: "expectText", value: "`showHistory="},
+      ],
       description: "History sidebar hidden with showHistory={false}, for narrow and phone layouts.",
       render: () => <GPTChatNoHistory />,
     },
     Streaming: {
+      excludeReason:
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\"",
+      stability: "exclude",
       description: "Assistant reply in progress.",
       render: () => <GPTChatStreaming />,
     },

@@ -1,7 +1,7 @@
 import {describe, expect, it} from "bun:test";
 import {fireEvent} from "@testing-library/react-native";
 import type {ScaledSize} from "react-native";
-import {useWindowDimensions} from "react-native";
+import {StyleSheet, useWindowDimensions} from "react-native";
 
 import {MarkdownEditor} from "./MarkdownEditor";
 import {renderWithTheme} from "./test-utils";
@@ -116,6 +116,41 @@ describe("MarkdownEditor", () => {
     );
     expect(wide.getByTestId("editor")).toBeTruthy();
     restoreWide();
+  });
+
+  it("gives the panes a zero flex basis only when they sit side by side", () => {
+    const zeroBasisCount = (width: number): number => {
+      const restore = setWindowWidth(width);
+      const {UNSAFE_root} = renderWithTheme(
+        <MarkdownEditor onChange={(): void => {}} title="Notes" value="text" />
+      );
+      restore();
+      return UNSAFE_root.findAll(
+        (node) =>
+          typeof node.type === "string" && StyleSheet.flatten(node.props.style)?.flexBasis === 0
+      ).length;
+    };
+    // Stacked panes with a zero basis collapse to zero height on native and hide "Edit".
+    expect(zeroBasisCount(375)).toBe(0);
+    expect(zeroBasisCount(1024)).toBe(2);
+  });
+
+  it("sizes stacked panes by height instead of flex so native does not shrink them", () => {
+    const flexOneCount = (width: number): number => {
+      const restore = setWindowWidth(width);
+      const {UNSAFE_root} = renderWithTheme(
+        <MarkdownEditor maxHeight={300} onChange={(): void => {}} value="text" />
+      );
+      restore();
+      return UNSAFE_root.findAll((node) => {
+        const style = typeof node.type === "string" ? StyleSheet.flatten(node.props.style) : null;
+        return style?.flex === 1 && style?.minHeight !== undefined && style?.maxHeight === 300;
+      }).length;
+    };
+    // A flex: 1 pane under an unsized stacked parent shrank to its minimum height on Android,
+    // which hid the disabled editor's text below the fold.
+    expect(flexOneCount(375)).toBe(0);
+    expect(flexOneCount(1024)).toBe(2);
   });
 
   it("clamps the editor row count for small max heights", () => {

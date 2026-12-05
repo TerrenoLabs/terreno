@@ -42,6 +42,11 @@ export const ToastConfiguration: DemoConfiguration = {
   demo: ToastDemo,
   demoOptions: {},
   stories: {
-    Toasts: {render: Toasts},
+    Toasts: {
+      excludeReason:
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Toast title\"",
+      stability: "exclude",
+      render: Toasts,
+    },
   },
 };

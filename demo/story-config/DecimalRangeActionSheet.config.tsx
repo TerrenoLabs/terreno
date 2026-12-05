@@ -26,7 +26,12 @@ export const DecimalRangeActionSheetConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Closed: {render: () => <DecimalRangeActionSheetClosed />},
+    Closed: {
+      interactions: [
+        {action: "expectText", value: "Starts closed."},
+      ],
+      render: () => <DecimalRangeActionSheetClosed />,
+    },
   },
   usage: {
     do: ["Pass min, max, value, and a ref to show the sheet."],

@@ -67,6 +67,7 @@ research.md
 # Generated typedoc output (embeds commit SHA, causes noisy diffs)
 demo/ui-types-documentation.json
 mcp-server/src/docs/ui-types-documentation.json
+mcp-server/src/docs/demo-catalog.json
 mcp-server/src/docs/versioned/
 
 # Generated docs site artifacts (built at site build time)
@@ -86,6 +87,9 @@ website/node_modules/
 .terreno/ci-bench/
 .roast-probe/
 demo/chart-visual-output/
+demo/web-checks-output/
+demo/demo-snapshots-output/
+demo/android-checks-output/
 .terreno/brewery/
 
 # Vercel CLI link and build output (credential-bearing; never commit)

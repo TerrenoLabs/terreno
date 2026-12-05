@@ -42,6 +42,10 @@ export const TableBadgeConfiguration: DemoConfiguration = {
   },
   stories: {
     States: {
+      interactions: [
+        {action: "expectText", value: "Default"},
+        {action: "expectText", value: "Table Title"},
+      ],
       render: TableBadgeStates,
     },
   },

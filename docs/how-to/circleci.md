@@ -91,7 +91,8 @@ the same command sequence.
 `.circleci/**` sets `run-circleci-config`. On **config-only** PRs that workflow
 runs a representative slice (`api-ci`, `ui-ci`, `example-backend-ci`, `e2e`
 shard `auth`). `repo-policies` still starts from `run-repo-policies` (also set
-for `.circleci/**`); the kitchen-sink does not start a second copy. If the same
+for `.circleci/**`, and for `website/src/**`, `website/scripts/**`, and
+`website/package.json` so the website unit tests run); the kitchen-sink does not start a second copy. If the same
 pipeline already set `run-api`, `run-ui`, `run-e2e`, `run-example-backend`, or
 `run-admin-spa`, that kitchen-sink workflow is skipped so jobs are not doubled.
 `comms/**` also sets `run-example-backend` and `run-example-backend-script`,
@@ -115,7 +116,8 @@ Actions twins run that script with `working-directory: .` so a package-level
 `new-file-coverage` job skips those packages and only reruns tests for
 workspaces without a coverage job in the same pipeline (example apps). Reruns
 prefer colocated `*.test.ts` files and compile `@terreno/*` dist deps only
-when the package imports them. Coverage-script unit tests run in the cheap
+when the package imports them. It generates `demo/ui-types-documentation.json` first,
+because demo tests load it through `demoConfig.tsx`. Coverage-script unit tests run in the cheap
 `coverage-scripts` job.
 
 Playwright runs seven shards after `e2e-prepare` (`auth`, `app-todos`, `app-shell`,
@@ -325,7 +327,7 @@ the same commands through the parameterized `packages-ci` job, gated by
 
 | GHA job `name:` / workflow | CircleCI job |
 |----------------------------|--------------|
-| Repository policies (barrels, source rules, explicit any, licenses, changelog, parity, lifecycle, static analysis) | `repo-policies` |
+| Repository policies (barrels, source rules, explicit any, licenses, changelog, parity, lifecycle, static analysis, website unit tests) | `repo-policies` |
 | Verify rules are in sync | `rulesync-check` |
 | (none) — every package's `typecheck` (src + tests) | `typecheck` (runs with `run-repo-policies`) |
 | `dco` | `dco` |
@@ -338,6 +340,7 @@ the same commands through the parameterized `packages-ci` job, gated by
 | Syncdb Lint, Build, and Tests | `syncdb-ci` |
 | UI Lint, Build, Types, and Tests + demo typecheck | `ui-ci` |
 | Demo Lint and TypeScript Check | `ui-demo-ci` (demo-only PRs) |
+| (none) — demo story interactions, axe, and visual snapshots in Chromium | `demo-web-checks` (with `ui-ci` on `ui/**`, `demo/**`, `scripts/demo/**`) |
 | Lint, compile, and test communications | `comms-ci` |
 | Lint, Build, and Test (MCP) | `mcp-server-ci` |
 | Lint, compile, and coverage (create-terreno-app) | `create-terreno-app-ci` |
@@ -359,6 +362,7 @@ the same commands through the parameterized `packages-ci` job, gated by
 | Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets). Also flags plan drift: a plan in `docs/implementationPlans/`, `docs/plans/`, or `docs/tasks/` that the PR changes or names whose Status line or checklist no longer matches the code after merge |
 | Maestro E2E Tests | `maestro-e2e` (app flows: login, create-todo, todo-browser) |
 | Maestro demo smokes | `maestro-demo` (only when ui/demo Maestro flows change; exports demo and serves it on 8085) |
+| (none) — demo story Android checks: role checks, interactions, cropped PNGs | `demo-android-build` (builds the demo APK once) then `demo-android-checks` (every stable story, `parallelism: 10` with `--shard=<i>/<n>`), both with `maestro-demo` on `ui/**`, `demo/**`, `scripts/demo/**`; Android machine image, Pixel 6 API 34 emulator. `demo-android-story-health` fans in after every shard (`[success, failed]`) and writes the Android story health file and JUnit summary |
 | New file coverage | `new-file-coverage` |
 | Coverage gate scripts | `coverage-scripts` |
 | Netlify production | `deploy-demo`, `deploy-frontend`, `deploy-docs` |

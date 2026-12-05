@@ -66,11 +66,37 @@ export const LinkedAccountsCardConfiguration: DemoConfiguration = {
   demoOptions: {size: "lg"},
   stories: {
     "Link and unlink": {
+      interactions: [
+        {action: "expectText", value: "Linked accounts"},
+        {action: "expectText", value: "Sign in with any account linked here."},
+        {action: "expectRole", name: "Unlink Google (ada@example.com)", role: "button"},
+      ],
       description: "Linking and unlinking update the list after a short delay.",
       render: () => <LinkedAccountsCardDemo />,
     },
-    "Last sign-in method": {render: () => <LinkedAccountsCardLastMethod />},
-    "Generic provider": {render: () => <LinkedAccountsCardGenericProvider />},
-    Error: {render: () => <LinkedAccountsCardError />},
+    "Last sign-in method": {
+      interactions: [
+        {action: "expectText", value: "Linked accounts"},
+        {action: "expectText", value: "Sign in with any account linked here."},
+        {action: "expectRole", name: "Unlink Google (ada@example.com)", role: "button"},
+      ],
+      render: () => <LinkedAccountsCardLastMethod />,
+    },
+    "Generic provider": {
+      interactions: [
+        {action: "expectText", value: "Linked accounts"},
+        {action: "expectText", value: "Sign in with any account linked here."},
+        {action: "expectRole", name: "Link Google", role: "button"},
+      ],
+      render: () => <LinkedAccountsCardGenericProvider />,
+    },
+    Error: {
+      interactions: [
+        {action: "expectText", value: "Linked accounts"},
+        {action: "expectText", value: "Sign in with any account linked here."},
+        {action: "expectRole", name: "Unlink Google (ada@example.com)", role: "button"},
+      ],
+      render: () => <LinkedAccountsCardError />,
+    },
   },
 };

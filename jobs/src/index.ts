@@ -16,6 +16,7 @@ export type {
   JobStatus,
 } from "./modelTypes";
 export type {ExecuteAuthVerifier} from "./routes/jobsExecute";
+export {InlineRunner} from "./runners/inlineRunner";
 export {MongoJobRunner} from "./runners/mongoRunner";
 export type {
   EnqueueJobParams,

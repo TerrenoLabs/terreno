@@ -55,6 +55,7 @@ export class JobsApp implements JobsRunnerHost, TerrenoPlugin {
       lockTtlMs: this.options.lockTtlMs,
       runner: this.runner,
     });
+    this.runner.attach?.(this);
   }
 
   define(job: TerrenoJob<never>): this;
@@ -66,6 +67,7 @@ export class JobsApp implements JobsRunnerHost, TerrenoPlugin {
         ? (maybeDefinition as JobDefinition)
         : getTerrenoJobDefinition(nameOrJob);
     this.service.define(name, definition);
+    this.runner.onDefine?.(name, definition);
     if (this.workerActive && definition.schedule) {
       this.service.markSchedulesDirty();
     }

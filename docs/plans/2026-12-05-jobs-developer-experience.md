@@ -224,7 +224,7 @@ suites:
     refs, not document fields. Add a case to `jobsAdmin.test.ts` where a ref payload goes
     through the default redaction. The payload stays omitted.
   - Test skills: terreno-backend-tests
-- [ ] **T3** — Add InlineRunner that runs jobs inside dispatch
+- [x] **T3** — Add InlineRunner that runs jobs inside dispatch
   - Depends on: T1
   - Files: jobs/src/runners/inlineRunner.ts, jobs/src/types.ts, jobs/src/jobsApp.ts, jobs/src/index.ts, jobs/src/tests/inlineRunner.test.ts
   - Criteria:

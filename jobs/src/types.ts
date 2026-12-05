@@ -68,7 +68,11 @@ export interface JobRunner {
   readonly id: string;
   /** When true, {@link JobsApp} mounts the internal execute HTTP route (requires {@link JobsAppOptions.executeAuth}). */
   readonly requiresExecuteRoute?: boolean;
+  /** Called by {@link JobsApp} in its constructor so the runner can execute jobs with the host. */
+  attach?(host: JobsRunnerHost): void;
   enqueue(job: JobDocument): Promise<void>;
+  /** Called when a job is defined, so a runner can warn about definitions it cannot honor. */
+  onDefine?(name: string, definition: JobDefinition): void;
   start?(options: JobRunnerStartOptions): Promise<void>;
   stop?(): Promise<void>;
 }

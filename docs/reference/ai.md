@@ -224,10 +224,10 @@ user's histories to `@terreno/syncdb` clients (see [addGptHistoryRoutes](#addgpt
 | `userId` | ObjectId | Owner (required) |
 | `title` | string? | Auto-generated on the first chat turn's reply (`/gpt/prompt` or `turn`) when empty |
 | `projectId` | ObjectId? | Optional project association |
-| `prompts` | array | Messages: `text`, `type` (`user` \| `assistant` \| `system` \| `tool-call` \| `tool-result`), optional `content` parts, `model`, `rating`, tool fields (`toolCallId`, `toolName`, `args`, `result`), `ask: {kind, status}` on ask `tool-call` rows (`status`: `pending` \| `answered` \| `cancelled`), and on assistant replies `status` (`streaming` \| `complete` \| `error`) plus `streamId`. `text` is required unless `content` has parts or `status` is set; an image-only assistant response saves `text: ""` |
+| `prompts` | array | Messages: `text`, `type` (`user` \| `assistant` \| `system` \| `tool-call` \| `tool-result`), optional `content` parts, `model`, `rating`, tool fields (`toolCallId`, `toolName`, `args`, `result`), `ask: {kind, status}` on ask `tool-call` rows (`status`: `pending` \| `answered` \| `cancelled`), and on assistant replies `status` (`streaming` \| `complete` \| `error` \| `interrupted`) plus `streamId` and, on a reply the user asked to stop, `interruptRequested: true`. `text` is required unless `content` has parts or `status` is set; an image-only assistant response saves `text: ""` |
 | `pendingAsk` | object? | The ask the conversation waits on: `toolCallId`, `kind`, `input`, `simple`, `promptIndex`, `responseMessages`, `created`, and for an approval ask `origin`, `approvalId`, `toolName`. `/gpt/histories` responses leave out `promptIndex` and `responseMessages`. Only a chat turn (`/gpt/prompt` or the `turn` action) sets and clears it; see [Agent UI Asks](agent-ui-asks.md#stored-state). |
 
-Assistant replies from `/gpt/prompt` carry `streamId` and `status`: `streaming` while partial text is persisted, then `complete` or `error`. A paused ask's reply is `complete`, and `pendingAsk` is set beside it. `buildMessages` skips `streaming` replies and `error` replies with no output. Attachment `content` parts carry an optional `gcsKey` when the file was uploaded to durable storage.
+Assistant replies from `/gpt/prompt` carry `streamId` and `status`: `streaming` while partial text is persisted, then `complete`, `error`, or `interrupted` (the user stopped it with [`interrupt`](#interrupting-a-reply); its partial `text` is kept). A paused ask's reply is `complete`, and `pendingAsk` is set beside it. `buildMessages` skips `streaming` replies and `error` or `interrupted` replies with no output, so the next turn's model sees an interrupted reply's partial text. Attachment `content` parts carry an optional `gcsKey` when the file was uploaded to durable storage.
 
 **Virtual:** `ownerId` aliases `userId` for `Permissions.IsOwner`.
 
@@ -355,6 +355,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 | `attachments` | array? | `{type: "image" \| "file", url, mimeType, filename?}` items added to the user message |
 | `model` | string? | Model id passed to `createModelFn` or `createServerModelFn` |
 | `projectId` | string? | Project whose context and memories are prepended to the system prompt; saved on a history that has none |
+| `interrupt` | boolean? | Stop the reply this conversation is still streaming before running this prompt. See [Interrupting a reply](#interrupting-a-reply). Ignored when no reply is streaming. |
 
 #### SSE events
 
@@ -371,6 +372,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 | `{image}` | `{image: {mimeType, url}}` | The model generated an image; `url` is a `data:` URL. Each data URL is sent once. |
 | `{ask}` | `{ask: {toolCallId, kind, input, simple, origin?, toolName?}, historyId}` | The turn paused on an ask. Sent after the turn is saved. `historyId` is the conversation that waits on the ask, so a new chat's ask can be answered before `{done}`. An [approval ask](agent-ui-asks.md#approval-asks) adds `origin: "approval"` and the host `toolName`. Asks only. |
 | `{error}` | `{error: string}` | The model stream reported an error, or the turn failed after the stream started. `{done}` still follows. |
+| `{interrupted}` | `{interrupted: true}` | Another prompt with `interrupt: true` stopped this turn. `{done}` follows; no `{error}` is sent. |
 | `{replace}` | `{replace: "text", text}` | The assistant document after the server changed text the client already has: a missing actions `id` was filled in, `repair: true` rewrote the document, or `uiBlocks.html` sanitized it. Sent before `{blocks}`. With `uiBlocks` on, the first send is `{text}` of that finished document, so `{replace}` is not sent for it. |
 | `{blocks}` | `{blocks: {ok, errors, warnings}}` | The final assistant text checked as a block document. Sent after the text and before `{done}`, only when `uiBlocks` is on and the turn produced text. |
 | `{done}` | `{done: true, historyId?, title?, pendingAsk?}` | Last event of every turn that started streaming, also after `{error}`. `historyId` is missing only in the demo response and when a failed new chat could not be saved. `title` is set once the conversation has one. `pendingAsk: {toolCallId}` when the turn waits on an ask. |
@@ -389,7 +391,7 @@ When `fileStorageService` is set, `data:` attachments are uploaded with `FileSto
 
 #### Stream events and resume
 
-`/gpt/prompt` saves the user turn and a `status: "streaming"` assistant placeholder when the model produces its first part. Waiting until then lets two turns on one history both load it before either writes. While the reply streams, partial text is persisted about every second (`streamPersistIntervalMs`), plus a heartbeat every 10 seconds. A text reply replaces that placeholder in place with `status: "complete"`. On failure, partial text is kept with `status: "error"`; an empty placeholder is removed.
+`/gpt/prompt` saves the user turn and a `status: "streaming"` assistant placeholder when the model produces its first part. Waiting until then lets two turns on one history both load it before either writes. While the reply streams, partial text is persisted about every second (`streamPersistIntervalMs`), plus a heartbeat every 10 seconds; each tick also checks whether the reply was [interrupted](#interrupting-a-reply). A text reply replaces that placeholder in place with `status: "complete"`. On failure, partial text is kept with `status: "error"`; an empty placeholder is removed.
 
 | Event | Sent by | Meaning |
 |-------|---------|---------|
@@ -400,9 +402,47 @@ When `fileStorageService` is set, `data:` attachments are uploaded with `FileSto
 | `{image: {mimeType, url}}` | both | Generated image |
 | `{file}`, `{toolCall}`, `{toolResult}` | prompt | File and tool events |
 | `{error}` | both | Error; resume sends it when the reply ended as `error` or went stale |
+| `{interrupted: true}` | both | The user stopped the reply; `{done}` follows |
 | `{done: true, historyId, title?}` | both | Reply finished |
 
-`GET /gpt/histories/:id/stream` re-attaches after a reload or remount. Pass `offset` as the number of characters the client already shows, usually the stored placeholder `text`. The endpoint polls the stored history (`streamResumePollIntervalMs`, default 500 ms), so it works across server instances. A `streaming` reply with no update for `streamStaleAfterMs` (default 60 s) is marked `error`.
+`GET /gpt/histories/:id/stream` re-attaches after a reload or remount. Pass `offset` as the number of characters the client already shows, usually the stored placeholder `text`. The endpoint polls the stored history (`streamResumePollIntervalMs`, default 500 ms), so it works across server instances. A `streaming` reply with no update for `streamStaleAfterMs` (default 60 s) is marked `error`. Without `streamId` it follows the reply still streaming or, when the latest reply was stopped, that `interrupted` reply: it sends the stored text, then `{interrupted: true}` and `{done}`, with no `{error}`. A follower whose reply is interrupted while it watches ends the same way.
+
+#### Interrupting a reply
+
+A client lets the user send a message while a reply streams ("Send now") by posting it with
+`interrupt: true`. Before the new turn loads the history, the server stops the reply the
+conversation is still streaming:
+
+1. It sets `interruptRequested: true` on the streaming reply row (403 for another user's
+   history, like any prompt).
+2. A turn running on the same server instance is aborted at once, even before its reply row is
+   saved, and even while it is still loading the history or uploading attachments: its
+   `AbortSignal` reaches the model call and each host tool's `execute` options. A turn on an
+   existing conversation counts as running from the moment its own interrupt (if any) is done; a
+   new conversation's first turn counts once it has an id. A turn
+   on another instance checks its reply row on every persist tick (`streamPersistIntervalMs`,
+   default 1 second), also while a tool runs and no text arrives, and aborts itself when the
+   row has `interruptRequested` or is no longer `streaming`. Its partial-text writes only touch a
+   reply that is still open, so they never overwrite an interrupted reply. The same holds for the
+   write that finishes the reply: a stop requested after the model finished but before the reply
+   was saved still saves it as `interrupted`, not `complete`.
+3. The stopped turn saves the text it had streamed with `status: "interrupted"`, gives every
+   host tool call it left without a result a tool-result row
+   `{cancelled: true, reason: "interrupted"}`, logs its `AIRequest` with
+   `metadata.interrupted: true`, and ends its stream `{interrupted: true}`, `{done}`.
+4. The new prompt waits until the reply is no longer `streaming`, up to `interruptWaitMs`
+   (default 10 seconds). After that it saves the reply as `interrupted` itself, logs a warning,
+   and goes on. A turn stopped during setup that outlasts this wait (a slow upload) saves nothing
+   once the new turn has written, so its rows never land after the new turn's. Its user message and reply land after the interrupted rows, and its model sees
+   the partial reply.
+
+`interrupt` with no streaming reply (it already finished) is ignored, so a client can send it
+without checking first. A host tool that already changed data when it was aborted is still
+recorded as cancelled: the model may repeat it on the next turn.
+
+Upgrade note: `interrupted` is a new `status` value on synced `gpt/histories` rows. Clients
+built before it treat any status other than `streaming` as a finished reply, so the server can
+ship first.
 
 ### addGptHistoryRoutes(router, options?)
 

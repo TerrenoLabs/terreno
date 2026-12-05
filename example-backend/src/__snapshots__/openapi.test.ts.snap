@@ -25978,6 +25978,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                   },
                                   "type": "array",
                                 },
+                                "interruptRequested": {
+                                  "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                                  "type": "boolean",
+                                },
                                 "model": {
                                   "description": "AI model identifier used for this prompt",
                                   "type": "string",
@@ -25994,11 +25998,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                   "description": "Result returned from a tool call",
                                 },
                                 "status": {
-                                  "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                                  "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                                   "enum": [
                                     "streaming",
                                     "complete",
                                     "error",
+                                    "interrupted",
                                   ],
                                   "type": "string",
                                 },
@@ -26311,6 +26316,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "type": "array",
                         },
+                        "interruptRequested": {
+                          "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                          "type": "boolean",
+                        },
                         "model": {
                           "description": "AI model identifier used for this prompt",
                           "type": "string",
@@ -26327,11 +26336,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "description": "Result returned from a tool call",
                         },
                         "status": {
-                          "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                          "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                           "enum": [
                             "streaming",
                             "complete",
                             "error",
+                            "interrupted",
                           ],
                           "type": "string",
                         },
@@ -26569,6 +26579,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             },
                             "type": "array",
                           },
+                          "interruptRequested": {
+                            "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                            "type": "boolean",
+                          },
                           "model": {
                             "description": "AI model identifier used for this prompt",
                             "type": "string",
@@ -26585,11 +26599,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Result returned from a tool call",
                           },
                           "status": {
-                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                             "enum": [
                               "streaming",
                               "complete",
                               "error",
+                              "interrupted",
                             ],
                             "type": "string",
                           },
@@ -27207,6 +27222,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             },
                             "type": "array",
                           },
+                          "interruptRequested": {
+                            "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                            "type": "boolean",
+                          },
                           "model": {
                             "description": "AI model identifier used for this prompt",
                             "type": "string",
@@ -27223,11 +27242,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Result returned from a tool call",
                           },
                           "status": {
-                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                             "enum": [
                               "streaming",
                               "complete",
                               "error",
+                              "interrupted",
                             ],
                             "type": "string",
                           },
@@ -27529,6 +27549,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "type": "array",
                         },
+                        "interruptRequested": {
+                          "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                          "type": "boolean",
+                        },
                         "model": {
                           "description": "AI model identifier used for this prompt",
                           "type": "string",
@@ -27545,11 +27569,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "description": "Result returned from a tool call",
                         },
                         "status": {
-                          "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                          "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                           "enum": [
                             "streaming",
                             "complete",
                             "error",
+                            "interrupted",
                           ],
                           "type": "string",
                         },
@@ -27787,6 +27812,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             },
                             "type": "array",
                           },
+                          "interruptRequested": {
+                            "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                            "type": "boolean",
+                          },
                           "model": {
                             "description": "AI model identifier used for this prompt",
                             "type": "string",
@@ -27803,11 +27832,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Result returned from a tool call",
                           },
                           "status": {
-                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                             "enum": [
                               "streaming",
                               "complete",
                               "error",
+                              "interrupted",
                             ],
                             "type": "string",
                           },
@@ -28568,6 +28598,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   },
                   "historyId": {
                     "type": "string",
+                  },
+                  "interrupt": {
+                    "description": "Stop the reply this conversation is still streaming, keeping its partial text, before running this prompt",
+                    "type": "boolean",
                   },
                   "model": {
                     "type": "string",

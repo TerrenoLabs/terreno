@@ -850,6 +850,45 @@ Blocks playground: `BlocksPlayground`.
 The example AI screen demonstrates a consumer selecting one of four bundled mascot
 images once per mount.
 
+#### Typing during a reply
+
+The composer stays enabled while `isStreaming` is true. During a reply the submit button
+(`gpt-submit`) reads **Queue**. Pressing it (or Enter on web) adds the trimmed text to a queue
+shown above the composer (`gpt-queue`). Each item (`gpt-queue-item-{i}`) has a remove control
+(`gpt-queue-remove-{i}`). Suggested prompts and block `reply` actions pressed during a reply
+queue the same way.
+
+When `isStreaming` turns false, the whole queue goes to `onSubmit` once, as one prompt with the
+items joined by a blank line (`"\n\n"`). The queue holds instead, with a line saying why
+(`gpt-queue-held`), when the reply ended on a pending ask or the host passes
+`lastTurnFailed`. A held queue stays held, even across the turn that answers the ask, until
+the user presses **Send**. Send then sends the queue plus any typed text as one prompt. The
+queue lives in memory only: it is cleared when `currentHistoryId` changes from one conversation
+to another or **New chat** is pressed. It is kept when a new chat gets its first id (the id goes
+from unset to set).
+
+Pass `onSendNow` to show **Send now** (`gpt-send-now`) beside the submit button during a reply
+and beside a held queue. It is disabled while the input and queue are both empty, and while a
+new chat's first reply streams before `currentHistoryId` is set (the server stops a reply by its
+conversation id). Below the desktop width (`isSupportedDesktopWidth`), Send now and Queue move to
+their own row under the input (`gpt-composer-actions`) so the input keeps its width. Pressing it
+calls `onSendNow` once with the queued items, then the input text, joined by a blank line, and
+clears both, so the end of the reply sends nothing more. The host stops the running reply (for
+`@terreno/ai`, post the prompt with `interrupt: true`) and marks the partial reply
+`isInterrupted`. Without `onSendNow`, messages typed during a reply only queue.
+
+An assistant message with `isInterrupted: true` shows a **Stopped** caption under it
+(`gpt-message-stopped-{index}`, where `index` is the message's position in `currentMessages`),
+even when the partial reply has no text.
+
+| Prop or field | Type | Description |
+| --- | --- | --- |
+| `lastTurnFailed` | `boolean` | True when the last turn ended in an error. A queue left from that turn is held instead of sent. |
+| `onSendNow` | `(prompt: string) => void` | Stops the running reply and sends `prompt` as the next turn. Shows the Send now button. |
+| `GPTChatMessage.isInterrupted` | `boolean` | The reply was stopped before it finished. Shows "Stopped" under the message. |
+
+Demo story: `GPTChat` → `Steering`.
+
 #### Asks
 
 `GPTChat` shows an [agent ask](agent-ui-asks.md) as an `AskCard` in the transcript. Set `ask` on

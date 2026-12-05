@@ -6,6 +6,7 @@ import {
   type LocalTraceStore,
   parseTraceListSort,
   TRACE_LIST_SORT_KEYS,
+  type TraceRangeFilters,
 } from "../local/traceStore";
 import {getObservabilityApp} from "../observabilityAppRegistry";
 import type {ScoreRecord, ScoreSink} from "../types";
@@ -19,6 +20,38 @@ const BASE_PATH = "/ai/observability";
 export interface ObservabilityTraceRouteOptions extends ObservabilityRouteAccessOptions {
   store: LocalTraceStore;
 }
+
+/** Query names for each range: `<key>Min` and `<key>Max`, e.g. `costMin`, `latencyMsMax`. */
+const RANGE_QUERY_KEYS = ["cost", "latencyMs", "inputTokens", "outputTokens"] as const;
+
+const parseBound = (value: unknown, label: string): number | undefined => {
+  if (value === undefined || value === "") {
+    return undefined;
+  }
+  const parsed = typeof value === "string" ? Number(value) : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new APIError({status: 400, title: `${label} must be a non-negative number`});
+  }
+  return parsed;
+};
+
+/**
+ * Reads the cost, latency, and token range query parameters. Each side is optional, so a
+ * single bound filters "more than" or "less than" on its own.
+ *
+ * @returns The ranges that were supplied, or undefined when none were
+ */
+const parseRanges = (query: Record<string, unknown>): TraceRangeFilters | undefined => {
+  const ranges: TraceRangeFilters = {};
+  for (const key of RANGE_QUERY_KEYS) {
+    const min = parseBound(query[`${key}Min`], `${key}Min`);
+    const max = parseBound(query[`${key}Max`], `${key}Max`);
+    if (min !== undefined || max !== undefined) {
+      ranges[key] = {...(min === undefined ? {} : {min}), ...(max === undefined ? {} : {max})};
+    }
+  }
+  return Object.keys(ranges).length > 0 ? ranges : undefined;
+};
 
 const parseBoolean = (value: unknown): boolean | undefined => {
   if (value === undefined) {
@@ -134,6 +167,14 @@ export const addObservabilityTraceRoutes = (
           {required: false}
         )
         .withQueryParameter("hasComment", {type: "boolean"}, {required: false})
+        .withQueryParameter("costMin", {type: "number"}, {required: false})
+        .withQueryParameter("costMax", {type: "number"}, {required: false})
+        .withQueryParameter("latencyMsMin", {type: "number"}, {required: false})
+        .withQueryParameter("latencyMsMax", {type: "number"}, {required: false})
+        .withQueryParameter("inputTokensMin", {type: "number"}, {required: false})
+        .withQueryParameter("inputTokensMax", {type: "number"}, {required: false})
+        .withQueryParameter("outputTokensMin", {type: "number"}, {required: false})
+        .withQueryParameter("outputTokensMax", {type: "number"}, {required: false})
         .withQueryParameter(
           "sort",
           {
@@ -159,6 +200,7 @@ export const addObservabilityTraceRoutes = (
         page: parsePositiveInt(req.query.page, 1),
         prompt,
         promptVersion: parsePromptVersion(req.query.promptVersion, prompt),
+        ranges: parseRanges(req.query as Record<string, unknown>),
         scope: typeof req.query.scope === "string" ? req.query.scope : undefined,
         sensitive: parseBoolean(req.query.sensitive),
         sessionId: typeof req.query.sessionId === "string" ? req.query.sessionId : undefined,

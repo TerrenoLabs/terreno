@@ -24,7 +24,13 @@ export const MarkdownEditorConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Disabled: {render: () => <MarkdownEditorDisabled />},
+    Disabled: {
+      interactions: [
+        {action: "expectText", value: "Read only"},
+        {action: "expectText", value: "Edit"},
+      ],
+      render: () => <MarkdownEditorDisabled />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

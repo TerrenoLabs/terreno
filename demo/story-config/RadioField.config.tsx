@@ -54,9 +54,17 @@ export const RadioFieldConfiguration: DemoConfiguration = {
   },
   stories: {
     "Left Text": {
+      interactions: [
+        {action: "expectText", value: "Sample Radio Fields - Left"},
+        {action: "expectText", value: "Option 1"},
+      ],
       render: () => <RadioFieldsLeftText />,
     },
     "Right Text": {
+      interactions: [
+        {action: "expectText", value: "Sample Radio Fields - Right"},
+        {action: "expectText", value: "Option 1"},
+      ],
       render: () => <RadioFieldsRightText />,
     },
   },

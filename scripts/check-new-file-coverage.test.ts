@@ -87,6 +87,8 @@ describe("isCoverageSourceFile", () => {
     assert.isFalse(isCoverageSourceFile("announcements/src/types.ts"));
     assert.isFalse(isCoverageSourceFile("admin-frontend/src/testing/useAdminApiDouble.ts"));
     assert.isFalse(isCoverageSourceFile("jobs/src/types.ts"));
+    assert.isFalse(isCoverageSourceFile("ui/benchmarks/renderAudit/renderAudit.ts"));
+    assert.isTrue(isCoverageSourceFile("ui/src/benchmarks/importGraph.ts"));
     assert.isFalse(isCoverageSourceFile("example-backend/src/jobsWorker.ts"));
     assert.isFalse(isCoverageSourceFile("demo/story-config/LoginScreen.config.tsx"));
     assert.isFalse(isCoverageSourceFile("api/src/migrations/fixtures/bad-name/not-a-migration.ts"));

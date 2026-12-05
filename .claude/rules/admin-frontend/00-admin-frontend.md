@@ -32,8 +32,8 @@ src/
   AdminModelTable.tsx    # Table view for a specific model (list with pagination)
   AdminModelForm.tsx     # Create/edit form for a model instance
   AdminShellLayout.tsx   # Sidebar + main column shell for Expo admin apps
-  AdminFieldRenderer.tsx # Renders individual fields in table cells
-  AdminRefField.tsx      # Renders reference fields as clickable links
+  AdminFieldRenderer.tsx # Renders the form input for one model field
+  AdminRefField.tsx      # Picker for ObjectId reference fields
   AdminProvider.tsx      # Host auth binding (fetch client), syncDb, widget registry
   useAdminConfig.ts      # Hook to fetch admin config from backend
   adminRequest.ts        # Native fetch client every admin request goes through
@@ -51,7 +51,7 @@ import {
   AdminProvider,         // Required host binding: auth, apiOrigin, syncDb, widgets
   AdminShellLayout,      // Sidebar + flex main column (default for Expo admin root)
   type AdminShellSidebarVariant, // "colorful" (teal rail, default) | "clinical" (light rail)
-  AdminFieldRenderer,    // Field renderer for table cells
+  AdminFieldRenderer,    // Form input for one model field
   AdminRefField,         // Reference field renderer
   useAdminConfig,        // Hook to fetch admin config
   useAdminModelApi,      // Fetch CRUD hooks for one admin model
@@ -201,33 +201,40 @@ Features:
 
 ### AdminFieldRenderer
 
-Renders field values in table cells with appropriate formatting.
+Renders the input for one model field in the admin form, picked from the field's type.
 
 ```typescript
 <AdminFieldRenderer
+  fieldKey="email"
+  fieldConfig={fieldConfig}
   value={value}
-  field={fieldConfig}
-  modelName="User"
+  onChange={setValue}
+  errorText={errors.email}
   baseUrl="/admin"
+  modelConfigs={config.models}
 />
 ```
 
 Handles:
-- Booleans → "Yes"/"No" or checkmark icon
-- Dates → Formatted with Luxon
-- ObjectId refs → Link to referenced model (via AdminRefField)
-- Arrays → Comma-separated or count
-- Objects → JSON.stringify
-- Null/undefined → empty
+- Booleans → BooleanField
+- Dates → DateTimeField
+- ObjectId refs → AdminRefField (picker for the referenced model)
+- Enums → SelectField
+- Arrays → primitive array editor, nested sub-document fields, or JSON TextField
+- Objects → nested fields, or JSON TextField
+- Everything else → TextField
 
 ### AdminRefField
 
-Renders reference fields as clickable links that navigate to the referenced model's detail view.
+Renders a reference field as a picker that searches the referenced model's documents.
 
 ```typescript
 <AdminRefField
   value={userId}           // ObjectId value
-  refModel="User"          // Referenced model name
+  onChange={setUserId}
+  refModelName="User"      // Referenced model name
+  routePath="/admin/users" // Referenced model's admin route
+  title="Owner"
   baseUrl="/admin"
 />
 ```
@@ -387,11 +394,11 @@ Extend `AdminFieldRenderer` for custom field types:
 
 ```typescript
 // In your app code
-const CustomFieldRenderer = ({value, field, ...props}) => {
-  if (field.type === "myCustomType") {
-    return <MyCustomComponent value={value} />;
+const CustomFieldRenderer: React.FC<React.ComponentProps<typeof AdminFieldRenderer>> = (props) => {
+  if (props.fieldConfig.type === "myCustomType") {
+    return <MyCustomComponent onChange={props.onChange} value={props.value} />;
   }
-  return <AdminFieldRenderer value={value} field={field} {...props} />;
+  return <AdminFieldRenderer {...props} />;
 };
 ```
 

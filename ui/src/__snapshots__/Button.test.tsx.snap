@@ -616,6 +616,7 @@ exports[`Button renders loading state 1`] = `
               "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
+                "accessibilityLabel": "Loading",
                 "color": "#FFFFFF",
                 "size": "small",
               },
@@ -1169,6 +1170,7 @@ exports[`Button shows loading indicator when loading prop is true 1`] = `
               "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
+                "accessibilityLabel": "Loading",
                 "color": "#FFFFFF",
                 "size": "small",
               },

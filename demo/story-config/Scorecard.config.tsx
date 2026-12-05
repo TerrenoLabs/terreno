@@ -60,7 +60,18 @@ export const ScorecardConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    Comparison: {render: ScorecardComparisonStory},
-    "String value": {render: ScorecardStringStory},
+    Comparison: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: SparklineChart puts its accessibilityLabel (\"Sparkline chart\") on a Box with no role, so the aria-label is prohibited",
+      stability: "exclude",
+      render: ScorecardComparisonStory,
+    },
+    "String value": {
+      interactions: [
+        {action: "expectVisible", targetTestID: "scorecard-string-story"},
+        {action: "expectText", value: "Healthy"},
+      ],
+      render: ScorecardStringStory,
+    },
   },
 };

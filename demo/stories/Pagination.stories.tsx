@@ -15,10 +15,10 @@ export const PaginationDemo = ({totalPages = 5}: Partial<PaginationProps>): Reac
 
 export const PaginationStory = (): ReactElement => {
   const [page, setPage] = useState(2);
-  return <Pagination page={page} setPage={setPage} totalPages={5} />;
+  return <Pagination page={page} setPage={setPage} testID="pagination-sizes" totalPages={5} />;
 };
 
 export const PaginationMoreStory = (): ReactElement => {
   const [page, setPage] = useState(1);
-  return <Pagination page={page} setPage={setPage} totalPages={10} />;
+  return <Pagination page={page} setPage={setPage} testID="pagination-more" totalPages={10} />;
 };

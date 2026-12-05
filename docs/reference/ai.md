@@ -54,11 +54,14 @@ bun run lint:fix   # Fix lint issues
 src/
   index.ts                 # Public exports
   aiApp.ts                 # AiApp TerrenoPlugin
+  aiAdminApp.ts            # AIAdminApp: AI Requests screen + global Skills admin model
+  configuration.ts         # aiConfigurationSchema, configurationPromptGetter
   models/
     aiRequest.ts           # AI request logging model
     gptHistory.ts          # Conversation history model
     fileAttachment.ts      # Uploaded file metadata
     project.ts             # GPT project + memories
+    gptSkill.ts            # Skills (SKILL.md format) with user and global scopes
   routes/
     gpt.ts                 # Streaming chat, remix, tools, ratings
     gptHistories.ts        # History CRUD, headless pendingAsks and turn actions
@@ -66,11 +69,15 @@ src/
     files.ts               # File upload/signed URL/delete
     projects.ts            # Project CRUD + memories
     mcp.ts                 # MCP server status and tools
+    skills.ts              # /gpt/skills CRUD + upload
   service/
     aiService.ts           # Provider-agnostic AI service
     asks.ts                # Ask tools, reserved ask_ names, paused-turn replay
     chatTurn.ts            # Chat turn runner behind /gpt/prompt (SSE sink) and turn (buffered JSON)
     fileStorage.ts         # GCS upload helper
+    generateImageTool.ts   # Built-in generate_image chat tool
+    skillPackage.ts        # Parse an uploaded SKILL.md or .zip skill package
+    skills.ts              # Skill catalog, load_skill tool, /name activation
     getMCPTools.ts         # modelRouter MCP tools as Vercel AI SDK tools
     mcpService.ts          # MCP client connections
     parseAiJson.ts         # LLM JSON normalization/parsing
@@ -88,8 +95,10 @@ src/
   `getMCPTools`, `runBufferedChatTurn` (one chat turn to completion without HTTP: the same system
   prompt, tools, and block checks as `/gpt/histories/:id/turn`; takes `{body: {historyId, prompt},
   options, req}` where `req` carries `user` and `headers`)
-- **Models:** `AIRequest`, `AIDataset`, `GptHistory`, `FileAttachment`, `Project` (lazy; prefer `getProjectModel()`)
-- **Routes:** `addGptRoutes`, `addGptHistoryRoutes`, `addAiRequestsExplorerRoutes`, `addFileRoutes`, `addProjectRoutes`, `addMcpRoutes`
+- **Models:** `AIRequest`, `AIDataset`, `GptHistory`, `FileAttachment`, `GptSkill` (plus `setSkillFileStorage`), `Project` (lazy; prefer `getProjectModel()`)
+- **Routes:** `addGptRoutes`, `addGptHistoryRoutes`, `addAiRequestsExplorerRoutes`, `addFileRoutes`, `addProjectRoutes`, `addMcpRoutes`, `addSkillRoutes`
+- **Configuration:** `aiConfigurationSchema`, `configurationPromptGetter` ([Default system prompt](#default-system-prompt))
+- **Skills and images:** `parseSkillPackage`, `createGenerateImageTool`, `GENERATE_IMAGE_TOOL_NAME`, types `SkillPackage`, `SkillPackageFile`, `GptSkillDocument`, `GptSkillFile`, `GptSkillModel`, `GptSkillScope`, `ImageGenerationOptions`, `ImageStylePrompt`, `DefaultSystemPrompt` ([Skills in chat](#skills-in-chat), [Image generation](#image-generation))
 - **Structured output:** `parseAiJson`, `normalizeLlmJsonTextForStructuredOutput`, re-exported `Output`, `jsonSchema`, `JSONValue`, `FlexibleSchema` from `ai`
 - **Gemini / Vertex:** `listGeminiApiModels`, `normalizeGeminiModelId`, `GEMINI_API_BASE_URL`, `createVertexProvider`, `listEnabledVertexModels`, `verifyVertexModelsEnabled`, `assertVertexModelsEnabled`, `isVertexModelAllowed`, `normalizeVertexModelId`, `DEFAULT_VERTEX_LOCATION`
 - **Prompts:** `COMPACT_SURFACE_SYSTEM_PROMPT`, `CONTENT_SUMMARY_PROMPT`, `DEFAULT_GPT_MEMORY`, `JSON_VALUE_SYSTEM_PROMPT`, `REMIX_PROMPT`, `TERRENO_ASKS_SYSTEM_PROMPT`, `TITLE_GENERATION_PROMPT`, `TRANSLATION_PROMPT`
@@ -254,6 +263,28 @@ Metadata for files stored in GCS.
 
 **Virtual:** `ownerId` aliases `userId`.
 
+### GptSkill
+
+A skill in Anthropic's `SKILL.md` shape: a name, a one-line description, markdown instructions, and optional reference files. Collection `gptskills`. Registered on import of `@terreno/ai`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Required. `^[a-z0-9-]{1,64}$` |
+| `description` | string | Required, 1–1024 characters. Listed in the chat's skill catalog |
+| `instructions` | string | Required markdown, at most 50,000 characters. Returned by `load_skill` and `/name` |
+| `files` | array | `{filename, mimeType, size, gcsKey}`. At most 20 files and 10 MB total. MIME types: `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `application/pdf`, `text/plain`, `text/csv`, `application/json`, `text/markdown`. `gcsKey` never leaves the server |
+| `scope` | `"user"` \| `"global"` | Required. `user` skills are visible to their owner; `global` skills to every user |
+| `userId` | ObjectId? | Owner of a `user` skill (required then); unset on a `global` skill |
+| `enabled` | boolean | Default `true`. A disabled skill is left out of the catalog, `load_skill`, and `/name` |
+
+**Plugins:** `createdUpdatedPlugin`, `isDeletedPlugin`. **Virtual:** `ownerId` aliases `userId`.
+
+Rules enforced on the model, so `/gpt/skills` and the admin routes both get them:
+
+- A skill saved with neither `scope` nor `userId` becomes `global` (the admin create path). A `global` skill never keeps a `userId`.
+- A name is unique per (`scope`, `userId`) among non-deleted skills: 409 `Skill <name> already exists`. A `user` skill may not take a global skill's name: 409 `A global skill named <name> already exists`. A unique partial index on (`name`, `scope`, `userId`) backs the same-scope check against concurrent creates; the user-versus-global check has no index.
+- A soft delete (through `doc.save()` or an `updateOne` / `updateMany` / `findOneAndUpdate` that sets `deleted: true`) removes the skill's files from storage. The model reads the storage service from `setSkillFileStorage(source)`, which `addSkillRoutes` calls at registration. A function source is called on each delete.
+
 ### Project
 
 GPT project with persistent context and memories. Registered lazily: `getProjectModel()`
@@ -285,6 +316,77 @@ GPT project with persistent context and memories. Registered lazily: `getProject
 Generated images (image-output models such as `gemini-3-pro-image`) arrive as SSE `image` events: `{image: {mimeType, url}}` with a base64 data URL. Each image is sent once, even when the model reports it both as a stream file part and in the final step content. Draft images a model returns while it reasons (Gemini tags them `thought: true` under the `google` or `vertex` provider metadata) are not sent or saved; the last draft is kept only when the reply has no final image. The saved assistant prompt stores one `image` content part per image and `text: ""` when there is no text. On later turns, `buildMessages` sends an image-only assistant prompt to the model as the text `[Generated image]`, because providers reject empty assistant turns.
 
 AI resolution order: `x-ai-api-key` header + `createModelFn` → `createServerModelFn(modelId)` → configured `aiService`. When none resolves, `/gpt/prompt` streams a canned demo reply and `/gpt/remix` returns it. This happens whether or not `demoMode` is set.
+
+#### Default system prompt
+
+`defaultSystemPrompt` (on `addGptRoutes` and `AiApp`) is an app-wide system prompt for every chat turn, on `/gpt/prompt` and the headless `turn` action. It is a string, or a function `({req}) => string | undefined | Promise<string | undefined>` called once per turn with the signed-in `req.user`. The system prompt order is:
+
+1. the default system prompt
+2. the observability registry prompt (`systemPromptName`)
+3. project context and memories
+4. the request's `systemPrompt`
+5. the `## Skills` catalog, when `skills` is on ([Skills in chat](#skills-in-chat))
+6. one `## Active skill: <name>` section per leading `/name` in the prompt
+7. the asks, blocks, and compact sections, when those options are on
+
+The value is trimmed. An empty or whitespace-only value, or `undefined`, adds nothing. A function that throws is logged with `logger.warn` and the turn continues without it. An admin `promptName` override replaces layers 1–6, the default included. Image-output models receive the default too, but never the skill sections.
+
+To let admins edit it, mount `aiConfigurationSchema` on the app's `configurationPlugin` model and read it per turn with `configurationPromptGetter`:
+
+```typescript
+import {AiApp, aiConfigurationSchema, configurationPromptGetter} from "@terreno/ai";
+import {configurationPlugin} from "@terreno/api";
+import mongoose, {Schema} from "mongoose";
+
+const appConfigSchema = new Schema({ai: aiConfigurationSchema /* , ...other sections */});
+appConfigSchema.plugin(configurationPlugin);
+const AppConfig = mongoose.model("AppConfig", appConfigSchema);
+
+new AiApp({aiService, defaultSystemPrompt: configurationPromptGetter(AppConfig, "ai.systemPrompt")});
+```
+
+`aiConfigurationSchema` (`_id: false`) has `systemPrompt` ("Default system prompt for every GPT chat") and `imageStylePrompt` ("Style guidance added to every generated image prompt"), both strings defaulting to `""`. `configurationPromptGetter(model, path)` returns a function that reads `model.getConfig(path)` on each turn and returns `undefined` for an empty value.
+
+#### Skills in chat
+
+`skills: true` (on `addGptRoutes` and `AiApp`) offers the caller's skills in every chat turn whose model can call tools (`/gpt/prompt` and the headless `turn` action). Off by default; with it off, the system prompt and tools are unchanged. An image-output model (an id containing `image`) gets no catalog and no tool. Why the design looks this way: [Skills and image generation](../explanation/ai-skills.md).
+
+| Piece | Behavior |
+|-------|----------|
+| `## Skills` catalog | Appended after the request's `systemPrompt`. One line per skill: `- <name>: <description>`. Enabled, non-deleted skills only. Global skills first by name, then the caller's skills by `updated` descending, at most 50 lines. A user skill whose name a global skill uses is left out. With no visible skill there is no heading and no `load_skill` tool. |
+| `load_skill` tool | Input `{name}`. Returns `{name, description, instructions, files: [{ref, filename, mimeType}]}` where `ref` is `skill:<name>/<filename>`, or `{error: "Unknown skill: <name>"}`. Resolves any visible skill, including one beyond the 50-line catalog. A global skill wins over the caller's skill of the same name. |
+| `/name` | Up to 3 leading `/name` tokens in `prompt` (`/brand-voice /poster make…`) each add a `## Active skill: <name>` section with the instructions and a `Files:` line of refs. Resolved before the turn starts: an unknown name returns 400 `Unknown skill: <name>` and saves nothing. The stored prompt text is unchanged. |
+
+A host tool (route, request, or MCP) named `load_skill` or `generate_image` is replaced by the built-in one, with a `logger.warn`.
+
+#### Image generation
+
+`imageGeneration` (on `addGptRoutes` and `AiApp`) adds the built-in `generate_image` tool to tool-capable turns. Off by default.
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `model` | `({req, modelId}) => LanguageModel \| undefined` | The image-output language model for this request (for example Nano Banana, `gemini-3-pro-image`). Called once per turn. `undefined` leaves the tool out of that turn. It is a `LanguageModel`, not an AI SDK `ImageModel`. |
+| `modelId` | string | Passed to `model`. |
+| `stylePrompt` | `string \| ({req}) => string \| undefined \| Promise<…>` | Put before every image prompt with a blank line between. Trimmed; empty adds nothing. A function that throws logs `logger.warn` and the image is made from the prompt alone. Use `configurationPromptGetter(AppConfig, "ai.imageStylePrompt")` to let admins edit it. |
+| `maxCallsPerTurn` | number | Default 4. Every call counts, failed ones included. |
+
+`generate_image` input is `{prompt: string (1–4000), references?: string[] (≤ 4)}`, validated at runtime with no extra keys allowed. An input outside that shape fails as an invalid tool call before any reference is downloaded or the image model is called. Each reference is one of:
+
+- `skill:<name>/<filename>`: an image file of a skill the caller can see (own or global).
+- `attachment:<gcsKey>`: an image `FileAttachment` the caller uploaded (or one this tool generated for them).
+
+Both are read server-side with `fileStorageService.download`. The tool never fetches a URL; any other string, or a reference without storage configured, is `Unknown reference`.
+
+The tool calls `generateText` on the model with one user message: the style prompt, a blank line, the prompt, then each reference as an image part. It keeps the first image in `result.files`.
+
+| Result | When |
+|--------|------|
+| `{images: [{id, mimeType}]}` | An image was made. The model gets ids, never bytes. |
+| `{error: "Unknown reference: <ref>"}` | A reference did not resolve. |
+| `{error: "The image model returned no image"}` | `result.files` held no image. The turn continues. |
+| `{error: "Image limit reached for this turn"}` | The call is over `maxCallsPerTurn`. |
+
+Each image is sent as an SSE `{image: {mimeType, url}}` event and saved on the assistant reply as an `image` content part. With a `fileStorageService` that can upload, the image is stored under `generated/<userId>/…` with a `FileAttachment` owned by the chat user; the saved part carries `gcsKey`, the event `url` is a 1-hour signed URL, and the owner's history reads re-sign it (when `addGptHistoryRoutes` gets `chat` with that storage, as `AiApp` does). Without storage, `url` is a `data:` URL saved as is.
 
 Pass `asks: true` (or `{kinds: ["choice"]}`) to let the model ask the user typed questions in the chat. Asks are off by default; with them off, tools, system prompt, and SSE events are unchanged. See [Agent UI Asks](agent-ui-asks.md).
 
@@ -351,7 +453,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 | `historyId` | string? | Continue this conversation; omit to start one. Required with `askResponse`. |
 | `askResponse` | object? | The answer to the pending ask: `{toolCallId, action, content?, reason?}`. Read only when `asks` is on. Send it instead of `prompt`, without `attachments`. See [Answer an ask](agent-ui-asks.md#answer-an-ask). |
 | `surface` | `"full"` \| `"compact"`? | Where the user reads and answers. Default `"full"`. `"compact"` is a watch or another small screen: the model gets only button-sized asks and is asked for replies of at most two short sentences. Any other value returns 400. See [Compact surface](agent-ui-asks.md#compact-surface). |
-| `systemPrompt` | string? | System prompt for this turn; project context and the registry `systemPromptName` prompt are prepended |
+| `systemPrompt` | string? | System prompt for this turn; the default system prompt, the registry `systemPromptName` prompt, and project context are prepended |
 | `attachments` | array? | `{type: "image" \| "file", url, mimeType, filename?}` items added to the user message |
 | `model` | string? | Model id passed to `createModelFn` or `createServerModelFn` |
 | `projectId` | string? | Project whose context and memories are prepended to the system prompt; saved on a history that has none |
@@ -489,6 +591,30 @@ Use it when storage is configured at runtime: the routes stay mounted and docume
 
 `*gcsKey` is the full key with its slashes, such as `uploads/<userId>/<ms>-<name>`.
 
+### addSkillRoutes(router, options?)
+
+`modelRouter` over [`GptSkill`](#gptskill) at `/gpt/skills`, with `audit: true` (rows land when `AuditApp` is registered). Options: `fileStorageService` (needed for packages with files and for file cleanup on delete; a service, or a function returning the current one so GCS configured at runtime applies, as with `addFileRoutes`) and `openApiOptions`. `AiApp` calls it when `skills` is on, passing its storage only when both `fileStorageService` and `gcsBucket` are set.
+
+| Endpoint | Method | Who | Result |
+|----------|--------|-----|--------|
+| `/gpt/skills` | GET | authenticated | The caller's user skills plus every global skill, sorted by name. Fields: `_id, name, description, scope, enabled, files[{filename, mimeType, size}], created, updated`. Never `instructions`. Query fields: `name`, `scope`, `enabled`. |
+| `/gpt/skills/:id` | GET | owner, or anyone for a global skill | Adds `instructions`. Another user's skill is 403. |
+| `/gpt/skills` | POST | authenticated | `{name, description, instructions, scope?}`. Saved as the caller's `user` skill. `scope: "global"` needs an admin: otherwise 403 `Only admins can create global skills`. |
+| `/gpt/skills/:id` | PATCH | owner, or admin for a global skill | Only `name`, `description`, `instructions`, `enabled` are applied. |
+| `/gpt/skills/:id` | DELETE | owner, or admin for a global skill | Soft delete; the skill's files are removed from storage. |
+| `/gpt/skills/upload` | POST | authenticated | Multipart `file` (`.md` or `.zip`, at most 10 MB, else 413 `A skill package may be at most 10 MB`) and optional `scope`. No file is 400 `No file provided`. 201 with the skill (list fields plus `instructions`, and `userId` for a user skill); the OpenAPI spec documents that shape. |
+
+Upload rules (`parseSkillPackage({buffer, filename})`, exported):
+
+- The file must end in `.md` or `.zip`, else 400 `Upload a SKILL.md file or a .zip skill package`.
+- `SKILL.md` needs YAML frontmatter with `name` and `description`; the body is `instructions`. Otherwise 400 `SKILL.md frontmatter needs name and description`. In a zip it may be at most 1 MB (`SKILL.md may be at most 1 MB`). The body may be at most 50,000 characters (`SKILL_MAX_INSTRUCTIONS_LENGTH`), else 400 `SKILL.md instructions may be at most 50000 characters`.
+- A `.zip` holds `SKILL.md` at its root or inside one top-level folder, plus up to 20 files beside it (subfolders allowed) totaling at most 10 MB. Allowed extensions: `png`, `jpg`, `jpeg`, `gif`, `webp`, `pdf`, `txt`, `csv`, `json`, `md`. Hidden files and `__MACOSX/` are skipped. 400s: `The skill package is not a valid zip file`, `No SKILL.md found in the package`, `Files must sit in the SKILL.md folder: <path>`, `Unsupported file type: <name>`, `Invalid file path: <path>` (`..`, absolute, or backslash), `A skill can hold at most 20 files`, `A skill's files may total at most 10 MB`.
+- A package with files and no storage is 400 `File storage is not configured`.
+- Files are stored with `FileStorageService.storeObject` under `skills/<skillId>/<uploaderId>/`. They get no `FileAttachment`, so `/files` cannot list, read, or delete them: only deleting the skill removes them. The create is atomic: if any upload or the save fails, uploaded keys are deleted and nothing is saved (500 `Could not store the skill's files` for a storage failure).
+- Any other file type, scripts included, is rejected with 400 `Unsupported file type: <name>`. Nothing in a package is ever run.
+
+`AIAdminApp` (from `@terreno/ai/admin`) contributes `GptSkill` to the admin panel as **AI → Skills** at `/gpt/skills`: `adminFilter` limits it to `scope: "global"`, and `scope`, `userId`, and `files` are hidden, so an admin create saves a global skill and admins never see users' personal skills. With RBAC `accessControl` on `AdminApp`, the model's resource is `adminGptSkill`; declare it (`adminGptSkill: ADMIN_MODEL_ACCESS`) or the model is hidden.
+
 ### addMcpRoutes(router, options)
 
 Requires `mcpService` (registered by `AiApp` when set).
@@ -533,6 +659,7 @@ new AiApp({
 | `asks` | Let the model ask the user typed questions in chat: `true` or `{approvals, kinds, maxFileSizeBytes}`. `approvals` sets the [approval ask](agent-ui-asks.md#approval-asks) for host tools with `needsApproval`. Passed to `addGptRoutes`, and adds the headless `pendingAsks` and `turn` actions to `/gpt/histories`; see [Agent UI Asks](agent-ui-asks.md). `maxFileSizeBytes` also caps `/files/upload`. |
 | `createModelFn` | Build model from per-request `x-ai-api-key` |
 | `createServerModelFn` | Server-side model factory (e.g. Vertex ADC) without per-request key |
+| `defaultSystemPrompt` | App-wide default system prompt, put first in every chat turn. A string, or `({req}) => string \| undefined` (sync or async), such as `configurationPromptGetter(AppConfig, "ai.systemPrompt")`. See [Default system prompt](#default-system-prompt) |
 | `demoMode` | Not read. The routes send a canned demo reply whenever no AI service resolves |
 | `fileStorageService` + `gcsBucket` | Enable file upload routes, durable `/gpt/prompt` attachments, and `files` ask answers that name uploads by `fileId` |
 | `fileUploadsEnabled` | `false` or a function returning `false` rejects uploads and chat attachments with `403`. Omit to leave uploads enabled |
@@ -545,6 +672,8 @@ new AiApp({
 | `systemPromptLabel` | Registry label read for `systemPromptName` (default `production`) |
 | `openApiOptions` | Passed to route OpenAPI builders. Defaults to the OpenAPI instance `TerrenoApp` passes to `register` |
 | `projects` | Default `true`. `false` skips the `/gpt/projects` routes, so `AiApp` never registers the `Project` model |
+| `skills` | `true` mounts [`/gpt/skills`](#addskillroutesrouter-options) and offers skills in chat ([Skills in chat](#skills-in-chat)). Default off |
+| `imageGeneration` | `{model, modelId, stylePrompt?, maxCallsPerTurn?}` adds the built-in `generate_image` tool ([Image generation](#image-generation)). Default off |
 
 ## Cost and abuse limits
 
@@ -620,8 +749,8 @@ calls it from **Todos → Summarize**.
 | `ObsPrompt` | Named prompt (`name` unique) with `folder` and `tags[]`. A `/` in `folder` or `name` is a nested folder in the admin list; the last name segment is the prompt |
 | `ObsPromptVersion` | Immutable `vN` body, `variables[]`, schemas, `sensitive` (default false), `config` |
 | `ObsPromptLabel` | Movable labels; unique `(promptId, label)` |
-| `ObsTrace` | Root trace: user, session, status, `errorSummary`, `sensitive`, `prompts[]`, `scope`, `tags[]`, usage |
-| `ObsSpan` | Nested span with `kind`, `status`, optional `error`, offsets, usage |
+| `ObsTrace` | Root trace: user, session, status, `errorSummary`, `sensitive`, `prompts[]`, `scope`, `tags[]`, usage, `environment`, `metadata` |
+| `ObsSpan` | Nested span with `kind`, `status`, optional `error`, offsets, usage, `environment`, `metadata`, `modelParameters` |
 | `ObsScore` | Scores on a trace/span; many per trace, **no unique index** |
 | `ObsEvaluator` | Evaluator: `type` (`human` \| `llm-judge` \| `json-assert`), `target`, `dimensions[]`, `runModes`, `instructions`, `judgePromptName` (judge), `assertion` (json-assert), `confidenceAlertBelow` (default 0.7) |
 | `ObsReviewItem` | Review queue item: status, evaluator, reason, scores, comment, optional `batchId` and `datasetItemId`. `traceId` is optional: unset when reviewers judge a dataset item that has no source trace |
@@ -681,7 +810,7 @@ Prompt references: a `system` or `template` may contain `{{> <name>}}`, with an 
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| GET | `/ai/observability/traces` | Admin list. Query `from`, `to`, `prompt` (one name, or a list such as `prompt[0]=a&prompt[1]=b` to match any; `promptVersion` needs exactly one), `status`, `userId`, `sessionId`, `scope`, `tag` (one tag the trace carries, e.g. `model:glm-5.3`), `hasScore`, `sensitive`, `flaggedForDataset`, `thumbs` (`up`/`down`: a live end-user `thumbs_up` score in that direction), `signal` (one of `FEEDBACK_SIGNALS`: a live `user-signal` score of that name), `hasComment` (`true`/`false`: a live `user-feedback` score with a non-empty comment), `sort`, `page`, `limit`. Score filters ignore soft-deleted (cleared) scores and combine with each other and every other filter; an invalid `thumbs`, `signal`, or `hasComment` is **400**. `sort` is one of `startedAt`, `name`, `status`, `tokens`, `cost`, `latency`, `spans`, `scores`, with a leading `-` for descending; default `-startedAt` (newest first). Sorting runs in a Mongo aggregation before skip/limit, so it holds across pages: latency is `endedAt - startedAt`, tokens is `usage.inputTokens + usage.outputTokens`, cost is `usage.costUsd`, and traces missing those values list last in both directions; spans and scores sort by row counts. An unknown key is **400**. Body is `{data, page, limit, more, total}` so pagination survives RTK `{data}` unwrap. Each row includes `spanCount`, `scoreCount`, and `tags`. `prompts.length` is the `N prompts` count |
+| GET | `/ai/observability/traces` | Admin list. Query `from`, `to`, `prompt` (one name, or a list such as `prompt[0]=a&prompt[1]=b` to match any; `promptVersion` needs exactly one), `status`, `userId`, `sessionId`, `scope`, `tag` (one tag the trace carries, e.g. `model:glm-5.3`), `hasScore`, `sensitive`, `flaggedForDataset`, `thumbs` (`up`/`down`: a live end-user `thumbs_up` score in that direction), `signal` (one of `FEEDBACK_SIGNALS`: a live `user-signal` score of that name), `hasComment` (`true`/`false`: a live `user-feedback` score with a non-empty comment), `sort`, `page`, `limit`. Score filters ignore soft-deleted (cleared) scores and combine with each other and every other filter; an invalid `thumbs`, `signal`, or `hasComment` is **400**. `sort` is one of `startedAt`, `name`, `status`, `tokens`, `cost`, `latency`, `spans`, `scores`, with a leading `-` for descending; default `-startedAt` (newest first). Sorting runs in a Mongo aggregation before skip/limit, so it holds across pages: latency is `endedAt - startedAt`, tokens is `usage.inputTokens + usage.outputTokens`, cost is `usage.costUsd`, and traces missing those values list last in both directions; spans and scores sort by row counts. An unknown key is **400**. Body is `{data, page, limit, more, total}` so pagination survives RTK `{data}` unwrap. Each row includes `spanCount`, `scoreCount`, and `tags`. `prompts.length` is the `N prompts` count. Numeric range params `costMin`/`costMax` (USD, `usage.costUsd`), `latencyMsMin`/`latencyMsMax` (`endedAt - startedAt`, so unfinished traces never match), and `inputTokensMin`/`inputTokensMax`/`outputTokensMin`/`outputTokensMax` (`usage.inputTokens` / `usage.outputTokens`) each take a min, a max, or both, inclusive; a trace without the value never matches its range. A non-numeric or negative bound is **400**. |
 | GET | `/ai/observability/traces/:id` | Span tree (kind, offsets, durations, I/O, cost) plus scores. `errorSummary` is the first span with `status: "error"` |
 | POST | `/ai/observability/traces/:id/scores` | Persist a score and fan out to every `ScoreSink` |
 | POST | `/ai/observability/traces/test-multi-stage` | Admin-only smoke workflow, registered only with the local trace sink. Uses `ObservabilityApp.aiService`, or `requestAiServiceFactory({apiKey})` when the server service is absent (`apiKey` comes from `x-ai-api-key`); answers **503** with the same missing-key title as playground when neither exists. Body `{input?: string}` (defaults to a built-in sample). Runs two `AIService.generateJsonObject` calls with `skipTrace: true` and named JSON output schemas (`obs-test-multi-stage-call-1` / `call-2`), a deterministic local `text-metrics` `TOOL` stage, then a final `generateJsonObject` synthesis against `obs-test-multi-stage-final`; exports exactly one parent trace with ordered child spans `LLM`, `LLM`, `TOOL`, `LLM` under a `CHAIN` root. LLM span input includes `outputSchema`. Returns `{traceId, output, stages[]}` where `output` is the final schema object (`sentence`, `phrase`, `keywords`, `metrics`). Child LLM failures export an error trace then rethrow |
@@ -878,11 +1007,13 @@ const storage = new FileStorageService({
   storageOptions: {}, // optional @google-cloud/storage options
 });
 
-await storage.upload({buffer, filename, mimeType, userId}); // {id, filename, gcsKey, mimeType, size, url}
+await storage.upload({buffer, filename, mimeType, userId, keyPrefix}); // {id, filename, gcsKey, mimeType, size, url}
 await storage.download(gcsKey);      // the upload's bytes, as a Buffer
 await storage.getSignedUrl(gcsKey);  // 1-hour v4 signed URL
 await storage.delete(gcsKey);        // GCS delete + soft-delete FileAttachment
 ```
+
+The key is `<keyPrefix>/<userId>/<ms>-<name>`. `keyPrefix` defaults to `uploads`. Skill files use `skills/<skillId>` and generated images use `generated`. Every upload creates a `FileAttachment` owned by `userId`.
 
 ## getMCPTools
 
@@ -959,7 +1090,7 @@ new TerrenoApp({userModel: User})
   .start();
 ```
 
-Legacy `setupServer` pattern: call `addGptHistoryRoutes`, `addGptRoutes`, etc. inside `addRoutes`. With `asks` on, pass the chat options to `addGptHistoryRoutes` as `chat` to keep the headless endpoints.
+Without `AiApp`: call `addGptHistoryRoutes`, `addGptRoutes`, etc. on the Express router yourself. With `asks` on, pass the chat options to `addGptHistoryRoutes` as `chat` to keep the headless endpoints.
 
 ## Environment variables
 

@@ -233,8 +233,8 @@ export interface SecurityNotificationsOptions {
    */
   throttleMinutes?: number;
   /**
-   * Delivers the emails. Defaults to the registered `BetterAuthApp`'s `sendMail`. Set it with
-   * `setupServer`, where there is no `BetterAuthApp` to read.
+   * Delivers the emails. Defaults to the registered `BetterAuthApp`'s `sendMail`. Set it when the
+   * plugin is registered outside TerrenoApp, where there is no `BetterAuthApp` to read.
    */
   sendMail?: BetterAuthConfig["sendMail"];
 }

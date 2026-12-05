@@ -21,6 +21,7 @@ import {
   type SelectedFile,
   selectedFileMimeType,
   Text,
+  type ToolLabelInput,
   useStoredState,
 } from "@terreno/ui";
 import type {Href} from "expo-router";
@@ -77,6 +78,25 @@ interface ChatMessageWithTrace extends GPTChatMessage {
 interface AiModelsResponse {
   models?: Array<{label: string; value: string}>;
 }
+
+/** Row text for built-in AI tools; other tools keep GPTChat's default label. */
+const toolLabel = ({args, result, toolName}: ToolLabelInput): string | undefined => {
+  if (toolName === "load_skill") {
+    return typeof args.name === "string" ? `Used skill ${args.name}` : "Used skill";
+  }
+  if (toolName !== "generate_image") {
+    return undefined;
+  }
+  if (result === undefined) {
+    return "Generating image…";
+  }
+  const hasError =
+    typeof result === "object" &&
+    result !== null &&
+    "error" in result &&
+    typeof result.error === "string";
+  return hasError ? "Image not generated" : "Generated image";
+};
 
 interface TurnRequest {
   body: Record<string, unknown>;
@@ -1162,55 +1182,71 @@ const AiScreen: React.FC = () => {
     [fetchDataset]
   );
 
+  const handleOpenSkills = useCallback((): void => {
+    router.push("/settings/skills");
+  }, []);
+
   const chat = (
-    <GPTChat
-      allowHtml
-      askErrors={askErrors}
-      attachments={fileUploadsEnabled ? attachments : []}
-      availableModels={availableModels}
-      currentHistoryId={currentHistoryId}
-      currentMessages={currentMessages}
-      geminiApiKey={geminiApiKey}
-      histories={histories}
-      hostActions={["exportDataset", "export_csv", "scaleStepper", "toggleChecklist"]}
-      isStreaming={isStreaming}
-      lastTurnFailed={lastTurnFailed}
-      mascot={mascot}
-      mcpTools={mcpTools}
-      onAskSubmit={handleAskSubmit}
-      onAttachFiles={fileUploadsEnabled ? handleAttachFiles : undefined}
-      onBlockAction={handleBlockAction}
-      onBlockCallback={handleBlockCallback}
-      onCreateHistory={handleCreateHistory}
-      onDeleteHistory={handleDeleteHistory}
-      onGeminiApiKeyChange={setGeminiApiKey}
-      onMessageSignal={handleMessageSignal}
-      onModelChange={setSelectedModel}
-      onRateComment={handleRateComment}
-      onRateFeedback={handleRateFeedback}
-      onRemoveAttachment={handleRemoveAttachment}
-      onSelectHistory={handleSelectHistory}
-      onSendNow={handleSendNow}
-      onSubmit={handleSubmit}
-      onUpdateTitle={handleUpdateTitle}
-      resolveAskFiles={resolveAskFiles}
-      resolveDataset={resolveDataset}
-      resolveImage={resolveImage}
-      selectedModel={selectedModel}
-      showHistory={isDesktopLayout}
-      suggestedPrompts={[
-        "Tell me a dad joke about TypeScript",
-        "Make a pun about React hooks",
-        "Tell me a witty joke about MongoDB",
-        "Help me pick a plan",
-        "Archive old chats",
-        "Draft an announcement",
-        "Fill in the invoice details",
-        "Upload a receipt",
-      ]}
-      testID="chat"
-      uiBlocks
-    />
+    <Box flex="grow">
+      <Box direction="row" justifyContent="end" paddingX={3} paddingY={1}>
+        <Button
+          iconName="wand-magic-sparkles"
+          onClick={handleOpenSkills}
+          testID="ai-skills-button"
+          text="Skills"
+          variant="muted"
+        />
+      </Box>
+      <GPTChat
+        allowHtml
+        askErrors={askErrors}
+        attachments={fileUploadsEnabled ? attachments : []}
+        availableModels={availableModels}
+        currentHistoryId={currentHistoryId}
+        currentMessages={currentMessages}
+        geminiApiKey={geminiApiKey}
+        histories={histories}
+        hostActions={["exportDataset", "export_csv", "scaleStepper", "toggleChecklist"]}
+        isStreaming={isStreaming}
+        lastTurnFailed={lastTurnFailed}
+        mascot={mascot}
+        mcpTools={mcpTools}
+        onAskSubmit={handleAskSubmit}
+        onAttachFiles={fileUploadsEnabled ? handleAttachFiles : undefined}
+        onBlockAction={handleBlockAction}
+        onBlockCallback={handleBlockCallback}
+        onCreateHistory={handleCreateHistory}
+        onDeleteHistory={handleDeleteHistory}
+        onGeminiApiKeyChange={setGeminiApiKey}
+        onMessageSignal={handleMessageSignal}
+        onModelChange={setSelectedModel}
+        onRateComment={handleRateComment}
+        onRateFeedback={handleRateFeedback}
+        onRemoveAttachment={handleRemoveAttachment}
+        onSelectHistory={handleSelectHistory}
+        onSendNow={handleSendNow}
+        onSubmit={handleSubmit}
+        onUpdateTitle={handleUpdateTitle}
+        resolveAskFiles={resolveAskFiles}
+        resolveDataset={resolveDataset}
+        resolveImage={resolveImage}
+        selectedModel={selectedModel}
+        showHistory={isDesktopLayout}
+        suggestedPrompts={[
+          "Tell me a dad joke about TypeScript",
+          "Make a pun about React hooks",
+          "Tell me a witty joke about MongoDB",
+          "Help me pick a plan",
+          "Archive old chats",
+          "Draft an announcement",
+          "Fill in the invoice details",
+          "Upload a receipt",
+        ]}
+        testID="chat"
+        toolLabel={toolLabel}
+        uiBlocks
+      />
+    </Box>
   );
 
   if (isDesktopLayout) {

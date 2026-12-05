@@ -7,7 +7,7 @@ React Native UI component library (a large component library). Layout (Box, Page
 - Layout: `Box`, `Page`, `ListDetailLayout`, `SplitPage`, `Card`, `ChartCard`, `DashboardGrid`, `DashboardGridItem`
 - Forms: `TextField`, `SelectField`, `DateTimeField`, `CheckBox`, `OtpField`, `FormContainer`
 - Display: `Text`, `Heading`, `Badge`, `DataTable`, `Scorecard`, `SparklineChart`, `LineChart`, `BarChart`, `AreaChart`, `DonutChart`
-- Actions: `Button`, `IconButton`, `Link`
+- Actions: `Button`, `ToggleButton`, `IconButton`, `Link`
 - Feedback: `Spinner`, `Modal`, `Toast`
 - Loading: `Skeleton`, `SkeletonText`, `SkeletonCircle`, `SkeletonCard`, `SkeletonList`, `SkeletonGroup`, `withLoading`, `LoadingProps`
 - Notifications: `NotificationBell`, `NotificationInbox`, `NotificationPreferences`
@@ -15,6 +15,7 @@ React Native UI component library (a large component library). Layout (Box, Page
 - Authentication: `SocialLoginButton`, `LoginScreen`, `TwoFactorChallengeScreen`, `SignUpScreen`
 - Account security: `LinkedAccountsCard`, `PasswordCard`, `PasskeysCard`, `SessionsCard`, `TwoFactorSettingsCard`, `AccountSecurityScreen`
 - Theming: `TerrenoProvider`, `useTheme`, custom icon registry (`icons` prop)
+- Fonts: `TERRENO_FONTS` (every bundled font module, for `expo-font`'s `useFonts` or a splash-screen gate), plus the `TERRENO_TEXT_FONTS`, `TERRENO_HEADING_FONTS`, and `TERRENO_SIGNATURE_FONTS` slices that `TerrenoFontProvider` and `TypedSignatureField` load
 - **Type re-exports:** `StyleProp`, `ViewStyle` (re-exported from react-native to avoid version conflicts)
 
 ## Performance-sensitive imports
@@ -269,6 +270,17 @@ and diffs each fixture against `demo/rendered-snapshots/<id>.png`.
 `demo/chartVisual/fixtureCatalog.ts`. Operator steps:
 [Compare rendered chart snapshots](../how-to/compare-chart-rendered-snapshots.md).
 
+### Demo story visual regression
+
+`bun run demo:snapshots:compare [--only=<Component>] [--update] [--shard=<i>/<n>] [--concurrency=<n>] [--base-url=<url>]` opens each
+stable demo story at `/dev/<Component>?story=<name>`, crops a screenshot to the rendered
+content inside the story root, and diffs it against
+`demo/rendered-snapshots/web/<Component>/<story-slug>.png` with the chart pixel matcher
+(`scripts/charts/compareChartImages.ts`). A missing golden fails unless `--update` writes it;
+excluded stories are skipped. Actual and diff PNGs go to `demo/demo-snapshots-output/`
+(git-ignored). The CircleCI `demo-web-checks` job runs it for every stable story, sharded across containers. Operator steps:
+[Compare demo story snapshots](../how-to/compare-demo-snapshots.md).
+
 ## Notification components
 
 Presentational only — no syncdb import. Wire data from your app's sync layer.
@@ -421,6 +433,13 @@ Pass `variableHeight` when rows are not the same height. Each row stays in norma
 />
 ```
 
+### Body keyboard avoidance
+
+`Body` fills its parent and, by default, avoids the soft keyboard through `Box`'s keyboard view
+(padding on iOS, height on Android) inside a safe area. It has no second, position-shifting
+keyboard view, so opening the keyboard applies one offset. `avoidKeyboard={false}` turns keyboard
+avoidance and the safe-area wrapper off; the body still grows to fill a parent with a set height.
+
 ### Button Layout Behavior
 
 Buttons automatically size to their content unless `fullWidth` is specified:
@@ -451,12 +470,76 @@ labels come from the agent.
 </Box>
 ```
 
+### Button pressed state and ToggleButton
+
+`Button` takes an optional `pressed` boolean. When set, the button exposes it to assistive
+technology as `aria-pressed` on web and as the `selected` accessibility state on iOS and Android
+(React Native has no pressed state, and native screen readers read `accessibilityState`). When it
+is left undefined, the button exposes no pressed state, so
+action buttons are unchanged. `pressed` only reports state; it does not change the button's
+appearance. Pair it with `state="active"` for the active look.
+
+`ToggleButton` is a small primary `Button` that stays active until it is pressed again. Use it for a
+persistent on/off option, not a one-time action. It sets `size="sm"`, `variant="primary"`,
+`state`, and `pressed` itself, so it looks like an active small `Button` when on.
+
+```tsx
+// Uncontrolled: the button owns its state
+<ToggleButton defaultValue={false} onChange={(isOn) => save(isOn)} text="Notifications" />
+
+// Controlled: the parent owns the state
+const [isOn, setIsOn] = useState(false);
+<ToggleButton onChange={setIsOn} text="Notifications" value={isOn} />
+```
+
+| Prop | Type | Description |
+| --- | --- | --- |
+| `value` | `boolean?` | Active state when controlled. Omit it to let the button manage its own state. |
+| `defaultValue` | `boolean?` | Initial active state when uncontrolled. Defaults to `false`. Ignored when `value` is set. |
+| `onChange` | `(value: boolean) => void` | Called with the new state each time the user toggles. Never called while disabled. |
+| `disabled` | `boolean?` | Blocks presses and keyboard activation, keeps the current state, and uses the disabled fill. |
+| `showIcon` | `boolean?` | Turns the state-dependent icon on: `activeIconName` while active, no icon while inactive. Defaults to `false` (never an icon). |
+| `activeIconName` | `IconName?` | Icon shown while active when `showIcon` is true. Defaults to `"check"`. |
+
+`ToggleButton` shows no icon by default. Set `showIcon` to turn the icon on: it then shows
+`activeIconName` (default `"check"`) while the button is active and no icon while it is inactive.
+This is the only prop that changes with the toggle state; `Button` has no state-dependent props, so
+`ToggleButton` computes `iconName` from its own state. It does not accept `iconName`. It also accepts
+the other `Button` props that suit a toggle: `text`, `iconPosition`, `fullWidth`,
+`accessibilityLabel`, `pressAnimation`, `testID`, `wrapText`, and the
+tooltip props. It does not accept `onClick`, `variant`, `size`, `state`, `pressed`, `loading`, or
+the confirmation props.
+
+- A controlled `ToggleButton` does not change on its own: it calls `onChange` and shows whatever
+  `value` the parent passes back.
+- The pressed state is exposed as `aria-pressed` on web and `accessibilityState.selected` on native, and the label should stay the same in both states.
+- On web the control is a `<button type="button">`, so it never submits a form. Enter and Space
+  activate it, and focus stays on it after each toggle.
+- The active fill is the `Button` active fill (`surface.secondaryDark`), so a theme change to
+  `Button` changes `ToggleButton` with it.
+- With `showIcon`, the button is wider while active because the icon adds its own width. The width
+  changes when the user toggles, so leave room for it in a row or use `fullWidth`.
+
+A `Button` whose `onClick` returns a promise shows its loading state until the promise settles. A
+`Button` whose `onClick` returns nothing never enters the loading state, so a press keeps the same
+element and keyboard focus stays on it.
+
 ### TextField grow and maxHeight
 
 `grow` makes a multiline field expand with its content. Pair it with `maxHeight` (pixels) to cap the expansion; past the cap the content scrolls.
 
 ```tsx
 <TextArea grow maxHeight={200} onChange={setNotes} value={notes} />
+```
+
+### MarkdownEditor and MarkdownEditorField showPreview
+
+Both editors render a preview pane beside the input by default. Pass `showPreview={false}` to
+render only the input, for text that is read as source, such as an LLM prompt. The admin
+`prompt` field widget does this.
+
+```tsx
+<MarkdownEditorField onChange={setPrompt} showPreview={false} title="System prompt" value={prompt} />
 ```
 
 ### TextField password visibility
@@ -729,6 +812,25 @@ thumbs; set `GPTChatMessage.ratingComment` to show the sent state. `onMessageSig
 "copied")` fires after **Copy message** succeeds (never on a clipboard failure). `promptIndex` is
 the stored `prompts` row, so hidden ask rows keep it aligned with the history.
 
+Each `tool-call` message renders a collapsible tool row with testID `gpt-tool-call-{toolName}`. Pass `toolLabel` to replace the default "Tool: {toolName}" text, which is also the row's accessibility label. It receives `{toolName, args, result?}`; `result` is set once the call's `tool-result` message is in `currentMessages`, so a label can read "Generating image…" until then. Return `undefined` (or an empty string) to keep the default. When the result is an object with an `error` string, the row shows that error text (`gpt-tool-call-error-{toolName}`).
+
+Each image content part renders with testID `gpt-message-image-{messageIndex}-{partIndex}`, where `messageIndex` is the message's index in `currentMessages` and `partIndex` its index in `contentParts`.
+
+```tsx
+<GPTChat
+  {...chatProps}
+  toolLabel={({args, result, toolName}) => {
+    if (toolName === "load_skill") {
+      return `Used skill ${String(args.name)}`;
+    }
+    if (toolName === "generate_image") {
+      return result === undefined ? "Generating image…" : "Generated image";
+    }
+    return undefined;
+  }}
+/>
+```
+
 The attach control (`FilePickerButton`) opens an anchored dropdown with **Photo Library** and **Document**. On web both open a browser file input from the press itself and return `data:` URLs, so attachments survive a reload; on native they use `expo-image-picker` and `expo-document-picker`.
 
 ```tsx
@@ -772,7 +874,7 @@ into a URL.
 />
 ```
 
-Operator steps: [Add a GPT chat mascot](../how-to/add-gpt-chat-mascot.md). Demo story: `GPTChat` → `Mascot`.
+Operator steps: [Add a GPT chat mascot](../how-to/add-gpt-chat-mascot.md). Demo stories: `GPTChat` → `Mascot`, `GPTChat` → `ToolRows`.
 Blocks playground: `BlocksPlayground`.
 The example AI screen demonstrates a consumer selecting one of four bundled mascot
 images once per mount.
@@ -2353,19 +2455,19 @@ testID, unless you pass `testID` in its props):
 
 #### A connected screen
 
-`@terreno/rtk` ships the connected version: `TerrenoAccountSecurityScreen` (and the
+`@terreno/syncdb/auth` exports the connected version: `TerrenoAccountSecurityScreen` (and the
 `useAccountSecurity` hook behind it) wires every card to the Better Auth client, refetches the
 affected section after each change, and links in bearer mode through the OAuth handoff. See
 [Drop-in security screen](../how-to/configure-better-auth.md#6-drop-in-security-screen). To connect
 the presentational screen yourself instead, work along the lines below. It needs a client created
 with the passkey and two-factor client plugins (for `authClient.passkey` and
-`authClient.twoFactor`), reads which features are on from `useAuthMethods`, and unwraps every
+`authClient.twoFactor`), reads which features are on from `useAuthMethods` (also from `@terreno/syncdb/auth`), and unwraps every
 Better Auth call, because the client resolves `{data, error}` instead of rejecting. Better Auth's
 `setPassword` is server-only, so "Set a password" posts to `@terreno/api`'s
 `POST {basePath}/terreno/set-password`.
 
 ``````typescript
-import {useAuthMethods} from "@terreno/rtk";
+import {useAuthMethods} from "@terreno/syncdb/auth";
 import type {AccountPasskey, AccountSession, LinkedAccount} from "@terreno/ui";
 import {AccountSecurityScreen, hasPasswordCredential, Text} from "@terreno/ui";
 import {type FC, useCallback, useEffect, useState} from "react";
@@ -2551,42 +2653,9 @@ appears only for a feature the server has on. When the methods request fails, Tr
 `refetch()`; when the methods loaded but the cards' data failed, Try again calls `load` again. Leave `sessions` out on apps that don't want to
 show it.
 
-## Testing Utilities
+## Testing
 
-@terreno/ui provides test helpers for writing component tests with @testing-library/react-native.
-
-### renderWithTheme
-
-Wraps components in ThemeProvider for testing.
-
-``````typescript
-import {renderWithTheme} from "@terreno/ui";
-import {describe, it, expect} from "bun:test";
-
-describe("MyComponent", () => {
-  it("renders correctly", () => {
-    const {getByTestId} = renderWithTheme(<MyComponent testID="my-comp" />);
-    expect(getByTestID("my-comp")).toBeTruthy();
-  });
-});
-``````
-
-**Why:** Most @terreno/ui components require ThemeProvider context to access theme values.
-
-### createFakeRequestClient
-
-In-repo test helper (`ui/src/test-utils.tsx`) for components that take a
-`TerrenoRequestClient`. Routes are `"METHOD /path/:param"` keys; unmatched requests reject
-with a 404-shaped error. `fakeHttpError(status)` builds an error carrying `status`.
-
-``````typescript
-const {client, callsTo} = createFakeRequestClient({
-  "GET /consents/pending": () => ({data: [form]}),
-  "POST /consents/respond": () => ({agreed: true}),
-});
-renderWithTheme(<ConsentNavigator client={client}>{children}</ConsentNavigator>);
-expect(callsTo("POST /consents/respond")).toHaveLength(1);
-``````
+Wrap a component in `TerrenoProvider` when you render it in a test, because most components read the theme. Select elements by `testID`.
 
 ### TapToEdit testIDs
 
@@ -2610,51 +2679,6 @@ Pass `testID` on `TapToEdit`. The Field input uses that id. Action controls suff
 // Edit:  profile.name.edit-clickable
 // Cancel / Clear / Save: profile.name.cancel, .clear, .save
 ```
-
-### createCommonMocks
-
-Creates mock functions for common component callbacks.
-
-``````typescript
-import {createCommonMocks} from "@terreno/ui";
-
-const mocks = createCommonMocks();
-// Returns: {onBlur, onChange, onEnter, onFocus, onIconClick, onSubmitEditing}
-
-<TextField
-  value="test"
-  onChange={mocks.onChange}
-  onBlur={mocks.onBlur}
-  onFocus={mocks.onFocus}
-/>
-
-// Assert mock was called
-expect(mocks.onChange).toHaveBeenCalledWith("new value");
-``````
-
-### setupComponentTest / teardownComponentTest
-
-Lifecycle helpers for test setup and cleanup.
-
-``````typescript
-import {setupComponentTest, teardownComponentTest} from "@terreno/ui";
-
-describe("MyForm", () => {
-  let mocks;
-
-  beforeEach(() => {
-    mocks = setupComponentTest(); // Returns createCommonMocks()
-  });
-
-  afterEach(() => {
-    teardownComponentTest(); // No-op in Bun (auto-cleanup)
-  });
-
-  it("submits form", () => {
-    // Test with mocks
-  });
-});
-``````
 
 ## Date Utilities
 
@@ -2943,10 +2967,13 @@ See [`demo/components/customIcons.tsx`](https://github.com/TerrenoLabs/terreno/b
 
 ### Built-in Status Icons
 
-@terreno/ui also ships status indicator SVGs as standalone components (not registered via `TerrenoProvider`):
+@terreno/ui also ships status indicator SVGs as standalone components (not registered via `TerrenoProvider`). The package root does not export them; import each from its own subpath:
 
 ``````typescript
-import {MobileIcon, OnlineIcon, OfflineIcon, OutOfOfficeIcon} from "@terreno/ui";
+import {MobileIcon} from "@terreno/ui/icons/MobileIcon";
+import {OfflineIcon} from "@terreno/ui/icons/OfflineIcon";
+import {OnlineIcon} from "@terreno/ui/icons/OnlineIcon";
+import {OutOfOfficeIcon} from "@terreno/ui/icons/OutOfficeIcon";
 
 <MobileIcon width={20} height={20} fill="#007AFF" />
 <OnlineIcon width={16} height={16} />
@@ -2973,14 +3000,16 @@ const lightColor = Unifier.changeColorLuminance("#007AFF", 0.2); // Lighter
 ### Style Helpers
 
 ``````typescript
-import {identity, concat, fromClassName, toggle, binding, union} from "@terreno/ui";
+import {concat, fromClassName, fromInlineStyle, toggle} from "@terreno/ui";
 
-// Compose style objects
-const styles = concat(baseStyles, conditionalStyles);
+// Compose styles; concat takes an array
+const styles = concat([fromClassName("card"), fromInlineStyle({padding: 8})]);
 
-// Toggle styles
-const buttonStyles = toggle(isPressed, pressedStyles, defaultStyles);
+// Add class names only when a value is true
+const buttonStyles = toggle("pressed")(isPressed);
 ``````
+
+The same module also exports `identity` (the empty style), `mapping`, `range`, `bind` (maps class names through a scope object) and `union` (runs several style functions on one value).
 
 **Note:** Most use cases are better served by Box props (`padding`, `color`, etc.).
 

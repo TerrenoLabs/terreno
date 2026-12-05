@@ -20,6 +20,7 @@ Understanding-oriented documentation: concepts, architecture, and context.
 - [AI observability](ai-observability.md) — Two planes (telemetry vs control), plugins, SOP loop
 - [Durable agent harness](durable-agent-harness.md) — Phases, checkpoints, and why the audit span shares the checkpoint transaction
 - [AI-powered workflows](ai-workflows.md) — Autonomous documentation, testing, and maintenance workflows
+- [Skills, the default prompt, and image generation](ai-skills.md) — System prompt layers, the SKILL.md format, progressive loading, scopes, and the image tool flow
 - [Agent UI Asks](agent-ui-asks.md) — Why agent questions are client-side tool calls, the pause and resume round trip, why cards carry exact answers, the watch paths, asks vs blocks
 - [Agent UI blocks](agent-ui-blocks.md) — Why chat replies use a closed YAML catalog instead of free-form UI, why steppers and checklists call the server, and the rich-blocks rollout
 - [Authentication architecture](authentication.md) — Better Auth, JWT, and optional MCP service tokens
@@ -27,7 +28,7 @@ Understanding-oriented documentation: concepts, architecture, and context.
 - [Organization tenancy](organizations.md) — Optional Membership-backed tenancy, context, and isolation boundaries
 - [Configuration system](configuration-system.md) — Runtime configuration with database persistence
 - [Dependency management](dependency-management.md) — Catalog pins, exercise tests, fingerprint freeze
-- [Modular API design](modular-api-design.md) — 🚧 Why TerrenoApp replaces setupServer
+- [Modular API design](modular-api-design.md) — 🚧 Why the server is built with TerrenoApp and registered plugins
 - [modelRouter actions](model-router-actions.md) — Named collection and instance operations on modelRouter
 - [Explicit `any` policy](explicit-any-policy.md) — Require rationale markers and ratchet usage per file
 - [No barrel imports](no-barrel-imports.md) — Import concrete modules, not `index` re-export barrels

@@ -7,6 +7,7 @@ export const NumberFieldDemo = (): ReactElement => {
     <NumberField
       onChange={setValue}
       placeholder="This is placeholder text."
+      testID="number-field-basic"
       type="number"
       value={value}
     />

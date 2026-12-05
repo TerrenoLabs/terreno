@@ -23,7 +23,12 @@ export const DraggableListConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    TwoItems: {render: () => <DraggableListTwoItems />},
+    TwoItems: {
+      excludeReason:
+        "renders an empty container on web: the gesture-handler/reanimated list draws no rows in the static web export, so there is no content to assert, check with axe, or snapshot",
+      stability: "exclude",
+      render: () => <DraggableListTwoItems />,
+    },
   },
   usage: {
     do: ["Pass stable string ids and update order from callbackNewDataIds."],

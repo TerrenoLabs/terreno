@@ -36,9 +36,11 @@ const LOCALE_OPTIONS = [
 /** Header preview controls: quick dropdowns plus a settings modal; narrow windows use only the modal. */
 export const DemoPreviewBar: React.FC<{
   onChange: (state: DemoPreviewState) => void;
+  /** Renders the version dropdown first in the quick controls, so it follows them into the modal. */
+  renderVersionSelect?: (options: {isCompact: boolean}) => React.ReactNode;
   shareQuery: string;
   state: DemoPreviewState;
-}> = ({onChange, shareQuery, state}) => {
+}> = ({onChange, renderVersionSelect, shareQuery, state}) => {
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
   const [hasMounted, setHasMounted] = useState(false);
   const {width} = useWindowDimensions();
@@ -72,6 +74,7 @@ export const DemoPreviewBar: React.FC<{
 
   const quickSelects = (
     <>
+      {renderVersionSelect?.({isCompact})}
       <Box width={isCompact ? "100%" : 168}>
         <SelectField
           disableSearch

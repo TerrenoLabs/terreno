@@ -89,6 +89,13 @@ export interface ToolResultInfo {
   toolName: string;
 }
 
+/** What `toolLabel` receives. `result` is set once the call's `tool-result` message arrives. */
+export interface ToolLabelInput {
+  args: Record<string, unknown>;
+  result?: unknown;
+  toolName: string;
+}
+
 // ============================================================
 // Message Types
 // ============================================================
@@ -243,6 +250,11 @@ export interface GPTChatProps {
   allowHtml?: boolean;
   /** Hostnames allowed on https image sources. Empty rejects every https image. */
   imageHosts?: readonly string[];
+  /**
+   * Text for a tool call row, such as "Used skill house-style". Return `undefined` to keep the
+   * default tool name.
+   */
+  toolLabel?: (toolCall: ToolLabelInput) => string | undefined;
 }
 
 // ============================================================
@@ -311,21 +323,38 @@ const ToolPayloadText = ({value}: {value: unknown}): React.ReactElement => {
   );
 };
 
+/** The `error` string of a tool result, such as `{error: "Image limit reached"}`. */
+const getToolResultError = (result: unknown): string | undefined => {
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
+  const {error} = result as {error?: unknown};
+  return typeof error === "string" ? error : undefined;
+};
+
 /**
  * One disclosure for a tool invocation. The call and its result share the row, and the body
  * scrolls inside a fixed height so a large payload does not stretch the transcript.
  */
 const ToolTurnRow = ({
   toolCall,
+  toolLabel,
   toolResult,
 }: {
   toolCall?: ToolCallInfo;
+  toolLabel?: GPTChatProps["toolLabel"];
   toolResult?: ToolResultInfo;
 }): React.ReactElement => {
   const [isExpanded, setIsExpanded] = useState(false);
   const name = toolCall?.toolName || toolResult?.toolName || "tool";
   const toolId = toolCall?.toolCallId || toolResult?.toolCallId || name;
   const isRunning = Boolean(toolCall) && !toolResult;
+  const labelInput: ToolLabelInput = toolResult
+    ? {args: toolCall?.args ?? {}, result: toolResult.result, toolName: name}
+    : {args: toolCall?.args ?? {}, toolName: name};
+  const customLabel = toolLabel?.(labelInput) || undefined;
+  const label = customLabel || (isRunning ? `Running ${name}` : name);
+  const error = toolResult ? getToolResultError(toolResult.result) : undefined;
 
   const handleToggle = useCallback((): void => {
     setIsExpanded((current) => !current);
@@ -335,7 +364,7 @@ const ToolTurnRow = ({
     <Box testID={`gpt-tool-${toolId}`} width="100%">
       <Box
         accessibilityHint="Show or hide what this tool was given and what it returned"
-        accessibilityLabel={`Tool: ${name}`}
+        accessibilityLabel={customLabel ?? `Tool: ${name}`}
         alignItems="center"
         direction="row"
         gap={2}
@@ -343,10 +372,17 @@ const ToolTurnRow = ({
         paddingY={1}
       >
         <Icon iconName={isExpanded ? "chevron-down" : "chevron-right"} size="xs" />
-        <Text color="secondaryDark" size="sm">
-          {isRunning ? `Running ${name}` : name}
+        <Text color="secondaryDark" size="sm" testID={`gpt-tool-call-${name}`}>
+          {label}
         </Text>
       </Box>
+      {error ? (
+        <Box marginTop={1}>
+          <Text color="error" size="sm" testID={`gpt-tool-call-error-${name}`}>
+            {error}
+          </Text>
+        </Box>
+      ) : null}
       {isExpanded ? (
         <Box color="neutralLight" marginBottom={1} rounding="md">
           <ScrollView
@@ -443,10 +479,16 @@ const copyImageToClipboard = async (part: ImageContentPart): Promise<void> => {
   }
 };
 
-const MessageContentParts = ({parts}: {parts: MessageContentPart[]}): React.ReactElement => {
+const MessageContentParts = ({
+  messageIndex,
+  parts,
+}: {
+  messageIndex: number;
+  parts: Array<{index: number; part: MessageContentPart}>;
+}): React.ReactElement => {
   return (
     <Box gap={2}>
-      {parts.map((part, index) => {
+      {parts.map(({index, part}) => {
         if (part.type === "image") {
           return (
             <RNImage
@@ -454,6 +496,7 @@ const MessageContentParts = ({parts}: {parts: MessageContentPart[]}): React.Reac
               resizeMode="contain"
               source={{uri: part.url}}
               style={{borderRadius: 12, height: 320, maxWidth: "100%", width: "100%"}}
+              testID={`gpt-message-image-${messageIndex}-${index}`}
             />
           );
         }
@@ -771,18 +814,23 @@ const HistoryItemActions = ({
 
 const ContentPartsPreview = ({
   hasContent,
+  messageIndex,
   parts,
 }: {
   hasContent: boolean;
+  messageIndex: number;
   parts?: MessageContentPart[];
 }): React.ReactElement | null => {
-  const nonTextParts = parts?.filter((p) => p.type !== "text");
+  // Keeps each part's index in the message so testIDs match `contentParts` positions.
+  const nonTextParts = parts
+    ?.map((part, index) => ({index, part}))
+    .filter(({part}) => part.type !== "text");
   if (!nonTextParts || nonTextParts.length === 0) {
     return null;
   }
   return (
     <Box marginBottom={hasContent ? 2 : 0}>
-      <MessageContentParts parts={nonTextParts} />
+      <MessageContentParts messageIndex={messageIndex} parts={nonTextParts} />
     </Box>
   );
 };
@@ -1193,6 +1241,7 @@ const MessageList = ({
   resolveAskFiles,
   resolveDataset,
   resolveImage,
+  toolLabel,
   uiBlocks,
 }: {
   allowHtml?: boolean;
@@ -1212,6 +1261,7 @@ const MessageList = ({
   resolveAskFiles?: AskFilesResolver;
   resolveDataset?: BlocksViewProps["resolveDataset"];
   resolveImage?: BlocksViewProps["resolveImage"];
+  toolLabel?: GPTChatProps["toolLabel"];
   uiBlocks: boolean;
 }): React.ReactElement => {
   const askToolCallIds = new Set<string>();
@@ -1301,6 +1351,7 @@ const MessageList = ({
             <ToolTurnRow
               key={`msg-${index}`}
               toolCall={message.toolCall}
+              toolLabel={toolLabel}
               toolResult={pairedToolResults.get(message.toolCall.toolCallId)}
             />
           );
@@ -1309,7 +1360,13 @@ const MessageList = ({
           if (pairedResultIndexes.has(sourceIndex)) {
             return null;
           }
-          return <ToolTurnRow key={`msg-${index}`} toolResult={message.toolResult} />;
+          return (
+            <ToolTurnRow
+              key={`msg-${index}`}
+              toolLabel={toolLabel}
+              toolResult={message.toolResult}
+            />
+          );
         }
 
         const messageId = messageKey;
@@ -1328,6 +1385,7 @@ const MessageList = ({
           <>
             <ContentPartsPreview
               hasContent={Boolean(message.content)}
+              messageIndex={sourceIndex >= 0 ? sourceIndex : index}
               parts={message.contentParts}
             />
             {message.content || (uiBlocks && isLive && message.role === "assistant") ? (
@@ -1718,6 +1776,7 @@ export const GPTChat = ({
   uiBlocks = false,
   allowHtml = false,
   imageHosts,
+  toolLabel,
 }: GPTChatProps): React.ReactElement => {
   const [inputValue, setInputValue] = useState("");
   const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
@@ -2218,6 +2277,7 @@ export const GPTChat = ({
                       resolveAskFiles={resolveAskFiles}
                       resolveDataset={resolveDataset}
                       resolveImage={resolveImage}
+                      toolLabel={toolLabel}
                       uiBlocks={uiBlocks}
                     />
                     <StreamingIndicator

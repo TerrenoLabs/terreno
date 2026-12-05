@@ -2,6 +2,7 @@ import {createMergeableStore} from "tinybase";
 import type {AnyPersister} from "tinybase/persisters";
 
 import {clearMemoryPersisterData} from "../persisters/memoryPersister";
+import type {SyncPersister} from "../persisters/types";
 import {deleteIdbDatabase} from "./idb";
 import type {SyncStore} from "./store";
 
@@ -44,7 +45,14 @@ export const wipeLocalData = async ({
     // backing store is not named in databaseNames, e.g. native SQLite), then
     // drain the persister's action queue so no in-flight autosave can recreate
     // data after the databases below are deleted.
-    await persister.save();
+    // `overwrite` writes without merging: a merging save would refill the emptied
+    // store from another tab's newer write before the database is deleted.
+    const overwrite = (persister as SyncPersister).overwrite;
+    if (overwrite) {
+      await overwrite();
+    } else {
+      await persister.save();
+    }
     await persister.schedule(async () => {});
     await persister.destroy();
   }

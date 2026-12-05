@@ -1,0 +1,788 @@
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  setDefaultTimeout,
+  setSystemTime,
+  spyOn,
+} from "bun:test";
+import {logger, SyncApp, TerrenoApp} from "@terreno/api";
+import type {LanguageModel} from "ai";
+import type express from "express";
+import mongoose from "mongoose";
+
+import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
+import {GptHistory} from "../models/gptHistory";
+import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {registerObsSpan} from "../observability/local/models/obsSpan";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {ObservabilityApp} from "../observability/observabilityApp";
+import {resetObservabilityApp} from "../observability/observabilityAppRegistry";
+import {addGptRoutes} from "../routes/gpt";
+import {addGptHistoryRoutes} from "../routes/gptHistories";
+import {
+  type Agent,
+  buildApp as buildLegacyApp,
+  createScriptedModel,
+  modelCall,
+  PLAN_ASK_CALL,
+  type ScriptedModel,
+  systemPromptOf,
+  TEAM_ANSWER,
+  textStep,
+  toolCallStep,
+  toolNamesOf,
+} from "../tests/chatHarness";
+import {
+  authAsUser,
+  ensureTestUsers,
+  historyRouterOptions,
+  terrenoUserModel,
+} from "../tests/helpers";
+import type {GptRouteOptions} from "../types";
+import {AIService} from "./aiService";
+import {DEMO_RESPONSE} from "./chatTurn";
+import {projectGptHistory} from "./gptProjection";
+import {TERRENO_UI_BLOCKS_SYSTEM_PROMPT} from "./prompts";
+
+setDefaultTimeout(30_000);
+
+const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
+const LEASE_MS = 300;
+const LONG_LEASE_MS = 5000;
+const HEARTBEAT_MS = 50;
+const HOUR_MS = 3_600_000;
+const API_KEY = "k1-secret-key-value";
+const OTHER_API_KEY = "k2-secret-key-value";
+
+const VALID_BLOCKS = `v: 1
+blocks:
+  - type: heading
+    text: Hello
+`;
+
+const UNKNOWN_CALLBACK = `v: 1
+blocks:
+  - type: actions
+    id: row
+    elements:
+      - type: button
+        id: run_btn
+        text: Export
+        action:
+          kind: callback
+          name: export_csv
+`;
+
+interface Frame {
+  data: Record<string, unknown>;
+}
+
+interface Streamed {
+  body: string;
+  frames: Frame[];
+  status: number;
+}
+
+const parseFrames = (body: string): Frame[] =>
+  body
+    .split("\n\n")
+    .filter((block) => block.includes("data: "))
+    .map((block) => {
+      const data = block.split("\n").find((line) => line.startsWith("data: "));
+      return {data: JSON.parse((data as string).slice("data: ".length)) as Record<string, unknown>};
+    });
+
+const collect = (
+  res: {on: (event: string, handler: (chunk: Buffer) => void) => void},
+  callback: (error: Error | null, body: string) => void
+): void => {
+  let body = "";
+  res.on("data", (chunk: Buffer) => {
+    body += chunk.toString();
+  });
+  res.on("end", () => callback(null, body));
+};
+
+const post = async (
+  agent: Agent,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {}
+): Promise<Streamed> => {
+  let request = agent.post("/gpt/prompt");
+  for (const [name, value] of Object.entries(headers)) {
+    request = request.set(name, value);
+  }
+  const res = await request
+    .send(body)
+    .buffer(true)
+    .parse(collect as never);
+  const text = res.body as string;
+  const isStream = String(res.headers["content-type"]).includes("text/event-stream");
+  return {body: text, frames: isStream ? parseFrames(text) : [], status: res.status};
+};
+
+/** Frame kinds without `started`, which only the harness engine is required to send. */
+const kindsOf = (streamed: Streamed): string[] =>
+  streamed.frames
+    .map((frame) => Object.keys(frame.data).find((key) => key !== "historyId") ?? "")
+    .filter((kind) => kind !== "started");
+
+const frameWith = (streamed: Streamed, key: string): Record<string, unknown> => {
+  const found = streamed.frames.find((frame) => key in frame.data);
+  if (!found) {
+    expect.unreachable(`No ${key} frame in ${streamed.body}`);
+  }
+  return found.data;
+};
+
+const historyIdOf = (streamed: Streamed): string => {
+  const found = streamed.frames.find((frame) => typeof frame.data.historyId === "string");
+  if (!found) {
+    expect.unreachable(`No historyId in ${streamed.body}`);
+  }
+  return found.data.historyId as string;
+};
+
+interface ProjectedRow {
+  status?: string;
+  text?: string;
+  traceId?: string;
+  type: string;
+}
+
+const rowsOfHistory = async (historyId: string): Promise<ProjectedRow[]> => {
+  const history = await GptHistory.findById(historyId).lean();
+  return ((history?.prompts ?? []) as unknown as ProjectedRow[]).map((row) => row);
+};
+
+/** The projected fields both engines must agree on; ids and timestamps are engine specific. */
+const comparableRows = (rows: ProjectedRow[]): Omit<ProjectedRow, "traceId">[] =>
+  rows.map(({status, text, type}) => ({status, text, type}));
+
+const CHAT_AGENT = defineAgent({
+  context: {compactionModel: MODEL_REF},
+  instructions: "You are a helpful chat agent.",
+  model: MODEL_REF,
+  name: "terreno.gpt.chat",
+});
+
+interface ProcessHandle {
+  die: () => void;
+  harness: Harness;
+}
+
+const processes: ProcessHandle[] = [];
+
+const openProcess = async ({
+  model,
+  ownerId = "process-1",
+  leaseMs = LONG_LEASE_MS,
+}: {
+  model: ScriptedModel;
+  ownerId?: string;
+  leaseMs?: number;
+}): Promise<ProcessHandle> => {
+  let isDead = false;
+  const harness = await Harness.open({
+    commitWriters: [projectGptHistory],
+    models: () => model as unknown as LanguageModel,
+    registry: [CHAT_AGENT],
+    runner: new InProcessRunner({
+      heartbeatInterval: {milliseconds: HEARTBEAT_MS},
+      leaseDuration: {milliseconds: leaseMs},
+      ownerId,
+      pollInterval: {milliseconds: 20},
+    }),
+    testHooks: {isHeartbeatSuspended: () => isDead},
+  } as unknown as Parameters<typeof Harness.open>[0]);
+  const handle = {
+    die: () => {
+      isDead = true;
+    },
+    harness,
+  };
+  processes.push(handle);
+  await harness.start();
+  return handle;
+};
+
+const buildHarnessApp = ({
+  harness,
+  model,
+  withService = true,
+  ...routeOptions
+}: {
+  harness: Harness;
+  model: ScriptedModel;
+  withService?: boolean;
+} & Partial<GptRouteOptions>): express.Application =>
+  new TerrenoApp({
+    configureApp: (router, options) => {
+      const chat = {
+        aiService: withService
+          ? new AIService({model: model as unknown as LanguageModel})
+          : undefined,
+        harness,
+        openApiOptions: options,
+        ...routeOptions,
+      } as GptRouteOptions;
+      addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
+      addGptRoutes(router, chat);
+    },
+    skipListen: true,
+    userModel: terrenoUserModel,
+  })
+    .register(new SyncApp())
+    .build();
+
+interface EngineRun {
+  agent: Agent;
+  model: ScriptedModel;
+}
+
+/** One app per engine, each with its own scripted model fed the same steps. */
+const engines = async ({
+  options = {},
+  role = "notAdmin",
+  steps,
+}: {
+  options?: Partial<GptRouteOptions>;
+  role?: "admin" | "notAdmin";
+  steps: () => Parameters<typeof createScriptedModel>[0]["steps"];
+}): Promise<{harness: EngineRun; legacy: EngineRun}> => {
+  const legacyModel = createScriptedModel({steps: steps()});
+  const legacyAgent = await authAsUser(buildLegacyApp({model: legacyModel, ...options}), role);
+  const harnessModel = createScriptedModel({steps: steps()});
+  const {harness} = await openProcess({model: harnessModel});
+  const harnessAgent = await authAsUser(
+    buildHarnessApp({harness, model: harnessModel, ...options}),
+    role
+  );
+  return {
+    harness: {agent: harnessAgent, model: harnessModel},
+    legacy: {agent: legacyAgent, model: legacyModel},
+  };
+};
+
+const allDocumentsJson = async (): Promise<string> => {
+  const db = mongoose.connection.db;
+  if (!db) {
+    return expect.unreachable("No database connection");
+  }
+  const collections = await db.listCollections().toArray();
+  const chunks: string[] = [];
+  for (const {name} of collections) {
+    chunks.push(JSON.stringify(await db.collection(name).find({}).toArray()));
+  }
+  return chunks.join("\n");
+};
+
+describe("/gpt/prompt harness engine parity with the legacy engine", () => {
+  const MessageModel = registerHarnessMessage();
+  const ConversationModel = registerHarnessConversation();
+  const TaskModel = registerHarnessTask();
+  let ownerId: string;
+
+  const startObservability = (): void => {
+    resetObservabilityApp();
+    new ObservabilityApp({plugins: [createLocalObservabilityPlugin()]});
+  };
+
+  beforeAll(async () => {
+    registerObsSpan();
+    registerObsTrace();
+    const users = await ensureTestUsers();
+    ownerId = String((users[1] as unknown as {_id: mongoose.Types.ObjectId})._id);
+  });
+
+  beforeEach(async () => {
+    startObservability();
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      MessageModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      TaskModel.deleteMany({}),
+      registerObsTrace().deleteMany({}),
+      registerObsSpan().deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    setSystemTime();
+    resetObservabilityApp();
+    await Promise.all(processes.splice(0).map(({harness}) => harness.stop()));
+  });
+
+  describe("uiBlocks", () => {
+    it("adds the blocks prompt, a {blocks} frame before {done}, and stores the document", async () => {
+      const {harness, legacy} = await engines({
+        options: {uiBlocks: true},
+        steps: () => [textStep(VALID_BLOCKS)],
+      });
+
+      const fromLegacy = await post(legacy.agent, {prompt: "Plan"});
+      const fromHarness = await post(harness.agent, {prompt: "Plan"});
+
+      expect(kindsOf(fromLegacy)).toEqual(["text", "blocks", "done"]);
+      expect(kindsOf(fromHarness)).toEqual(kindsOf(fromLegacy));
+      expect(frameWith(fromHarness, "blocks").blocks).toEqual({errors: [], ok: true, warnings: []});
+      expect(String(systemPromptOf(modelCall(harness.model, 0)))).toContain(
+        TERRENO_UI_BLOCKS_SYSTEM_PROMPT
+      );
+      expect(comparableRows(await rowsOfHistory(historyIdOf(fromHarness)))).toEqual(
+        comparableRows(await rowsOfHistory(historyIdOf(fromLegacy)))
+      );
+    });
+
+    it("leaves the frames and the system prompt alone when uiBlocks is off", async () => {
+      const {harness} = await engines({steps: () => [textStep("Hello")]});
+
+      const streamed = await post(harness.agent, {prompt: "Plan"});
+
+      expect(kindsOf(streamed)).toEqual(["text", "done"]);
+      expect(String(systemPromptOf(modelCall(harness.model, 0)))).not.toContain(
+        TERRENO_UI_BLOCKS_SYSTEM_PROMPT
+      );
+    });
+
+    it("rejects an unregistered callback with the same frames and stored error as the legacy engine", async () => {
+      const {harness, legacy} = await engines({
+        options: {uiBlocks: {hostActions: {approve: {}}}},
+        steps: () => [textStep(UNKNOWN_CALLBACK)],
+      });
+
+      const fromLegacy = await post(legacy.agent, {prompt: "Export"});
+      const fromHarness = await post(harness.agent, {prompt: "Export"});
+
+      expect(kindsOf(fromHarness)).toEqual(kindsOf(fromLegacy));
+      const report = frameWith(fromHarness, "blocks").blocks as {
+        errors: {code: string}[];
+        ok: boolean;
+      };
+      expect(report.ok).toBe(false);
+      expect(report.errors.map((error) => error.code)).toContain("UNKNOWN_HOST_ACTION");
+      expect(comparableRows(await rowsOfHistory(historyIdOf(fromHarness)))).toEqual(
+        comparableRows(await rowsOfHistory(historyIdOf(fromLegacy)))
+      );
+    });
+
+    it("repairs an invalid document once and replaces the text, as the legacy engine does", async () => {
+      const repairing = (model: ScriptedModel): void => {
+        model.doGenerate.mockImplementation(async (options: unknown) => {
+          const text = JSON.stringify(options).includes("UNKNOWN_HOST_ACTION")
+            ? VALID_BLOCKS
+            : "Workspace setup";
+          return {
+            content: [{text, type: "text" as const}],
+            finishReason: "stop" as const,
+            usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+          };
+        });
+      };
+      const {harness, legacy} = await engines({
+        options: {uiBlocks: {hostActions: {approve: {}}, repair: true}},
+        steps: () => [textStep(UNKNOWN_CALLBACK)],
+      });
+      repairing(legacy.model);
+      repairing(harness.model);
+
+      const fromLegacy = await post(legacy.agent, {prompt: "Export"});
+      const fromHarness = await post(harness.agent, {prompt: "Export"});
+
+      expect(kindsOf(fromHarness)).toEqual(kindsOf(fromLegacy));
+      expect(frameWith(fromHarness, "blocks").blocks).toMatchObject({ok: true});
+      expect(JSON.stringify(fromHarness.frames)).not.toContain("export_csv");
+      expect(comparableRows(await rowsOfHistory(historyIdOf(fromHarness)))).toEqual(
+        comparableRows(await rowsOfHistory(historyIdOf(fromLegacy)))
+      );
+      expect(harness.model.doGenerate).toHaveBeenCalledTimes(
+        legacy.model.doGenerate.mock.calls.length
+      );
+    });
+  });
+
+  describe("prompt registry, sessions and sensitive", () => {
+    it.each(["promptName", "promptLabel"])(
+      "rejects %s from a non-admin with 403 on both engines",
+      async (field) => {
+        const {harness, legacy} = await engines({steps: () => [textStep("Hi")]});
+
+        const fromLegacy = await post(legacy.agent, {[field]: "greeter", prompt: "Hi"});
+        const fromHarness = await post(harness.agent, {[field]: "greeter", prompt: "Hi"});
+
+        expect(fromLegacy.status).toBe(403);
+        expect(fromHarness.status).toBe(403);
+        expect(harness.model.doStream).not.toHaveBeenCalled();
+        expect(await GptHistory.countDocuments({})).toBe(0);
+      }
+    );
+
+    it("records the body sessionId and the x-ai-session-id header on the turn's trace", async () => {
+      const {harness} = await engines({
+        steps: () => [textStep("One"), textStep("Two")],
+      });
+
+      const viaBody = await post(harness.agent, {prompt: "Hi", sessionId: "session-body"});
+      const viaHeader = await post(
+        harness.agent,
+        {prompt: "Hi again"},
+        {"x-ai-session-id": "session-header"}
+      );
+
+      const traceOf = async (streamed: Streamed): Promise<{sessionId?: string}> => {
+        const rows = await rowsOfHistory(historyIdOf(streamed));
+        const traceId = rows.find((row) => row.type === "assistant")?.traceId;
+        expect(traceId).toBeString();
+        return (await registerObsTrace().findById(traceId)) as unknown as {sessionId?: string};
+      };
+      expect((await traceOf(viaBody)).sessionId).toBe("session-body");
+      expect((await traceOf(viaHeader)).sessionId).toBe("session-header");
+    });
+
+    it("marks the trace sensitive only when the body says sensitive: true", async () => {
+      const {harness} = await engines({steps: () => [textStep("One"), textStep("Two")]});
+
+      const sensitive = await post(harness.agent, {prompt: "Hi", sensitive: true});
+      const ordinary = await post(harness.agent, {prompt: "Hi"});
+
+      const flagOf = async (streamed: Streamed): Promise<boolean | undefined> => {
+        const rows = await rowsOfHistory(historyIdOf(streamed));
+        const traceId = rows.find((row) => row.type === "assistant")?.traceId;
+        const trace = await registerObsTrace().findById(traceId);
+        return trace?.get("sensitive") as boolean | undefined;
+      };
+      expect(await flagOf(sensitive)).toBe(true);
+      expect(await flagOf(ordinary)).toBeFalsy();
+    });
+
+    it("lets an admin select a prompt by name without a 403", async () => {
+      const {harness} = await engines({role: "admin", steps: () => [textStep("Hi")]});
+
+      const streamed = await post(harness.agent, {prompt: "Hi", promptName: "greeter"});
+
+      expect(streamed.status).not.toBe(403);
+    });
+  });
+
+  describe("compact surface", () => {
+    it("offers the same tools and system prompt as the legacy engine", async () => {
+      const {harness, legacy} = await engines({
+        options: {asks: {kinds: ["choice", "confirm"]}},
+        steps: () => [textStep("Okay")],
+      });
+      const body = {prompt: "Hi", surface: "compact", systemPrompt: "Be brief."};
+
+      await post(legacy.agent, body);
+      await post(harness.agent, body);
+
+      expect(toolNamesOf(modelCall(harness.model, 0))).toEqual(["ask_choice", "ask_confirm"]);
+      expect(toolNamesOf(modelCall(harness.model, 0))).toEqual(
+        toolNamesOf(modelCall(legacy.model, 0))
+      );
+      expect(systemPromptOf(modelCall(harness.model, 0))).toEqual(
+        systemPromptOf(modelCall(legacy.model, 0))
+      );
+      expect(JSON.stringify(modelCall(harness.model, 0).tools)).toEqual(
+        JSON.stringify(modelCall(legacy.model, 0).tools)
+      );
+    });
+
+    it("rejects an unknown surface with the legacy status", async () => {
+      const {harness, legacy} = await engines({steps: () => [textStep("Hi")]});
+
+      const fromLegacy = await post(legacy.agent, {prompt: "Hi", surface: "tiny"});
+      const fromHarness = await post(harness.agent, {prompt: "Hi", surface: "tiny"});
+
+      expect(fromLegacy.status).toBe(400);
+      expect(fromHarness.status).toBe(400);
+    });
+  });
+
+  describe("demo mode", () => {
+    it("answers with the demo text and done when no model is configured, like the legacy engine", async () => {
+      const legacyModel = createScriptedModel({steps: []});
+      const legacyAgent = await authAsUser(
+        buildLegacyApp({aiService: undefined, model: legacyModel}),
+        "notAdmin"
+      );
+      const harnessModel = createScriptedModel({steps: []});
+      const {harness} = await openProcess({model: harnessModel});
+      const harnessAgent = await authAsUser(
+        buildHarnessApp({harness, model: harnessModel, withService: false}),
+        "notAdmin"
+      );
+
+      const fromLegacy = await post(legacyAgent, {prompt: "Hi"});
+      const fromHarness = await post(harnessAgent, {prompt: "Hi"});
+
+      expect(fromLegacy.status).toBe(200);
+      expect(fromHarness.status).toBe(200);
+      expect(kindsOf(fromHarness)).toEqual(["text", "done"]);
+      expect(frameWith(fromHarness, "text").text).toBe(DEMO_RESPONSE);
+      expect(frameWith(fromHarness, "text").text).toBe(frameWith(fromLegacy, "text").text);
+      expect(harnessModel.doStream).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("trace parity", () => {
+    it("writes a traceId on the assistant row only, and the trace belongs to the user", async () => {
+      const {harness, legacy} = await engines({steps: () => [textStep("Hello!")]});
+
+      const fromLegacy = await post(legacy.agent, {prompt: "Hi"});
+      const fromHarness = await post(harness.agent, {prompt: "Hi"});
+
+      const legacyRows = await rowsOfHistory(historyIdOf(fromLegacy));
+      const harnessRows = await rowsOfHistory(historyIdOf(fromHarness));
+      expect(harnessRows.map((row) => Boolean(row.traceId))).toEqual(
+        legacyRows.map((row) => Boolean(row.traceId))
+      );
+      const traceId = harnessRows.find((row) => row.type === "assistant")?.traceId;
+      expect(String(traceId)).toMatch(/^[0-9a-f]{24}$/);
+      expect(harnessRows[0]?.traceId).toBeUndefined();
+      const trace = await registerObsTrace().findById(traceId);
+      expect(String(trace?.userId)).toBe(ownerId);
+    });
+
+    it("nests the harness spans under the turn's trace", async () => {
+      const {harness} = await engines({steps: () => [textStep("Hello!")]});
+
+      const streamed = await post(harness.agent, {prompt: "Hi"});
+
+      const rows = await rowsOfHistory(historyIdOf(streamed));
+      const traceId = rows.find((row) => row.type === "assistant")?.traceId;
+      expect(await registerObsSpan().countDocuments({traceId})).toBeGreaterThan(0);
+      expect(await registerObsTrace().countDocuments({})).toBe(1);
+    });
+
+    it("gives two turns of one chat two different trace ids", async () => {
+      const {harness} = await engines({steps: () => [textStep("One"), textStep("Two")]});
+
+      const first = await post(harness.agent, {prompt: "Hi"});
+      await post(harness.agent, {historyId: historyIdOf(first), prompt: "Again"});
+
+      const ids = (await rowsOfHistory(historyIdOf(first)))
+        .filter((row) => row.type === "assistant")
+        .map((row) => row.traceId);
+      expect(ids).toHaveLength(2);
+      expect(ids[0]).not.toBe(ids[1]);
+    });
+  });
+});
+
+describe("/gpt/prompt per-request API key on the harness engine", () => {
+  const MessageModel = registerHarnessMessage();
+  const ConversationModel = registerHarnessConversation();
+  const TaskModel = registerHarnessTask();
+
+  const keyOnlyApp = ({
+    createModelFn,
+    harness,
+    model,
+  }: {
+    createModelFn: (apiKey: string, modelId?: string) => LanguageModel;
+    harness: Harness;
+    model: ScriptedModel;
+  }): express.Application =>
+    buildHarnessApp({asks: true, createModelFn, harness, model, withService: false});
+
+  const modelFactory = (
+    model: ScriptedModel
+  ): ((apiKey: string, modelId?: string) => LanguageModel) & {
+    mock: {calls: unknown[][]};
+  } => mock((_apiKey: string, _modelId?: string) => model as unknown as LanguageModel) as never;
+
+  beforeAll(async () => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+    await ensureTestUsers();
+  });
+
+  beforeEach(async () => {
+    resetObservabilityApp();
+    new ObservabilityApp({plugins: [createLocalObservabilityPlugin()]});
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      MessageModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      TaskModel.deleteMany({}),
+      registerObsTrace().deleteMany({}),
+      registerObsSpan().deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    setSystemTime();
+    resetObservabilityApp();
+    await Promise.all(processes.splice(0).map(({harness}) => harness.stop()));
+  });
+
+  it("hands the header key to the model factory and answers", async () => {
+    const model = createScriptedModel({steps: [textStep("Keyed reply")]});
+    const {harness} = await openProcess({model});
+    const createModelFn = modelFactory(model);
+    const agent = await authAsUser(keyOnlyApp({createModelFn, harness, model}), "notAdmin");
+
+    const streamed = await post(agent, {prompt: "Hi"}, {"x-ai-api-key": API_KEY});
+
+    expect(streamed.status).toBe(200);
+    expect(frameWith(streamed, "text").text).toBe("Keyed reply");
+    expect(createModelFn.mock.calls.map((call) => call[0])).toContain(API_KEY);
+  });
+
+  it("never writes the key to Mongo, logs or spans", async () => {
+    const model = createScriptedModel({
+      steps: [toolCallStep(PLAN_ASK_CALL), textStep("Thanks.")],
+    });
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(
+      keyOnlyApp({createModelFn: modelFactory(model), harness, model}),
+      "notAdmin"
+    );
+    const logged: unknown[] = [];
+    const spies = (["debug", "error", "info", "warn"] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+        logged.push(args);
+        return logger;
+      }) as never)
+    );
+
+    try {
+      const paused = await post(agent, {prompt: "Set up"}, {"x-ai-api-key": API_KEY});
+      await post(
+        agent,
+        {
+          askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER},
+          historyId: historyIdOf(paused),
+        },
+        {"x-ai-api-key": API_KEY}
+      );
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+
+    expect(await allDocumentsJson()).not.toContain(API_KEY);
+    expect(JSON.stringify(logged)).not.toContain(API_KEY);
+    expect(await registerObsSpan().countDocuments({})).toBeGreaterThan(0);
+  });
+
+  it("uses a newer header key for the next turn", async () => {
+    const model = createScriptedModel({steps: [textStep("One"), textStep("Two")]});
+    const {harness} = await openProcess({model});
+    const createModelFn = modelFactory(model);
+    const agent = await authAsUser(keyOnlyApp({createModelFn, harness, model}), "notAdmin");
+
+    const first = await post(agent, {prompt: "Hi"}, {"x-ai-api-key": API_KEY});
+    await post(
+      agent,
+      {historyId: historyIdOf(first), prompt: "Again"},
+      {"x-ai-api-key": OTHER_API_KEY}
+    );
+
+    const keys = createModelFn.mock.calls.map((call) => call[0]);
+    expect(keys[0]).toBe(API_KEY);
+    expect(keys.at(-1)).toBe(OTHER_API_KEY);
+  });
+
+  it("ends a resumed turn with per-request-api-key-missing on an instance without the key, and the next prompt with the key works", async () => {
+    const first = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL)]});
+    const processOne = await openProcess({leaseMs: LEASE_MS, model: first, ownerId: "process-1"});
+    const owner = await authAsUser(
+      keyOnlyApp({createModelFn: modelFactory(first), harness: processOne.harness, model: first}),
+      "notAdmin"
+    );
+    const paused = await post(owner, {prompt: "Set up"}, {"x-ai-api-key": API_KEY});
+    const historyId = historyIdOf(paused);
+    processOne.die();
+    await processOne.harness.stop();
+    processes.splice(processes.indexOf(processOne), 1);
+
+    const second = createScriptedModel({
+      steps: [textStep("Setting up."), textStep("Fresh reply.")],
+    });
+    const processTwo = await openProcess({leaseMs: LEASE_MS, model: second, ownerId: "process-2"});
+    const createModelFn = modelFactory(second);
+    const restarted = await authAsUser(
+      keyOnlyApp({createModelFn, harness: processTwo.harness, model: second}),
+      "notAdmin"
+    );
+
+    const resumed = await post(restarted, {
+      askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER},
+      historyId,
+    });
+
+    expect(resumed.status).toBe(200);
+    const kinds = kindsOf(resumed);
+    expect(frameWith(resumed, "error").error).toBe("per-request-api-key-missing");
+    expect(kinds.at(-1)).toBe("done");
+    expect(kinds.indexOf("error")).toBeLessThan(kinds.indexOf("done"));
+    expect(second.doStream).not.toHaveBeenCalled();
+    expect(createModelFn).not.toHaveBeenCalled();
+
+    const next = await post(restarted, {historyId, prompt: "Try again"}, {"x-ai-api-key": API_KEY});
+
+    expect(next.status).toBe(200);
+    expect(kindsOf(next).at(-1)).toBe("done");
+    expect(kindsOf(next)).not.toContain("error");
+    expect(createModelFn.mock.calls.map((call) => call[0])).toContain(API_KEY);
+  });
+
+  it("forgets the key 24 hours after its last use", async () => {
+    const model = createScriptedModel({
+      steps: [toolCallStep(PLAN_ASK_CALL), textStep("Never reached.")],
+    });
+    const {harness} = await openProcess({model});
+    const app = keyOnlyApp({createModelFn: modelFactory(model), harness, model});
+    const agent = await authAsUser(app, "notAdmin");
+    const paused = await post(agent, {prompt: "Set up"}, {"x-ai-api-key": API_KEY});
+    const historyId = historyIdOf(paused);
+
+    setSystemTime(new Date(Date.now() + 24 * HOUR_MS + 60_000));
+    // The access token expires with the clock, so sign in again on the same instance.
+    const laterAgent = await authAsUser(app, "notAdmin");
+    const expired = await post(laterAgent, {
+      askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER},
+      historyId,
+    });
+
+    expect(frameWith(expired, "error").error).toBe("per-request-api-key-missing");
+    expect(kindsOf(expired).at(-1)).toBe("done");
+  });
+
+  it("keeps the key while it is used within 24 hours", async () => {
+    const model = createScriptedModel({
+      steps: [toolCallStep(PLAN_ASK_CALL), textStep("Resumed.")],
+    });
+    const {harness} = await openProcess({model});
+    const createModelFn = modelFactory(model);
+    const app = keyOnlyApp({createModelFn, harness, model});
+    const agent = await authAsUser(app, "notAdmin");
+    const paused = await post(agent, {prompt: "Set up"}, {"x-ai-api-key": API_KEY});
+    const historyId = historyIdOf(paused);
+    const callsBefore = createModelFn.mock.calls.length;
+
+    setSystemTime(new Date(Date.now() + 23 * HOUR_MS));
+    // The access token expires with the clock, so sign in again on the same instance.
+    const laterAgent = await authAsUser(app, "notAdmin");
+    const resumed = await post(laterAgent, {
+      askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER},
+      historyId,
+    });
+
+    expect(kindsOf(resumed)).not.toContain("error");
+    expect(frameWith(resumed, "text").text).toBe("Resumed.");
+    expect(createModelFn.mock.calls.length).toBeGreaterThan(callsBefore);
+    expect(createModelFn.mock.calls.at(-1)?.[0]).toBe(API_KEY);
+  });
+});

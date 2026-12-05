@@ -1,0 +1,69 @@
+import {afterEach, describe, expect, it, setSystemTime} from "bun:test";
+
+import {CONVERSATION_API_KEY_TTL, createConversationCredentials} from "./conversationCredentials";
+
+const TTL_MS = CONVERSATION_API_KEY_TTL.toMillis();
+
+describe("conversationCredentials", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  it("returns the key stored for a conversation", () => {
+    const credentials = createConversationCredentials();
+    credentials.set({apiKey: "k1", conversationId: "c1"});
+
+    expect(credentials.get("c1")).toBe("k1");
+    expect(credentials.get("c2")).toBeUndefined();
+  });
+
+  it("replaces the key when a newer one arrives", () => {
+    const credentials = createConversationCredentials();
+    credentials.set({apiKey: "k1", conversationId: "c1"});
+    credentials.set({apiKey: "k2", conversationId: "c1"});
+
+    expect(credentials.get("c1")).toBe("k2");
+  });
+
+  it("forgets a key 24 hours after its last use", () => {
+    const credentials = createConversationCredentials();
+    const start = Date.now();
+    credentials.set({apiKey: "k1", conversationId: "c1"});
+
+    setSystemTime(new Date(start + TTL_MS + 1000));
+
+    expect(credentials.get("c1")).toBeUndefined();
+  });
+
+  it("restarts the clock on each use", () => {
+    const credentials = createConversationCredentials();
+    const start = Date.now();
+    credentials.set({apiKey: "k1", conversationId: "c1"});
+
+    setSystemTime(new Date(start + TTL_MS - 1000));
+    expect(credentials.get("c1")).toBe("k1");
+    setSystemTime(new Date(start + 2 * TTL_MS - 2000));
+
+    expect(credentials.get("c1")).toBe("k1");
+  });
+
+  it("drops expired keys of other conversations when it stores a new one", () => {
+    const credentials = createConversationCredentials();
+    const start = Date.now();
+    credentials.set({apiKey: "old", conversationId: "c1"});
+
+    setSystemTime(new Date(start + TTL_MS + 1000));
+    credentials.set({apiKey: "new", conversationId: "c2"});
+
+    expect(credentials.get("c1")).toBeUndefined();
+    expect(credentials.get("c2")).toBe("new");
+  });
+
+  it("removes a key on request", () => {
+    const credentials = createConversationCredentials();
+    credentials.set({apiKey: "k1", conversationId: "c1"});
+    credentials.remove("c1");
+
+    expect(credentials.get("c1")).toBeUndefined();
+  });
+});

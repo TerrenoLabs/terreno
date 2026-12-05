@@ -157,6 +157,12 @@ const harnessConversationSchema = new mongoose.Schema<
       enum: Object.values(HARNESS_CONVERSATION_STATUSES),
       type: String,
     },
+    surface: {
+      description:
+        "Chat surface of the latest turn (full or compact); the chat's ask tools are built for it on any instance",
+      enum: ["compact", "full"],
+      type: String,
+    },
     userId: {
       description: "User the conversation belongs to; turn tasks run as this user",
       ref: "User",

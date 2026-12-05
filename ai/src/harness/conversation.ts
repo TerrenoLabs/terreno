@@ -6,6 +6,7 @@ import type {
   HarnessAgentDefinition,
   HarnessAnswerClientToolOptions,
   HarnessConversationDocument,
+  HarnessCreateTaskOptions,
   HarnessExtensionDefinition,
   HarnessFilePart,
   HarnessMessageDocument,
@@ -144,14 +145,18 @@ const startTurnRecords = async ({
   context,
   conversation,
   isQueued,
+  prompts,
   requestId,
+  trace,
 }: {
   attachments?: HarnessFilePart[];
   content: string;
   context: TurnStartContext;
   conversation: HarnessConversationDocument;
   isQueued: boolean;
+  prompts?: HarnessCreateTaskOptions["prompts"];
   requestId: string;
+  trace?: HarnessCreateTaskOptions["trace"];
 }): Promise<HarnessTaskDocument> => {
   const {models, turn} = context;
   const conversationId = conversation._id;
@@ -161,7 +166,9 @@ const startTurnRecords = async ({
     input,
     models,
     options: {
+      ...(prompts ? {prompts} : {}),
       requestId: turnRequestId(String(conversationId), requestId),
+      ...(trace ? {trace} : {}),
       userId: conversation.userId,
     },
     ownership: {id: conversationId, kind: "conversation"},
@@ -225,16 +232,20 @@ const startAnswerRecords = async ({
   context,
   conversation,
   pending,
+  prompts,
   requestId,
   result,
+  trace,
 }: {
   attachments?: HarnessFilePart[];
   content?: string;
   context: TurnStartContext;
   conversation: HarnessConversationDocument;
   pending: HarnessPendingToolCall;
+  prompts?: HarnessCreateTaskOptions["prompts"];
   requestId: string;
   result: unknown;
+  trace?: HarnessCreateTaskOptions["trace"];
 }): Promise<HarnessTaskDocument> => {
   const {models, turn} = context;
   const conversationId = conversation._id;
@@ -269,7 +280,9 @@ const startAnswerRecords = async ({
     input,
     models,
     options: {
+      ...(prompts ? {prompts} : {}),
       requestId: turnRequestId(String(conversationId), requestId),
+      ...(trace ? {trace} : {}),
       userId: conversation.userId,
     },
     ownership: {id: conversationId, kind: "conversation"},
@@ -602,7 +615,7 @@ export class HarnessConversationHandle {
    */
   async submit(options: HarnessSubmitOptions): Promise<HarnessTaskDocument> {
     assertSubmission(options);
-    const {attachments, content, requestId} = options;
+    const {attachments, content, prompts, requestId, trace} = options;
     const {models, wake} = this.context;
     const conversationId = this.document._id;
     const findRepeat = (): Promise<HarnessTaskDocument | null> =>
@@ -632,7 +645,9 @@ export class HarnessConversationHandle {
           context: this.context,
           conversation,
           isQueued: false,
+          prompts,
           requestId,
+          trace,
         });
         wake();
         return task;
@@ -657,7 +672,7 @@ export class HarnessConversationHandle {
    * turn it started. Throws a 409 when the conversation is not waiting on `toolCallId`.
    */
   async answerClientTool(options: HarnessAnswerClientToolOptions): Promise<HarnessTaskDocument> {
-    const {attachments, content, requestId, result, toolCallId} = options;
+    const {attachments, content, prompts, requestId, result, toolCallId, trace} = options;
     if (typeof toolCallId !== "string" || !toolCallId || !requestId?.trim()) {
       throw harnessError({
         detail: "answerClientTool requires a toolCallId and a requestId",
@@ -690,8 +705,10 @@ export class HarnessConversationHandle {
         context: this.context,
         conversation,
         pending,
+        prompts,
         requestId,
         result,
+        trace,
       });
       wake();
       return task;

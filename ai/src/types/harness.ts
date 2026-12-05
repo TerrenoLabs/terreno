@@ -22,6 +22,10 @@ export interface HarnessPromptInstructions extends HarnessPromptRef {
 
 /** Fields written onto the task's `ObsTrace`, shared by every child task and subagent. */
 export interface HarnessTraceOptions {
+  /** Marks the trace's content as sensitive. */
+  sensitive?: boolean;
+  /** Client session identifier recorded on the trace. */
+  sessionId?: string;
   /** App-defined scope (tenant, workspace) for metering; indexed with `created`. */
   scope?: string;
   /** App-defined labels for grouping traces. */
@@ -590,7 +594,10 @@ export interface HarnessModelRef {
 }
 
 /** Resolves a model reference to a Vercel AI SDK `LanguageModel`. */
-export type HarnessModelResolver = (ref: HarnessModelRef) => LanguageModel;
+export type HarnessModelResolver = (
+  ref: HarnessModelRef,
+  context?: {conversationId: string}
+) => LanguageModel;
 
 /** Defaults for an agent's model-call retries (per model, before fallbacks). */
 export const HARNESS_MODEL_RETRY_DEFAULTS = {
@@ -671,6 +678,8 @@ export interface AnyHarnessToolDefinition
 export interface HarnessConversationToolScope {
   conversationId: string;
   historyId?: string;
+  /** The chat surface the conversation's turns run on; compact trims the ask tools. */
+  surface?: "compact" | "full";
   userId?: string;
 }
 
@@ -1011,6 +1020,8 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
   deleted: boolean;
   /** The `GptHistory` that projects this conversation; read by tools resolved on any instance. */
   historyId?: mongoose.Types.ObjectId;
+  /** The chat surface of the latest turn; the ask tools are built for it on any instance. */
+  surface?: "compact" | "full";
   /** The `GptHistory` this conversation was migrated from, when it came from the legacy engine. */
   migratedFrom?: mongoose.Types.ObjectId;
   /** Highest message `seq` the migration wrote; later messages mean the harness has run on it. */
@@ -1088,8 +1099,12 @@ export interface HarnessSubmitOptions {
   /** Images and files that join the user message beside its text (`submit` only). */
   attachments?: HarnessFilePart[];
   content: string;
+  /** Prompt versions the turn uses, recorded on its `ObsTrace.prompts`. */
+  prompts?: HarnessPromptRef[];
   /** Idempotency key: a repeated submit returns the turn task it started. */
   requestId: string;
+  /** Fields written onto the turn's `ObsTrace`. */
+  trace?: HarnessTraceOptions;
 }
 
 export interface HarnessAnswerClientToolOptions {
@@ -1097,8 +1112,12 @@ export interface HarnessAnswerClientToolOptions {
   attachments?: HarnessFilePart[];
   /** A user message recorded right after the answer, in the same new turn. */
   content?: string;
+  /** Prompt versions the resumed turn uses, recorded on its `ObsTrace.prompts`. */
+  prompts?: HarnessPromptRef[];
   /** Idempotency key: a repeated answer returns the turn task it started. */
   requestId: string;
+  /** Fields written onto the resumed turn's `ObsTrace`. */
+  trace?: HarnessTraceOptions;
   /** The tool's result; for an approval tool `{approved: boolean, reason?: string}`. */
   result: unknown;
   toolCallId: string;

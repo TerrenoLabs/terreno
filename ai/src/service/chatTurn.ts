@@ -317,9 +317,10 @@ const cleanStepText = (text: string): string => {
 export const resolveAiService = (
   req: express.Request,
   options: GptRouteOptions,
-  modelId?: string
+  modelId?: string,
+  storedApiKey?: string
 ): AIService | undefined => {
-  const perRequestKey = req.headers["x-ai-api-key"] as string | undefined;
+  const perRequestKey = (req.headers["x-ai-api-key"] as string | undefined) || storedApiKey;
   if (perRequestKey && options.createModelFn) {
     return new AIService({model: options.createModelFn(perRequestKey, modelId)});
   }
@@ -411,7 +412,7 @@ const parseTurnBody = ({
 };
 
 /** The body's `surface`, `"full"` when it sends none. Throws a 400 for any other value. */
-const parseSurface = (surface: unknown): AskSurface => {
+export const parseSurface = (surface: unknown): AskSurface => {
   if (surface === undefined || surface === null) {
     return "full";
   }
@@ -1176,7 +1177,7 @@ const lastUserText = (prompts: GptHistoryPrompt[]): string =>
   prompts.findLast((prompt) => prompt.type === "user")?.text ?? "";
 
 /** The route's default registry system prompt, or undefined when it cannot be loaded. */
-const loadRegistrySystemPrompt = async (
+export const loadRegistrySystemPrompt = async (
   options: GptRouteOptions
 ): Promise<PromptVersionRef | undefined> => {
   const registry = getObservabilityApp()?.promptRegistry;
@@ -1198,14 +1199,14 @@ const loadRegistrySystemPrompt = async (
 };
 
 /** The request's system prompt with project context and the registry prompt prepended. */
-const buildSystemPrompt = async ({
+export const buildSystemPrompt = async ({
   history,
   projectId,
   registryPrompt,
   systemPrompt,
   userId,
 }: {
-  history: GptHistoryDocument;
+  history: Pick<GptHistoryDocument, "projectId">;
   projectId: unknown;
   registryPrompt?: string;
   systemPrompt: unknown;
@@ -1288,7 +1289,9 @@ const collectTools = async ({
   return {...withoutReservedToolNames(allTools), ...createAskTools({kinds: askKinds, surface})};
 };
 
-const resolveUiBlocks = (uiBlocks: GptRouteOptions["uiBlocks"]): UiBlocksOptions | undefined => {
+export const resolveUiBlocks = (
+  uiBlocks: GptRouteOptions["uiBlocks"]
+): UiBlocksOptions | undefined => {
   if (!uiBlocks) {
     return undefined;
   }
@@ -1302,7 +1305,7 @@ const resolveUiBlocks = (uiBlocks: GptRouteOptions["uiBlocks"]): UiBlocksOptions
  * The system prompt plus the asks section, the blocks document section, and the compact line
  * when those options are on. With none of them, it is the request's system prompt unchanged.
  */
-const withTurnSystemPrompt = ({
+export const withTurnSystemPrompt = ({
   askKinds,
   blocksPrompt,
   surface,
@@ -1324,17 +1327,33 @@ const withTurnSystemPrompt = ({
   return [systemPrompt, ...sections].filter(Boolean).join("\n\n");
 };
 
-interface BlockCallbackNames {
+export interface BlockCallbackNames {
   checklistActions?: readonly string[];
   hostActions?: readonly string[];
   stepperActions?: readonly string[];
 }
 
+/** The blocks section of the system prompt, or undefined when `uiBlocks` is off. */
+export const blocksPromptOf = (uiBlocks: UiBlocksOptions | undefined): string | undefined => {
+  if (!uiBlocks) {
+    return undefined;
+  }
+  const callbackNames = blockCallbackNames(uiBlocks);
+  return uiBlocksSystemPrompt({
+    allowHtml: uiBlocks.html === true,
+    checklistActions: callbackNames.checklistActions,
+    hostActions: callbackNames.hostActions ?? [],
+    imageHosts: uiBlocks.imageHosts ?? [],
+    richBlocks: uiBlocks.richBlocks !== false,
+    stepperActions: callbackNames.stepperActions,
+  });
+};
+
 /**
  * The callback allowlists for validation and the prompt. Stepper and checklist callbacks must name
  * an action that handles that block. With no `hostActions`, callback names are not checked.
  */
-const blockCallbackNames = (uiBlocks: UiBlocksOptions | undefined): BlockCallbackNames => {
+export const blockCallbackNames = (uiBlocks: UiBlocksOptions | undefined): BlockCallbackNames => {
   if (uiBlocks?.hostActions === undefined) {
     return {};
   }
@@ -1348,7 +1367,7 @@ const blockCallbackNames = (uiBlocks: UiBlocksOptions | undefined): BlockCallbac
   };
 };
 
-const checkBlockDocument = (
+export const checkBlockDocument = (
   text: string,
   callbackNames: BlockCallbackNames,
   allowHtml: boolean,
@@ -1370,7 +1389,7 @@ const checkBlockDocument = (
   };
 };
 
-const storedBlockText = (text: string, errors: BlockError[]): string => {
+export const storedBlockText = (text: string, errors: BlockError[]): string => {
   if (errors.length === 0) {
     return text;
   }
@@ -1378,7 +1397,7 @@ const storedBlockText = (text: string, errors: BlockError[]): string => {
   return `${text}\n\nBlock validation errors:\n${lines.join("\n")}`;
 };
 
-const repairBlockDocument = async ({
+export const repairBlockDocument = async ({
   aiService,
   errors,
   text,

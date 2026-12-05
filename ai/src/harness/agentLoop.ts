@@ -635,6 +635,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const scope = {
       conversationId: String(conversation._id),
       historyId: conversation.historyId ? String(conversation.historyId) : undefined,
+      surface: conversation.surface,
       userId: conversation.userId ? String(conversation.userId) : undefined,
     };
     return (await Promise.all(sources.map((source) => source(scope)))).flat();
@@ -1068,6 +1069,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
             };
           }
         },
+        context: {conversationId: String(conversationId)},
         models: [conversation.agent.model, ...(conversation.agent.fallbackModels ?? [])],
         random: context.random,
         resolveModel,

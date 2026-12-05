@@ -189,7 +189,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Blast radius: harness agents without client tools → agentLoop suite unchanged.
   - Skills: terreno-backend-api, backend-test-env
 
-- [ ] **T6** — uiBlocks, prompt registry, sessions, sensitive, demo mode, trace parity
+- [x] **T6** — uiBlocks, prompt registry, sessions, sensitive, demo mode, trace parity
   - Depends on: T5
   - Files: ai/src/service/harnessChat.ts, ai/src/service/harnessChatParity.test.ts, ai/src/routes/gpt.ts, ai/src/service/conversationCredentials.ts
   - Build: port `uiBlocks` (prompt section, `{blocks}` validation frame, `{replace: "text"}`), `promptName` / `promptLabel` (admin only), `sessionId` / `x-ai-session-id`, `sensitive`, `surface: "compact"`, demo mode (`{text: DEMO_RESPONSE}`), and the trace (`traceId` on prompts; harness spans nest under the observability trace). `x-ai-api-key`: held in an in-process map keyed by conversation id, expiring 24 h after its last use, never written to Mongo, logs or spans; a newer header replaces it. A turn that needs the key on an instance that does not hold it (crash resume elsewhere) ends with frame `{error: "per-request-api-key-missing"}` and `done`, and the next prompt with the header works (D4).

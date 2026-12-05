@@ -1,5 +1,5 @@
 import {APIError, logger} from "@terreno/api";
-import {ASK_CANCEL_REASONS, type AskKind} from "@terreno/blocks";
+import {ASK_CANCEL_REASONS, type AskKind, type AskSurface} from "@terreno/blocks";
 import {asSchema, jsonSchema, type Tool} from "ai";
 
 import {defineTool} from "../harness/defineTool";
@@ -141,9 +141,10 @@ export const toHarnessTools = (
  * user answers. A second ask in the same step is answered with `cancel` (`one_ask_at_a_time`).
  */
 export const askHarnessTools = (
-  kinds: readonly AskKind[]
+  kinds: readonly AskKind[],
+  surface: AskSurface = "full"
 ): ReadonlyArray<AnyHarnessToolDefinition> =>
-  Object.entries(createAskTools({kinds})).map(
+  Object.entries(createAskTools({kinds, surface})).map(
     ([name, aiTool]) =>
       defineTool({
         description: aiTool.description?.trim() || name,
@@ -195,7 +196,7 @@ const chatTools = async ({
   })) {
     byName.set(tool.name, tool);
   }
-  for (const tool of askHarnessTools(askKinds)) {
+  for (const tool of askHarnessTools(askKinds, scope.surface)) {
     byName.set(tool.name, tool);
   }
   if (options.mcpService) {

@@ -18,6 +18,7 @@ import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {configureAiDatasets} from "../service/aiDatasets";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from "../service/chatTurn";
+import {createConversationCredentials} from "../service/conversationCredentials";
 import {runHarnessChatTurn} from "../service/harnessChat";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
 import type {GptRouteOptions} from "../types";
@@ -79,6 +80,7 @@ const createSseSink = (res: express.Response): SseSink => {
 export const addGptRoutes = (router: express.Router, options: GptRouteOptions): void => {
   const {mcpService, tools: routeTools, createRequestTools} = options;
   const askKinds = resolveAskKinds(options.asks);
+  const credentials = options.conversationCredentials ?? createConversationCredentials();
   if (options.harness) {
     registerHarnessChatTools({harness: options.harness, options});
   }
@@ -146,6 +148,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         if (options.harness) {
           await runHarnessChatTurn({
             body: req.body ?? {},
+            credentials,
             isClosed: () => isClosed,
             options,
             req,

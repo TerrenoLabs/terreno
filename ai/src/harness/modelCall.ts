@@ -131,6 +131,7 @@ const label = (ref: HarnessModelRef): string => `${ref.provider}/${ref.modelId}`
  */
 export const callModelWithFallback = async <T>({
   call,
+  context,
   models,
   random,
   resolveModel,
@@ -138,6 +139,8 @@ export const callModelWithFallback = async <T>({
   signal,
 }: {
   call: (model: LanguageModel) => Promise<T>;
+  /** Passed to `resolveModel` with each reference. */
+  context?: {conversationId: string};
   /** Primary first, then fallbacks. */
   models: ReadonlyArray<HarnessModelRef>;
   random?: () => number;
@@ -156,7 +159,7 @@ export const callModelWithFallback = async <T>({
   for (const ref of models) {
     let model: LanguageModel;
     try {
-      model = resolveModel(ref);
+      model = resolveModel(ref, context);
     } catch (error: unknown) {
       // A model the resolver cannot build will not appear on retry.
       attempts.push({

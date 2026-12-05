@@ -1,6 +1,12 @@
 import {randomUUID} from "node:crypto";
 import {APIError, isAPIError} from "@terreno/api";
-import type {AskResponse} from "@terreno/blocks";
+import {
+  type AskKind,
+  type AskResponse,
+  type AskSurface,
+  askKindsForSurface,
+  type BlockError,
+} from "@terreno/blocks";
 import type express from "express";
 import {Duration} from "luxon";
 import mongoose from "mongoose";
@@ -12,23 +18,44 @@ import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
 import {GptHistory} from "../models/gptHistory";
-import type {GptRouteOptions} from "../types";
-import {GPT_CHAT_AGENT_NAME, HARNESS_EVENT_TYPES, type HarnessFilePart} from "../types/harness";
+import type {GptRouteOptions, UiBlocksOptions} from "../types";
+import {
+  GPT_CHAT_AGENT_NAME,
+  HARNESS_EVENT_TYPES,
+  type HarnessFilePart,
+  type HarnessPromptRef,
+  type HarnessTraceOptions,
+} from "../types/harness";
+import type {AIService} from "./aiService";
 import {resolveAskKinds} from "./asks";
 import {
   type AskAnswer,
+  type BlockCallbackNames,
+  blockCallbackNames,
+  blocksPromptOf,
   buildAttachmentParts,
+  buildSystemPrompt,
   type ChatTurnEvent,
   type ChatTurnSink,
+  checkBlockDocument,
+  DEMO_RESPONSE,
   generateTitle,
   loadHistory,
+  loadRegistrySystemPrompt,
   parseAskAnswer,
+  parseSurface,
+  repairBlockDocument,
   resolveAiService,
+  resolveUiBlocks,
   saveTitle,
   staleAskError,
+  storedBlockText,
   validateAttachments,
+  withTurnSystemPrompt,
 } from "./chatTurn";
+import type {ConversationCredentials} from "./conversationCredentials";
 import {assertFileUploadsEnabled} from "./fileUploadsGate";
+import {fillMissingActionIds} from "./fillActionIds";
 import {
   askOfPendingCall,
   assertValidAnswer,
@@ -39,6 +66,7 @@ import {
   toolResultOfAnswer,
   writePendingAsk,
 } from "./harnessChatAsks";
+import {sanitizeBlocksText} from "./sanitizeHtml";
 
 export {GPT_CHAT_AGENT_NAME};
 
@@ -369,6 +397,215 @@ const replyTextOf = async ({
     .join("");
 };
 
+export const API_KEY_MISSING_ERROR = "per-request-api-key-missing";
+
+interface TurnSettings {
+  promptLabel?: string;
+  promptName?: string;
+  sessionId?: string;
+  surface: AskSurface;
+}
+
+/** The registry prompt, session and surface a request selects; an admin only may pick a prompt. */
+const parseTurnSettings = ({
+  body,
+  req,
+}: {
+  body: Record<string, unknown>;
+  req: express.Request;
+}): TurnSettings => {
+  const promptName = typeof body.promptName === "string" ? body.promptName : undefined;
+  const promptLabel = typeof body.promptLabel === "string" ? body.promptLabel : undefined;
+  const isAdmin = (req.user as {admin?: boolean} | undefined)?.admin === true;
+  if ((promptName || promptLabel) && !isAdmin) {
+    throw new APIError({status: 403, title: "Prompt registry selection requires admin access"});
+  }
+  return {
+    promptLabel,
+    promptName,
+    sessionId:
+      (typeof body.sessionId === "string" ? body.sessionId : undefined) ??
+      req.header("x-ai-session-id") ??
+      undefined,
+    surface: parseSurface(body.surface),
+  };
+};
+
+/** The key a chat's earlier request left in this process, and the chat's conversation. */
+const heldApiKey = async ({
+  body,
+  credentials,
+  options,
+  userId,
+}: {
+  body: Record<string, unknown>;
+  credentials: ConversationCredentials;
+  options: GptRouteOptions;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<{apiKey?: string; hasConversation: boolean}> => {
+  if (!options.createModelFn || !body.historyId) {
+    return {hasConversation: false};
+  }
+  const history = await loadHistory({historyId: body.historyId, projectId: undefined, userId});
+  const conversationId = history.get("conversationId") as mongoose.Types.ObjectId | undefined;
+  if (!conversationId) {
+    return {hasConversation: false};
+  }
+  return {apiKey: credentials.get(String(conversationId)), hasConversation: true};
+};
+
+interface TurnSetup {
+  /** Prompt versions the turn used, for its trace. */
+  prompts: HarnessPromptRef[];
+  trace: HarnessTraceOptions;
+  uiBlocks: UiBlocksOptions | undefined;
+}
+
+/**
+ * Builds the turn's system prompt the way the legacy engine does (request prompt, project
+ * context, registry prompt, asks, blocks, compact line) and stores it as the conversation's
+ * instructions, with the surface, so the harness runs the turn with it on any instance.
+ */
+const setupTurn = async ({
+  aiService,
+  body,
+  conversationId,
+  historyId,
+  options,
+  settings,
+  userId,
+}: {
+  aiService: AIService;
+  body: Record<string, unknown>;
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+  options: GptRouteOptions;
+  settings: TurnSettings;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<TurnSetup> => {
+  const {promptLabel, promptName, sessionId, surface} = settings;
+  const agentInstructions = options.harness?.agent(GPT_CHAT_AGENT_NAME)?.instructions;
+  const stored = await GptHistory.findById(historyId).select({projectId: 1}).lean();
+  // An admin-selected promptName replaces the system prompt, so the route default is skipped.
+  const registryPrompt = promptName ? undefined : await loadRegistrySystemPrompt(options);
+  const effective = await buildSystemPrompt({
+    history: {projectId: stored?.projectId},
+    projectId: body.projectId,
+    registryPrompt: registryPrompt?.body,
+    systemPrompt: body.systemPrompt ?? agentInstructions,
+    userId,
+  });
+  const observability = await aiService.resolveGenerateObservability({
+    promptLabel,
+    promptName,
+    sensitive: body.sensitive === true ? true : undefined,
+    sessionId,
+    systemPrompt: effective,
+  });
+  const promptRef = observability.promptRef ?? registryPrompt;
+  const isSensitive = observability.sensitive || Boolean(registryPrompt?.sensitive);
+  const uiBlocks = resolveUiBlocks(options.uiBlocks);
+  const offeredKinds: AskKind[] = askKindsForSurface({
+    kinds: resolveAskKinds(options.asks),
+    surface,
+  });
+  const instructions =
+    withTurnSystemPrompt({
+      askKinds: offeredKinds,
+      blocksPrompt: blocksPromptOf(uiBlocks),
+      surface,
+      systemPrompt: observability.systemPrompt,
+    }) ??
+    agentInstructions ??
+    "";
+  await registerHarnessConversation().updateOne(
+    {_id: conversationId},
+    {$set: {"agent.instructions": instructions, surface}}
+  );
+  return {
+    prompts: promptRef ? [promptRef] : [],
+    trace: {...(isSensitive ? {sensitive: true} : {}), ...(sessionId ? {sessionId} : {})},
+    uiBlocks,
+  };
+};
+
+interface FinalizedReply {
+  /** The `{blocks}` report, when uiBlocks is on and the reply is not empty. */
+  blocks?: {errors: BlockError[]; ok: boolean; warnings: BlockError[]};
+  /** The text the history stores, with validation errors appended when the document is invalid. */
+  stored: string;
+  /** The text the client shows: the document after id-fill, repair and sanitizing. */
+  shown: string;
+}
+
+/** Validates the reply as a blocks document, repairing it once when the route asks to. */
+const finalizeReply = async ({
+  aiService,
+  callbackNames,
+  reply,
+  uiBlocks,
+}: {
+  aiService: AIService | undefined;
+  callbackNames: BlockCallbackNames;
+  reply: string;
+  uiBlocks: UiBlocksOptions | undefined;
+}): Promise<FinalizedReply> => {
+  // The legacy engine stores the reply without its surrounding whitespace.
+  if (!uiBlocks || reply.trim() === "") {
+    return {shown: reply, stored: reply.trim()};
+  }
+  const allowHtml = uiBlocks.html === true;
+  const imageHosts = uiBlocks.imageHosts;
+  const document = reply.trim();
+  let shown = fillMissingActionIds(document) ?? document;
+  let check = checkBlockDocument(shown, callbackNames, allowHtml, imageHosts);
+  if (!check.ok && uiBlocks.repair === true && aiService) {
+    const next = await repairBlockDocument({aiService, errors: check.errors, text: shown});
+    if (next !== undefined) {
+      shown = next;
+      check = checkBlockDocument(shown, callbackNames, allowHtml, imageHosts);
+    }
+  }
+  if (allowHtml && check.ok) {
+    const sanitized = sanitizeBlocksText(shown);
+    if (sanitized.changed) {
+      shown = sanitized.text;
+      check = checkBlockDocument(shown, callbackNames, allowHtml, imageHosts);
+    }
+  }
+  return {
+    blocks: check,
+    shown,
+    stored: check.ok ? shown : storedBlockText(shown, check.errors),
+  };
+};
+
+/** Rewrites the projected reply row when the stored text differs from what the model said. */
+const storeReplyText = async ({
+  historyId,
+  reply,
+  stored,
+}: {
+  historyId: mongoose.Types.ObjectId;
+  reply: string;
+  stored: string;
+}): Promise<void> => {
+  if (stored === reply) {
+    return;
+  }
+  const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
+  const index = (history?.prompts ?? []).findLastIndex(
+    (row) => row.type === "assistant" && row.text === reply
+  );
+  if (index < 0) {
+    return;
+  }
+  await GptHistory.updateOne({_id: historyId}, {$set: {[`prompts.${index}.text`]: stored}});
+};
+
+/** What a turn adds to its harness start: the prompt versions and the trace fields. */
+type TurnSetupOptions = Pick<TurnSetup, "prompts" | "trace">;
+
 interface ResumedTurn {
   /** Frames that open the stream: `{askResolved}` and an approval's denied `{toolResult}`. */
   frames: ChatTurnEvent[];
@@ -388,6 +625,7 @@ const resumePendingCall = async ({
   options,
   prompt,
   requestId,
+  turnOptions,
 }: {
   answer: AskAnswer | undefined;
   attachments: HarnessFilePart[];
@@ -396,6 +634,7 @@ const resumePendingCall = async ({
   options: GptRouteOptions;
   prompt: string | undefined;
   requestId: string;
+  turnOptions: TurnSetupOptions;
 }): Promise<ResumedTurn | undefined> => {
   const pending = await loadPendingCall(conversation.document._id);
   if (answer) {
@@ -410,7 +649,7 @@ const resumePendingCall = async ({
     const turn = await answerPendingCall({
       conversation,
       pending,
-      request: {requestId, result, toolCallId: pending.toolCallId},
+      request: {...turnOptions, requestId, result, toolCallId: pending.toolCallId},
     });
     await clearPendingAsk({historyId, toolCallId: pending.toolCallId});
     const denied = result as {approved?: boolean; reason?: string};
@@ -440,6 +679,7 @@ const resumePendingCall = async ({
       conversation,
       pending,
       request: {
+        ...turnOptions,
         attachments,
         content: prompt,
         requestId,
@@ -493,25 +733,73 @@ const answerPendingCall = async ({
  */
 export const runHarnessChatTurn = async ({
   body,
+  credentials,
   isClosed,
   options,
   req,
   sink,
 }: {
   body: Record<string, unknown>;
+  credentials: ConversationCredentials;
   isClosed: () => boolean;
   options: GptRouteOptions;
   req: express.Request;
   sink: ChatTurnSink;
 }): Promise<void> => {
+  const settings = parseTurnSettings({body, req});
   const {answer, prompt} = assertSupportedBody({body, options});
   const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
-  const aiService = resolveAiService(req, options, body.model as string | undefined);
+  const apiKey = req.header("x-ai-api-key") || undefined;
+  const held = apiKey
+    ? {hasConversation: false}
+    : await heldApiKey({body, credentials, options, userId});
+  const aiService = resolveAiService(req, options, body.model as string | undefined, held.apiKey);
+  if (!aiService) {
+    sink.open();
+    // A chat that exists was started with a key this instance no longer holds.
+    if (held.hasConversation) {
+      sink.emit({error: API_KEY_MISSING_ERROR});
+      sink.emit({done: true, historyId: String(body.historyId)});
+      return;
+    }
+    sink.emit({text: DEMO_RESPONSE});
+    sink.emit({done: true});
+    return;
+  }
   const attachments = await prepareAttachments({body, options, req, userId});
   const {conversation, historyId, isNew} = await resolveChat({body, options, userId});
   const conversationId = conversation.document._id;
   const historyIdText = String(historyId);
   const requestId = req.header("x-request-id") || randomUUID();
+  if (apiKey) {
+    credentials.set({apiKey, conversationId: String(conversationId)});
+  }
+  // Sync-enabled models are soft-deleted.
+  const discardNewChat = async (): Promise<void> => {
+    if (isNew) {
+      await GptHistory.updateOne({_id: historyId}, {$set: {deleted: true}});
+      await registerHarnessConversation().deleteOne({_id: conversationId});
+    }
+  };
+  let setup: TurnSetup;
+  try {
+    setup = await setupTurn({
+      aiService,
+      body,
+      conversationId,
+      historyId,
+      options,
+      settings,
+      userId,
+    });
+  } catch (error: unknown) {
+    await discardNewChat();
+    throw error;
+  }
+  const turnOptions: TurnSetupOptions = {prompts: setup.prompts, trace: setup.trace};
+  const callbackNames = blockCallbackNames(setup.uiBlocks);
+  // With uiBlocks the reply is one document, sent after validation, so no draft is painted.
+  const isHoldingText = setup.uiBlocks !== undefined;
 
   // An answer or a prompt first resolves the call the conversation waits on. That starts the
   // turn before the headers go out, so a stale or invalid answer is a status code, not a frame.
@@ -523,6 +811,7 @@ export const runHarnessChatTurn = async ({
     options,
     prompt,
     requestId,
+    turnOptions,
   });
 
   // Headers go out before the submit, so a commit that fails ends the stream with `{error}`.
@@ -533,14 +822,16 @@ export const runHarnessChatTurn = async ({
       sink.emit(frame);
     }
     const turn =
-      resumed?.turn ?? (await conversation.submit({attachments, content: prompt ?? "", requestId}));
+      resumed?.turn ??
+      (await conversation.submit({
+        ...turnOptions,
+        attachments,
+        content: prompt ?? "",
+        requestId,
+      }));
     turnTaskId = String(turn._id);
   } catch (error: unknown) {
-    if (isNew) {
-      // Sync-enabled models are soft-deleted.
-      await GptHistory.updateOne({_id: historyId}, {$set: {deleted: true}});
-      await registerHarnessConversation().deleteOne({_id: conversationId});
-    }
+    await discardNewChat();
     throw error;
   }
 
@@ -574,6 +865,9 @@ export const runHarnessChatTurn = async ({
         const isNewRequest = requestKey !== undefined && payload.requestKey !== requestKey;
         requestKey = payload.requestKey;
         // A retried model request restarts the reply, so the client replaces what it shows.
+        if (isHoldingText) {
+          continue;
+        }
         sentText = isNewRequest ? payload.text : sentText + payload.text;
         sink.emit(isNewRequest ? {replace: "text", text: sentText} : {text: payload.text}, {
           id: event.seq,
@@ -620,9 +914,19 @@ export const runHarnessChatTurn = async ({
       }
       // Deltas are best effort; the committed reply is what the history holds.
       const reply = await replyTextOf({conversationId, turnTaskId});
-      if (reply && reply !== sentText) {
-        sink.emit({replace: "text", text: reply}, {id: event.seq});
+      const finalized = await finalizeReply({
+        aiService,
+        callbackNames,
+        reply,
+        uiBlocks: setup.uiBlocks,
+      });
+      if (finalized.shown && finalized.shown !== sentText) {
+        sink.emit(
+          isHoldingText ? {text: finalized.shown} : {replace: "text", text: finalized.shown},
+          {id: event.seq}
+        );
       }
+      await storeReplyText({historyId, reply, stored: finalized.stored});
       if (payload.status === "failed") {
         sink.emit({error: payload.outcome?.error ?? "The reply failed"}, {id: event.seq});
       }
@@ -632,6 +936,9 @@ export const runHarnessChatTurn = async ({
           : undefined;
       if (pendingAsk) {
         sink.emit({ask: pendingAsk, historyId: historyIdText}, {id: event.seq});
+      }
+      if (finalized.blocks) {
+        sink.emit({blocks: finalized.blocks}, {id: event.seq});
       }
       const title = await titleFor({
         aiService,

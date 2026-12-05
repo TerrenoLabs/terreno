@@ -220,11 +220,11 @@ export const tracePromptRefs = (refs: HarnessPromptRef[] | undefined): HarnessPr
 /** The `scope` and `tags` written onto a root task's `ObsTrace`. */
 const traceFields = (
   trace: HarnessCreateTaskOptions["trace"]
-): {scope?: string; tags?: string[]} => {
+): {scope?: string; sensitive?: boolean; sessionId?: string; tags?: string[]} => {
   if (trace === undefined) {
     return {};
   }
-  const {scope, tags} = trace;
+  const {scope, sensitive, sessionId, tags} = trace;
   if (scope !== undefined && (typeof scope !== "string" || !scope.trim())) {
     throw harnessError({detail: "trace.scope must be a non-empty string", kind: "invalidRequest"});
   }
@@ -237,6 +237,8 @@ const traceFields = (
   }
   return {
     ...(scope !== undefined ? {scope} : {}),
+    ...(sensitive === true ? {sensitive} : {}),
+    ...(sessionId ? {sessionId} : {}),
     ...(tags !== undefined ? {tags: [...new Set(tags)]} : {}),
   };
 };

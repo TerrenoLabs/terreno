@@ -437,6 +437,12 @@ export interface GptRouteOptions {
    * with `commitWriters: [projectGptHistory]` and an agent named `terreno.gpt.chat`.
    */
   harness?: import("../harness/harness").Harness;
+  /**
+   * Where the durable engine keeps per-request API keys, by conversation id, in this process
+   * only. Defaults to a store of the routes' own; pass one to read the keys in your harness
+   * model resolver, which receives the conversation id.
+   */
+  conversationCredentials?: import("../service/conversationCredentials").ConversationCredentials;
   /** Factory to create a LanguageModel from a per-request API key (x-ai-api-key header). */
   createModelFn?: (apiKey: string, modelId?: string) => import("ai").LanguageModel;
   /** Factory to create a LanguageModel on the server side without a per-request key (e.g. Vertex AI with ADC). Used for model switching when no x-ai-api-key header is present. Returns undefined if no provider is configured (falls through to demo mode). */

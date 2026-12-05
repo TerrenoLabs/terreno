@@ -34,9 +34,9 @@ A backend shard keeps a Bun process and a `mongod` busy, about two cores. More s
 half the cores slows every shard down and makes timing-sensitive tests fail.
 
 CircleCI jobs set `TERRENO_TEST_SHARDS` themselves, because a container reports the host's
-cores and not its own CPU limit. Medium jobs (2 vCPU) run 1 shard. `api-ci` is `large`
-(4 vCPU) and runs 2 shards. Its preload leaves `TERRENO_TEST_MONGODB_URI` unset, so each
-shard starts its own memory server. Jobs that point every shard at one sidecar database
+cores and not its own CPU limit. Medium jobs (2 vCPU) run 1 shard. The `api` tests split
+across machines instead: see [Shards on separate CircleCI nodes](#shards-on-separate-circleci-nodes).
+Jobs that point every shard at one sidecar database
 stay at 1 shard: concurrent shards would clear each other's collections.
 
 Root `bun run test` and `bun run test:agent` set `TERRENO_TEST_SHARDS=1`: they already run
@@ -83,7 +83,39 @@ and another shard finds nested functions that nothing calls.
 A sharded run that misses 95% is run again as one unsplit process, and the gate uses that
 exact result. A package whose function coverage is near 95% therefore pays for a second pass;
 set `TERRENO_TEST_SHARDS=1` to skip the first. CircleCI gates every package unsplit except
-`api` and `ai`, which run 2 shards.
+`ai`, which runs 2 shards, and `api`, which runs one shard per node (below).
+
+## Shards on separate CircleCI nodes
+
+`api` is the longest suite, so CircleCI runs it as three jobs:
+
+| Job | Work |
+| --- | --- |
+| `api-tests` | 4 medium nodes (`parallelism: 4`). Node *i* runs `check-coverage.ts --node=i/4`: shard *i* of the main suite, plus every fourth isolated file. It saves its LCOV reports to the workspace. |
+| `api-lint` | `bun run lint`, on its own machine so it does not slow the tests. |
+| `api-ci` | Needs both. Runs `check-coverage.ts --merge=coverage-nodes --nodes=4`, uploads to Codecov, and gates new files. |
+
+The merge uses the same rules as an in-process sharded run: exact lines, estimated functions.
+It fails when a node or an isolated file left no report. It has no unsplit retry, because no
+single node runs the whole suite. To reproduce a node locally:
+
+```bash
+cd api
+CI=true bun ../scripts/check-coverage.ts --node=1/4 --out=coverage-nodes
+# ...nodes 2-4, then:
+bun ../scripts/check-coverage.ts --merge=coverage-nodes --nodes=4
+```
+
+Each node starts its own memory server (`TERRENO_TEST_MONGODB_URI` is unset). The
+`prepare_mongo_binary` step caches the `mongod` binary in `MONGOMS_DOWNLOAD_DIR` first.
+Without it, each process downloaded `mongod` inside its first `beforeAll` hook, and on a busy
+runner that download could outlast the hook's timeout and fail hundreds of tests at once.
+
+`api` tests also run with `--timeout=30000` instead of Bun's 5s default. Better Auth hashes
+a password on every sign-up and sign-in, and a test that does several can pass 5s on a busy
+node. The flag is in the api `test` scripts and in `PACKAGE_TEST_TIMEOUT_MS`
+(`scripts/check-coverage.ts`). Bun has no bunfig key for it, and `setDefaultTimeout` in a
+preload reaches only the first test file.
 
 While shards run, their output is held and printed one shard at a time. The runner prints a
 `[shards] still running` line once a minute so CI does not see a silent job.

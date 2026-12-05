@@ -25,6 +25,8 @@ coverage-main/
 coverage-iso-*/
 coverage-shard-*/
 coverage-main-shard-*/
+coverage-node-*/
+coverage-nodes/
 *.lcov
 .nyc_output/
 

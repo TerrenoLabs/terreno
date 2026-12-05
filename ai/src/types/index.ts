@@ -441,6 +441,17 @@ export interface GptRouteOptions {
   createModelFn?: (apiKey: string, modelId?: string) => import("ai").LanguageModel;
   /** Factory to create a LanguageModel on the server side without a per-request key (e.g. Vertex AI with ADC). Used for model switching when no x-ai-api-key header is present. Returns undefined if no provider is configured (falls through to demo mode). */
   createServerModelFn?: (modelId?: string) => import("ai").LanguageModel | undefined;
+  /**
+   * Durable-engine tools for one chat, called whenever a turn step resolves tools, on any
+   * instance, with the chat owner's id and the history id. Use it instead of
+   * `createRequestTools` when `harness` is set.
+   */
+  createConversationTools?: (scope: {
+    historyId: string;
+    userId: string;
+  }) =>
+    | ReadonlyArray<import("../types/harness").AnyHarnessToolDefinition>
+    | Promise<ReadonlyArray<import("../types/harness").AnyHarnessToolDefinition>>;
   /** Factory to create per-request tools (e.g. tools that need the request's API key). Merged with static tools. */
   createRequestTools?: (req: import("express").Request) => Record<string, import("ai").Tool>;
   /** Not read: the routes send a canned demo reply whenever no AI service resolves. */

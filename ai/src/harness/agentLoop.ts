@@ -27,6 +27,7 @@ import type {
   HarnessAgentDefinition,
   HarnessChildOutcome,
   HarnessConversationDocument,
+  HarnessConversationToolSource,
   HarnessExtensionDefinition,
   HarnessHookApi,
   HarnessMessageDocument,
@@ -86,6 +87,8 @@ import {isHarnessSuspendSignal} from "./suspend";
 /** Everything the built-in agent tasks need from their harness. */
 export interface AgentLoopContext {
   agents: Map<string, HarnessAgentDefinition>;
+  /** Tool sources added with `harness.addConversationTools`; read at each step. */
+  conversationTools?: HarnessConversationToolSource[];
   docs: HarnessDocRegistry;
   extensions: Map<string, HarnessExtensionDefinition>;
   models: HarnessModels;
@@ -592,6 +595,22 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
   const {models} = context;
   const compaction = createCompactionTask(context);
 
+  /** Tools the host's sources offer this conversation, resolved from the stored conversation. */
+  const conversationToolsOf = async (
+    conversation: HarnessConversationDocument
+  ): Promise<AnyHarnessToolDefinition[]> => {
+    const sources = context.conversationTools ?? [];
+    if (sources.length === 0) {
+      return [];
+    }
+    const scope = {
+      conversationId: String(conversation._id),
+      historyId: conversation.historyId ? String(conversation.historyId) : undefined,
+      userId: conversation.userId ? String(conversation.userId) : undefined,
+    };
+    return (await Promise.all(sources.map((source) => source(scope)))).flat();
+  };
+
   /** Start a conversation-owned compaction without waiting, unless one is already running. */
   const startBackgroundCompaction = async ({
     conversationId,
@@ -666,8 +685,11 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     let tool: AnyHarnessToolDefinition | undefined;
     try {
       if (enabled && agent) {
-        extensions = conversationExtensions(await loadConversation(models, conversationId));
-        tool = resolveTools(agent, extensions).get(toolName);
+        const conversation = await loadConversation(models, conversationId);
+        extensions = conversationExtensions(conversation);
+        tool = resolveTools(agent, extensions, await conversationToolsOf(conversation)).get(
+          toolName
+        );
       }
     } catch (error: unknown) {
       await fail(errorMessage(error));
@@ -876,7 +898,11 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       .find({conversationId, "parts.type": "system-prompt"})
       .sort({seq: -1})
       .limit(1);
-    const tools = buildToolSet(resolveTools(agent, extensions), conversation.agent.tools);
+    const dynamicTools = await conversationToolsOf(conversation);
+    const tools = buildToolSet(resolveTools(agent, extensions, dynamicTools), [
+      ...conversation.agent.tools,
+      ...dynamicTools.map((dynamic) => dynamic.name),
+    ]);
     const steering = await pendingSteering({conversation, models});
     // Steering messages join this request after the stored transcript; the commit stores them.
     const transcript = [
@@ -1156,8 +1182,11 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
 
     // A wrap that throws here is reported by the tool call itself, which resolves again.
     let available: Map<string, AnyHarnessToolDefinition> | undefined;
+    let dynamicNames = new Set<string>();
     try {
-      available = resolveTools(agent, conversationExtensions(conversation));
+      const dynamicTools = await conversationToolsOf(conversation);
+      available = resolveTools(agent, conversationExtensions(conversation), dynamicTools);
+      dynamicNames = new Set(dynamicTools.map((dynamic) => dynamic.name));
     } catch {
       available = undefined;
     }
@@ -1172,7 +1201,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
             conversationId,
             enabled:
               (available === undefined || Boolean(declared)) &&
-              conversation.agent.tools.includes(call.toolName),
+              (conversation.agent.tools.includes(call.toolName) || dynamicNames.has(call.toolName)),
             input: call.input,
             replay: declared?.replay ?? "never",
             toolCallId: call.toolCallId,

@@ -653,6 +653,21 @@ export interface AnyHarnessToolDefinition
   parameters: z.ZodType<unknown>;
 }
 
+/** Who a conversation belongs to, as a conversation tool source sees it. */
+export interface HarnessConversationToolScope {
+  conversationId: string;
+  historyId?: string;
+  userId?: string;
+}
+
+/**
+ * Tools added to every conversation of a harness, resolved at each step on whichever
+ * instance runs it. They need not be named in the agent's snapshot.
+ */
+export type HarnessConversationToolSource = (
+  scope: HarnessConversationToolScope
+) => MaybePromise<ReadonlyArray<AnyHarnessToolDefinition>>;
+
 /** How an agent keeps a long conversation within its model's context window. */
 export interface HarnessAgentContextOptions {
   /** Model that writes compaction summaries; default the agent's own model. */
@@ -964,6 +979,8 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
   agent: HarnessConversationAgent;
   created: Date;
   deleted: boolean;
+  /** The `GptHistory` that projects this conversation; read by tools resolved on any instance. */
+  historyId?: mongoose.Types.ObjectId;
   /** The `GptHistory` this conversation was migrated from, when it came from the legacy engine. */
   migratedFrom?: mongoose.Types.ObjectId;
   /** Highest message `seq` the migration wrote; later messages mean the harness has run on it. */

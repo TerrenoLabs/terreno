@@ -171,11 +171,12 @@ const lifecycleEvent = (
     };
   }
   if (task.name === AGENT_TOOL_TASK_NAME) {
-    const input = task.input as {toolCallId?: string; toolName?: string};
+    const input = task.input as {input?: unknown; toolCallId?: string; toolName?: string};
     return {
       conversationId,
       event: {
         payload: {
+          ...(stage === "started" ? {args: input.input} : {}),
           status: task.status,
           taskId: String(task._id),
           toolCallId: input.toolCallId,

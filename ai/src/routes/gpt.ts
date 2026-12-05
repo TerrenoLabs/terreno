@@ -19,6 +19,7 @@ import {configureAiDatasets} from "../service/aiDatasets";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from "../service/chatTurn";
 import {runHarnessChatTurn} from "../service/harnessChat";
+import {registerHarnessChatTools} from "../service/harnessChatTools";
 import type {GptRouteOptions} from "../types";
 import {addGptActionRoutes} from "./gptActions";
 import {addGptDatasetRoutes} from "./gptDatasets";
@@ -78,6 +79,9 @@ const createSseSink = (res: express.Response): SseSink => {
 export const addGptRoutes = (router: express.Router, options: GptRouteOptions): void => {
   const {mcpService, tools: routeTools, createRequestTools} = options;
   const askKinds = resolveAskKinds(options.asks);
+  if (options.harness) {
+    registerHarnessChatTools({harness: options.harness, options});
+  }
   if (options.uiBlocks) {
     const uiBlocks = options.uiBlocks === true ? {} : options.uiBlocks;
     configureAiDatasets({

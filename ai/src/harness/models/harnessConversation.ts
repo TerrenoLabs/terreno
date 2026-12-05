@@ -55,6 +55,12 @@ const harnessConversationSchema = new mongoose.Schema<
       ref: "HarnessTask",
       type: mongoose.Schema.Types.ObjectId,
     },
+    historyId: {
+      description:
+        "GptHistory that projects this conversation; tools resolve the chat from it on any instance",
+      ref: "GptHistory",
+      type: mongoose.Schema.Types.ObjectId,
+    },
     migratedFrom: {
       description:
         "GptHistory this conversation was migrated from; set only on a chat that started on the legacy engine",

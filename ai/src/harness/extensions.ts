@@ -181,10 +181,14 @@ export const resolveExtensions = (
  */
 export const resolveTools = (
   agent: HarnessAgentDefinition,
-  extensions: ReadonlyArray<HarnessExtensionDefinition>
+  extensions: ReadonlyArray<HarnessExtensionDefinition>,
+  conversationTools: ReadonlyArray<AnyHarnessToolDefinition> = []
 ): Map<string, AnyHarnessToolDefinition> => {
   const tools = new Map<string, AnyHarnessToolDefinition>();
   for (const tool of agent.tools) {
+    tools.set(tool.name, tool);
+  }
+  for (const tool of conversationTools) {
     tools.set(tool.name, tool);
   }
   for (const extension of extensions) {

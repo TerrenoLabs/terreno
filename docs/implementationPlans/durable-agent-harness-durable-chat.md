@@ -167,7 +167,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Blast radius: `AIDataset.historyId` still points at the same `GptHistory` → case; sync clients receive the `conversationId` field → case.
   - Skills: mongoose-schema-safety, terreno-backend-tests
 
-- [ ] **T3** — Host tools, MCP tools, images and files
+- [x] **T3** — Host tools, MCP tools, images and files
   - Depends on: T2
   - Files: ai/src/service/harnessChatTools.ts, ai/src/service/harnessChatTools.test.ts, ai/src/service/harnessChat.ts
   - Build: route tools and MCP tools (`chatTurn.ts:1248-1270`) are registered as harness tools when the routes are built (`replay: "never"` unless the tool declares otherwise). Frames: `{toolCall}` on `tool.started`, `{toolResult}` on `tool.finished`, `{image}` / `{file}` for tool outputs that carry them. Projected rows `tool-call` / `tool-result` with `args` / `result`. New option `createConversationTools({userId, historyId}) => Tool[]`, called whenever a turn step resolves tools, on any instance. `createRequestTools` (built from the HTTP request) cannot be rebuilt after a crash, so with `harness` it is ignored with a startup warning when `createConversationTools` is also set, and throws `harness-request-tools-unsupported` at startup when it is not.

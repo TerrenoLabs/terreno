@@ -29,19 +29,46 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
       rows.push({text, type: "user"});
       continue;
     }
-    if (message.role !== "assistant" || !text) {
+    if (message.role === "tool") {
+      for (const part of message.parts) {
+        if (part.type === "tool-result") {
+          rows.push({
+            result: part.output,
+            text: `Tool result: ${part.toolName}`,
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            type: "tool-result",
+          });
+        }
+      }
+      continue;
+    }
+    if (message.role !== "assistant") {
       continue;
     }
     const turnId = message.turnTaskId ? String(message.turnTaskId) : undefined;
     const traceId = turnId ? traceIds.get(turnId) : undefined;
-    rows.push({
-      ...(model ? {model} : {}),
-      status: "complete",
-      ...(turnId ? {streamId: turnId} : {}),
-      text,
-      ...(traceId ? {traceId} : {}),
-      type: "assistant",
-    });
+    if (text) {
+      rows.push({
+        ...(model ? {model} : {}),
+        status: "complete",
+        ...(turnId ? {streamId: turnId} : {}),
+        text,
+        ...(traceId ? {traceId} : {}),
+        type: "assistant",
+      });
+    }
+    for (const part of message.parts) {
+      if (part.type === "tool-call") {
+        rows.push({
+          args: (part.input ?? {}) as Record<string, unknown>,
+          text: `Tool call: ${part.toolName}`,
+          toolCallId: part.toolCallId,
+          toolName: part.toolName,
+          type: "tool-call",
+        });
+      }
+    }
   }
   return rows;
 };

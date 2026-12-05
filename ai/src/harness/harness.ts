@@ -8,6 +8,7 @@ import type {
   HarnessAgentDefinition,
   HarnessApprovalDocument,
   HarnessCommitWriter,
+  HarnessConversationToolSource,
   HarnessCreateTaskOptions,
   HarnessDecideApprovalOptions,
   HarnessDocDefinition,
@@ -111,6 +112,8 @@ export type {
   HarnessConversationAgent,
   HarnessConversationDocument,
   HarnessConversationStatus,
+  HarnessConversationToolScope,
+  HarnessConversationToolSource,
   HarnessCreateTaskOptions,
   HarnessDecideApprovalOptions,
   HarnessEventDocument,
@@ -339,6 +342,7 @@ const resolveObservabilityModels = (): {span: ObsSpanModel; trace: ObsTraceModel
  */
 export class Harness {
   private readonly agents: Map<string, HarnessAgentDefinition>;
+  private readonly conversationTools: HarnessConversationToolSource[];
   private readonly agentTasks: AgentTasks;
   private readonly definitions: Map<string, HarnessTaskDefinition>;
   private readonly engine: HarnessEngine;
@@ -353,6 +357,7 @@ export class Harness {
   private constructor({
     agents,
     agentTasks,
+    conversationTools,
     definitions,
     docs,
     env,
@@ -363,6 +368,7 @@ export class Harness {
   }: {
     agents: Map<string, HarnessAgentDefinition>;
     agentTasks: AgentTasks;
+    conversationTools: HarnessConversationToolSource[];
     definitions: Map<string, HarnessTaskDefinition>;
     docs: HarnessDocRegistry;
     env?: ExecutionEnv;
@@ -373,6 +379,7 @@ export class Harness {
   }) {
     this.agents = agents;
     this.agentTasks = agentTasks;
+    this.conversationTools = conversationTools;
     this.definitions = definitions;
     this.docs = docs;
     this.extensions = extensions;
@@ -430,8 +437,10 @@ export class Harness {
       task: registerHarnessTask(),
       trace,
     };
+    const conversationTools: HarnessConversationToolSource[] = [];
     const agentTasks = createAgentTasks({
       agents,
+      conversationTools,
       docs,
       extensions,
       models,
@@ -453,6 +462,7 @@ export class Harness {
     return new Harness({
       agents,
       agentTasks,
+      conversationTools,
       definitions,
       docs,
       env: options.env,
@@ -752,11 +762,14 @@ export class Harness {
   async createConversation({
     agent,
     extensions,
+    historyId,
     model,
     userId,
   }: {
     agent: HarnessAgentDefinition;
     extensions?: ReadonlyArray<HarnessExtensionDefinition | string>;
+    /** The `GptHistory` that projects the conversation, stored for tool sources. */
+    historyId?: mongoose.Types.ObjectId;
     /** Replaces the agent's model in this conversation's snapshot. */
     model?: HarnessModelRef;
     userId?: mongoose.Types.ObjectId | string;
@@ -791,10 +804,20 @@ export class Harness {
       agent: model
         ? {...snapshot, model: {modelId: model.modelId, provider: model.provider}}
         : snapshot,
+      ...(historyId ? {historyId} : {}),
       ownership: {kind: "root"},
       userId,
     });
     return new HarnessConversationHandle(this.conversationContext(), document);
+  }
+
+  /**
+   * Offer tools to every conversation, resolved at each step from the stored conversation
+   * (`userId`, `historyId`), so any instance that runs or resumes a turn builds the same
+   * tools. Register before `start`, on every instance.
+   */
+  addConversationTools(source: HarnessConversationToolSource): void {
+    this.conversationTools.push(source);
   }
 
   /**

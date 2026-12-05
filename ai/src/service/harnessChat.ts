@@ -13,6 +13,7 @@ import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
 import {GPT_CHAT_AGENT_NAME, HARNESS_EVENT_TYPES} from "../types/harness";
 import {
+  type ChatTurnEvent,
   type ChatTurnSink,
   generateTitle,
   loadHistory,
@@ -31,12 +32,39 @@ const sleep = (duration: Duration): Promise<void> =>
   });
 
 interface TurnEventPayload {
-  outcome?: {error?: string};
+  args?: unknown;
+  outcome?: {error?: string; result?: {value?: unknown}; status?: string};
   requestKey?: string;
   status?: string;
   text?: string;
+  toolCallId?: string;
+  toolName?: string;
   turnTaskId?: string;
 }
+
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+/** The `{image}` and `{file}` frames a tool's output asks for, beside its `{toolResult}`. */
+const mediaFramesOf = (value: unknown): ChatTurnEvent[] => {
+  const output = asRecord(value);
+  const frames: ChatTurnEvent[] = [];
+  const image = asRecord(output?.image);
+  if (typeof image?.url === "string" && typeof image.mimeType === "string") {
+    frames.push({image: {mimeType: image.mimeType, url: image.url}});
+  }
+  const file = asRecord(output?.file);
+  if (
+    typeof file?.url === "string" &&
+    typeof file.mimeType === "string" &&
+    typeof file.filename === "string"
+  ) {
+    frames.push({file: {filename: file.filename, mimeType: file.mimeType, url: file.url}});
+  }
+  return frames;
+};
 
 interface ChatConversation {
   conversation: HarnessConversationHandle;
@@ -79,6 +107,20 @@ const adoptRegistryAgent = async ({
         "agent.model.provider": agent.model.provider,
       },
     }
+  );
+};
+
+/** Records the history on a conversation that predates `historyId`, once. */
+const linkHistory = async ({
+  conversationId,
+  historyId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+}): Promise<void> => {
+  await registerHarnessConversation().updateOne(
+    {_id: conversationId, historyId: {$exists: false}},
+    {$set: {historyId}}
   );
 };
 
@@ -149,6 +191,7 @@ const resolveChat = async ({
     | undefined;
   if (existing && existingConversationId) {
     await adoptRegistryAgent({conversationId: existingConversationId, harness});
+    await linkHistory({conversationId: existingConversationId, historyId: existing._id});
     return {
       conversation: await harness.conversation(existingConversationId),
       historyId: existing._id,
@@ -158,6 +201,7 @@ const resolveChat = async ({
   if (existing && existing.prompts.length > 0) {
     const migrated = await migrateOnDemand({harness, historyId: existing._id});
     if (migrated) {
+      await linkHistory({conversationId: migrated, historyId: existing._id});
       return {
         conversation: await harness.conversation(migrated),
         historyId: existing._id,
@@ -174,8 +218,11 @@ const resolveChat = async ({
     });
   }
   const modelId = typeof body.model === "string" && body.model ? body.model : undefined;
+  // The conversation stores the history id, so tools resolve the chat without a lookup.
+  const newHistoryId = existing?._id ?? new mongoose.Types.ObjectId();
   const conversation = await harness.createConversation({
     agent,
+    historyId: newHistoryId,
     ...(modelId ? {model: {modelId, provider: agent.model.provider}} : {}),
     userId,
   });
@@ -184,6 +231,7 @@ const resolveChat = async ({
     return {conversation, historyId: existing._id, isNew: false};
   }
   const created = await GptHistory.create({
+    _id: newHistoryId,
     conversationId: conversation.id,
     prompts: [],
     userId,
@@ -303,6 +351,41 @@ export const runHarnessChatTurn = async ({
         sink.emit(isNewRequest ? {replace: "text", text: sentText} : {text: payload.text}, {
           id: event.seq,
         });
+        continue;
+      }
+      if (event.type === HARNESS_EVENT_TYPES.toolStarted) {
+        sink.emit(
+          {
+            toolCall: {
+              args: payload.args ?? {},
+              toolCallId: payload.toolCallId ?? "",
+              toolName: payload.toolName ?? "",
+            },
+          },
+          {id: event.seq}
+        );
+        continue;
+      }
+      if (event.type === HARNESS_EVENT_TYPES.toolFinished) {
+        const isOk = payload.outcome?.status === "completed";
+        const result = isOk
+          ? (payload.outcome?.result?.value ?? null)
+          : (payload.outcome?.error ?? `Tool call ${payload.outcome?.status ?? "ended"}`);
+        sink.emit(
+          {
+            toolResult: {
+              result,
+              toolCallId: payload.toolCallId ?? "",
+              toolName: payload.toolName ?? "",
+            },
+          },
+          {id: event.seq}
+        );
+        if (isOk) {
+          for (const frame of mediaFramesOf(result)) {
+            sink.emit(frame, {id: event.seq});
+          }
+        }
         continue;
       }
       if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {

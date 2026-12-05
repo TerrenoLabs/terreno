@@ -121,9 +121,12 @@ export const SVG_ALLOWED_ATTRIBUTES = [
   "y2",
 ] as const;
 
-const ALLOWED_ELEMENT_NAMES = new Set<string>(
-  SVG_ALLOWED_ELEMENTS.map((name) => name.toLowerCase())
-);
+const ALLOWED_ELEMENT_NAMES = new Set<string>(SVG_ALLOWED_ELEMENTS);
+const ALLOWED_ATTRIBUTE_NAMES = new Set<string>(SVG_ALLOWED_ATTRIBUTES);
+
+/** The allowlisted spelling of a name written in the wrong case, such as `viewBox` for `viewbox`. */
+const correctCasing = (name: string, allowed: readonly string[]): string | undefined =>
+  allowed.find((candidate) => candidate.toLowerCase() === name.toLowerCase());
 
 /** True when an attribute value is safe: in-document `href`, and only `url(#id)` references. */
 export const isSafeSvgAttributeValue = (name: string, value: string): boolean => {
@@ -202,17 +205,34 @@ export const svgMarkupIssues = (svg: string, path: string): BlockError[] => {
   }
   for (const match of trimmed.matchAll(/<\s*([a-zA-Z][\w:.-]*)/g)) {
     const name = match[1];
-    if (!ALLOWED_ELEMENT_NAMES.has(name.toLowerCase())) {
-      issues.push(
-        unsafe(path, `Remove the <${name}> element. Use only ${SVG_ALLOWED_ELEMENTS.join(", ")}.`)
-      );
+    if (ALLOWED_ELEMENT_NAMES.has(name)) {
+      continue;
     }
+    const spelled = correctCasing(name, SVG_ALLOWED_ELEMENTS);
+    issues.push(
+      unsafe(
+        path,
+        spelled
+          ? `Write <${name}> as <${spelled}>. SVG names are case-sensitive.`
+          : `Remove the <${name}> element. Use only ${SVG_ALLOWED_ELEMENTS.join(", ")}.`
+      )
+    );
   }
   for (const match of trimmed.matchAll(/\s([a-zA-Z_:][\w:.-]*)\s*=\s*("([^"]*)"|'([^']*)')/g)) {
     const name = match[1];
     const value = match[3] ?? match[4] ?? "";
     if (/^on/i.test(name)) {
       issues.push(unsafe(path, `Remove the ${name} event handler. An svg block runs no script.`));
+    } else if (!ALLOWED_ATTRIBUTE_NAMES.has(name)) {
+      const spelled = correctCasing(name, SVG_ALLOWED_ATTRIBUTES);
+      issues.push(
+        unsafe(
+          path,
+          spelled
+            ? `Write ${name} as ${spelled}. SVG names are case-sensitive.`
+            : `Remove the ${name} attribute. Use geometry and presentation attributes only; no style or class.`
+        )
+      );
     } else if (!isSafeSvgAttributeValue(name, value)) {
       issues.push(
         unsafe(

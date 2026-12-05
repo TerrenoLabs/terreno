@@ -49,7 +49,9 @@ A dataset name matches `^[a-z][a-z0-9_]{0,63}$`. A document has at most 8 datase
 ## SVG
 
 An `svg` block is a vector drawing the agent writes itself: a diagram, icon, logo, or
-illustration. Unlike `html` it needs no host option, because it never runs in a browser frame.
+illustration. Unlike `html`, validation accepts it with no host option, because it never runs in
+a browser frame. The prompt offers it only with `blocksPromptSection({svg: true})` (server option
+`uiBlocks.svg`), so a host on rich blocks does not start sending it to clients that cannot draw it.
 
 | Block | Required | Optional |
 | --- | --- | --- |
@@ -61,6 +63,8 @@ illustration. Unlike `html` it needs no host option, because it never runs in a 
 - Markup that does not start with `<svg` and end with `</svg>` is `SVG_INVALID`.
 - Each of these is one `SVG_UNSAFE` error, with a `fix` naming the element or attribute:
   - an element outside `SVG_ALLOWED_ELEMENTS` (shapes, text, gradients, `defs`, `use`, `symbol`, `marker`, `mask`, `pattern`, `clipPath`);
+  - an attribute outside `SVG_ALLOWED_ATTRIBUTES`, such as `style` or `class`;
+  - an element or attribute in the wrong case, such as `lineargradient` or `viewbox` (names are case-sensitive; the `fix` gives the right spelling);
   - an `on…` event handler;
   - an `href` or `xlink:href` that does not start with `#`;
   - a `url(...)` that is not `url(#id)`;
@@ -440,7 +444,7 @@ heuristics and does not fail `ok`.
 | `wrapAsTextDocument(text)` | Display fallback for a non-document |
 | `blocksSchema` | Zod schema |
 | `blocksJsonSchema` | JSON Schema for the same structure |
-| `blocksPromptSection({hostActions, allowHtml, imageHosts, richBlocks, stepperActions, checklistActions})` | System-prompt section. Limits come from `BLOCK_LIMITS`. `allowHtml` adds the `html` block. `richBlocks` (default `true`) offers the rich blocks; `false` returns the prompt as it was before them, whatever the other lists hold. With `richBlocks` on and a non-empty `stepperActions`, the prompt adds `stepper`, its rules and limits, and names those actions as its callbacks; without one it never mentions `stepper`. With `richBlocks` on, the prompt adds `checklist`, `gallery`, and `list` with their limits, plus the `svg` block with its byte limit and drawing rules, and the `card` `eyebrow` and its limit; gallery tile and list item image srcs follow the same image src line as `image`, so `https` is offered only with `imageHosts`. The word `list` appears in the prompt only as this block's name. A non-empty `checklistActions` is named as the callback to set; without one the prompt says to leave `callback` out, so ticks stay local. With `richBlocks` on, one line offers the `copy` action with its text limit and its target block types, naming `stepper` only when the stepper is offered. |
+| `blocksPromptSection({hostActions, allowHtml, imageHosts, richBlocks, stepperActions, checklistActions, svg})` | System-prompt section. Limits come from `BLOCK_LIMITS`. `allowHtml` adds the `html` block. `svg` (default `false`) adds the `svg` block with its byte limit and drawing rules, and tells the model never to put SVG markup in a text block; it is independent of `richBlocks`. `richBlocks` (default `true`) offers the rich blocks; `false` returns the prompt as it was before them, whatever the other lists hold. With `richBlocks` on and a non-empty `stepperActions`, the prompt adds `stepper`, its rules and limits, and names those actions as its callbacks; without one it never mentions `stepper`. With `richBlocks` on, the prompt adds `checklist`, `gallery`, and `list` with their limits, plus the `card` `eyebrow` and its limit; gallery tile and list item image srcs follow the same image src line as `image`, so `https` is offered only with `imageHosts`. The word `list` appears in the prompt only as this block's name. A non-empty `checklistActions` is named as the callback to set; without one the prompt says to leave `callback` out, so ticks stay local. With `richBlocks` on, one line offers the `copy` action with its text limit and its target block types, naming `stepper` only when the stepper is offered. |
 | `BLOCK_LIMITS` | The numbers in the table above |
 | `BLOCK_ERROR_CODES` | The codes in the table above |
 | `BLOCK_WARNING_CODES` | `BAR_TOO_MANY_CATEGORIES`, `DONUT_TOO_MANY_SLICES`, `LINE_SINGLE_POINT` |

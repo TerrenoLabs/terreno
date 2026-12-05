@@ -417,6 +417,11 @@ export interface UiBlocksOptions {
    * render them yet. Validation accepts the rich blocks either way.
    */
   richBlocks?: boolean;
+  /**
+   * Default `false`. `true` offers the `svg` block in the prompt. Turn it on once every client
+   * renders `svg` (`@terreno/ui` with `SvgFrame`); validation accepts `svg` either way.
+   */
+  svg?: boolean;
 }
 
 /**

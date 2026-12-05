@@ -1991,6 +1991,7 @@ export const runChatTurn = async ({
           imageHosts: uiBlocks.imageHosts ?? [],
           richBlocks: uiBlocks.richBlocks !== false,
           stepperActions: callbackNames.stepperActions,
+          svg: uiBlocks.svg === true,
         })
       : undefined,
     surface,

@@ -47,6 +47,30 @@ describe("svgMarkupIssues", () => {
   });
 });
 
+describe("svgMarkupIssues names and casing", () => {
+  it("refuses attributes outside the allowlist", () => {
+    const issues = svgMarkupIssues(
+      '<svg viewBox="0 0 1 1" style="fill:red"><rect class="x"/></svg>',
+      "blocks[0].svg"
+    );
+    expect(issues.map((issue) => issue.fix)).toEqual([
+      "Remove the style attribute. Use geometry and presentation attributes only; no style or class.",
+      "Remove the class attribute. Use geometry and presentation attributes only; no style or class.",
+    ]);
+  });
+
+  it("names the right casing, as the sanitizer and renderers need it", () => {
+    const issues = svgMarkupIssues(
+      '<svg viewbox="0 0 1 1"><lineargradient id="g"/></svg>',
+      "blocks[0].svg"
+    );
+    expect(issues.map((issue) => issue.fix)).toEqual([
+      "Write <lineargradient> as <linearGradient>. SVG names are case-sensitive.",
+      "Write viewbox as viewBox. SVG names are case-sensitive.",
+    ]);
+  });
+});
+
 describe("isSafeSvgAttributeValue", () => {
   it("allows in-document references only", () => {
     expect(isSafeSvgAttributeValue("href", "#tick")).toBe(true);

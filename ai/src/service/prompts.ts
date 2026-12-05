@@ -21,6 +21,7 @@ export const uiBlocksSystemPrompt = ({
   imageHosts = [],
   richBlocks = true,
   stepperActions = [],
+  svg = false,
 }: {
   allowHtml?: boolean;
   checklistActions?: readonly string[];
@@ -28,6 +29,7 @@ export const uiBlocksSystemPrompt = ({
   imageHosts?: readonly string[];
   richBlocks?: boolean;
   stepperActions?: readonly string[];
+  svg?: boolean;
 }): string => {
   const isDefault =
     richBlocks &&
@@ -35,7 +37,8 @@ export const uiBlocksSystemPrompt = ({
     !allowHtml &&
     imageHosts.length === 0 &&
     stepperActions.length === 0 &&
-    checklistActions.length === 0;
+    checklistActions.length === 0 &&
+    !svg;
   if (isDefault) {
     return TERRENO_UI_BLOCKS_SYSTEM_PROMPT;
   }
@@ -46,6 +49,7 @@ export const uiBlocksSystemPrompt = ({
     imageHosts,
     richBlocks,
     stepperActions,
+    svg,
   });
 };
 

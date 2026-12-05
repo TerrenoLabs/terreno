@@ -356,7 +356,7 @@ exports[`blocksPromptSection with richBlocks on matches the full rich-blocks pro
 "Your entire reply is one document; no prose outside it; no text before tool calls.
 The document is YAML or JSON. Keys, when present, are in this order: v, datasets, blocks.
 v is 1.
-Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, callout, image, details, stepper, checklist, gallery, list, svg. Do not emit type html.
+Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, callout, image, details, stepper, checklist, gallery, list. Do not emit type html.
 An html field is at most 100000 bytes.
 callout requires text and may set status to info, warning, or alert.
 image requires alt and src. src is a data:image URL, a file: ref, or an https URL on an allowed host.
@@ -378,8 +378,6 @@ gallery requires images: 2 to 6 photos shown together. Each image requires src a
 A gallery image alt is at most 200 characters and its caption 120.
 list requires items: 1 to 12 entries stacked one under another. Each item requires title, and may set text (plain text, not markdown), meta (a short label such as a time or a price), and image (src and alt, a thumbnail). Each image src follows the image src rules above.
 A list item title is at most 120 characters, its text 500, its meta 40, and its image alt 200.
-svg requires svg and alt. svg is one <svg> element with a viewBox, at most 100000 bytes: shapes, paths, text, and gradients only. No script, event handlers, style, foreignObject, image, or links; href and url() may only point to an #id in the same svg.
-To draw a diagram, icon, logo, or illustration, use an svg block. Never put SVG markup in a text block.
 A card may set eyebrow, a short label shown small above its title. An eyebrow is at most 60 characters.
 heading requires text. text requires markdown. metric requires label and value. badge requires text. context requires text.
 chart kind is line, bar, area, or donut. Bind it with data, x, and y, or with points of label and value.
@@ -446,7 +444,7 @@ exports[`blocksPromptSection with richBlocks on matches the full rich-blocks pro
 "Your entire reply is one document; no prose outside it; no text before tool calls.
 The document is YAML or JSON. Keys, when present, are in this order: v, datasets, blocks.
 v is 1.
-Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, html, callout, image, details, stepper, checklist, gallery, list, svg.
+Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, html, callout, image, details, stepper, checklist, gallery, list.
 An html field is at most 100000 bytes.
 html requires html and may set title and height (sm, md, or lg). It is a display preview: no scripts, no links, no network.
 callout requires text and may set status to info, warning, or alert.
@@ -469,8 +467,6 @@ gallery requires images: 2 to 6 photos shown together. Each image requires src a
 A gallery image alt is at most 200 characters and its caption 120.
 list requires items: 1 to 12 entries stacked one under another. Each item requires title, and may set text (plain text, not markdown), meta (a short label such as a time or a price), and image (src and alt, a thumbnail). Each image src follows the image src rules above.
 A list item title is at most 120 characters, its text 500, its meta 40, and its image alt 200.
-svg requires svg and alt. svg is one <svg> element with a viewBox, at most 100000 bytes: shapes, paths, text, and gradients only. No script, event handlers, style, foreignObject, image, or links; href and url() may only point to an #id in the same svg.
-To draw a diagram, icon, logo, or illustration, use an svg block. Never put SVG markup in a text block.
 A card may set eyebrow, a short label shown small above its title. An eyebrow is at most 60 characters.
 heading requires text. text requires markdown. metric requires label and value. badge requires text. context requires text.
 chart kind is line, bar, area, or donut. Bind it with data, x, and y, or with points of label and value.

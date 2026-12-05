@@ -555,7 +555,7 @@ suites:
   - Blast radius: lease heartbeat and cancel share `ctx.signal`. `jobsLease.test.ts` and
     the admin-cancel cases in `jobsAdmin.test.ts` must stay green.
   - Test skills: terreno-backend-tests
-- [ ] **T10** — Port example jobs to defineJob and extend the jobs smoke
+- [x] **T10** — Port example jobs to defineJob and extend the jobs smoke
   - Depends on: T8, T12
   - Why ordered: it ports onto the final API
   - Files: example-backend/src/jobs/defineExampleJobs.ts, example-backend/src/adminScripts.ts, jobs/e2e/smoke.ts

@@ -1,0 +1,697 @@
+import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {SyncApp, TerrenoApp} from "@terreno/api";
+import {expectAPIError} from "@terreno/test";
+import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
+import type express from "express";
+import mongoose from "mongoose";
+import supertest from "supertest";
+
+import {defineAgent, defineTask, Harness, InProcessRunner} from "../harness/harness";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
+import {GptHistory} from "../models/gptHistory";
+import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {registerObsSpan} from "../observability/local/models/obsSpan";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {addGptRoutes} from "../routes/gpt";
+import {addGptHistoryRoutes} from "../routes/gptHistories";
+import {
+  type Agent,
+  buildApp as buildLegacyApp,
+  createScriptedModel,
+  deferred,
+  type ModelCallOptions,
+  type ScriptedModel,
+  type ServedApp,
+  serveApp,
+  textStep,
+  toolCallStep,
+} from "../tests/chatHarness";
+import {
+  authAsUser,
+  authAsUserWithCredentials,
+  ensureTestUsers,
+  historyRouterOptions,
+  terrenoUserModel,
+} from "../tests/helpers";
+import type {GptRouteOptions} from "../types";
+import {AIService} from "./aiService";
+import {projectGptHistory} from "./gptProjection";
+
+setDefaultTimeout(30_000);
+
+const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
+const OTHER_USER = {
+  admin: false,
+  email: "gpt-control-other@example.com",
+  name: "Other",
+  password: "password",
+};
+const FIRST_PROMPT = "first";
+const SECOND_PROMPT = "second";
+const PARTIAL = "Hello wor";
+const FULL_FIRST = "Hello world";
+const B_REPLY = "Done";
+const SLOW_CALL = {input: {}, toolCallId: "call_slow", toolName: "slowTool"};
+const USAGE = {inputTokens: 1, outputTokens: 1, totalTokens: 2};
+// The turn that ignores an abort is released by the test; this only bounds a broken run.
+const HOLD_LIMIT_MS = 15_000;
+
+const CHAT_AGENT = defineAgent({
+  context: {compactionModel: MODEL_REF},
+  instructions: "You are a helpful chat agent.",
+  model: MODEL_REF,
+  name: "terreno.gpt.chat",
+});
+
+// A background task a conversation owns: it waits for an event that never comes.
+const BACKGROUND_TASK = defineTask<unknown, unknown, unknown>({
+  initial: () => ({phase: "wait"}),
+  name: "test.gptControlBackground",
+  phases: {
+    wait: {
+      run: async (_task, rt) => {
+        await rt.waitFor("never");
+        await rt.commit({terminal: {status: "completed"}});
+      },
+    },
+  },
+  version: 1,
+});
+
+type Frame = Record<string, unknown>;
+
+const parseAllFrames = (body: string): Frame[] =>
+  body
+    .split("\n\n")
+    .filter((block) => block.includes("data: "))
+    .map((block) => {
+      const line = block.split("\n").find((entry) => entry.startsWith("data: ")) as string;
+      return JSON.parse(line.slice("data: ".length)) as Frame;
+    });
+
+const parseFrames = (body: string): Frame[] =>
+  parseAllFrames(body).filter((frame) => frame.started !== true);
+
+/** The history id the opening `{started}` frame carries; `frames` leaves that frame out. */
+const historyIdOf = (body: string): string | undefined => {
+  const id = parseAllFrames(body).find((frame) => typeof frame.historyId === "string")?.historyId;
+  return typeof id === "string" ? id : undefined;
+};
+
+const textOf = (frames: Frame[]): string =>
+  frames.map((frame) => (typeof frame.text === "string" ? frame.text : "")).join("");
+
+const keysOf = (frames: Frame[]): string[] => frames.map((frame) => Object.keys(frame)[0]);
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+const waitUntil = async <T>(
+  read: () => Promise<T | undefined | false> | T | undefined | false,
+  label: string
+): Promise<T> => {
+  for (let i = 0; i < 1000; i++) {
+    const value = await read();
+    if (value) {
+      return value;
+    }
+    await pause(20);
+  }
+  throw new Error(`waitUntil timed out: ${label}`);
+};
+
+interface LiveRead {
+  /** Frames received so far. */
+  frames: Frame[];
+  /** The history id from the opening frame, once it arrived. */
+  historyId?: string;
+  result: Promise<{frames: Frame[]; status: number}>;
+}
+
+/** Reads an SSE response, exposing the frames as they arrive and the whole read at its end. */
+const readLive = (request: supertest.Test): LiveRead => {
+  let body = "";
+  const live: LiveRead = {
+    frames: [],
+    result: Promise.resolve({frames: [], status: 0}),
+  };
+  live.result = (async () => {
+    const res = await request.buffer(true).parse(((
+      stream: supertest.Response,
+      callback: (error: Error | null, body: string) => void
+    ): void => {
+      stream.on("data", (chunk: Buffer) => {
+        body += chunk.toString();
+        live.frames = parseFrames(body);
+        live.historyId = historyIdOf(body);
+      });
+      stream.on("end", () => callback(null, body));
+    }) as never);
+    return {frames: parseFrames(res.body as string), status: res.status};
+  })();
+  return live;
+};
+
+const readFrames = (request: supertest.Test) => readLive(request).result;
+
+const postPrompt = (agent: Agent, body: Record<string, unknown>) =>
+  readFrames(agent.post("/gpt/prompt").send(body));
+
+interface SteerOptions {
+  /** When true, turn A does not react to the abort signal; it only ends when `release` resolves. */
+  ignoresAbort?: boolean;
+  /** Turn A ends its first step with this tool call instead of blocking in the stream. */
+  toolCall?: typeof SLOW_CALL;
+}
+
+/**
+ * A mock model whose first call is turn A: it streams `PARTIAL`, then blocks until `release`
+ * resolves (finishing `FULL_FIRST`) or the abort signal fires (erroring like a provider does).
+ * Every later call streams `B_REPLY`.
+ */
+const createSteerModel = ({ignoresAbort, toolCall}: SteerOptions = {}) => {
+  const release = deferred();
+  const arrived = deferred();
+  const model = createScriptedModel({steps: []});
+  let calls = 0;
+  model.doStream.mockImplementation((async (options: ModelCallOptions) => {
+    const isTurnA = calls === 0;
+    calls += 1;
+    if (!isTurnA) {
+      return {
+        stream: new ReadableStream({
+          start(controller) {
+            for (const part of textStep(B_REPLY)) {
+              controller.enqueue(part);
+            }
+            controller.close();
+          },
+        }),
+      };
+    }
+    const signal = (options as {abortSignal?: AbortSignal}).abortSignal;
+    return {
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({type: "stream-start", warnings: []});
+          controller.enqueue({id: "text-1", type: "text-start"});
+          controller.enqueue({delta: PARTIAL, id: "text-1", type: "text-delta"});
+          arrived.resolve();
+          if (toolCall) {
+            for (const part of toolCallStep(toolCall)) {
+              controller.enqueue(part);
+            }
+            controller.close();
+            return;
+          }
+          let isSettled = false;
+          setTimeout(release.resolve, HOLD_LIMIT_MS);
+          if (!ignoresAbort) {
+            signal?.addEventListener("abort", () => {
+              if (isSettled) {
+                return;
+              }
+              isSettled = true;
+              const error = new Error("The operation was aborted");
+              error.name = "AbortError";
+              controller.error(error);
+            });
+          }
+          void release.promise.then(() => {
+            if (isSettled) {
+              return;
+            }
+            isSettled = true;
+            controller.enqueue({delta: "ld", id: "text-1", type: "text-delta"});
+            controller.enqueue({id: "text-1", type: "text-end"});
+            controller.enqueue({finishReason: "stop", type: "finish", usage: USAGE});
+            controller.close();
+          });
+        },
+      }),
+    };
+  }) as never);
+  return {arrived, model, release};
+};
+
+/** A host tool that blocks until released or aborted. */
+const createSlowTool = () => {
+  const started = deferred();
+  const release = deferred();
+  const slowTool = tool({
+    description: "A slow tool",
+    execute: async (_input, options) => {
+      started.resolve();
+      setTimeout(release.resolve, HOLD_LIMIT_MS);
+      await new Promise<void>((resolve, reject) => {
+        options.abortSignal?.addEventListener("abort", () => reject(new Error("aborted")));
+        void release.promise.then(resolve);
+      });
+      return {slow: true};
+    },
+    inputSchema: jsonSchema<Record<string, never>>({properties: {}, type: "object"}),
+  });
+  return {release, slowTool, started};
+};
+
+const openHarnesses: Harness[] = [];
+const openServers: ServedApp[] = [];
+const releases: Array<{resolve: () => void}> = [];
+
+const openHarness = async (model: ScriptedModel): Promise<Harness> => {
+  const harness = await Harness.open({
+    commitWriters: [projectGptHistory],
+    models: () => model as unknown as LanguageModel,
+    registry: [CHAT_AGENT, BACKGROUND_TASK],
+    runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
+  } as unknown as Parameters<typeof Harness.open>[0]);
+  openHarnesses.push(harness);
+  await harness.start();
+  return harness;
+};
+
+const buildApp = ({
+  harness,
+  interruptWaitMs,
+  model,
+  tools,
+}: {
+  harness: Harness;
+  interruptWaitMs?: number;
+  model: ScriptedModel;
+  tools?: Record<string, Tool>;
+}): express.Application =>
+  new TerrenoApp({
+    configureApp: (router, options) => {
+      const chat = {
+        aiService: new AIService({model: model as unknown as LanguageModel}),
+        harness,
+        ...(interruptWaitMs === undefined ? {} : {interruptWaitMs}),
+        openApiOptions: options,
+        streamResumePollIntervalMs: 20,
+        ...(tools ? {tools} : {}),
+      } as GptRouteOptions;
+      addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
+      addGptRoutes(router, chat);
+    },
+    skipListen: true,
+    userModel: terrenoUserModel,
+  })
+    .register(new SyncApp())
+    .build();
+
+const serve = async (app: express.Application): Promise<ServedApp> => {
+  const served = await serveApp(app);
+  openServers.push(served);
+  return served;
+};
+
+const storedRows = async (historyId: string): Promise<Record<string, unknown>[]> => {
+  const history = await GptHistory.findById(historyId);
+  return (JSON.parse(JSON.stringify(history?.prompts ?? [])) as Record<string, unknown>[]).map(
+    ({content: _content, created: _created, _id: _rowId, streamId: _streamId, ...row}) => row
+  );
+};
+
+const assistantRows = async (
+  historyId: string
+): Promise<Array<{status?: unknown; text?: unknown}>> =>
+  (await storedRows(historyId))
+    .filter((row) => row.type === "assistant")
+    .map((row) => ({status: row.status, text: row.text}));
+
+/** Starts turn A and waits until its partial reply reached the client; returns the read and history id. */
+const startTurnA = async (
+  agent: Agent,
+  arrived: {promise: Promise<void>},
+  prompt = FIRST_PROMPT
+): Promise<{first: Promise<{frames: Frame[]; status: number}>; historyId: string}> => {
+  const live = readLive(agent.post("/gpt/prompt").send({prompt}));
+  await arrived.promise;
+  const historyId = await waitUntil(
+    () => (textOf(live.frames).includes(PARTIAL) && live.historyId) || false,
+    "turn A partial reply streamed"
+  );
+  return {first: live.result, historyId};
+};
+
+const endsInterrupted = (frames: Frame[], historyId: string): void => {
+  expect(frames.at(-2)).toEqual({interrupted: true});
+  expect(frames.at(-1)).toMatchObject({done: true, historyId});
+};
+
+const promptText = (call: ModelCallOptions): string => JSON.stringify(call.prompt);
+
+describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () => {
+  const MessageModel = registerHarnessMessage();
+  const ConversationModel = registerHarnessConversation();
+  const TaskModel = registerHarnessTask();
+  let otherCredentials: {email: string; password: string};
+
+  beforeAll(async () => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+    await ensureTestUsers();
+    await ensureTestUsers([OTHER_USER]);
+    otherCredentials = {email: OTHER_USER.email, password: OTHER_USER.password};
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      MessageModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      TaskModel.deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    for (const held of releases.splice(0)) {
+      held.resolve();
+    }
+    await Promise.all(openServers.splice(0).map((served) => served.close()));
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  const setup = async (
+    options: SteerOptions & {interruptWaitMs?: number; tools?: Record<string, Tool>} = {}
+  ) => {
+    const {interruptWaitMs, tools, ...steer} = options;
+    const steerModel = createSteerModel(steer);
+    releases.push(steerModel.release);
+    const harness = await openHarness(steerModel.model);
+    const app = buildApp({harness, interruptWaitMs, model: steerModel.model, tools});
+    const agent = await authAsUser(app, "notAdmin");
+    return {agent, app, harness, ...steerModel};
+  };
+
+  it("ends the interrupted stream with {interrupted} then {done}, projects the reply as interrupted, and the new turn sees the partial reply", async () => {
+    const {agent, arrived, model, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+
+    const second = await postPrompt(agent, {historyId, interrupt: true, prompt: SECOND_PROMPT});
+    release.resolve();
+    const firstResult = await first;
+
+    endsInterrupted(firstResult.frames, historyId);
+    expect(keysOf(firstResult.frames)).not.toContain("error");
+    expect(second.frames.at(-1)).toMatchObject({done: true, historyId});
+    expect(textOf(second.frames)).toBe(B_REPLY);
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: B_REPLY},
+    ]);
+    expect(model.doStream.mock.calls).toHaveLength(2);
+    expect(promptText(model.doStream.mock.calls[1][0])).toContain(PARTIAL);
+    expect(promptText(model.doStream.mock.calls[1][0])).toContain(SECOND_PROMPT);
+  });
+
+  it("gives an open tool call of the interrupted turn a cancelled result", async () => {
+    const {release: releaseTool, slowTool, started} = createSlowTool();
+    releases.push(releaseTool);
+    const {agent, arrived, release} = await setup({toolCall: SLOW_CALL, tools: {slowTool}});
+    const live = readLive(agent.post("/gpt/prompt").send({prompt: FIRST_PROMPT}));
+    const first = live.result;
+    await arrived.promise;
+    await started.promise;
+    const historyId = await waitUntil(() => live.historyId ?? false, "history id streamed");
+
+    const second = await postPrompt(agent, {historyId, interrupt: true, prompt: SECOND_PROMPT});
+    releaseTool.resolve();
+    release.resolve();
+    const firstResult = await first;
+
+    endsInterrupted(firstResult.frames, historyId);
+    expect(second.frames.at(-1)).toMatchObject({done: true, historyId});
+    const rows = await storedRows(historyId);
+    const callIndex = rows.findIndex((row) => row.type === "tool-call");
+    expect(rows[callIndex + 1]).toMatchObject({
+      result: {cancelled: true, reason: "interrupted"},
+      toolCallId: "call_slow",
+      type: "tool-result",
+    });
+    expect(rows.filter((row) => row.type === "tool-result")).toHaveLength(1);
+    expect(
+      rows.find((row) => row.type === "assistant" && row.status === "interrupted")
+    ).toBeDefined();
+  });
+
+  it("interrupts a turn that runs on another instance, from a second app on the same replica set", async () => {
+    const steerModel = createSteerModel();
+    releases.push(steerModel.release);
+    const harnessA = await openHarness(steerModel.model);
+    const harnessB = await openHarness(steerModel.model);
+    const servedA = await serve(buildApp({harness: harnessA, model: steerModel.model}));
+    const servedB = await serve(buildApp({harness: harnessB, model: steerModel.model}));
+    const agentA = await authAsUser(servedA.url, "notAdmin");
+    const agentB = await authAsUser(servedB.url, "notAdmin");
+    const {first, historyId} = await startTurnA(agentA, steerModel.arrived);
+
+    const second = await postPrompt(agentB, {historyId, interrupt: true, prompt: SECOND_PROMPT});
+    steerModel.release.resolve();
+    const firstResult = await first;
+
+    endsInterrupted(firstResult.frames, historyId);
+    expect(second.frames.at(-1)).toMatchObject({done: true, historyId});
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: B_REPLY},
+    ]);
+    expect(promptText(steerModel.model.doStream.mock.calls[1][0])).toContain(PARTIAL);
+  });
+
+  it("marks a turn that ignores the abort as interrupted after interruptWaitMs and runs the new turn", async () => {
+    const {agent, arrived, release} = await setup({ignoresAbort: true, interruptWaitMs: 100});
+    const {first, historyId} = await startTurnA(agent, arrived);
+
+    const second = await postPrompt(agent, {historyId, interrupt: true, prompt: SECOND_PROMPT});
+
+    expect(second.frames.at(-1)).toMatchObject({done: true, historyId});
+    expect(textOf(second.frames)).toBe(B_REPLY);
+    release.resolve();
+    const firstResult = await first;
+    endsInterrupted(firstResult.frames, historyId);
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: B_REPLY},
+    ]);
+  });
+
+  it("treats a resume stream on an interrupted reply as finished", async () => {
+    const {agent, arrived, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    await postPrompt(agent, {historyId, interrupt: true, prompt: SECOND_PROMPT});
+    release.resolve();
+    await first;
+    expect((await assistantRows(historyId))[0]).toEqual({status: "interrupted", text: PARTIAL});
+    await GptHistory.collection.updateOne(
+      {_id: new mongoose.Types.ObjectId(historyId)},
+      {$set: {"prompts.$[row].status": "interrupted"}},
+      {arrayFilters: [{"row.text": B_REPLY, "row.type": "assistant"}]}
+    );
+
+    const resumed = await readFrames(agent.get(`/gpt/histories/${historyId}/stream`));
+
+    expect(resumed.status).toBe(200);
+    expect(keysOf(resumed.frames)).not.toContain("error");
+    expect(resumed.frames.at(-1)).toMatchObject({done: true});
+  });
+
+  it("queues a prompt without interrupt while a turn is busy and answers it after the first", async () => {
+    const {agent, arrived, model, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+
+    const queued = postPrompt(agent, {historyId, prompt: SECOND_PROMPT});
+    await pause(300);
+    expect(model.doStream.mock.calls).toHaveLength(1);
+    release.resolve();
+    const [firstResult, secondResult] = await Promise.all([first, queued]);
+
+    expect(keysOf(firstResult.frames)).not.toContain("interrupted");
+    expect(textOf(firstResult.frames)).toContain(FULL_FIRST);
+    expect(textOf(secondResult.frames)).toBe(B_REPLY);
+    expect(secondResult.frames.at(-1)).toMatchObject({done: true, historyId});
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "complete", text: FULL_FIRST},
+      {status: "complete", text: B_REPLY},
+    ]);
+    const userRows = (await storedRows(historyId)).filter((row) => row.type === "user");
+    expect(userRows.map((row) => row.text)).toEqual([FIRST_PROMPT, SECOND_PROMPT]);
+  });
+
+  describe("POST /gpt/histories/:id/abort", () => {
+    it("aborts the foreground turn: {interrupted}, {done}, and the next prompt works", async () => {
+      const {agent, arrived, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+
+      const aborted = await agent
+        .post(`/gpt/histories/${historyId}/abort`)
+        .send({reason: "user pressed stop", scope: "foreground"});
+      release.resolve();
+      const firstResult = await first;
+
+      expect(aborted.status).toBe(200);
+      endsInterrupted(firstResult.frames, historyId);
+      expect(await assistantRows(historyId)).toEqual([{status: "interrupted", text: PARTIAL}]);
+      const next = await postPrompt(agent, {historyId, prompt: SECOND_PROMPT});
+      expect(textOf(next.frames)).toBe(B_REPLY);
+      expect(next.frames.at(-1)).toMatchObject({done: true, historyId});
+    });
+
+    it("defaults to the foreground scope and needs no body", async () => {
+      const {agent, arrived, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+
+      const aborted = await agent.post(`/gpt/histories/${historyId}/abort`).send({});
+      release.resolve();
+      const firstResult = await first;
+
+      expect(aborted.status).toBe(200);
+      endsInterrupted(firstResult.frames, historyId);
+    });
+
+    it("with scope all also aborts every background task the conversation owns", async () => {
+      const {agent, arrived, harness, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const history = await GptHistory.findById(historyId);
+      const conversationId = history?.get("conversationId") as mongoose.Types.ObjectId;
+      const background = await harness.createTask(BACKGROUND_TASK, {});
+      await TaskModel.updateOne(
+        {_id: background._id},
+        {$set: {background: true, "ownership.id": conversationId, "ownership.kind": "conversation"}}
+      );
+      await waitUntil(
+        async () => (await TaskModel.findById(background._id))?.status === "waiting",
+        "background task waiting"
+      );
+
+      const aborted = await agent
+        .post(`/gpt/histories/${historyId}/abort`)
+        .send({reason: "stop everything", scope: "all"});
+      release.resolve();
+      const firstResult = await first;
+
+      expect(aborted.status).toBe(200);
+      endsInterrupted(firstResult.frames, historyId);
+      await waitUntil(
+        async () => (await TaskModel.findById(background._id))?.status === "aborted",
+        "background task aborted"
+      );
+    });
+
+    it("with scope foreground leaves a background task running", async () => {
+      const {agent, arrived, harness, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const history = await GptHistory.findById(historyId);
+      const conversationId = history?.get("conversationId") as mongoose.Types.ObjectId;
+      const background = await harness.createTask(BACKGROUND_TASK, {});
+      await TaskModel.updateOne(
+        {_id: background._id},
+        {$set: {background: true, "ownership.id": conversationId, "ownership.kind": "conversation"}}
+      );
+
+      const aborted = await agent
+        .post(`/gpt/histories/${historyId}/abort`)
+        .send({scope: "foreground"});
+      release.resolve();
+      const firstResult = await first;
+
+      expect(aborted.status).toBe(200);
+      endsInterrupted(firstResult.frames, historyId);
+      expect((await TaskModel.findById(background._id))?.status).not.toBe("aborted");
+    });
+
+    it("returns 409 harness-conversation-idle while no turn runs", async () => {
+      const {agent} = await setup();
+      const done = await postPrompt(agent, {prompt: FIRST_PROMPT});
+      const historyId = String(done.frames.find((frame) => frame.historyId)?.historyId);
+      await waitUntil(async () => (await assistantRows(historyId)).length > 0, "turn finished");
+
+      const res = await agent.post(`/gpt/histories/${historyId}/abort`).send({});
+
+      expectAPIError(res, {code: "harness-conversation-idle", status: 409});
+    });
+
+    it("returns 403 to a non-owner and 401 without a token", async () => {
+      const {agent, app, arrived, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const other = await authAsUserWithCredentials(app, otherCredentials);
+
+      const forbidden = await other.post(`/gpt/histories/${historyId}/abort`).send({});
+      const anonymous = await supertest(app).post(`/gpt/histories/${historyId}/abort`).send({});
+      expectAPIError(forbidden, {status: 403});
+      expectAPIError(anonymous, {status: 401});
+      // The refused calls stopped nothing; the owner's abort does.
+      const owned = await agent.post(`/gpt/histories/${historyId}/abort`).send({});
+      release.resolve();
+      const firstResult = await first;
+      expect(owned.status).toBe(200);
+      endsInterrupted(firstResult.frames, historyId);
+    });
+
+    it("rejects an unknown scope with 400", async () => {
+      const {agent, arrived, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+
+      const res = await agent.post(`/gpt/histories/${historyId}/abort`).send({scope: "everything"});
+      const valid = await agent
+        .post(`/gpt/histories/${historyId}/abort`)
+        .send({scope: "foreground"});
+      release.resolve();
+      await first;
+
+      expect(res.status).toBe(400);
+      expect(valid.status).toBe(200);
+    });
+  });
+
+  it("sends the same frame sequence for interrupt: true as the legacy engine does", async () => {
+    const legacy = createSteerModel();
+    releases.push(legacy.release);
+    const legacyAgent = await authAsUser(
+      buildLegacyApp({asks: true, model: legacy.model, streamPersistIntervalMs: 50}),
+      "notAdmin"
+    );
+    const legacyLive = readLive(legacyAgent.post("/gpt/prompt").send({prompt: FIRST_PROMPT}));
+    const legacyFirst = legacyLive.result;
+    await legacy.arrived.promise;
+    const legacyHistory = await waitUntil(
+      () => (textOf(legacyLive.frames).includes(PARTIAL) && legacyLive.historyId) || false,
+      "legacy history"
+    );
+    // The legacy engine stops a reply it has saved as streaming (the #1781 tests wait for it too).
+    await waitUntil(
+      async () =>
+        (await GptHistory.findById(legacyHistory))?.prompts.some(
+          (row) => row.type === "assistant" && row.status === "streaming"
+        ),
+      "legacy reply saved as streaming"
+    );
+    const legacySecondRequest = postPrompt(legacyAgent, {
+      historyId: legacyHistory,
+      interrupt: true,
+      prompt: SECOND_PROMPT,
+    });
+    // The legacy engine does not pass its abort signal to the scripted stream, so the first reply
+    // ends when the model is released; releasing here keeps the test from waiting out the hold.
+    await pause(300);
+    legacy.release.resolve();
+    const legacySecond = await legacySecondRequest;
+    const legacyFirstResult = await legacyFirst;
+    await GptHistory.collection.deleteMany({});
+
+    const {agent, arrived, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const second = await postPrompt(agent, {historyId, interrupt: true, prompt: SECOND_PROMPT});
+    release.resolve();
+    const firstResult = await first;
+
+    // The scripted legacy turn has not stopped when its stream ends here, so only its new turn is
+    // compared; the interrupted stream ends the way the #1781 tests expect: {interrupted}, {done}.
+    expect(legacyFirstResult.frames.at(-1)).toMatchObject({done: true});
+    expect(keysOf(firstResult.frames)).toEqual(["text", "interrupted", "done"]);
+    expect(keysOf(second.frames)).toEqual(keysOf(legacySecond.frames));
+  });
+});

@@ -66,6 +66,7 @@ import {
   toolResultOfAnswer,
   writePendingAsk,
 } from "./harnessChatAsks";
+import {interruptConversation, submitOrQueue} from "./harnessChatControl";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 
 export {GPT_CHAT_AGENT_NAME};
@@ -306,12 +307,8 @@ const assertSupportedBody = ({
   if (body.askResponse !== undefined && hasAttachments(body)) {
     throw new APIError({status: 400, title: "attachments cannot be sent with askResponse"});
   }
-  if (body.interrupt !== undefined) {
-    throw new APIError({
-      detail: "interrupt not supported on the durable engine yet.",
-      status: 400,
-      title: "Unsupported on the durable engine",
-    });
+  if (body.interrupt !== undefined && typeof body.interrupt !== "boolean") {
+    throw new APIError({status: 400, title: "interrupt must be a boolean"});
   }
   const hasPrompt = typeof body.prompt === "string" && body.prompt.trim().length > 0;
   const isAnswer =
@@ -781,6 +778,16 @@ export const runHarnessChatTurn = async ({
       await registerHarnessConversation().deleteOne({_id: conversationId});
     }
   };
+  // Send now: stop the turn the conversation is running, keeping its partial reply, first.
+  if (body.interrupt === true && !isNew && options.harness) {
+    await interruptConversation({
+      conversationId,
+      harness: options.harness,
+      historyId,
+      userId,
+      waitMs: options.interruptWaitMs,
+    });
+  }
   let setup: TurnSetup;
   try {
     setup = await setupTurn({
@@ -821,15 +828,18 @@ export const runHarnessChatTurn = async ({
     for (const frame of resumed?.frames ?? []) {
       sink.emit(frame);
     }
-    const turn =
-      resumed?.turn ??
-      (await conversation.submit({
-        ...turnOptions,
-        attachments,
-        content: prompt ?? "",
-        requestId,
-      }));
-    turnTaskId = String(turn._id);
+    // A prompt sent while a turn runs queues behind it; its stream attaches when it starts.
+    const startedId = resumed
+      ? String(resumed.turn._id)
+      : await submitOrQueue({
+          conversation,
+          isClosed,
+          submit: {...turnOptions, attachments, content: prompt ?? "", requestId},
+        });
+    if (!startedId) {
+      return;
+    }
+    turnTaskId = startedId;
   } catch (error: unknown) {
     await discardNewChat();
     throw error;
@@ -911,6 +921,12 @@ export const runHarnessChatTurn = async ({
       }
       if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {
         continue;
+      }
+      // An aborted turn keeps the partial reply the interrupt saved on the history.
+      if (payload.status === "aborted") {
+        sink.emit({interrupted: true}, {id: event.seq});
+        sink.emit({done: true, historyId: historyIdText}, {id: event.seq});
+        return;
       }
       // Deltas are best effort; the committed reply is what the history holds.
       const reply = await replyTextOf({conversationId, turnTaskId});

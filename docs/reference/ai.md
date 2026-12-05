@@ -389,7 +389,7 @@ Each `attachments` item is `{type: "image" | "file", url, mimeType, filename?}`.
 
 When `fileStorageService` is set, `data:` attachments are uploaded with `FileStorageService.upload`. The saved user prompt then stores the storage `url` plus `gcsKey`, not the base64 payload. The model still receives the original data for that turn. On later turns, a part whose `gcsKey` names a live `FileAttachment` owned by the conversation's owner is sent to the model as a 1-hour signed URL; any other part keeps its stored `url` and is not signed. A custom `fileStorageService` whose `upload` does not create `FileAttachment` records therefore gets no signed URLs on later turns. A failed upload returns `502 Attachment upload failed`. Without storage, attachments are saved as sent. On the durable engine, attachments become `file` parts of the harness user message (an uploaded one keeps its original `data:` URL for the model beside `url` and `gcsKey`), `GptHistory` projects them as `image` or `file` content, and a prompt with `askResponse` plus `attachments` returns `400`.
 
-On the durable engine, asks and `needsApproval` host tools (with `asks` on) pause the turn through the harness's client-side tools: each `ask_<kind>` is a tool without `execute`, and the turn ends with `{ask}` then `{done, pendingAsk}`. `GptHistory.pendingAsk` is projected when the turn finishes; the conversation's `pendingToolCall` is the source of truth, so an `askResponse` still works after a restart or when the history has no `pendingAsk`. `askResponse` answers it (`{askResolved}` first); a stale or already-answered ask returns `409`, another user's history `403`. A `prompt` sent while an ask is pending cancels it with `user_sent_message`. A denied approval returns `{approved: false, reason}` to the model and the stream carries that as a `{toolResult}`. `interrupt` is still unsupported there.
+On the durable engine, asks and `needsApproval` host tools (with `asks` on) pause the turn through the harness's client-side tools: each `ask_<kind>` is a tool without `execute`, and the turn ends with `{ask}` then `{done, pendingAsk}`. `GptHistory.pendingAsk` is projected when the turn finishes; the conversation's `pendingToolCall` is the source of truth, so an `askResponse` still works after a restart or when the history has no `pendingAsk`. `askResponse` answers it (`{askResolved}` first); a stale or already-answered ask returns `409`, another user's history `403`. A `prompt` sent while an ask is pending cancels it with `user_sent_message`. A denied approval returns `{approved: false, reason}` to the model and the stream carries that as a `{toolResult}`. `interrupt`, queueing and `abort` are described under [Interrupting on the durable engine](#interrupting-on-the-durable-engine).
 
 `fileUploadsEnabled` turns uploads off without removing storage. Pass `false`, or a function that returns `false`, and any prompt that includes attachments returns `403 File uploads are disabled` before streaming. Omit it, or pass `true`, to leave uploads enabled. The example app wires this to the `file-uploads` feature flag.
 
@@ -449,6 +449,28 @@ recorded as cancelled: the model may repeat it on the next turn.
 Upgrade note: `interrupted` is a new `status` value on synced `gpt/histories` rows. Clients
 built before it treat any status other than `streaming` as a finished reply, so the server can
 ship first.
+
+#### Interrupting on the durable engine
+
+With `harness` set, the same `interrupt: true` contract runs on the harness conversation:
+
+- `interrupt: true` aborts the history's active turn task with `harness.abort`, which reaches
+  a turn running on another instance. The reply it was streaming is saved as an `interrupted`
+  row with its partial text, and also added to the conversation so the new turn's model
+  request contains it. Each tool call the turn left unanswered gets a
+  `{cancelled: true, reason: "interrupted"}` result. The stopped stream ends `{interrupted: true}`,
+  `{done}`. A turn that does not stop within `interruptWaitMs` (default 10 s) is marked
+  interrupted anyway and the new prompt goes on.
+- A prompt without `interrupt` while a turn runs queues on the conversation (`whenBusy: "queue"`)
+  and its stream attaches to its own turn when that turn starts. A prompt with attachments
+  cannot queue and answers `409` instead; a queued prompt also carries no prompt-registry
+  versions or trace fields.
+- `POST /gpt/histories/:id/abort` (owner only; body `{reason?, scope?: "foreground" | "all"}`,
+  default `foreground`) stops the active turn. `all` also aborts every background task the
+  conversation owns. The turn's stream ends `{interrupted: true}`, `{done}`; the response is
+  `{aborted: {foreground, background}}`. A conversation with nothing running answers `409`
+  `harness-conversation-idle`. A resume stream on an interrupted turn ends `{interrupted: true}`,
+  `{done}`.
 
 ### addGptHistoryRoutes(router, options?)
 

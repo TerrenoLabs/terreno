@@ -6,6 +6,7 @@ import {
   type ModelRouterOptions,
   modelRouter,
   Permissions,
+  z,
 } from "@terreno/api";
 import {
   type PendingAskListItem,
@@ -23,6 +24,7 @@ import type mongoose from "mongoose";
 import {GptHistory} from "../models/gptHistory";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {runBufferedChatTurn, staleAskError} from "../service/chatTurn";
+import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
 import type {GptHistoryDocument, GptHistoryRouteOptions, GptRouteOptions} from "../types";
 
 type HistoryRouterOptions = Partial<ModelRouterOptions<GptHistoryDocument>>;
@@ -376,6 +378,62 @@ const headlessActions = ({
   },
 });
 
+const abortRequestSchema = z
+  .object({
+    reason: z.string().optional(),
+    scope: z.enum(["foreground", "all"]).optional(),
+  })
+  .strict();
+
+const abortResultSchema = z.object({
+  aborted: z.object({background: z.number(), foreground: z.boolean()}),
+});
+
+/** The `abort` action: stops the running turn, and with scope `all` the background tasks too. */
+const abortActions = ({
+  chat,
+  routerOptions,
+}: {
+  chat: GptRouteOptions;
+  routerOptions: HistoryRouterOptions;
+}): Pick<HistoryRouterOptions, "instanceActions"> => ({
+  instanceActions: {
+    ...routerOptions.instanceActions,
+    abort: {
+      body: abortRequestSchema,
+      description:
+        "Stops the turn this conversation is running, keeping its partial reply as interrupted. With scope all it also stops every background task the conversation owns. The turn's stream ends with interrupted, then done. Answers 409 when nothing runs.",
+      handler: async ({body, doc, req}) => {
+        const harness = chat.harness;
+        const conversationId = doc.get("conversationId") as mongoose.Types.ObjectId | undefined;
+        if (!harness || !conversationId) {
+          throw idleConversationError();
+        }
+        const {reason, scope} = body as z.infer<typeof abortRequestSchema>;
+        const result = await interruptConversation({
+          conversationId,
+          harness,
+          historyId: doc._id,
+          reason: reason?.trim() || undefined,
+          scope,
+          userId: userIdOf(req),
+          waitMs: chat.interruptWaitMs,
+        });
+        if (!result.isForegroundAborted && result.background === 0) {
+          throw idleConversationError();
+        }
+        return {
+          aborted: {background: result.background, foreground: result.isForegroundAborted},
+        };
+      },
+      method: "POST",
+      permissions: [Permissions.IsOwner],
+      response: abortResultSchema,
+      summary: "Abort the running turn",
+    },
+  },
+});
+
 export const addGptHistoryRoutes = (
   router: express.Router,
   options?: HistoryRouterOptions & GptHistoryRouteOptions
@@ -391,6 +449,15 @@ export const addGptHistoryRoutes = (
     ...openApiOptions,
     ...routerOptions,
     ...(headlessChat ? headlessActions({chat: headlessChat, routerOptions}) : {}),
+    ...(chat?.harness
+      ? abortActions({
+          chat,
+          routerOptions: {
+            ...routerOptions,
+            ...(headlessChat ? headlessActions({chat: headlessChat, routerOptions}) : {}),
+          },
+        })
+      : {}),
     openApiExtraModelProperties: {
       ...routerOptions.openApiExtraModelProperties,
       pendingAsk: clientPendingAskSchema(),

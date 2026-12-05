@@ -426,13 +426,13 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     expect(entity?.data.prompts.map((row) => row.text)).toEqual(["sync me", "synced reply"]);
     expect(await ConversationModel.countDocuments({})).toBe(1);
   });
-  it("answers 400 for a missing prompt and for fields the durable engine does not run yet", async () => {
+  it("answers 400 for a missing prompt and for an interrupt that is not a boolean", async () => {
     const model = createScriptedModel({steps: []});
     const harness = await openHarness({model});
     const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
 
     const missing = await agent.post("/gpt/prompt").send({});
-    const interrupt = await agent.post("/gpt/prompt").send({interrupt: true, prompt: "hi"});
+    const interrupt = await agent.post("/gpt/prompt").send({interrupt: "yes", prompt: "hi"});
 
     expectAPIError(missing, {status: 400});
     expectAPIError(interrupt, {status: 400});

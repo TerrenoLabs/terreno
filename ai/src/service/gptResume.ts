@@ -252,6 +252,12 @@ export const streamHarnessResume = async ({
         if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {
           continue;
         }
+        if (payload.status === "aborted") {
+          writeFrame(res, {interrupted: true}, event.seq);
+          writeFrame(res, {done: true, historyId: historyIdText}, event.seq);
+          res.end();
+          return;
+        }
         const reply = isHoldingText
           ? await storedReplyText(historyId)
           : await replyTextOf({conversationId, turnTaskId});

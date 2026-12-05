@@ -14,6 +14,7 @@ import {clearTodosAs, createTodoAs} from "./helpers/todosApi";
  * - mentions "slow": streams "Thinking" then holds about 4 s before replying, unless stopped.
  */
 const HELLO = "Hello from the demo model.";
+const SLOW_REPLY = "Thinking... done thinking.";
 
 test.describe("AI chat on the durable engine", () => {
   test.beforeEach(async ({page, consoleGuard}) => {
@@ -92,5 +93,47 @@ test.describe("AI chat on the durable engine", () => {
     );
     await expect(page.getByText(HELLO)).toBeVisible();
     await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+  });
+
+  test("reply continues after a dropped connection", async ({context, page}) => {
+    await send(page, "Write something slow");
+    await expect(page.getByText("Thinking")).toBeVisible();
+
+    await context.setOffline(true);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await context.setOffline(false);
+    await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+
+    // The same reply finishes, once: no second copy of the text and no stopped or error row.
+    await expect(page.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});
+    await expect(page.getByText(SLOW_REPLY)).toHaveCount(1);
+    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(0);
+    await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+  });
+
+  test("two browsers see the same chat", async ({browser, page}) => {
+    await send(page, "Write something slow");
+    await expect(page.getByText("Thinking")).toBeVisible();
+
+    // A second browser, signed in as the same user and opened mid-reply, shows the same chat.
+    const secondContext = await browser.newContext();
+    try {
+      const second = await secondContext.newPage();
+      await loginAs(second, AI_HARNESS_USER);
+      await second.goto("/ai");
+      await second.getByTestId("gpt-input").waitFor({state: "visible"});
+      await second
+        .getByTestId(/^gpt-history-[0-9a-f]{24}$/)
+        .first()
+        .click();
+      await expect(second.getByText("Thinking")).toBeVisible();
+
+      await expect(second.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});
+      await expect(page.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});
+      await expect(second.getByText(SLOW_REPLY)).toHaveCount(1);
+      await expect(page.getByText(SLOW_REPLY)).toHaveCount(1);
+    } finally {
+      await secondContext.close();
+    }
   });
 });

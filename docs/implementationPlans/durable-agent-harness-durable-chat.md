@@ -238,7 +238,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Cases: E2 (including a todo tool call that lists only the signed-in user's todos) and E4.
   - Skills: terreno-frontend-tests, verify-ui-changes
 
-- [ ] **T14** — Crash, reconnect and multi-client proof
+- [x] **T14** — Crash, reconnect and multi-client proof
   - Depends on: T13
   - Files: example-backend/src/ai/harnessChat.crash.test.ts, example-frontend/e2e/ai-chat-harness.spec.ts
   - Build: E1 follows `clinicalIntake.crash.test.ts`: spawn the real API with a slow demo chat model, start a prompt, SIGKILL mid-reply, restart, resume over HTTP. E3 adds the dropped-connection and two-context tests to the harness spec.

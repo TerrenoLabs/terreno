@@ -210,7 +210,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Cases: `interrupt: true` mid-reply → the first stream ends `{interrupted: true}`, `{done}`; the reply is projected `interrupted` with the text so far; an open tool call gets a cancelled result; the new turn's model request contains the partial reply; the same on a second `TerrenoApp` instance on the same replica set; a turn that ignores the abort for 10 s (fake clock) → marked interrupted; resume stream on an interrupted reply → treated as finished; a second prompt without `interrupt` while busy → answered after the first, two assistant prompts in order; abort foreground → `{interrupted: true}`, `{done}`, the next prompt works; abort `all` with a background child task running → both aborted; abort while idle → 409 `harness-conversation-idle`; non-owner → 403; no token → 401; the frame sequence for `interrupt: true` equals the legacy engine's for the same input (#1781 tests as the reference).
   - Skills: terreno-backend-api, model-router-actions
 
-- [ ] **T9** — Opt-in `{view}` frames
+- [x] **T9** — Opt-in `{view}` frames
   - Depends on: T8
   - Files: ai/src/service/gptViewState.ts, ai/src/service/gptViewState.test.ts, ai/src/routes/gpt.ts, ai/src/types/index.ts
   - Build: `GptChatViewState {historyId, status: "idle" | "busy", messages: GptHistoryPrompt[], streaming?: {text, toolCalls}, queued: number, pendingAsk?}` reduced from the projection plus live deltas. Sent as `{view}` on connect and after each turn boundary, only when the request has header `x-terreno-chat-view: 1`.

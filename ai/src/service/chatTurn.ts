@@ -1,5 +1,4 @@
 import {randomUUID} from "node:crypto";
-
 import {APIError, logger} from "@terreno/api";
 import {
   ASK_CANCEL_REASONS,
@@ -23,7 +22,6 @@ import {stepCountIs, streamText} from "ai";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-
 import {AIRequest} from "../models/aiRequest";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
@@ -64,6 +62,7 @@ import {
 } from "./asks";
 import {assertFileUploadsEnabled} from "./fileUploadsGate";
 import {fillMissingActionIds} from "./fillActionIds";
+import type {GptChatViewState} from "./gptViewState";
 import {
   COMPACT_SURFACE_SYSTEM_PROMPT,
   TITLE_GENERATION_PROMPT,
@@ -137,8 +136,14 @@ interface ChatTurnInterruptedEvent {
   interrupted: true;
 }
 
+/** The chat's whole state, sent to clients that opted in with `x-terreno-chat-view: 1`. */
+interface ChatTurnViewEvent {
+  view: GptChatViewState;
+}
+
 export type ChatTurnEvent =
   | ChatTurnAskEvent
+  | ChatTurnViewEvent
   | ChatTurnInterruptedEvent
   | ChatTurnAskResolvedEvent
   | ChatTurnBlocksEvent

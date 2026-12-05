@@ -7,6 +7,7 @@ import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
+import {createViewTracker} from "./gptViewState";
 import {mediaFramesOf, recordPendingAsk, replyTextOf, type TurnEventPayload} from "./harnessChat";
 
 const EVENT_POLL_INTERVAL = Duration.fromObject({milliseconds: 40});
@@ -33,6 +34,8 @@ interface ResumeParams {
   offset: number;
   options: GptRouteOptions;
   res: express.Response;
+  /** The client sent `x-terreno-chat-view: 1`: it gets `{view}` frames. */
+  isView?: boolean;
   /** The turn task to follow; defaults to the one `lastEventId` belongs to, else the latest. */
   turnTaskId?: string;
 }
@@ -127,6 +130,7 @@ export const streamHarnessResume = async ({
   conversationId,
   historyId,
   isClosed,
+  isView,
   lastEventId,
   offset,
   options,
@@ -140,12 +144,23 @@ export const streamHarnessResume = async ({
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
-  writeFrame(res, {
-    historyId: historyIdText,
-    resumed: true,
-    ...(turnTaskId ? {streamId: turnTaskId} : {}),
-  });
+  // A view client learns the history id and the reply so far from the first `{view}` frame.
+  const tracker = isView
+    ? createViewTracker({
+        conversationId,
+        historyId,
+        write: (frame, meta) => writeFrame(res, frame, meta?.id),
+      })
+    : undefined;
+  if (!tracker) {
+    writeFrame(res, {
+      historyId: historyIdText,
+      resumed: true,
+      ...(turnTaskId ? {streamId: turnTaskId} : {}),
+    });
+  }
   if (!turnTaskId) {
+    await tracker?.send();
     writeFrame(res, {done: true, historyId: historyIdText});
     res.end();
     return;
@@ -160,6 +175,13 @@ export const streamHarnessResume = async ({
     cursor = lastEventId;
     sentText = known.text;
     requestKey = known.requestKey;
+    if (tracker) {
+      tracker.markBusy();
+      if (!isHoldingText) {
+        tracker.seedStreaming(known.text);
+      }
+      await tracker.send();
+    }
   } else {
     const scanned = await scanText({conversationId, turnTaskId});
     const [finished] = await events
@@ -179,7 +201,16 @@ export const streamHarnessResume = async ({
     cursor = finished ? finished.seq - 1 : scanned.seq;
     sentText = isHoldingText ? "" : text;
     requestKey = scanned.requestKey;
-    if (!isHoldingText && offset > 0) {
+    if (tracker) {
+      // The first view carries the reply so far, so no text frame replays it.
+      if (!finished) {
+        tracker.markBusy();
+      }
+      if (!finished && !isHoldingText) {
+        tracker.seedStreaming(text);
+      }
+      await tracker.send();
+    } else if (!isHoldingText && offset > 0) {
       // The client can have loaded a stale placeholder before reconnecting.
       writeFrame(res, {replace: true, text: text.slice(offset)});
     } else if (!isHoldingText && text) {
@@ -187,6 +218,11 @@ export const streamHarnessResume = async ({
     }
   }
 
+  // Every frame the turn sends also updates the view.
+  const emit = (frame: object, id?: number): void => {
+    tracker?.apply(frame);
+    writeFrame(res, frame, id);
+  };
   try {
     while (!isClosed()) {
       const page = await events
@@ -207,16 +243,11 @@ export const streamHarnessResume = async ({
             continue;
           }
           sentText = isNewRequest ? payload.text : sentText + payload.text;
-          writeFrame(
-            res,
-            isNewRequest ? {replace: "text", text: sentText} : {text: payload.text},
-            event.seq
-          );
+          emit(isNewRequest ? {replace: "text", text: sentText} : {text: payload.text}, event.seq);
           continue;
         }
         if (event.type === HARNESS_EVENT_TYPES.toolStarted) {
-          writeFrame(
-            res,
+          emit(
             {
               toolCall: {
                 args: payload.args ?? {},
@@ -233,8 +264,7 @@ export const streamHarnessResume = async ({
           const result = isOk
             ? (payload.outcome?.result?.value ?? null)
             : (payload.outcome?.error ?? `Tool call ${payload.outcome?.status ?? "ended"}`);
-          writeFrame(
-            res,
+          emit(
             {
               toolResult: {
                 result,
@@ -245,7 +275,7 @@ export const streamHarnessResume = async ({
             event.seq
           );
           for (const frame of isOk ? mediaFramesOf(result) : []) {
-            writeFrame(res, frame, event.seq);
+            emit(frame, event.seq);
           }
           continue;
         }
@@ -253,8 +283,9 @@ export const streamHarnessResume = async ({
           continue;
         }
         if (payload.status === "aborted") {
-          writeFrame(res, {interrupted: true}, event.seq);
-          writeFrame(res, {done: true, historyId: historyIdText}, event.seq);
+          emit({interrupted: true}, event.seq);
+          await tracker?.sendTurnEnd({id: event.seq});
+          emit({done: true, historyId: historyIdText}, event.seq);
           res.end();
           return;
         }
@@ -264,8 +295,7 @@ export const streamHarnessResume = async ({
         if (reply !== sentText && (reply || sentText)) {
           // Deltas are best effort; the committed reply is what the history holds.
           const isAppend = !isHoldingText && reply.startsWith(sentText);
-          writeFrame(
-            res,
+          emit(
             isAppend
               ? {text: reply.slice(sentText.length)}
               : isHoldingText
@@ -275,18 +305,21 @@ export const streamHarnessResume = async ({
           );
         }
         if (payload.status === "failed") {
-          writeFrame(res, {error: payload.outcome?.error ?? "The reply failed"}, event.seq);
+          emit({error: payload.outcome?.error ?? "The reply failed"}, event.seq);
         }
         const pendingAsk =
           payload.outcome?.result?.finishReason === "client-tool"
             ? await recordPendingAsk({conversationId, historyId, options})
             : undefined;
         if (pendingAsk) {
-          writeFrame(res, {ask: pendingAsk, historyId: historyIdText}, event.seq);
+          emit({ask: pendingAsk, historyId: historyIdText}, event.seq);
         }
+        await tracker?.sendTurnEnd({
+          id: event.seq,
+          pendingAsk: pendingAsk ? {toolCallId: pendingAsk.toolCallId} : undefined,
+        });
         const history = await GptHistory.findById(historyId).select({title: 1}).lean();
-        writeFrame(
-          res,
+        emit(
           {
             done: true,
             historyId: historyIdText,

@@ -56,6 +56,7 @@ import {
 import type {ConversationCredentials} from "./conversationCredentials";
 import {assertFileUploadsEnabled} from "./fileUploadsGate";
 import {fillMissingActionIds} from "./fillActionIds";
+import {CHAT_VIEW_HEADER, createViewTracker} from "./gptViewState";
 import {
   askOfPendingCall,
   assertValidAnswer,
@@ -743,6 +744,7 @@ export const runHarnessChatTurn = async ({
   req: express.Request;
   sink: ChatTurnSink;
 }): Promise<void> => {
+  const isView = req.header(CHAT_VIEW_HEADER) === "1";
   const settings = parseTurnSettings({body, req});
   const {answer, prompt} = assertSupportedBody({body, options});
   const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
@@ -855,6 +857,20 @@ export const runHarnessChatTurn = async ({
     {historyId: historyIdText, started: true, streamId: turnTaskId},
     startedEvent ? {id: startedEvent.seq} : undefined
   );
+  const tracker = isView
+    ? createViewTracker({
+        conversationId,
+        historyId,
+        write: (frame, meta) => sink.emit(frame, meta),
+      })
+    : undefined;
+  tracker?.markBusy();
+  await tracker?.send(startedEvent ? {id: startedEvent.seq} : undefined);
+  // Every frame the turn sends also updates the view.
+  const emit: ChatTurnSink["emit"] = (frame, meta) => {
+    tracker?.apply(frame);
+    sink.emit(frame, meta);
+  };
 
   let cursor = startedEvent?.seq ?? 0;
   let sentText = "";
@@ -879,13 +895,13 @@ export const runHarnessChatTurn = async ({
           continue;
         }
         sentText = isNewRequest ? payload.text : sentText + payload.text;
-        sink.emit(isNewRequest ? {replace: "text", text: sentText} : {text: payload.text}, {
+        emit(isNewRequest ? {replace: "text", text: sentText} : {text: payload.text}, {
           id: event.seq,
         });
         continue;
       }
       if (event.type === HARNESS_EVENT_TYPES.toolStarted) {
-        sink.emit(
+        emit(
           {
             toolCall: {
               args: payload.args ?? {},
@@ -902,7 +918,7 @@ export const runHarnessChatTurn = async ({
         const result = isOk
           ? (payload.outcome?.result?.value ?? null)
           : (payload.outcome?.error ?? `Tool call ${payload.outcome?.status ?? "ended"}`);
-        sink.emit(
+        emit(
           {
             toolResult: {
               result,
@@ -914,7 +930,7 @@ export const runHarnessChatTurn = async ({
         );
         if (isOk) {
           for (const frame of mediaFramesOf(result)) {
-            sink.emit(frame, {id: event.seq});
+            emit(frame, {id: event.seq});
           }
         }
         continue;
@@ -924,8 +940,9 @@ export const runHarnessChatTurn = async ({
       }
       // An aborted turn keeps the partial reply the interrupt saved on the history.
       if (payload.status === "aborted") {
-        sink.emit({interrupted: true}, {id: event.seq});
-        sink.emit({done: true, historyId: historyIdText}, {id: event.seq});
+        emit({interrupted: true}, {id: event.seq});
+        await tracker?.sendTurnEnd({id: event.seq});
+        emit({done: true, historyId: historyIdText}, {id: event.seq});
         return;
       }
       // Deltas are best effort; the committed reply is what the history holds.
@@ -937,25 +954,28 @@ export const runHarnessChatTurn = async ({
         uiBlocks: setup.uiBlocks,
       });
       if (finalized.shown && finalized.shown !== sentText) {
-        sink.emit(
-          isHoldingText ? {text: finalized.shown} : {replace: "text", text: finalized.shown},
-          {id: event.seq}
-        );
+        emit(isHoldingText ? {text: finalized.shown} : {replace: "text", text: finalized.shown}, {
+          id: event.seq,
+        });
       }
       await storeReplyText({historyId, reply, stored: finalized.stored});
       if (payload.status === "failed") {
-        sink.emit({error: payload.outcome?.error ?? "The reply failed"}, {id: event.seq});
+        emit({error: payload.outcome?.error ?? "The reply failed"}, {id: event.seq});
       }
       const pendingAsk =
         payload.outcome?.result?.finishReason === "client-tool"
           ? await recordPendingAsk({conversationId, historyId, options})
           : undefined;
       if (pendingAsk) {
-        sink.emit({ask: pendingAsk, historyId: historyIdText}, {id: event.seq});
+        emit({ask: pendingAsk, historyId: historyIdText}, {id: event.seq});
       }
       if (finalized.blocks) {
-        sink.emit({blocks: finalized.blocks}, {id: event.seq});
+        emit({blocks: finalized.blocks}, {id: event.seq});
       }
+      await tracker?.sendTurnEnd({
+        id: event.seq,
+        pendingAsk: pendingAsk ? {toolCallId: pendingAsk.toolCallId} : undefined,
+      });
       const title = await titleFor({
         aiService,
         historyId,
@@ -964,7 +984,7 @@ export const runHarnessChatTurn = async ({
         reply,
         req,
       });
-      sink.emit(
+      emit(
         {
           done: true,
           historyId: historyIdText,

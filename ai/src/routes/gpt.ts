@@ -20,6 +20,7 @@ import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from "../service/chatTurn";
 import {createConversationCredentials} from "../service/conversationCredentials";
 import {streamHarnessResume} from "../service/gptResume";
+import {CHAT_VIEW_HEADER} from "../service/gptViewState";
 import {runHarnessChatTurn} from "../service/harnessChat";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
 import type {GptRouteOptions} from "../types";
@@ -245,6 +246,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           conversationId,
           historyId: history._id,
           isClosed: () => isHarnessClosed,
+          isView: req.header(CHAT_VIEW_HEADER) === "1",
           lastEventId: Number.isFinite(lastEventId) ? lastEventId : undefined,
           offset,
           options,

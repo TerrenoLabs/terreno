@@ -142,7 +142,7 @@ suites:
       in the task's commit message, because a replica set starts slower.
   - Blast radius: only the jobs suite. Other packages keep their own preloads.
   - Test skills: terreno-test-setup, terreno-backend-tests
-- [ ] **T1** — Add defineJob with typed dispatch
+- [x] **T1** — Add defineJob with typed dispatch
   - Depends on: none
   - Files: jobs/src/defineJob.ts, jobs/src/duration.ts, jobs/src/jobsApp.ts, jobs/src/index.ts, jobs/src/tests/defineJob.test.ts, jobs/src/tests/duration.test.ts
   - Criteria:

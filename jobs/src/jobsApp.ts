@@ -6,6 +6,7 @@ import {
 } from "@terreno/api";
 import type express from "express";
 
+import {getTerrenoJobDefinition, type TerrenoJob} from "./defineJob";
 import {type ExecuteJobOutcome, executeJobById} from "./jobExecutor";
 import {JobsService, registerJobsService} from "./jobsService";
 import {Job} from "./models/job";
@@ -56,7 +57,14 @@ export class JobsApp implements JobsRunnerHost, TerrenoPlugin {
     });
   }
 
-  define(name: string, definition: JobDefinition): this {
+  define(job: TerrenoJob<never>): this;
+  define(name: string, definition: JobDefinition): this;
+  define(nameOrJob: string | TerrenoJob<never>, maybeDefinition?: JobDefinition): this {
+    const name = typeof nameOrJob === "string" ? nameOrJob : nameOrJob.name;
+    const definition =
+      typeof nameOrJob === "string"
+        ? (maybeDefinition as JobDefinition)
+        : getTerrenoJobDefinition(nameOrJob);
     this.service.define(name, definition);
     if (this.workerActive && definition.schedule) {
       this.service.markSchedulesDirty();

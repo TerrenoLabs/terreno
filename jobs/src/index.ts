@@ -1,3 +1,7 @@
+export type {DefineJobParams, DispatchOptions, TerrenoJob} from "./defineJob";
+export {defineJob} from "./defineJob";
+export type {Duration} from "./duration";
+export {parseDuration} from "./duration";
 export type {JobsAppOptions} from "./jobsApp";
 export {JobsApp} from "./jobsApp";
 export {getJobsService, tryGetJobsService, unregisterJobsService} from "./jobsService";

@@ -125,6 +125,43 @@ const pickReceiptFiles = async (page: Page): Promise<void> => {
   ]);
 };
 
+/** Holds reading picked files (data: or blob: URLs) until `releaseFileReads`, so a turn stays in setup. */
+const holdFileReads = async (page: Page): Promise<void> => {
+  await page.evaluate(() => {
+    const target = window as unknown as {__releaseFileReads?: () => void};
+    const originalFetch = window.fetch.bind(window);
+    let release: () => void = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    target.__releaseFileReads = release;
+    const heldFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.startsWith("blob:") || url.startsWith("data:")) {
+        await released;
+      }
+      return originalFetch(input, init);
+    };
+    window.fetch = heldFetch as typeof window.fetch;
+  });
+};
+
+const releaseFileReads = async (page: Page): Promise<void> => {
+  await page.evaluate(() => {
+    (window as unknown as {__releaseFileReads: () => void}).__releaseFileReads();
+  });
+};
+
+/** Attaches a CSV and submits `prompt`; with file reads held, the turn stays in setup. */
+const submitWithAttachment = async (page: Page, prompt: string): Promise<void> => {
+  await page.getByTestId("gpt-attach-button").click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByText("Document", {exact: true}).click();
+  await (await chooser).setFiles([{buffer: RECEIPT_CSV, mimeType: "text/csv", name: "items.csv"}]);
+  await page.getByTestId("gpt-input").fill(prompt);
+  await page.getByTestId("gpt-submit").click();
+};
+
 /**
  * Finishes one turn on a new chat, so the conversation has its id before the test queues. A
  * real server sends the id in `{started}` as the reply begins; a held mock reply can only send it
@@ -697,6 +734,60 @@ test.describe("AI Chat", () => {
     await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(1);
     await expect(page.getByText("Failed to get response. Please try again.")).toHaveCount(0);
     expect(gpt.requests).toHaveLength(3);
+  });
+
+  test("user can send now while the reply before it is still preparing its attachment", async ({
+    page,
+  }) => {
+    const gpt = await holdGptStream(page);
+    const historyId = "mock-history-send-now-setup";
+    await startConversation(page, gpt, historyId);
+    await holdFileReads(page);
+    await submitWithAttachment(page, "Summarize this receipt");
+    await page.getByTestId("gpt-input").fill("Only the total, please");
+    await page.getByTestId("gpt-send-now").click();
+
+    // Send now waits for the earlier prompt to go out, so the server receives and stops it.
+    expect(gpt.requests).toHaveLength(1);
+    await releaseFileReads(page);
+    await expect.poll(() => gpt.requests.length).toBe(3);
+    expect(gpt.requests[1]).toMatchObject({historyId, prompt: "Summarize this receipt"});
+    expect(gpt.requests[1]).not.toHaveProperty("interrupt");
+    expect(gpt.requests[2]).toMatchObject({
+      historyId,
+      interrupt: true,
+      prompt: "Only the total, please",
+    });
+
+    await gpt.release([{text: "The total is $4.50. "}, {done: true, historyId, title: "Receipt"}]);
+    await expect(page.getByText("The total is $4.50.")).toBeVisible();
+    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(1);
+  });
+
+  test("send now pressed before a chat switch never lands in the chat opened next", async ({
+    page,
+  }) => {
+    const gpt = await holdGptStream(page);
+    await startConversation(page, gpt, "mock-history-send-now-left");
+    await holdFileReads(page);
+    await submitWithAttachment(page, "Summarize this receipt");
+    await page.getByTestId("gpt-input").fill("Only the total, please");
+    await page.getByTestId("gpt-send-now").click();
+
+    // The user opens a new chat while the earlier prompt is still preparing its attachment.
+    await page.getByTestId("gpt-new-chat-button").click();
+    await expect(page.getByTestId("gpt-mascot")).toBeVisible();
+    await releaseFileReads(page);
+    await expect.poll(() => gpt.requests.length).toBe(2);
+    expect(gpt.requests[1]).toMatchObject({prompt: "Summarize this receipt"});
+
+    // Nothing from the left chat shows in the new one, and Send now sent nothing into it.
+    await expect(page.getByText("Only the total, please")).toHaveCount(0);
+    await expect(page.getByText("Summarize this receipt")).toHaveCount(0);
+    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(0);
+    await expect(page.getByTestId("gpt-mascot")).toBeVisible();
+    await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+    expect(gpt.requests).toHaveLength(2);
   });
 
   test("queued message waits when the reply asks a question", async ({page}) => {

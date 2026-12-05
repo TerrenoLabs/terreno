@@ -262,6 +262,9 @@ const AiScreen: React.FC = () => {
   // Bumped when a turn starts or another conversation opens, so a late reload of the saved
   // conversation never replaces newer messages.
   const transcriptVersionRef = useRef(0);
+  // Bumped whenever the user opens another chat, starts a new one, or deletes the open one, so a
+  // Send now that waited on an earlier turn knows the chat it was pressed in is gone.
+  const chatSessionRef = useRef(0);
   // The conversation each streamed ask waits in, so it can be answered before `{done}` arrives.
   const askHistoryIdsRef = useRef(new Map<string, string>());
   const [geminiApiKey, setGeminiApiKey] = useStoredState<string>("geminiApiKey", "");
@@ -496,6 +499,7 @@ const AiScreen: React.FC = () => {
       stopResume();
       // A turn still running in the chat being left no longer owns the streaming state.
       releasePromptTurn();
+      chatSessionRef.current += 1;
       transcriptVersionRef.current += 1;
       setIsStreaming(false);
       setLastTurnFailed(false);
@@ -513,6 +517,7 @@ const AiScreen: React.FC = () => {
     hasRestoredHistoryRef.current = true;
     stopResume();
     releasePromptTurn();
+    chatSessionRef.current += 1;
     transcriptVersionRef.current += 1;
     setIsStreaming(false);
     setLastTurnFailed(false);
@@ -596,6 +601,7 @@ const AiScreen: React.FC = () => {
       if (currentHistoryId === id) {
         stopResume();
         releasePromptTurn();
+        chatSessionRef.current += 1;
         setIsStreaming(false);
         setLastTurnFailed(false);
         setCurrentHistoryId(undefined);
@@ -1080,9 +1086,16 @@ const AiScreen: React.FC = () => {
       const turn = promptTurnRef.current;
       const isReplyInFlight = turn !== null || resumeAbortRef.current !== null;
       if (isReplyInFlight) {
+        const chatSession = chatSessionRef.current;
         promptTurnRef.current = null;
         stopResume();
         await turn?.release();
+        // The user opened another chat while the earlier prompt was still going out. That turn
+        // keeps running in its own chat; nothing here may land in the chat now on screen.
+        if (chatSessionRef.current !== chatSession) {
+          console.info("Send now dropped: the chat it was pressed in is no longer open.");
+          return;
+        }
         setCurrentMessages(withInterruptedReply);
       }
       await sendPrompt(prompt, {interrupt: true});

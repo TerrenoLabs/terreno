@@ -574,7 +574,7 @@ suites:
   - Blast radius: the example `jobs:worker` entry and the API-process worker. Their
     existing example-backend tests must stay green.
   - Test skills: terreno-backend-tests
-- [ ] **T11** — Document typed jobs, queues, uniqueness, and test helpers
+- [x] **T11** — Document typed jobs, queues, uniqueness, and test helpers
   - Depends on: T10
   - Why ordered: it documents the final API and the extended smoke
   - Files: docs/reference/jobs.md, docs/how-to/background-jobs.md, docs/testing/e2e/jobs.md

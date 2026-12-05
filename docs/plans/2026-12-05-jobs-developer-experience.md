@@ -122,7 +122,7 @@ suites:
 - `ai` tests for `harness/runners/jobsRunner.ts`
 - `example-backend` tests
 
-- [ ] **T0** — Run the jobs test suite on an in-memory replica set
+- [x] **T0** — Run the jobs test suite on an in-memory replica set
   - Depends on: none
   - Files: jobs/src/tests/bunSetup.ts, jobs/src/tests/replicaSet.test.ts
   - Criteria:

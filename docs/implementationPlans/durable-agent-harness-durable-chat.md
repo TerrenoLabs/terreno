@@ -245,7 +245,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Cases: E1 and E3 as described in E2E tests.
   - Skills: backend-test-env, verify-ui-changes
 
-- [ ] **T15** — Docs, user guide, changelog
+- [x] **T15** — Docs, user guide, changelog
   - Depends on: T14
   - Files: docs/user-guide/ai/chat.md, docs/reference/ai.md, docs/explanation/durable-agent-harness.md, docs/how-to/run-mongodb-migrations.md, changelog/unreleased/durable-gpt-chat.md, docs/tasks/durable-agent-harness.md
   - Build: reference for the harness engine (options, `commitWriters`, facade rules, projection rules, `interrupt` and queueing on the harness, `abort`, the view header, unsupported request tools and per-request keys), migration how-to with the order and `down` limits; user guide G1 in on-screen words; mark 4.1–4.3 done in the parent task list (4.3 now names `useGptConversation` in `@terreno/syncdb`).

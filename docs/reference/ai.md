@@ -377,6 +377,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 | `{interrupted}` | `{interrupted: true}` | Another prompt with `interrupt: true` stopped this turn. `{done}` follows; no `{error}` is sent. |
 | `{replace}` | `{replace: "text", text}` | The assistant document after the server changed text the client already has: a missing actions `id` was filled in, `repair: true` rewrote the document, or `uiBlocks.html` sanitized it. Sent before `{blocks}`. With `uiBlocks` on, the first send is `{text}` of that finished document, so `{replace}` is not sent for it. |
 | `{blocks}` | `{blocks: {ok, errors, warnings}}` | The final assistant text checked as a block document. Sent after the text and before `{done}`, only when `uiBlocks` is on and the turn produced text. |
+| `{view}` | `{view: GptChatViewState}` | Durable engine only, and only when the request sends `x-terreno-chat-view: 1`: the chat as it stands (messages, streaming reply, queued count, pending ask, status). See [Chat on the harness](ai-harness.md#chat-on-the-harness). |
 | `{done}` | `{done: true, historyId?, title?, pendingAsk?}` | Last event of every turn that started streaming, also after `{error}`. `historyId` is missing only in the demo response and when a failed new chat could not be saved. `title` is set once the conversation has one. `pendingAsk: {toolCallId}` when the turn waits on an ask. |
 
 When a turn fails after the stream starts, before the model's first chunk or partway through, the stream sends `{error}` then `{done}` with `historyId`. The turn keeps what the client already saw: the user's message, host tool rows, and any partial assistant text, saved with `status: "error"`. An empty placeholder is removed. An ask the failed stream had started is dropped. When the model call after an answer fails before the client gets any text, tool result, or ask, the answer is undone: the stream is `{askResolved}`, `{error}`, `{done, pendingAsk}`, the ask is pending again, and the same answer can be sent again. When it fails later, the stream is `{askResolved}`, `{error}`, `{done}` and the answer is kept: the ask stays answered and sending it again returns 409. Send a new `prompt` to continue. See [Agent UI Asks](agent-ui-asks.md#answer-an-ask).
@@ -866,6 +867,12 @@ resumable from any instance with `Last-Event-ID`; turns stream coalesced text de
 `POST /harness/conversations/:id/submit` queues or steers a message while a turn runs.
 API: [AI harness reference](ai-harness.md).
 Why: [Durable agent harness](../explanation/durable-agent-harness.md).
+`addGptRoutes({harness})` / `AiApp({harness})` runs `/gpt/prompt` on the harness, with
+`GptHistory.prompts` kept as a projection of the transcript (`commitWriters: [projectGptHistory]`),
+steering (`interrupt`, queueing, `POST /gpt/histories/:id/abort`), and resume from any instance by
+`Last-Event-ID`. `createRequestTools` is not supported there; use `createConversationTools`.
+API: [Chat on the harness](ai-harness.md#chat-on-the-harness).
+Move existing chats: [Run MongoDB migrations](../how-to/run-mongodb-migrations.md#move-gpt-histories-to-the-durable-harness).
 How-to: [Build a durable workflow](../how-to/build-a-durable-workflow.md),
 [Ship a new task version](../how-to/ship-a-new-task-version.md).
 

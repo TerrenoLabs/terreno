@@ -146,8 +146,17 @@ Applied ids live in Mongo collection `terreno_migrations` (lock row `_id: "_lock
 
 ## Move GPT histories to the durable harness
 
-Apps that turn on `harness` in `addGptRoutes` run the one-shot migration first. Add a wrapper
-file that calls `migrateGptHistoriesToHarness` and `revertGptHistoryMigration` from
-`@terreno/ai/migrations/gptHistoryToHarness` (see `example-backend/migrations/20261210120000-gpt-history-to-harness.ts`),
-then run `migrate:up` as a deploy step. `up` is safe to rerun. `down` removes only conversations the
-harness has not written to; it reports the rest, because their transcript exists only there.
+Apps that turn on `harness` in `addGptRoutes` migrate existing chats first. Order:
+
+1. Add a wrapper file that calls `migrateGptHistoriesToHarness` and `revertGptHistoryMigration` from
+   `@terreno/ai/migrations/gptHistoryToHarness` (see `example-backend/migrations/20261210120000-gpt-history-to-harness.ts`).
+2. Deploy the new code with `harness` still off; the migration adds conversations and sets each history's `conversationId`.
+3. Run `migrate:up` (dry run first with `--dry`). `up` is safe to rerun.
+4. Turn `harness` on. A history the migration missed is migrated on its first prompt.
+
+Do not run the legacy engine against a migrated history: it answers 409 `history-on-durable-engine`.
+
+`down` removes only conversations the harness has not written to and unsets their
+`conversationId`. A chat that has had a turn on the harness is kept and reported, because its
+transcript exists only there. After the harness has served real traffic, treat the migration as
+one-way.

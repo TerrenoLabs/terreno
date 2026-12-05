@@ -1376,10 +1376,14 @@ await harness.start();
 
 | Behavior | Detail |
 | --- | --- |
-| Request | Same body. This phase runs plain text turns: `askResponse`, `attachments` and `interrupt` answer 400. `model` replaces the agent's model id for a new chat. `x-request-id` is the turn's idempotency key. |
+| Request | Same body. `askResponse` answers a pending ask, `attachments` become file parts, and `interrupt: true` stops the active turn first. `model` replaces the agent's model id for a new chat. `x-request-id` is the turn's idempotency key. `x-ai-api-key` is held in memory for that conversation's turns and never stored. |
 | New chat | Creates a `HarnessConversation` (owner `userId`, agent `terreno.gpt.chat`) and a `GptHistory` whose `conversationId` points at it, then submits the prompt. |
 | Frames | `{started, historyId, streamId}` (`streamId` is the turn task id), `{text}` per `delta`, `{replace: "text", text}` when the committed reply differs from the streamed text, `{error}` for a failed turn, then `{done, historyId, title}`. Every frame carries an `id:` line holding its event `seq`. A commit that fails ends the stream with `{error}` and no `done`. |
 | Errors before the stream | 400 bad body, 404 unknown history, 403 another user's history. |
+| View header | `x-terreno-chat-view: 1` adds `{view}` frames (messages, streaming reply, queued count, pending ask, status) rebuilt from the projection and the turn's events, so two clients on one chat show the same view at a turn boundary. Without the header, no `{view}` frame is sent. |
+| Tools | Route tools, MCP tools and `createConversationTools` resolve from the stored conversation at every step, so a turn resumed on another instance gets the same tools. `createRequestTools` is built from the HTTP request, which a crashed turn cannot rebuild: it is ignored with a warning when `createConversationTools` is set, and otherwise the route fails with 500 `harness-request-tools-unsupported`. |
+| Queueing | A prompt sent while a turn runs queues on the conversation. A prompt with attachments cannot queue and answers 409. See [Interrupting on the durable engine](ai.md#interrupting-on-the-durable-engine). |
+| Abort | `POST /gpt/histories/:id/abort` (owner only) stops the foreground turn, or with `scope: "all"` its background tasks too. Nothing running answers 409 `harness-conversation-idle`. |
 | Unmigrated history | A history with `prompts` and no `conversationId` is migrated on demand (`migrateGptHistory`, one transaction), then the turn runs on it. |
 | Legacy engine | `/gpt/prompt` without `harness` answers 409 `history-on-durable-engine` for a history that has a `conversationId`. |
 | `GptHistory.conversationId` | ObjectId, sparse index. A history with it runs on the harness; the legacy engine ignores it. |
@@ -1401,7 +1405,7 @@ model provider on its first turn.
 `projectGptHistory` keeps `GptHistory.prompts` a projection of the transcript. Per commit it
 `$push`es only the rows that commit adds (`{type, text, status, model, traceId, streamId}`), in the
 commit's transaction, so a rating or read position keeps its index. Compaction boundaries and
-recorded system prompts are never projected. Tool calls and results are not projected yet.
+recorded system prompts are never projected. Tool calls and results are shown through `{toolCall}` and `{toolResult}` frames, not as `prompts` rows.
 
 ## The agent turn task
 

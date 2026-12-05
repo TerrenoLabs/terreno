@@ -614,3 +614,12 @@ appends only the rows a commit adds and skips boundaries and recorded system pro
 indexes (ratings, scroll positions) stay stable when the model's history is compacted. The reply
 streams from the conversation's event log, so a turn does not depend on the HTTP connection that
 started it. API: [Chat on the harness](../reference/ai-harness.md#chat-on-the-harness).
+
+### Why a chat survives a restart or a second device
+
+The turn is a harness task and its frames come from the conversation's event log, so a crash
+mid-reply resumes on a fresh runner and a client that reconnects with `Last-Event-ID` gets the
+rest once. Every client reads the same log, so a second browser opened mid-reply shows the same
+streaming text. `{view}` frames (opt-in by header) let a client render from one reducer instead
+of rebuilding state from frames. Sending while a turn runs queues on the conversation, and
+`interrupt` aborts the active turn through `harness.abort`, which reaches another instance.

@@ -1,0 +1,5 @@
+---
+category: Added
+---
+
+`@terreno/ai`: `AiApp({harness})` / `addGptRoutes({harness})` runs `POST /gpt/prompt` on the durable harness. A reply survives a backend restart and resumes from any instance with `Last-Event-ID`. `GptHistory.prompts` becomes a projection of the transcript (`projectGptHistory`, via the new `commitWriters` option on `Harness.open`), with host tools, MCP tools, attachments, asks, `interrupt: true`, server-side queueing, `POST /gpt/histories/:id/abort`, and opt-in `{view}` frames (`x-terreno-chat-view: 1`). `GptHistory.conversationId` links a chat to its conversation; `migrateGptHistoriesToHarness` (`@terreno/ai/migrations/gptHistoryToHarness`) moves existing chats, and an unmigrated chat migrates on its first prompt. `createRequestTools` is not supported with a harness; use `createConversationTools`. The legacy engine answers 409 `history-on-durable-engine` for a migrated chat. `@terreno/syncdb/react`: new `useGptConversation` hook. The default engine is unchanged unless you pass `harness`.

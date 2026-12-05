@@ -5,13 +5,13 @@ audience: user
 platforms: [web, ios, android]
 questions:
   - How do I ask the AI a question?
-  - How do I start, rename, or delete a chat?
-  - Can I attach a file to a chat?
+  - How do I start, rename, or delete a chat, or attach a file?
   - How do I rate an answer?
-  - Can I type, or stop an answer and send something new, while the assistant is answering?
+  - What happens to an answer if I refresh the page or lose my connection?
+  - Can I open the same chat on two devices, or type while the assistant is answering?
 screens: [example-frontend/app/(tabs)/ai.tsx]
 added: user-guide-backfill
-updated: gpt-chat-steering
+updated: durable-gpt-chat
 ---
 
 # Chat with the AI assistant
@@ -54,6 +54,15 @@ To change course right away, type your message and tap **Send now** (next to **Q
 answer stops, the assistant keeps what it had written with **Stopped** under it, and your
 message (plus anything queued) goes out at once as the next turn. The assistant sees the
 stopped answer, so you can say what to change.
+
+### Refreshing and other devices
+
+If you refresh the page, close the tab, or lose your connection while the assistant is
+answering, the answer keeps being written. Reopen the chat and the rest of the answer appears
+where it left off, with nothing repeated.
+
+You can open the same chat on a second device or browser window. Both show the same answer as
+it is written, and a message sent from one appears on the other.
 
 ## Intended use
 

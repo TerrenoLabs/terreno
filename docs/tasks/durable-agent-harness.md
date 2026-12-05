@@ -174,9 +174,9 @@ Each 3.x task: Blocked by 1.12; Docs: reference + explanation sections; Acceptan
 Detailed plan: [durable-agent-harness-durable-chat.md](../implementationPlans/durable-agent-harness-durable-chat.md) (one PR; `/gpt/*` kept as a facade, decided 2026-12-02; 4.3's hook is `useGptConversation` in `@terreno/syncdb`, since rtk was removed in Terreno 58).
 
 - [x] **Task 4.0**: Human gate — `GptHistory` migration strategy → **one-shot migration** script at deploy (decided 2026-10-02)
-- [ ] **Task 4.1**: `/gpt/prompt` on the harness; history mapping
-- [ ] **Task 4.2**: Steering, foreground/background abort, `viewState` over SSE
-- [ ] **Task 4.3**: `useGptConversation` hook in `@terreno/syncdb/react`; example-frontend keeps #1781's Queue and Send now
+- [x] **Task 4.1**: `/gpt/prompt` on the harness; history mapping
+- [x] **Task 4.2**: Steering, foreground/background abort, `viewState` over SSE
+- [x] **Task 4.3**: `useGptConversation` hook in `@terreno/syncdb/react`; example-frontend keeps #1781's Queue and Send now
 
 Acceptance: kill backend mid-chat, reconnect resumes; two browsers see the same view (Playwright, screenshots).
 

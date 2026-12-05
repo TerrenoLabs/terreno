@@ -1,3 +1,4 @@
+import {ASK_KINDS} from "@terreno/blocks";
 import type mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
@@ -25,6 +26,31 @@ const contentPartOf = (part: HarnessFilePart): MessageContentPart => {
   };
 };
 
+/**
+ * The `ask` marker of a tool-call row that is an ask tool (`ask_<kind>`), or undefined for any
+ * other tool: the chat shows the row as an ask control. An ask with no result yet is pending;
+ * one whose result is a `cancel` is cancelled; otherwise it is answered.
+ */
+const askMarkerOf = ({
+  results,
+  toolCallId,
+  toolName,
+}: {
+  results: ReadonlyMap<string, unknown>;
+  toolCallId: string;
+  toolName: string;
+}): GptHistoryPrompt["ask"] => {
+  const kind = ASK_KINDS.find((candidate) => `ask_${candidate}` === toolName);
+  if (!kind) {
+    return undefined;
+  }
+  if (!results.has(toolCallId)) {
+    return {kind, status: "pending"};
+  }
+  const output = results.get(toolCallId) as {action?: string} | undefined;
+  return {kind, status: output?.action === "cancel" ? "cancelled" : "answered"};
+};
+
 interface ProjectOptions {
   messages: ReadonlyArray<HarnessMessageDocument>;
   model?: string;
@@ -38,6 +64,14 @@ interface ProjectOptions {
  */
 const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[] => {
   const rows: GptHistoryPrompt[] = [];
+  const results = new Map<string, unknown>();
+  for (const message of messages) {
+    for (const part of message.parts) {
+      if (part.type === "tool-result") {
+        results.set(part.toolCallId, part.output);
+      }
+    }
+  }
   for (const message of [...messages].sort((a, b) => a.seq - b.seq)) {
     const text = textOf(message);
     if (message.role === "user" && text) {
@@ -82,8 +116,14 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
     }
     for (const part of message.parts) {
       if (part.type === "tool-call") {
+        const ask = askMarkerOf({
+          results,
+          toolCallId: part.toolCallId,
+          toolName: part.toolName,
+        });
         rows.push({
           args: (part.input ?? {}) as Record<string, unknown>,
+          ...(ask ? {ask} : {}),
           text: `Tool call: ${part.toolName}`,
           toolCallId: part.toolCallId,
           toolName: part.toolName,
@@ -148,6 +188,40 @@ export const projectGptHistory: HarnessCommitWriter = async ({
   const rows = rowsFor({messages, model: conversation?.agent?.model?.modelId, traceIds});
   if (rows.length === 0) {
     return;
+  }
+  // An ask asked in an earlier commit is answered by a result in this one: settle its row.
+  const settled = new Set(
+    rows.filter((row) => row.type === "tool-call").map((row) => row.toolCallId)
+  );
+  for (const message of messages) {
+    for (const part of message.parts) {
+      if (part.type !== "tool-result" || settled.has(part.toolCallId)) {
+        continue;
+      }
+      const isAsk = ASK_KINDS.some((kind) => `ask_${kind}` === part.toolName);
+      if (!isAsk) {
+        continue;
+      }
+      const output = part.output as {action?: string} | undefined;
+      await GptHistory.updateOne(
+        {_id: history._id},
+        {
+          $set: {
+            "prompts.$[row].ask.status": output?.action === "cancel" ? "cancelled" : "answered",
+          },
+        },
+        {
+          arrayFilters: [
+            {
+              "row.ask.status": "pending",
+              "row.toolCallId": part.toolCallId,
+              "row.type": "tool-call",
+            },
+          ],
+          session,
+        }
+      );
+    }
   }
   await GptHistory.updateOne({_id: history._id}, {$push: {prompts: {$each: rows}}}, {session});
 };

@@ -885,7 +885,9 @@ export const addAiRoutes = (
     systemPromptName: "chat-assistant",
     toolChoice: "auto",
     tools: getDemoTools() as unknown as GptRouteOptions["tools"],
-    uiBlocks: exampleUiBlocksOptions,
+    // The deterministic chat model answers in plain text, which block validation would "repair"
+    // through the scripted demo agent; its runs leave blocks off.
+    uiBlocks: process.env.CHAT_DEMO_MODEL === "true" ? undefined : exampleUiBlocksOptions,
   };
   addGptHistoryRoutes(router, {...options, chat});
   addGptRoutes(router, chat);

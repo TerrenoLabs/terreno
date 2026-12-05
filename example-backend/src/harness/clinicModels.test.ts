@@ -54,4 +54,10 @@ describe("clinic summarizer models", () => {
       })
     );
   });
+
+  it("gives a chat request that names its own model on the demo provider the chat model", () => {
+    expect(modelLabel(resolveExampleModel({modelId: "gemini-3.8-flash", provider: "demo"}))).toBe(
+      "demo/chat-demo"
+    );
+  });
 });

@@ -42,7 +42,9 @@ export const clinicSummarizerModels = (): {
  * throws, which fails the turn with `Model ... could not be resolved`.
  */
 export const resolveExampleModel: HarnessModelResolver = (ref, context): LanguageModel => {
-  if (ref.provider === CHAT_DEMO_MODEL.provider && ref.modelId === CHAT_DEMO_MODEL.modelId) {
+  // A chat request that names its own model id (the chat screen sends one) on the demo
+  // provider still gets the deterministic chat model; only the summarizer id gets its own.
+  if (ref.provider === CHAT_DEMO_MODEL.provider && ref.modelId !== CLINIC_DEMO_MODEL.modelId) {
     return createChatDemoModel();
   }
   if (ref.provider === CLINIC_DEMO_MODEL.provider) {

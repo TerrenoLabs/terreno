@@ -166,7 +166,9 @@ const requestForId = ({
 }): express.Request => {
   const request = req ?? stubRequest(user);
   // Over HTTP `/sync/mutate`, params is an empty object, so the id is missing there too.
-  if (request.params?.id === undefined) {
+  // An MCP stub request keeps its own empty `params`: its hooks get the id another way.
+  const isMcp = (request as {isMCPRequest?: boolean}).isMCPRequest === true;
+  if (!isMcp && request.params?.id === undefined) {
     request.params = {...request.params, id};
   }
   return request;

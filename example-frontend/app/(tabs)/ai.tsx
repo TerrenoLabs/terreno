@@ -171,7 +171,16 @@ const AiScreen: React.FC = () => {
     headers: geminiApiKey ? {"x-ai-api-key": geminiApiKey} : undefined,
     historyId: currentHistoryId,
   });
-  const {isStreaming, view: conversationView} = conversation;
+  // The hook returns a new object every render; effects and callbacks depend on its stable members.
+  const {
+    answerAsk: answerConversationAsk,
+    error: conversationError,
+    isStreaming,
+    reconnect: reconnectConversation,
+    reset: resetConversation,
+    send: sendConversation,
+    view: conversationView,
+  } = conversation;
   const currentMessages = useMemo((): GPTChatMessage[] => {
     const messages = conversationView ? mapViewToChat(conversationView) : [];
     return [
@@ -271,14 +280,14 @@ const AiScreen: React.FC = () => {
   /** Points the hook at another chat and clears what the screen layered on the last one. */
   const switchConversation = useCallback(
     (historyId: string | undefined, saved?: GptHistory): void => {
-      conversation.reset(historyId, saved ? seedFromHistory(saved) : undefined);
+      resetConversation(historyId, saved ? seedFromHistory(saved) : undefined);
       setRatingEdits({});
       setNotices([]);
       setAskErrors({});
       setLastTurnFailed(false);
       setCurrentHistoryId(historyId);
     },
-    [conversation]
+    [resetConversation]
   );
 
   const handleSelectHistory = useCallback(
@@ -291,10 +300,10 @@ const AiScreen: React.FC = () => {
       switchConversation(id, row);
       // A reply still being written (this device reloaded, or another device runs it) streams in.
       if (row.prompts.at(-1)?.status === "streaming") {
-        void conversation.reconnect();
+        void reconnectConversation();
       }
     },
-    [conversation, historyRows, switchConversation]
+    [historyRows, reconnectConversation, switchConversation]
   );
 
   const handleCreateHistory = useCallback(() => {
@@ -478,19 +487,19 @@ const AiScreen: React.FC = () => {
           method: "GET",
           url: `/gpt/histories/${encodeURIComponent(historyId)}`,
         });
-        conversation.reset(historyId, seedFromHistory(history));
+        resetConversation(historyId, seedFromHistory(history));
         setRatingEdits({});
       } catch (err) {
         console.warn("Could not reload the conversation:", err);
       }
     },
-    [apiClient, conversation]
+    [apiClient, resetConversation]
   );
 
   // Turns a failed request into what the chat shows: inline answer errors, the stale-ask notice,
   // or an assistant row, as the screen did before the hook carried the stream.
   useEffect(() => {
-    const failure = conversation.error;
+    const failure = conversationError;
     if (!failure) {
       return;
     }
@@ -532,7 +541,7 @@ const AiScreen: React.FC = () => {
       console.error("Error sending prompt:", failure);
     }
     setNotices((prev) => [...prev, {content, role: "assistant"}]);
-  }, [conversation.error, currentHistoryId, syncConversation]);
+  }, [conversationError, currentHistoryId, syncConversation]);
 
   // Follow the chat the server saved a new conversation as.
   useEffect(() => {
@@ -562,13 +571,13 @@ const AiScreen: React.FC = () => {
           };
         })
       );
-      await conversation.send({
+      await sendConversation({
         attachments: apiAttachments.length > 0 ? apiAttachments : undefined,
         interrupt,
         prompt,
       });
     },
-    [attachments, conversation, fileUploadsEnabled]
+    [attachments, fileUploadsEnabled, sendConversation]
   );
 
   const handleSubmit = useCallback(
@@ -591,9 +600,9 @@ const AiScreen: React.FC = () => {
       setLastTurnFailed(false);
       setNotices([]);
       lastActionRef.current = {kind: "answer", toolCallId};
-      await conversation.answerAsk({...response, toolCallId});
+      await answerConversationAsk({...response, toolCallId});
     },
-    [conversation]
+    [answerConversationAsk]
   );
 
   const handleBlockAction = useCallback((event: BlockChatEvent): void => {

@@ -1,4 +1,13 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
 import {SyncApp, TerrenoApp} from "@terreno/api";
 import {expectAPIError} from "@terreno/test";
 import type {LanguageModel} from "ai";
@@ -33,7 +42,11 @@ import {
   terrenoUserModel,
 } from "../tests/helpers";
 import type {GptRouteOptions} from "../types";
-import {migrateGptHistoriesToHarness, migrateGptHistory} from "./gptHistoryToHarness";
+import {
+  migrateGptHistoriesToHarness,
+  migrateGptHistory,
+  revertGptHistoryMigration,
+} from "./gptHistoryToHarness";
 
 setDefaultTimeout(30_000);
 
@@ -615,6 +628,84 @@ describe("GptHistory to harness migration", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.data.conversationId).toBe(String(conversationId));
+    });
+  });
+  describe("edge cases and revert", () => {
+    it("reports not migrated for a history id that does not exist", async () => {
+      const session = await mongoose.startSession();
+      try {
+        const result = await migrateGptHistory({
+          historyId: new mongoose.Types.ObjectId(),
+          session,
+        });
+        expect(result).toEqual({isMigrated: false});
+      } finally {
+        await session.endSession();
+      }
+    });
+
+    it("counts a history whose transaction fails and keeps going", async () => {
+      await createHistory(TEXT_PROMPTS);
+      const spy = spyOn(mongoose.connection, "transaction").mockRejectedValue(new Error("boom"));
+      try {
+        const result = await migrateGptHistoriesToHarness({
+          db: mongoose.connection.db as never,
+          dryRun: false,
+        });
+        expect(result).toEqual({dryRun: false, failed: 1, migrated: 0});
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("revert dry run counts an untouched conversation and keeps it", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateGptHistoriesToHarness({
+        db: mongoose.connection.db as never,
+        dryRun: false,
+      });
+
+      const result = await revertGptHistoryMigration({dryRun: true});
+
+      expect(result).toEqual({dryRun: true, kept: 0, reverted: 1});
+      expect(await ConversationModel.countDocuments({})).toBe(1);
+      expect(await conversationIdOf(historyId)).toBeDefined();
+    });
+
+    it("revert deletes untouched conversations and keeps one with a later message", async () => {
+      const untouched = await createHistory(TEXT_PROMPTS);
+      const touched = await createHistory(TOOL_PROMPTS);
+      await migrateGptHistoriesToHarness({
+        db: mongoose.connection.db as never,
+        dryRun: false,
+      });
+      const touchedConversation = await conversationIdOf(touched);
+      await MessageModel.create({
+        conversationId: touchedConversation,
+        parts: [{text: "later", type: "text"}],
+        role: "user",
+        seq: 99,
+      });
+
+      const result = await revertGptHistoryMigration({dryRun: false});
+
+      expect(result).toEqual({dryRun: false, kept: 1, reverted: 1});
+      expect(await conversationIdOf(untouched)).toBeUndefined();
+      expect(String(await conversationIdOf(touched))).toBe(String(touchedConversation));
+    });
+
+    it("revert keeps a conversation whose seq moved past the migrated rows", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateGptHistoriesToHarness({
+        db: mongoose.connection.db as never,
+        dryRun: false,
+      });
+      await ConversationModel.updateMany({}, {$inc: {seq: 5}});
+
+      const result = await revertGptHistoryMigration({dryRun: false});
+
+      expect(result.kept).toBe(1);
+      expect(await conversationIdOf(historyId)).toBeDefined();
     });
   });
 });

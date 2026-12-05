@@ -157,4 +157,77 @@ describe("projectGptHistory", () => {
 
     expect(await projectedRows(historyId)).toEqual([]);
   });
+  it("marks an ask tool call as an ask row, pending until its result commits", async () => {
+    const {conversationId, historyId} = await seedHistory();
+    const call = {
+      input: {prompt: "Pick"},
+      toolCallId: "c1",
+      toolName: "ask_choice",
+      type: "tool-call",
+    };
+    await commit({
+      conversationId,
+      messages: [
+        {parts: text("choose"), role: "user", seq: 1},
+        {
+          parts: [call, {input: {}, toolCallId: "c2", toolName: "todoStats", type: "tool-call"}],
+          role: "assistant",
+          seq: 2,
+        },
+      ],
+    });
+    const asks = async (): Promise<unknown[]> =>
+      ((await GptHistory.findById(historyId))?.prompts ?? [])
+        .filter((row) => row.type === "tool-call")
+        .map((row) => (row.ask ? {kind: row.ask.kind, status: row.ask.status} : null));
+    expect(await asks()).toEqual([{kind: "choice", status: "pending"}, null]);
+
+    await commit({
+      conversationId,
+      messages: [
+        {
+          parts: [
+            {
+              output: {action: "accept"},
+              toolCallId: "c1",
+              toolName: "ask_choice",
+              type: "tool-result",
+            },
+          ],
+          role: "tool",
+          seq: 3,
+        },
+      ],
+    });
+    expect(await asks()).toEqual([{kind: "choice", status: "answered"}, null]);
+  });
+
+  it("marks an ask answered in the same commit, or cancelled by a cancel result", async () => {
+    const {conversationId, historyId} = await seedHistory();
+    await commit({
+      conversationId,
+      messages: [
+        {parts: text("go"), role: "user", seq: 1},
+        {
+          parts: [{input: {}, toolCallId: "c1", toolName: "ask_confirm", type: "tool-call"}],
+          role: "assistant",
+          seq: 2,
+        },
+        {
+          parts: [
+            {
+              output: {action: "cancel"},
+              toolCallId: "c1",
+              toolName: "ask_confirm",
+              type: "tool-result",
+            },
+          ],
+          role: "tool",
+          seq: 3,
+        },
+      ],
+    });
+    const row = (await GptHistory.findById(historyId))?.prompts.find((r) => r.type === "tool-call");
+    expect(row?.ask).toMatchObject({kind: "confirm", status: "cancelled"});
+  });
 });

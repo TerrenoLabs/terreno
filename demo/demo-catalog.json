@@ -1690,6 +1690,13 @@
           "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\""
         },
         {
+          "id": "GPTChat / Steering",
+          "name": "Steering",
+          "showInDemo": true,
+          "stability": "exclude",
+          "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\""
+        },
+        {
           "id": "GPTChat / ToolRows",
           "name": "ToolRows",
           "showInDemo": true,

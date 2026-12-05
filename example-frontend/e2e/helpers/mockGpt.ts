@@ -98,6 +98,40 @@ export const mockGptTurns = async (
   return requests;
 };
 
+export interface HeldGptStream {
+  /**
+   * Fulfills the newest `/gpt/prompt` request with `events`. Until then the app stays in its
+   * streaming state. A request the app aborted (Send now) is never released.
+   */
+  release: (events: SseEvent[]) => Promise<void>;
+  /** Every `/gpt/prompt` request body, in order, recorded as each request arrives. */
+  requests: Array<Record<string, unknown>>;
+}
+
+/**
+ * Mocks `/gpt/prompt` with replies the test releases: each request is recorded and held open, so
+ * the reply keeps streaming until `release` fulfills it with SSE events.
+ */
+export const holdGptStream = async (page: Page): Promise<HeldGptStream> => {
+  const requests: Array<Record<string, unknown>> = [];
+  let newest: Route | undefined;
+  await page.route(`${API_URL}/gpt/prompt`, (route) => {
+    requests.push((route.request().postDataJSON() ?? {}) as Record<string, unknown>);
+    newest = route;
+  });
+  return {
+    release: async (events): Promise<void> => {
+      const route = newest;
+      if (!route) {
+        throw new Error("No held /gpt/prompt request to release");
+      }
+      newest = undefined;
+      await fulfillSse(route, events);
+    },
+    requests,
+  };
+};
+
 /** The `{ask}` event payload, as the server streams it. */
 export interface MockAsk {
   input: Record<string, unknown>;

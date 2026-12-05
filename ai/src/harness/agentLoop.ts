@@ -34,6 +34,7 @@ import type {
   HarnessMessageDocument,
   HarnessMessagePart,
   HarnessModelResolver,
+  HarnessPendingToolCall,
   HarnessQueuedSubmission,
   HarnessReplayPolicy,
   HarnessSystemPromptPart,
@@ -102,9 +103,11 @@ export interface AgentLoopContext {
 
 export interface AgentTurnInput {
   conversationId: string;
+  /** An approved tool call the turn runs first, before its first model request. */
+  resume?: PendingToolCall;
 }
 
-interface PendingToolCall {
+export interface PendingToolCall {
   input: unknown;
   toolCallId: string;
   toolName: string;
@@ -669,6 +672,24 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     );
   };
 
+  /** Ends the turn on a call that waits for the client, recording the call on the conversation. */
+  const releaseWithPending =
+    (pending: HarnessPendingToolCall): HarnessCommitWrites =>
+    async ({session, task}) => {
+      await models.conversation.updateOne(
+        {
+          _id: (task.input as AgentTurnInput).conversationId,
+          activeTurnTaskId: task._id,
+          status: "busy",
+        },
+        {
+          $set: {pendingToolCall: {...pending, turnTaskId: task._id}, status: "idle"},
+          $unset: {activeTurnTaskId: 1},
+        },
+        {session}
+      );
+    };
+
   /** Extensions a conversation uses, from its snapshot. */
   const conversationExtensions = (
     conversation: HarnessConversationDocument
@@ -725,6 +746,11 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       await fail(`Unknown tool "${toolName}"`);
       return;
     }
+    const run = tool.execute;
+    if (!run) {
+      await fail(`Tool "${toolName}" runs on the client and has no server execute`);
+      return;
+    }
     const parsed = tool.parameters.safeParse(input);
     if (!parsed.success) {
       await fail(`Invalid arguments for tool "${toolName}": ${parsed.error.message}`);
@@ -756,7 +782,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       let returned: unknown;
       try {
         // `args.data` was parsed by this tool's own `parameters`, which match its `execute` args.
-        returned = await tool.execute(args.data as never, {
+        returned = await run(args.data as never, {
           conversationId,
           doc: stager.doc,
           env: rt.env,
@@ -1216,8 +1242,29 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     } catch {
       available = undefined;
     }
+    // The first call that waits on the client ends the turn after the step's other calls
+    // finish; later waiting calls get their tool's `supersededResult` and never run.
+    const waitingKind = (call: PendingToolCall): HarnessPendingToolCall["kind"] | undefined => {
+      const declared = available?.get(call.toolName);
+      // The client approved this call, so it runs now.
+      if (!declared || task.input.resume?.toolCallId === call.toolCallId) {
+        return undefined;
+      }
+      if (!declared.execute) {
+        return "client";
+      }
+      return declared.needsApproval ? "approval" : undefined;
+    };
+    const firstWaitingIndex = toolCalls.findIndex((call) => waitingKind(call) !== undefined);
+    const waitingCall = firstWaitingIndex >= 0 ? toolCalls[firstWaitingIndex] : undefined;
+    const waitingTool = waitingCall ? available?.get(waitingCall.toolName) : undefined;
+    const runCalls = toolCalls.filter((call) => waitingKind(call) === undefined);
+    const supersededCalls = toolCalls.filter(
+      (call, index) => waitingKind(call) !== undefined && index !== firstWaitingIndex
+    );
+
     const ids: string[] = [];
-    for (const [index, call] of toolCalls.entries()) {
+    for (const [index, call] of runCalls.entries()) {
       const declared = available?.get(call.toolName);
       ids.push(
         await rt.createTask(
@@ -1239,7 +1286,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     }
     const outcomes = await rt.waitForTasks(ids);
 
-    const results = toolCalls.map((call, index): HarnessToolResultPart => {
+    const runResults = runCalls.map((call, index): HarnessToolResultPart => {
       const outcome = outcomes[index] as HarnessChildOutcome;
       const isError = outcome.status !== "completed";
       return {
@@ -1252,6 +1299,20 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         type: "tool-result",
       };
     });
+    const supersededResults = supersededCalls.map((call): HarnessToolResultPart => {
+      const declared = available?.get(call.toolName);
+      const hasResult = declared?.supersededResult !== undefined;
+      return {
+        isError: !hasResult,
+        output: hasResult
+          ? toJsonValue(declared.supersededResult)
+          : "Not run: another tool call is waiting for the client",
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        type: "tool-result",
+      };
+    });
+    const results = [...runResults, ...supersededResults];
 
     const writes: HarnessCommitWrites = async ({session, task: turn}) => {
       if (results.length === 0) {
@@ -1301,6 +1362,22 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     };
 
     const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;
+    if (waitingCall && waitingTool) {
+      const release = releaseWithPending({
+        input: waitingCall.input,
+        kind: waitingKind(waitingCall) ?? "client",
+        toolCallId: waitingCall.toolCallId,
+        toolName: waitingCall.toolName,
+      });
+      await commit(
+        {terminal: {result: {finishReason: "client-tool", steps: step, text}, status: "completed"}},
+        async (writeContext) => {
+          await writes(writeContext);
+          await release(writeContext);
+        }
+      );
+      return;
+    }
     const notes = outcomes
       .map((outcome) => (outcome as HarnessChildOutcome).result as AgentToolResult | undefined)
       .map((result) => result?.handoff)
@@ -1363,7 +1440,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         turnTaskId: task.id,
       });
     },
-    initial: () => ({phase: "request", state: {step: 0, text: ""}}),
+    initial: (input) =>
+      input.resume
+        ? {phase: "tools", state: {step: 0, text: "", toolCalls: [input.resume]}}
+        : {phase: "request", state: {step: 0, text: ""}},
     name: AGENT_TURN_TASK_NAME,
     phases: {
       // A model request has no side effect, so an interrupted one is simply re-requested.

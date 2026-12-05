@@ -12,7 +12,7 @@ const run = async (tools: Record<string, Tool>, name: string, args: unknown): Pr
   if (!found) {
     return expect.unreachable(`No tool ${name}`);
   }
-  return found.execute(args as never, api);
+  return found.execute?.(args as never, api);
 };
 
 describe("toHarnessTools", () => {

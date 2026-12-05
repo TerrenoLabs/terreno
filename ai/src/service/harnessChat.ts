@@ -1,9 +1,11 @@
 import {randomUUID} from "node:crypto";
-import {APIError} from "@terreno/api";
+import {APIError, isAPIError} from "@terreno/api";
+import type {AskResponse} from "@terreno/blocks";
 import type express from "express";
 import {Duration} from "luxon";
 import mongoose from "mongoose";
 
+import {HARNESS_ERRORS} from "../harness/errors";
 import type {HarnessConversationHandle} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
@@ -12,17 +14,31 @@ import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
 import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
 import {GPT_CHAT_AGENT_NAME, HARNESS_EVENT_TYPES, type HarnessFilePart} from "../types/harness";
+import {resolveAskKinds} from "./asks";
 import {
+  type AskAnswer,
   buildAttachmentParts,
   type ChatTurnEvent,
   type ChatTurnSink,
   generateTitle,
   loadHistory,
+  parseAskAnswer,
   resolveAiService,
   saveTitle,
+  staleAskError,
   validateAttachments,
 } from "./chatTurn";
 import {assertFileUploadsEnabled} from "./fileUploadsGate";
+import {
+  askOfPendingCall,
+  assertValidAnswer,
+  cancelResultOf,
+  clearPendingAsk,
+  type HarnessAsk,
+  loadPendingCall,
+  toolResultOfAnswer,
+  writePendingAsk,
+} from "./harnessChatAsks";
 
 export {GPT_CHAT_AGENT_NAME};
 
@@ -36,7 +52,7 @@ const sleep = (duration: Duration): Promise<void> =>
 
 interface TurnEventPayload {
   args?: unknown;
-  outcome?: {error?: string; result?: {value?: unknown}; status?: string};
+  outcome?: {error?: string; result?: {finishReason?: string; value?: unknown}; status?: string};
   requestKey?: string;
   status?: string;
   text?: string;
@@ -246,22 +262,48 @@ const resolveChat = async ({
 const hasAttachments = (body: Record<string, unknown>): boolean =>
   Array.isArray(body.attachments) && body.attachments.length > 0;
 
-const assertSupportedBody = (body: Record<string, unknown>): string => {
+interface SupportedBody {
+  /** The user's answer to the pending ask, sent instead of a prompt. */
+  answer?: AskAnswer;
+  prompt?: string;
+}
+
+const assertSupportedBody = ({
+  body,
+  options,
+}: {
+  body: Record<string, unknown>;
+  options: GptRouteOptions;
+}): SupportedBody => {
   if (body.askResponse !== undefined && hasAttachments(body)) {
     throw new APIError({status: 400, title: "attachments cannot be sent with askResponse"});
   }
-  if (typeof body.prompt !== "string" || !body.prompt.trim()) {
-    throw new APIError({status: 400, title: "prompt is required"});
-  }
-  const unsupported = ["askResponse", "interrupt"].filter((field) => body[field] !== undefined);
-  if (unsupported.length > 0) {
+  if (body.interrupt !== undefined) {
     throw new APIError({
-      detail: `${unsupported.join(", ")} not supported on the durable engine yet.`,
+      detail: "interrupt not supported on the durable engine yet.",
       status: 400,
       title: "Unsupported on the durable engine",
     });
   }
-  return body.prompt;
+  const hasPrompt = typeof body.prompt === "string" && body.prompt.trim().length > 0;
+  const isAnswer =
+    resolveAskKinds(options.asks).length > 0 &&
+    body.askResponse !== undefined &&
+    body.askResponse !== null;
+  if (!isAnswer) {
+    if (!hasPrompt) {
+      throw new APIError({status: 400, title: "prompt is required"});
+    }
+    return {prompt: body.prompt as string};
+  }
+  const answer = parseAskAnswer(body.askResponse);
+  if (typeof body.prompt === "string" && body.prompt.length > 0) {
+    throw new APIError({status: 400, title: "Send either prompt or askResponse, not both"});
+  }
+  if (!body.historyId) {
+    throw new APIError({status: 400, title: "historyId is required with askResponse"});
+  }
+  return {answer};
 };
 
 /**
@@ -327,6 +369,122 @@ const replyTextOf = async ({
     .join("");
 };
 
+interface ResumedTurn {
+  /** Frames that open the stream: `{askResolved}` and an approval's denied `{toolResult}`. */
+  frames: ChatTurnEvent[];
+  turn: Awaited<ReturnType<HarnessConversationHandle["answerClientTool"]>>;
+}
+
+/**
+ * Resolves the client-side call the conversation waits on and starts the turn that follows:
+ * with the user's answer, or, for a new prompt, with a `user_sent_message` cancel and the
+ * prompt as the next message. Returns undefined when nothing waits, so the prompt is submitted.
+ */
+const resumePendingCall = async ({
+  answer,
+  attachments,
+  conversation,
+  historyId,
+  options,
+  prompt,
+  requestId,
+}: {
+  answer: AskAnswer | undefined;
+  attachments: HarnessFilePart[];
+  conversation: HarnessConversationHandle;
+  historyId: mongoose.Types.ObjectId;
+  options: GptRouteOptions;
+  prompt: string | undefined;
+  requestId: string;
+}): Promise<ResumedTurn | undefined> => {
+  const pending = await loadPendingCall(conversation.document._id);
+  if (answer) {
+    const ask =
+      pending?.toolCallId === answer.toolCallId ? askOfPendingCall({options, pending}) : undefined;
+    if (!pending || !ask) {
+      throw staleAskError(answer.toolCallId);
+    }
+    assertValidAnswer({ask, response: answer.response});
+    const response = answer.response as AskResponse;
+    const result = toolResultOfAnswer({answer: response, pending});
+    const turn = await answerPendingCall({
+      conversation,
+      pending,
+      request: {requestId, result, toolCallId: pending.toolCallId},
+    });
+    await clearPendingAsk({historyId, toolCallId: pending.toolCallId});
+    const denied = result as {approved?: boolean; reason?: string};
+    return {
+      frames: [
+        {askResolved: {action: response.action, toolCallId: pending.toolCallId}},
+        ...(pending.kind === "approval" && denied.approved === false
+          ? [
+              {
+                toolResult: {
+                  result: denied,
+                  toolCallId: pending.toolCallId,
+                  toolName: pending.toolName,
+                },
+              },
+            ]
+          : []),
+      ],
+      turn,
+    };
+  }
+  if (!pending) {
+    return undefined;
+  }
+  try {
+    const turn = await answerPendingCall({
+      conversation,
+      pending,
+      request: {
+        attachments,
+        content: prompt,
+        requestId,
+        result: cancelResultOf(pending),
+        toolCallId: pending.toolCallId,
+      },
+    });
+    await clearPendingAsk({historyId, toolCallId: pending.toolCallId});
+    return {
+      frames: [{askResolved: {action: "cancel", toolCallId: pending.toolCallId}}],
+      turn,
+    };
+  } catch (error: unknown) {
+    // Another request answered the call first, so the prompt starts a turn of its own.
+    if (isAPIError(error) && error.code === HARNESS_ERRORS.clientToolNotPending.code) {
+      return undefined;
+    }
+    throw error;
+  }
+};
+
+/** `answerClientTool`, with a lost race reported as the 409 for an ask that is no longer pending. */
+const answerPendingCall = async ({
+  conversation,
+  pending,
+  request,
+}: {
+  conversation: HarnessConversationHandle;
+  pending: NonNullable<Awaited<ReturnType<typeof loadPendingCall>>>;
+  request: Parameters<HarnessConversationHandle["answerClientTool"]>[0];
+}): Promise<ResumedTurn["turn"]> => {
+  try {
+    return await conversation.answerClientTool(request);
+  } catch (error: unknown) {
+    if (
+      request.content === undefined &&
+      isAPIError(error) &&
+      error.code === HARNESS_ERRORS.clientToolNotPending.code
+    ) {
+      throw staleAskError(pending.toolCallId);
+    }
+    throw error;
+  }
+};
+
 /**
  * `/gpt/prompt` on the durable harness for a text turn: submit the prompt, then turn the
  * conversation's event log into the SSE frames the legacy engine sends (`started`, `text`,
@@ -346,7 +504,7 @@ export const runHarnessChatTurn = async ({
   req: express.Request;
   sink: ChatTurnSink;
 }): Promise<void> => {
-  const prompt = assertSupportedBody(body);
+  const {answer, prompt} = assertSupportedBody({body, options});
   const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
   const aiService = resolveAiService(req, options, body.model as string | undefined);
   const attachments = await prepareAttachments({body, options, req, userId});
@@ -355,11 +513,27 @@ export const runHarnessChatTurn = async ({
   const historyIdText = String(historyId);
   const requestId = req.header("x-request-id") || randomUUID();
 
+  // An answer or a prompt first resolves the call the conversation waits on. That starts the
+  // turn before the headers go out, so a stale or invalid answer is a status code, not a frame.
+  const resumed = await resumePendingCall({
+    answer,
+    attachments,
+    conversation,
+    historyId,
+    options,
+    prompt,
+    requestId,
+  });
+
   // Headers go out before the submit, so a commit that fails ends the stream with `{error}`.
   sink.open();
   let turnTaskId: string;
   try {
-    const turn = await conversation.submit({attachments, content: prompt, requestId});
+    for (const frame of resumed?.frames ?? []) {
+      sink.emit(frame);
+    }
+    const turn =
+      resumed?.turn ?? (await conversation.submit({attachments, content: prompt ?? "", requestId}));
     turnTaskId = String(turn._id);
   } catch (error: unknown) {
     if (isNew) {
@@ -452,14 +626,55 @@ export const runHarnessChatTurn = async ({
       if (payload.status === "failed") {
         sink.emit({error: payload.outcome?.error ?? "The reply failed"}, {id: event.seq});
       }
-      const title = await titleFor({aiService, historyId, options, prompt, reply, req});
-      sink.emit({done: true, historyId: historyIdText, ...(title ? {title} : {})}, {id: event.seq});
+      const pendingAsk =
+        payload.outcome?.result?.finishReason === "client-tool"
+          ? await recordPendingAsk({conversationId, historyId, options})
+          : undefined;
+      if (pendingAsk) {
+        sink.emit({ask: pendingAsk, historyId: historyIdText}, {id: event.seq});
+      }
+      const title = await titleFor({
+        aiService,
+        historyId,
+        options,
+        prompt: prompt ?? "",
+        reply,
+        req,
+      });
+      sink.emit(
+        {
+          done: true,
+          historyId: historyIdText,
+          ...(pendingAsk ? {pendingAsk: {toolCallId: pendingAsk.toolCallId}} : {}),
+          ...(title ? {title} : {}),
+        },
+        {id: event.seq}
+      );
       return;
     }
     if (page.length === 0) {
       await sleep(EVENT_POLL_INTERVAL);
     }
   }
+};
+
+/** Projects the call the finished turn waits on onto the history as `pendingAsk`. */
+const recordPendingAsk = async ({
+  conversationId,
+  historyId,
+  options,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+  options: GptRouteOptions;
+}): Promise<HarnessAsk | undefined> => {
+  const pending = await loadPendingCall(conversationId);
+  const ask = pending ? askOfPendingCall({options, pending}) : undefined;
+  if (!ask) {
+    return undefined;
+  }
+  await writePendingAsk({ask, historyId});
+  return ask;
 };
 
 /** The chat's title, generating one after the first reply. */

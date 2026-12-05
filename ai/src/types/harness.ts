@@ -628,13 +628,27 @@ export interface HarnessToolApi {
 
 export interface HarnessToolDefinitionInput<Args, Result> {
   description: string;
-  execute: (args: Args, api: HarnessToolApi) => Promise<Result>;
+  /**
+   * Runs the call on the server. A tool without `execute` is a client-side tool: the call
+   * ends the turn (`finishReason: "client-tool"`) and waits for `answerClientTool`.
+   */
+  execute?: (args: Args, api: HarnessToolApi) => Promise<Result>;
   /** Letters, digits, `_` and `-`, at most 64 characters (provider limit). */
   name: string;
+  /**
+   * With `execute`: the call pauses the turn like a client tool, and runs only once
+   * `answerClientTool` answers `{approved: true}`. Any other answer is the call's result.
+   */
+  needsApproval?: boolean;
   /** Zod schema for the arguments. Sent to the model and checked before `execute`. */
   parameters: z.ZodType<Args>;
   /** Default `never`: an interrupted call is reported to the model, not re-run. */
   replay?: HarnessReplayPolicy;
+  /**
+   * Result recorded for this tool's call when it is not the first call in a step that waits
+   * on the client; the model sees it instead of an answer. Default: an error string.
+   */
+  supersededResult?: unknown;
 }
 
 export interface HarnessToolDefinition<Args = unknown, Result = unknown>
@@ -977,6 +991,17 @@ export interface HarnessQueuedSubmission {
   whenBusy?: HarnessWhenBusy;
 }
 
+/** A tool call that ended a turn and waits for the client's answer. */
+export interface HarnessPendingToolCall {
+  input?: unknown;
+  /** `client`: the tool has no `execute`. `approval`: the tool runs once approved. */
+  kind: "approval" | "client";
+  toolCallId: string;
+  toolName: string;
+  /** The turn that made the call. */
+  turnTaskId?: mongoose.Types.ObjectId;
+}
+
 export interface HarnessConversationDocument extends mongoose.Document<mongoose.Types.ObjectId> {
   activeTurnTaskId?: mongoose.Types.ObjectId;
   /** The compaction task that holds this conversation's single compaction slot. */
@@ -993,6 +1018,8 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
   /** Which `rt.runAgent` call of the owning task created this subagent conversation. */
   ownerKey?: string;
   ownership: HarnessOwnership;
+  /** The client-side tool call the conversation waits on; cleared by `answerClientTool`. */
+  pendingToolCall?: HarnessPendingToolCall;
   /** Set on a fork: the conversation it reads by reference, up to and including `seq`. */
   parent?: {conversationId: mongoose.Types.ObjectId; seq: number};
   queued: HarnessQueuedSubmission[];
@@ -1045,9 +1072,10 @@ export type HarnessCommitWriter = (context: {
 export interface HarnessTurnResult {
   /**
    * `stop` when the model answered without tool calls; `max-steps` when the cap ended it;
-   * `handoff` when a tool reset the context and queued a fresh turn.
+   * `handoff` when a tool reset the context and queued a fresh turn; `client-tool` when the
+   * turn ended on a call that waits for `answerClientTool`.
    */
-  finishReason: "handoff" | "max-steps" | "stop";
+  finishReason: "client-tool" | "handoff" | "max-steps" | "stop";
   /** Parsed structured output, when the agent declares `output`. */
   output?: unknown;
   /** Model requests made in the turn. */
@@ -1062,6 +1090,18 @@ export interface HarnessSubmitOptions {
   content: string;
   /** Idempotency key: a repeated submit returns the turn task it started. */
   requestId: string;
+}
+
+export interface HarnessAnswerClientToolOptions {
+  /** Images and files that join the user message `content` adds. */
+  attachments?: HarnessFilePart[];
+  /** A user message recorded right after the answer, in the same new turn. */
+  content?: string;
+  /** Idempotency key: a repeated answer returns the turn task it started. */
+  requestId: string;
+  /** The tool's result; for an approval tool `{approved: boolean, reason?: string}`. */
+  result: unknown;
+  toolCallId: string;
 }
 
 export interface HarnessSendOptions extends HarnessSubmitOptions {

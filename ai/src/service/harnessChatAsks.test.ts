@@ -1,0 +1,561 @@
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  setDefaultTimeout,
+} from "bun:test";
+import {SyncApp, TerrenoApp} from "@terreno/api";
+import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
+import type express from "express";
+import supertest from "supertest";
+
+import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
+import {GptHistory} from "../models/gptHistory";
+import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {registerObsSpan} from "../observability/local/models/obsSpan";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {addGptRoutes} from "../routes/gpt";
+import {addGptHistoryRoutes} from "../routes/gptHistories";
+import {
+  type Agent,
+  createScriptedModel,
+  modelCall,
+  PLAN_ASK_CALL,
+  REGION_ASK_CALL,
+  type ScriptedModel,
+  TEAM_ANSWER,
+  textStep,
+  toolCallStep,
+} from "../tests/chatHarness";
+import {
+  authAsUser,
+  ensureTestUsers,
+  historyRouterOptions,
+  terrenoUserModel,
+} from "../tests/helpers";
+import type {GptRouteOptions} from "../types";
+import {AIService} from "./aiService";
+import {projectGptHistory} from "./gptProjection";
+import {askOfPendingCall, cancelResultOf} from "./harnessChatAsks";
+
+setDefaultTimeout(30_000);
+
+const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
+const LEASE_MS = 300;
+// Single-process tests use a long lease so a loaded machine cannot expire it mid-turn.
+const LONG_LEASE_MS = 5000;
+const HEARTBEAT_MS = 50;
+
+interface Frame {
+  data: Record<string, unknown>;
+}
+
+interface Streamed {
+  body: string;
+  frames: Frame[];
+  status: number;
+}
+
+const parseFrames = (body: string): Frame[] =>
+  body
+    .split("\n\n")
+    .filter((block) => block.includes("data: "))
+    .map((block) => {
+      const data = block.split("\n").find((line) => line.startsWith("data: "));
+      return {data: JSON.parse((data as string).slice("data: ".length)) as Record<string, unknown>};
+    });
+
+const collect = (
+  res: {on: (event: string, handler: (chunk: Buffer) => void) => void},
+  callback: (error: Error | null, body: string) => void
+): void => {
+  let body = "";
+  res.on("data", (chunk: Buffer) => {
+    body += chunk.toString();
+  });
+  res.on("end", () => callback(null, body));
+};
+
+const post = async (agent: Agent, body: Record<string, unknown>): Promise<Streamed> => {
+  const res = await agent
+    .post("/gpt/prompt")
+    .send(body)
+    .buffer(true)
+    .parse(collect as never);
+  const text = res.body as string;
+  const isStream = String(res.headers["content-type"]).includes("text/event-stream");
+  return {body: text, frames: isStream ? parseFrames(text) : [], status: res.status};
+};
+
+const kinds = (streamed: Streamed): string[] =>
+  streamed.frames.map((frame) => Object.keys(frame.data).find((key) => key !== "historyId") ?? "");
+
+const frameWith = (streamed: Streamed, key: string): Record<string, unknown> => {
+  const found = streamed.frames.find((frame) => key in frame.data);
+  if (!found) {
+    expect.unreachable(`No ${key} frame in ${streamed.body}`);
+  }
+  return found.data;
+};
+
+const asJson = (value: unknown): string => JSON.stringify(value);
+
+const CHAT_AGENT = defineAgent({
+  context: {compactionModel: MODEL_REF},
+  instructions: "You are a helpful chat agent.",
+  model: MODEL_REF,
+  name: "terreno.gpt.chat",
+});
+
+interface ProcessHandle {
+  die: () => void;
+  harness: Harness;
+}
+
+const processes: ProcessHandle[] = [];
+
+/** One simulated process sharing the test database; `die` freezes every lease renewal. */
+const openProcess = async ({
+  model,
+  ownerId = "process-1",
+  leaseMs = LONG_LEASE_MS,
+}: {
+  model: ScriptedModel;
+  ownerId?: string;
+  leaseMs?: number;
+}): Promise<ProcessHandle> => {
+  let isDead = false;
+  const harness = await Harness.open({
+    commitWriters: [projectGptHistory],
+    models: () => model as unknown as LanguageModel,
+    registry: [CHAT_AGENT],
+    runner: new InProcessRunner({
+      heartbeatInterval: {milliseconds: HEARTBEAT_MS},
+      leaseDuration: {milliseconds: leaseMs},
+      ownerId,
+      pollInterval: {milliseconds: 20},
+    }),
+    testHooks: {isHeartbeatSuspended: () => isDead},
+  } as unknown as Parameters<typeof Harness.open>[0]);
+  const handle = {
+    die: () => {
+      isDead = true;
+    },
+    harness,
+  };
+  processes.push(handle);
+  await harness.start();
+  return handle;
+};
+
+const buildApp = ({
+  harness,
+  model,
+  ...routeOptions
+}: {harness: Harness; model: ScriptedModel} & Partial<GptRouteOptions>): express.Application =>
+  new TerrenoApp({
+    configureApp: (router, options) => {
+      const chat = {
+        aiService: new AIService({model: model as unknown as LanguageModel}),
+        harness,
+        openApiOptions: options,
+        ...routeOptions,
+      } as GptRouteOptions;
+      addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
+      addGptRoutes(router, chat);
+    },
+    skipListen: true,
+    userModel: terrenoUserModel,
+  })
+    .register(new SyncApp())
+    .build();
+
+const ASK_CASES = [
+  {
+    answer: {action: "accept", content: {confirmed: true}},
+    call: {
+      input: {prompt: "Send the weekly report to the team now?"},
+      toolCallId: "call_confirm",
+      toolName: "ask_confirm",
+    },
+    kind: "confirm",
+  },
+  {
+    answer: {action: "accept", content: {changed: true, markdown: "# We're live (edited)"}},
+    call: {
+      input: {initial: "# We're live", prompt: "Edit the draft, then send it back."},
+      toolCallId: "call_markdown",
+      toolName: "ask_markdown",
+    },
+    kind: "markdown",
+  },
+  {
+    answer: {action: "accept", content: {values: {name: "Launch plan"}}},
+    call: {
+      input: {
+        fields: [{id: "name", label: "Project name", required: true, type: "text"}],
+        prompt: "What should I call the project?",
+      },
+      toolCallId: "call_form",
+      toolName: "ask_form",
+    },
+    kind: "form",
+  },
+  {
+    answer: {action: "decline"},
+    call: {
+      input: {accept: ["csv"], maxFiles: 1, prompt: "Send the export as a CSV file."},
+      toolCallId: "call_files",
+      toolName: "ask_files",
+    },
+    kind: "files",
+  },
+  {
+    answer: TEAM_ANSWER,
+    call: PLAN_ASK_CALL,
+    kind: "choice",
+  },
+];
+
+const DELETE_CALL = {
+  input: {scope: "completed"},
+  toolCallId: "call_delete",
+  toolName: "deleteCompletedTodos",
+};
+const APPROVE = {action: "accept", content: {confirmed: true}};
+const DENY = {action: "accept", content: {confirmed: false}};
+
+const hostTool = (execute: () => Promise<unknown>): Record<string, Tool> => ({
+  deleteCompletedTodos: tool({
+    description: "Delete the user's completed todos.",
+    execute,
+    inputSchema: jsonSchema<{scope: string}>({
+      properties: {scope: {type: "string"}},
+      type: "object",
+    }),
+    needsApproval: true,
+  }) as unknown as Tool,
+});
+
+const pendingAskOfHistory = async (
+  historyId: string
+): Promise<{toolCallId?: string} | undefined> => {
+  const history = await GptHistory.findById(historyId).lean();
+  return (history as unknown as {pendingAsk?: {toolCallId?: string}} | null)?.pendingAsk;
+};
+
+describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
+  const MessageModel = registerHarnessMessage();
+  const ConversationModel = registerHarnessConversation();
+  const TaskModel = registerHarnessTask();
+
+  beforeAll(async () => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+    await ensureTestUsers();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      MessageModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      TaskModel.deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(processes.splice(0).map(({harness}) => harness.stop()));
+  });
+
+  it.each(ASK_CASES)(
+    "round-trips an ask_$kind: {ask} then {done, pendingAsk}, then the answer resumes the turn",
+    async ({answer, call, kind}) => {
+      const model = createScriptedModel({steps: [toolCallStep(call), textStep("Thanks, got it.")]});
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+
+      const paused = await post(agent, {prompt: "Set up my workspace"});
+
+      expect(paused.status).toBe(200);
+      const sequence = kinds(paused);
+      expect(sequence.at(-2)).toBe("ask");
+      expect(sequence.at(-1)).toBe("done");
+      expect(sequence).not.toContain("toolCall");
+      expect(sequence).not.toContain("toolResult");
+      const historyId = frameWith(paused, "started").historyId as string;
+      const ask = frameWith(paused, "ask").ask as Record<string, unknown>;
+      expect(ask).toMatchObject({input: call.input, kind, toolCallId: call.toolCallId});
+      expect(ask.simple).toBeDefined();
+      expect(frameWith(paused, "done")).toMatchObject({pendingAsk: {toolCallId: call.toolCallId}});
+      expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe(call.toolCallId);
+
+      const resumed = await post(agent, {
+        askResponse: {toolCallId: call.toolCallId, ...answer},
+        historyId,
+      });
+
+      expect(resumed.status).toBe(200);
+      expect(kinds(resumed)[0]).toBe("askResolved");
+      expect(frameWith(resumed, "askResolved").askResolved).toEqual({
+        action: answer.action,
+        toolCallId: call.toolCallId,
+      });
+      expect(kinds(resumed)).toContain("text");
+      expect(kinds(resumed).at(-1)).toBe("done");
+      expect(frameWith(resumed, "done").pendingAsk).toBeUndefined();
+      expect(await pendingAskOfHistory(historyId)).toBeUndefined();
+      expect(asJson(modelCall(model, 1).prompt)).toContain(call.toolCallId);
+      expect(asJson(modelCall(model, 1).prompt)).toContain(asJson(answer.action));
+    }
+  );
+
+  it("returns 409 for a toolCallId that is not the pending ask, and for an ask already answered", async () => {
+    const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL), textStep("Done.")]});
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+    const paused = await post(agent, {prompt: "Set up my workspace"});
+    const historyId = frameWith(paused, "started").historyId as string;
+
+    const wrongId = await post(agent, {
+      askResponse: {toolCallId: "call_old", ...TEAM_ANSWER},
+      historyId,
+    });
+    expect(wrongId.status).toBe(409);
+    expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_plan");
+
+    const answer = {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId};
+    expect((await post(agent, answer)).status).toBe(200);
+    expect((await post(agent, answer)).status).toBe(409);
+    expect(model.doStream).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels a pending ask with user_sent_message when the user sends a prompt", async () => {
+    const model = createScriptedModel({
+      steps: [toolCallStep(PLAN_ASK_CALL), textStep("Okay, I will wait.")],
+    });
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+    const paused = await post(agent, {prompt: "Set up my workspace"});
+    const historyId = frameWith(paused, "started").historyId as string;
+
+    const followUp = await post(agent, {historyId, prompt: "Actually, wait"});
+
+    expect(followUp.status).toBe(200);
+    expect(kinds(followUp).at(-1)).toBe("done");
+    expect(frameWith(followUp, "done").pendingAsk).toBeUndefined();
+    expect(asJson(modelCall(model, 1).prompt)).toContain("user_sent_message");
+    expect(asJson(modelCall(model, 1).prompt)).toContain("Actually, wait");
+    expect(await pendingAskOfHistory(historyId)).toBeUndefined();
+  });
+
+  it("pauses on the first ask and cancels a second ask in the same step with one_ask_at_a_time", async () => {
+    const model = createScriptedModel({
+      steps: [toolCallStep(PLAN_ASK_CALL, REGION_ASK_CALL), textStep("Done.")],
+    });
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+
+    const paused = await post(agent, {prompt: "Set up my workspace"});
+
+    expect(paused.frames.filter((frame) => "ask" in frame.data)).toHaveLength(1);
+    expect(frameWith(paused, "ask").ask).toMatchObject({toolCallId: "call_plan"});
+    const historyId = frameWith(paused, "started").historyId as string;
+    await post(agent, {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId});
+    expect(asJson(modelCall(model, 1).prompt)).toContain("one_ask_at_a_time");
+  });
+
+  it("returns 403 when another user answers the ask, and 401 without a token", async () => {
+    const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL)]});
+    const {harness} = await openProcess({model});
+    const app = buildApp({asks: true, harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const paused = await post(owner, {prompt: "Set up my workspace"});
+    const historyId = frameWith(paused, "started").historyId as string;
+    const body = {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId};
+
+    const other = await authAsUser(app, "admin");
+    expect((await post(other, body)).status).toBe(403);
+    const anonymous = await supertest(app).post("/gpt/prompt").send(body);
+    expect(anonymous.status).toBe(401);
+
+    expect(model.doStream).toHaveBeenCalledTimes(1);
+    expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_plan");
+  });
+
+  it("pauses a needsApproval host tool on a server-made confirm, and runs it once approved", async () => {
+    const execute = mock(async () => ({deleted: 2}));
+    const model = createScriptedModel({
+      steps: [toolCallStep(DELETE_CALL), textStep("Deleted 2 completed todos.")],
+    });
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(
+      buildApp({asks: true, harness, model, tools: hostTool(execute)}),
+      "notAdmin"
+    );
+
+    const paused = await post(agent, {prompt: "Delete my completed todos"});
+
+    expect(execute).not.toHaveBeenCalled();
+    const ask = frameWith(paused, "ask").ask as Record<string, unknown>;
+    expect(ask).toMatchObject({
+      kind: "confirm",
+      origin: "approval",
+      toolName: "deleteCompletedTodos",
+    });
+    expect(kinds(paused).at(-1)).toBe("done");
+    const historyId = frameWith(paused, "started").historyId as string;
+
+    const approved = await post(agent, {
+      askResponse: {toolCallId: ask.toolCallId, ...APPROVE},
+      historyId,
+    });
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(frameWith(approved, "toolResult").toolResult).toEqual({
+      result: {deleted: 2},
+      toolCallId: "call_delete",
+      toolName: "deleteCompletedTodos",
+    });
+    expect(kinds(approved).at(-1)).toBe("done");
+  });
+
+  it("returns {approved: false, reason} to the model and never runs the tool when approval is denied", async () => {
+    const execute = mock(async () => ({deleted: 2}));
+    const model = createScriptedModel({
+      steps: [toolCallStep(DELETE_CALL), textStep("Okay, I left them.")],
+    });
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(
+      buildApp({asks: true, harness, model, tools: hostTool(execute)}),
+      "notAdmin"
+    );
+    const paused = await post(agent, {prompt: "Delete my completed todos"});
+    const ask = frameWith(paused, "ask").ask as Record<string, unknown>;
+    const historyId = frameWith(paused, "started").historyId as string;
+
+    const denied = await post(agent, {
+      askResponse: {toolCallId: ask.toolCallId, ...DENY},
+      historyId,
+    });
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(frameWith(denied, "toolResult").toolResult).toEqual({
+      result: {approved: false, reason: "user_denied"},
+      toolCallId: "call_delete",
+      toolName: "deleteCompletedTodos",
+    });
+    expect(asJson(modelCall(model, 1).prompt)).toContain("user_denied");
+    expect(kinds(denied).at(-1)).toBe("done");
+  });
+
+  it("resumes the turn when the answer arrives after the serving process is gone", async () => {
+    const first = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL)]});
+    const processOne = await openProcess({leaseMs: LEASE_MS, model: first, ownerId: "process-1"});
+    const owner = await authAsUser(
+      buildApp({asks: true, harness: processOne.harness, model: first}),
+      "notAdmin"
+    );
+    const paused = await post(owner, {prompt: "Set up my workspace"});
+    const historyId = frameWith(paused, "started").historyId as string;
+    processOne.die();
+    await processOne.harness.stop();
+    processes.splice(processes.indexOf(processOne), 1);
+
+    const second = createScriptedModel({steps: [textStep("Setting up the Team plan.")]});
+    const processTwo = await openProcess({leaseMs: LEASE_MS, model: second, ownerId: "process-2"});
+    const restarted = await authAsUser(
+      buildApp({asks: true, harness: processTwo.harness, model: second}),
+      "notAdmin"
+    );
+
+    const resumed = await post(restarted, {
+      askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER},
+      historyId,
+    });
+
+    expect(resumed.status).toBe(200);
+    expect(kinds(resumed)[0]).toBe("askResolved");
+    expect(asJson(frameWith(resumed, "text"))).toContain("Setting up the Team plan.");
+    expect(kinds(resumed).at(-1)).toBe("done");
+    expect(asJson(modelCall(second, 0).prompt)).toContain("call_plan");
+    expect(await pendingAskOfHistory(historyId)).toBeUndefined();
+  });
+
+  it("returns 400 and keeps the ask pending when the answer does not fit it", async () => {
+    const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL), textStep("Done.")]});
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+    const paused = await post(agent, {prompt: "Set up my workspace"});
+    const historyId = frameWith(paused, "started").historyId as string;
+
+    const invalid = await post(agent, {
+      askResponse: {
+        action: "accept",
+        content: {selected: ["not-an-option"]},
+        toolCallId: "call_plan",
+      },
+      historyId,
+    });
+
+    expect(invalid.status).toBe(400);
+    expect(model.doStream).toHaveBeenCalledTimes(1);
+    expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_plan");
+  });
+
+  it("denies a pending approval with user_sent_message when the user sends a prompt", async () => {
+    const execute = mock(async () => ({deleted: 2}));
+    const model = createScriptedModel({
+      steps: [toolCallStep(DELETE_CALL), textStep("Okay, not deleting.")],
+    });
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(
+      buildApp({asks: true, harness, model, tools: hostTool(execute)}),
+      "notAdmin"
+    );
+    const paused = await post(agent, {prompt: "Delete my completed todos"});
+    const historyId = frameWith(paused, "started").historyId as string;
+
+    const followUp = await post(agent, {historyId, prompt: "Never mind"});
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(kinds(followUp)[0]).toBe("askResolved");
+    expect(asJson(modelCall(model, 1).prompt)).toContain("user_sent_message");
+    expect(await pendingAskOfHistory(historyId)).toBeUndefined();
+  });
+});
+
+describe("harnessChatAsks helpers", () => {
+  it("has no ask for a pending call that is not one this chat offers", () => {
+    const pending = {input: {}, kind: "client" as const, toolCallId: "c1", toolName: "pickPlan"};
+
+    expect(askOfPendingCall({options: {asks: true} as GptRouteOptions, pending})).toBeUndefined();
+    expect(
+      askOfPendingCall({
+        options: {asks: true} as GptRouteOptions,
+        pending: {...pending, input: {}, toolName: "ask_choice"},
+      })
+    ).toBeUndefined();
+  });
+
+  it("cancels an approval with a denial and any other ask with a cancel answer", () => {
+    expect(cancelResultOf({input: {}, kind: "approval", toolCallId: "c1", toolName: "x"})).toEqual({
+      approved: false,
+      reason: "user_sent_message",
+    });
+    expect(
+      cancelResultOf({input: {}, kind: "client", toolCallId: "c1", toolName: "ask_confirm"})
+    ).toEqual({
+      action: "cancel",
+      reason: "user_sent_message",
+    });
+  });
+});

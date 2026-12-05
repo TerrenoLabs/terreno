@@ -1,10 +1,12 @@
 import {APIError, logger} from "@terreno/api";
+import {ASK_CANCEL_REASONS, type AskKind} from "@terreno/blocks";
 import {asSchema, jsonSchema, type Tool} from "ai";
 
 import {defineTool} from "../harness/defineTool";
 import type {Harness} from "../harness/harness";
 import type {GptRouteOptions} from "../types";
 import type {AnyHarnessToolDefinition, HarnessConversationToolScope} from "../types/harness";
+import {createAskTools, resolveAskKinds, withoutReservedToolNames} from "./asks";
 
 export const HARNESS_REQUEST_TOOLS_UNSUPPORTED = "harness-request-tools-unsupported";
 
@@ -61,51 +63,95 @@ const finalOutput = async (returned: unknown): Promise<unknown> => {
   return last;
 };
 
+/** A tool's call, once the harness stops on it for the client. */
+const ONE_ASK_AT_A_TIME = {action: "cancel", reason: ASK_CANCEL_REASONS.oneAskAtATime};
+
+interface ConvertOptions {
+  /** Convert a tool with `needsApproval` into a harness tool that waits for the user's approval. */
+  isApprovalEnabled?: boolean;
+}
+
+/** One AI SDK tool as a harness tool, or undefined (with a warning) when it cannot run. */
+const convertTool = ({
+  aiTool,
+  isApprovalEnabled,
+  name,
+}: {
+  aiTool: Tool;
+  isApprovalEnabled: boolean;
+  name: string;
+}): AnyHarnessToolDefinition | undefined => {
+  const execute = aiTool.execute;
+  if (!execute) {
+    logger.warn("Skipping a tool without execute on the durable engine", {tool: name});
+    return undefined;
+  }
+  const needsApproval = Boolean(aiTool.needsApproval);
+  if (needsApproval && !isApprovalEnabled) {
+    logger.warn("Skipping a tool that needs approval on the durable engine", {tool: name});
+    return undefined;
+  }
+  try {
+    return defineTool({
+      description: aiTool.description?.trim() || name,
+      execute: async (args: unknown, api) =>
+        finalOutput(
+          await execute(args as never, {
+            abortSignal: api.signal,
+            messages: [],
+            toolCallId: api.taskId,
+          })
+        ),
+      name,
+      parameters: parametersOf(aiTool.inputSchema) as never,
+      ...(needsApproval
+        ? {
+            needsApproval: true,
+            supersededResult: {approved: false, reason: ASK_CANCEL_REASONS.oneAskAtATime},
+          }
+        : {}),
+    }) as unknown as AnyHarnessToolDefinition;
+  } catch (error: unknown) {
+    logger.warn("Skipping a tool the durable engine cannot define", {
+      error: error instanceof Error ? error.message : String(error),
+      tool: name,
+    });
+    return undefined;
+  }
+};
+
 /**
  * AI SDK tools as harness tools. A tool without `execute` (a client tool or a provider tool)
- * and a tool that needs approval wait for the client-tool support, so they are left out
- * with a warning. Each call is `replay: "never"`: a lease expiry reports it as interrupted
- * instead of running a side effect twice.
+ * is left out with a warning, and so is a tool that needs approval unless `isApprovalEnabled`
+ * (the chat has asks on): that tool then pauses the turn on a confirm ask and runs once
+ * approved. Each call is `replay: "never"`: a lease expiry reports it as interrupted instead
+ * of running a side effect twice.
  */
 export const toHarnessTools = (
-  tools: Record<string, Tool>
-): ReadonlyArray<AnyHarnessToolDefinition> => {
-  const converted: AnyHarnessToolDefinition[] = [];
-  for (const [name, aiTool] of Object.entries(tools)) {
-    const execute = aiTool.execute;
-    if (!execute) {
-      logger.warn("Skipping a tool without execute on the durable engine", {tool: name});
-      continue;
-    }
-    if (aiTool.needsApproval) {
-      logger.warn("Skipping a tool that needs approval on the durable engine", {tool: name});
-      continue;
-    }
-    try {
-      converted.push(
-        defineTool({
-          description: aiTool.description?.trim() || name,
-          execute: async (args: unknown, api) =>
-            finalOutput(
-              await execute(args as never, {
-                abortSignal: api.signal,
-                messages: [],
-                toolCallId: api.taskId,
-              })
-            ),
-          name,
-          parameters: parametersOf(aiTool.inputSchema) as never,
-        }) as unknown as AnyHarnessToolDefinition
-      );
-    } catch (error: unknown) {
-      logger.warn("Skipping a tool the durable engine cannot define", {
-        error: error instanceof Error ? error.message : String(error),
-        tool: name,
-      });
-    }
-  }
-  return converted;
-};
+  tools: Record<string, Tool>,
+  {isApprovalEnabled = false}: ConvertOptions = {}
+): ReadonlyArray<AnyHarnessToolDefinition> =>
+  Object.entries(tools).flatMap(([name, aiTool]) => {
+    const converted = convertTool({aiTool, isApprovalEnabled, name});
+    return converted ? [converted] : [];
+  });
+
+/**
+ * One client-side harness tool per ask kind: no `execute`, so the call ends the turn until the
+ * user answers. A second ask in the same step is answered with `cancel` (`one_ask_at_a_time`).
+ */
+export const askHarnessTools = (
+  kinds: readonly AskKind[]
+): ReadonlyArray<AnyHarnessToolDefinition> =>
+  Object.entries(createAskTools({kinds})).map(
+    ([name, aiTool]) =>
+      defineTool({
+        description: aiTool.description?.trim() || name,
+        name,
+        parameters: parametersOf(aiTool.inputSchema) as never,
+        supersededResult: ONE_ASK_AT_A_TIME,
+      }) as unknown as AnyHarnessToolDefinition
+  );
 
 /**
  * Check the tool options once, when the routes are built. `createRequestTools` takes the HTTP
@@ -142,12 +188,19 @@ const chatTools = async ({
     return [];
   }
   const byName = new Map<string, AnyHarnessToolDefinition>();
-  for (const tool of toHarnessTools(options.tools ?? {})) {
+  const askKinds = resolveAskKinds(options.asks);
+  const isApprovalEnabled = askKinds.length > 0;
+  for (const tool of toHarnessTools(withoutReservedToolNames(options.tools ?? {}), {
+    isApprovalEnabled,
+  })) {
+    byName.set(tool.name, tool);
+  }
+  for (const tool of askHarnessTools(askKinds)) {
     byName.set(tool.name, tool);
   }
   if (options.mcpService) {
     try {
-      for (const tool of toHarnessTools(await options.mcpService.getTools())) {
+      for (const tool of toHarnessTools(await options.mcpService.getTools(), {isApprovalEnabled})) {
         // An MCP server names its own tools, so it must not replace a host tool.
         if (byName.has(tool.name)) {
           logger.warn("Dropping an MCP tool whose name a host tool already uses", {

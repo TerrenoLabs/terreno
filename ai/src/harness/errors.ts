@@ -19,6 +19,12 @@ export const HARNESS_ERRORS = {
     status: 409,
     title: "Approval can no longer be decided",
   },
+  /** `answerClientTool` named a call the conversation is not waiting on. */
+  clientToolNotPending: {
+    code: "harness-client-tool-not-pending",
+    status: 409,
+    title: "No client tool call is waiting for this answer",
+  },
   /** A commit lost its checkpoint fence (lease taken over, task aborted, or phase moved). */
   commitConflict: {
     code: "harness-commit-conflict",

@@ -1151,7 +1151,9 @@ const done = await harness.waitForTask(turn._id);
 | `description` | `string` | Yes | Sent to the model. Non-blank. |
 | `parameters` | zod schema | Yes | Sent to the model as the tool's input schema, and checked before `execute`. |
 | `replay` | `"safe" \| "never"` | No | Default `"never"`. What happens when the call is cut off mid-run: see [Replay and interruption](#replay-and-interruption). |
-| `execute` | `(args, api) => Promise<Result>` | Yes | Runs the call. The return value must be JSON-serializable; `undefined` becomes `null`. |
+| `execute` | `(args, api) => Promise<Result>` | No | Runs the call. The return value must be JSON-serializable; `undefined` becomes `null`. Without it the tool is a [client-side tool](#client-side-tools). |
+| `needsApproval` | `boolean` | No | Needs `execute`. The call waits for `answerClientTool({result: {approved: true}})` before it runs; any other answer is the call's result. |
+| `supersededResult` | JSON | No | Result recorded when this tool is called a second time in a step that already waits on the client. Default: an error string. |
 
 `api`:
 
@@ -1162,6 +1164,23 @@ const done = await harness.waitForTask(turn._id);
 | `signal` | Aborts when the turn is aborted or the run loses its lease. Pass it to cancellable calls. |
 | `output(text)` | Append progress text. Recorded on the TOOL span as `output.streamedOutput`. Live streaming to clients ships with the event stream. |
 | `env` | The `ExecutionEnv` from `Harness.open({env})`, or `undefined`. |
+
+### Client-side tools
+
+A tool without `execute` (or with `needsApproval`) hands the call to the client. When the model
+calls one, the step's other tool calls run, then the turn ends with
+`finishReason: "client-tool"` and the call is recorded on the conversation
+(`pendingToolCall`, `kind: "client" | "approval"`). The conversation goes back to `idle`; the
+pending call lives in Mongo, so any instance can take the answer, even after a restart.
+
+`conversation.answerClientTool({toolCallId, result, requestId, content?, attachments?})`
+records `result` as the call's tool result and starts the next turn. For an approval tool,
+`result` is `{approved: boolean, reason?: string}`: `approved: true` runs the tool first; any
+other answer is the tool's result. `content` adds a user message after the result, in the same
+turn. A repeated `requestId` returns the turn it started. A call the conversation is not waiting
+on (never made, already answered, or answered by a request that won the race) throws a 409
+(`harness-client-tool-not-pending`). When the model makes several waiting calls in one step, only
+the first waits; the others get their tool's `supersededResult`.
 
 How a call ends:
 

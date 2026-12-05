@@ -772,7 +772,7 @@ describe("Extensions, hooks, wraps, and memos", () => {
           execute: async (args, api) => {
             ran.push(`${tag}:before`);
             // `args` was parsed by the wrapped tool's own `parameters`.
-            return {[tag]: await tool.execute(args as never, api)};
+            return {[tag]: await tool.execute?.(args as never, api)};
           },
         });
       // The wrapping extension comes before the overriding one, yet wraps its tool.

@@ -4,11 +4,13 @@ import type mongoose from "mongoose";
 
 import type {
   HarnessAgentDefinition,
+  HarnessAnswerClientToolOptions,
   HarnessConversationDocument,
   HarnessExtensionDefinition,
   HarnessFilePart,
   HarnessMessageDocument,
   HarnessModelRef,
+  HarnessPendingToolCall,
   HarnessSendOptions,
   HarnessSubmitOptions,
   HarnessSubmitResult,
@@ -29,7 +31,7 @@ import {createTaskRecords, type HarnessModels} from "./commit";
 import {startConversationCompaction} from "./compaction";
 import {copyDocsToFork, type HarnessDocRegistry} from "./documents";
 import {HARNESS_ERRORS, harnessError} from "./errors";
-import {appendEvents, insertMessages} from "./events";
+import {appendEvents, type HarnessMessageInput, insertMessages} from "./events";
 import {resolveExtensions, resolveTools} from "./extensions";
 import {
   type HistorySearchOptions,
@@ -37,6 +39,7 @@ import {
   searchConversationHistory,
 } from "./historySearch";
 import {queueResetContinue, writeResetBoundary} from "./reset";
+import {allocateSeqs} from "./seqs";
 import {inTransaction} from "./transaction";
 
 /** A turn is already running and the submission did not say what to do (`submit`). */
@@ -193,6 +196,142 @@ const startTurnRecords = async ({
         models,
         session,
       });
+    },
+  });
+};
+
+/** The `{approved, reason?}` answer an approval tool takes, or undefined when `result` is not one. */
+const approvalAnswerOf = (result: unknown): {approved: boolean; reason?: string} | undefined => {
+  const answer = result as {approved?: unknown; reason?: unknown} | null | undefined;
+  if (typeof answer?.approved !== "boolean") {
+    return undefined;
+  }
+  return {
+    approved: answer.approved,
+    ...(typeof answer.reason === "string" ? {reason: answer.reason} : {}),
+  };
+};
+
+/**
+ * Start the turn that answers a pending client-side tool call: in one transaction, create
+ * the turn task, claim the idle conversation (clearing the pending call), and record the
+ * answer as the call's tool result plus the optional user message. An approved approval
+ * tool records nothing yet: the turn runs the tool first. Throws `LostClaimSignal` when
+ * the conversation no longer waits on the call.
+ */
+const startAnswerRecords = async ({
+  attachments = [],
+  content,
+  context,
+  conversation,
+  pending,
+  requestId,
+  result,
+}: {
+  attachments?: HarnessFilePart[];
+  content?: string;
+  context: TurnStartContext;
+  conversation: HarnessConversationDocument;
+  pending: HarnessPendingToolCall;
+  requestId: string;
+  result: unknown;
+}): Promise<HarnessTaskDocument> => {
+  const {models, turn} = context;
+  const conversationId = conversation._id;
+  const approval = pending.kind === "approval" ? approvalAnswerOf(result) : undefined;
+  if (pending.kind === "approval" && !approval) {
+    throw harnessError({
+      detail: `Tool ${pending.toolName} needs an approval answer: {approved: boolean, reason?: string}`,
+      kind: "invalidRequest",
+    });
+  }
+  const isApproved = approval?.approved === true;
+  if (isApproved && content) {
+    throw harnessError({
+      detail: "An approved tool call cannot be answered together with a new user message",
+      kind: "invalidRequest",
+    });
+  }
+  const input: AgentTurnInput = {
+    conversationId: String(conversationId),
+    ...(isApproved
+      ? {
+          resume: {
+            input: pending.input,
+            toolCallId: pending.toolCallId,
+            toolName: pending.toolName,
+          },
+        }
+      : {}),
+  };
+  return createTaskRecords({
+    definition: turn,
+    input,
+    models,
+    options: {
+      requestId: turnRequestId(String(conversationId), requestId),
+      userId: conversation.userId,
+    },
+    ownership: {id: conversationId, kind: "conversation"},
+    writes: async ({session, task}) => {
+      const claimed = await models.conversation.findOneAndUpdate(
+        {
+          _id: conversationId,
+          "pendingToolCall.toolCallId": pending.toolCallId,
+          status: HARNESS_CONVERSATION_STATUSES.idle,
+        },
+        {
+          $set: {activeTurnTaskId: task._id, status: HARNESS_CONVERSATION_STATUSES.busy},
+          $unset: {pendingToolCall: 1},
+        },
+        {returnDocument: "after", session}
+      );
+      if (!claimed) {
+        throw new LostClaimSignal();
+      }
+      const messages: HarnessMessageInput[] = [];
+      const count = (isApproved ? 0 : 1) + (content ? 1 : 0);
+      if (count === 0) {
+        return;
+      }
+      let seq = await allocateSeqs({
+        conversationId: String(conversationId),
+        count,
+        models,
+        session,
+      });
+      if (!isApproved) {
+        const output = approval ?? result ?? null;
+        messages.push({
+          conversationId,
+          parts: [
+            {
+              isError: false,
+              output,
+              toolCallId: pending.toolCallId,
+              toolName: pending.toolName,
+              type: "tool-result",
+            },
+          ],
+          requestId,
+          role: HARNESS_MESSAGE_ROLES.tool,
+          seq: seq++,
+          status: "ok",
+          toolCallId: pending.toolCallId,
+          toolName: pending.toolName,
+          turnTaskId: task._id,
+        });
+      }
+      if (content) {
+        messages.push({
+          conversationId,
+          parts: [{text: content, type: "text"}, ...attachments],
+          role: HARNESS_MESSAGE_ROLES.user,
+          seq: seq++,
+          turnTaskId: task._id,
+        });
+      }
+      await insertMessages({messages, models, session});
     },
   });
 };
@@ -508,6 +647,60 @@ export class HarnessConversationHandle {
       this.id,
       current.activeTurnTaskId ? String(current.activeTurnTaskId) : undefined
     );
+  }
+
+  /**
+   * Answer the client-side tool call the conversation waits on (`finishReason: "client-tool"`):
+   * record `result` as the call's tool result and start the next turn. For an approval tool
+   * the answer is `{approved, reason?}`: approved runs the tool first; any other answer is its
+   * result. `content` adds a user message after the result. A repeated `requestId` returns the
+   * turn it started. Throws a 409 when the conversation is not waiting on `toolCallId`.
+   */
+  async answerClientTool(options: HarnessAnswerClientToolOptions): Promise<HarnessTaskDocument> {
+    const {attachments, content, requestId, result, toolCallId} = options;
+    if (typeof toolCallId !== "string" || !toolCallId || !requestId?.trim()) {
+      throw harnessError({
+        detail: "answerClientTool requires a toolCallId and a requestId",
+        kind: "invalidRequest",
+      });
+    }
+    const {models, wake} = this.context;
+    const existing = await models.task.findOneOrNone({
+      deleted: {$in: [false, true]},
+      requestId: turnRequestId(this.id, requestId),
+    });
+    if (existing) {
+      return existing;
+    }
+    const conversation = await this.load();
+    await releaseFinishedTurn({conversation, models});
+    const pending = conversation.pendingToolCall;
+    const notPending = (): Error =>
+      harnessError({
+        detail: `Conversation ${this.id} is not waiting on tool call ${toolCallId}`,
+        kind: "clientToolNotPending",
+      });
+    if (!pending || pending.toolCallId !== toolCallId) {
+      throw notPending();
+    }
+    try {
+      const task = await startAnswerRecords({
+        attachments,
+        content,
+        context: this.context,
+        conversation,
+        pending,
+        requestId,
+        result,
+      });
+      wake();
+      return task;
+    } catch (error: unknown) {
+      if (error instanceof LostClaimSignal) {
+        throw notPending();
+      }
+      throw error;
+    }
   }
 
   /**

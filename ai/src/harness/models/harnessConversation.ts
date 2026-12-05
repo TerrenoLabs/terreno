@@ -103,6 +103,25 @@ const harnessConversationSchema = new mongoose.Schema<
         type: Number,
       },
     },
+    pendingToolCall: {
+      input: {
+        description: "Arguments the model sent to the pending tool call",
+        type: mongoose.Schema.Types.Mixed,
+      },
+      kind: {
+        description:
+          "client: the tool has no execute; approval: the tool runs once the client approves",
+        enum: ["approval", "client"],
+        type: String,
+      },
+      toolCallId: {description: "Model-assigned id of the pending tool call", type: String},
+      toolName: {description: "Tool the pending call names", type: String},
+      turnTaskId: {
+        description: "Turn that made the pending call",
+        ref: "HarnessTask",
+        type: mongoose.Schema.Types.ObjectId,
+      },
+    },
     queued: {
       default: [],
       description:

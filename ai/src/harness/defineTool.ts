@@ -9,9 +9,17 @@ const TOOL_NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
  * `replay` (default `"never"`) decides whether an interrupted call is re-run or reported
  * to the model as "interrupted, not retried".
  */
-export const defineTool = <Args, Result>(
+export function defineTool<Args, Result>(
+  definition: HarnessToolDefinitionInput<Args, Result> &
+    Required<Pick<HarnessToolDefinitionInput<Args, Result>, "execute">>
+): HarnessToolDefinition<Args, Result> &
+  Required<Pick<HarnessToolDefinitionInput<Args, Result>, "execute">>;
+export function defineTool<Args, Result>(
   definition: HarnessToolDefinitionInput<Args, Result>
-): HarnessToolDefinition<Args, Result> => {
+): HarnessToolDefinition<Args, Result>;
+export function defineTool<Args, Result>(
+  definition: HarnessToolDefinitionInput<Args, Result>
+): HarnessToolDefinition<Args, Result> {
   if (!TOOL_NAME_PATTERN.test(definition.name ?? "")) {
     throw new HarnessDefinitionError(
       `defineTool(${definition.name}): name must be 1-64 letters, digits, "_" or "-"`
@@ -25,8 +33,13 @@ export const defineTool = <Args, Result>(
       `defineTool(${definition.name}): parameters must be a zod schema`
     );
   }
-  if (typeof definition.execute !== "function") {
+  if (definition.execute !== undefined && typeof definition.execute !== "function") {
     throw new HarnessDefinitionError(`defineTool(${definition.name}): execute must be a function`);
+  }
+  if (definition.needsApproval && definition.execute === undefined) {
+    throw new HarnessDefinitionError(
+      `defineTool(${definition.name}): needsApproval requires execute; a tool without execute already waits for the client`
+    );
   }
   if (
     definition.replay !== undefined &&
@@ -42,7 +55,7 @@ export const defineTool = <Args, Result>(
     kind: "tool" as const,
     replay: definition.replay ?? "never",
   });
-};
+}
 
 /** A tool result carrying instructions for the harness; build one with `toolControl`. */
 export class ToolControl<Result = unknown> {

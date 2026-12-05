@@ -182,7 +182,7 @@ interface GeneratedImage {
   url: string;
 }
 
-interface AskAnswer {
+export interface AskAnswer {
   response: Record<string, unknown>;
   toolCallId: string;
 }
@@ -367,7 +367,7 @@ export const generateTitle = async (
   }
 };
 
-const parseAskAnswer = (value: unknown): AskAnswer => {
+export const parseAskAnswer = (value: unknown): AskAnswer => {
   if (!isRecord(value)) {
     throw new APIError({status: 400, title: "askResponse must be an object"});
   }

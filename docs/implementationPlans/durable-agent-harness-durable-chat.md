@@ -181,7 +181,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Cases: an image attachment reaches the mock model as an image part and is projected with `url` and `gcsKey`; `blob:` → 400; `fileUploadsEnabled: false` → 403; `askResponse` with attachments → 400.
   - Skills: terreno-backend-api
 
-- [ ] **T5** — Asks and host-tool approvals pause and resume a harness turn
+- [x] **T5** — Asks and host-tool approvals pause and resume a harness turn
   - Depends on: T4
   - Files: ai/src/harness/agentLoop.ts, ai/src/harness/conversation.ts, ai/src/harness/clientTools.test.ts, ai/src/types/harness.ts, ai/src/service/harnessChatAsks.ts, ai/src/service/harnessChatAsks.test.ts, ai/src/service/harnessChat.ts
   - Build: harness client-side tools: a tool with no `execute` ends the turn with `finishReason: "client-tool"` and records the pending call on the conversation; `conversation.answerClientTool({toolCallId, result, requestId})` appends the tool result and starts the next turn. The facade maps `ask_<kind>` tools and `needsApproval` host tools onto it: `{ask}` last before `{done, pendingAsk}`, `GptHistory.pendingAsk` projected, `askResponse` answers, `{askResolved}` first. One ask at a time and `user_sent_message` cancellation as today.

@@ -249,7 +249,7 @@ export const approvalAskInput = ({
 };
 
 /** The approval an answer to an approval ask gives: only an accepted `{confirmed: true}` approves. */
-const approvalResponseOf = (
+export const approvalResponseOf = (
   answer: AskResponse
 ): Pick<ToolApprovalResponse, "approved" | "reason"> => {
   if (answer.action === "accept") {

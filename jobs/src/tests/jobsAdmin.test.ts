@@ -407,6 +407,25 @@ describe("jobs admin routes", () => {
     assert.notProperty(detail.body.data, "payload");
   });
 
+  it("keeps a model-ref payload omitted under the default redaction", async (): Promise<void> => {
+    const jobsApp = new JobsApp();
+    jobsApp.define("ref-job", {handler: async () => {}});
+    const app = buildLegacyAuthApp(jobsApp);
+    const admin = await authAsUser(app, "admin");
+    const job = await seedJob({
+      name: "ref-job",
+      payload: {user: {$jobModelRef: {id: "507f1f77bcf86cd799439011", model: "User"}}},
+      status: "dead",
+    });
+
+    const listed = await admin.get("/jobs").expect(200);
+    assert.notProperty(listed.body.data[0], "payload");
+
+    const detail = await admin.get(`/jobs/${String(job._id)}`).expect(200);
+    assert.notProperty(detail.body.data, "payload");
+    assert.notInclude(JSON.stringify(detail.body), "jobModelRef");
+  });
+
   it("uses redactPayload hook for trusted admin projections", async (): Promise<void> => {
     const jobsApp = new JobsApp({
       redactPayload: ({payload}) => payload,

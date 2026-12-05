@@ -9,6 +9,7 @@ import {
   isAbortError,
   type JobClaimLock,
 } from "./claimLock";
+import {hydrateModelRefs} from "./modelRefs";
 import {Job} from "./models/job";
 import type {JobAttempt, JobDocument} from "./modelTypes";
 import {computeRetryRunAt} from "./retryBackoff";
@@ -317,7 +318,8 @@ export const runClaimedJob = async ({
 
   try {
     await runWithRequestContext({jobId: job._id.toString()}, async () => {
-      await definition.handler(job.payload, {
+      const payload = await hydrateModelRefs(job.payload);
+      await definition.handler(payload, {
         jobId: job._id.toString(),
         log,
         signal: executionSignal,

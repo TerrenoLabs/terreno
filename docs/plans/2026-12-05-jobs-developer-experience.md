@@ -191,7 +191,7 @@ suites:
     stay green.
   - Test skills: terreno-backend-tests
   - Docs: deferred to T11
-- [ ] **T2** — Store Mongoose documents in payloads as refs and hydrate them at run time
+- [x] **T2** — Store Mongoose documents in payloads as refs and hydrate them at run time
   - Depends on: T1
   - Files: jobs/src/modelRefs.ts, jobs/src/defineJob.ts, jobs/src/tests/modelRefs.test.ts, jobs/src/tests/jobsAdmin.test.ts
   - Criteria:

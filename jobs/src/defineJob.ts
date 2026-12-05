@@ -3,6 +3,7 @@ import {DateTime} from "luxon";
 
 import {type Duration, parseDuration} from "./duration";
 import {getJobsService} from "./jobsService";
+import {encodeModelRefs} from "./modelRefs";
 import type {JobDocument} from "./modelTypes";
 import type {JobDefinition, JobHandlerContext, JobScheduleDefinition} from "./types";
 
@@ -65,10 +66,11 @@ export const defineJob = <P extends object>(params: DefineJobParams<P>): Terreno
   const job: TerrenoJob<P> = {
     dispatch: async (payload: P, opts?: DispatchOptions): Promise<JobDocument> => {
       const runAt = resolveRunAt(opts);
+      const storedPayload = encodeModelRefs(payload);
       return getJobsService().enqueue({
         idempotencyKey: opts?.idempotencyKey,
         name: params.name,
-        payload,
+        payload: storedPayload,
         runAt,
       });
     },

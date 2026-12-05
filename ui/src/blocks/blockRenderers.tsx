@@ -42,6 +42,7 @@ import {LineChart} from "../LineChart";
 import {MarkdownView} from "../MarkdownView";
 import {SectionDivider} from "../SectionDivider";
 import {SegmentedControl} from "../SegmentedControl";
+import {SvgFrame} from "../SvgFrame";
 import {Text} from "../Text";
 import {chartHeight, chartPoints, datasetToPoints} from "./datasetToPoints";
 import {fileRefId} from "./useResolvedImages";
@@ -844,6 +845,16 @@ export const renderBlock = (
         </Box>
       );
     }
+    case "svg":
+      if (context.streaming) {
+        return (
+          <Card key={path} testID={path}>
+            <Text size="sm">{block.alt}</Text>
+            <Text>The drawing appears when this reply finishes.</Text>
+          </Card>
+        );
+      }
+      return <SvgFrame alt={block.alt} key={path} svg={block.svg} testID={path} />;
     case "details":
       return (
         <Accordion isCollapsed={false} key={path} title={block.title}>

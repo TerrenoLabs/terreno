@@ -27,6 +27,7 @@ paint. Unknown keys and unknown block types fail validation, so a reply cannot s
 | Media | `image`, `gallery`, `list` | Sources are `data:image`, `file:`, or an allowed `https` host |
 | Interactive | `actions` (`button`, `segmented`), `stepper`, `checklist` | Button actions: `reply`, `open`, `select`, `callback`, `copy` |
 | Layout | `columns`, `card` (optional `title` and `eyebrow`) | Leaf blocks only inside |
+| Drawing | `svg` | Always on; checked against a drawing allowlist, sanitized before storage, and drawn natively with no browser frame |
 | Escape hatch | `html` | Only with `uiBlocks.html`; sanitized before storage |
 
 Field rules for each block are in the [reference](../reference/blocks.md).

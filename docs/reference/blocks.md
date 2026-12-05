@@ -46,6 +46,49 @@ A dataset name matches `^[a-z][a-z0-9_]{0,63}$`. A document has at most 8 datase
 
 `validateBlocks` returns `HTML_DISABLED` unless `options.allowHtml` is true. A host turns that on with `uiBlocks.html`. The server sanitizes the HTML before it is stored. The client renders it only when `allowHtml` is set.
 
+## SVG
+
+An `svg` block is a vector drawing the agent writes itself: a diagram, icon, logo, or
+illustration. Unlike `html` it needs no host option, because it never runs in a browser frame.
+
+| Block | Required | Optional |
+| --- | --- | --- |
+| `svg` | `svg` (one `<svg>` element, at most 100,000 bytes), `alt` (1–200) | `id` |
+
+`validateBlocks` checks the markup with `svgMarkupIssues`:
+
+- Over 100,000 bytes (`BLOCK_LIMITS.svgMaxBytes`) is `SVG_TOO_LARGE`.
+- Markup that does not start with `<svg` and end with `</svg>` is `SVG_INVALID`.
+- Each of these is one `SVG_UNSAFE` error, with a `fix` naming the element or attribute:
+  - an element outside `SVG_ALLOWED_ELEMENTS` (shapes, text, gradients, `defs`, `use`, `symbol`, `marker`, `mask`, `pattern`, `clipPath`);
+  - an `on…` event handler;
+  - an `href` or `xlink:href` that does not start with `#`;
+  - a `url(...)` that is not `url(#id)`;
+  - a DOCTYPE, ENTITY, or CDATA section.
+
+`@terreno/ai` also sanitizes the markup before it is stored, keeping only
+`SVG_ALLOWED_ELEMENTS` and `SVG_ALLOWED_ATTRIBUTES` (geometry and presentation: no `style`, no
+handlers). The same allowlist keeps inline SVG inside an `html` block.
+
+`BlocksView` draws the block at the full content width (at most 480 pixels), with its height
+taken from the `viewBox`, and shows `alt` below the drawing:
+
+- on web, as an `<img>` with a `data:image/svg+xml` URL, so the drawing runs no script and loads
+  nothing;
+- on iOS and Android, with `SvgXml` from `react-native-svg`.
+
+While a reply streams, the block shows a placeholder until the reply finishes.
+
+```yaml
+- type: svg
+  alt: A teal mountain under a gold sun
+  svg: |
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80">
+      <circle cx="90" cy="22" r="10" fill="#e0a526"/>
+      <path d="M10 70 L50 20 L90 70 Z" fill="#2b6072"/>
+    </svg>
+```
+
 ## Callout, image, and details
 
 | Block | Required | Optional |
@@ -77,6 +120,7 @@ Warnings do not block rendering:
 | `stepper` | see [Stepper](#stepper) | | `IconButton` − and +, `Text`, `Heading` |
 | `checklist` | see [Checklist](#checklist) | | `CheckBox` rows, `Text`, `Heading` |
 | `gallery` | see [Gallery](#gallery) | | `Image` tiles in a row or grid, `Text` captions |
+| `svg` | see [SVG](#svg) | | `<img>` data URL on web, `SvgXml` on native |
 | `list` | see [List](#list) | | `Image` thumbnails beside `Text` title, text, and meta |
 | `columns` | `children`: 2–4 blocks | `id` | `Box` row |
 | `card` | `children`: at least 1 block | `title` (1–120), `eyebrow` (1–60), `id` | `Card` |
@@ -339,6 +383,7 @@ Unknown fields fail with `UNKNOWN_KEY`. `v` must be `1` (`UNSUPPORTED_VERSION`).
 | `list` item `text` | 500 characters |
 | `list` item `meta` | 40 characters |
 | `list` item image `alt` | 200 characters |
+| `svg` markup | 100,000 bytes |
 | `card` `eyebrow` | 60 characters |
 | `copy` action `text` | 4,000 characters |
 | Document version | 1 |
@@ -370,6 +415,9 @@ heuristics and does not fail `ok`.
 | `OUT_OF_RANGE` | A number is outside its allowed range: a stepper `value` outside `min` and `max`, `min` not below `max`, `step` at or below 0, or `decimals` below 0 or above 3. |
 | `SELECT_TARGET_INVALID` | A select action names a block that is not a chart or table. |
 | `ROW_ARITY_MISMATCH` | A dataset row does not have one value per column. |
+| `SVG_INVALID` | An svg block is not one `<svg>` element. |
+| `SVG_TOO_LARGE` | An svg block is larger than 100,000 bytes. |
+| `SVG_UNSAFE` | An svg block has a script, event handler, outside reference, or element that is not drawing. |
 | `TABLE_TOO_WIDE` | A table lists more than 12 columns. |
 | `TOO_FEW` | A list has fewer items than allowed. |
 | `TOO_LONG` | A string is longer than allowed. |
@@ -388,11 +436,11 @@ heuristics and does not fail `ok`.
 | --- | --- |
 | `parseBlocks(text)` | Fence strip, YAML or JSON parse |
 | `parseBlocksPartial(text)` | Completed top-level blocks while a reply is still streaming |
-| `validateBlocks(doc, options?)` | Structure, then dataset, chart, table, action, stepper, checklist, image, gallery, and list image src, and html lint. `options.knownDatasets` checks `ref` columns. `options.hostActions` checks callback names. `options.stepperActions` and `options.checklistActions`, when set, check stepper and checklist `callback.name` instead (`UNKNOWN_HOST_ACTION`). `options.allowHtml` allows `html` blocks. |
+| `validateBlocks(doc, options?)` | Structure, then dataset, chart, table, action, stepper, checklist, image, gallery, and list image src, svg markup, and html lint. `options.knownDatasets` checks `ref` columns. `options.hostActions` checks callback names. `options.stepperActions` and `options.checklistActions`, when set, check stepper and checklist `callback.name` instead (`UNKNOWN_HOST_ACTION`). `options.allowHtml` allows `html` blocks. |
 | `wrapAsTextDocument(text)` | Display fallback for a non-document |
 | `blocksSchema` | Zod schema |
 | `blocksJsonSchema` | JSON Schema for the same structure |
-| `blocksPromptSection({hostActions, allowHtml, imageHosts, richBlocks, stepperActions, checklistActions})` | System-prompt section. Limits come from `BLOCK_LIMITS`. `allowHtml` adds the `html` block. `richBlocks` (default `true`) offers the rich blocks; `false` returns the prompt as it was before them, whatever the other lists hold. With `richBlocks` on and a non-empty `stepperActions`, the prompt adds `stepper`, its rules and limits, and names those actions as its callbacks; without one it never mentions `stepper`. With `richBlocks` on, the prompt adds `checklist`, `gallery`, and `list` with their limits, plus the `card` `eyebrow` and its limit; gallery tile and list item image srcs follow the same image src line as `image`, so `https` is offered only with `imageHosts`. The word `list` appears in the prompt only as this block's name. A non-empty `checklistActions` is named as the callback to set; without one the prompt says to leave `callback` out, so ticks stay local. With `richBlocks` on, one line offers the `copy` action with its text limit and its target block types, naming `stepper` only when the stepper is offered. |
+| `blocksPromptSection({hostActions, allowHtml, imageHosts, richBlocks, stepperActions, checklistActions})` | System-prompt section. Limits come from `BLOCK_LIMITS`. `allowHtml` adds the `html` block. `richBlocks` (default `true`) offers the rich blocks; `false` returns the prompt as it was before them, whatever the other lists hold. With `richBlocks` on and a non-empty `stepperActions`, the prompt adds `stepper`, its rules and limits, and names those actions as its callbacks; without one it never mentions `stepper`. With `richBlocks` on, the prompt adds `checklist`, `gallery`, and `list` with their limits, plus the `svg` block with its byte limit and drawing rules, and the `card` `eyebrow` and its limit; gallery tile and list item image srcs follow the same image src line as `image`, so `https` is offered only with `imageHosts`. The word `list` appears in the prompt only as this block's name. A non-empty `checklistActions` is named as the callback to set; without one the prompt says to leave `callback` out, so ticks stay local. With `richBlocks` on, one line offers the `copy` action with its text limit and its target block types, naming `stepper` only when the stepper is offered. |
 | `BLOCK_LIMITS` | The numbers in the table above |
 | `BLOCK_ERROR_CODES` | The codes in the table above |
 | `BLOCK_WARNING_CODES` | `BAR_TOO_MANY_CATEGORIES`, `DONUT_TOO_MANY_SLICES`, `LINE_SINGLE_POINT` |
@@ -407,4 +455,7 @@ heuristics and does not fail `ok`.
 | `GalleryBlock`, `GalleryImage` | Type exports for the `gallery` block and its tiles |
 | `ListBlock`, `ListItem`, `ListItemImage` | Type exports for the `list` block, its items, and their thumbnails |
 | `STEPPER_ROUNDING` | `nearest`, `up`. `StepperBlock`, `StepperItem`, and `StepperCallback` are type exports. |
+| `SVG_ALLOWED_ELEMENTS`, `SVG_ALLOWED_ATTRIBUTES` | The drawing allowlist the lint and host sanitizers share. `SvgBlock` is a type export |
+| `svgMarkupIssues(svg, path)` | The `SVG_TOO_LARGE`, `SVG_INVALID`, and `SVG_UNSAFE` errors for one svg field |
+| `isSafeSvgAttributeValue(name, value)` | `false` for an `href` or `xlink:href` not starting with `#`, or a `url(...)` that is not `url(#id)` |
 | `HTML_HEIGHTS`, `CALLOUT_STATUSES` | Allowed `html` heights and `callout` statuses. `HtmlBlock`, `CalloutBlock`, `ImageBlock`, and `DetailsBlock` are type exports. |

@@ -19,7 +19,7 @@ export const HarnessApprovalsScreenWidget: React.FC<AdminScreenWidgetProps> = ({
       color="transparent"
       maxWidth="100%"
       onBack={selected ? closeDetail : undefined}
-      padding={4}
+      padding={0}
       title="Approvals"
     >
       <HarnessApprovalInbox

@@ -15,7 +15,14 @@ describe("AIAdminApp", () => {
     );
     expect(routePaths).toContain("/aiRequestsExplorer");
     expect(plugin.adminContribution()).toEqual({
-      customScreens: [{displayName: "AI Requests", icon: "robot", name: "ai-requests"}],
+      customScreens: [
+        {
+          displayName: "AI Requests",
+          group: "AI Observability",
+          icon: "robot",
+          name: "ai-requests",
+        },
+      ],
     });
   });
 });

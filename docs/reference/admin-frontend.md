@@ -743,15 +743,49 @@ assigned role names without requesting the catalog.
 
 ### Custom screen page chrome
 
-Wrap custom admin screen content in `AdminScreenPage`. It renders the standard `Page` header with a back arrow by default; the arrow navigates to `/admin` via `router.push`, not `router.back()`, because sidebar navigation does not always leave a reliable history entry on web. Pass the host's `routeBase` as `backHref` when admin uses a different prefix; an empty standalone-admin base resolves to `/`. Detail screens can target their parent route (for example `/admin/comms`). Pass `backButton={false}` only when the host supplies equivalent navigation.
+Every admin page except Home uses the same chrome: a `Page` header with a title that matches its sidebar label, plus a back arrow. Top-level pages (model tables, Scripts, Version, custom screens) go back to admin home. Detail pages go back to their parent list: model forms to `{routeBase}/{model}`, `/comms/:id` to `/comms`, and job detail to `/jobs`. Wrap custom screen content in `AdminScreenPage` to get this chrome. The arrow uses `router.push(backHref)`, not `router.back()`, because sidebar clicks do not always leave a history entry on web. Pass the host's `routeBase` as `backHref`; an empty standalone-admin base resolves to `/`. Use `color="transparent"` and `padding={0}` so cards sit on the admin canvas. Pass `backButton={false}` only when the host supplies equivalent navigation.
 
 ```typescript
 import {AdminScreenPage} from "@terreno/admin-frontend";
 
-<AdminScreenPage title="Operations" scroll>
+<AdminScreenPage backHref={routeBase} color="transparent" padding={0} scroll title="Operations">
   <OperationsDashboard />
 </AdminScreenPage>
 ```
+
+### Frontend-only screens (`AdminProvider.screens`)
+
+`screens` on `AdminProvider` registers a screen and its sidebar link in one place. It needs no backend `customScreens` entry and no product navigation change. Each entry is an `AdminHostScreen`: `AdminCustomScreen` (`name`, `displayName`, optional `group`, `description`, `icon`) plus `component` (an `AdminScreenWidgetProps` component).
+
+```tsx
+const ADMIN_HOST_SCREENS: AdminHostScreen[] = [
+  {
+    component: AdminFeatureMapScreen,
+    displayName: "Admin feature map",
+    group: "Developer tools",
+    name: "feature-map",
+  },
+];
+
+<AdminProvider apiBase="/admin" routeBase="/admin" screens={ADMIN_HOST_SCREENS}>
+```
+
+- The screen opens at `{routeBase}/{name}` through `AdminScreenRouter`, like a backend custom screen.
+- The sidebar and the home Screens cards merge host screens after the backend's `customScreens`. When both name the same screen, the backend entry wins (`mergeAdminCustomScreens`).
+- Every user who can open the admin (`admin:access`) sees a frontend-only screen. To show a screen only to some admins, declare it on the backend (`AdminApp.customScreens` with `adminAccess`) and register just the component in `widgets.screens`. Do not also list it in `screens`: `/admin/config` omits a screen the caller cannot open, and a host entry would put the link back.
+- `useAdminHostScreens()` returns the registered metadata. `mergeAdminCustomScreens(backend, host)` is the merge the shell uses.
+
+### Sidebar
+
+`AdminShell` builds the rail from `GET /admin/config` plus `AdminProvider.screens`:
+
+1. **Home**, then **Organizations** for organization operators. These links have no header.
+2. One collapsible section per `group` (models' `admin.group` and screens' `group`), sorted by name. Screens come first, then models.
+3. **Models**: models without a group. It sorts after the named groups and replaces the old **General** label.
+4. **Screens**: custom screens without a group.
+5. **Platform**: Scripts, Migrations, Roles, Version, Audit Log, Feature Flags, Jobs, Configuration.
+
+Section headers are small uppercase labels with a chevron, and links are indented under them. The link for the current route is highlighted (`accessibilityState.selected`). Each header toggles its section (`{section testID}-toggle`, `accessibilityState.expanded`). Collapsed section ids are stored per device under `ADMIN_SIDEBAR_COLLAPSED_KEY` (`terreno-admin-sidebar-collapsed`), and every section starts open. When the app has no models, **Models** still renders with a gray "No models" line (`admin-shell-nav-group-models-empty`). When it has no custom screens, **Screens** shows "No screens".
 
 ### Comms dashboard
 

@@ -7,11 +7,11 @@ import {
   type DataTableColumn,
   type DataTableCustomComponentMap,
   IconButton,
-  Page,
   Spinner,
   Text,
 } from "@terreno/ui";
 import React, {useCallback, useMemo, useState} from "react";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {resolveAdminBases} from "./types";
 import {useAdminModelApi} from "./useAdminModelApi";
 
@@ -141,9 +141,8 @@ export const ConsentFormList: React.FC<ConsentFormListProps> = ({
   const totalPages = listData ? Math.ceil(listData.total / DEFAULT_LIMIT) : 1;
 
   return (
-    <Page color="transparent" maxWidth="100%" padding={0}>
-      <Box alignItems="center" direction="row" justifyContent="between" padding={3}>
-        <Text size="lg">Consent Forms</Text>
+    <AdminScreenPage color="transparent" maxWidth="100%" padding={0} title="Consent Forms">
+      <Box alignItems="center" direction="row" justifyContent="end" padding={3}>
         {onCreateNew && (
           <Button
             onClick={onCreateNew}
@@ -177,6 +176,6 @@ export const ConsentFormList: React.FC<ConsentFormListProps> = ({
           totalPages={totalPages}
         />
       )}
-    </Page>
+    </AdminScreenPage>
   );
 };

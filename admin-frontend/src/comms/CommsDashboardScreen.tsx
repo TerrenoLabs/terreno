@@ -333,7 +333,7 @@ export const CommsDashboardScreen: React.FC<CommsDashboardScreenProps> = ({
       maxWidth="100%"
       padding={0}
       scroll
-      title="Comms"
+      title="Comms Dashboard"
     >
       <Box gap={4} padding={4} testID="comms-dashboard">
         <StatsCards stats={stats} usingDefaultDateRange={usingDefaultDateRange} />

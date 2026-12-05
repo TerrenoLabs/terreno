@@ -91,7 +91,7 @@ export const AdminScreenRouter: React.FC<AdminScreenRouterProps> = ({
         backHref={resolvedRouteBase}
         color="transparent"
         maxWidth="100%"
-        padding={4}
+        padding={0}
         title={customScreen.displayName}
       >
         <MissingWidget bucket="screens" widgetId={name} />
@@ -104,7 +104,7 @@ export const AdminScreenRouter: React.FC<AdminScreenRouterProps> = ({
       backHref={resolvedRouteBase}
       color="transparent"
       maxWidth="100%"
-      padding={4}
+      padding={0}
       title="Not found"
     >
       <Box testID="admin-screen-not-found">

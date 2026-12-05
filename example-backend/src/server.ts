@@ -527,6 +527,7 @@ export const start = async (
               adminAccess: {action: "syncLab", resource: "adminScreen"},
               description: "Stress-test the local-first sync layer",
               displayName: "SyncDB Load Lab",
+              group: "Developer tools",
               name: "sync-lab",
             },
           ],

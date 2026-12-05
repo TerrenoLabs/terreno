@@ -6,7 +6,6 @@ import {
   MarkdownEditor,
   Modal,
   NumberField,
-  Page,
   SegmentedControl,
   SelectField,
   Spinner,
@@ -15,6 +14,7 @@ import {
   useToast,
 } from "@terreno/ui";
 import React, {useCallback, useEffect, useMemo, useState} from "react";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {resolveAdminBases} from "./types";
 import {useAdminModelApi} from "./useAdminModelApi";
 import {useAdminRpc, useAdminRpcMutation} from "./useAdminRpc";
@@ -93,7 +93,11 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
   onSave,
   onCancel,
 }) => {
-  const {apiBase: resolvedApiBase} = resolveAdminBases({apiBase, baseUrl, routeBase});
+  const {apiBase: resolvedApiBase, routeBase: resolvedRouteBase} = resolveAdminBases({
+    apiBase,
+    baseUrl,
+    routeBase,
+  });
   const isEditMode = Boolean(id);
   const toast = useToast();
 
@@ -397,11 +401,16 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
 
   if (isEditMode && isFormLoading) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0}>
+      <AdminScreenPage
+        backHref={`${resolvedRouteBase}/consent-forms`}
+        color="transparent"
+        maxWidth="100%"
+        padding={0}
+      >
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
@@ -411,7 +420,8 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
   const hasLocales = contentLocales.length > 0;
 
   return (
-    <Page
+    <AdminScreenPage
+      backHref={`${resolvedRouteBase}/consent-forms`}
       color="transparent"
       footer={
         <Box direction="row" gap={2} justifyContent="between" padding={2}>
@@ -437,6 +447,7 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
       maxWidth="100%"
       padding={0}
       scroll
+      title="Consent form"
     >
       <Box gap={4} padding={4}>
         {isEditMode && (
@@ -689,6 +700,6 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
           </Box>
         </Modal>
       )}
-    </Page>
+    </AdminScreenPage>
   );
 };

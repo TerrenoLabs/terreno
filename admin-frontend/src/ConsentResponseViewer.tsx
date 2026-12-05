@@ -5,7 +5,6 @@ import {
   Card,
   Heading,
   MarkdownView,
-  Page,
   printConsentHtml,
   Spinner,
   Text,
@@ -13,6 +12,7 @@ import {
 import {DateTime} from "luxon";
 import React, {useCallback, useState} from "react";
 import {Image} from "react-native";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {type ConsentResponseData, consentResponsePrintHtml} from "./consentPdfTemplates";
 import {generateConsentPdf} from "./generateConsentPdf";
 import {provisionalSignerName} from "./pdfUtils";
@@ -46,7 +46,11 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
   routeBase,
   id,
 }) => {
-  const {apiBase: resolvedApiBase} = resolveAdminBases({apiBase, baseUrl, routeBase});
+  const {apiBase: resolvedApiBase, routeBase: resolvedRouteBase} = resolveAdminBases({
+    apiBase,
+    baseUrl,
+    routeBase,
+  });
   const routePath = `${resolvedApiBase}/consent-responses`;
   const {useReadQuery} = useAdminModelApi(routePath, "ConsentResponse");
 
@@ -89,21 +93,31 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
 
   if (isLoading) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0}>
+      <AdminScreenPage
+        backHref={`${resolvedRouteBase}/consent-responses`}
+        color="transparent"
+        maxWidth="100%"
+        padding={0}
+      >
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
   if (!response) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0}>
+      <AdminScreenPage
+        backHref={`${resolvedRouteBase}/consent-responses`}
+        color="transparent"
+        maxWidth="100%"
+        padding={0}
+      >
         <Box alignItems="center" padding={6}>
           <Text color="secondaryDark">Response not found.</Text>
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
@@ -139,10 +153,16 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
     response.formVersionSnapshot;
 
   return (
-    <Page color="transparent" maxWidth="100%" padding={0} scroll>
+    <AdminScreenPage
+      backHref={`${resolvedRouteBase}/consent-responses`}
+      color="transparent"
+      maxWidth="100%"
+      padding={0}
+      scroll
+      title="Consent Response"
+    >
       <Box gap={4} padding={4}>
-        <Box alignItems="center" direction="row" justifyContent="between">
-          <Heading size="lg">Consent Response</Heading>
+        <Box alignItems="center" direction="row" justifyContent="end">
           <Box direction="row" gap={2}>
             <Button
               iconName="print"
@@ -363,6 +383,6 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
           </Card>
         )}
       </Box>
-    </Page>
+    </AdminScreenPage>
   );
 };

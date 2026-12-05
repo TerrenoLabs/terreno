@@ -9,11 +9,11 @@ import {
   Heading,
   IconButton,
   Link,
-  Page,
   Spinner,
   Text,
 } from "@terreno/ui";
 import React, {useCallback, useMemo, useState} from "react";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {CommsStatCard} from "./comms/CommsStatCard";
 import {unwrapAdminEnvelope, useAdminRpc, useAdminRpcQuery} from "./useAdminRpc";
 
@@ -177,10 +177,9 @@ export const AnnouncementOverview: React.FC<AnnouncementOverviewProps> = ({
   const totals = overview?.totals;
 
   return (
-    <Page color="transparent" maxWidth="100%" padding={0}>
+    <AdminScreenPage color="transparent" maxWidth="100%" padding={0} title="Overview">
       <Box gap={4} padding={4}>
-        <Box alignItems="center" direction="row" justifyContent="between">
-          <Heading size="md">Announcements</Heading>
+        <Box alignItems="center" direction="row" justifyContent="end">
           {onCreate ? (
             <Button
               iconName="plus"
@@ -297,6 +296,6 @@ export const AnnouncementOverview: React.FC<AnnouncementOverviewProps> = ({
           </>
         )}
       </Box>
-    </Page>
+    </AdminScreenPage>
   );
 };

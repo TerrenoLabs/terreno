@@ -31,7 +31,7 @@ export const AdminMigrations: React.FC<AdminScreenProps> = ({apiBase, baseUrl, r
       backHref={resolvedRouteBase}
       color="transparent"
       maxWidth="100%"
-      padding={4}
+      padding={0}
       title="Migrations"
     >
       {view}

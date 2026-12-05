@@ -1,9 +1,10 @@
-import {Accordion, Box, Button, Page, Spinner, Text, useToast} from "@terreno/ui";
+import {Accordion, Box, Button, Spinner, Text, useToast} from "@terreno/ui";
 import {router, useNavigation} from "expo-router";
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {AdminConflictSheet} from "./AdminConflictSheet";
 import {AdminFieldRenderer} from "./AdminFieldRenderer";
 import {buildNestedObjectDefault, isNestedObjectField} from "./AdminNestedObjectField";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {useAdminContext} from "./adminContext";
 import {isWindowedAdminTable} from "./adminWindowedTable";
 import {markAdminWindowMembershipStale} from "./adminWindowRefresh";
@@ -744,21 +745,31 @@ export const AdminModelForm: React.FC<AdminModelFormProps> = ({
 
   if (isConfigLoading || !modelConfig) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0}>
+      <AdminScreenPage
+        backHref={`${resolvedRouteBase}/${modelName}`}
+        color="transparent"
+        maxWidth="100%"
+        padding={0}
+      >
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
   if (mode === "edit" && isItemLoading) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0}>
+      <AdminScreenPage
+        backHref={`${resolvedRouteBase}/${modelName}`}
+        color="transparent"
+        maxWidth="100%"
+        padding={0}
+      >
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
@@ -766,7 +777,14 @@ export const AdminModelForm: React.FC<AdminModelFormProps> = ({
     config?.models.map((m: AdminModelConfig) => ({name: m.name, routePath: m.routePath})) ?? [];
 
   return (
-    <Page color="transparent" maxWidth="100%" padding={0} scroll>
+    <AdminScreenPage
+      backHref={`${resolvedRouteBase}/${modelName}`}
+      color="transparent"
+      maxWidth="100%"
+      padding={0}
+      scroll
+      title={navigationTitle}
+    >
       {isWindowed && itemId && modelConfig.syncCollection && adminContext?.syncConflicts ? (
         <AdminConflictSheet
           collection={modelConfig.syncCollection}
@@ -839,6 +857,6 @@ export const AdminModelForm: React.FC<AdminModelFormProps> = ({
         {visibleFields.length === 0 && <EmptyFields />}
         {footerContent}
       </Box>
-    </Page>
+    </AdminScreenPage>
   );
 };

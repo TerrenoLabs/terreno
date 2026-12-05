@@ -217,7 +217,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Cases: reducer units (deltas, tool start/finish, turn end, queue counts); two streams with the header on one history → identical `view` frames at each boundary; joining mid-turn → the first frame is `view` with `streaming.text` equal to the text so far; a request without the header gets exactly the frame types the legacy engine sends (set comparison).
   - Skills: terreno-backend-api
 
-- [ ] **T10** — History routes on the projection: ratings, title, delete, writes, headless turn
+- [x] **T10** — History routes on the projection: ratings, title, delete, writes, headless turn
   - Depends on: T9
   - Files: ai/src/routes/gptHistories.ts, ai/src/routes/gpt.ts, ai/src/service/harnessChatHistory.test.ts
   - Build: on harness-backed histories: ratings (`PATCH /gpt/histories/:id/rating`) and title work as today; delete soft-deletes the history and marks the conversation deleted; transcript fields in `PATCH /gpt/histories/:id` and sync pushes (`prompts` except `prompts.N.rating`) are dropped with a debug log, not rejected; `POST /gpt/histories` with `prompts` creates the history and migrates it at once (T2); `POST /gpt/histories/:id/turn` and `GET /gpt/histories/pendingAsks` run on the harness, buffered.

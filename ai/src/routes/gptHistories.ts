@@ -3,6 +3,7 @@ import {
   defaultResponseHandler,
   getOpenApiSpecForModel,
   type JSONValue,
+  logger,
   type ModelRouterOptions,
   modelRouter,
   Permissions,
@@ -21,9 +22,12 @@ import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {GptHistory} from "../models/gptHistory";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
-import {runBufferedChatTurn, staleAskError} from "../service/chatTurn";
+import {collectBufferedTurn, runBufferedChatTurn, staleAskError} from "../service/chatTurn";
+import {createConversationCredentials} from "../service/conversationCredentials";
+import {linkHistory, migrateOnDemand, runHarnessChatTurn} from "../service/harnessChat";
 import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
 import type {GptHistoryDocument, GptHistoryRouteOptions, GptRouteOptions} from "../types";
 
@@ -258,8 +262,37 @@ const withCallerUserId = (
   };
 };
 
+const isHarnessBacked = async (historyId: unknown): Promise<boolean> =>
+  typeof historyId === "string" &&
+  Boolean(await GptHistory.exists({_id: historyId, conversationId: {$exists: true}}));
+
 const userIdOf = (req: express.Request): mongoose.Types.ObjectId | undefined =>
   (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+
+/** The conversation a history's chat runs on, when the chat is on the durable engine. */
+const conversationIdOf = (history: GptHistoryDocument): mongoose.Types.ObjectId | undefined =>
+  history.get("conversationId") as mongoose.Types.ObjectId | undefined;
+
+/**
+ * The server owns a harness-backed transcript: it is projected from the conversation. A write to
+ * `prompts` (other than a row's rating) is dropped with a debug log, not rejected, so an old
+ * client or a sync push still gets a 200 and then receives the server's copy back.
+ */
+const withoutTranscriptWrites = (
+  body: Partial<GptHistoryDocument>
+): {dropped: string[]; kept: Partial<GptHistoryDocument>} => {
+  const dropped: string[] = [];
+  const kept = Object.fromEntries(
+    Object.entries(body).filter(([key, value]) => {
+      if (!isPromptsKey(key) || /^prompts\.\d+\.rating$/.test(key)) {
+        return true;
+      }
+      dropped.push(key);
+      return value === undefined;
+    })
+  ) as Partial<GptHistoryDocument>;
+  return {dropped, kept};
+};
 
 /** The caller's pending asks, newest first, without the stored messages of the paused turns. */
 const listPendingAsks = async (req: express.Request): Promise<PendingAskListItem[]> => {
@@ -293,6 +326,55 @@ const listPendingAsks = async (req: express.Request): Promise<PendingAskListItem
   );
 };
 
+/** The headless turn on the durable engine: the same turn `/gpt/prompt` runs, buffered. */
+const runHarnessHeadlessTurn = async ({
+  body,
+  chat,
+  history,
+  req,
+}: {
+  body: TurnRequest;
+  chat: GptRouteOptions;
+  history: GptHistoryDocument;
+  req: express.Request;
+}): Promise<TurnResult> => {
+  const {askResponse, buttonId, prompt, surface, toolCallId} = body;
+  const historyId = history._id.toString();
+  let answer = askResponse;
+  if (buttonId !== undefined && toolCallId !== undefined) {
+    const {pendingAsk} = history;
+    if (pendingAsk?.toolCallId !== toolCallId) {
+      throw staleAskError(toolCallId);
+    }
+    const {errors, response} = resolveButtonAnswer({buttonId, card: pendingAsk.simple});
+    if (!response) {
+      throw new APIError({
+        code: "UNKNOWN_BUTTON",
+        detail: "The button is not on the pending ask's simple card. See fields.",
+        meta: {fields: errors},
+        status: 400,
+        title: "Unknown buttonId",
+      });
+    }
+    answer = {...response, toolCallId};
+  }
+  const turnBody = answer
+    ? {askResponse: answer, historyId, surface}
+    : {historyId, prompt, surface};
+  return collectBufferedTurn({
+    fallbackHistoryId: historyId,
+    run: (sink) =>
+      runHarnessChatTurn({
+        body: turnBody,
+        credentials: chat.conversationCredentials ?? createConversationCredentials(),
+        isClosed: () => false,
+        options: chat,
+        req,
+        sink,
+      }),
+  });
+};
+
 /**
  * Runs one turn of the history. A `buttonId` sends the answer stored on that button of the
  * pending ask's simple card, so a small client never builds an answer itself.
@@ -314,6 +396,9 @@ const runHeadlessTurn = async ({
   }
   const {askResponse, buttonId, prompt, surface, toolCallId} = body;
   const historyId = history._id.toString();
+  if (chat.harness && conversationIdOf(history)) {
+    return runHarnessHeadlessTurn({body, chat, history, req});
+  }
   if (buttonId === undefined || toolCallId === undefined) {
     return runBufferedChatTurn({
       body: {askResponse, historyId, prompt, surface},
@@ -474,6 +559,25 @@ export const addGptHistoryRoutes = (
       read: [Permissions.IsOwner],
       update: [Permissions.IsOwner],
     },
+    postCreate: async (history, req): Promise<void> => {
+      await routerOptions.postCreate?.(history, req);
+      if (!chat?.harness || !history.prompts?.length) {
+        return;
+      }
+      // A history created with a transcript moves to the durable engine at once.
+      const conversationId = await migrateOnDemand({harness: chat.harness, historyId: history._id});
+      if (conversationId) {
+        await linkHistory({conversationId, historyId: history._id});
+      }
+    },
+    postDelete: async (req, history): Promise<void> => {
+      await routerOptions.postDelete?.(req, history);
+      const conversationId = conversationIdOf(history);
+      if (!chat?.harness || !conversationId) {
+        return;
+      }
+      await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {deleted: true}});
+    },
     preCreate: async (body, req): Promise<GptHistoryDocument> => {
       return {
         ...(await withoutClientTraceIds(await withoutClientGcsKeys(withoutPendingAsk(body)))),
@@ -481,10 +585,26 @@ export const addGptHistoryRoutes = (
       } as GptHistoryDocument;
     },
     preUpdate: async (body, req): Promise<GptHistoryDocument> => {
-      const update = await withoutClientTraceIds(
+      let update = await withoutClientTraceIds(
         await withoutClientGcsKeys(withoutPendingAsk(body), req.params.id),
         req.params.id
       );
+      if (chat?.harness && (await isHarnessBacked(req.params.id))) {
+        const {dropped, kept} = withoutTranscriptWrites(update);
+        if (dropped.length > 0) {
+          logger.debug("Dropped transcript writes to a harness-backed history", {
+            fields: dropped,
+            historyId: req.params.id,
+          });
+          // A query write bumps the entity's sync seq (a save with only `updated` changed is a
+          // no-op), so the pushing client gets the server's transcript back as a delta.
+          update = kept;
+          await GptHistory.updateOne(
+            {_id: req.params.id},
+            {$set: {updated: DateTime.now().toJSDate()}}
+          );
+        }
+      }
       // A host hook that returns null still refuses the update; modelRouter checks the value.
       return (
         routerOptions.preUpdate ? await routerOptions.preUpdate(update, req) : update

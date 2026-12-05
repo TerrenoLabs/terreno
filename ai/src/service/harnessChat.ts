@@ -160,7 +160,7 @@ const adoptRegistryAgent = async ({
 };
 
 /** Records the history on a conversation that predates `historyId`, once. */
-const linkHistory = async ({
+export const linkHistory = async ({
   conversationId,
   historyId,
 }: {
@@ -177,7 +177,7 @@ const linkHistory = async ({
  * Safety net for a history the one-shot migration has not reached: copies it into a
  * conversation in one transaction, then the turn runs on it.
  */
-const migrateOnDemand = async ({
+export const migrateOnDemand = async ({
   harness,
   historyId,
 }: {

@@ -165,8 +165,9 @@ const requestForId = ({
   user?: User;
 }): express.Request => {
   const request = req ?? stubRequest(user);
-  if (request.params === undefined) {
-    request.params = {id};
+  // Over HTTP `/sync/mutate`, params is an empty object, so the id is missing there too.
+  if (request.params?.id === undefined) {
+    request.params = {...request.params, id};
   }
   return request;
 };

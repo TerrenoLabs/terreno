@@ -1,0 +1,525 @@
+import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {SyncApp, TerrenoApp} from "@terreno/api";
+import {createHttpChannel, createSyncDb, memoryPersisterFactory} from "@terreno/syncdb";
+import {createFakeTransport} from "@terreno/syncdb/testing";
+import {waitUntil} from "@terreno/test";
+import type {LanguageModel} from "ai";
+import type express from "express";
+import mongoose from "mongoose";
+import supertest from "supertest";
+
+import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
+import {GptHistory} from "../models/gptHistory";
+import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {registerObsScore} from "../observability/local/models/obsScore";
+import {registerObsSpan} from "../observability/local/models/obsSpan";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {ObservabilityApp, resetObservabilityApp} from "../observability/observabilityApp";
+import {addGptRoutes} from "../routes/gpt";
+import {addGptHistoryRoutes} from "../routes/gptHistories";
+import {
+  type Agent,
+  createScriptedModel,
+  PLAN_ASK_CALL,
+  type ScriptedModel,
+  type ServedApp,
+  serveApp,
+  streamPrompt,
+  textStep,
+  toolCallStep,
+} from "../tests/chatHarness";
+import {
+  authAsUser,
+  authAsUserWithCredentials,
+  ensureTestUsers,
+  historyRouterOptions,
+  terrenoUserModel,
+} from "../tests/helpers";
+import type {GptRouteOptions} from "../types";
+import {AIService} from "./aiService";
+import {projectGptHistory} from "./gptProjection";
+
+setDefaultTimeout(30_000);
+
+const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
+
+const CHAT_AGENT = defineAgent({
+  context: {compactionModel: MODEL_REF},
+  instructions: "You are a helpful chat agent.",
+  model: MODEL_REF,
+  name: "terreno.gpt.chat",
+});
+
+const TWO_PROMPTS = [
+  {text: "first question", type: "user"},
+  {text: "first answer", type: "assistant"},
+];
+
+const OTHER_USER = {
+  admin: false,
+  email: "otherUser@example.com",
+  name: "Other",
+  password: "password",
+};
+const OWNER_USER = {
+  admin: false,
+  email: "notAdmin@example.com",
+  name: "User",
+  password: "password",
+};
+const ADMIN_USER = {
+  admin: true,
+  email: "admin@example.com",
+  name: "Admin",
+  password: "securePassword",
+};
+
+const openHarnesses: Harness[] = [];
+
+const openHarness = async (model: ScriptedModel): Promise<Harness> => {
+  const harness = await Harness.open({
+    commitWriters: [projectGptHistory],
+    models: () => model as unknown as LanguageModel,
+    registry: [CHAT_AGENT],
+    runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
+  } as unknown as Parameters<typeof Harness.open>[0]);
+  openHarnesses.push(harness);
+  await harness.start();
+  return harness;
+};
+
+const buildApp = ({
+  harness,
+  model,
+}: {
+  harness: Harness;
+  model: ScriptedModel;
+}): express.Application =>
+  new TerrenoApp({
+    configureApp: (router, options) => {
+      const chat = {
+        aiService: new AIService({model: model as unknown as LanguageModel}),
+        asks: true,
+        harness,
+        openApiOptions: options,
+      } as GptRouteOptions;
+      addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
+      addGptRoutes(router, chat);
+    },
+    skipListen: true,
+    userModel: terrenoUserModel,
+  })
+    .register(new SyncApp())
+    .build();
+
+interface Row {
+  rating?: string;
+  text?: string;
+  type: string;
+}
+
+const rowsOf = async (historyId: string): Promise<Row[]> => {
+  const history = await GptHistory.findById(historyId);
+  return (JSON.parse(JSON.stringify(history?.prompts ?? [])) as Row[]).map(
+    ({rating, text, type}) => ({...(rating ? {rating} : {}), text, type})
+  );
+};
+
+describe("/gpt/histories routes on a harness-backed history", () => {
+  const MessageModel = registerHarnessMessage();
+  const ConversationModel = registerHarnessConversation();
+  const TaskModel = registerHarnessTask();
+  let model: ScriptedModel;
+  let served: ServedApp;
+  let agent: Agent;
+  let otherAgent: Agent;
+  let adminAgent: Agent;
+
+  const startObservability = (): void => {
+    resetObservabilityApp();
+    new ObservabilityApp({plugins: [createLocalObservabilityPlugin()]});
+  };
+
+  const start = async (steps: ReturnType<typeof textStep>[]): Promise<void> => {
+    model = createScriptedModel({steps});
+    const harness = await openHarness(model);
+    served = await serveApp(buildApp({harness, model}));
+    agent = await authAsUser(served.url, "notAdmin");
+    adminAgent = await authAsUser(served.url, "admin");
+    otherAgent = await authAsUserWithCredentials(served.url, {
+      email: OTHER_USER.email,
+      password: OTHER_USER.password,
+    });
+  };
+
+  beforeAll(async () => {
+    registerObsSpan();
+    registerObsTrace();
+    registerObsScore();
+    await ensureTestUsers([ADMIN_USER, OWNER_USER, OTHER_USER]);
+  });
+
+  beforeEach(async () => {
+    startObservability();
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      MessageModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      TaskModel.deleteMany({}),
+      registerObsTrace().deleteMany({}),
+      registerObsScore().collection.deleteMany({}),
+    ]);
+    await start([textStep("headless reply")]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+    await served.close();
+  });
+
+  /** Creates a history with two prompts through the route, which migrates it at once. */
+  const createMigrated = async (): Promise<{conversationId: string; historyId: string}> => {
+    const created = await agent
+      .post("/gpt/histories")
+      .send({prompts: TWO_PROMPTS, title: "Seeded"})
+      .expect(201);
+    const historyId = String(created.body.data._id);
+    const conversationId = (await GptHistory.findById(historyId))?.get("conversationId");
+    return {conversationId: String(conversationId), historyId};
+  };
+
+  describe("create, PATCH, rating", () => {
+    it("POST with 2 prompts creates the history and migrates it at once to a 2-message conversation", async () => {
+      const {conversationId, historyId} = await createMigrated();
+
+      expect(conversationId).not.toBe("undefined");
+      expect(await MessageModel.countDocuments({conversationId})).toBe(2);
+      expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
+    });
+
+    it("PATCH with transcript fields answers 200 and leaves prompts unchanged", async () => {
+      const {historyId} = await createMigrated();
+
+      const res = await agent.patch(`/gpt/histories/${historyId}`).send({
+        prompts: [{text: "rewritten", type: "user"}, TWO_PROMPTS[1]],
+      });
+
+      expect(res.status).toBe(200);
+      expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
+    });
+
+    it("PATCH renames the title, with or without transcript fields in the body", async () => {
+      const {historyId} = await createMigrated();
+
+      await agent.patch(`/gpt/histories/${historyId}`).send({title: "Renamed"}).expect(200);
+      expect((await GptHistory.findById(historyId))?.title).toBe("Renamed");
+
+      await agent
+        .patch(`/gpt/histories/${historyId}`)
+        .send({prompts: [{text: "rewritten", type: "user"}], title: "Renamed again"})
+        .expect(200);
+      expect((await GptHistory.findById(historyId))?.title).toBe("Renamed again");
+      expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
+    });
+
+    it("rating index 1 is stored on the row and recorded as thumbs feedback on the reply's trace", async () => {
+      await streamPrompt(agent, {prompt: "Hello"}).then(({status}) => expect(status).toBe(200));
+      const [history] = await GptHistory.find({});
+      const historyId = String(history?._id);
+      const traceId = ((history?.prompts ?? [])[1] as unknown as {traceId?: string}).traceId;
+      expect(traceId).toMatch(/^[0-9a-f]{24}$/);
+
+      const res = await agent
+        .patch(`/gpt/histories/${historyId}/rating`)
+        .send({comment: "Too vague", promptIndex: 1, rating: "down"});
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({promptIndex: 1, rating: "down"});
+      expect((await rowsOf(historyId))[1]).toMatchObject({rating: "down"});
+      const scores = await registerObsScore().find({deleted: false, traceId});
+      expect(scores).toHaveLength(1);
+      expect(scores[0]?.toObject()).toMatchObject({
+        comment: "Too vague",
+        name: "thumbs_up",
+        source: "user-feedback",
+        value: false,
+      });
+    });
+
+    it("rating a migrated row keeps the other prompts and answers 200", async () => {
+      const {historyId} = await createMigrated();
+
+      await agent
+        .patch(`/gpt/histories/${historyId}/rating`)
+        .send({promptIndex: 1, rating: "up"})
+        .expect(200);
+
+      expect(await rowsOf(historyId)).toEqual([TWO_PROMPTS[0], {...TWO_PROMPTS[1], rating: "up"}]);
+    });
+  });
+
+  describe("sync push", () => {
+    it("a push that changes a prompt's text is acked and leaves the server transcript unchanged", async () => {
+      const {historyId} = await createMigrated();
+      const userId = String((await GptHistory.findById(historyId))?.userId);
+      const snapshotPath = `/sync/snapshot?stream=${encodeURIComponent(`gpt/histories|owner:${userId}`)}`;
+      const before = await agent.get(snapshotPath).expect(200);
+      const baseSeq = (before.body.entities as Array<{id: string; seq: number}>).find(
+        (entity) => entity.id === historyId
+      )?.seq as number;
+
+      const pushed = await agent.post("/sync/mutate").send({
+        baseVersion: baseSeq,
+        collection: "gpt/histories",
+        data: {prompts: [{text: "client edit", type: "user"}, TWO_PROMPTS[1]]},
+        id: historyId,
+        mutationId: `edit-${historyId}`,
+        operation: "update",
+      });
+
+      expect(pushed.status).toBe(200);
+      expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
+    });
+
+    it("the pushing syncdb client gets a delta that restores its local prompts, with no conflict left", async () => {
+      const {historyId} = await createMigrated();
+      const login = await supertest(served.url)
+        .post("/auth/login")
+        .send({email: OWNER_USER.email, password: OWNER_USER.password})
+        .expect(200);
+      const token = String(login.body.data.token);
+      const userId = String(login.body.data.userId);
+      const stream = `gpt/histories|owner:${userId}`;
+      const authProvider = {
+        getToken: async (): Promise<string> => token,
+        getUserId: async (): Promise<string> => userId,
+        onAuthChange: (): (() => void) => () => {},
+      };
+      const transport = createFakeTransport();
+      const channel = createHttpChannel({authProvider, baseUrl: served.url});
+      const replies: Array<{type: string}> = [];
+      transport.respondWith(async (request) => {
+        const reply = await channel.sendMutation(request);
+        replies.push(reply);
+        return reply;
+      });
+      const client = createSyncDb({
+        authProvider,
+        baseUrl: served.url,
+        collections: ["gpt/histories"],
+        idFormats: {"gpt/histories": "objectId"},
+        name: `t10-sync-${historyId}`,
+        persisterFactory: memoryPersisterFactory,
+        reconcileIntervalMs: 0,
+        transport,
+      });
+      type LocalHistory = {prompts: Array<{text: string}>} | null;
+      const localTexts = (): string[] | undefined =>
+        client.store
+          .getEntity<LocalHistory>({collection: "gpt/histories", id: historyId})
+          ?.data?.prompts?.map((prompt) => prompt.text);
+
+      try {
+        await client.start();
+        await waitUntil(() => localTexts() !== undefined, {
+          label: "the history in the client's local store",
+        });
+        const baseSeq = (
+          (await agent.get(`/sync/snapshot?stream=${encodeURIComponent(stream)}`).expect(200)).body
+            .entities as Array<{id: string; seq: number}>
+        ).find((entity) => entity.id === historyId)?.seq as number;
+
+        client.mutate({
+          collection: "gpt/histories",
+          data: {prompts: [{text: "client edit", type: "user"}, TWO_PROMPTS[1]]},
+          id: historyId,
+          operation: "update",
+        });
+        expect(localTexts()?.[0]).toBe("client edit");
+        await waitUntil(() => transport.sentMutations.length === 1, {
+          label: "the edit pushed through the transport",
+        });
+        await waitUntil(() => replies.length === 1, {label: "the server's reply to the push"});
+        expect(replies[0]?.type).toBe("ack");
+
+        // The server's authoritative state, as a socket delta would carry it.
+        const after = await agent.get(`/sync/snapshot?stream=${encodeURIComponent(stream)}`);
+        const entity = (
+          after.body.entities as Array<{data: unknown; id: string; seq: number}>
+        ).find((candidate) => candidate.id === historyId);
+        expect(entity?.seq).toBeGreaterThan(baseSeq);
+        transport.deliverDelta({
+          collection: "gpt/histories",
+          data: entity?.data,
+          id: historyId,
+          method: "update",
+          seq: entity?.seq as number,
+          stream,
+        });
+
+        await waitUntil(() => localTexts()?.[0] === "first question", {
+          label: "the client's local prompts restored",
+        });
+        expect(localTexts()).toEqual(["first question", "first answer"]);
+        const status = client.getSyncStatus();
+        expect(status.conflictCount).toBe(0);
+        expect(status.queuedCount).toBe(0);
+        expect(status.failedCount).toBe(0);
+      } finally {
+        await client.stop();
+      }
+    });
+  });
+
+  describe("delete", () => {
+    it("DELETE soft-deletes the history and marks its conversation deleted, and /gpt/prompt with that id is 404", async () => {
+      const {conversationId, historyId} = await createMigrated();
+
+      await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+
+      const history = await GptHistory.collection.findOne({
+        _id: new mongoose.Types.ObjectId(historyId),
+      });
+      expect(history?.deleted).toBe(true);
+      const conversation = await ConversationModel.collection.findOne({
+        _id: new mongoose.Types.ObjectId(conversationId),
+      });
+      expect(conversation?.deleted).toBe(true);
+      await agent.post("/gpt/prompt").send({historyId, prompt: "still there?"}).expect(404);
+    });
+  });
+
+  describe("headless turn", () => {
+    it("runs on the harness and returns {historyId, text}", async () => {
+      const {conversationId, historyId} = await createMigrated();
+
+      const res = await agent.post(`/gpt/histories/${historyId}/turn`).send({prompt: "more"});
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({historyId, text: "headless reply"});
+      expect(res.body.data.pendingAsk).toBeUndefined();
+      expect(await MessageModel.countDocuments({conversationId})).toBe(4);
+      expect((await rowsOf(historyId)).map((row) => row.text)).toEqual([
+        "first question",
+        "first answer",
+        "more",
+        "headless reply",
+      ]);
+    });
+
+    it("returns the generated title when the history had none", async () => {
+      const created = await agent
+        .post("/gpt/histories")
+        .send({prompts: [{text: "hello", type: "user"}]})
+        .expect(201);
+      const historyId = String(created.body.data._id);
+
+      const res = await agent.post(`/gpt/histories/${historyId}/turn`).send({prompt: "more"});
+
+      expect(res.status).toBe(200);
+      const stored = (await GptHistory.findById(historyId))?.title;
+      expect(stored).toBeString();
+      expect(stored?.length).toBeGreaterThan(0);
+      expect(res.body.data.title).toBe(stored);
+    });
+  });
+
+  describe("headless turn and pendingAsks with an ask", () => {
+    beforeEach(async () => {
+      await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+      await served.close();
+      await start([toolCallStep(PLAN_ASK_CALL), textStep("Plan ready")]);
+    });
+
+    const askTurn = async (): Promise<string> => {
+      const {historyId} = await createMigrated();
+      const res = await agent.post(`/gpt/histories/${historyId}/turn`).send({prompt: "Set up"});
+      expect(res.status).toBe(200);
+      expect(res.body.data.pendingAsk).toMatchObject({toolCallId: "call_plan"});
+      return historyId;
+    };
+
+    it("a turn that asks returns pendingAsk, and GET /gpt/histories/pendingAsks lists it for the owner", async () => {
+      const historyId = await askTurn();
+
+      const res = await agent.get("/gpt/histories/pendingAsks");
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toHaveLength(1);
+      expect(JSON.stringify(res.body.data[0])).toContain("call_plan");
+      expect(JSON.stringify(res.body.data[0])).toContain(historyId);
+      const others = await otherAgent.get("/gpt/histories/pendingAsks");
+      expect(others.status).toBe(200);
+      expect(others.body.data).toEqual([]);
+    });
+
+    it("an askResponse answers the ask and returns the reply text", async () => {
+      const historyId = await askTurn();
+
+      const res = await agent.post(`/gpt/histories/${historyId}/turn`).send({
+        askResponse: {action: "accept", content: {selected: ["team"]}, toolCallId: "call_plan"},
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({historyId, text: "Plan ready"});
+      expect(res.body.data.pendingAsk).toBeUndefined();
+    });
+
+    it("a simple-card buttonId answers the ask and returns the reply text", async () => {
+      const historyId = await askTurn();
+
+      const res = await agent
+        .post(`/gpt/histories/${historyId}/turn`)
+        .send({buttonId: "option:team", toolCallId: "call_plan"});
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({historyId, text: "Plan ready"});
+      expect(res.body.data.pendingAsk).toBeUndefined();
+    });
+  });
+
+  describe("permissions", () => {
+    it("a user who does not own the history gets 403 on rating, PATCH, DELETE and the turn", async () => {
+      const {historyId} = await createMigrated();
+
+      await otherAgent
+        .patch(`/gpt/histories/${historyId}/rating`)
+        .send({promptIndex: 1, rating: "up"})
+        .expect(403);
+      await otherAgent.patch(`/gpt/histories/${historyId}`).send({title: "Mine now"}).expect(403);
+      await otherAgent.delete(`/gpt/histories/${historyId}`).expect(403);
+      await otherAgent.post(`/gpt/histories/${historyId}/turn`).send({prompt: "hi"}).expect(403);
+
+      expect((await GptHistory.findById(historyId))?.title).toBe("Seeded");
+      expect(
+        (await GptHistory.collection.findOne({_id: new mongoose.Types.ObjectId(historyId)}))
+          ?.deleted
+      ).not.toBe(true);
+    });
+
+    it("an admin gets 403 on the owners-only headless turn and sees none of the owner's pending asks", async () => {
+      const {historyId} = await createMigrated();
+
+      await adminAgent.post(`/gpt/histories/${historyId}/turn`).send({prompt: "hi"}).expect(403);
+      const asks = await adminAgent.get("/gpt/histories/pendingAsks").expect(200);
+      expect(asks.body.data).toEqual([]);
+    });
+
+    it("a request with no token gets 401 on every route", async () => {
+      const {historyId} = await createMigrated();
+      const anonymous = supertest(served.url);
+
+      await anonymous
+        .patch(`/gpt/histories/${historyId}/rating`)
+        .send({promptIndex: 1, rating: "up"})
+        .expect(401);
+      await anonymous.patch(`/gpt/histories/${historyId}`).send({title: "x"}).expect(401);
+      await anonymous.delete(`/gpt/histories/${historyId}`).expect(401);
+      await anonymous.post(`/gpt/histories/${historyId}/turn`).send({prompt: "hi"}).expect(401);
+      await anonymous.get("/gpt/histories/pendingAsks").expect(401);
+    });
+  });
+});

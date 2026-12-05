@@ -2629,6 +2629,48 @@ interface BufferedTurn {
 }
 
 /**
+ * Runs `run` against a sink that buffers the turn's frames, and returns them as one JSON result.
+ * Both engines share it, so the headless turn answers the same on either.
+ */
+export const collectBufferedTurn = async ({
+  fallbackHistoryId,
+  run,
+}: {
+  fallbackHistoryId: string;
+  run: (sink: ChatTurnSink) => Promise<void>;
+}): Promise<TurnResult> => {
+  const turn: BufferedTurn = {errors: [], texts: []};
+  await run({
+    emit: (event) => {
+      if ("replace" in event && event.replace === "text") {
+        turn.texts = [event.text];
+      } else if ("text" in event) {
+        turn.texts.push(event.text);
+      } else if ("error" in event) {
+        turn.errors.push(event.error);
+      } else if ("ask" in event) {
+        turn.ask = event.ask;
+      } else if ("done" in event) {
+        turn.done = event;
+      }
+    },
+    open: () => {},
+  });
+  const {done, errors, texts} = turn;
+  const historyId = done?.historyId ?? fallbackHistoryId;
+  // A failed answer's turn puts its ask back without streaming it again.
+  const ask =
+    turn.ask ?? (done?.pendingAsk ? (await GptHistory.findById(historyId))?.pendingAsk : undefined);
+  return {
+    ...(errors.length > 0 ? {error: errors.join("\n")} : {}),
+    historyId,
+    ...(ask ? {pendingAsk: {kind: ask.kind, simple: ask.simple, toolCallId: ask.toolCallId}} : {}),
+    text: texts.join(""),
+    ...(done?.title ? {title: done.title} : {}),
+  };
+};
+
+/**
  * Runs a turn to completion and returns it as one JSON result, for clients that do not read
  * server-sent events. Nothing is written to the response while the turn runs, so a client that
  * disconnects does not stop it: the turn still finishes and saves. Scripts that need a real turn
@@ -2643,39 +2685,8 @@ export const runBufferedChatTurn = async ({
   body: Record<string, unknown> & {historyId: string};
   options: GptRouteOptions;
   req: express.Request;
-}): Promise<TurnResult> => {
-  const turn: BufferedTurn = {errors: [], texts: []};
-  await runChatTurn({
-    body,
-    options,
-    req,
-    sink: {
-      emit: (event) => {
-        if ("replace" in event && event.replace === "text") {
-          turn.texts = [event.text];
-        } else if ("text" in event) {
-          turn.texts.push(event.text);
-        } else if ("error" in event) {
-          turn.errors.push(event.error);
-        } else if ("ask" in event) {
-          turn.ask = event.ask;
-        } else if ("done" in event) {
-          turn.done = event;
-        }
-      },
-      open: () => {},
-    },
+}): Promise<TurnResult> =>
+  collectBufferedTurn({
+    fallbackHistoryId: body.historyId,
+    run: (sink) => runChatTurn({body, options, req, sink}),
   });
-  const {done, errors, texts} = turn;
-  const historyId = done?.historyId ?? body.historyId;
-  // A failed answer's turn puts its ask back without streaming it again.
-  const ask =
-    turn.ask ?? (done?.pendingAsk ? (await GptHistory.findById(historyId))?.pendingAsk : undefined);
-  return {
-    ...(errors.length > 0 ? {error: errors.join("\n")} : {}),
-    historyId,
-    ...(ask ? {pendingAsk: {kind: ask.kind, simple: ask.simple, toolCallId: ask.toolCallId}} : {}),
-    text: texts.join(""),
-    ...(done?.title ? {title: done.title} : {}),
-  };
-};

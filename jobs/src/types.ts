@@ -1,4 +1,5 @@
 import type {ScopedLogger} from "@terreno/api";
+import type {ClientSession} from "mongoose";
 
 import type {JobDocument} from "./modelTypes";
 
@@ -26,24 +27,35 @@ export interface JobDefinition {
   handler: (payload: unknown, ctx: JobHandlerContext) => Promise<void>;
   retry?: {
     backoffMs?: number;
+    backoffScheduleMs?: number[];
     maxAttempts?: number;
     maxBackoffMs?: number;
   };
+  priority?: number;
+  queue?: string;
   schedule?: JobScheduleDefinition;
+  timeoutMs?: number;
 }
 
 export interface EnqueueJobParams {
   idempotencyKey?: string;
   name: string;
   payload: unknown;
+  priority?: number;
+  queue?: string;
   runAt?: Date;
   scheduleId?: string;
+  /** Applied by uniqueness handling in a later task. */
+  session?: ClientSession;
+  unique?: {forMs: number; key: string};
 }
 
 export interface JobRunnerStartOptions {
   /** Host surface passed to runners so they can resolve handlers and schedules without importing internals. */
   jobs: JobsRunnerHost;
   pollIntervalMs?: number;
+  /** Queue name to concurrency; applied by per-queue worker loops in a later task. */
+  queues?: Record<string, number>;
   signal: AbortSignal;
 }
 

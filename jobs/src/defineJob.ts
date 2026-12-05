@@ -12,14 +12,19 @@ export interface DispatchOptions {
   /** Run after this long. Give either `delay` or `runAt`, not both. */
   delay?: Duration;
   idempotencyKey?: string;
+  priority?: number;
+  queue?: string;
   runAt?: Date;
 }
 
 export interface DefineJobParams<P extends object> {
   handler: (payload: P, ctx: JobHandlerContext) => Promise<void>;
   name: string;
-  retry?: {backoff?: Duration; maxAttempts?: number; maxBackoff?: Duration};
+  priority?: number;
+  queue?: string;
+  retry?: {backoff?: Duration | Duration[]; maxAttempts?: number; maxBackoff?: Duration};
   schedule?: JobScheduleDefinition;
+  timeout?: Duration;
 }
 
 export interface TerrenoJob<P extends object> {
@@ -50,18 +55,32 @@ const resolveRunAt = (opts: DispatchOptions | undefined): Date | undefined => {
   return opts?.runAt;
 };
 
+const toBackoffSchedule = (schedule: Duration[]): number[] => {
+  try {
+    return schedule.map(parseDuration);
+  } catch {
+    throw new APIError({status: 400, title: "Invalid backoff schedule"});
+  }
+};
+
 export const defineJob = <P extends object>(params: DefineJobParams<P>): TerrenoJob<P> => {
   const {backoff, maxAttempts, maxBackoff} = params.retry ?? {};
   const definition: JobDefinition = {
     handler: params.handler as JobDefinition["handler"],
     retry: params.retry
       ? {
-          ...(backoff !== undefined ? {backoffMs: parseDuration(backoff)} : {}),
+          ...(backoff !== undefined && !Array.isArray(backoff)
+            ? {backoffMs: parseDuration(backoff)}
+            : {}),
+          ...(Array.isArray(backoff) ? {backoffScheduleMs: toBackoffSchedule(backoff)} : {}),
           ...(maxAttempts !== undefined ? {maxAttempts} : {}),
           ...(maxBackoff !== undefined ? {maxBackoffMs: parseDuration(maxBackoff)} : {}),
         }
       : undefined,
     schedule: params.schedule,
+    ...(params.priority !== undefined ? {priority: params.priority} : {}),
+    ...(params.queue !== undefined ? {queue: params.queue} : {}),
+    ...(params.timeout !== undefined ? {timeoutMs: parseDuration(params.timeout)} : {}),
   };
 
   const job: TerrenoJob<P> = {
@@ -80,6 +99,8 @@ export const defineJob = <P extends object>(params: DefineJobParams<P>): Terreno
         idempotencyKey: opts?.idempotencyKey,
         name: params.name,
         payload: storedPayload,
+        priority: opts?.priority,
+        queue: opts?.queue,
         runAt,
       });
     },

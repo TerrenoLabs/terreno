@@ -187,6 +187,38 @@ describe("jobs admin routes", () => {
     await admin.get("/jobs/507f1f77bcf86cd799439011").expect(404);
   });
 
+  it("detail response includes queue and priority", async (): Promise<void> => {
+    const jobsApp = new JobsApp();
+    jobsApp.define("detail-queue", {handler: async () => {}});
+    const app = buildLegacyAuthApp(jobsApp);
+    const admin = await authAsUser(app, "admin");
+    const job = await seedJob({name: "detail-queue", priority: 4, queue: "emails"});
+
+    const response = await admin.get(`/jobs/${String(job._id)}`).expect(200);
+    assert.equal(response.body.data.queue, "emails");
+    assert.equal(response.body.data.priority, 4);
+  });
+
+  it("retry copies queue, priority and backoff schedule onto the new row", async (): Promise<void> => {
+    const jobsApp = new JobsApp();
+    jobsApp.define("retry-queue", {handler: async () => {}});
+    const app = buildLegacyAuthApp(jobsApp);
+    const admin = await authAsUser(app, "admin");
+    const original = await seedJob({
+      backoffScheduleMs: [1000, 5000],
+      name: "retry-queue",
+      priority: 3,
+      queue: "emails",
+      status: "dead",
+    });
+
+    const response = await admin.post(`/jobs/${String(original._id)}/retry`).expect(200);
+    const retried = await Job.findById(response.body.data.id).lean();
+    assert.equal(retried?.queue, "emails");
+    assert.equal(retried?.priority, 3);
+    assert.deepEqual(retried?.backoffScheduleMs, [1000, 5000]);
+  });
+
   it("does not expose POST /jobs for arbitrary browser create", async (): Promise<void> => {
     const jobsApp = new JobsApp();
     jobsApp.define("demo-job", {handler: async () => {}});

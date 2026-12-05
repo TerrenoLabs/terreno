@@ -37,6 +37,12 @@ const jobSchema: JobSchema = new mongoose.Schema<JobDocument, JobModel>(
       description: "Base delay in milliseconds for exponential retry backoff",
       type: Number,
     },
+    backoffScheduleMs: {
+      default: undefined,
+      description:
+        "Per-attempt retry delays in milliseconds; overrides exponential backoff when set",
+      type: [Number],
+    },
     idempotencyKey: {
       description: "Optional deduplication key scoped to the job name",
       type: String,
@@ -78,6 +84,16 @@ const jobSchema: JobSchema = new mongoose.Schema<JobDocument, JobModel>(
       description: "Whether the stored payload has been redacted for admin display",
       type: Boolean,
     },
+    priority: {
+      default: 0,
+      description: "Claim priority within a queue; higher runs first",
+      type: Number,
+    },
+    queue: {
+      default: "default",
+      description: "Named queue this job is claimed from",
+      type: String,
+    },
     retriedById: {
       description: "Follow-up job created by an admin retry action",
       ref: "TerrenoJob",
@@ -106,6 +122,18 @@ const jobSchema: JobSchema = new mongoose.Schema<JobDocument, JobModel>(
       required: true,
       type: String,
     },
+    uniqueActive: {
+      description: "Whether this row currently holds its uniqueness claim",
+      type: Boolean,
+    },
+    uniqueKey: {
+      description: "Key that prevents duplicate jobs of this name within a time window",
+      type: String,
+    },
+    uniqueUntil: {
+      description: "When the uniqueness claim of this row expires",
+      type: Date,
+    },
   },
   {strict: "throw", toJSON: {virtuals: true}, toObject: {virtuals: true}}
 );
@@ -124,6 +152,10 @@ jobSchema.index(
 );
 // biome-ignore assist/source/useSortedKeys: IP specifies (status, runAt) claim index field order
 jobSchema.index({status: 1, runAt: 1});
+// biome-ignore assist/source/useSortedKeys: IP specifies claim index field order
+jobSchema.index({status: 1, queue: 1, priority: -1, runAt: 1});
+// biome-ignore assist/source/useSortedKeys: IP specifies claim index field order
+jobSchema.index({status: 1, priority: -1, runAt: 1});
 jobSchema.index({scheduleId: 1, status: 1});
 
 export const Job = mongoose.model<JobDocument, JobModel>("TerrenoJob", jobSchema, "jobs");

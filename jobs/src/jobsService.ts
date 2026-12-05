@@ -20,6 +20,37 @@ const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_TIMEZONE = "UTC";
 const UNKNOWN_JOB_NAME_TITLE = "Unknown job name";
 
+const QUEUE_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const DEFAULT_QUEUE = "default";
+
+const assertValidQueue = (queue: string): void => {
+  if (typeof queue !== "string" || !QUEUE_NAME_PATTERN.test(queue)) {
+    throw new APIError({status: 400, title: "Invalid queue name"});
+  }
+};
+
+const assertValidPriority = (priority: number): void => {
+  if (!Number.isInteger(priority) || priority < -100 || priority > 100) {
+    throw new APIError({status: 400, title: "Invalid priority"});
+  }
+};
+
+const assertValidDefinition = (definition: JobDefinition): void => {
+  const schedule = definition.retry?.backoffScheduleMs;
+  if (schedule && (schedule.length === 0 || schedule.some((ms) => !(ms > 0)))) {
+    throw new APIError({status: 400, title: "Invalid backoff schedule"});
+  }
+  if (definition.timeoutMs !== undefined && !(definition.timeoutMs > 0)) {
+    throw new APIError({status: 400, title: "Invalid timeout"});
+  }
+  if (definition.queue !== undefined) {
+    assertValidQueue(definition.queue);
+  }
+  if (definition.priority !== undefined) {
+    assertValidPriority(definition.priority);
+  }
+};
+
 const isDuplicateKeyError = (error: unknown): boolean =>
   Boolean(
     error &&
@@ -42,6 +73,7 @@ export class JobsService {
   }
 
   define(name: string, definition: JobDefinition): void {
+    assertValidDefinition(definition);
     if (definition.schedule) {
       validateScheduleDefinition({
         cron: definition.schedule.cron,
@@ -153,6 +185,11 @@ export class JobsService {
       throw new APIError({status: 400, title: UNKNOWN_JOB_NAME_TITLE});
     }
 
+    const queue = params.queue ?? definition.queue ?? DEFAULT_QUEUE;
+    const priority = params.priority ?? definition.priority ?? 0;
+    assertValidQueue(queue);
+    assertValidPriority(priority);
+    const backoffScheduleMs = definition.retry?.backoffScheduleMs;
     const runAt = params.runAt ?? DateTime.utc().toJSDate();
     const maxAttempts = definition.retry?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     const backoffMs = definition.retry?.backoffMs ?? DEFAULT_BACKOFF_MS;
@@ -177,8 +214,11 @@ export class JobsService {
       name: params.name,
       payload: params.payload,
       payloadRedacted: false,
+      priority,
+      queue,
       runAt,
       status: "pending" as const,
+      ...(backoffScheduleMs ? {backoffScheduleMs} : {}),
       ...(idempotencyKey ? {idempotencyKey} : {}),
       ...(params.scheduleId ? {scheduleId: new mongoose.Types.ObjectId(params.scheduleId)} : {}),
     };
@@ -236,11 +276,14 @@ export class JobsService {
       attemptCount: 0,
       attempts: [],
       backoffMs: original.backoffMs,
+      ...(original.backoffScheduleMs ? {backoffScheduleMs: original.backoffScheduleMs} : {}),
       maxAttempts: original.maxAttempts,
       maxBackoffMs: original.maxBackoffMs,
       name: original.name,
       payload: original.payload,
       payloadRedacted: original.payloadRedacted,
+      priority: original.priority ?? 0,
+      queue: original.queue ?? DEFAULT_QUEUE,
       retriedFromId: original._id,
       runAt: now,
       scheduleId: original.scheduleId,

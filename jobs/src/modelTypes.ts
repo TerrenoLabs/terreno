@@ -24,6 +24,7 @@ export interface JobDocument extends mongoose.Document<mongoose.Types.ObjectId>,
   attemptCount: number;
   attempts: JobAttempt[];
   backoffMs: number;
+  backoffScheduleMs?: number[];
   created: Date;
   idempotencyKey?: string;
   lastError?: string;
@@ -34,11 +35,16 @@ export interface JobDocument extends mongoose.Document<mongoose.Types.ObjectId>,
   name: string;
   payload?: unknown;
   payloadRedacted: boolean;
+  priority: number;
+  queue: string;
   retriedById?: mongoose.Types.ObjectId;
   retriedFromId?: mongoose.Types.ObjectId;
   runAt: Date;
   scheduleId?: mongoose.Types.ObjectId;
   status: JobStatus;
+  uniqueActive?: boolean;
+  uniqueKey?: string;
+  uniqueUntil?: Date;
   updated: Date;
 }
 

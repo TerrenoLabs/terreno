@@ -299,7 +299,7 @@ suites:
     `JobsService.enqueue` is also called by the scheduler tick (`scheduler.ts`), so add
     one case: a cron tick under a fake is recorded and writes no row.
   - Test skills: terreno-backend-tests
-- [ ] **T5** — Add the new job contract: queue, priority, backoff schedule, and unique fields
+- [x] **T5** — Add the new job contract: queue, priority, backoff schedule, and unique fields
   - Depends on: T3, T4
   - Why ordered: T3 and T5 both write `types.ts`; T4 and T5 both write `jobsService.ts` and `defineJob.ts`
   - Files: jobs/src/models/job.ts, jobs/src/modelTypes.ts, jobs/src/types.ts, jobs/src/jobsService.ts, jobs/src/defineJob.ts, jobs/src/routes/jobsAdmin.ts, jobs/src/tests/jobsQueues.test.ts, jobs/src/tests/jobModel.test.ts, jobs/src/tests/jobsAdmin.test.ts

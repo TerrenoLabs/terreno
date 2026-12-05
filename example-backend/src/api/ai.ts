@@ -75,18 +75,24 @@ const getGoogleModule = (): GoogleModule | undefined => {
 };
 
 const DEFAULT_MODEL = "gemini-3.8-flash";
+/** Nano Banana Pro, the chat app's `generate_image` model on Vertex and on Gemini keys. */
 const IMAGE_MODEL_ID = "gemini-3-pro-image";
+/** Nano Banana 2.1, offered in the chat model picker for image replies. */
+const NANO_BANANA_MODEL_ID = "gemini-nano-banana-2.1";
 
 /**
- * Curated fallback chat models (Gemini 3 family), used only when the live Google model listing cannot be retrieved
- * (no provider/API key configured, or the request failed). Kept to current Gemini 3
- * models so the picker never offers retired models.
+ * Curated fallback chat models, used only when the live Google model listing cannot be retrieved
+ * (no provider/API key configured, or the request failed). Kept to current Gemini 4 and 3 models,
+ * plus Nano Banana for image replies, so the picker never offers retired models.
  */
 const DEFAULT_CHAT_MODEL_IDS = [
   "gemini-3.8-flash",
+  "gemini-4-neon",
+  // Google deprecated Argon: from 2026-12-15 requests to it route to gemini-4-carbon.
+  "gemini-4-argon",
   "gemini-3.5-flash-lite",
   "gemini-3.1-pro-preview",
-  "gemini-3-pro-image",
+  NANO_BANANA_MODEL_ID,
 ];
 
 interface SelectableModel {

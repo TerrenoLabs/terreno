@@ -190,9 +190,11 @@ describe("example-backend AI wiring (default prompt, skills, image generation)",
     const models = res.body.data.models as {value: string}[];
     expect(models.map((model) => model.value)).toEqual([
       "gemini-3.8-flash",
+      "gemini-4-neon",
+      "gemini-4-argon",
       "gemini-3.5-flash-lite",
       "gemini-3.1-pro-preview",
-      "gemini-3-pro-image",
+      "gemini-nano-banana-2.1",
     ]);
   });
 

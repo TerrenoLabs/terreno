@@ -349,7 +349,7 @@ new AiApp({aiService, defaultSystemPrompt: configurationPromptGetter(AppConfig, 
 
 #### Skills in chat
 
-`skills: true` (on `addGptRoutes` and `AiApp`) offers the caller's skills in every chat turn whose model can call tools (`/gpt/prompt` and the headless `turn` action). Off by default; with it off, the system prompt and tools are unchanged. An image-output model (an id containing `image`) gets no catalog and no tool. Why the design looks this way: [Skills and image generation](../explanation/ai-skills.md).
+`skills: true` (on `addGptRoutes` and `AiApp`) offers the caller's skills in every chat turn whose model can call tools (`/gpt/prompt` and the headless `turn` action). Off by default; with it off, the system prompt and tools are unchanged. An image-output model (an id containing `image` or `nano-banana`) gets no catalog and no tool. Why the design looks this way: [Skills and image generation](../explanation/ai-skills.md).
 
 | Piece | Behavior |
 |-------|----------|

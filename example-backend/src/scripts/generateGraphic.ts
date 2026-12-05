@@ -267,13 +267,18 @@ export const generateGraphic = async ({
     rounds: [],
   };
 
+  // A starting image the director calls done needs no edit, whatever nextEdit says.
+  const directorEditFor = async (input: Parameters<typeof critiqueImage>[0]): Promise<string> => {
+    const critique = await critiqueImage(input);
+    return critique.done ? "" : critique.nextEdit.trim();
+  };
+
   let current: {image: Uint8Array; mediaType: string} | undefined;
   let instruction: string;
   if (args.from) {
     current = {image: await files.read(args.from), mediaType: mediaTypeForPath(args.from)};
     instruction =
-      args.feedback ??
-      (await critiqueImage({brief: args.brief, director, ...current})).nextEdit.trim();
+      args.feedback ?? (await directorEditFor({brief: args.brief, director, ...current}));
     if (!instruction) {
       log.info("[Graphic] The director has no edit for the starting image; nothing to do.");
       await files.write(path.join(outDir, "graphic.json"), JSON.stringify(result, null, 2));

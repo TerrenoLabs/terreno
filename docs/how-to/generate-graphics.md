@@ -17,7 +17,7 @@ From `example-backend/`:
 bun run graphic --brief "Square app icon: a teal mountain on cream, flat, no text" --rounds 2
 ```
 
-The run writes `round-1.png`, `round-2.png` and `graphic.json` to
+The run writes `round-1.png`, `round-2.png` (or `.jpg` / `.webp`, whichever the model returns) and `graphic.json` to
 `.graphics/<brief>-<timestamp>/`, which git ignores. After each round, Neon scores the image
 against the brief (1 to 10) and lists what is wrong. If it is not done and rounds remain,
 Nano Banana applies Neon's next edit to the image.

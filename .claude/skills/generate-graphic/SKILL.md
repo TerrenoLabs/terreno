@@ -13,7 +13,7 @@ description: >-
 # Generate and iterate on a graphic
 
 The command is `bun run graphic` in `example-backend/`
-(`src/scripts/generateGraphic.ts`). Each run writes `round-N.png` and a
+(`src/scripts/generateGraphic.ts`). Each run writes `round-N.png` (`.jpg` or `.webp` if the model returns one) and a
 `graphic.json` log (prompt, edits, critiques with scores) to its output directory.
 That directory defaults to `.graphics/<brief>-<timestamp>/`, which git ignores.
 

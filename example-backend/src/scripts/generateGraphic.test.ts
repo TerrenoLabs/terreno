@@ -267,6 +267,54 @@ describe("generateGraphic", () => {
     expect(director.calls).toBe(1);
   });
 
+  it("applies the director's edit to a starting image when there is no feedback", async () => {
+    const image = createFakeImageModel();
+    const fixSky: GraphicCritique = {
+      done: false,
+      issues: ["Sky is grey"],
+      nextEdit: "Make the sky blue",
+      score: 5,
+    };
+    const director = createFakeDirector({critiques: [fixSky, done]});
+    const {files} = createFakeFiles({"start.png": PNG_BYTES});
+
+    await generateGraphic({
+      args: {aspect: "1:1", brief: "Icon", from: "start.png", rounds: 2},
+      director: director.model,
+      directorModelId: DEFAULT_GRAPHIC_DIRECTOR_MODEL,
+      files,
+      imageModel: image.model,
+      imageModelId: DEFAULT_GRAPHIC_IMAGE_MODEL,
+      logger: silentLogger(),
+      outDir: "out",
+    });
+
+    expect(image.calls).toEqual([{hasInputImage: true, prompt: "Make the sky blue"}]);
+    // The starting critique, then the critique of the edited image.
+    expect(director.calls).toBe(2);
+  });
+
+  it("skips the edit when the director calls the starting image done", async () => {
+    const image = createFakeImageModel();
+    const doneWithEdit: GraphicCritique = {...done, nextEdit: "Maybe add a sun"};
+    const director = createFakeDirector({critiques: [doneWithEdit]});
+    const {files} = createFakeFiles({"start.png": PNG_BYTES});
+
+    const result = await generateGraphic({
+      args: {aspect: "1:1", brief: "Icon", from: "start.png", rounds: 2},
+      director: director.model,
+      directorModelId: DEFAULT_GRAPHIC_DIRECTOR_MODEL,
+      files,
+      imageModel: image.model,
+      imageModelId: DEFAULT_GRAPHIC_IMAGE_MODEL,
+      logger: silentLogger(),
+      outDir: "out",
+    });
+
+    expect(image.calls).toHaveLength(0);
+    expect(result.rounds).toHaveLength(0);
+  });
+
   it("does nothing when the director has no edit for the starting image", async () => {
     const image = createFakeImageModel();
     const director = createFakeDirector({critiques: [done]});

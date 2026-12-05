@@ -19,6 +19,18 @@ export const IMAGE_OUTPUT_PROVIDER_OPTIONS = {
   google: {responseModalities: ["TEXT", "IMAGE"]},
   vertex: {responseModalities: ["TEXT", "IMAGE"]},
 };
+
+/**
+ * Whether a model id names a Gemini image-output model: an id with `image` in it (such as
+ * `gemini-3-pro-image`) or a Nano Banana id (such as `gemini-nano-banana-2.1`). These models
+ * take no tools and need `IMAGE_OUTPUT_PROVIDER_OPTIONS` to return images.
+ */
+export const isImageOutputModel = (modelId: string | undefined): boolean => {
+  if (!modelId) {
+    return false;
+  }
+  return modelId.includes("image") || modelId.includes("nano-banana");
+};
 const MAX_PROMPT_LENGTH = 4000;
 const MAX_REFERENCES = 4;
 const SKILL_REF_PATTERN = /^skill:([a-z0-9-]{1,64})\/(.+)$/;

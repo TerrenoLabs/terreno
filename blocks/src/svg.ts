@@ -131,7 +131,35 @@ export const isSafeSvgAttributeValue = (name: string, value: string): boolean =>
   if ((lowered === "href" || lowered === "xlink:href") && !value.trim().startsWith("#")) {
     return false;
   }
-  return !/url\(\s*['"]?\s*[^#\s'"]/i.test(value);
+  return !hasOutsideUrlReference(value);
+};
+
+const isSpace = (char: string): boolean => char.trim() === "" && char !== "";
+
+/**
+ * True when a `url(...)` in the value points anywhere but `#id`. A linear scan rather than a
+ * regex, so a long run of spaces cannot make the check slow.
+ */
+const hasOutsideUrlReference = (value: string): boolean => {
+  const lowered = value.toLowerCase();
+  let start = lowered.indexOf("url(");
+  while (start !== -1) {
+    let index = start + "url(".length;
+    while (index < value.length && isSpace(value[index])) {
+      index += 1;
+    }
+    if (value[index] === "'" || value[index] === '"') {
+      index += 1;
+    }
+    while (index < value.length && isSpace(value[index])) {
+      index += 1;
+    }
+    if (index < value.length && value[index] !== "#") {
+      return true;
+    }
+    start = lowered.indexOf("url(", index);
+  }
+  return false;
 };
 
 const unsafe = (path: string, fix: string): BlockError => ({

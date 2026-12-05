@@ -54,6 +54,14 @@ describe("isSafeSvgAttributeValue", () => {
     expect(isSafeSvgAttributeValue("fill", "url(#g)")).toBe(true);
     expect(isSafeSvgAttributeValue("fill", "url( 'data:image/png;base64,AA')")).toBe(false);
     expect(isSafeSvgAttributeValue("fill", "#2b6072")).toBe(true);
+    expect(isSafeSvgAttributeValue("fill", 'URL( " #g")')).toBe(true);
+    expect(isSafeSvgAttributeValue("fill", "url(#a) url(https://t.example.com/p)")).toBe(false);
+  });
+
+  it("checks a long run of spaces quickly", () => {
+    const started = performance.now();
+    expect(isSafeSvgAttributeValue("fill", `url(${" ".repeat(100_000)}`)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 });
 

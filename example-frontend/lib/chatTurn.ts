@@ -23,7 +23,7 @@ export interface ChatTurn {
 export const createChatTurn = (): ChatTurn => {
   let isSent = false;
   let isReleased = false;
-  let settle: () => void = () => {};
+  let settle: () => void;
   const settled = new Promise<void>((resolve) => {
     settle = resolve;
   });

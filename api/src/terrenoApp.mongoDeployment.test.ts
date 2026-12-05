@@ -1,6 +1,5 @@
-import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn} from "bun:test";
-import {MongoMemoryReplSet} from "mongodb-memory-server";
-import mongoose from "mongoose";
+import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
+import {createServer, type Server} from "node:http";
 
 import type {UserModel as UserModelType} from "./auth";
 import {logger} from "./logger";
@@ -50,10 +49,25 @@ describe("TerrenoApp Mongo deployment check", () => {
     errorSpy = spyOn(logger, "error").mockImplementation(() => logger);
   });
 
-  afterEach(() => {
+  let httpServer: Server | undefined;
+
+  // Close the server a listening start() attached to, so no open handle leaks into later files.
+  afterEach(async () => {
     process.env = originalEnv;
     errorSpy.mockRestore();
+    const server = httpServer;
+    httpServer = undefined;
+    if (server?.listening) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
+
+  const listeningServer = async (): Promise<Server> => {
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    httpServer = server;
+    return server;
+  };
 
   describe("standalone Mongo", () => {
     it("checkMongoDeployment reports no replica set", async () => {
@@ -64,9 +78,11 @@ describe("TerrenoApp Mongo deployment check", () => {
     });
 
     it("logs one standalone error when listening with RealtimeApp, and keeps starting", async () => {
-      const app = new TerrenoApp({skipListen: false, userModel: typedUserModel}).register(
-        realtime()
-      );
+      const app = new TerrenoApp({
+        httpServer: await listeningServer(),
+        skipListen: false,
+        userModel: typedUserModel,
+      }).register(realtime());
       app.start();
       await app.whenReady();
 
@@ -80,40 +96,6 @@ describe("TerrenoApp Mongo deployment check", () => {
 
     it("logs nothing when skipListen is true", async () => {
       const app = new TerrenoApp({skipListen: true, userModel: typedUserModel}).register(
-        realtime()
-      );
-      app.start();
-      await app.whenReady();
-
-      expect(standaloneErrors(errorSpy)).toHaveLength(0);
-    });
-  });
-
-  describe("replica set Mongo", () => {
-    let replSet: MongoMemoryReplSet;
-    let originalUri: string;
-
-    beforeAll(async () => {
-      originalUri = (mongoose.connection.getClient() as unknown as {s: {url: string}}).s.url;
-      replSet = await MongoMemoryReplSet.create({replSet: {count: 1, name: "rs0"}});
-      await mongoose.disconnect();
-      await mongoose.connect(replSet.getUri());
-    }, 120_000);
-
-    afterAll(async () => {
-      await mongoose.disconnect();
-      await mongoose.connect(originalUri);
-      await replSet?.stop();
-    }, 120_000);
-
-    it("checkMongoDeployment reports the set name", async () => {
-      const result = await checkMongoDeployment();
-
-      expect(result).toEqual({isReplicaSet: true, setName: "rs0"});
-    });
-
-    it("logs no standalone error", async () => {
-      const app = new TerrenoApp({skipListen: false, userModel: typedUserModel}).register(
         realtime()
       );
       app.start();

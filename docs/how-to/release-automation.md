@@ -66,6 +66,12 @@ ref, not the tag by name. Use **Run workflow** with the tag selected as the ref.
 `scripts/ci/prepare-package-publish.mjs` copies the root `CHANGELOG.md` into each package before
 `npm publish`. Packages that declare a `files` whitelist list `CHANGELOG.md` in it.
 
+The same script resolves `workspace:*` in `dependencies` and `peerDependencies` to the release
+version, but only for public workspace packages (not private, `publishConfig.access: public`). A
+private or unknown workspace, or a range other than `workspace:*`, fails the publish.
+`devDependencies` are left alone. The GitHub fallback `publish-cli` job resolves
+`create-terreno-app` the same way.
+
 ## One-time GitHub setup
 
 1. Create a GitHub App under **TerrenoLabs → Settings → Developer settings → GitHub Apps**. Turn

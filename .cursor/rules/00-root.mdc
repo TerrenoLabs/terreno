@@ -576,8 +576,12 @@ Shared install script (in **flourish** repo): `bash /agent/repos/flourish/script
 
 | Service | Port | Start command |
 |---------|------|---------------|
-| example-backend | 4000 | `bun run backend:dev` (from repo root) |
-| example-frontend web | 8082 | `bun run frontend:web` |
+| example-backend | 4000 | `bun run dev` (from repo root, after `bun bootstrap`) |
+| example-frontend web | 8082 | `bun run dev` (same command) |
+
+`bun run dev` starts a replica-set `mongod`, the backend and the web app; `example-backend/.env` supplies the secrets. Pass `terreno dev` flags after `--` (`bun run dev -- --no-web`).
+
+#### Running without `terreno dev`
 
 The running `example-backend` needs a **real MongoDB replica set** (change streams power the realtime/feature-flag sync) at `MONGO_URI`, plus auth secrets `TOKEN_SECRET`, `TOKEN_ISSUER`, `REFRESH_TOKEN_SECRET`, `SESSION_SECRET`. (Only the bun **test** suites use the auto-managed in-memory Mongo from `@terreno/test`; the dev server does not.)
 

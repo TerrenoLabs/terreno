@@ -91,6 +91,9 @@ gcloud run deploy "$SERVICE_NAME" \
 
 Adjust `min-instances` to `0` for dev sandboxes (websockets will churn on cold start).
 
+More than one instance needs no Socket.IO adapter or Redis for sync; keep session affinity on.
+See [Running more than one instance](../explanation/local-first-data.md#running-more-than-one-instance).
+
 ## 6. Verify
 
 ```bash

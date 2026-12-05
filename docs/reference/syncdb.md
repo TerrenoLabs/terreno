@@ -442,7 +442,7 @@ Server-filtered list over a `queryCollections` collection. See [Query windows](#
 | `isFetching` | Any request for this window is in flight. |
 | `isError` / `error` | Last request failed (cached rows still render). |
 | `errorCode` | Server error code of the last failure; `"query-param-not-allowed"` means a `where` field is missing from `queryFields`. |
-| `hasMore` / `total` | From the list response's `more` / `total`. |
+| `hasMore` / `total` | From the list response's `more` / `total`. `total` is `undefined` (unknown) when the route omits it (`total: "none"` on the router, see [List totals](api.md#list-totals)); paging by `hasMore` still works. A capped total (`totalCapped: true`) reports the cap; the window does not say whether a total is capped. |
 | `fetchNextPage()` | Append the next server page. |
 | `refetch()` | Reload every loaded page in one request, replacing membership. |
 

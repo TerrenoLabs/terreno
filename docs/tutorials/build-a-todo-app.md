@@ -17,7 +17,10 @@ relative to the app root, which holds `backend/` and `frontend/`.
 Follow [Getting started](getting-started.md) from
 [1. Scaffold a new app](getting-started.md#1-scaffold-a-new-app) through
 [5. Start the frontend](getting-started.md#5-start-the-frontend). Use the app name `my-app` it
-suggests. When you finish:
+suggests, and add `--minimal` to the scaffold command
+(`bunx create-terreno-app my-app --display-name "My App" --minimal`). Apps made without
+`--minimal` already include `Todo`, so this tutorial builds it by hand on the minimal app. When you
+finish:
 
 - the backend is running at `http://localhost:4000` (leave its terminal open: it reloads when you
   save a backend file)
@@ -133,8 +136,7 @@ Now register the route. In `backend/src/server.ts`, import `todoRouter` and add
 <summary>The full <code>backend/src/server.ts</code> after the change</summary>
 
 ```typescript title="backend/src/server.ts"
-import {AdminApp} from "@terreno/admin-backend";
-import {HealthApp} from "@terreno/api-health";
+import {AdminApp, type AdminModelConfig} from "@terreno/admin-backend";
 import {
   AccountSecurityApp,
   AuditApp,
@@ -146,6 +148,7 @@ import {
   SyncApp,
   TerrenoApp,
 } from "@terreno/api";
+import {HealthApp} from "@terreno/api-health";
 import type express from "express";
 import mongoose from "mongoose";
 import {access} from "./access";
@@ -176,6 +179,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
   const terraApp = new TerrenoApp({
     accessControl: access,
     corsOrigin: getWebOrigins(),
+    legacyAuth: false,
     loggingOptions: {
       disableConsoleColors: isDeployed,
       level: "debug",
@@ -185,7 +189,6 @@ export const start = async (skipListen = false): Promise<express.Application> =>
       settingsSchema: organizationSettingsSchema,
     },
     rateLimit: isDeployed ? {trustProxy: 1} : false,
-    legacyAuth: false,
     skipListen,
     userModel: User,
   }).configure(AppConfiguration);
@@ -202,6 +205,15 @@ export const start = async (skipListen = false): Promise<express.Application> =>
   // Account recovery for operators at /users/:id/security/*. Needs AuditApp: every recovery
   // action writes a security AuditEvent.
   terraApp.register(new AuditApp()).register(new AccountSecurityApp({accessControl: access}));
+
+  const adminModels: AdminModelConfig[] = [
+    {
+      displayName: "Users",
+      listFields: ["email", "name", "admin", "created"],
+      model: User,
+      routePath: "/users",
+    },
+  ];
 
   return terraApp
     .register(userRouter)
@@ -222,14 +234,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
     )
     .register(
       new AdminApp({
-        models: [
-          {
-            displayName: "Users",
-            listFields: ["email", "name", "admin", "created"],
-            model: User,
-            routePath: "/users",
-          },
-        ],
+        models: adminModels,
       })
     )
     .register(

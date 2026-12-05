@@ -30,6 +30,7 @@ Problem-oriented, practical steps. Use these when you know what you want to do.
 - [Receive inbound webhooks](inbound-webhooks.md) — HMAC, Stripe, Twilio, and SendGrid signatures on `WebhooksApp`
 - [Durable background jobs](background-jobs.md) — `@terreno/jobs`: enqueue, workers, schedules, Cloud Tasks / Vercel Queues
 - [Create a Mongoose model](create-a-model.md) — Define models with proper conventions
+- [Paginate large lists](paginate-large-lists.md) — Cursor pagination, the index it needs, and cheap list totals
 - [Enable the framework audit log](audit-log.md) — `AuditApp`, per-router `audit`, append-only events
 - [Sign consent on a user's behalf](sign-consent-on-behalf.md) — Provisional consent signatures: RBAC grant, signer screen, status checks, void, print
 - [Seed a database](seed-a-database.md) — Idempotent sync, dry runs, and guarded reset-and-reseed
@@ -78,6 +79,7 @@ Problem-oriented, practical steps. Use these when you know what you want to do.
 - [Validate a block document locally](agent-ui-blocks.md) — `terreno-blocks validate` for a whole-reply YAML document
 - [Add a stepper callback](agent-ui-blocks.md#add-a-stepper-callback) — `scaleStepperHostAction` or your own `handles: "stepper"` action; checklist ticks, copy buttons, the `richBlocks: false` opt-out, and the `blocks:smoke` model check are on the same page
 - [Give the agent photos](agent-ui-blocks.md#give-the-agent-photos) — Generate a stored photo library once and let the agent cite it with `findPhotos`
+- [Generate and iterate on a graphic](generate-graphics.md) — `bun run graphic`: Gemini 4 Neon directs and critiques, Nano Banana 2.1 draws and edits
 
 ## Admin
 

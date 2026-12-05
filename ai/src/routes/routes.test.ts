@@ -76,7 +76,7 @@ const createMockModel = (modelId = "mock-model") => ({
 });
 
 // Create mock model that emits a file (image) event
-const createImageModel = () => ({
+const createImageModel = (modelId = "gemini-3-pro-image") => ({
   doGenerate: mock(async () => ({
     content: [{text: "done", type: "text" as const}],
     finishReason: "stop" as const,
@@ -102,7 +102,7 @@ const createImageModel = () => ({
       },
     }),
   })),
-  modelId: "gemini-3-pro-image",
+  modelId,
   provider: "mock-provider",
   specificationVersion: "v2" as const,
   supportedUrls: {},
@@ -982,6 +982,39 @@ describe("AI Routes", () => {
         .buffer(true)
         .parse(sseCollect);
       expect(res.status).toBe(200);
+    });
+
+    it("sends a Nano Banana model no tools and asks it for image output", async () => {
+      const nanoBanana = createImageModel("gemini-nano-banana-2.1");
+      const imgApp = new TerrenoApp({
+        configureApp: (router, options) => {
+          addGptRoutes(router, {
+            aiService: new AIService({model: nanoBanana as unknown as LanguageModel}),
+            openApiOptions: options,
+            tools: {
+              dummy: {description: "ignored for image models"} as unknown as Tool,
+            },
+          });
+        },
+        skipListen: true,
+        userModel: terrenoUserModel,
+      }).build();
+      const agent = await authAsUser(imgApp, "notAdmin");
+      const res = await agent
+        .post("/gpt/prompt")
+        .send({prompt: "Draw a cat"})
+        .buffer(true)
+        .parse(sseCollect);
+      expect(res.status).toBe(200);
+      const [callOptions] = (
+        nanoBanana.doStream as unknown as {
+          mock: {calls: Array<[{providerOptions?: unknown; tools?: unknown[]}]>};
+        }
+      ).mock.calls[0];
+      expect(callOptions.tools ?? []).toHaveLength(0);
+      expect(callOptions.providerOptions).toMatchObject({
+        google: {responseModalities: ["TEXT", "IMAGE"]},
+      });
     });
 
     it("forwards model tool-call and tool-result stream events via SSE", async () => {

@@ -20,6 +20,7 @@ terreno generate rest-cli --schema http://localhost:4000/openapi.json --out ./to
 
 | Command | What it does |
 | --- | --- |
+| `dev` | Run the backend (`bun run dev`) and web app (`bun run web`) in one terminal (`--backend <dir>`, `--frontend <dir>`, `--no-web`, `--seed`, `--no-seed`) |
 | `docs search <query>` | Search Terreno docs (`--packages api,ui`, `--token-limit`) |
 | `docs component <Name>` | Print `@terreno/ui` component props |
 | `docs upgrade --from --to` | Lockstep upgrade notes |
@@ -34,7 +35,7 @@ terreno generate rest-cli --schema http://localhost:4000/openapi.json --out ./to
 | `generate screen` | UI screen (`--name`, `--type list\|detail\|form\|empty`) |
 | `generate form` | Form fields (`--field name:type:required:label=Label`) |
 | `generate admin` | Admin install snippets (`--model Model:/path:Display:field,field`) |
-| `bootstrap app` | Full-stack app files (`--name`, `--display-name`, `--dir`, `--description`, `--mcp-url`, `--terreno-path <checkout>`, `--bundle-id`, `--expo`, `--expo-account`, `--expo-platform`) |
+| `bootstrap app` | Full-stack app files (`--name`, `--display-name`, `--dir`, `--description`, `--mcp-url`, `--terreno-path <checkout>`, `--minimal` (omit the `Todo` example), `--bundle-id`, `--expo`, `--expo-account`, `--expo-platform`) |
 | `bootstrap mcp` | Backend-only MCP server files, no frontend (`--name`, `--display-name`, `--dir`, `--description`, `--mcp-url`, `--terreno-path <checkout>`; the Expo flags are app only) |
 | `bootstrap rules` | Editor AI rules only (`--packages api,ui`) |
 | `validate schema --file` | Check a Mongoose schema against conventions |
@@ -80,6 +81,20 @@ are written: `bun install` in `frontend/`, Expo sign-in (or `EXPO_TOKEN`), `eas 
 build credentials when a terminal is attached. `--json` adds an `expo` array with each step's
 status and sends the output of `bun install` and eas-cli to stderr. `--expo-account` and
 `--expo-platform` are rejected without `--expo`. Steps and exit codes: [create-terreno-app](create-terreno-app.md#expo-setup).
+
+## Run the app: `terreno dev`
+
+```bash
+terreno dev [--backend <dir>] [--frontend <dir>] [--no-web] [--seed | --no-seed] [--data-dir <dir>]
+```
+
+Run it from the app root. It starts `bun run dev` in `./backend` and `bun run web` in `./frontend`, prefixes their output with `[api]` and `[web]`, and polls `GET http://127.0.0.1:<PORT>/health` every 500 ms for up to 60 s (`PORT` comes from `backend/.env`, else `4000`). It then prints a ready banner with the API URL and `http://localhost:8082`. The web child gets `EXPO_PUBLIC_API_URL=http://localhost:<PORT>` unless your environment already sets it.
+
+MongoDB: `MONGO_URI` comes from the environment, else `backend/.env`, else `mongodb://127.0.0.1:27017/<app dir name>?replicaSet=rs0`. A running replica set is reused (`Using MongoDB at <host>:<port>`). If nothing listens on a loopback host (`127.0.0.1`, `localhost`, `::1`), `terreno dev` downloads a `mongod` once (about 100 MB, via `mongodb-memory-server-core`), starts it with `--replSet`, initiates the set, and passes `MONGO_URI` (host rewritten to `127.0.0.1`) to both children. Its data lives in `--data-dir` (default `./.terreno/dev`, folder `mongo/`, log `mongod.log`), so documents survive between runs. Ctrl+C stops a `mongod` it started and leaves one it did not. It exits 1 before starting anything when the server is a standalone, a replica set with a different name than `replicaSet=`, or unreachable on a non-loopback host (it never starts or writes to those).
+
+Seeding: when `terreno dev` started the `mongod` itself, `<data dir>/seeded` does not exist, and the backend has a `seed` script, it runs `bun run seed` in the backend (output prefixed `[seed]`) before the backend starts, writes `seeded` only after the seed exits 0, and the ready banner lists `test@example.com` and `admin@example.com`. A failing seed stops the run with its exit code and stops the `mongod`; an interrupted one leaves no marker, so the next run seeds again. A replica set it did not start is never seeded automatically (`Using your own MongoDB at <host>:<port>; not seeded. ...`). `--no-seed` skips it. `--seed` forces a seed, including when the marker exists, on a loopback host only; on any other host it exits 1 with `Refusing to seed a non-local database (<host>)...`. `--seed` with `--no-seed` exits 1. A loopback address can be an SSH or kubectl tunnel to a shared database, and `--seed` writes users with a known password (`testpassword123`) to whatever it reaches, so use it only on a database you own. It also refuses a connection string that lists more than one host or sets `replicaSet`-discovered members beyond one loopback host.
+
+When either child exits, the other is stopped and the command returns that exit code (1 if it exited 0 on its own). Ctrl+C or SIGTERM stops both and returns 0. Native Windows is not supported; use WSL. `dev list` and `dev run <name>` still run app-registered dev commands.
 
 ## Any MCP tool by name
 

@@ -48,6 +48,7 @@ import {
 } from "./mcp/serviceTokens";
 import {jsonResponseRequestIdMiddleware} from "./middleware";
 import {runStartupMigrations, type StartupMigrationsOption} from "./migrations/runner";
+import {checkMongoDeployment, describeStandaloneMongo} from "./mongoDiagnosis";
 import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
 import {openApiEtagMiddleware} from "./openApiEtag";
 import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
@@ -63,6 +64,7 @@ import {
   updateRequestContextFromRequest,
 } from "./requestContext";
 import {ensureSyncIndexes} from "./sync/registry";
+import {SyncApp} from "./sync/syncApp";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import openapi from "./vendor/wesleytodd-openapi/index";
 import {jsonBodyParserOptions, urlencodedBodyParserOptions} from "./webhooks/rawBody";
@@ -809,12 +811,34 @@ export class TerrenoApp {
       } else {
         logger.info(`Listening on port ${port}`);
       }
+      await this.warnIfStandaloneMongo();
       await ensureSyncIndexes();
     }
     await runStartupMigrations({
       migrations: this.options.migrations,
       mongoose,
     });
+  };
+
+  /** Logs one error when sync or realtime is registered on a Mongo that is not a replica set. */
+  private warnIfStandaloneMongo = async (): Promise<void> => {
+    const needsReplicaSet = this.registrations.some(
+      (reg) =>
+        !this.isModelRouterRegistration(reg) &&
+        (reg instanceof SyncApp || reg instanceof RealtimeApp)
+    );
+    if (!needsReplicaSet || mongoose.connection.readyState !== 1) {
+      return;
+    }
+    try {
+      const {isReplicaSet} = await checkMongoDeployment();
+      if (!isReplicaSet) {
+        const {host, port} = mongoose.connection;
+        logger.error(describeStandaloneMongo(`${host}:${port}`));
+      }
+    } catch (error) {
+      logger.debug(`Mongo deployment check failed: ${error}`);
+    }
   };
 
   private isModelRouterRegistration(

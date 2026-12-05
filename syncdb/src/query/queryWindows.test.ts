@@ -6,7 +6,7 @@ import {QUERY_WINDOWS_TABLE} from "../storage/types";
 import {type HttpChannel, QueryFieldNotAllowedError} from "../sync/httpChannel";
 import {createFakeTransport, type FakeTransport} from "../testing/fakeTransport";
 import type {AuthProvider, ListResponse, SyncDelta} from "../types";
-import {selectWindowView, type WindowQuery} from "./queryWindows";
+import {selectWindowView, type WindowQuery, windowKeyFor} from "./queryWindows";
 import {planRange} from "./rangePlan";
 import {compileWhere} from "./where";
 
@@ -85,9 +85,12 @@ const respond = (
 const setup = async ({
   rows = DB,
   maxLimit,
+  shapeResponse,
 }: {
   rows?: Message[];
   maxLimit?: number;
+  /** Rewrites each list response, to mimic a route with `total: "none"` or `"capped"`. */
+  shapeResponse?: (response: ListResponse) => ListResponse;
 } = {}): Promise<Harness> => {
   nameCounter += 1;
   const transport = createFakeTransport();
@@ -113,7 +116,8 @@ const setup = async ({
     fetchList: async ({path, params}) => {
       harness.listCalls.push({params, path});
       await (harness.gate ?? Promise.resolve());
-      return respond(harness.rows, params, maxLimit);
+      const response = respond(harness.rows, params, maxLimit);
+      return shapeResponse ? shapeResponse(response) : response;
     },
     fetchSnapshotPage: async ({stream}) => {
       harness.snapshotStreams.push(stream);
@@ -582,6 +586,41 @@ describe("query windows", () => {
     expect(state?.ids).toEqual(["m5", "m4", "m3", "m2"]);
     expect(state?.pages).toBe(2);
     expect(state?.status).toBe("idle");
+    await harness.client.stop();
+  });
+
+  it("reports an unknown total of -1 and still pages by more when the response has no total", async () => {
+    const harness = await setup({
+      shapeResponse: ({total: _total, ...response}) => response as ListResponse,
+    });
+    const query: WindowQuery = {collection: "messages", pageSize: 2, sort: "-created"};
+    const first = await harness.client.queryWindows.fetchWindow({query});
+    // The stored row holds -1; the window state reads that as "unknown" (undefined).
+    const stored = harness.client.store.raw.getRow(QUERY_WINDOWS_TABLE, windowKeyFor(query));
+    expect(stored.total).toBe(-1);
+    expect(first.total).toBeUndefined();
+    expect(first.hasMore).toBe(true);
+    expect(first.ids).toEqual(["m5", "m4"]);
+
+    const second = await harness.client.queryWindows.fetchWindow({nextPage: true, query});
+    expect(second.total).toBeUndefined();
+    expect(second.hasMore).toBe(true);
+    expect(second.ids).toEqual(["m5", "m4", "m3", "m2"]);
+
+    const third = await harness.client.queryWindows.fetchWindow({nextPage: true, query});
+    expect(third.hasMore).toBe(false);
+    expect(third.ids).toEqual(["m5", "m4", "m3", "m2", "m1"]);
+    await harness.client.stop();
+  });
+
+  it("uses the capped total as the window total when the response sets totalCapped", async () => {
+    const harness = await setup({
+      shapeResponse: (response) => ({...response, total: 3, totalCapped: true}) as ListResponse,
+    });
+    const query: WindowQuery = {collection: "messages", pageSize: 2, sort: "-created"};
+    const first = await harness.client.queryWindows.fetchWindow({query});
+    expect(first.total).toBe(3);
+    expect(first.hasMore).toBe(true);
     await harness.client.stop();
   });
 

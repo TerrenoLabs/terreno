@@ -99,6 +99,7 @@
   },
   "files": [
     "CHANGELOG.md",
+    "LICENSE",
     "dist/**/*",
     "src/**/*"
   ],
@@ -110,7 +111,7 @@
     "offline",
     "terreno"
   ],
-  "license": "Apache-2.0",
+  "license": "MIT",
   "main": "dist/index.js",
   "name": "@terreno/syncdb",
   "peerDependencies": {

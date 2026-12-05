@@ -4,9 +4,10 @@ Every CircleCI test job has a local command. On Cursor Cloud, run the failed tes
 from the last CI run with these commands before pushing.
 
 Package unit tests use in-memory Mongo from `@terreno/test`. Playwright, Maestro, and
-the example-backend **dev** server need a replica-set `mongod` (see
+the example-backend **dev** server need a replica-set `mongod`. `bun run dev` starts one
+for you (and the backend and web app) after `bun run bootstrap`; see
 [AGENTS.md](https://github.com/TerrenoLabs/terreno/blob/master/AGENTS.md) Cursor Cloud
-section).
+section for the manual recipe.
 
 ## Do now — prepush mirrors CI
 
@@ -79,7 +80,8 @@ bun test --only-failures <path>
 
 | CircleCI job | Local command |
 | --- | --- |
-| `api-ci` | `bun run api:test` |
+| `api-tests`, `api-ci` | `bun run api:test` |
+| `api-lint` | `cd api && bun run lint` |
 | `ai-ci` | `cd ai && bun run test:ci` |
 | `blocks-ci` | `bun run blocks:test` |
 | `ui-ci` | `bun run ui:test` |

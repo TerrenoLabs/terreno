@@ -533,7 +533,7 @@ suites:
   - Blast radius: none beyond the retry path. Rows without a schedule are covered by the
     existing `jobsRetry.test.ts` cases, which must stay green.
   - Test skills: terreno-backend-tests
-- [ ] **T12** — Abort a job that runs past its timeout
+- [x] **T12** — Abort a job that runs past its timeout
   - Depends on: T9
   - Why ordered: both write `jobExecutor.ts`
   - Files: jobs/src/jobExecutor.ts, jobs/src/tests/jobsTimeout.test.ts

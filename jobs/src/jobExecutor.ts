@@ -31,6 +31,7 @@ const TERMINAL_NOOP_STATUSES = new Set(["cancelled", "completed", "dead", "faile
 
 const LEASE_EXPIRED_ERROR = "Lease expired before the previous attempt finished";
 const LEASE_EXPIRED_ERROR_CLASS = "LeaseExpired";
+const JOB_TIMEOUT_ERROR_CLASS = "JobTimeout";
 
 /** Result of an atomic claim: a row to run, or a reclaimed row dead-lettered with no attempts left. */
 export type JobClaimResult =
@@ -316,9 +317,10 @@ export const runClaimedJob = async ({
 
   let handlerError: unknown;
   let handlerFailed = false;
+  let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    await runWithRequestContext({jobId: job._id.toString()}, async () => {
+    const handlerRun = runWithRequestContext({jobId: job._id.toString()}, async () => {
       const payload = await hydrateModelRefs(job.payload);
       await definition.handler(payload, {
         jobId: job._id.toString(),
@@ -326,9 +328,28 @@ export const runClaimedJob = async ({
         signal: executionSignal,
       });
     });
+
+    if (definition.timeoutMs === undefined) {
+      await handlerRun;
+    } else {
+      const timeoutMs = definition.timeoutMs;
+      // A handler that ignores the signal must not hold the job past its timeout.
+      const timedOut = new Promise<never>((_resolve, reject) => {
+        timeoutTimer = setTimeout(() => {
+          const timeoutError = new Error(`Job exceeded timeout of ${timeoutMs} ms`);
+          timeoutError.name = JOB_TIMEOUT_ERROR_CLASS;
+          leaseController.abort(timeoutError);
+          reject(timeoutError);
+        }, timeoutMs);
+      });
+      handlerRun.catch(() => undefined);
+      await Promise.race([handlerRun, timedOut]);
+    }
   } catch (error: unknown) {
     handlerFailed = true;
     handlerError = error;
+  } finally {
+    clearTimeout(timeoutTimer);
   }
 
   try {

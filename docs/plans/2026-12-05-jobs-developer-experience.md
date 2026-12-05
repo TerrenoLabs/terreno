@@ -360,7 +360,7 @@ suites:
     Add a case that the detail response includes `queue` and `priority`.
   - Test skills: terreno-backend-tests
   - Supporting skills: mongoose-schema-safety, mongo-index-review
-- [ ] **T6** — Run one claim loop per named queue with per-queue concurrency
+- [x] **T6** — Run one claim loop per named queue with per-queue concurrency
   - Depends on: T5
   - Why ordered: reads the `queue` and `priority` fields and the `queues` option type
   - Files: jobs/src/runners/mongoRunner.ts, jobs/src/jobExecutor.ts, jobs/src/jobsApp.ts, jobs/src/tests/jobsWorkerQueues.test.ts, jobs/src/tests/jobsLease.test.ts

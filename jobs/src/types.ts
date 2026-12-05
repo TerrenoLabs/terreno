@@ -55,7 +55,7 @@ export interface JobRunnerStartOptions {
   /** Host surface passed to runners so they can resolve handlers and schedules without importing internals. */
   jobs: JobsRunnerHost;
   pollIntervalMs?: number;
-  /** Queue name to concurrency; applied by per-queue worker loops in a later task. */
+  /** Queue name to concurrency; one claim loop per queue, at most N jobs in flight each. Omitted: one loop claims every queue. */
   queues?: Record<string, number>;
   signal: AbortSignal;
 }

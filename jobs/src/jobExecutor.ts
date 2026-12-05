@@ -380,7 +380,7 @@ export const claimDueJob = async ({
 
   const reclaimLock = createClaimLock(now);
   const reclaimed = await Job.findOneAndUpdate(
-    {...filter, $or: unlockedOrExpired, runAt: {$lte: now}, status: "running"},
+    {$and: [filter, {$or: unlockedOrExpired}], runAt: {$lte: now}, status: "running"},
     {
       $inc: {attemptCount: 1},
       $push: {
@@ -422,8 +422,7 @@ export const claimDueJob = async ({
   const claimLock = createClaimLock(now);
   const claimed = await Job.findOneAndUpdate(
     {
-      ...filter,
-      $or: unlockedOrExpired,
+      $and: [filter, {$or: unlockedOrExpired}],
       runAt: {$lte: now},
       status: {$in: ["pending", "scheduled"]},
     },

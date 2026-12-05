@@ -1,6 +1,7 @@
 import {
   type AdminContribution,
   type AnyTerrenoAccess,
+  APIError,
   logger,
   type TerrenoPlugin,
 } from "@terreno/api";
@@ -15,6 +16,20 @@ import {registerJobsAdminRoutes} from "./routes/jobsAdmin";
 import {type ExecuteAuthVerifier, registerJobsExecuteRoute} from "./routes/jobsExecute";
 import {MongoJobRunner} from "./runners/mongoRunner";
 import type {JobDefinition, JobRunner, JobsAdminRedactPayload, JobsRunnerHost} from "./types";
+
+export interface StartWorkerOptions {
+  /** Queue name to max concurrent jobs (1-100). Omitted: claim every queue, one job at a time. */
+  queues?: Record<string, number>;
+}
+
+const assertValidWorkerQueues = (queues: Record<string, number>): void => {
+  const entries = Object.entries(queues);
+  const isValid =
+    entries.length > 0 && entries.every(([, n]) => Number.isInteger(n) && n >= 1 && n <= 100);
+  if (!isValid) {
+    throw new APIError({status: 400, title: "Invalid worker queues"});
+  }
+};
 
 export interface JobsAppOptions {
   accessControl?: AnyTerrenoAccess;
@@ -189,7 +204,11 @@ export class JobsApp implements JobsRunnerHost, TerrenoPlugin {
    * Fire-and-forget: resolves once the runner has been scheduled. Runner errors are
    * logged and worker state is reset; they are not thrown from this method.
    */
-  async startWorker(): Promise<void> {
+  async startWorker(options?: StartWorkerOptions): Promise<void> {
+    if (options?.queues) {
+      assertValidWorkerQueues(options.queues);
+    }
+
     if (this.workerActive) {
       return;
     }
@@ -199,7 +218,7 @@ export class JobsApp implements JobsRunnerHost, TerrenoPlugin {
       return;
     }
 
-    this.workerStartPromise = this.beginWorkerStart();
+    this.workerStartPromise = this.beginWorkerStart(options?.queues);
     try {
       await this.workerStartPromise;
     } finally {
@@ -232,7 +251,7 @@ export class JobsApp implements JobsRunnerHost, TerrenoPlugin {
     this.workerPromise = undefined;
   }
 
-  private async beginWorkerStart(): Promise<void> {
+  private async beginWorkerStart(queues?: Record<string, number>): Promise<void> {
     if (this.workerActive) {
       return;
     }
@@ -251,6 +270,7 @@ export class JobsApp implements JobsRunnerHost, TerrenoPlugin {
         .start({
           jobs: this,
           pollIntervalMs: this.getPollIntervalMs(),
+          queues,
           signal: this.abortController.signal,
         })
         .catch((error: unknown) => {

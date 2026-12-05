@@ -660,4 +660,4 @@ suites:
 ## Sign-off
 
 Status: approved 2026-12-05
-Cut: 2 rounds, 21 findings: 21 fixed. Round 1: 10, of which 2 were blocking. Round 2: 11, of which 4 were blocking. 0 moved to questions or expansions; 0 rebutted. A docs-timing finding is also kept as Q8.
+Cut: 2 rounds, 21 findings: 21 fixed. Round 1: 10, of which 2 were blocking. Round 2: 11, of which 4 were blocking. 0 moved to questions or expansions; 0 rebutted. A docs-timing finding was also raised as Q8 and is now D5.

@@ -196,7 +196,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Cases: one table-driven supertest per behavior comparing the harness engine's frame types and projected fields with the legacy engine's for the same input; `x-ai-api-key: k1` → the model resolver receives `k1`; no Mongo document contains `k1`; a resumed turn on a new harness instance without the key → `{error: "per-request-api-key-missing"}` then `done`, and the next prompt with `k1` answers; 24 h after the last use (fake clock) → the in-memory entry is gone; log and span spies never contain `k1`.
   - Skills: terreno-backend-api, ai-prompt-governance
 
-- [ ] **T7** — Durable resume from harness events, any instance
+- [x] **T7** — Durable resume from harness events, any instance
   - Depends on: T6
   - Files: ai/src/routes/gpt.ts, ai/src/service/gptResume.ts, ai/src/service/gptResume.test.ts
   - Build: on a harness-backed history, `GET /gpt/histories/:id/stream` replays and tails the conversation's events. `Last-Event-ID` resumes after that event seq. `offset` keeps its legacy meaning, a character offset into the in-progress reply text: the route sends `{replace: true, text}` with the text from that offset, then live frames. A finished turn returns the remaining text and `done` at once.

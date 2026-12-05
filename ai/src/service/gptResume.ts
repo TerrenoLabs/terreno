@@ -1,0 +1,306 @@
+import {logger} from "@terreno/api";
+import type express from "express";
+import {Duration} from "luxon";
+import type mongoose from "mongoose";
+
+import {registerHarnessEvent} from "../harness/models/harnessEvent";
+import {GptHistory} from "../models/gptHistory";
+import type {GptRouteOptions} from "../types";
+import {HARNESS_EVENT_TYPES} from "../types/harness";
+import {mediaFramesOf, recordPendingAsk, replyTextOf, type TurnEventPayload} from "./harnessChat";
+
+const EVENT_POLL_INTERVAL = Duration.fromObject({milliseconds: 40});
+const EVENT_PAGE_SIZE = 200;
+
+const sleep = (duration: Duration): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, duration.toMillis());
+  });
+
+interface ScannedText {
+  requestKey?: string;
+  seq: number;
+  text: string;
+}
+
+interface ResumeParams {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+  isClosed: () => boolean;
+  /** The seq of the last event the client saw (`Last-Event-ID`). */
+  lastEventId?: number;
+  /** Characters of the in-progress reply the client already shows. */
+  offset: number;
+  options: GptRouteOptions;
+  res: express.Response;
+  /** The turn task to follow; defaults to the one `lastEventId` belongs to, else the latest. */
+  turnTaskId?: string;
+}
+
+const writeFrame = (res: express.Response, payload: object, id?: number): void => {
+  res.write(`${id === undefined ? "" : `id: ${id}\n`}data: ${JSON.stringify(payload)}\n\n`);
+};
+
+/** The reply text the turn's delta events spell out, up to `maxSeq` when given. */
+const scanText = async ({
+  conversationId,
+  maxSeq,
+  turnTaskId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  maxSeq?: number;
+  turnTaskId: string;
+}): Promise<ScannedText> => {
+  const docs = await registerHarnessEvent()
+    .find({
+      streamId: conversationId,
+      type: {$in: [HARNESS_EVENT_TYPES.delta, HARNESS_EVENT_TYPES.turnFinished]},
+      ...(maxSeq === undefined ? {} : {seq: {$lte: maxSeq}}),
+    })
+    .sort({seq: 1})
+    .lean();
+  const scanned: ScannedText = {seq: 0, text: ""};
+  for (const doc of docs) {
+    const payload = (doc.payload ?? {}) as TurnEventPayload;
+    if (payload.turnTaskId !== turnTaskId) {
+      continue;
+    }
+    scanned.seq = doc.seq;
+    if (doc.type !== HARNESS_EVENT_TYPES.delta || !payload.text) {
+      continue;
+    }
+    // A retried model request restarts the reply.
+    const isNewRequest =
+      scanned.requestKey !== undefined && payload.requestKey !== scanned.requestKey;
+    scanned.requestKey = payload.requestKey;
+    scanned.text = isNewRequest ? payload.text : scanned.text + payload.text;
+  }
+  return scanned;
+};
+
+/** The turn a resume follows: the requested one, the one the event belongs to, or the latest. */
+const findTurn = async ({
+  conversationId,
+  lastEventId,
+  turnTaskId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  lastEventId?: number;
+  turnTaskId?: string;
+}): Promise<string | undefined> => {
+  if (turnTaskId) {
+    return turnTaskId;
+  }
+  const events = registerHarnessEvent();
+  if (lastEventId !== undefined) {
+    const seen = await events
+      .findOne({seq: lastEventId, streamId: conversationId})
+      .select({payload: 1})
+      .lean();
+    const seenTurn = ((seen?.payload ?? {}) as TurnEventPayload).turnTaskId;
+    if (seenTurn) {
+      return seenTurn;
+    }
+  }
+  const [latest] = await events
+    .find({streamId: conversationId, type: HARNESS_EVENT_TYPES.turnStarted})
+    .sort({seq: -1})
+    .select({taskId: 1})
+    .limit(1)
+    .lean();
+  return latest?.taskId ? String(latest.taskId) : undefined;
+};
+
+/** The text a finished turn left in the history, for replies shown as one document. */
+const storedReplyText = async (historyId: mongoose.Types.ObjectId): Promise<string> => {
+  const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
+  return (history?.prompts ?? []).findLast((row) => row.type === "assistant")?.text ?? "";
+};
+
+/**
+ * Re-attaches to a harness-backed conversation's turn from its event log, on any instance.
+ * Replays what the client missed (after `lastEventId`, or the reply text from `offset`), then
+ * tails live events until the turn finishes and sends `{done}`. The turn itself is run by
+ * whichever harness holds its lease, so this only reads.
+ */
+export const streamHarnessResume = async ({
+  conversationId,
+  historyId,
+  isClosed,
+  lastEventId,
+  offset,
+  options,
+  res,
+  turnTaskId: requestedTurn,
+}: ResumeParams): Promise<void> => {
+  const historyIdText = String(historyId);
+  const isHoldingText = options.uiBlocks !== undefined && options.uiBlocks !== false;
+  const turnTaskId = await findTurn({conversationId, lastEventId, turnTaskId: requestedTurn});
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  writeFrame(res, {
+    historyId: historyIdText,
+    resumed: true,
+    ...(turnTaskId ? {streamId: turnTaskId} : {}),
+  });
+  if (!turnTaskId) {
+    writeFrame(res, {done: true, historyId: historyIdText});
+    res.end();
+    return;
+  }
+
+  const events = registerHarnessEvent();
+  let cursor: number;
+  let sentText: string;
+  let requestKey: string | undefined;
+  if (lastEventId !== undefined) {
+    const known = await scanText({conversationId, maxSeq: lastEventId, turnTaskId});
+    cursor = lastEventId;
+    sentText = known.text;
+    requestKey = known.requestKey;
+  } else {
+    const scanned = await scanText({conversationId, turnTaskId});
+    const [finished] = await events
+      .find({streamId: conversationId, type: HARNESS_EVENT_TYPES.turnFinished})
+      .sort({seq: -1})
+      .limit(50)
+      .lean()
+      .then((docs) =>
+        docs.filter((doc) => ((doc.payload ?? {}) as TurnEventPayload).turnTaskId === turnTaskId)
+      );
+    // A finished turn's committed reply is the text; its deltas can have expired.
+    const text = finished
+      ? isHoldingText
+        ? await storedReplyText(historyId)
+        : await replyTextOf({conversationId, turnTaskId})
+      : scanned.text;
+    cursor = finished ? finished.seq - 1 : scanned.seq;
+    sentText = isHoldingText ? "" : text;
+    requestKey = scanned.requestKey;
+    if (!isHoldingText && offset > 0) {
+      // The client can have loaded a stale placeholder before reconnecting.
+      writeFrame(res, {replace: true, text: text.slice(offset)});
+    } else if (!isHoldingText && text) {
+      writeFrame(res, {text});
+    }
+  }
+
+  try {
+    while (!isClosed()) {
+      const page = await events
+        .find({seq: {$gt: cursor}, streamId: conversationId})
+        .sort({seq: 1})
+        .limit(EVENT_PAGE_SIZE)
+        .lean();
+      for (const event of page) {
+        cursor = event.seq;
+        const payload = (event.payload ?? {}) as TurnEventPayload;
+        if (payload.turnTaskId !== turnTaskId) {
+          continue;
+        }
+        if (event.type === HARNESS_EVENT_TYPES.delta && payload.text) {
+          const isNewRequest = requestKey !== undefined && payload.requestKey !== requestKey;
+          requestKey = payload.requestKey;
+          if (isHoldingText) {
+            continue;
+          }
+          sentText = isNewRequest ? payload.text : sentText + payload.text;
+          writeFrame(
+            res,
+            isNewRequest ? {replace: "text", text: sentText} : {text: payload.text},
+            event.seq
+          );
+          continue;
+        }
+        if (event.type === HARNESS_EVENT_TYPES.toolStarted) {
+          writeFrame(
+            res,
+            {
+              toolCall: {
+                args: payload.args ?? {},
+                toolCallId: payload.toolCallId ?? "",
+                toolName: payload.toolName ?? "",
+              },
+            },
+            event.seq
+          );
+          continue;
+        }
+        if (event.type === HARNESS_EVENT_TYPES.toolFinished) {
+          const isOk = payload.outcome?.status === "completed";
+          const result = isOk
+            ? (payload.outcome?.result?.value ?? null)
+            : (payload.outcome?.error ?? `Tool call ${payload.outcome?.status ?? "ended"}`);
+          writeFrame(
+            res,
+            {
+              toolResult: {
+                result,
+                toolCallId: payload.toolCallId ?? "",
+                toolName: payload.toolName ?? "",
+              },
+            },
+            event.seq
+          );
+          for (const frame of isOk ? mediaFramesOf(result) : []) {
+            writeFrame(res, frame, event.seq);
+          }
+          continue;
+        }
+        if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {
+          continue;
+        }
+        const reply = isHoldingText
+          ? await storedReplyText(historyId)
+          : await replyTextOf({conversationId, turnTaskId});
+        if (reply !== sentText && (reply || sentText)) {
+          // Deltas are best effort; the committed reply is what the history holds.
+          const isAppend = !isHoldingText && reply.startsWith(sentText);
+          writeFrame(
+            res,
+            isAppend
+              ? {text: reply.slice(sentText.length)}
+              : isHoldingText
+                ? {text: reply}
+                : {replace: "text", text: reply},
+            event.seq
+          );
+        }
+        if (payload.status === "failed") {
+          writeFrame(res, {error: payload.outcome?.error ?? "The reply failed"}, event.seq);
+        }
+        const pendingAsk =
+          payload.outcome?.result?.finishReason === "client-tool"
+            ? await recordPendingAsk({conversationId, historyId, options})
+            : undefined;
+        if (pendingAsk) {
+          writeFrame(res, {ask: pendingAsk, historyId: historyIdText}, event.seq);
+        }
+        const history = await GptHistory.findById(historyId).select({title: 1}).lean();
+        writeFrame(
+          res,
+          {
+            done: true,
+            historyId: historyIdText,
+            ...(pendingAsk ? {pendingAsk: {toolCallId: pendingAsk.toolCallId}} : {}),
+            ...(history?.title ? {title: history.title} : {}),
+          },
+          event.seq
+        );
+        res.end();
+        return;
+      }
+      if (page.length === 0) {
+        await sleep(EVENT_POLL_INTERVAL);
+      }
+    }
+  } catch (error: unknown) {
+    logger.error("Error resuming harness stream", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    writeFrame(res, {error: error instanceof Error ? error.message : "Unknown error"});
+  }
+  res.end();
+};

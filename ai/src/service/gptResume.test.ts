@@ -1,0 +1,626 @@
+import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {SyncApp, TerrenoApp} from "@terreno/api";
+import {expectAPIError} from "@terreno/test";
+import type {LanguageModel} from "ai";
+import type express from "express";
+import mongoose from "mongoose";
+import supertest from "supertest";
+
+import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessEvent} from "../harness/models/harnessEvent";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
+import {GptHistory} from "../models/gptHistory";
+import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {registerObsSpan} from "../observability/local/models/obsSpan";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {addGptRoutes} from "../routes/gpt";
+import {addGptHistoryRoutes} from "../routes/gptHistories";
+import {
+  type Agent,
+  createScriptedModel,
+  type ScriptedModel,
+  type ServedApp,
+  serveApp,
+  textStep,
+} from "../tests/chatHarness";
+import {
+  authAsUser,
+  authAsUserWithCredentials,
+  ensureTestUsers,
+  historyRouterOptions,
+  terrenoUserModel,
+} from "../tests/helpers";
+import type {GptRouteOptions} from "../types";
+import {HARNESS_EVENT_TYPES} from "../types/harness";
+import {AIService} from "./aiService";
+import {projectGptHistory} from "./gptProjection";
+
+setDefaultTimeout(30_000);
+
+const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
+const OTHER_USER = {
+  admin: false,
+  email: "gpt-resume-other@example.com",
+  name: "Other",
+  password: "password",
+};
+
+const DELTAS = ["Hello ", "durable ", "world, ", "this ", "works"];
+const FULL_TEXT = DELTAS.join("");
+const LEASE_MS = 300;
+
+interface Frame {
+  data: Record<string, unknown>;
+  id?: string;
+}
+
+const parseFrames = (body: string): Frame[] =>
+  body
+    .split("\n\n")
+    .filter((block) => block.includes("data: "))
+    .map((block) => {
+      const lines = block.split("\n");
+      const data = lines.find((line) => line.startsWith("data: "));
+      const id = lines.find((line) => line.startsWith("id: "));
+      return {
+        data: JSON.parse((data as string).slice("data: ".length)) as Record<string, unknown>,
+        id: id?.slice("id: ".length),
+      };
+    });
+
+const textOf = (frames: Frame[]): string =>
+  frames.map((frame) => (typeof frame.data.text === "string" ? frame.data.text : "")).join("");
+
+const hasKey = (frames: Frame[], key: string): boolean => frames.some((frame) => key in frame.data);
+
+interface Gate {
+  promise: Promise<void>;
+  release: () => void;
+}
+
+const gate = (): Gate => {
+  let release: () => void = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {promise, release};
+};
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+const waitUntil = async (
+  predicate: () => Promise<boolean> | boolean,
+  label: string
+): Promise<void> => {
+  for (let i = 0; i < 1000; i++) {
+    if (await predicate()) {
+      return;
+    }
+    await pause(20);
+  }
+  throw new Error(`waitUntil timed out: ${label}`);
+};
+
+/**
+ * A model whose first reply streams `DELTAS` one by one, pausing on `hold` after
+ * `deltasBeforeHold` of them, so a test can disconnect and resume mid-reply.
+ */
+const gatedModel = ({
+  deltasBeforeHold,
+  hold,
+}: {
+  deltasBeforeHold: number;
+  hold: Gate;
+}): ScriptedModel => {
+  const model = createScriptedModel({steps: []});
+  model.doStream.mockImplementation((async () => ({
+    stream: new ReadableStream({
+      async start(controller) {
+        controller.enqueue({id: "text-1", type: "text-start"});
+        for (const [index, delta] of DELTAS.entries()) {
+          if (index === deltasBeforeHold) {
+            await hold.promise;
+          }
+          controller.enqueue({delta, id: "text-1", type: "text-delta"});
+          await pause(15);
+        }
+        controller.enqueue({id: "text-1", type: "text-end"});
+        controller.enqueue({
+          finishReason: "stop",
+          type: "finish",
+          usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+        });
+        controller.close();
+      },
+    }),
+  })) as never);
+  return model;
+};
+
+interface Read {
+  aborted: boolean;
+  frames: Frame[];
+  status?: number;
+}
+
+/**
+ * Reads an SSE response. When `stopWhen` returns true for the frames so far the request is
+ * aborted, as a browser that lost its connection would.
+ */
+const read = async (
+  request: supertest.Test,
+  stopWhen?: (frames: Frame[]) => boolean
+): Promise<Read> => {
+  let body = "";
+  let aborted = false;
+  request
+    .buffer(true)
+    .parse((res: supertest.Response, cb: (error: Error | null, body: string) => void): void => {
+      res.on("data", (chunk: Buffer) => {
+        body += chunk.toString();
+        if (!aborted && stopWhen?.(parseFrames(body))) {
+          aborted = true;
+          request.abort();
+        }
+      });
+      res.on("end", () => cb(null, body));
+    });
+  let status: number | undefined;
+  try {
+    const res = await request;
+    status = res.status;
+  } catch (error) {
+    if (!aborted) {
+      throw error;
+    }
+  }
+  return {aborted, frames: parseFrames(body), status};
+};
+
+const CHAT_AGENT = defineAgent({
+  context: {compactionModel: MODEL_REF},
+  instructions: "You are a helpful chat agent.",
+  model: MODEL_REF,
+  name: "terreno.gpt.chat",
+});
+
+const openHarnesses: Harness[] = [];
+const openServers: ServedApp[] = [];
+const hungGates: Gate[] = [];
+
+const openHarness = async ({
+  isDead,
+  leaseMs,
+  model,
+  ownerId,
+}: {
+  isDead?: () => boolean;
+  leaseMs?: number;
+  model: ScriptedModel;
+  ownerId?: string;
+}): Promise<Harness> => {
+  const harness = await Harness.open({
+    commitWriters: [projectGptHistory],
+    models: () => model as unknown as LanguageModel,
+    registry: [CHAT_AGENT],
+    runner: new InProcessRunner({
+      ...(leaseMs
+        ? {heartbeatInterval: {milliseconds: 50}, leaseDuration: {milliseconds: leaseMs}}
+        : {}),
+      ...(ownerId ? {ownerId} : {}),
+      pollInterval: {milliseconds: 20},
+    }),
+    ...(isDead ? {testHooks: {isHeartbeatSuspended: isDead}} : {}),
+  } as unknown as Parameters<typeof Harness.open>[0]);
+  openHarnesses.push(harness);
+  await harness.start();
+  return harness;
+};
+
+const buildApp = ({
+  harness,
+  model,
+  uiBlocks,
+}: {
+  harness: Harness;
+  model: ScriptedModel;
+  uiBlocks?: boolean;
+}): express.Application =>
+  new TerrenoApp({
+    configureApp: (router, options) => {
+      const chat = {
+        aiService: new AIService({model: model as unknown as LanguageModel}),
+        harness,
+        openApiOptions: options,
+        streamResumePollIntervalMs: 20,
+        ...(uiBlocks ? {uiBlocks: true} : {}),
+      } as GptRouteOptions;
+      addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
+      addGptRoutes(router, chat);
+    },
+    skipListen: true,
+    userModel: terrenoUserModel,
+  })
+    .register(new SyncApp())
+    .build();
+
+const serve = async (app: express.Application): Promise<ServedApp> => {
+  const served = await serveApp(app);
+  openServers.push(served);
+  return served;
+};
+
+const startPrompt = (agent: Agent, prompt: string) => agent.post("/gpt/prompt").send({prompt});
+
+const historyIdOf = (frames: Frame[]): string => {
+  const found = frames.find((frame) => typeof frame.data.historyId === "string");
+  if (!found) {
+    expect.unreachable("No frame carried a historyId");
+  }
+  return found.data.historyId as string;
+};
+
+const lastId = (frames: Frame[]): string => {
+  const ids = frames.map((frame) => frame.id).filter((id): id is string => Boolean(id));
+  return ids[ids.length - 1];
+};
+
+const assistantRows = async (
+  historyId: string
+): Promise<Array<{status?: string; text?: string}>> => {
+  const history = await GptHistory.findById(historyId);
+  return (history?.prompts ?? [])
+    .filter((prompt) => prompt.type === "assistant")
+    .map((prompt) => ({status: prompt.status, text: prompt.text}));
+};
+
+describe("GET /gpt/histories/:id/stream on the harness engine", () => {
+  const MessageModel = registerHarnessMessage();
+  const ConversationModel = registerHarnessConversation();
+  const TaskModel = registerHarnessTask();
+  let otherAgentCredentials: {email: string; password: string};
+
+  beforeAll(async () => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+    await ensureTestUsers();
+    await ensureTestUsers([OTHER_USER]);
+    otherAgentCredentials = {email: OTHER_USER.email, password: OTHER_USER.password};
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      MessageModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      TaskModel.deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    for (const hung of hungGates.splice(0)) {
+      hung.release();
+    }
+    await Promise.all(openServers.splice(0).map((served) => served.close()));
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  it("resumes on a second app with Last-Event-ID and sends the rest of the reply exactly once", async () => {
+    const hold = gate();
+    hungGates.push(hold);
+    const model = gatedModel({deltasBeforeHold: 2, hold});
+    const harnessA = await openHarness({model});
+    const harnessB = await openHarness({model});
+    const servedA = await serve(buildApp({harness: harnessA, model}));
+    const servedB = await serve(buildApp({harness: harnessB, model}));
+    const agentA = await authAsUser(servedA.url, "notAdmin");
+    const agentB = await authAsUser(servedB.url, "notAdmin");
+
+    const first = await read(
+      startPrompt(agentA, "hi"),
+      (frames) => textOf(frames).length >= DELTAS[0].length + DELTAS[1].length
+    );
+    expect(first.aborted).toBe(true);
+    const received = textOf(first.frames);
+    expect(received).toBe(DELTAS[0] + DELTAS[1]);
+    const historyId = historyIdOf(first.frames);
+
+    const resumed = read(
+      agentB.get(`/gpt/histories/${historyId}/stream`).set("Last-Event-ID", lastId(first.frames))
+    );
+    await pause(100);
+    hold.release();
+    const rest = await resumed;
+
+    expect(rest.status).toBe(200);
+    expect(hasKey(rest.frames, "replace")).toBe(false);
+    expect(textOf(rest.frames)).toBe(DELTAS.slice(2).join(""));
+    expect(received + textOf(rest.frames)).toBe(FULL_TEXT);
+    expect(Object.keys(rest.frames.at(-1)?.data ?? {})).toContain("done");
+    expect(await assistantRows(historyId)).toEqual([{status: "complete", text: FULL_TEXT}]);
+  });
+
+  it("sends the reply text from ?offset as a replace frame, then live frames, each character once", async () => {
+    const hold = gate();
+    hungGates.push(hold);
+    const model = gatedModel({deltasBeforeHold: 3, hold});
+    const harnessA = await openHarness({model});
+    const harnessB = await openHarness({model});
+    const servedA = await serve(buildApp({harness: harnessA, model}));
+    const servedB = await serve(buildApp({harness: harnessB, model}));
+    const agentA = await authAsUser(servedA.url, "notAdmin");
+    const agentB = await authAsUser(servedB.url, "notAdmin");
+    const first = await read(
+      startPrompt(agentA, "hi"),
+      (frames) => textOf(frames).length >= DELTAS.slice(0, 3).join("").length
+    );
+    const historyId = historyIdOf(first.frames);
+
+    const resumed = await read(
+      agentB.get(`/gpt/histories/${historyId}/stream?offset=12`),
+      (frames) => {
+        // Release the model once the replace frame arrived, so the live frames follow it.
+        if (hasKey(frames, "replace")) {
+          hold.release();
+        }
+        return false;
+      }
+    );
+
+    const textFrames = resumed.frames.filter((frame) => "text" in frame.data);
+    expect(textFrames[0].data.replace).toBe(true);
+    expect(textFrames[0].data.text).toBe(DELTAS.slice(0, 3).join("").slice(12));
+    expect(textOf(resumed.frames)).toBe(FULL_TEXT.slice(12));
+    expect(Object.keys(resumed.frames.at(-1)?.data ?? {})).toContain("done");
+  });
+
+  it("returns the remaining text and done at once for a finished turn", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harnessA = await openHarness({model});
+    const harnessB = await openHarness({model});
+    const servedA = await serve(buildApp({harness: harnessA, model}));
+    const servedB = await serve(buildApp({harness: harnessB, model}));
+    const agentA = await authAsUser(servedA.url, "notAdmin");
+    const agentB = await authAsUser(servedB.url, "notAdmin");
+    const whole = await read(startPrompt(agentA, "hi"));
+    expect(textOf(whole.frames)).toBe(FULL_TEXT);
+    const historyId = historyIdOf(whole.frames);
+    const firstFrame = whole.frames[0];
+    const firstTextFrame = whole.frames.find((frame) => "text" in frame.data);
+
+    const fromStart = await read(
+      agentB.get(`/gpt/histories/${historyId}/stream`).set("Last-Event-ID", firstFrame.id as string)
+    );
+    const afterFirstText = await read(
+      agentB
+        .get(`/gpt/histories/${historyId}/stream`)
+        .set("Last-Event-ID", firstTextFrame?.id as string)
+    );
+    const byOffset = await read(agentB.get(`/gpt/histories/${historyId}/stream?offset=12`));
+
+    expect(textOf(fromStart.frames)).toBe(FULL_TEXT);
+    expect(Object.keys(fromStart.frames.at(-1)?.data ?? {})).toContain("done");
+    expect(textOf(afterFirstText.frames)).toBe(
+      FULL_TEXT.slice(String(firstTextFrame?.data.text).length)
+    );
+    expect(Object.keys(afterFirstText.frames.at(-1)?.data ?? {})).toContain("done");
+    expect(textOf(byOffset.frames)).toBe(FULL_TEXT.slice(12));
+    expect(Object.keys(byOffset.frames.at(-1)?.data ?? {})).toContain("done");
+    expect(await assistantRows(historyId)).toEqual([{status: "complete", text: FULL_TEXT}]);
+  });
+
+  it("finishes a turn whose runner was abandoned, once another harness takes it over", async () => {
+    const hang = gate();
+    hungGates.push(hang);
+    const modelA = createScriptedModel({steps: []});
+    // The first runner starts a model call that never returns, as a process that froze would.
+    modelA.doStream.mockImplementation((async () => {
+      await hang.promise;
+      throw new Error("abandoned");
+    }) as never);
+    let isDead = false;
+    const harnessA = await openHarness({
+      isDead: () => isDead,
+      leaseMs: LEASE_MS,
+      model: modelA,
+      ownerId: "resume-owner-a",
+    });
+    const servedA = await serve(buildApp({harness: harnessA, model: modelA}));
+    const agentA = await authAsUser(servedA.url, "notAdmin");
+    const first = await read(startPrompt(agentA, "hi"), (frames) =>
+      frames.some((frame) => typeof frame.data.historyId === "string")
+    );
+    const historyId = historyIdOf(first.frames);
+    await waitUntil(async () => modelA.doStream.mock.calls.length > 0, "first runner started");
+    isDead = true;
+
+    const modelB = createScriptedModel({steps: [textStep("recovered reply")]});
+    const harnessB = await openHarness({
+      leaseMs: LEASE_MS,
+      model: modelB,
+      ownerId: "resume-owner-b",
+    });
+    const servedB = await serve(buildApp({harness: harnessB, model: modelB}));
+    const agentB = await authAsUser(servedB.url, "notAdmin");
+
+    const resumed = await read(agentB.get(`/gpt/histories/${historyId}/stream`));
+
+    expect(Object.keys(resumed.frames.at(-1)?.data ?? {})).toContain("done");
+    expect(hasKey(resumed.frames, "error")).toBe(false);
+    expect(await assistantRows(historyId)).toEqual([{status: "complete", text: "recovered reply"}]);
+  });
+
+  it("returns 403 to another user and 401 without a token", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const whole = await read(startPrompt(owner, "hi"));
+    const historyId = historyIdOf(whole.frames);
+    const other = await authAsUserWithCredentials(app, otherAgentCredentials);
+
+    const forbidden = await other.get(`/gpt/histories/${historyId}/stream`);
+    const anonymous = await supertest(app).get(`/gpt/histories/${historyId}/stream`);
+    const unknown = await owner.get(`/gpt/histories/${new mongoose.Types.ObjectId()}/stream`);
+
+    expectAPIError(forbidden, {status: 403});
+    expectAPIError(anonymous, {status: 401});
+    expectAPIError(unknown, {status: 404});
+    const ownerResume = await read(owner.get(`/gpt/histories/${historyId}/stream?offset=12`));
+    expect(textOf(ownerResume.frames)).toBe(FULL_TEXT.slice(12));
+  });
+  it("replays tool, media and failure events after Last-Event-ID, then ends with done", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const whole = await read(startPrompt(owner, "hi"));
+    const historyId = historyIdOf(whole.frames);
+    const history = await GptHistory.findById(historyId);
+    const conversationId = history?.get("conversationId") as mongoose.Types.ObjectId;
+    const events = registerHarnessEvent();
+    const [last] = await events.find({streamId: conversationId}).sort({seq: -1}).limit(1).lean();
+    const turnTaskId = new mongoose.Types.ObjectId();
+    const base = last.seq;
+    const turn = String(turnTaskId);
+    const rows = [
+      {payload: {turnTaskId: turn}, type: HARNESS_EVENT_TYPES.turnStarted},
+      {
+        payload: {args: {q: 1}, toolCallId: "c1", toolName: "lookup", turnTaskId: turn},
+        type: HARNESS_EVENT_TYPES.toolStarted,
+      },
+      {
+        payload: {
+          outcome: {
+            result: {value: {image: {mimeType: "image/png", url: "https://x.test/a.png"}}},
+            status: "completed",
+          },
+          toolCallId: "c1",
+          toolName: "lookup",
+          turnTaskId: turn,
+        },
+        type: HARNESS_EVENT_TYPES.toolFinished,
+      },
+      {
+        payload: {
+          outcome: {status: "failed"},
+          toolCallId: "c2",
+          toolName: "lookup",
+          turnTaskId: turn,
+        },
+        type: HARNESS_EVENT_TYPES.toolFinished,
+      },
+      {
+        payload: {outcome: {error: "boom"}, status: "failed", turnTaskId: turn},
+        type: HARNESS_EVENT_TYPES.turnFinished,
+      },
+    ];
+    await events.insertMany(
+      rows.map((row, index) => ({
+        ...row,
+        created: new Date(),
+        seq: base + 1 + index,
+        streamId: conversationId,
+        taskId: turnTaskId,
+        taskPath: [],
+      }))
+    );
+
+    const resumed = await read(
+      owner
+        .get(`/gpt/histories/${historyId}/stream?streamId=${turn}`)
+        .set("Last-Event-ID", String(base))
+    );
+
+    const keys = resumed.frames.map((frame) => Object.keys(frame.data)[0]);
+    expect(keys).toEqual([
+      "historyId",
+      "toolCall",
+      "toolResult",
+      "image",
+      "toolResult",
+      "error",
+      "done",
+    ]);
+    expect(resumed.frames[1].data).toEqual({
+      toolCall: {args: {q: 1}, toolCallId: "c1", toolName: "lookup"},
+    });
+    expect((resumed.frames[4].data.toolResult as {result: string}).result).toBe("Tool call failed");
+    expect(resumed.frames[5].data.error).toBe("boom");
+  });
+
+  it("ends at once with done when the conversation has no turn", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const whole = await read(startPrompt(owner, "hi"));
+    const historyId = historyIdOf(whole.frames);
+    const history = await GptHistory.findById(historyId);
+    await MessageModel.deleteMany({});
+    await registerHarnessEvent().deleteMany({streamId: history?.get("conversationId")});
+
+    const resumed = await read(owner.get(`/gpt/histories/${historyId}/stream`));
+
+    expect(resumed.frames.map((frame) => Object.keys(frame.data)[0])).toEqual([
+      "historyId",
+      "done",
+    ]);
+  });
+  it("sends the text so far as a plain text frame when resuming mid-turn without params", async () => {
+    const hold = gate();
+    hungGates.push(hold);
+    const model = gatedModel({deltasBeforeHold: 2, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const first = await read(
+      startPrompt(owner, "hi"),
+      (frames) => textOf(frames).length >= DELTAS[0].length + DELTAS[1].length
+    );
+    const historyId = historyIdOf(first.frames);
+
+    const resumed = await read(owner.get(`/gpt/histories/${historyId}/stream`), (frames) => {
+      if (hasKey(frames, "text")) {
+        hold.release();
+      }
+      return false;
+    });
+
+    expect(resumed.frames[1].data).toEqual({text: DELTAS[0] + DELTAS[1]});
+    expect(textOf(resumed.frames)).toBe(FULL_TEXT);
+  });
+
+  it("holds deltas back and sends the stored reply once when uiBlocks is on", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model, uiBlocks: true});
+    const owner = await authAsUser(app, "notAdmin");
+    const whole = await read(startPrompt(owner, "hi"));
+    const historyId = historyIdOf(whole.frames);
+    const [stored] = await assistantRows(historyId);
+    const startFrame = whole.frames.find((frame) => "started" in frame.data);
+
+    const fromStart = await read(
+      owner.get(`/gpt/histories/${historyId}/stream`).set("Last-Event-ID", startFrame?.id as string)
+    );
+    const noParams = await read(owner.get(`/gpt/histories/${historyId}/stream`));
+
+    expect(fromStart.frames.filter((frame) => "text" in frame.data)).toHaveLength(1);
+    expect(textOf(fromStart.frames)).toBe(stored.text as string);
+    expect(textOf(noParams.frames)).toBe(stored.text as string);
+  });
+});

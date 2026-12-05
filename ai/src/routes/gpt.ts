@@ -19,6 +19,7 @@ import {configureAiDatasets} from "../service/aiDatasets";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from "../service/chatTurn";
 import {createConversationCredentials} from "../service/conversationCredentials";
+import {streamHarnessResume} from "../service/gptResume";
 import {runHarnessChatTurn} from "../service/harnessChat";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
 import type {GptRouteOptions} from "../types";
@@ -203,6 +204,14 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           {type: "number"},
           {description: "Characters of the reply the client already shows. Defaults to 0."}
         )
+        .withQueryParameter(
+          "lastEventId",
+          {type: "number"},
+          {
+            description:
+              "Harness engine: resume after this event seq. The Last-Event-ID header wins.",
+          }
+        )
         .withResponse(200, {data: {type: "string"}})
         .build(),
     ],
@@ -220,6 +229,29 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
       }
       if (history.userId.toString() !== userId?.toString()) {
         throw new APIError({status: 403, title: "Not authorized to access this history"});
+      }
+
+      const conversationId = history.get("conversationId") as mongoose.Types.ObjectId | undefined;
+      if (options.harness && conversationId) {
+        let isHarnessClosed = false;
+        req.on("close", () => {
+          isHarnessClosed = true;
+        });
+        const lastEventId = Number.parseInt(
+          String(req.header("last-event-id") ?? req.query.lastEventId ?? ""),
+          10
+        );
+        await streamHarnessResume({
+          conversationId,
+          historyId: history._id,
+          isClosed: () => isHarnessClosed,
+          lastEventId: Number.isFinite(lastEventId) ? lastEventId : undefined,
+          offset,
+          options,
+          res,
+          turnTaskId: requestedStreamId,
+        });
+        return;
       }
 
       // Without a streamId, follow the reply still streaming, or the latest reply when the user

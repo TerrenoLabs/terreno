@@ -78,7 +78,7 @@ const sleep = (duration: Duration): Promise<void> =>
     setTimeout(resolve, duration.toMillis());
   });
 
-interface TurnEventPayload {
+export interface TurnEventPayload {
   args?: unknown;
   outcome?: {error?: string; result?: {finishReason?: string; value?: unknown}; status?: string};
   requestKey?: string;
@@ -95,7 +95,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
     : undefined;
 
 /** The `{image}` and `{file}` frames a tool's output asks for, beside its `{toolResult}`. */
-const mediaFramesOf = (value: unknown): ChatTurnEvent[] => {
+export const mediaFramesOf = (value: unknown): ChatTurnEvent[] => {
   const output = asRecord(value);
   const frames: ChatTurnEvent[] = [];
   const image = asRecord(output?.image);
@@ -380,7 +380,7 @@ const prepareAttachments = async ({
 };
 
 /** The text of the turn's assistant messages, which is what the history's reply row holds. */
-const replyTextOf = async ({
+export const replyTextOf = async ({
   conversationId,
   turnTaskId,
 }: {
@@ -966,7 +966,7 @@ export const runHarnessChatTurn = async ({
 };
 
 /** Projects the call the finished turn waits on onto the history as `pendingAsk`. */
-const recordPendingAsk = async ({
+export const recordPendingAsk = async ({
   conversationId,
   historyId,
   options,

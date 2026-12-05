@@ -498,9 +498,15 @@ const [isOn, setIsOn] = useState(false);
 | `defaultValue` | `boolean?` | Initial active state when uncontrolled. Defaults to `false`. Ignored when `value` is set. |
 | `onChange` | `(value: boolean) => void` | Called with the new state each time the user toggles. Never called while disabled. |
 | `disabled` | `boolean?` | Blocks presses and keyboard activation, keeps the current state, and uses the disabled fill. |
+| `showIcon` | `boolean?` | Turns the state-dependent icon on: `activeIconName` while active, no icon while inactive. Defaults to `false` (never an icon). |
+| `activeIconName` | `IconName?` | Icon shown while active when `showIcon` is true. Defaults to `"check"`. |
 
-`ToggleButton` also accepts the other `Button` props that suit a toggle: `text`, `iconName`,
-`iconPosition`, `fullWidth`, `accessibilityLabel`, `pressAnimation`, `testID`, `wrapText`, and the
+`ToggleButton` shows no icon by default. Set `showIcon` to turn the icon on: it then shows
+`activeIconName` (default `"check"`) while the button is active and no icon while it is inactive.
+This is the only prop that changes with the toggle state; `Button` has no state-dependent props, so
+`ToggleButton` computes `iconName` from its own state. It does not accept `iconName`. It also accepts
+the other `Button` props that suit a toggle: `text`, `iconPosition`, `fullWidth`,
+`accessibilityLabel`, `pressAnimation`, `testID`, `wrapText`, and the
 tooltip props. It does not accept `onClick`, `variant`, `size`, `state`, `pressed`, `loading`, or
 the confirmation props.
 
@@ -511,6 +517,8 @@ the confirmation props.
   activate it, and focus stays on it after each toggle.
 - The active fill is the `Button` active fill (`surface.secondaryDark`), so a theme change to
   `Button` changes `ToggleButton` with it.
+- With `showIcon`, the button is wider while active because the icon adds its own width. The width
+  changes when the user toggles, so leave room for it in a row or use `fullWidth`.
 
 A `Button` whose `onClick` returns a promise shows its loading state until the promise settles. A
 `Button` whose `onClick` returns nothing never enters the loading state, so a press keeps the same
@@ -522,6 +530,16 @@ element and keyboard focus stays on it.
 
 ```tsx
 <TextArea grow maxHeight={200} onChange={setNotes} value={notes} />
+```
+
+### MarkdownEditor and MarkdownEditorField showPreview
+
+Both editors render a preview pane beside the input by default. Pass `showPreview={false}` to
+render only the input, for text that is read as source, such as an LLM prompt. The admin
+`prompt` field widget does this.
+
+```tsx
+<MarkdownEditorField onChange={setPrompt} showPreview={false} title="System prompt" value={prompt} />
 ```
 
 ### TextField password visibility
@@ -794,6 +812,25 @@ thumbs; set `GPTChatMessage.ratingComment` to show the sent state. `onMessageSig
 "copied")` fires after **Copy message** succeeds (never on a clipboard failure). `promptIndex` is
 the stored `prompts` row, so hidden ask rows keep it aligned with the history.
 
+Each `tool-call` message renders a collapsible tool row with testID `gpt-tool-call-{toolName}`. Pass `toolLabel` to replace the default "Tool: {toolName}" text, which is also the row's accessibility label. It receives `{toolName, args, result?}`; `result` is set once the call's `tool-result` message is in `currentMessages`, so a label can read "Generating image…" until then. Return `undefined` (or an empty string) to keep the default. When the result is an object with an `error` string, the row shows that error text (`gpt-tool-call-error-{toolName}`).
+
+Each image content part renders with testID `gpt-message-image-{messageIndex}-{partIndex}`, where `messageIndex` is the message's index in `currentMessages` and `partIndex` its index in `contentParts`.
+
+```tsx
+<GPTChat
+  {...chatProps}
+  toolLabel={({args, result, toolName}) => {
+    if (toolName === "load_skill") {
+      return `Used skill ${String(args.name)}`;
+    }
+    if (toolName === "generate_image") {
+      return result === undefined ? "Generating image…" : "Generated image";
+    }
+    return undefined;
+  }}
+/>
+```
+
 The attach control (`FilePickerButton`) opens an anchored dropdown with **Photo Library** and **Document**. On web both open a browser file input from the press itself and return `data:` URLs, so attachments survive a reload; on native they use `expo-image-picker` and `expo-document-picker`.
 
 ```tsx
@@ -837,7 +874,7 @@ into a URL.
 />
 ```
 
-Operator steps: [Add a GPT chat mascot](../how-to/add-gpt-chat-mascot.md). Demo story: `GPTChat` → `Mascot`.
+Operator steps: [Add a GPT chat mascot](../how-to/add-gpt-chat-mascot.md). Demo stories: `GPTChat` → `Mascot`, `GPTChat` → `ToolRows`.
 Blocks playground: `BlocksPlayground`.
 The example AI screen demonstrates a consumer selecting one of four bundled mascot
 images once per mount.

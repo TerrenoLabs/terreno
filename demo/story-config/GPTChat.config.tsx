@@ -6,6 +6,7 @@ import {
   GPTChatMascot,
   GPTChatNoHistory,
   GPTChatStreaming,
+  GPTChatToolRows,
   GPTChatTranscript,
 } from "@stories/GPTChat.stories";
 import {GPTChat} from "@terreno/ui";
@@ -87,6 +88,15 @@ export const GPTChatConfiguration: DemoConfiguration = {
       stability: "exclude",
       description: "Assistant reply in progress.",
       render: () => <GPTChatStreaming />,
+    },
+    ToolRows: {
+      interactions: [
+        {action: "expectText", value: "Tool rows"},
+        {action: "expectText", value: "Used skill house-style"},
+        {action: "expectText", value: "Image limit reached for this turn"},
+      ],
+      description: "Tool rows labelled with toolLabel, including a failed tool result.",
+      render: () => <GPTChatToolRows />,
     },
   },
 };

@@ -3,6 +3,7 @@ import {
   ToggleButtonControlled,
   ToggleButtonDemo,
   ToggleButtonStates,
+  ToggleButtonIcon,
 } from "@stories/ToggleButton.stories";
 import {ToggleButton} from "@terreno/ui";
 
@@ -10,6 +11,9 @@ const TOGGLE_BUTTON_USAGE_EXAMPLE = `import {ToggleButton} from "@terreno/ui";
 
 // Uncontrolled
 <ToggleButton defaultValue={false} onChange={(isOn) => {}} text="Toggle" />
+
+// Check while active, no icon while inactive (icons are off by default)
+<ToggleButton showIcon text="Toggle" />
 
 // Controlled
 <ToggleButton onChange={setIsOn} text="Toggle" value={isOn} />`;
@@ -46,7 +50,7 @@ export const ToggleButtonConfiguration: DemoConfiguration = {
     doNot: [
       "Do not use for a one-time action. Use Button instead.",
       "Do not use for choosing one of several options. Use SegmentedControl or RadioField instead.",
-      "Do not use two icons in one button.",
+      "Do not rely on the icon alone. Keep the label the same in both states.",
     ],
   },
   props: {},
@@ -54,10 +58,31 @@ export const ToggleButtonConfiguration: DemoConfiguration = {
   demoOptions: {
     controls: {
       disabled: {type: "boolean", defaultValue: false},
+      showIcon: {type: "boolean", defaultValue: false},
     },
   },
   stories: {
-    States: {render: () => <ToggleButtonStates />},
-    Controlled: {render: () => <ToggleButtonControlled />},
+    States: {
+      interactions: [
+        {action: "expectText", value: "Initially inactive"},
+        {action: "press", targetTestID: "toggle-button-inactive"},
+      ],
+      render: () => <ToggleButtonStates />,
+    },
+    Icon: {
+      interactions: [
+        {action: "expectText", value: "Icon on"},
+        {action: "press", targetTestID: "toggle-button-with-icon"},
+      ],
+      render: () => <ToggleButtonIcon />,
+    },
+    Controlled: {
+      interactions: [
+        {action: "expectText", value: "Notifications are off."},
+        {action: "press", targetTestID: "toggle-button-controlled"},
+        {action: "expectText", value: "Notifications are on."},
+      ],
+      render: () => <ToggleButtonControlled />,
+    },
   },
 };

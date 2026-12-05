@@ -186,7 +186,8 @@ const extractFieldMeta = (
       | undefined;
 
     fields[key] = {
-      default: prop.default,
+      // The OpenAPI conversion drops defaults inside nested sections; the schema path keeps them.
+      default: prop.default ?? opts?.default,
       description: opts?.description ?? prop.description,
       enum: prop.enum,
       required: required.includes(key),

@@ -1,4 +1,5 @@
-import {describe, expect, it, mock} from "bun:test";
+import {beforeEach, describe, expect, it, mock} from "bun:test";
+import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 import {act, fireEvent} from "@testing-library/react-native";
 import {useState} from "react";
 
@@ -199,10 +200,68 @@ describe("ToggleButton", () => {
   });
 
   it("passes layout props through to the button", () => {
-    const {getByTestId} = renderWithTheme(
-      <ToggleButton fullWidth iconName="check" testID="toggle" text="Toggle" />
-    );
+    const {getByTestId} = renderWithTheme(<ToggleButton fullWidth testID="toggle" text="Toggle" />);
 
     expect(getByTestId("toggle")).toHaveStyle({width: "100%"});
+  });
+
+  describe("icon", () => {
+    const iconMock = FontAwesome6 as unknown as ReturnType<typeof mock>;
+    const renderedIconNames = (): string[] =>
+      iconMock.mock.calls.map(([props]) => (props as {name: string}).name);
+
+    beforeEach(() => {
+      iconMock.mockClear();
+    });
+
+    it("shows no icon by default in either state", async () => {
+      const {getByTestId} = renderWithTheme(<ToggleButton testID="toggle" text="Toggle" />);
+      await press(getByTestId("toggle"));
+
+      expect(getByTestId("toggle").props["aria-pressed"]).toBe(true);
+      expect(renderedIconNames()).toEqual([]);
+    });
+
+    it("shows no icon when inactive and a check when active once showIcon is on", async () => {
+      const {getByTestId} = renderWithTheme(
+        <ToggleButton showIcon testID="toggle" text="Toggle" />
+      );
+      expect(renderedIconNames()).toEqual([]);
+
+      await press(getByTestId("toggle"));
+      expect(getByTestId("toggle").props["aria-pressed"]).toBe(true);
+      expect(renderedIconNames().at(-1)).toBe("check");
+
+      iconMock.mockClear();
+      await press(getByTestId("toggle"));
+      expect(getByTestId("toggle").props["aria-pressed"]).toBe(false);
+      expect(renderedIconNames()).toEqual([]);
+    });
+
+    it("shows the check right away when it starts active", () => {
+      renderWithTheme(<ToggleButton defaultValue showIcon testID="toggle" text="Toggle" />);
+
+      expect(renderedIconNames().at(-1)).toBe("check");
+    });
+
+    it("follows a controlled value", () => {
+      const {rerender} = renderWithTheme(<ToggleButton showIcon text="Toggle" value={false} />);
+      expect(renderedIconNames()).toEqual([]);
+
+      rerender(<ToggleButton showIcon text="Toggle" value />);
+      expect(renderedIconNames().at(-1)).toBe("check");
+    });
+
+    it("uses activeIconName while active", () => {
+      renderWithTheme(<ToggleButton activeIconName="bell" defaultValue showIcon text="Toggle" />);
+
+      expect(renderedIconNames().at(-1)).toBe("bell");
+    });
+
+    it("ignores activeIconName while showIcon is off", () => {
+      renderWithTheme(<ToggleButton activeIconName="bell" defaultValue text="Toggle" />);
+
+      expect(renderedIconNames()).toEqual([]);
+    });
   });
 });

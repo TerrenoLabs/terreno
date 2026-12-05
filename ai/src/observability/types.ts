@@ -22,10 +22,15 @@ export type SpanKind = "AGENT" | "CHAIN" | "EVALUATOR" | "LLM" | "RETRIEVER" | "
 export interface SpanRecord {
   durationMs?: number;
   endedAt?: string;
+  environment?: string;
   error?: string;
   id: string;
   input?: unknown;
   kind: SpanKind;
+  /** Free-form key/value tags the app attached to this step (prompt name, request type, etc.). */
+  metadata?: Record<string, unknown>;
+  /** Sampling and model settings the call ran with (temperature, maxTokens, ...). */
+  modelParameters?: Record<string, unknown>;
   name: string;
   output?: unknown;
   parentSpanId?: string;
@@ -43,10 +48,12 @@ export interface SpanRecord {
 
 export interface TraceRecord {
   endedAt?: string;
+  environment?: string;
   errorSummary?: string;
   flaggedForDataset?: boolean;
   id: string;
   input?: unknown;
+  /** Free-form key/value tags the app attached to the whole trace. */
   metadata?: Record<string, unknown>;
   name: string;
   output?: unknown;

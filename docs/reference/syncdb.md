@@ -501,6 +501,19 @@ useSocketEvent("announcementPublished", () => {
 });
 ```
 
+### `useGptConversation({historyId?, baseUrl?, authProvider?})`
+
+One durable GPT chat over `POST /gpt/prompt` and `GET /gpt/histories/:id/stream`. Sends
+`x-terreno-chat-view: 1` and the session token from `authProvider`. Returns
+`{view, isStreaming, error, send, abort, answerAsk, reconnect}`.
+
+- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body.
+- `abort({scope?})` posts to `/gpt/histories/:id/abort`; `answerAsk(response)` posts `askResponse`.
+- `view` comes from `{view}` frames. Against a server that sends none (the legacy engine), the
+  hook builds it from `text`, `toolCall`, `toolResult`, `interrupted`, and `done` frames.
+- A stream that drops before `done` resumes with `Last-Event-ID` (waits 1, 2, 4 s; at most 5
+  tries). A 401 or other 4xx sets `error` and does not reconnect. Unmounting closes the reader.
+
 ### `createCollectionHooks`
 
 Factory used by `terreno-syncdb-codegen` and by hand-written custom collections. Returns six operation hooks (`useListQuery`, `useWindowQuery`, `useReadQuery`, `useCreateMutation`, `useUpdateMutation`, `useDeleteMutation`). Generated SDKs rename them to friendly names (`useTodos`, `useTodosWindow`, `useTodo`, `useCreateTodo`, …). `useWindowQuery` works only for collections listed in `queryCollections`. Mutation hooks return `[trigger]`; triggers apply locally and return `{mutationId, id}` synchronously. Optional `retries` maps to `maxAttempts` (`false` → 1, a number → that many, omitted → engine default).

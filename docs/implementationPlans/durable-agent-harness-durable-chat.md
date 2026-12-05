@@ -224,7 +224,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Cases: rate index 1 → stored and trace feedback recorded; rename; delete, then `/gpt/prompt` with that id → 404; PATCH with `prompts` → 200, prompts unchanged; sync push with a changed prompt text → unchanged on the server, and the pushing syncdb client (fake transport) receives a delta that restores its local `prompts` with no conflict left in its outbox; POST with 2 prompts → conversation with 2 messages; headless turn → `{historyId, text, title?, pendingAsk?}`; non-owner on each route → 403; no token → 401.
   - Skills: terreno-backend-api, model-router-actions
 
-- [ ] **T12** — `useGptConversation` hook in `@terreno/syncdb/react`
+- [x] **T12** — `useGptConversation` hook in `@terreno/syncdb/react`
   - Depends on: T9
   - Files: syncdb/src/react/useGptConversation.ts, syncdb/src/react/useGptConversation.test.tsx, syncdb/src/react/sseReader.ts, syncdb/src/react/sseReader.test.ts, syncdb/src/react/index.ts, docs/reference/syncdb.md
   - Build: `useGptConversation({historyId?, baseUrl?, authProvider?})` → `{view, isStreaming, error, send({prompt, attachments?, interrupt?}), abort({scope?}), answerAsk(response), reconnect()}`. Sends `x-terreno-chat-view: 1`. Parses `id:` / `data:` frames (`sseReader`). With no `{view}` frames (legacy engine), builds `view` from `text`, tool and `done` frames. Reconnects with `Last-Event-ID` (backoff 1, 2, 4 s; at most 5 tries). Uses the session token from the shared `authProvider`.

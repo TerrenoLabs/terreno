@@ -8,7 +8,7 @@ import {
   useObservabilityQuery,
 } from "../shell/observabilityRequest";
 import type {TraceDetail, TraceListFilters, TraceListResponse} from "./traceTypes";
-import {TRACE_PAGE_SIZE} from "./traceTypes";
+import {RANGE_FILTER_KEYS, TRACE_PAGE_SIZE} from "./traceTypes";
 
 const TRACES_TAGS = ["aiObservabilityTraces"] as const;
 const REVIEW_AND_TRACES_TAGS = ["aiObservabilityReview", "aiObservabilityTraces"] as const;
@@ -86,6 +86,15 @@ const listParams = (args: TraceListQueryArgs): Record<string, unknown> => {
   }
   if (args.hasComment !== undefined) {
     params.hasComment = args.hasComment;
+  }
+  for (const key of RANGE_FILTER_KEYS) {
+    const range = args[key];
+    if (range?.min !== undefined) {
+      params[`${key}Min`] = range.min;
+    }
+    if (range?.max !== undefined) {
+      params[`${key}Max`] = range.max;
+    }
   }
   return params;
 };

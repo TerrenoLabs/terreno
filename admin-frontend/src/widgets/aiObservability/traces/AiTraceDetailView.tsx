@@ -87,6 +87,42 @@ const scoreSourceLabel = (source: string): string => {
   return SCORE_SOURCE_LABELS[source] ?? source;
 };
 
+/** Whether a value has anything to show: skips undefined, null, empty strings, and empty objects. */
+const hasDisplayValue = (value: unknown): boolean => {
+  if (value === undefined || value === null || value === "") {
+    return false;
+  }
+  if (typeof value === "object" && !Array.isArray(value)) {
+    return Object.keys(value).length > 0;
+  }
+  return true;
+};
+
+/**
+ * A titled, pretty-printed JSON section. Renders nothing when there is no value, so empty
+ * model parameters or metadata do not add a blank section.
+ */
+const JsonSection: React.FC<{
+  collapsed: boolean;
+  testID: string;
+  title: string;
+  value: unknown;
+}> = ({collapsed, testID, title, value}) => {
+  if (!hasDisplayValue(value)) {
+    return null;
+  }
+  return (
+    <Accordion isCollapsed={collapsed} testID={testID} title={title}>
+      <Text size="sm">{stringifyIo(value)}</Text>
+    </Accordion>
+  );
+};
+
+/** Prompt versions a trace used, e.g. "summarize v3 (production)". */
+const promptLabel = (prompt: TraceDetail["prompts"][number]): string => {
+  return `${prompt.name} v${prompt.version}${prompt.label ? ` (${prompt.label})` : ""}`;
+};
+
 export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onBack}) => {
   const flat = useMemo(() => flattenSpans(detail.spans), [detail.spans]);
   const maxDuration = useMemo(() => {
@@ -111,6 +147,9 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
           <Box direction="row" gap={2} wrap>
             <Badge status={detail.status === "error" ? "error" : "success"} value={detail.status} />
             {detail.sensitive ? <Badge status="warning" value="sensitive" /> : undefined}
+            {detail.environment ? (
+              <Badge status="neutral" testID="ai-trace-environment" value={detail.environment} />
+            ) : undefined}
             <Text color="secondaryDark">{promptCountLabel(detail.prompts)}</Text>
             <Text color="secondaryDark">{formatTokens(detail.usage)}</Text>
             <Text color="secondaryDark">{formatCost(detail.usage)}</Text>
@@ -129,6 +168,37 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
           {detail.errorSummary ? <Text color="error">{detail.errorSummary}</Text> : undefined}
         </Box>
         <Button onClick={onBack} text="Back to traces" variant="secondary" />
+      </Box>
+      <Box gap={2} testID="ai-trace-io">
+        <Heading size="sm">Trace</Heading>
+        {detail.prompts.length > 0 ? (
+          <Box gap={1} testID="ai-trace-prompts">
+            <Text size="sm">Prompts</Text>
+            {detail.prompts.map((prompt) => (
+              <Text color="secondaryDark" key={`${prompt.name}-${prompt.version}`} size="sm">
+                {promptLabel(prompt)}
+              </Text>
+            ))}
+          </Box>
+        ) : undefined}
+        <JsonSection
+          collapsed={ioCollapsed}
+          testID="ai-trace-input"
+          title={ioCollapsed ? "Input (sensitive)" : "Input"}
+          value={detail.input}
+        />
+        <JsonSection
+          collapsed={ioCollapsed}
+          testID="ai-trace-output"
+          title={ioCollapsed ? "Output (sensitive)" : "Output"}
+          value={detail.output}
+        />
+        <JsonSection
+          collapsed={ioCollapsed}
+          testID="ai-trace-metadata"
+          title={ioCollapsed ? "Metadata (sensitive)" : "Metadata"}
+          value={detail.metadata}
+        />
       </Box>
       <Box direction="row" gap={4} testID="ai-trace-span-columns" wrap={false}>
         <Box
@@ -182,6 +252,18 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
                   <Text size="sm">{stringifyIo(selected.output)}</Text>
                 </Accordion>
               ) : undefined}
+              <JsonSection
+                collapsed={ioCollapsed}
+                testID="ai-trace-span-model-parameters"
+                title="Model parameters"
+                value={selected.modelParameters}
+              />
+              <JsonSection
+                collapsed={ioCollapsed}
+                testID="ai-trace-span-metadata"
+                title={ioCollapsed ? "Metadata (sensitive)" : "Metadata"}
+                value={selected.metadata}
+              />
             </>
           ) : (
             <Text color="secondaryDark">Select a span.</Text>

@@ -17036,6 +17036,70 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
             },
           },
           {
+            "in": "query",
+            "name": "costMin",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "costMax",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "latencyMsMin",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "latencyMsMax",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "inputTokensMin",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "inputTokensMax",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "outputTokensMin",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "outputTokensMax",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
             "description": "Sort column, \`-\` prefix for descending. Defaults to \`-startedAt\`.",
             "in": "query",
             "name": "sort",

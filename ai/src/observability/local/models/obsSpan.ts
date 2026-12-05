@@ -7,6 +7,7 @@ const obsSpanSchema = new mongoose.Schema<ObsSpanDocument, ObsSpanModel>(
   {
     durationMs: {description: "Span duration in milliseconds", type: Number},
     endedAt: {description: "When this span finished", type: Date},
+    environment: {description: "Deployment environment the span ran in", type: String},
     error: {description: "Short error cause when status is error", type: String},
     input: {description: "Span input payload", type: mongoose.Schema.Types.Mixed},
     kind: {
@@ -14,6 +15,14 @@ const obsSpanSchema = new mongoose.Schema<ObsSpanDocument, ObsSpanModel>(
       enum: ["AGENT", "CHAIN", "EVALUATOR", "LLM", "RETRIEVER", "TOOL"],
       required: true,
       type: String,
+    },
+    metadata: {
+      description: "App-defined key/value tags for this span",
+      type: mongoose.Schema.Types.Mixed,
+    },
+    modelParameters: {
+      description: "Model settings the call ran with (temperature, max tokens, ...)",
+      type: mongoose.Schema.Types.Mixed,
     },
     name: {description: "Span display name", required: true, type: String},
     output: {description: "Span output payload", type: mongoose.Schema.Types.Mixed},

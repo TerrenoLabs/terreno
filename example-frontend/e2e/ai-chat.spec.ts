@@ -960,6 +960,38 @@ test.describe("AI chat history", () => {
     await saveChatShot(page, "ai-chat-history-list.png");
   });
 
+  test("user leaves a chat mid-reply and the other chat stays clean", async ({page}) => {
+    const gpt = await holdGptStream(page);
+    const leftId = first?.historyId ?? "";
+    const openId = second?.historyId ?? "";
+    await page.getByLabel(`Select chat: ${firstTitle}`).click();
+    await expect(page.getByText("Try a lamb roast.")).toBeVisible();
+    await page.getByTestId("gpt-input").fill("And a side dish?");
+    await page.getByTestId("gpt-submit").click();
+    await expect.poll(() => gpt.requests.length).toBe(1);
+
+    await page.getByLabel(`Select chat: ${secondTitle}`).click();
+    await expect(page.getByText("Monday: rest.")).toBeVisible();
+    // The left chat's reply arrives only now; none of it reaches the chat on screen.
+    await gpt.release([
+      {historyId: leftId, started: true, streamId: "left-stream"},
+      {text: "Roast potatoes from the left chat."},
+      {done: true, historyId: leftId},
+    ]);
+
+    await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+    await expect(page.getByText("Roast potatoes from the left chat.")).toHaveCount(0);
+    await expect(page.getByText("Failed to get response. Please try again.")).toHaveCount(0);
+    await expect(page.getByText("Monday: rest.")).toBeVisible();
+    await saveChatShot(page, "ai-chat-left-mid-reply.png");
+    // The next prompt still belongs to the chat the user opened.
+    await page.getByTestId("gpt-input").fill("Add Tuesday");
+    await page.getByTestId("gpt-submit").click();
+    await expect.poll(() => gpt.requests.length).toBe(2);
+    expect(gpt.requests[1]).toMatchObject({historyId: openId, prompt: "Add Tuesday"});
+    await unmockGptStream(page);
+  });
+
   test("user renames a chat and the new title survives a reload", async ({page}) => {
     const historyId = first?.historyId ?? "";
     const renamed = `${firstTitle} (renamed)`;

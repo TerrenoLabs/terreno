@@ -2,7 +2,7 @@ import {describe, expect, it} from "bun:test";
 
 import type {GptHistory} from "@/types/gptHistory";
 
-import {componentCaption, mapHistoryToChat} from "./gptHistoryChat";
+import {componentCaption, mapHistoryToChat, mapViewToChat} from "./gptHistoryChat";
 
 const historyWith = (prompts: GptHistory["prompts"]): GptHistory =>
   ({
@@ -121,5 +121,65 @@ describe("mapHistoryToChat content", () => {
       toolName: "weather",
     });
     expect(chat.prompts[2]).toMatchObject({blockNote: "1 component", traceId: "trace-1"});
+  });
+});
+
+describe("mapViewToChat", () => {
+  it("maps saved rows, then the reply in flight with its tool calls", () => {
+    const messages = mapViewToChat({
+      messages: [{text: "hi", type: "user"}],
+      status: "busy",
+      streaming: {
+        text: "Working",
+        toolCalls: [{args: {}, result: {open: 2}, toolCallId: "c1", toolName: "todoStats"}],
+      },
+    });
+    expect(messages.map((message) => message.role)).toEqual([
+      "user",
+      "tool-call",
+      "tool-result",
+      "assistant",
+    ]);
+    expect(messages.at(-1)?.content).toBe("Working");
+  });
+
+  it("shows the answer to a resolved ask from its result row", () => {
+    const messages = mapViewToChat({
+      messages: [
+        {
+          args: {prompt: "Pick"},
+          ask: {kind: "choice", status: "answered"},
+          toolCallId: "t1",
+          toolName: "ask_choice",
+          type: "tool-call",
+        },
+        {
+          result: {action: "accept", content: {selected: ["a"]}},
+          toolCallId: "t1",
+          toolName: "ask_choice",
+          type: "tool-result",
+        },
+      ],
+    });
+    expect(messages[0].ask).toMatchObject({
+      response: {action: "accept", content: {selected: ["a"]}},
+      status: "answered",
+    });
+  });
+
+  it("keeps a pending ask's input and card from the view's pendingAsk", () => {
+    const messages = mapViewToChat({
+      messages: [
+        {
+          args: {},
+          ask: {kind: "choice", status: "pending"},
+          toolCallId: "t1",
+          toolName: "ask_choice",
+          type: "tool-call",
+        },
+      ],
+      pendingAsk: {input: {prompt: "Pick"}, simple: {title: "T"}, toolCallId: "t1"},
+    });
+    expect(messages[0].ask).toMatchObject({input: {prompt: "Pick"}, status: "pending"});
   });
 });

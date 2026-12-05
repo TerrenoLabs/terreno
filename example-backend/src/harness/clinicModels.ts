@@ -2,7 +2,10 @@ import type {HarnessModelRef, HarnessModelResolver} from "@terreno/ai/harness";
 import {APIError} from "@terreno/api";
 import type {LanguageModel} from "ai";
 
-import {createServerModel} from "../api/ai";
+import {CHAT_DEMO_MODEL, createChatDemoModel} from "../ai/chatDemoModel";
+import {createModelFromKey, createServerModel} from "../api/ai";
+import {createDemoAgentModel} from "../api/demoAgent";
+import {getChatCredentials} from "./chatCredentials";
 import {CLINIC_DEMO_MODEL, createClinicDemoModel} from "./clinicDemoModel";
 
 /** The configured-provider model the summarizer uses when Gemini or Vertex credentials exist. */
@@ -38,14 +41,26 @@ export const clinicSummarizerModels = (): {
  * refs the configured Gemini / Vertex model. Anything else (or Google without credentials)
  * throws, which fails the turn with `Model ... could not be resolved`.
  */
-export const resolveExampleModel: HarnessModelResolver = (ref): LanguageModel => {
+export const resolveExampleModel: HarnessModelResolver = (ref, context): LanguageModel => {
+  if (ref.provider === CHAT_DEMO_MODEL.provider && ref.modelId === CHAT_DEMO_MODEL.modelId) {
+    return createChatDemoModel();
+  }
   if (ref.provider === CLINIC_DEMO_MODEL.provider) {
     return createClinicDemoModel();
   }
   if (ref.provider === CLINIC_SERVER_MODEL.provider) {
+    // A key the chat screen pasted for this conversation wins; it lives in this process only.
+    const heldKey = context ? getChatCredentials().get(context.conversationId) : undefined;
+    if (heldKey) {
+      return createModelFromKey(heldKey, ref.modelId);
+    }
     const model = createServerModel(ref.modelId);
     if (model) {
       return model;
+    }
+    // Chat without any credentials answers with the scripted demo agent.
+    if (context) {
+      return createDemoAgentModel() as unknown as LanguageModel;
     }
     throw new APIError({
       code: "clinic-model-credentials-missing",

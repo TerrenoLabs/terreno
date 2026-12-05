@@ -68,6 +68,9 @@ export const AI_FEEDBACK_USER = suiteUser("ai-feedback", "E2E AI Feedback User")
 /** Owns the chat rating-comment e2e (ai-chat.spec.ts): its chat histories and traces are its own. */
 export const AI_CHAT_FEEDBACK_USER = suiteUser("ai-chat-feedback", "E2E AI Chat Feedback User");
 
+/** Owns the durable-engine chat e2e (ai-chat-harness.spec.ts): its todos and chats are its own. */
+export const AI_HARNESS_USER = suiteUser("ai-harness", "E2E AI Harness User");
+
 /** The member staff sign consent for in provisionalConsent.spec.ts. */
 export const PROVISIONAL_MEMBER_USER = suiteUser("provisional-member", "E2E Provisional Member");
 /** Non-admin staff granted consentResponse:signOnBehalf through an RBAC role. */
@@ -97,6 +100,7 @@ export const ALL_E2E_USERS: E2EUser[] = [
   SYNCDB_LOADLAB_USER,
   AI_FEEDBACK_USER,
   AI_CHAT_FEEDBACK_USER,
+  AI_HARNESS_USER,
   PROVISIONAL_MEMBER_USER,
   PROVISIONAL_STAFF_USER,
   PROVISIONAL_OUTSIDER_USER,

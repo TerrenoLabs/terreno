@@ -280,9 +280,17 @@ export const start = async (
       );
     }
 
+    // Opened before the chat routes: `/gpt/prompt` runs on it. Skipped (with a warning) when
+    // Mongo is not a replica set, and chat then stays on the in-request engine.
+    const exampleHarness = await openExampleHarness();
+
     terraApp
       .register(rbacRouter({access, userModel: User}))
-      .register(createOpenApiAwareRouteRegistration(addAiRoutes))
+      .register(
+        createOpenApiAwareRouteRegistration((router, routeOptions) =>
+          addAiRoutes(router, routeOptions, {harness: exampleHarness})
+        )
+      )
       .register(aiModelsRouter)
       .register(settingsRouter)
       .register(createOpenApiAwareRouteRegistration(addDevNotificationRoutes))
@@ -488,9 +496,7 @@ export const start = async (
     const exampleJobsApp = createExampleJobsApp({accessControl: access});
     terraApp.register(exampleJobsApp);
 
-    // Before AdminApp, so HarnessApp's approvals inbox joins the admin sidebar. Skipped
-    // (with a warning) when Mongo is not a replica set, as in the unit tests.
-    const exampleHarness = await openExampleHarness();
+    // Before AdminApp, so HarnessApp's approvals inbox joins the admin sidebar.
     if (exampleHarness) {
       terraApp.register(new HarnessApp({harness: exampleHarness}));
     }

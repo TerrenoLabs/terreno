@@ -12,7 +12,9 @@ type AskStatus = "pending" | "answered" | "cancelled";
 
 const fulfillSse = (route: Route, events: SseEvent[]): Promise<void> =>
   route.fulfill({
-    body: events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+    body: events
+      .map((event, index) => `id: ${index + 1}\ndata: ${JSON.stringify(event)}\n\n`)
+      .join(""),
     headers: {
       "Cache-Control": "no-cache",
       Connection: "keep-alive",

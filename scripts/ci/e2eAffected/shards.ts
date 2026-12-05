@@ -92,7 +92,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
     blocksPullRequest: true,
     name: "app-ai",
     routes: [`${APP}/(tabs)/ai.tsx`, `${APP}/settings/mcp/**`, `${APP}/oauth/**`],
-    specs: ["ai-chat", "ai-feedback", "mcp-tokens", "mcpOAuthConsent"],
+    specs: ["ai-chat", "ai-chat-harness", "ai-feedback", "mcp-tokens", "mcpOAuthConsent"],
   },
   {
     blocksPullRequest: true,

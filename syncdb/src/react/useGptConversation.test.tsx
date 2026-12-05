@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it} from "bun:test";
 import {act, renderHook, waitFor} from "@testing-library/react-native";
 
 import type {AuthProvider} from "../types";
-import {useGptConversation} from "./useGptConversation";
+import {GptConversationError, useGptConversation} from "./useGptConversation";
 
 const BASE_URL = "http://api.test";
 const encoder = new TextEncoder();
@@ -419,5 +419,146 @@ describe("useGptConversation", () => {
 
     await waitFor(() => expect(stream.handle?.isCancelled()).toBe(true));
     expect(calls).toHaveLength(1);
+  });
+  it("merges extra headers and body fields into the prompt request", async () => {
+    responses.push(fixedStream([frame({done: true})]));
+    const {result} = renderHook(() =>
+      useGptConversation({
+        authProvider,
+        baseUrl: BASE_URL,
+        body: {model: "m1"},
+        headers: {"x-ai-api-key": "k1"},
+        historyId: "h1",
+      })
+    );
+    await act(async () => {
+      await result.current.send({prompt: "hi"});
+    });
+    expect(calls[0].headers["x-ai-api-key"]).toBe("k1");
+    expect(calls[0].body?.model).toBe("m1");
+    expect(calls[0].body?.prompt).toBe("hi");
+  });
+
+  it("reports a rejected request with its status and body", async () => {
+    responses.push(jsonResponse(400, {fields: [{path: "a"}], title: "Invalid askResponse"}));
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "hi"});
+    });
+    const failure = result.current.error as GptConversationError;
+    expect(failure).toBeInstanceOf(GptConversationError);
+    expect(failure.status).toBe(400);
+    expect(failure.message).toBe("Invalid askResponse");
+    expect(failure.body).toMatchObject({fields: [{path: "a"}]});
+  });
+
+  it("builds an ask, then resolves it with the answer this client sent", async () => {
+    responses.push(
+      fixedStream([
+        frame({
+          ask: {input: {prompt: "Pick"}, kind: "choice", toolCallId: "t1"},
+          historyId: "h1",
+        }),
+        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "t1"}}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "choose"});
+    });
+    expect(result.current.view?.pendingAsk?.toolCallId).toBe("t1");
+    expect(result.current.view?.messages.at(-1)).toMatchObject({
+      ask: {kind: "choice", status: "pending"},
+      toolName: "ask_choice",
+      type: "tool-call",
+    });
+
+    responses.push(
+      fixedStream([frame({askResolved: {action: "accept", toolCallId: "t1"}}), frame({done: true})])
+    );
+    await act(async () => {
+      await result.current.answerAsk({
+        action: "accept",
+        content: {selected: ["a"]},
+        toolCallId: "t1",
+      });
+    });
+    const rows = result.current.view?.messages ?? [];
+    const askRow = rows.find((row) => row.toolCallId === "t1" && row.type === "tool-call");
+    expect(askRow?.ask).toMatchObject({
+      response: {action: "accept", content: {selected: ["a"]}},
+      status: "answered",
+    });
+    expect(rows.some((row) => row.type === "tool-result" && row.toolCallId === "t1")).toBe(true);
+    expect(result.current.view?.pendingAsk).toBeUndefined();
+  });
+
+  it("keeps streamed images and an error frame ends the reply", async () => {
+    responses.push(
+      fixedStream([
+        frame({text: "Here"}),
+        frame({image: {mimeType: "image/png", url: "http://x/i.png"}}),
+        frame({error: "boom"}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "pic"});
+    });
+    expect(result.current.error?.message).toBe("boom");
+    const last = result.current.view?.messages.at(-1);
+    expect(last?.content).toEqual([{mimeType: "image/png", type: "image", url: "http://x/i.png"}]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("reset drops the view and points at another chat", async () => {
+    responses.push(fixedStream([frame({text: "a"}), frame({done: true})]));
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "hi"});
+    });
+    act(() => {
+      result.current.reset("h2");
+    });
+    expect(result.current.view).toBeUndefined();
+    responses.push(fixedStream([frame({done: true})]));
+    await act(async () => {
+      await result.current.send({prompt: "again"});
+    });
+    expect(calls.at(-1)?.body?.historyId).toBe("h2");
+  });
+  it("seeds the view from saved rows and keeps them under a new prompt", async () => {
+    responses.push(fixedStream([frame({text: "b"}), frame({done: true})]));
+    const {result} = renderConversation(undefined);
+    act(() => {
+      result.current.reset("h9", {messages: [{text: "old", type: "user"}]});
+    });
+    expect(result.current.view?.messages).toEqual([{text: "old", type: "user"}]);
+    await act(async () => {
+      await result.current.send({prompt: "new"});
+    });
+    expect(result.current.view?.messages.map((row) => row.text)).toEqual(["old", "new", "b"]);
+  });
+
+  it("send now keeps the reply it stops, marked interrupted", async () => {
+    const first = openStream();
+    responses.push(first);
+    const {result} = renderConversation();
+    await act(async () => {
+      void result.current.send({prompt: "slow"});
+    });
+    await act(async () => {
+      first.handle?.push(frame({text: "Thinking"}, 1));
+    });
+    responses.push(fixedStream([frame({done: true})]));
+    await act(async () => {
+      await result.current.send({interrupt: true, prompt: "now"});
+    });
+    const rows = result.current.view?.messages ?? [];
+    expect(rows.find((row) => row.type === "assistant")).toMatchObject({
+      status: "interrupted",
+      text: "Thinking",
+    });
+    expect(calls.at(-1)?.body?.interrupt).toBe(true);
   });
 });

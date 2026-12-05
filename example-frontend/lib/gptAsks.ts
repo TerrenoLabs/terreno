@@ -281,15 +281,6 @@ export const errorDetailFromBody = (body: unknown): string | undefined => {
   return typeof body.title === "string" && body.title ? body.title : undefined;
 };
 
-/** A response's JSON body, or undefined when it has none. */
-export const readJson = async (response: Response): Promise<unknown> => {
-  try {
-    return await response.json();
-  } catch {
-    return undefined;
-  }
-};
-
 /**
  * What an upload mutation trigger resolves to: the response's `data` (the request client unwraps
  * it), or the error: an `ApiError` whose `status` is the HTTP status (`0` when the request never

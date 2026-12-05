@@ -3,7 +3,13 @@ import {useSession} from "@terreno/syncdb/auth";
 import {baseUrl} from "@terreno/syncdb/config";
 import {useFeatureFlags} from "@terreno/syncdb/flags";
 import {useMCPTools} from "@terreno/syncdb/mcp";
-import {useApiClient, useMutate, useQuery} from "@terreno/syncdb/react";
+import {
+  GptConversationError,
+  useApiClient,
+  useGptConversation,
+  useMutate,
+  useQuery,
+} from "@terreno/syncdb/react";
 import {
   type AskSubmission,
   type BlockChatEvent,
@@ -16,7 +22,6 @@ import {
   Heading,
   isSupportedDesktopWidth,
   type MCPToolDetail,
-  type MessageContentPart,
   Modal,
   type SelectedFile,
   selectedFileMimeType,
@@ -39,19 +44,12 @@ import {useSyncDbReady} from "@/hooks/useSyncDbReady";
 import {bearerAuthHeaders} from "@/lib/authHeaders";
 import {fileUploadsEnabledFromFlags} from "@/lib/fileUploads";
 import {
-  answerHistoryId,
   askErrorsFromBody,
-  askMessage,
   createAskFilesResolver,
   createAskFileUploader,
   errorDetailFromBody,
-  readJson,
-  withInterruptedReply,
-  withoutEmptyAssistant,
-  withResolvedAsk,
-  withToolResult,
 } from "@/lib/gptAsks";
-import {componentCaption, historyIdOf, mapHistoryToChat} from "@/lib/gptHistoryChat";
+import {historyIdOf, mapHistoryToChat, mapViewToChat} from "@/lib/gptHistoryChat";
 import {selectGptMascotIndex} from "@/lib/gptMascot";
 import {createPhotoImageResolver} from "@/lib/photoLibraryImages";
 import {
@@ -78,23 +76,13 @@ interface AiModelsResponse {
   models?: Array<{label: string; value: string}>;
 }
 
-interface TurnRequest {
-  body: Record<string, unknown>;
-  /**
-   * The ask a prompt turn leaves behind. When no `{askResolved}` cancels it, another tab resolved
-   * it first, so the saved conversation is shown after the turn.
-   */
-  pendingAskId?: string;
-  /** Aborted by Send now, which stops reading this turn and starts the next one. */
-  signal: AbortSignal;
-  /** The answer this turn sends, so its `{askResolved}` event can show what the user chose. */
-  submitted?: AskSubmission;
-}
+type ConversationSeed = NonNullable<Parameters<ReturnType<typeof useGptConversation>["reset"]>[1]>;
 
-type TurnOutcome =
-  | {kind: "streamed"}
-  | {fields: AskErrors[string]; kind: "invalidAnswer"}
-  | {detail: string; kind: "conflict"};
+/** A saved history as the rows the conversation hook starts from. */
+const seedFromHistory = (history: GptHistory): ConversationSeed => ({
+  messages: history.prompts as unknown as ConversationSeed["messages"],
+  pendingAsk: history.pendingAsk as unknown as ConversationSeed["pendingAsk"],
+});
 
 /** Bearer header for the SSE and rating requests, from the same session the sync client uses. */
 const sessionAuthHeaders = (): Promise<Record<string, string>> =>
@@ -131,71 +119,6 @@ const uploadFormData = async (file: SelectedFile): Promise<FormData> => {
   return form;
 };
 
-/** One `data:` event from POST /gpt/prompt or GET /gpt/histories/:id/stream. */
-interface GptStreamEvent {
-  done?: boolean;
-  error?: string;
-  file?: {filename?: string; mimeType?: string; url: string};
-  historyId?: string;
-  image?: {mimeType?: string; url: string};
-  /** Another prompt sent with `interrupt: true` stopped this reply; `{done}` follows. */
-  interrupted?: boolean;
-  /** Resume only: the persisted reply was rewritten; `text` is the whole reply. */
-  replace?: boolean;
-  resumed?: boolean;
-  started?: boolean;
-  streamId?: string;
-  text?: string;
-  title?: string;
-  toolCall?: GPTChatMessage["toolCall"];
-  toolResult?: GPTChatMessage["toolResult"];
-}
-
-/** Read an SSE response body and hand each parsed `data:` event to `onEvent`. */
-const readSseEvents = async (
-  response: Response,
-  onEvent: (event: GptStreamEvent) => void
-): Promise<void> => {
-  const reader = response.body?.getReader();
-  if (!reader) {
-    throw new Error("No response body");
-  }
-  const decoder = new TextDecoder();
-  let buffer = "";
-  while (true) {
-    const {done, value} = await reader.read();
-    if (done) {
-      break;
-    }
-    buffer += decoder.decode(value, {stream: true});
-    const lines = buffer.split("\n");
-    // Keep the last potentially incomplete line in the buffer
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith("data: ")) {
-        continue;
-      }
-      let event: GptStreamEvent;
-      try {
-        event = JSON.parse(trimmed.slice(6));
-      } catch {
-        // Skip malformed JSON lines
-        continue;
-      }
-      onEvent(event);
-    }
-  }
-};
-
-/** The in-flight reply of a stored history, if /gpt/prompt is still streaming it. */
-const findStreamingReply = (history?: GptHistory): {text: string} | undefined => {
-  const last = history?.prompts[history.prompts.length - 1];
-  return last?.type === "assistant" && last.status === "streaming"
-    ? {text: last.text ?? ""}
-    : undefined;
-};
-
 /**
  * Fallback model list used before the backend responds (or if the request fails). The live list is
  * fetched from GET /ai/models, which reflects the backend's allow-list and Vertex enabled models.
@@ -230,22 +153,34 @@ const AiScreen: React.FC = () => {
     string | null
   >("gptCurrentHistoryId", null);
   const hasRestoredHistoryRef = useRef(false);
-  const resumeAbortRef = useRef<AbortController | null>(null);
-  // The /gpt/prompt turn being read, so Send now can stop reading it.
-  const promptAbortRef = useRef<AbortController | null>(null);
-  const [currentMessages, setCurrentMessages] = useState<GPTChatMessage[]>([]);
-  const [isStreaming, setIsStreaming] = useState<boolean>(false);
+  // Rating edits and error notices layered over the conversation the hook holds.
+  const [ratingEdits, setRatingEdits] = useState<Record<number, Partial<GPTChatMessage>>>({});
+  const [notices, setNotices] = useState<GPTChatMessage[]>([]);
   // True when the last turn ended in an error, so GPTChat holds messages queued during it.
   const [lastTurnFailed, setLastTurnFailed] = useState<boolean>(false);
   const [askErrors, setAskErrors] = useState<AskErrors>({});
-  // Bumped when a turn starts or another conversation opens, so a late reload of the saved
-  // conversation never replaces newer messages.
-  const transcriptVersionRef = useRef(0);
-  // The conversation each streamed ask waits in, so it can be answered before `{done}` arrives.
-  const askHistoryIdsRef = useRef(new Map<string, string>());
+  // What the last request was, so a failure reads as the right message.
+  const lastActionRef = useRef<{kind: "answer" | "prompt"; toolCallId?: string}>({kind: "prompt"});
   const [geminiApiKey, setGeminiApiKey] = useStoredState<string>("geminiApiKey", "");
   const [attachments, setAttachments] = useState<SelectedFile[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_VALUE);
+  // The durable conversation: it streams the reply, reattaches after a drop and queues server-side.
+  const conversation = useGptConversation({
+    authProvider,
+    body: {model: selectedModel},
+    headers: geminiApiKey ? {"x-ai-api-key": geminiApiKey} : undefined,
+    historyId: currentHistoryId,
+  });
+  const {isStreaming, view: conversationView} = conversation;
+  const currentMessages = useMemo((): GPTChatMessage[] => {
+    const messages = conversationView ? mapViewToChat(conversationView) : [];
+    return [
+      ...messages.map((message, index) =>
+        ratingEdits[index] ? {...message, ...ratingEdits[index]} : message
+      ),
+      ...notices,
+    ];
+  }, [conversationView, notices, ratingEdits]);
   const [mascotIndex] = useState<number>(() => selectGptMascotIndex(Math.random()));
   const [postFilesUpload] = usePostFilesUploadMutation();
   const [postGptActions] = usePostGptActionsMutation();
@@ -333,164 +268,39 @@ const AiScreen: React.FC = () => {
     [historyRows]
   );
 
-  /** Build a handler that applies stream events to the open chat, starting from `initialText`. */
-  const createStreamEventHandler = useCallback((initialText: string) => {
-    let assistantText = initialText;
-    const setAssistantText = (text: string): void => {
-      assistantText = text;
-      setCurrentMessages((prev) => {
-        const updated = [...prev];
-        const lastIdx = updated.length - 1;
-        // Update existing assistant message or create one
-        if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-          updated[lastIdx] = {...updated[lastIdx], content: text};
-        } else {
-          updated.push({content: text, role: "assistant"});
-        }
-        return updated;
-      });
-    };
-
-    return (data: GptStreamEvent): void => {
-      if (data.interrupted) {
-        setCurrentMessages(withInterruptedReply);
-      } else if (data.started && data.historyId) {
-        // The backend saved the turn before streaming; a reload can now resume it
-        setCurrentHistoryId(data.historyId);
-      } else if (data.replace && typeof data.text === "string") {
-        setAssistantText(data.text);
-      } else if (data.text) {
-        setAssistantText(assistantText + data.text);
-      } else if (data.toolCall) {
-        const toolCall = data.toolCall;
-        setCurrentMessages((prev) => [
-          ...prev,
-          {content: `Tool call: ${toolCall.toolName}`, role: "tool-call", toolCall},
-        ]);
-        // Add a new empty assistant message for continued text after tool results
-        assistantText = "";
-        setCurrentMessages((prev) => [...prev, {content: "", role: "assistant"}]);
-      } else if (data.toolResult) {
-        const toolResult = data.toolResult;
-        // Insert tool result before the last empty assistant message
-        setCurrentMessages((prev) => {
-          const updated = [...prev];
-          const lastIdx = updated.length - 1;
-          if (lastIdx >= 0 && updated[lastIdx].role === "assistant" && !updated[lastIdx].content) {
-            updated.splice(lastIdx, 0, {
-              content: `Tool result: ${toolResult.toolName}`,
-              role: "tool-result",
-              toolResult,
-            });
-          }
-          return updated;
-        });
-      } else if (data.image || data.file) {
-        const part: MessageContentPart = data.image
-          ? {mimeType: data.image.mimeType, type: "image", url: data.image.url}
-          : {
-              filename: data.file?.filename,
-              mimeType: data.file?.mimeType ?? "",
-              type: data.file?.mimeType?.startsWith("image/") ? "image" : "file",
-              url: data.file?.url ?? "",
-            };
-        setCurrentMessages((prev) => {
-          const updated = [...prev];
-          const lastIdx = updated.length - 1;
-          if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-            const existing = updated[lastIdx].contentParts ?? [];
-            updated[lastIdx] = {...updated[lastIdx], contentParts: [...existing, part]};
-          } else {
-            updated.push({content: "", contentParts: [part], role: "assistant"});
-          }
-          return updated;
-        });
-      } else if (data.done) {
-        // Clean up trailing empty assistant messages
-        setCurrentMessages(withoutEmptyAssistant);
-        if (data.historyId) {
-          setCurrentHistoryId(data.historyId);
-        }
-      } else if (data.error) {
-        console.error("SSE error:", data.error);
-        setLastTurnFailed(true);
-        setCurrentMessages((prev) => [
-          ...withoutEmptyAssistant(prev),
-          {content: `Error: ${data.error}`, role: "assistant"},
-        ]);
-      }
-    };
-  }, []);
-
-  const stopResume = useCallback(() => {
-    resumeAbortRef.current?.abort();
-    resumeAbortRef.current = null;
-  }, []);
-
-  /** Re-attach to a reply another page load started, continuing after `partialText`. */
-  const resumeStream = useCallback(
-    async (historyId: string, partialText: string) => {
-      stopResume();
-      const controller = new AbortController();
-      resumeAbortRef.current = controller;
-      setIsStreaming(true);
-      try {
-        const response = await fetch(
-          `${baseUrl}/gpt/histories/${encodeURIComponent(historyId)}/stream?offset=${partialText.length}`,
-          {headers: await sessionAuthHeaders(), signal: controller.signal}
-        );
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-        // The final stored reply reaches the sidebar over sync.
-        await readSseEvents(response, createStreamEventHandler(partialText));
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          console.error("Error resuming reply:", err);
-        }
-      } finally {
-        if (resumeAbortRef.current === controller) {
-          resumeAbortRef.current = null;
-          setIsStreaming(false);
-        }
-      }
+  /** Points the hook at another chat and clears what the screen layered on the last one. */
+  const switchConversation = useCallback(
+    (historyId: string | undefined, saved?: GptHistory): void => {
+      conversation.reset(historyId, saved ? seedFromHistory(saved) : undefined);
+      setRatingEdits({});
+      setNotices([]);
+      setAskErrors({});
+      setLastTurnFailed(false);
+      setCurrentHistoryId(historyId);
     },
-    [createStreamEventHandler, stopResume]
+    [conversation]
   );
 
   const handleSelectHistory = useCallback(
     (id: string) => {
-      const history = histories.find((h) => h.id === id);
-      if (!history) {
+      const row = historyRows.find((h) => historyIdOf(h) === id);
+      if (!row) {
         return;
       }
       hasRestoredHistoryRef.current = true;
-      stopResume();
-      // A turn still running in the chat being left no longer owns the streaming state.
-      promptAbortRef.current = null;
-      transcriptVersionRef.current += 1;
-      setIsStreaming(false);
-      setLastTurnFailed(false);
-      setCurrentHistoryId(id);
-      setCurrentMessages(history.prompts);
-      const streamingReply = findStreamingReply(historyRows.find((h) => historyIdOf(h) === id));
-      if (streamingReply) {
-        void resumeStream(id, streamingReply.text);
+      switchConversation(id, row);
+      // A reply still being written (this device reloaded, or another device runs it) streams in.
+      if (row.prompts.at(-1)?.status === "streaming") {
+        void conversation.reconnect();
       }
     },
-    [histories, historyRows, resumeStream, stopResume]
+    [conversation, historyRows, switchConversation]
   );
 
   const handleCreateHistory = useCallback(() => {
     hasRestoredHistoryRef.current = true;
-    stopResume();
-    promptAbortRef.current = null;
-    transcriptVersionRef.current += 1;
-    setIsStreaming(false);
-    setLastTurnFailed(false);
-    setCurrentHistoryId(undefined);
-    setCurrentMessages([]);
-  }, [stopResume]);
+    switchConversation(undefined);
+  }, [switchConversation]);
 
   // Below the desktop floor the history sidebar would squeeze the chat into a strip, so the
   // chat takes the full width and history moves into a sheet opened from the header.
@@ -549,9 +359,6 @@ const AiScreen: React.FC = () => {
     void setStoredHistoryId(currentHistoryId ?? null);
   }, [currentHistoryId, setStoredHistoryId, userId]);
 
-  // Stop following a resumed reply when leaving the screen
-  useEffect(() => stopResume, [stopResume]);
-
   // Local-first delete: the row leaves the sidebar now and the outbox sends it to the server.
   const handleDeleteHistory = useCallback(
     (id: string): void => {
@@ -566,15 +373,10 @@ const AiScreen: React.FC = () => {
         return;
       }
       if (currentHistoryId === id) {
-        stopResume();
-        promptAbortRef.current = null;
-        setIsStreaming(false);
-        setLastTurnFailed(false);
-        setCurrentHistoryId(undefined);
-        setCurrentMessages([]);
+        switchConversation(undefined);
       }
     },
-    [currentHistoryId, isSyncDbReady, removeHistory, stopResume]
+    [currentHistoryId, isSyncDbReady, removeHistory, switchConversation]
   );
 
   // Local-first rename: the sidebar shows the new title now and the outbox sends it.
@@ -612,19 +414,11 @@ const AiScreen: React.FC = () => {
           headers: {...(await sessionAuthHeaders()), "Content-Type": "application/json"},
           method: "PATCH",
         });
-        // Update local state
-        setCurrentMessages((prev) => {
-          const updated = [...prev];
-          if (promptIndex < updated.length) {
-            updated[promptIndex] = {
-              ...updated[promptIndex],
-              rating: rating ?? undefined,
-              // A changed vote starts a fresh comment.
-              ratingComment: undefined,
-            };
-          }
-          return updated;
-        });
+        // A changed vote starts a fresh comment.
+        setRatingEdits((prev) => ({
+          ...prev,
+          [promptIndex]: {rating: rating ?? undefined, ratingComment: undefined},
+        }));
       } catch (err) {
         console.error("Error rating message:", err);
       }
@@ -643,13 +437,10 @@ const AiScreen: React.FC = () => {
       }
       // unwrap() throws on an error status, so the comment field keeps the text for a retry.
       await rateWithComment({body: {comment, promptIndex, rating}, id: currentHistoryId}).unwrap();
-      setCurrentMessages((prev) => {
-        const updated = [...prev];
-        if (promptIndex < updated.length) {
-          updated[promptIndex] = {...updated[promptIndex], ratingComment: comment};
-        }
-        return updated;
-      });
+      setRatingEdits((prev) => ({
+        ...prev,
+        [promptIndex]: {...prev[promptIndex], ratingComment: comment},
+      }));
     },
     [currentHistoryId, currentMessages, rateWithComment]
   );
@@ -679,357 +470,105 @@ const AiScreen: React.FC = () => {
     [currentHistoryId, currentMessages, historyRows, sendTraceFeedback]
   );
 
-  /**
-   * Replaces the transcript with the saved conversation, for turns whose stream left rows out.
-   * Reads the server's copy rather than the synced row, which may not have caught up with the
-   * turn that just ended.
-   */
+  /** Shows the server's copy of a conversation, for an ask another tab or device resolved first. */
   const syncConversation = useCallback(
     async (historyId: string): Promise<void> => {
-      const version = transcriptVersionRef.current;
       try {
         const history = await apiClient.request<GptHistory>({
           method: "GET",
           url: `/gpt/histories/${encodeURIComponent(historyId)}`,
         });
-        if (transcriptVersionRef.current === version) {
-          setCurrentMessages(mapHistoryToChat(history).prompts);
-        }
+        conversation.reset(historyId, seedFromHistory(history));
+        setRatingEdits({});
       } catch (err) {
         console.warn("Could not reload the conversation:", err);
       }
     },
-    [apiClient]
+    [apiClient, conversation]
   );
 
-  /**
-   * Sends one turn to /gpt/prompt, either a new prompt or an answer to the pending ask, and applies
-   * its SSE events to the transcript. An answer that fails validation and an ask that is no longer
-   * pending come back as outcomes instead of errors.
-   */
-  const runTurn = useCallback(
-    async ({
-      body,
-      pendingAskId: askBeforeTurn,
-      signal,
-      submitted,
-    }: TurnRequest): Promise<TurnOutcome> => {
-      const headers: Record<string, string> = {
-        ...(await sessionAuthHeaders()),
-        "Content-Type": "application/json",
-      };
-      if (geminiApiKey) {
-        headers["x-ai-api-key"] = geminiApiKey;
-      }
-      const response = await fetch(`${baseUrl}/gpt/prompt`, {
-        body: JSON.stringify(body),
-        headers,
-        method: "POST",
-        signal,
-      });
-
-      if (response.status === 400 && submitted) {
-        const fields = askErrorsFromBody(await readJson(response));
-        if (!fields) {
-          throw new Error("HTTP 400");
-        }
-        return {fields, kind: "invalidAnswer"};
-      }
-      if (response.status === 409) {
-        const detail = errorDetailFromBody(await readJson(response));
-        return {detail: detail ?? STALE_ASK_DETAIL, kind: "conflict"};
-      }
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const reader = response.body?.getReader();
-      if (!reader) {
-        throw new Error("No response body");
-      }
-
-      const decoder = new TextDecoder();
-      let assistantText = "";
-      let buffer = "";
-      let finishedHistoryId: string | undefined;
-      let pendingAskId: string | undefined;
-      let hasVisibleEvents = false;
-      const streamedAskIds = new Set<string>();
-      const resolvedAskIds = new Set<string>();
-
-      while (true) {
-        const {done, value} = await reader.read();
-        if (done) {
-          break;
-        }
-
-        buffer += decoder.decode(value, {stream: true});
-        const lines = buffer.split("\n");
-        // Keep the last potentially incomplete line in the buffer
-        buffer = lines.pop() ?? "";
-
-        for (const line of lines) {
-          // A turn Send now stopped never writes over the turn that replaced it.
-          if (signal.aborted) {
-            return {kind: "streamed"};
-          }
-          const trimmed = line.trim();
-          if (!trimmed.startsWith("data: ")) {
-            continue;
-          }
-
-          try {
-            const data = JSON.parse(trimmed.slice(6));
-
-            if (data.interrupted) {
-              // Another tab's Send now stopped this reply; `{done}` follows.
-              setCurrentMessages(withInterruptedReply);
-            } else if (data.started && typeof data.historyId === "string") {
-              // The turn is saved, so a Send now during it continues this conversation.
-              setCurrentHistoryId(data.historyId);
-            } else if (data.replace === "text" && typeof data.text === "string") {
-              hasVisibleEvents = true;
-              assistantText = data.text;
-              const updatedText = assistantText;
-              setCurrentMessages((prev) => {
-                const updated = [...prev];
-                const lastIdx = updated.length - 1;
-                if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-                  updated[lastIdx] = {...updated[lastIdx], content: updatedText};
-                } else {
-                  updated.push({content: updatedText, role: "assistant"});
-                }
-                return updated;
-              });
-            } else if (data.text) {
-              hasVisibleEvents = true;
-              assistantText += data.text;
-              const updatedText = assistantText;
-              setCurrentMessages((prev) => {
-                const updated = [...prev];
-                const lastIdx = updated.length - 1;
-                // Update existing assistant message or create one
-                if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-                  updated[lastIdx] = {...updated[lastIdx], content: updatedText};
-                } else {
-                  updated.push({content: updatedText, role: "assistant"});
-                }
-                return updated;
-              });
-            } else if (data.toolCall) {
-              hasVisibleEvents = true;
-              setCurrentMessages((prev) => [
-                ...prev,
-                {
-                  content: `Tool call: ${data.toolCall.toolName}`,
-                  role: "tool-call",
-                  toolCall: data.toolCall,
-                },
-              ]);
-              // Add a new empty assistant message for continued text after tool results
-              assistantText = "";
-              setCurrentMessages((prev) => [...prev, {content: "", role: "assistant"}]);
-            } else if (data.toolResult) {
-              hasVisibleEvents = true;
-              const {toolResult} = data;
-              // Text after a result that lands last starts a new reply instead of repeating the old one.
-              assistantText = "";
-              setCurrentMessages((prev) => withToolResult({messages: prev, toolResult}));
-            } else if (data.ask) {
-              hasVisibleEvents = true;
-              streamedAskIds.add(data.ask.toolCallId);
-              if (typeof data.historyId === "string") {
-                askHistoryIdsRef.current.set(data.ask.toolCallId, data.historyId);
-              }
-              const message = askMessage(data.ask);
-              assistantText = "";
-              setCurrentMessages((prev) => [...withoutEmptyAssistant(prev), message]);
-            } else if (data.askResolved) {
-              hasVisibleEvents = true;
-              const {action, toolCallId} = data.askResolved;
-              resolvedAskIds.add(toolCallId);
-              setCurrentMessages((prev) =>
-                withResolvedAsk({action, messages: prev, submitted, toolCallId})
-              );
-            } else if (data.image || data.file) {
-              hasVisibleEvents = true;
-              const part = data.image
-                ? {mimeType: data.image.mimeType, type: "image" as const, url: data.image.url}
-                : {
-                    filename: data.file.filename,
-                    mimeType: data.file.mimeType,
-                    type: (typeof data.file.mimeType === "string" &&
-                    data.file.mimeType.startsWith("image/")
-                      ? "image"
-                      : "file") as "image" | "file",
-                    url: data.file.url,
-                  };
-              setCurrentMessages((prev) => {
-                const updated = [...prev];
-                const lastIdx = updated.length - 1;
-                if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-                  const existing = updated[lastIdx].contentParts ?? [];
-                  updated[lastIdx] = {
-                    ...updated[lastIdx],
-                    contentParts: [...existing, part],
-                  };
-                } else {
-                  updated.push({content: "", contentParts: [part], role: "assistant"});
-                }
-                return updated;
-              });
-            } else if (data.blocks) {
-              hasVisibleEvents = true;
-              const note = data.blocks.ok ? componentCaption(assistantText) : undefined;
-              if (note) {
-                setCurrentMessages((prev) => {
-                  const updated = [...prev];
-                  const lastIdx = updated.length - 1;
-                  if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-                    updated[lastIdx] = {...updated[lastIdx], blockNote: note};
-                  }
-                  return updated;
-                });
-              }
-            } else if (data.done) {
-              finishedHistoryId = data.historyId;
-              pendingAskId = data.pendingAsk?.toolCallId;
-              // Clean up trailing empty assistant messages
-              setCurrentMessages(withoutEmptyAssistant);
-              // The backend already persisted the turn; the sidebar row arrives over sync.
-              if (data.historyId) {
-                setCurrentHistoryId(data.historyId);
-              }
-            } else if (data.error) {
-              hasVisibleEvents = true;
-              console.error("SSE error:", data.error);
-              setLastTurnFailed(true);
-              setCurrentMessages((prev) => [
-                ...withoutEmptyAssistant(prev),
-                {content: `Error: ${data.error}`, role: "assistant"},
-              ]);
-            }
-          } catch {
-            // Skip malformed JSON lines
-          }
-        }
-      }
-
-      if (!finishedHistoryId || signal.aborted) {
-        return {kind: "streamed"};
-      }
-      // A turn that streams only `{done}` still saved rows, such as an ask the server cancelled
-      // because another ask was already pending, so show the saved conversation instead.
-      const missedPendingAsk = pendingAskId !== undefined && !streamedAskIds.has(pendingAskId);
-      const missedAskResolution = askBeforeTurn !== undefined && !resolvedAskIds.has(askBeforeTurn);
-      const isStreamIncomplete = !hasVisibleEvents || missedPendingAsk || missedAskResolution;
-      if (isStreamIncomplete) {
-        await syncConversation(finishedHistoryId);
-      }
-      return {kind: "streamed"};
-    },
-    [geminiApiKey, syncConversation]
-  );
-
-  /** Starts a turn. The newest turn owns the streaming state; Send now aborts the one before. */
-  const beginTurn = useCallback((): AbortController => {
-    const controller = new AbortController();
-    promptAbortRef.current = controller;
-    setLastTurnFailed(false);
-    setIsStreaming(true);
-    return controller;
-  }, []);
-
-  /** Ends a turn's streaming state, unless a newer turn (Send now) already replaced it. */
-  const endTurn = useCallback((controller: AbortController): void => {
-    if (promptAbortRef.current !== controller) {
+  // Turns a failed request into what the chat shows: inline answer errors, the stale-ask notice,
+  // or an assistant row, as the screen did before the hook carried the stream.
+  useEffect(() => {
+    const failure = conversation.error;
+    if (!failure) {
       return;
     }
-    promptAbortRef.current = null;
-    setIsStreaming(false);
-  }, []);
+    const {kind, toolCallId} = lastActionRef.current;
+    const status = failure instanceof GptConversationError ? failure.status : undefined;
+    const body = failure instanceof GptConversationError ? failure.body : undefined;
+    if (status === 400 && kind === "answer" && toolCallId) {
+      const fields = askErrorsFromBody(body);
+      if (fields) {
+        setAskErrors((prev) => ({...prev, [toolCallId]: fields}));
+        return;
+      }
+    }
+    if (status === 409) {
+      if (kind === "answer") {
+        // Another tab or device already resolved the ask; show how it ended.
+        const id = currentHistoryId;
+        if (id) {
+          void syncConversation(id);
+        }
+        return;
+      }
+      setNotices((prev) => [
+        ...prev,
+        {content: errorDetailFromBody(body) ?? STALE_ASK_DETAIL, role: "assistant"},
+      ]);
+      return;
+    }
+    setLastTurnFailed(true);
+    let content = "Failed to get response. Please try again.";
+    if (status === undefined && failure instanceof GptConversationError) {
+      // An `{error}` frame the server streamed.
+      console.error("SSE error:", failure.message);
+      content = `Error: ${failure.message}`;
+    } else if (kind === "answer") {
+      console.error("Error answering the question:", failure);
+      content = "Failed to send your answer. Please try again.";
+    } else {
+      console.error("Error sending prompt:", failure);
+    }
+    setNotices((prev) => [...prev, {content, role: "assistant"}]);
+  }, [conversation.error, currentHistoryId, syncConversation]);
+
+  // Follow the chat the server saved a new conversation as.
+  useEffect(() => {
+    const viewHistoryId = conversationView?.historyId;
+    if (viewHistoryId && viewHistoryId !== currentHistoryId) {
+      setCurrentHistoryId(viewHistoryId);
+    }
+  }, [conversationView?.historyId, currentHistoryId]);
 
   /** Sends a prompt turn. `interrupt` asks the server to stop the reply still streaming. */
   const sendPrompt = useCallback(
     async (prompt: string, {interrupt}: {interrupt: boolean}): Promise<void> => {
-      const pendingAskId = currentMessages.find((message) => message.ask?.status === "pending")?.ask
-        ?.toolCallId;
       const currentAttachments = fileUploadsEnabled ? [...attachments] : [];
       setAttachments([]);
-
-      // Build content parts for display in the chat from attached files
-      const userContentParts: GPTChatMessage["contentParts"] = currentAttachments.map((file) => ({
-        filename: file.name,
-        mimeType: file.mimeType,
-        type: isImageMimeType(file.mimeType) ? ("image" as const) : ("file" as const),
-        url: file.uri,
-      }));
-
-      const userMessage: GPTChatMessage = {
-        content: prompt,
-        contentParts: userContentParts.length > 0 ? userContentParts : undefined,
-        role: "user",
-      };
-      transcriptVersionRef.current += 1;
-      setCurrentMessages((prev) => [...prev, userMessage]);
-      const controller = beginTurn();
-
-      try {
-        // Convert local file URIs to base64 data URLs for the API
-        const apiAttachments = await Promise.all(
-          currentAttachments.map(async (file) => {
-            const dataUrl = await readFileAsBase64DataUrl(file.uri, file.mimeType);
-            return {
-              filename: file.name,
-              mimeType: file.mimeType,
-              type: isImageMimeType(file.mimeType) ? "image" : "file",
-              url: dataUrl,
-            };
-          })
-        );
-
-        const outcome = await runTurn({
-          body: {
-            attachments: apiAttachments.length > 0 ? apiAttachments : undefined,
-            historyId: currentHistoryId,
-            ...(interrupt ? {interrupt: true} : {}),
-            model: selectedModel,
-            prompt,
-          },
-          pendingAskId,
-          signal: controller.signal,
-        });
-        if (outcome.kind === "conflict") {
-          setCurrentMessages((prev) => [
-            ...withoutEmptyAssistant(prev),
-            {content: outcome.detail, role: "assistant"},
-          ]);
-        }
-      } catch (err) {
-        // Send now stopped this turn on purpose; the next turn already shows its own state.
-        if (controller.signal.aborted) {
-          return;
-        }
-        console.error("Error sending prompt:", err);
-        setLastTurnFailed(true);
-        setCurrentMessages((prev) => [
-          ...withoutEmptyAssistant(prev),
-          {content: "Failed to get response. Please try again.", role: "assistant"},
-        ]);
-      } finally {
-        endTurn(controller);
-      }
+      setLastTurnFailed(false);
+      setNotices([]);
+      lastActionRef.current = {kind: "prompt"};
+      // Convert local file URIs to base64 data URLs for the API
+      const apiAttachments = await Promise.all(
+        currentAttachments.map(async (file) => {
+          const dataUrl = await readFileAsBase64DataUrl(file.uri, file.mimeType);
+          return {
+            filename: file.name,
+            mimeType: file.mimeType,
+            type: isImageMimeType(file.mimeType) ? "image" : "file",
+            url: dataUrl,
+          };
+        })
+      );
+      await conversation.send({
+        attachments: apiAttachments.length > 0 ? apiAttachments : undefined,
+        interrupt,
+        prompt,
+      });
     },
-    [
-      attachments,
-      beginTurn,
-      currentHistoryId,
-      currentMessages,
-      endTurn,
-      fileUploadsEnabled,
-      runTurn,
-      selectedModel,
-    ]
+    [attachments, conversation, fileUploadsEnabled]
   );
 
   const handleSubmit = useCallback(
@@ -1037,68 +576,24 @@ const AiScreen: React.FC = () => {
     [sendPrompt]
   );
 
-  // Send now: stop reading the reply in flight, mark it Stopped, and send the prompt as the next
-  // turn with `interrupt`, so the server stops and saves that reply first.
+  // Send now: the server stops the reply in flight, saves it as stopped, and starts this prompt.
   const handleSendNow = useCallback(
     (prompt: string): void => {
-      const isReplyInFlight = promptAbortRef.current !== null || resumeAbortRef.current !== null;
-      if (isReplyInFlight) {
-        promptAbortRef.current?.abort();
-        promptAbortRef.current = null;
-        stopResume();
-        setCurrentMessages(withInterruptedReply);
-      }
       void sendPrompt(prompt, {interrupt: true});
     },
-    [sendPrompt, stopResume]
+    [sendPrompt]
   );
 
   const handleAskSubmit = useCallback(
     async (submission: AskSubmission): Promise<void> => {
       const {response, toolCallId} = submission;
-      const historyId = answerHistoryId({
-        askHistoryIds: askHistoryIdsRef.current,
-        currentHistoryId,
-        toolCallId,
-      });
-      if (!historyId) {
-        return;
-      }
-      transcriptVersionRef.current += 1;
       setAskErrors(({[toolCallId]: _cleared, ...rest}) => rest);
-      const controller = beginTurn();
-
-      try {
-        const outcome = await runTurn({
-          body: {
-            askResponse: {...response, toolCallId},
-            historyId,
-            model: selectedModel,
-          },
-          signal: controller.signal,
-          submitted: submission,
-        });
-        if (outcome.kind === "invalidAnswer") {
-          setAskErrors((prev) => ({...prev, [toolCallId]: outcome.fields}));
-        } else if (outcome.kind === "conflict") {
-          // Another tab or device already resolved the ask; show how it ended.
-          await syncConversation(historyId);
-        }
-      } catch (err) {
-        if (controller.signal.aborted) {
-          return;
-        }
-        console.error("Error answering the question:", err);
-        setLastTurnFailed(true);
-        setCurrentMessages((prev) => [
-          ...withoutEmptyAssistant(prev),
-          {content: "Failed to send your answer. Please try again.", role: "assistant"},
-        ]);
-      } finally {
-        endTurn(controller);
-      }
+      setLastTurnFailed(false);
+      setNotices([]);
+      lastActionRef.current = {kind: "answer", toolCallId};
+      await conversation.answerAsk({...response, toolCallId});
     },
-    [beginTurn, currentHistoryId, endTurn, runTurn, selectedModel, syncConversation]
+    [conversation]
   );
 
   const handleBlockAction = useCallback((event: BlockChatEvent): void => {

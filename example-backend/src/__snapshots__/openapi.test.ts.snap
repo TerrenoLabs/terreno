@@ -25757,6 +25757,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Monotonic per-stream sequence stamped on every synced write",
                             "type": "number",
                           },
+                          "conversationId": {
+                            "description": "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. \`prompts\` is a projection of its transcript",
+                            "format": "objectid",
+                            "type": "string",
+                          },
                           "created": {
                             "description": "When this document was created",
                             "format": "date-time",
@@ -26095,6 +26100,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "description": "Monotonic per-stream sequence stamped on every synced write",
                     "type": "number",
                   },
+                  "conversationId": {
+                    "description": "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. \`prompts\` is a projection of its transcript",
+                    "format": "objectid",
+                    "type": "string",
+                  },
                   "created": {
                     "description": "When this document was created",
                     "format": "date-time",
@@ -26357,6 +26367,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "_syncSeq": {
                       "description": "Monotonic per-stream sequence stamped on every synced write",
                       "type": "number",
+                    },
+                    "conversationId": {
+                      "description": "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. \`prompts\` is a projection of its transcript",
+                      "format": "objectid",
+                      "type": "string",
                     },
                     "created": {
                       "description": "When this document was created",
@@ -27001,6 +27016,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "description": "Monotonic per-stream sequence stamped on every synced write",
                       "type": "number",
                     },
+                    "conversationId": {
+                      "description": "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. \`prompts\` is a projection of its transcript",
+                      "format": "objectid",
+                      "type": "string",
+                    },
                     "created": {
                       "description": "When this document was created",
                       "format": "date-time",
@@ -27328,6 +27348,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "description": "Monotonic per-stream sequence stamped on every synced write",
                     "type": "number",
                   },
+                  "conversationId": {
+                    "description": "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. \`prompts\` is a projection of its transcript",
+                    "format": "objectid",
+                    "type": "string",
+                  },
                   "created": {
                     "description": "When this document was created",
                     "format": "date-time",
@@ -27590,6 +27615,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "_syncSeq": {
                       "description": "Monotonic per-stream sequence stamped on every synced write",
                       "type": "number",
+                    },
+                    "conversationId": {
+                      "description": "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. \`prompts\` is a projection of its transcript",
+                      "format": "objectid",
+                      "type": "string",
                     },
                     "created": {
                       "description": "When this document was created",
@@ -28022,6 +28052,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
             "description": "Characters of the reply the client already shows. Defaults to 0.",
             "in": "query",
             "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "description": "Harness engine: resume after this event seq. The Last-Event-ID header wins.",
+            "in": "query",
+            "name": "lastEventId",
             "required": false,
             "schema": {
               "type": "number",

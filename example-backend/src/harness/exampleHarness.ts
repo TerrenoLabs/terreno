@@ -1,4 +1,4 @@
-import {createLocalObservabilityPlugin} from "@terreno/ai";
+import {createLocalObservabilityPlugin, projectGptHistory} from "@terreno/ai";
 import {
   HARNESS_ERRORS,
   Harness,
@@ -8,6 +8,7 @@ import {
 import {isAPIError, logger} from "@terreno/api";
 
 import {approvalDemo} from "./approvalDemo";
+import {createChatAgent} from "./chatAgent";
 import {type ClinicalIntake, createClinicalIntake} from "./clinicalIntake";
 import {clinicSummarizerModels, resolveExampleModel} from "./clinicModels";
 
@@ -47,8 +48,14 @@ export const openExampleHarness = async (): Promise<Harness | undefined> => {
   const clinicalIntake = createClinicalIntake(clinicSummarizerModels());
   try {
     exampleHarness = await Harness.open({
+      commitWriters: [projectGptHistory],
       models: resolveExampleModel,
-      registry: [approvalDemo, clinicalIntake.intakeSummary, clinicalIntake.summarizer],
+      registry: [
+        approvalDemo,
+        clinicalIntake.intakeSummary,
+        clinicalIntake.summarizer,
+        createChatAgent(),
+      ],
       runner: new InProcessRunner(exampleRunnerOptions()),
     });
   } catch (error: unknown) {

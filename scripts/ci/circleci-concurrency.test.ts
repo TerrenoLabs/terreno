@@ -31,7 +31,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "harness-intake",
     "harness-runs",
   ],
-  "app-ai": ["ai-chat", "ai-feedback", "mcp-tokens", "mcpOAuthConsent"],
+  "app-ai": ["ai-chat", "ai-chat-harness", "ai-feedback", "mcp-tokens", "mcpOAuthConsent"],
   "app-shell": ["profile", "realtime", "pdf", "notifications", "socket-flags"],
   "app-todos": ["todos", "todo-windows", "todo-browser"],
   auth: [

@@ -193,6 +193,7 @@ export default defineConfig({
           process.env.BETTER_AUTH_SECRET ?? "terreno-example-e2e-better-auth-secret-32",
         BETTER_AUTH_URL: "http://localhost:4000",
         // harness-intake asserts the deterministic demo summarizer, never a real provider.
+        CHAT_DEMO_MODEL: "true",
         CLINIC_DEMO_MODEL: "true",
         MONGO_URI: process.env.MONGO_URI ?? "mongodb://127.0.0.1/terreno-e2e",
         PORT: "4000",

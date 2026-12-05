@@ -26,10 +26,15 @@ export interface GptConversationToolCall {
 export interface GptConversationView {
   historyId?: string;
   messages: GptConversationMessage[];
-  pendingAsk?: {toolCallId: string};
+  pendingAsk?: {[key: string]: unknown; toolCallId: string};
   queued?: number;
   status?: "idle" | "busy";
-  streaming?: {text: string; toolCalls: GptConversationToolCall[]};
+  streaming?: {
+    /** Image and file parts a legacy server streamed with the reply. */
+    parts?: Array<Record<string, unknown>>;
+    text: string;
+    toolCalls: GptConversationToolCall[];
+  };
 }
 
 export interface GptConversationAskResponse {
@@ -42,7 +47,24 @@ export interface GptConversationAskResponse {
 export interface UseGptConversationOptions {
   authProvider?: AuthProvider;
   baseUrl?: string;
+  /** Extra JSON fields merged into every `/gpt/prompt` body, such as `model`. */
+  body?: Record<string, unknown>;
+  /** Extra headers on every request, such as `x-ai-api-key`. */
+  headers?: Record<string, string>;
   historyId?: string;
+}
+
+/** A failed request, with the HTTP status and parsed JSON body the server answered with. */
+export class GptConversationError extends Error {
+  readonly body?: unknown;
+  readonly status?: number;
+
+  constructor({body, message, status}: {body?: unknown; message: string; status?: number}) {
+    super(message);
+    this.name = "GptConversationError";
+    this.body = body;
+    this.status = status;
+  }
 }
 
 export interface GptConversationSendInput {
@@ -57,11 +79,19 @@ export interface UseGptConversationResult {
   error: Error | undefined;
   isStreaming: boolean;
   reconnect: () => Promise<void>;
+  /**
+   * Drops the view and any stream, and points the hook at another chat (or a new one).
+   * `initial` seeds the view with the saved rows of a chat the screen already holds.
+   */
+  reset: (
+    historyId?: string,
+    initial?: {messages: GptConversationMessage[]; pendingAsk?: GptConversationView["pendingAsk"]}
+  ) => void;
   send: (input: GptConversationSendInput) => Promise<void>;
   view: GptConversationView | undefined;
 }
 
-class NoRetryError extends Error {}
+class NoRetryError extends GptConversationError {}
 
 const emptyView = (historyId?: string): GptConversationView => ({
   historyId,
@@ -70,25 +100,146 @@ const emptyView = (historyId?: string): GptConversationView => ({
   status: "idle",
 });
 
-/** Turns the reply in flight into a transcript row. */
+/** Turns the reply in flight into transcript rows: its tool calls and results, then its text. */
 const finalizeStreaming = (view: GptConversationView, status: string): GptConversationView => {
   const {streaming, ...rest} = view;
-  if (!streaming || (!streaming.text && streaming.toolCalls.length === 0)) {
+  const hasParts = (streaming?.parts?.length ?? 0) > 0;
+  const isEmpty = !streaming?.text && !streaming?.toolCalls.length && !hasParts;
+  if (!streaming || (isEmpty && status !== "interrupted")) {
     return {...rest, status: "idle"};
   }
+  const rows: GptConversationMessage[] = [];
+  for (const call of streaming.toolCalls) {
+    rows.push({
+      args: call.args,
+      toolCallId: call.toolCallId,
+      toolName: call.toolName,
+      type: "tool-call",
+    });
+    if (call.result !== undefined) {
+      rows.push({
+        result: call.result,
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        type: "tool-result",
+      });
+    }
+  }
+  if (streaming.text || hasParts || status === "interrupted") {
+    rows.push({
+      ...(hasParts ? {content: streaming.parts} : {}),
+      status,
+      text: streaming.text,
+      type: "assistant",
+    });
+  }
+  return {...rest, messages: [...view.messages, ...rows], status: "idle"};
+};
+
+interface AskFrame {
+  input?: Record<string, unknown>;
+  kind: string;
+  simple?: Record<string, unknown>;
+  toolCallId: string;
+}
+
+/** Commits the reply so far, then adds the pending ask as a tool-call row. */
+const applyAskFrame = (view: GptConversationView, ask: AskFrame): GptConversationView => {
+  const committed = finalizeStreaming(view, "complete");
+  return {
+    ...committed,
+    messages: [
+      ...committed.messages,
+      {
+        args: ask.input ?? {},
+        ask: {kind: ask.kind, status: "pending"},
+        toolCallId: ask.toolCallId,
+        toolName: `ask_${ask.kind}`,
+        type: "tool-call",
+      },
+    ],
+    pendingAsk: {
+      input: ask.input ?? {},
+      ...(ask.simple ? {simple: ask.simple} : {}),
+      toolCallId: ask.toolCallId,
+    },
+    status: "busy",
+    streaming: {text: "", toolCalls: []},
+  };
+};
+
+/** Marks an ask answered or cancelled and adds its result row right after it. */
+const applyAskResolvedFrame = ({
+  action,
+  submitted,
+  toolCallId,
+  view,
+}: {
+  action: string;
+  submitted?: unknown;
+  toolCallId: string;
+  view: GptConversationView;
+}): GptConversationView => {
+  const index = view.messages.findIndex((message) => message.toolCallId === toolCallId);
+  const row = view.messages[index];
+  if (!row) {
+    return view;
+  }
+  const response =
+    submitted ??
+    (action === "cancel" ? {action: "cancel", reason: "user_sent_message"} : undefined);
+  const priorAsk = (row.ask ?? {}) as Record<string, unknown>;
+  const toolName = String(row.toolName ?? "");
+  const {pendingAsk: _cleared, ...rest} = view;
   return {
     ...rest,
-    messages: [...view.messages, {status, text: streaming.text, type: "assistant"}],
-    status: "idle",
+    messages: [
+      ...view.messages.slice(0, index),
+      {
+        ...row,
+        ask: {
+          ...priorAsk,
+          ...(response ? {response} : {}),
+          status: action === "cancel" ? "cancelled" : "answered",
+        },
+      },
+      {result: response ?? {action}, toolCallId, toolName, type: "tool-result"},
+      ...view.messages.slice(index + 1),
+    ],
   };
 };
 
 /** Applies one non-`view` legacy frame to the view. */
 const applyLegacyFrame = (
   view: GptConversationView,
-  frame: Record<string, unknown>
+  frame: Record<string, unknown>,
+  submitted?: unknown
 ): GptConversationView => {
   const streaming = view.streaming ?? {text: "", toolCalls: []};
+  if (frame.ask && typeof frame.ask === "object") {
+    return applyAskFrame(view, frame.ask as AskFrame);
+  }
+  const resolved = frame.askResolved as {action: string; toolCallId: string} | undefined;
+  if (resolved && typeof resolved === "object") {
+    return applyAskResolvedFrame({...resolved, submitted, view});
+  }
+  const media = (frame.image ?? frame.file) as
+    | {filename?: string; mimeType?: string; url: string}
+    | undefined;
+  if (media && typeof media === "object") {
+    const isImage = frame.image !== undefined || media.mimeType?.startsWith("image/") === true;
+    const part = {
+      filename: media.filename,
+      mimeType: media.mimeType,
+      type: isImage ? "image" : "file",
+      url: media.url,
+    };
+    return {
+      ...view,
+      status: "busy",
+      streaming: {...streaming, parts: [...(streaming.parts ?? []), part]},
+    };
+  }
   if (typeof frame.text === "string") {
     const text = frame.replace === undefined ? streaming.text + frame.text : frame.text;
     return {...view, status: "busy", streaming: {...streaming, text}};
@@ -114,7 +265,10 @@ const applyLegacyFrame = (
   if (frame.done === true) {
     const pendingAsk = frame.pendingAsk as {toolCallId: string} | undefined;
     const next = finalizeStreaming(view, "complete");
-    return pendingAsk ? {...next, pendingAsk} : next;
+    if (!pendingAsk) {
+      return next;
+    }
+    return {...next, pendingAsk: {...(view.pendingAsk ?? {}), ...pendingAsk}};
   }
   return view;
 };
@@ -149,6 +303,11 @@ export const useGptConversation = (
   const historyIdRef = useRef<string | undefined>(historyId);
   const controllerRef = useRef<AbortController | undefined>(undefined);
   const runRef = useRef(0);
+  // Read at request time, so a changed key or model applies to the next request.
+  const extraRef = useRef({body: options.body, headers: options.headers});
+  extraRef.current = {body: options.body, headers: options.headers};
+  // The answer this client sent, so `{askResolved}` can show what the user chose.
+  const submittedRef = useRef<unknown>(undefined);
 
   // Follow the history id the caller passes in.
   useEffect(() => {
@@ -164,7 +323,11 @@ export const useGptConversation = (
 
   const buildHeaders = useCallback(
     async (extra: Record<string, string> = {}): Promise<Record<string, string>> => {
-      const headers: Record<string, string> = {[VIEW_HEADER]: "1", ...extra};
+      const headers: Record<string, string> = {
+        [VIEW_HEADER]: "1",
+        ...extraRef.current.headers,
+        ...extra,
+      };
       const token = await authProvider?.getToken();
       if (token) {
         headers.Authorization = `Bearer ${token}`;
@@ -202,7 +365,11 @@ export const useGptConversation = (
           }
           state.progressed = true;
           if (typeof frame.historyId === "string") {
-            historyIdRef.current = frame.historyId;
+            const nextId = frame.historyId;
+            historyIdRef.current = nextId;
+            setView((prev) =>
+              prev && prev.historyId !== nextId ? {...prev, historyId: nextId} : prev
+            );
           }
           if (frame.view && typeof frame.view === "object") {
             state.sawView = true;
@@ -211,6 +378,13 @@ export const useGptConversation = (
               historyIdRef.current = next.historyId;
             }
             setView(next);
+            return;
+          }
+          if (typeof frame.error === "string") {
+            // An error frame ends the reply; nothing follows it to resume.
+            isDone = true;
+            setError(new GptConversationError({message: frame.error}));
+            setView((prev) => (prev ? finalizeStreaming(prev, "complete") : prev));
             return;
           }
           if (frame.done === true) {
@@ -223,7 +397,9 @@ export const useGptConversation = (
             }
             return;
           }
-          setView((prev) => applyLegacyFrame(prev ?? emptyView(historyIdRef.current), frame));
+          setView((prev) =>
+            applyLegacyFrame(prev ?? emptyView(historyIdRef.current), frame, submittedRef.current)
+          );
         },
         signal,
       });
@@ -258,16 +434,18 @@ export const useGptConversation = (
               return;
             }
             let title = `Request failed (${response.status})`;
+            let parsed: unknown;
             try {
-              const body = (await response.json()) as {title?: string};
-              title = body.title ?? title;
+              parsed = await response.json();
+              title = (parsed as {title?: string}).title ?? title;
             } catch {
               // keep the status text
             }
+            const failure = {body: parsed, message: title, status: response.status};
             if (response.status < 500) {
-              throw new NoRetryError(title);
+              throw new NoRetryError(failure);
             }
-            throw new Error(title);
+            throw new GptConversationError(failure);
           }
           state.progressed = false;
           isDone = await consume(response, controller.signal, state);
@@ -289,7 +467,7 @@ export const useGptConversation = (
             }
             const id = historyIdRef.current;
             if (!id) {
-              throw new NoRetryError("Lost connection to the chat stream");
+              throw new NoRetryError({message: "Lost connection to the chat stream"});
             }
             try {
               const extra: Record<string, string> = {};
@@ -329,7 +507,7 @@ export const useGptConversation = (
   const postPrompt = useCallback(
     (body: Record<string, unknown>) => async (): Promise<Response> =>
       fetch(`${baseUrl}/gpt/prompt`, {
-        body: JSON.stringify(body),
+        body: JSON.stringify({...extraRef.current.body, ...body}),
         headers: await buildHeaders({"Content-Type": "application/json"}),
         method: "POST",
         signal: controllerRef.current?.signal,
@@ -346,12 +524,22 @@ export const useGptConversation = (
       if (interrupt) {
         body.interrupt = true;
       }
-      // Show the user's message at once; a view frame replaces it with the server's copy.
+      // Show the user's message at once; a view frame replaces it with the server's copy. Send
+      // now keeps the reply it stops, marked interrupted, so "Stopped" shows before the server's.
       setView((prev) => {
-        const base = prev ?? emptyView(historyIdRef.current);
+        const base =
+          interrupt && prev?.status === "busy"
+            ? finalizeStreaming(
+                {...prev, streaming: prev.streaming ?? {text: "", toolCalls: []}},
+                "interrupted"
+              )
+            : (prev ?? emptyView(historyIdRef.current));
         return {
           ...base,
-          messages: [...base.messages, {text: prompt, type: "user"}],
+          messages: [
+            ...base.messages,
+            {text: prompt, type: "user", ...(attachments?.length ? {content: attachments} : {})},
+          ],
           status: "busy",
           streaming: {text: "", toolCalls: []},
         };
@@ -363,6 +551,8 @@ export const useGptConversation = (
 
   const answerAsk = useCallback(
     async (response: GptConversationAskResponse): Promise<void> => {
+      const {toolCallId: _toolCallId, ...submitted} = response;
+      submittedRef.current = submitted;
       await run(postPrompt({askResponse: response, historyId: historyIdRef.current}), true);
     },
     [postPrompt, run]
@@ -383,6 +573,26 @@ export const useGptConversation = (
       false
     );
   }, [baseUrl, buildHeaders, run]);
+
+  const reset = useCallback<UseGptConversationResult["reset"]>((nextHistoryId, initial) => {
+    controllerRef.current?.abort();
+    runRef.current += 1;
+    historyIdRef.current = nextHistoryId;
+    submittedRef.current = undefined;
+    setView(
+      initial
+        ? {
+            historyId: nextHistoryId,
+            messages: initial.messages,
+            ...(initial.pendingAsk ? {pendingAsk: initial.pendingAsk} : {}),
+            queued: 0,
+            status: "idle",
+          }
+        : undefined
+    );
+    setError(undefined);
+    setIsStreaming(false);
+  }, []);
 
   const abort = useCallback(
     async ({scope}: {scope?: "all" | "foreground"} = {}): Promise<void> => {
@@ -406,5 +616,5 @@ export const useGptConversation = (
     [baseUrl, buildHeaders]
   );
 
-  return {abort, answerAsk, error, isStreaming, reconnect, send, view};
+  return {abort, answerAsk, error, isStreaming, reconnect, reset, send, view};
 };

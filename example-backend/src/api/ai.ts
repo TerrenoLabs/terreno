@@ -16,8 +16,10 @@ import {
   normalizeVertexModelId,
   TemperaturePresets,
   type TerrenoVertexProvider,
+  toHarnessTools,
   verifyVertexModelsEnabled,
 } from "@terreno/ai";
+import type {Harness} from "@terreno/ai/harness";
 import type {ModelRouterOptions, User} from "@terreno/api";
 import {
   APIError,
@@ -32,10 +34,12 @@ import type {ImageModel, LanguageModel, Tool} from "ai";
 import {generateImage, tool, zodSchema} from "ai";
 import type express from "express";
 import {DateTime} from "luxon";
+import {Types} from "mongoose";
 import {PDFDocument, rgb, StandardFonts} from "pdf-lib";
 import {z} from "zod";
 import {exampleUiBlocksOptions} from "../ai/hostActions";
 import {createFindPhotosTool, createTodoStatsTool} from "../ai/tools";
+import {getChatCredentials} from "../harness/chatCredentials";
 import type {UserDocument} from "../types/models/userTypes";
 import {createDemoAgentService} from "./demoAgent";
 import {fileUploadsEnabledForRequest} from "./fileUploads";
@@ -638,6 +642,27 @@ const createPerRequestTools = (req: express.Request): Record<string, Tool> => {
   return tools;
 };
 
+/**
+ * The per-user chat tools for a chat on the durable engine. A turn can resume on another
+ * process, so they are built from the chat owner's id, never from an HTTP request.
+ */
+const createConversationTools = ({
+  historyId,
+  userId,
+}: {
+  historyId: string;
+  userId: string;
+}): ReturnType<typeof toHarnessTools> =>
+  toHarnessTools(
+    {
+      ...createTodoTools({userId}),
+      ...createTodoStatsTool({historyId, userId}),
+      ...createFindPhotosTool(),
+      generate_joke: createJokeGeneratorTool({userId: new Types.ObjectId(userId)}),
+    },
+    {isApprovalEnabled: true}
+  );
+
 const pdfTool = tool({
   description: GENERATE_PDF_DESCRIPTION,
   execute: async ({title, content, author}: {title: string; content: string; author?: string}) => {
@@ -768,7 +793,8 @@ export const addAiRoutes = (
   router: express.Router,
   // noExplicitAny: ModelRouterOptions generic varies per downstream caller
   // biome-ignore lint/suspicious/noExplicitAny: ModelRouterOptions generic varies per downstream caller
-  options?: Partial<ModelRouterOptions<any>>
+  options?: Partial<ModelRouterOptions<any>>,
+  {harness}: {harness?: Harness} = {}
 ): void => {
   const aiService = getAiService();
   const mcpService = getMcpService();
@@ -839,7 +865,16 @@ export const addAiRoutes = (
     aiService: aiService ?? createDemoAgentService(),
     asks: {approvals: todoToolApprovals},
     createModelFn: createModelFromKey,
-    createRequestTools: createPerRequestTools as unknown as GptRouteOptions["createRequestTools"],
+    ...(harness
+      ? {
+          conversationCredentials: getChatCredentials(),
+          createConversationTools,
+          harness,
+        }
+      : {
+          createRequestTools:
+            createPerRequestTools as unknown as GptRouteOptions["createRequestTools"],
+        }),
     createServerModelFn: createServerModel,
     ...(fileStorageService ? {fileStorageService} : {}),
     demoMode: !aiService,

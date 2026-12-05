@@ -113,6 +113,10 @@ export {configureAiDatasets, registerAiDataset} from "./service/aiDatasets";
 export {AIService, createTraceId, TemperaturePresets} from "./service/aiService";
 export {createAskTools} from "./service/asks";
 export {runBufferedChatTurn} from "./service/chatTurn";
+export {
+  type ConversationCredentials,
+  createConversationCredentials,
+} from "./service/conversationCredentials";
 export {FileStorageService} from "./service/fileStorage";
 export type {ListGeminiApiModelsOptions} from "./service/gemini";
 export {
@@ -123,6 +127,7 @@ export {
 export {getMCPTools} from "./service/getMCPTools";
 export {projectGptHistory} from "./service/gptProjection";
 export {GPT_CHAT_AGENT_NAME} from "./service/harnessChat";
+export {toHarnessTools} from "./service/harnessChatTools";
 export {MCPService} from "./service/mcpService";
 export type {ParseFailure, ParseResult, ParseSuccess} from "./service/parseAiJson";
 export {

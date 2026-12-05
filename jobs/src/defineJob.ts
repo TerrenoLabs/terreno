@@ -1,6 +1,7 @@
 import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 
+import {getDispatchInterceptor, toRecordedOptions} from "./dispatchInterceptor";
 import {type Duration, parseDuration} from "./duration";
 import {getJobsService} from "./jobsService";
 import {encodeModelRefs} from "./modelRefs";
@@ -65,6 +66,14 @@ export const defineJob = <P extends object>(params: DefineJobParams<P>): Terreno
 
   const job: TerrenoJob<P> = {
     dispatch: async (payload: P, opts?: DispatchOptions): Promise<JobDocument> => {
+      const interceptor = getDispatchInterceptor();
+      if (interceptor) {
+        return interceptor({
+          name: params.name,
+          options: toRecordedOptions(opts),
+          payload,
+        });
+      }
       const runAt = resolveRunAt(opts);
       const storedPayload = encodeModelRefs(payload);
       return getJobsService().enqueue({

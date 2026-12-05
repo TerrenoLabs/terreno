@@ -8,7 +8,7 @@ export interface JobModelRef {
 }
 
 /** Raised at run time when a document stored as a ref no longer exists. */
-export class JobModelNotFoundError extends Error {
+class JobModelNotFoundError extends Error {
   constructor(model: string, id: string) {
     super(`${model} ${id} not found`);
     this.name = "JobModelNotFound";

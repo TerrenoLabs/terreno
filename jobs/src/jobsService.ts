@@ -3,6 +3,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import {abortActiveJobExecution} from "./activeJobExecution";
 import {dispatchJobToRunner} from "./dispatchCompensation";
+import {getDispatchInterceptor} from "./dispatchInterceptor";
 import {Job} from "./models/job";
 import {JobSchedule} from "./models/jobSchedule";
 import type {JobDocument, JobScheduleDocument} from "./modelTypes";
@@ -141,6 +142,12 @@ export class JobsService {
   }
 
   async enqueue(params: EnqueueJobParams): Promise<JobDocument> {
+    const interceptor = getDispatchInterceptor();
+    if (interceptor) {
+      const {name, payload, ...options} = params;
+      return interceptor({name, options, payload});
+    }
+
     const definition = this.definitions.get(params.name);
     if (!definition) {
       throw new APIError({status: 400, title: UNKNOWN_JOB_NAME_TITLE});

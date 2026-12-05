@@ -255,7 +255,7 @@ suites:
       logs one `logger.warn` naming the job: `"Schedules do not run under InlineRunner"`.
   - Blast radius: none. This is a new runner, and existing runners are unchanged.
   - Test skills: terreno-backend-tests
-- [ ] **T4** — Add fakeJobs test helper at @terreno/jobs/testing
+- [x] **T4** — Add fakeJobs test helper at @terreno/jobs/testing
   - Depends on: T2
   - Why ordered: both write `defineJob.ts`
   - Files: jobs/src/testing.ts, jobs/src/dispatchInterceptor.ts, jobs/src/defineJob.ts, jobs/src/jobsService.ts, jobs/package.json, jobs/src/tests/fakeJobs.test.ts, jobs/src/tests/packageExports.test.ts

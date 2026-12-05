@@ -40,7 +40,7 @@ that already work stay the same.
 | `--from <path>` | none | Start from an existing image |
 | `--feedback <text>` | Neon's edit | First edit for `--from` (needs `--from`) |
 | `--rounds <n>` | `2` | Most images to produce, 1 to 6 |
-| `--aspect <w:h>` | `1:1` | Aspect ratio, such as `16:9` |
+| `--aspect <w:h>` | `1:1` for a new draw; the starting image's ratio for `--from` | Aspect ratio, such as `16:9`. Leave it off when editing so the image keeps its shape |
 | `--out <dir>` | `.graphics/<brief>-<timestamp>` | Output directory |
 
 | Variable | Default | Meaning |

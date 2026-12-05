@@ -82,7 +82,7 @@ if they ask for Argon after that date.
 | `--from <path>` | none | Start from an existing image |
 | `--feedback <text>` | director's edit | First edit for `--from` |
 | `--rounds <n>` | `2` | Most images to produce in this run, 1 to 6 |
-| `--aspect <w:h>` | `1:1` | Aspect ratio, for example `16:9` or `9:16` |
+| `--aspect <w:h>` | `1:1` for a new draw; the starting image's ratio for `--from` | Aspect ratio, for example `16:9` or `9:16`. Leave it off on edits: passing it redraws at that ratio |
 | `--out <dir>` | `.graphics/<brief>-<timestamp>` | Output directory |
 
 The run exits 1 and logs the reason on a bad flag, a missing key, or a model error.

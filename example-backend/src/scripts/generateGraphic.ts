@@ -12,7 +12,8 @@
  * - `--from <path>`: start from an existing image instead of drawing a new one.
  * - `--feedback <text>`: the first edit to apply to `--from` (skips the director's first critique).
  * - `--rounds <n>`: most images to produce, 1 to 6, default 2.
- * - `--aspect <w:h>`: aspect ratio such as `1:1` or `16:9`, default `1:1`.
+ * - `--aspect <w:h>`: aspect ratio such as `1:1` or `16:9`. A new draw defaults to `1:1`; an edit of
+ *   `--from` keeps the starting image's ratio unless `--aspect` is given.
  * - `--out <dir>`: output directory, default `.graphics/<brief slug>-<timestamp>`.
  *
  * Environment (checked before anything runs):
@@ -41,7 +42,8 @@ export interface GraphicLogger {
 }
 
 export interface GraphicArgs {
-  aspect: `${number}:${number}`;
+  /** Unset: `1:1` for a new draw, the starting image's own ratio for a `--from` edit. */
+  aspect?: `${number}:${number}`;
   brief: string;
   feedback?: string;
   from?: string;
@@ -74,6 +76,8 @@ export interface GraphicRound {
 }
 
 export interface GraphicResult {
+  /** The ratio sent to the image model; unset when an edit kept the starting image's ratio. */
+  aspect?: `${number}:${number}`;
   brief: string;
   directorModelId: string;
   imageModelId: string;
@@ -126,13 +130,13 @@ export const parseGraphicArgs = ({argv}: {argv: string[]}): GraphicArgs => {
     throw new APIError({status: 400, title: `--rounds must be 1 to ${MAX_ROUNDS}`});
   }
 
-  const aspect = values["--aspect"] ?? DEFAULT_ASPECT;
-  if (!/^\d+:\d+$/.test(aspect)) {
+  const aspect = values["--aspect"];
+  if (aspect !== undefined && !/^\d+:\d+$/.test(aspect)) {
     throw new APIError({status: 400, title: "--aspect must look like 1:1 or 16:9"});
   }
 
   return {
-    aspect: aspect as `${number}:${number}`,
+    aspect: aspect as `${number}:${number}` | undefined,
     brief,
     feedback: values["--feedback"]?.trim() || undefined,
     from: values["--from"],
@@ -259,7 +263,11 @@ export const generateGraphic = async ({
   logger?: GraphicLogger;
   outDir: string;
 }): Promise<GraphicResult> => {
+  // Sending a ratio on an edit makes Gemini redraw at that ratio, so a --from edit sends none
+  // unless asked, and keeps the starting image's shape.
+  const aspectRatio = args.aspect ?? (args.from ? undefined : DEFAULT_ASPECT);
   const result: GraphicResult = {
+    ...(aspectRatio ? {aspect: aspectRatio} : {}),
     brief: args.brief,
     directorModelId,
     imageModelId,
@@ -290,7 +298,7 @@ export const generateGraphic = async ({
 
   for (let round = 1; round <= args.rounds; round += 1) {
     const {image} = await generateImage({
-      aspectRatio: args.aspect,
+      ...(aspectRatio ? {aspectRatio} : {}),
       model: imageModel,
       prompt: current ? {images: [current.image], text: instruction} : instruction,
     });

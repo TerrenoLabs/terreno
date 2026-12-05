@@ -25,11 +25,17 @@ interface ImageCall {
   prompt: string;
 }
 
-const createFakeImageModel = (): {calls: ImageCall[]; model: MockImageModelV3} => {
+const createFakeImageModel = (): {
+  aspects: (string | undefined)[];
+  calls: ImageCall[];
+  model: MockImageModelV3;
+} => {
   const calls: ImageCall[] = [];
+  const aspects: (string | undefined)[] = [];
   const model = new MockImageModelV3({
-    doGenerate: async ({files, prompt}) => {
+    doGenerate: async ({aspectRatio, files, prompt}) => {
       calls.push({hasInputImage: Boolean(files && files.length > 0), prompt: prompt ?? ""});
+      aspects.push(aspectRatio);
       return {
         images: [PNG_BYTES],
         response: {headers: {}, modelId: DEFAULT_GRAPHIC_IMAGE_MODEL, timestamp: new Date()},
@@ -38,7 +44,7 @@ const createFakeImageModel = (): {calls: ImageCall[]; model: MockImageModelV3} =
     },
     modelId: DEFAULT_GRAPHIC_IMAGE_MODEL,
   });
-  return {calls, model};
+  return {aspects, calls, model};
 };
 
 /** A director that writes one prompt, then returns the given critiques in order. */
@@ -120,7 +126,7 @@ const done: GraphicCritique = {done: true, issues: [], nextEdit: "", score: 9};
 describe("parseGraphicArgs", () => {
   it("applies defaults when only a brief is given", () => {
     expect(parseGraphicArgs({argv: ["--brief", "App icon"]})).toEqual({
-      aspect: "1:1",
+      aspect: undefined,
       brief: "App icon",
       feedback: undefined,
       from: undefined,
@@ -313,6 +319,47 @@ describe("generateGraphic", () => {
 
     expect(image.calls).toHaveLength(0);
     expect(result.rounds).toHaveLength(0);
+  });
+
+  it("keeps the starting image's ratio on an edit unless --aspect is given", async () => {
+    const run = async (aspect?: "16:9"): Promise<(string | undefined)[]> => {
+      const image = createFakeImageModel();
+      const {files, written} = createFakeFiles({"start.png": PNG_BYTES});
+      await generateGraphic({
+        args: {aspect, brief: "Banner", feedback: "Bolder", from: "start.png", rounds: 2},
+        director: createFakeDirector({critiques: [{...done, done: false, nextEdit: "More"}, done]})
+          .model,
+        directorModelId: DEFAULT_GRAPHIC_DIRECTOR_MODEL,
+        files,
+        imageModel: image.model,
+        imageModelId: DEFAULT_GRAPHIC_IMAGE_MODEL,
+        logger: silentLogger(),
+        outDir: "out",
+      });
+      const log = JSON.parse(written["out/graphic.json"] as string) as {aspect?: string};
+      return [...image.aspects, log.aspect];
+    };
+
+    expect(await run()).toEqual([undefined, undefined, undefined]);
+    expect(await run("16:9")).toEqual(["16:9", "16:9", "16:9"]);
+  });
+
+  it("draws a new graphic square when no --aspect is given", async () => {
+    const image = createFakeImageModel();
+    const {files} = createFakeFiles();
+    const result = await generateGraphic({
+      args: {brief: "Icon", rounds: 1},
+      director: createFakeDirector({critiques: [done]}).model,
+      directorModelId: DEFAULT_GRAPHIC_DIRECTOR_MODEL,
+      files,
+      imageModel: image.model,
+      imageModelId: DEFAULT_GRAPHIC_IMAGE_MODEL,
+      logger: silentLogger(),
+      outDir: "out",
+    });
+
+    expect(image.aspects).toEqual(["1:1"]);
+    expect(result.aspect).toBe("1:1");
   });
 
   it("does nothing when the director has no edit for the starting image", async () => {

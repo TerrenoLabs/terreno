@@ -276,7 +276,7 @@ const FALLBACK_MODELS = [
   {label: "Gemini 4 Argon", value: "gemini-4-argon"},
   {label: "Gemini 3.5 Flash Lite", value: "gemini-3.5-flash-lite"},
   {label: "Gemini 3.1 Pro", value: "gemini-3.1-pro-preview"},
-  {label: "Nano Banana 2.1", value: "gemini-nano-banana-2.1"},
+  {label: "Gemini Nano Banana 2.1", value: "gemini-nano-banana-2.1"},
 ];
 
 /** Default selection — a balanced model that matches the example backend's default. */

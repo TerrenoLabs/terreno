@@ -300,8 +300,8 @@ suites:
     one case: a cron tick under a fake is recorded and writes no row.
   - Test skills: terreno-backend-tests
 - [ ] **T5** — Add the new job contract: queue, priority, backoff schedule, and unique fields
-  - Depends on: T3
-  - Why ordered: both write `types.ts`), T4 (both write `jobsService.ts` and `defineJob.ts`
+  - Depends on: T3, T4
+  - Why ordered: T3 and T5 both write `types.ts`; T4 and T5 both write `jobsService.ts` and `defineJob.ts`
   - Files: jobs/src/models/job.ts, jobs/src/modelTypes.ts, jobs/src/types.ts, jobs/src/jobsService.ts, jobs/src/defineJob.ts, jobs/src/routes/jobsAdmin.ts, jobs/src/tests/jobsQueues.test.ts, jobs/src/tests/jobModel.test.ts, jobs/src/tests/jobsAdmin.test.ts
   - Criteria:
     - `Job` gains these fields, each with a `description`:
@@ -451,8 +451,8 @@ suites:
   - Test skills: terreno-backend-tests
   - Supporting skills: mongoose-schema-safety, mongo-index-review
 - [ ] **T8** — Dispatch to the runner only after the transaction commits
-  - Depends on: T0
-  - Why ordered: needs a replica set to test transactions), T7 (both write `jobsService.ts`
+  - Depends on: T0, T7
+  - Why ordered: T8 needs T0's replica set to test transactions; T7 and T8 both write `jobsService.ts`
   - Files: jobs/src/jobsService.ts, jobs/src/dispatchCompensation.ts, jobs/src/afterCommit.ts, jobs/src/tests/jobsTransaction.test.ts
   - Criteria:
     - A dispatch inside a transaction joins it. The transaction comes from

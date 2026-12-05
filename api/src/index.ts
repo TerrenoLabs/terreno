@@ -169,6 +169,11 @@ export * from "./models/notification";
 export * from "./models/notificationPreference";
 export * from "./models/versionConfig";
 export {
+  checkMongoDeployment,
+  DEPLOYMENT_BASELINE_URL,
+  describeMongoConnectionFailure,
+} from "./mongoDiagnosis";
+export {
   configureNotificationService,
   createNotificationService,
   getNotificationService,

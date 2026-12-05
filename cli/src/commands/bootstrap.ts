@@ -68,7 +68,7 @@ export const runBootstrapCommand = async (
       io.stderr("--terreno-path requires a non-empty checkout path.");
       return 1;
     }
-    const appOnlyFlags = ["bundle-id", "expo", "expo-account", "expo-platform"].filter(
+    const appOnlyFlags = ["bundle-id", "expo", "expo-account", "expo-platform", "minimal"].filter(
       (flag) => parsed.flags[flag] !== undefined
     );
     if (action === "mcp" && appOnlyFlags.length > 0) {
@@ -101,7 +101,11 @@ export const runBootstrapCommand = async (
     const files =
       action === "mcp"
         ? generateMcpServerFiles(sharedArgs)
-        : generateAllFiles({...sharedArgs, bundleId});
+        : generateAllFiles({
+            ...sharedArgs,
+            bundleId,
+            minimal: flagBoolean(parsed.flags, "minimal"),
+          });
     let plan: LinkTerrenoPlan | undefined;
     if (checkout) {
       try {

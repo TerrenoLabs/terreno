@@ -82,6 +82,7 @@ website/node_modules/
 
 .claude/worktrees/
 .terreno-skills-sync/
+.terreno/dev/
 .terreno/pipeline/
 .terreno/scan/
 .terreno/ci-bench/
@@ -94,3 +95,7 @@ demo/android-checks-output/
 
 # Vercel CLI link and build output (credential-bearing; never commit)
 .vercel
+
+# The scaffold template carries dev-only env files the generator copies into new apps
+!create-terreno-app/template/**/.env
+!create-terreno-app/template/**/.env.example

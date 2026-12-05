@@ -60,6 +60,8 @@ Comprehensive guide to environment variables used across Terreno packages and ex
 | `AUTH_SIGN_UP` | example-backend `signUp.mode`: `open` or `closed` ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | `open` | No | server |
 | `PASSKEY_RP_ID` | example-backend `passkey.rpID`: the `FRONTEND_URL` host or a parent domain of it ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | the `FRONTEND_URL` host | No | server |
 
+Better Auth setup reports every missing required variable in one error: `BETTER_AUTH_SECRET and BETTER_AUTH_URL must be set in env (or pass config.secret and config.baseURL).` With one unset, the error names only that one.
+
 ## Server configuration
 
 | Variable | Read by | Required | Default | Secret | Scope |

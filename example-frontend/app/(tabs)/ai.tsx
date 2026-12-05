@@ -181,6 +181,14 @@ const AiScreen: React.FC = () => {
     send: sendConversation,
     view: conversationView,
   } = conversation;
+  // A failed turn holds the chat's queue. The error and the end of the stream can land in one
+  // render, before the effect below records `lastTurnFailed`, so the hold reads the error itself.
+  const isHardFailure =
+    conversationError !== undefined &&
+    !(
+      conversationError instanceof GptConversationError &&
+      (conversationError.status === 400 || conversationError.status === 409)
+    );
   const currentMessages = useMemo((): GPTChatMessage[] => {
     const messages = conversationView ? mapViewToChat(conversationView) : [];
     return [
@@ -299,9 +307,8 @@ const AiScreen: React.FC = () => {
       hasRestoredHistoryRef.current = true;
       switchConversation(id, row);
       // A reply still being written (this device reloaded, or another device runs it) streams in.
-      if (row.prompts.at(-1)?.status === "streaming") {
-        void reconnectConversation();
-      }
+      // The saved row can lag the turn, so ask the server; an idle chat answers with its view.
+      void reconnectConversation();
     },
     [historyRows, reconnectConversation, switchConversation]
   );
@@ -543,6 +550,41 @@ const AiScreen: React.FC = () => {
     setNotices((prev) => [...prev, {content, role: "assistant"}]);
   }, [conversationError, currentHistoryId, syncConversation]);
 
+  // A turn whose stream left rows out (an ask the server cancelled because another was already
+  // pending, or an ask another tab resolved first) still saved them, so when a turn ends without
+  // showing what it should have, show the server's copy of the conversation.
+  const wasStreamingRef = useRef<boolean>(false);
+  const askIdsAtStartRef = useRef<string[]>([]);
+  useEffect(() => {
+    const hasEnded = wasStreamingRef.current && !isStreaming;
+    const hasStarted = !wasStreamingRef.current && isStreaming;
+    wasStreamingRef.current = isStreaming;
+    if (hasStarted) {
+      // A prompt sent while an ask waits cancels it on the server, so it cannot stay pending.
+      askIdsAtStartRef.current = mapViewToChat(
+        conversationView ?? {historyId: "", messages: [], queued: 0, status: "idle"}
+      )
+        .filter((message) => message.ask?.status === "pending")
+        .map((message) => message.ask?.toolCallId ?? "");
+    }
+    if (!hasEnded || conversationError || !conversationView || !currentHistoryId) {
+      return;
+    }
+    const shown = mapViewToChat(conversationView);
+    const pendingAskId = conversationView.pendingAsk?.toolCallId;
+    const answeredId =
+      lastActionRef.current.kind === "answer" ? lastActionRef.current.toolCallId : undefined;
+    const askOf = (id: string) => shown.find((message) => message.ask?.toolCallId === id)?.ask;
+    const missedPendingAsk = pendingAskId !== undefined && !askOf(pendingAskId);
+    const missedAskResolution = answeredId !== undefined && askOf(answeredId)?.status === "pending";
+    const isStalePending = askIdsAtStartRef.current.some((id) => askOf(id)?.status === "pending");
+    const hasReply = shown.at(-1)?.role !== "user";
+    if (hasReply && !missedPendingAsk && !missedAskResolution && !isStalePending) {
+      return;
+    }
+    void syncConversation(currentHistoryId);
+  }, [conversationError, conversationView, currentHistoryId, isStreaming, syncConversation]);
+
   // Follow the chat the server saved a new conversation as.
   useEffect(() => {
     const viewHistoryId = conversationView?.historyId;
@@ -678,7 +720,7 @@ const AiScreen: React.FC = () => {
       histories={histories}
       hostActions={["exportDataset", "export_csv", "scaleStepper", "toggleChecklist"]}
       isStreaming={isStreaming}
-      lastTurnFailed={lastTurnFailed}
+      lastTurnFailed={lastTurnFailed || isHardFailure}
       mascot={mascot}
       mcpTools={mcpTools}
       onAskSubmit={handleAskSubmit}

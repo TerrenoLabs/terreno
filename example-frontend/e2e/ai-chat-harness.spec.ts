@@ -14,7 +14,8 @@ import {clearTodosAs, createTodoAs} from "./helpers/todosApi";
  * - mentions "slow": streams "Thinking" then holds about 4 s before replying, unless stopped.
  */
 const HELLO = "Hello from the demo model.";
-const SLOW_REPLY = "Thinking... done thinking.";
+// The markdown renderer turns the three dots into an ellipsis character.
+const SLOW_REPLY = /Thinking(\.\.\.|…) done thinking\./;
 
 test.describe("AI chat on the durable engine", () => {
   test.beforeEach(async ({page, consoleGuard}) => {
@@ -26,6 +27,12 @@ test.describe("AI chat on the durable engine", () => {
     await page.goto("/ai");
     await page.getByTestId("gpt-input").waitFor({state: "visible"});
   });
+
+  // The example chat renders replies as blocks, which shows a spinner (not the partial text)
+  // until the reply is whole, so a reply in flight is told by the Send button turning to Queue.
+  const expectReplyInFlight = async (page: Page): Promise<void> => {
+    await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Queue");
+  };
 
   const send = async (page: Page, text: string): Promise<void> => {
     await page.getByTestId("gpt-input").fill(text);
@@ -84,7 +91,7 @@ test.describe("AI chat on the durable engine", () => {
 
   test("Send now stops the reply and starts the new turn", async ({page}) => {
     await send(page, "Write something slow");
-    await expect(page.getByText("Thinking")).toBeVisible();
+    await expectReplyInFlight(page);
     await page.getByTestId("gpt-input").fill("Say hello");
     await page.getByTestId("gpt-send-now").click();
 
@@ -97,7 +104,7 @@ test.describe("AI chat on the durable engine", () => {
 
   test("reply continues after a dropped connection", async ({context, page}) => {
     await send(page, "Write something slow");
-    await expect(page.getByText("Thinking")).toBeVisible();
+    await expectReplyInFlight(page);
 
     await context.setOffline(true);
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
@@ -112,21 +119,25 @@ test.describe("AI chat on the durable engine", () => {
   });
 
   test("two browsers see the same chat", async ({browser, page}) => {
-    await send(page, "Write something slow");
-    await expect(page.getByText("Thinking")).toBeVisible();
-
-    // A second browser, signed in as the same user and opened mid-reply, shows the same chat.
+    // A second browser, signed in as the same user, is open before the reply starts: logging
+    // in takes longer than the slow reply's hold.
     const secondContext = await browser.newContext();
     try {
       const second = await secondContext.newPage();
       await loginAs(second, AI_HARNESS_USER);
       await second.goto("/ai");
       await second.getByTestId("gpt-input").waitFor({state: "visible"});
-      await second
-        .getByTestId(/^gpt-history-[0-9a-f]{24}$/)
+
+      await send(page, "Write something slow");
+      await expectReplyInFlight(page);
+      const chatTestId = await page
+        .getByTestId(/^gpt-history-[0-9a-f]{24}-clickable$/)
         .first()
-        .click();
-      await expect(second.getByText("Thinking")).toBeVisible();
+        .getAttribute("data-testid");
+      expect(chatTestId).toBeTruthy();
+
+      await second.getByTestId(chatTestId as string).click();
+      await expectReplyInFlight(second);
 
       await expect(second.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});
       await expect(page.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});

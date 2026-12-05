@@ -231,7 +231,7 @@ describe("durable chat crash and resume", () => {
       let error: unknown;
       await readFrames({
         onFrame: (frame) => {
-          if (frame.replace === true && typeof frame.text === "string") {
+          if (frame.replace !== undefined && typeof frame.text === "string") {
             text = frame.text;
           } else if (typeof frame.text === "string") {
             text += frame.text;

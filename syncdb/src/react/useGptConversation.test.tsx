@@ -178,6 +178,51 @@ describe("useGptConversation", () => {
     expect(result.current.error).toBeUndefined();
   });
 
+  it("shows text frames that follow a view frame while the reply streams", async () => {
+    const stream = openStream();
+    responses.push(stream);
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "hello"});
+    });
+    await act(async () => {
+      stream.handle?.push(
+        frame(
+          {
+            view: {
+              historyId: "h1",
+              messages: [{text: "hello", type: "user"}],
+              queued: 0,
+              status: "busy",
+            },
+          },
+          1
+        )
+      );
+      stream.handle?.push(frame({text: "Think"}, 2));
+      stream.handle?.push(frame({text: "ing"}, 3));
+    });
+    await waitFor(() => expect(result.current.view?.streaming?.text).toBe("Thinking"));
+    expect(result.current.view?.messages).toEqual([{text: "hello", type: "user"}]);
+  });
+
+  it("keeps a tool result whose call was streamed by an earlier turn", async () => {
+    responses.push(
+      fixedStream([
+        frame({toolResult: {result: {deleted: 2}, toolCallId: "c9", toolName: "deleteTodos"}}),
+        frame({done: true}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "go"});
+    });
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    const tools = result.current.view?.messages.filter((m) => m.type.startsWith("tool-")) ?? [];
+    expect(tools.length).toBeGreaterThan(0);
+  });
+
   it("builds the view from text and done frames when the server sends no view frames", async () => {
     responses.push(
       fixedStream([

@@ -254,9 +254,22 @@ const applyLegacyFrame = (
     | {result?: unknown; toolCallId: string; toolName?: string}
     | undefined;
   if (outcome && typeof outcome === "object") {
-    const toolCalls = streaming.toolCalls.map((c) =>
-      c.toolCallId === outcome.toolCallId ? {...c, result: outcome.result} : c
-    );
+    const isKnown = streaming.toolCalls.some((c) => c.toolCallId === outcome.toolCallId);
+    // A resumed approval streams a result for a call the paused turn made, so there is no
+    // call to attach it to; keep the result as a call of its own so it still shows.
+    const toolCalls = isKnown
+      ? streaming.toolCalls.map((c) =>
+          c.toolCallId === outcome.toolCallId ? {...c, result: outcome.result} : c
+        )
+      : [
+          ...streaming.toolCalls,
+          {
+            args: {},
+            result: outcome.result,
+            toolCallId: outcome.toolCallId,
+            toolName: outcome.toolName ?? "",
+          },
+        ];
     return {...view, status: "busy", streaming: {...streaming, toolCalls}};
   }
   if (frame.interrupted === true) {
@@ -394,6 +407,24 @@ export const useGptConversation = (
           if (state.sawView) {
             if (frame.done === true) {
               setView((prev) => (prev ? {...prev, status: "idle"} : prev));
+              return;
+            }
+            // A view is sent only at boundaries; the live reply arrives as text, tool and
+            // media frames after it, until the next view replaces them.
+            const isLive =
+              typeof frame.text === "string" ||
+              frame.toolCall !== undefined ||
+              frame.toolResult !== undefined ||
+              frame.image !== undefined ||
+              frame.file !== undefined;
+            if (isLive) {
+              setView((prev) =>
+                applyLegacyFrame(
+                  prev ?? emptyView(historyIdRef.current),
+                  frame,
+                  submittedRef.current
+                )
+              );
             }
             return;
           }

@@ -80,7 +80,8 @@ bun test --only-failures <path>
 
 | CircleCI job | Local command |
 | --- | --- |
-| `api-ci` | `bun run api:test` |
+| `api-tests`, `api-ci` | `bun run api:test` |
+| `api-lint` | `cd api && bun run lint` |
 | `ai-ci` | `cd ai && bun run test:ci` |
 | `blocks-ci` | `bun run blocks:test` |
 | `ui-ci` | `bun run ui:test` |

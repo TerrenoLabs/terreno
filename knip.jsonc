@@ -160,7 +160,7 @@
       ]
     },
     "api": {
-      // The Redis adapter dynamically loads ioredis; legacy auth accepts models enhanced
+      // The Redis rate-limit store dynamically loads ioredis; legacy auth accepts models enhanced
       // by passport-local-mongoose. Apps opt into and supply both optional peers.
       "ignoreDependencies": ["ioredis", "passport-local-mongoose"],
       // auth.compile.test.ts compiles this fixture by absolute path; errorTracking.test.ts spawns
@@ -427,8 +427,6 @@
         "@opentelemetry/sdk-node!",
         "@opentelemetry/semantic-conventions!",
         "@sentry/bun!",
-        "@socket.io/mongo-adapter!",
-        "@socket.io/redis-adapter!",
         "@terreno/admin-backend!",
         "@terreno/admin-spa!",
         "@terreno/ai!",
@@ -438,18 +436,15 @@
         "@terreno/comms!",
         "@terreno/feature-flags!",
         "@terreno/jobs!",
-        "@thream/socketio-jwt!",
         "ai!",
         "better-auth!",
         "expo-server-sdk!",
         "express!",
         "google-auth-library!",
-        "ioredis!",
         "luxon!",
         "mongoose!",
         "passport-local-mongoose!",
         "pdf-lib!",
-        "socket.io!",
         "twilio!",
         "zod!"
       ],

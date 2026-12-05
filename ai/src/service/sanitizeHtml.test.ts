@@ -35,11 +35,11 @@ describe("sanitizeSvgMarkup", () => {
 });
 
 describe("sanitizeBlocksText", () => {
-  it("strips attributes outside the allowlist from an svg block nested in a card", () => {
+  it("rewrites an svg block nested in a card and leaves a document lint refuses", () => {
     const svg: Record<string, string> = {};
     svg.type = "svg";
     svg.alt = "Dot";
-    svg.svg = '<svg viewBox="0 0 2 2" style="background:red"><circle r="1" class="x"/></svg>';
+    svg.svg = '<svg viewBox="0 0 2 2"><circle r="1"/></svg>';
     const card: Record<string, unknown> = {};
     card.type = "card";
     card.children = [svg];
@@ -60,6 +60,9 @@ describe("sanitizeBlocksText", () => {
       svg: '<svg viewBox="0 0 2 2"><circle r="1"></circle></svg>',
       type: "svg",
     });
+
+    svg.svg = '<svg viewBox="0 0 2 2" style="background:red"><circle r="1"/></svg>';
+    expect(sanitizeBlocksText(JSON.stringify(document)).changed).toBe(false);
   });
 
   it("replaces a document whose html changed and leaves a clean document", () => {

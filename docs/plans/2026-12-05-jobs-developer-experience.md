@@ -256,7 +256,8 @@ suites:
   - Blast radius: none. This is a new runner, and existing runners are unchanged.
   - Test skills: terreno-backend-tests
 - [ ] **T4** — Add fakeJobs test helper at @terreno/jobs/testing
-  - Depends on: T2 (both write `defineJob.ts`)
+  - Depends on: T2
+  - Why ordered: both write `defineJob.ts`
   - Files: jobs/src/testing.ts, jobs/src/dispatchInterceptor.ts, jobs/src/defineJob.ts, jobs/src/jobsService.ts, jobs/package.json, jobs/src/tests/fakeJobs.test.ts, jobs/src/tests/packageExports.test.ts
   - Criteria:
     - While a fake is active, a typed `dispatch` records `{name, payload, options}` with
@@ -299,7 +300,8 @@ suites:
     one case: a cron tick under a fake is recorded and writes no row.
   - Test skills: terreno-backend-tests
 - [ ] **T5** — Add the new job contract: queue, priority, backoff schedule, and unique fields
-  - Depends on: T3 (both write `types.ts`), T4 (both write `jobsService.ts` and `defineJob.ts`)
+  - Depends on: T3
+  - Why ordered: both write `types.ts`), T4 (both write `jobsService.ts` and `defineJob.ts`
   - Files: jobs/src/models/job.ts, jobs/src/modelTypes.ts, jobs/src/types.ts, jobs/src/jobsService.ts, jobs/src/defineJob.ts, jobs/src/routes/jobsAdmin.ts, jobs/src/tests/jobsQueues.test.ts, jobs/src/tests/jobModel.test.ts, jobs/src/tests/jobsAdmin.test.ts
   - Criteria:
     - `Job` gains these fields, each with a `description`:
@@ -359,7 +361,8 @@ suites:
   - Test skills: terreno-backend-tests
   - Supporting skills: mongoose-schema-safety, mongo-index-review
 - [ ] **T6** — Run one claim loop per named queue with per-queue concurrency
-  - Depends on: T5 (reads the `queue` and `priority` fields and the `queues` option type)
+  - Depends on: T5
+  - Why ordered: reads the `queue` and `priority` fields and the `queues` option type
   - Files: jobs/src/runners/mongoRunner.ts, jobs/src/jobExecutor.ts, jobs/src/jobsApp.ts, jobs/src/tests/jobsWorkerQueues.test.ts, jobs/src/tests/jobsLease.test.ts
   - Criteria:
     - `jobsApp.startWorker({queues: {critical: 5, default: 10}})` runs a separate claim
@@ -406,7 +409,8 @@ suites:
     `jobsLease.test.ts`: 2 concurrent long handlers both keep their leases.
   - Test skills: terreno-backend-tests
 - [ ] **T7** — Add uniqueness for a time window
-  - Depends on: T5 (reads the unique fields; both write `jobsService.ts`, `defineJob.ts` and `jobsAdmin.test.ts`)
+  - Depends on: T5
+  - Why ordered: reads the unique fields; both write `jobsService.ts`, `defineJob.ts` and `jobsAdmin.test.ts`
   - Files: jobs/src/jobsService.ts, jobs/src/models/job.ts, jobs/src/defineJob.ts, jobs/src/tests/jobsUnique.test.ts, jobs/src/tests/jobsAdmin.test.ts
   - Criteria:
     - `defineJob({unique: {key: (p) => string, for: Duration}})` blocks a second dispatch
@@ -447,7 +451,8 @@ suites:
   - Test skills: terreno-backend-tests
   - Supporting skills: mongoose-schema-safety, mongo-index-review
 - [ ] **T8** — Dispatch to the runner only after the transaction commits
-  - Depends on: T0 (needs a replica set to test transactions), T7 (both write `jobsService.ts`)
+  - Depends on: T0
+  - Why ordered: needs a replica set to test transactions), T7 (both write `jobsService.ts`
   - Files: jobs/src/jobsService.ts, jobs/src/dispatchCompensation.ts, jobs/src/afterCommit.ts, jobs/src/tests/jobsTransaction.test.ts
   - Criteria:
     - A dispatch inside a transaction joins it. The transaction comes from
@@ -509,7 +514,8 @@ suites:
     commit. That is the fix; T11 documents it.
   - Test skills: terreno-backend-tests
 - [ ] **T9** — Use the per-attempt backoff schedule on retry
-  - Depends on: T6 (both write `jobExecutor.ts`)
+  - Depends on: T6
+  - Why ordered: both write `jobExecutor.ts`
   - Files: jobs/src/retryBackoff.ts, jobs/src/jobExecutor.ts, jobs/src/tests/jobsRetry.test.ts, jobs/src/tests/retryBackoff.test.ts
   - Criteria:
     - When a row has `backoffScheduleMs`, retry n waits `schedule[min(n-1, len-1)]` ms,
@@ -528,7 +534,8 @@ suites:
     existing `jobsRetry.test.ts` cases, which must stay green.
   - Test skills: terreno-backend-tests
 - [ ] **T12** — Abort a job that runs past its timeout
-  - Depends on: T9 (both write `jobExecutor.ts`)
+  - Depends on: T9
+  - Why ordered: both write `jobExecutor.ts`
   - Files: jobs/src/jobExecutor.ts, jobs/src/tests/jobsTimeout.test.ts
   - Criteria:
     - When a definition has `timeoutMs`, the executor aborts `ctx.signal` after that many
@@ -549,7 +556,8 @@ suites:
     the admin-cancel cases in `jobsAdmin.test.ts` must stay green.
   - Test skills: terreno-backend-tests
 - [ ] **T10** — Port example jobs to defineJob and extend the jobs smoke
-  - Depends on: T8, T12 (it ports onto the final API)
+  - Depends on: T8, T12
+  - Why ordered: it ports onto the final API
   - Files: example-backend/src/jobs/defineExampleJobs.ts, example-backend/src/adminScripts.ts, jobs/e2e/smoke.ts
   - Criteria:
     - The three example jobs use `defineJob`, and `adminScripts.ts` dispatches through
@@ -567,7 +575,8 @@ suites:
     existing example-backend tests must stay green.
   - Test skills: terreno-backend-tests
 - [ ] **T11** — Document typed jobs, queues, uniqueness, and test helpers
-  - Depends on: T10 (it documents the final API and the extended smoke)
+  - Depends on: T10
+  - Why ordered: it documents the final API and the extended smoke
   - Files: docs/reference/jobs.md, docs/how-to/background-jobs.md, docs/testing/e2e/jobs.md
   - Criteria:
     - The reference documents everything this plan adds:

@@ -68,6 +68,7 @@ import {
   createGenerateImageTool,
   GENERATE_IMAGE_TOOL_NAME,
   IMAGE_OUTPUT_PROVIDER_OPTIONS,
+  isImageOutputModel,
 } from "./generateImageTool";
 import {
   COMPACT_SURFACE_SYSTEM_PROMPT,
@@ -1886,9 +1887,9 @@ export const runChatTurn = async ({
     return;
   }
 
-  // Some models (e.g. gemini-2.5-flash-image) don't support tool calling
+  // Image-output models (e.g. gemini-2.5-flash-image, Nano Banana) don't support tool calling
   const modelId = aiService.modelId;
-  const supportsTools = !modelId?.includes("image");
+  const supportsTools = !isImageOutputModel(modelId);
   // Resolved before the turn starts so an unknown `/name` is a 400 that saves nothing.
   const turnSkills = await resolveTurnSkills({
     isEnabled: options.skills === true,

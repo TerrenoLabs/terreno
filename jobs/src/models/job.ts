@@ -150,6 +150,10 @@ jobSchema.index(
     unique: true,
   }
 );
+jobSchema.index(
+  {name: 1, uniqueKey: 1},
+  {partialFilterExpression: {uniqueActive: true}, unique: true}
+);
 // biome-ignore assist/source/useSortedKeys: IP specifies (status, runAt) claim index field order
 jobSchema.index({status: 1, runAt: 1});
 // biome-ignore assist/source/useSortedKeys: IP specifies claim index field order

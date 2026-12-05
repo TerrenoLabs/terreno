@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import {APIError, NotFoundError} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
@@ -58,6 +59,15 @@ const isDuplicateKeyError = (error: unknown): boolean =>
       "code" in error &&
       (error as {code: unknown}).code === 11_000
   );
+
+const TERMINAL_STATUSES = new Set(["cancelled", "completed", "dead", "failed"]);
+
+const hashUniqueKey = (key: unknown): string => {
+  if (typeof key !== "string" || key.length === 0) {
+    throw new APIError({status: 400, title: "Invalid unique key"});
+  }
+  return createHash("sha256").update(key).digest("hex");
+};
 
 export class JobsService {
   private readonly defaultTimezone: string;
@@ -206,6 +216,9 @@ export class JobsService {
       }
     }
 
+    const uniqueKey = params.unique ? hashUniqueKey(params.unique.key) : undefined;
+    const uniqueForMs = params.unique?.forMs ?? 0;
+
     const createPayload = {
       attemptCount: 0,
       backoffMs,
@@ -223,18 +236,52 @@ export class JobsService {
       ...(params.scheduleId ? {scheduleId: new mongoose.Types.ObjectId(params.scheduleId)} : {}),
     };
 
-    let job: JobDocument;
-    try {
-      job = await Job.create(createPayload);
-    } catch (error: unknown) {
-      if (!idempotencyKey || !isDuplicateKeyError(error)) {
-        throw error;
+    let job: JobDocument | undefined;
+    for (let attempt = 0; attempt < 3 && !job; attempt++) {
+      try {
+        job = await Job.create({
+          ...createPayload,
+          ...(uniqueKey
+            ? {
+                uniqueActive: true,
+                uniqueKey,
+                uniqueUntil: DateTime.utc().plus({milliseconds: uniqueForMs}).toJSDate(),
+              }
+            : {}),
+        });
+      } catch (error: unknown) {
+        if (!isDuplicateKeyError(error)) {
+          throw error;
+        }
+        if (uniqueKey) {
+          const holder = await Job.findOneOrNone({
+            name: params.name,
+            uniqueActive: true,
+            uniqueKey,
+          });
+          if (holder) {
+            const isLive =
+              !TERMINAL_STATUSES.has(holder.status) &&
+              holder.uniqueUntil !== undefined &&
+              holder.uniqueUntil.getTime() > Date.now();
+            if (isLive) {
+              return holder;
+            }
+            await Job.updateOne({_id: holder._id}, {$unset: {uniqueActive: ""}});
+            continue;
+          }
+          if (!idempotencyKey) {
+            continue;
+          }
+        }
+        if (!idempotencyKey) {
+          throw error;
+        }
+        return Job.findExactlyOne({idempotencyKey, name: params.name});
       }
-
-      return Job.findExactlyOne({
-        idempotencyKey,
-        name: params.name,
-      });
+    }
+    if (!job) {
+      throw new APIError({status: 409, title: "Could not claim unique job"});
     }
 
     if (this.runner) {

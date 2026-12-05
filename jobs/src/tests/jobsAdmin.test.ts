@@ -18,6 +18,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import supertest from "supertest";
 
+import {defineJob} from "../defineJob";
 import {JobsApp} from "../jobsApp";
 import {getJobsService} from "../jobsService";
 import {Job} from "../models/job";
@@ -526,6 +527,28 @@ describe("jobs admin routes", () => {
 
     const retryRow = await Job.findExactlyOne({_id: response.body.data._id});
     assert.deepEqual(retryRow.payload, {token: "raw-value"});
+  });
+
+  it("retry does not copy uniqueActive and the detail hides the raw unique key", async (): Promise<void> => {
+    const job = defineJob<{email: string}>({
+      handler: async () => {},
+      name: "retry-unique",
+      unique: {for: "10m", key: (p) => p.email},
+    });
+    const jobsApp = new JobsApp();
+    jobsApp.define(job);
+    const app = buildLegacyAuthApp(jobsApp);
+    const admin = await authAsUser(app, "admin");
+    const original = await job.dispatch({email: "a@example.com"});
+    await Job.updateOne({_id: original._id}, {$set: {status: "dead"}});
+
+    const detail = await admin.get(`/jobs/${String(original._id)}`).expect(200);
+    assert.notInclude(JSON.stringify(detail.body), "a@example.com");
+    assert.match(String(detail.body.data.uniqueKey), /^[0-9a-f]{64}$/);
+
+    const response = await admin.post(`/jobs/${String(original._id)}/retry`).expect(200);
+    const retried = await Job.findById(response.body.data._id).lean();
+    assert.isNotTrue(retried?.uniqueActive);
   });
 
   it("treats q as a literal regex and rejects oversized queries", async (): Promise<void> => {

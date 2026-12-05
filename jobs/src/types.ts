@@ -47,6 +47,7 @@ export interface EnqueueJobParams {
   scheduleId?: string;
   /** Applied by uniqueness handling in a later task. */
   session?: ClientSession;
+  /** Blocks a second job of this name with the same key for `forMs`; the key is stored hashed. */
   unique?: {forMs: number; key: string};
 }
 

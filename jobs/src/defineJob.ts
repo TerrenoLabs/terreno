@@ -25,6 +25,8 @@ export interface DefineJobParams<P extends object> {
   retry?: {backoff?: Duration | Duration[]; maxAttempts?: number; maxBackoff?: Duration};
   schedule?: JobScheduleDefinition;
   timeout?: Duration;
+  /** Blocks a second dispatch with the same key for this long, or until the first job finishes. */
+  unique?: {for: Duration; key: (payload: P) => string};
 }
 
 export interface TerrenoJob<P extends object> {
@@ -64,6 +66,7 @@ const toBackoffSchedule = (schedule: Duration[]): number[] => {
 };
 
 export const defineJob = <P extends object>(params: DefineJobParams<P>): TerrenoJob<P> => {
+  const uniqueForMs = params.unique ? parseDuration(params.unique.for) : undefined;
   const {backoff, maxAttempts, maxBackoff} = params.retry ?? {};
   const definition: JobDefinition = {
     handler: params.handler as JobDefinition["handler"],
@@ -102,6 +105,9 @@ export const defineJob = <P extends object>(params: DefineJobParams<P>): Terreno
         priority: opts?.priority,
         queue: opts?.queue,
         runAt,
+        ...(params.unique && uniqueForMs !== undefined
+          ? {unique: {forMs: uniqueForMs, key: params.unique.key(payload)}}
+          : {}),
       });
     },
     name: params.name,

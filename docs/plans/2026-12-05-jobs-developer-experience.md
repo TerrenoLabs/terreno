@@ -408,7 +408,7 @@ suites:
     call `startWorker()`, so their existing tests must stay green. Add one case to
     `jobsLease.test.ts`: 2 concurrent long handlers both keep their leases.
   - Test skills: terreno-backend-tests
-- [ ] **T7** — Add uniqueness for a time window
+- [x] **T7** — Add uniqueness for a time window
   - Depends on: T5
   - Why ordered: reads the unique fields; both write `jobsService.ts`, `defineJob.ts` and `jobsAdmin.test.ts`
   - Files: jobs/src/jobsService.ts, jobs/src/models/job.ts, jobs/src/defineJob.ts, jobs/src/tests/jobsUnique.test.ts, jobs/src/tests/jobsAdmin.test.ts

@@ -3,12 +3,27 @@ import type mongoose from "mongoose";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
-import type {HarnessCommitWriter, HarnessMessageDocument} from "../types/harness";
-import type {GptHistoryPrompt} from "../types/index";
+import type {HarnessCommitWriter, HarnessFilePart, HarnessMessageDocument} from "../types/harness";
+import type {GptHistoryPrompt, MessageContentPart} from "../types/index";
 
 /** The concatenated text parts of a message; other parts (tool calls, boundaries) add none. */
 const textOf = (message: HarnessMessageDocument): string =>
   message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
+
+/** The history content part for an attachment: an image, or a file with its filename. */
+const contentPartOf = (part: HarnessFilePart): MessageContentPart => {
+  const mimeType = part.mediaType;
+  const stored = {...(part.gcsKey ? {gcsKey: part.gcsKey} : {}), url: part.url ?? ""};
+  if (mimeType?.startsWith("image/")) {
+    return {...stored, mimeType, type: "image"};
+  }
+  return {
+    ...stored,
+    ...(part.filename ? {filename: part.filename} : {}),
+    mimeType: mimeType ?? "application/octet-stream",
+    type: "file",
+  };
+};
 
 interface ProjectOptions {
   messages: ReadonlyArray<HarnessMessageDocument>;
@@ -26,7 +41,14 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
   for (const message of [...messages].sort((a, b) => a.seq - b.seq)) {
     const text = textOf(message);
     if (message.role === "user" && text) {
-      rows.push({text, type: "user"});
+      const files = message.parts.filter((part) => part.type === "file");
+      rows.push({
+        text,
+        type: "user",
+        ...(files.length > 0
+          ? {content: [{text, type: "text" as const}, ...files.map(contentPartOf)]}
+          : {}),
+      });
       continue;
     }
     if (message.role === "tool") {

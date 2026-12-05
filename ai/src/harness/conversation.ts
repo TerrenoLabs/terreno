@@ -6,6 +6,7 @@ import type {
   HarnessAgentDefinition,
   HarnessConversationDocument,
   HarnessExtensionDefinition,
+  HarnessFilePart,
   HarnessMessageDocument,
   HarnessModelRef,
   HarnessSendOptions,
@@ -135,12 +136,14 @@ const assertSubmission = ({content, requestId}: HarnessSubmitOptions): void => {
  * it removes. Throws `LostClaimSignal` when another writer changed the conversation first.
  */
 const startTurnRecords = async ({
+  attachments = [],
   content,
   context,
   conversation,
   isQueued,
   requestId,
 }: {
+  attachments?: HarnessFilePart[];
   content: string;
   context: TurnStartContext;
   conversation: HarnessConversationDocument;
@@ -180,7 +183,7 @@ const startTurnRecords = async ({
         messages: [
           {
             conversationId,
-            parts: [{text: content, type: "text"}],
+            parts: [{text: content, type: "text"}, ...attachments],
             requestId,
             role: HARNESS_MESSAGE_ROLES.user,
             seq: claimed.seq,
@@ -460,7 +463,7 @@ export class HarnessConversationHandle {
    */
   async submit(options: HarnessSubmitOptions): Promise<HarnessTaskDocument> {
     assertSubmission(options);
-    const {content, requestId} = options;
+    const {attachments, content, requestId} = options;
     const {models, wake} = this.context;
     const conversationId = this.document._id;
     const findRepeat = (): Promise<HarnessTaskDocument | null> =>
@@ -485,6 +488,7 @@ export class HarnessConversationHandle {
       }
       try {
         const task = await startTurnRecords({
+          attachments,
           content,
           context: this.context,
           conversation,

@@ -819,7 +819,7 @@ const claimPendingAsk = async ({
  * Reject attachment URLs that only exist on the client (blob:, file:, content:, ph:, ...).
  * They cannot be read by the model provider or reloaded from history later.
  */
-const validateAttachments = (attachments: unknown): ChatAttachment[] => {
+export const validateAttachments = (attachments: unknown): ChatAttachment[] => {
   if (attachments === undefined || attachments === null) {
     return [];
   }
@@ -858,7 +858,7 @@ const decodeDataUrl = (url: string): {buffer: Buffer; mimeType?: string} | undef
 };
 
 /** Build model and history content parts, uploading data: attachments when storage is configured. */
-const buildAttachmentParts = async ({
+export const buildAttachmentParts = async ({
   attachments,
   fileStorageService,
   userId,

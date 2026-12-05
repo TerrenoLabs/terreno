@@ -29,6 +29,7 @@ import type {
   HarnessConversationDocument,
   HarnessConversationToolSource,
   HarnessExtensionDefinition,
+  HarnessFilePart,
   HarnessHookApi,
   HarnessMessageDocument,
   HarnessMessagePart,
@@ -224,6 +225,31 @@ const markUnansweredToolCallsAborted = async ({
   await models.message.updateMany({_id: {$in: orphanIds}}, {$set: {aborted: true}});
 };
 
+/** A user message: plain text, or text plus the images and files attached to it. */
+const userMessageOf = (parts: ReadonlyArray<HarnessMessagePart>): ModelMessage => {
+  const files = parts.filter(
+    (part): part is HarnessFilePart => part.type === "file" && !!(part.data ?? part.url)
+  );
+  if (files.length === 0) {
+    return {content: textOf(parts), role: "user"};
+  }
+  return {
+    content: [
+      {text: textOf(parts), type: "text"},
+      ...files.map((file) => {
+        const source = (file.data ?? file.url) as string;
+        return {
+          data: source.startsWith("data:") ? source : new URL(source),
+          ...(file.filename ? {filename: file.filename} : {}),
+          mediaType: file.mediaType ?? "application/octet-stream",
+          type: "file" as const,
+        };
+      }),
+    ],
+    role: "user",
+  };
+};
+
 /** Convert the stored transcript to AI SDK messages. Aborted (partial) messages are skipped. */
 const toModelMessages = (
   history: ReadonlyArray<Pick<HarnessMessageDocument, "aborted" | "parts" | "role">>
@@ -240,7 +266,7 @@ const toModelMessages = (
         boundary.kind === "reset" ? "Handoff note:" : "Summary of the earlier conversation:";
       messages.push({content: `${label}\n${boundary.text}`, role: "user"});
     } else if (message.role === HARNESS_MESSAGE_ROLES.user) {
-      messages.push({content: textOf(message.parts), role: "user"});
+      messages.push(userMessageOf(message.parts));
     } else if (message.role === HARNESS_MESSAGE_ROLES.system) {
       messages.push({content: textOf(message.parts), role: "system"});
     } else if (message.role === HARNESS_MESSAGE_ROLES.assistant) {

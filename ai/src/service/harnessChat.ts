@@ -11,15 +11,18 @@ import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
 import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
-import {GPT_CHAT_AGENT_NAME, HARNESS_EVENT_TYPES} from "../types/harness";
+import {GPT_CHAT_AGENT_NAME, HARNESS_EVENT_TYPES, type HarnessFilePart} from "../types/harness";
 import {
+  buildAttachmentParts,
   type ChatTurnEvent,
   type ChatTurnSink,
   generateTitle,
   loadHistory,
   resolveAiService,
   saveTitle,
+  validateAttachments,
 } from "./chatTurn";
+import {assertFileUploadsEnabled} from "./fileUploadsGate";
 
 export {GPT_CHAT_AGENT_NAME};
 
@@ -240,13 +243,17 @@ const resolveChat = async ({
   return {conversation, historyId: created._id, isNew: true};
 };
 
+const hasAttachments = (body: Record<string, unknown>): boolean =>
+  Array.isArray(body.attachments) && body.attachments.length > 0;
+
 const assertSupportedBody = (body: Record<string, unknown>): string => {
+  if (body.askResponse !== undefined && hasAttachments(body)) {
+    throw new APIError({status: 400, title: "attachments cannot be sent with askResponse"});
+  }
   if (typeof body.prompt !== "string" || !body.prompt.trim()) {
     throw new APIError({status: 400, title: "prompt is required"});
   }
-  const unsupported = ["askResponse", "attachments", "interrupt"].filter(
-    (field) => body[field] !== undefined
-  );
+  const unsupported = ["askResponse", "interrupt"].filter((field) => body[field] !== undefined);
   if (unsupported.length > 0) {
     throw new APIError({
       detail: `${unsupported.join(", ")} not supported on the durable engine yet.`,
@@ -255,6 +262,51 @@ const assertSupportedBody = (body: Record<string, unknown>): string => {
     });
   }
   return body.prompt;
+};
+
+/**
+ * The turn's attachments as harness file parts. Rejects them when uploads are off or a URL
+ * is client-only, and uploads `data:` attachments when storage is configured, before any
+ * history or conversation exists.
+ */
+const prepareAttachments = async ({
+  body,
+  options,
+  req,
+  userId,
+}: {
+  body: Record<string, unknown>;
+  options: GptRouteOptions;
+  req: express.Request;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<HarnessFilePart[]> => {
+  if (!hasAttachments(body)) {
+    return [];
+  }
+  await assertFileUploadsEnabled(req, options.fileUploadsEnabled);
+  const {modelParts, storedParts} = await buildAttachmentParts({
+    attachments: validateAttachments(body.attachments),
+    fileStorageService: options.fileStorageService,
+    userId,
+  });
+  return storedParts.flatMap((part, index): HarnessFilePart[] => {
+    if (part.type === "text") {
+      return [];
+    }
+    const sent = modelParts[index];
+    const original = sent && "url" in sent && sent.url !== part.url ? sent.url : undefined;
+    const mediaType = part.mimeType ?? (part.type === "image" ? "image/*" : undefined);
+    return [
+      {
+        ...("filename" in part && part.filename ? {filename: part.filename} : {}),
+        ...(original?.startsWith("data:") ? {data: original} : {}),
+        ...(part.gcsKey ? {gcsKey: part.gcsKey} : {}),
+        ...(mediaType ? {mediaType} : {}),
+        type: "file",
+        url: part.url,
+      },
+    ];
+  });
 };
 
 /** The text of the turn's assistant messages, which is what the history's reply row holds. */
@@ -297,6 +349,7 @@ export const runHarnessChatTurn = async ({
   const prompt = assertSupportedBody(body);
   const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
   const aiService = resolveAiService(req, options, body.model as string | undefined);
+  const attachments = await prepareAttachments({body, options, req, userId});
   const {conversation, historyId, isNew} = await resolveChat({body, options, userId});
   const conversationId = conversation.document._id;
   const historyIdText = String(historyId);
@@ -306,7 +359,7 @@ export const runHarnessChatTurn = async ({
   sink.open();
   let turnTaskId: string;
   try {
-    const turn = await conversation.submit({content: prompt, requestId});
+    const turn = await conversation.submit({attachments, content: prompt, requestId});
     turnTaskId = String(turn._id);
   } catch (error: unknown) {
     if (isNew) {

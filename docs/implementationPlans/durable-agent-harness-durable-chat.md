@@ -174,7 +174,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
   - Cases: the model calls a host tool → frames toolCall, toolResult, text, done in that order, and 4 projected rows; a tool throws → `toolResult` with the error, the turn continues; a fake MCP tool is callable; an image tool output → `{image}` frame with its url; lease expiry during a `never` tool → the model receives the interruption error and so does the client; `harness` + only `createRequestTools` → startup throws `harness-request-tools-unsupported`; user-scoped tool from `createConversationTools` (returns the owner's id) → after a lease expiry and a new harness instance, the resumed turn's tool sees the same `userId`.
   - Skills: terreno-backend-api
 
-- [ ] **T4** — Attachments and file uploads
+- [x] **T4** — Attachments and file uploads
   - Depends on: T3
   - Files: ai/src/service/harnessChat.ts, ai/src/service/harnessChatAttachments.test.ts, ai/src/types/harness.ts, ai/src/harness/agentLoop.ts
   - Build: `file` and `image` message part types in `HarnessMessagePart` (rendered to the model as AI SDK file/image parts). `attachments[]` become user-message parts; `data:` URLs go through `fileStorageService` as today.

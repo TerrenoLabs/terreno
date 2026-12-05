@@ -906,6 +906,11 @@ export interface HarnessSystemPromptPart {
 
 /** An attachment on a user message: an image or a file, by url and/or durable storage key. */
 export interface HarnessFilePart {
+  /**
+   * The attachment as a `data:` URL when it was also uploaded (`url`/`gcsKey`): the model reads
+   * this, since a storage url may need a signature the provider does not have.
+   */
+  data?: string;
   filename?: string;
   gcsKey?: string;
   mediaType?: string;
@@ -1052,6 +1057,8 @@ export interface HarnessTurnResult {
 }
 
 export interface HarnessSubmitOptions {
+  /** Images and files that join the user message beside its text (`submit` only). */
+  attachments?: HarnessFilePart[];
   content: string;
   /** Idempotency key: a repeated submit returns the turn task it started. */
   requestId: string;

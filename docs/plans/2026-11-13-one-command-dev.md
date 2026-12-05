@@ -133,7 +133,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
 
 ## Tasks
 
-- [ ] **T1** — Add `terreno dev` to run the backend and web app in one terminal
+- [x] **T1** — Add `terreno dev` to run the backend and web app in one terminal
   - Depends on: none
   - Files: cli/src/commands/dev.ts, cli/src/commands/dev.test.ts, cli/src/dev/processes.ts, cli/src/dev/envFile.ts, cli/src/runCli.ts, cli/src/help.ts, docs/reference/cli.md, changelog/unreleased/terreno-dev-command.md
   - Criteria:
@@ -160,8 +160,9 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests (CLI tests follow `cli/src/commands.test.ts`: `runCli` with an injected `CliIo`)
   - Docs: `docs/reference/cli.md` gains a `dev` section.
 
-- [ ] **T2** — Start a persistent replica-set Mongo from `terreno dev` when none is reachable
-  - Depends on: T1, T6 (T6 also writes `cli/package.json`)
+- [x] **T2** — Start a persistent replica-set Mongo from `terreno dev` when none is reachable
+  - Depends on: T1, T6
+  - Ordering note: T6 also writes `cli/package.json`
   - Files: cli/src/dev/mongo.ts, cli/src/dev/mongo.test.ts, cli/src/commands/dev.ts, cli/src/commands/dev.test.ts, cli/src/help.ts, cli/package.json, cli/e2e/devSmoke.ts, example-backend/package.json, .gitignore, docs/reference/cli.md, docs/testing/e2e/cli.md, docs/testing/e2e.md
   - Criteria:
     - `terreno dev` resolves the Mongo URI from `process.env.MONGO_URI`, else `backend/.env`, else `mongodb://127.0.0.1:27017/<backend dir's parent name, hyphens to underscores>?replicaSet=rs0`, and classifies what is listening as `replicaSet`, `standalone`, `unreachable` or `wrongSetName`. Verified by unit tests against in-memory Mongo servers.
@@ -188,7 +189,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests, terreno-test-setup (in-memory Mongo from `@terreno/test`)
   - Docs: `docs/reference/cli.md` (`dev` flags `--data-dir`, messages), `docs/testing/e2e/cli.md` and the package table in `docs/testing/e2e.md` (new `dev:smoke`).
 
-- [ ] **T3** — Seed a database that `terreno dev` manages, once
+- [x] **T3** — Seed a database that `terreno dev` manages, once
   - Depends on: T2
   - Files: cli/src/commands/dev.ts, cli/src/commands/dev.test.ts, cli/src/help.ts, cli/e2e/devSmoke.ts, docs/reference/cli.md
   - Criteria:
@@ -214,7 +215,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests
   - Docs: `docs/reference/cli.md` notes that a loopback address can be a tunnel to a shared database, and that `--seed` writes users with a known password to whatever is there.
 
-- [ ] **T4** — Report a non-replica-set Mongo and every missing Better Auth variable in one message
+- [x] **T4** — Report a non-replica-set Mongo and every missing Better Auth variable in one message
   - Depends on: none
   - Files: api/src/mongoDiagnosis.ts, api/src/mongoDiagnosis.test.ts, api/src/terrenoApp.ts, api/src/terrenoApp.test.ts, api/src/betterAuthSetup.ts, api/src/betterAuthSetup.test.ts, api/src/index.ts, docs/reference/api.md, docs/reference/environment-variables.md, docs/explanation/deployment-baseline.md, changelog/unreleased/startup-diagnosis.md
   - Criteria:
@@ -238,7 +239,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests
   - Docs: `docs/reference/api.md` (two new exports), `docs/reference/environment-variables.md` (Better Auth error), `docs/explanation/deployment-baseline.md` (what the message means). The URL is a constant `DEPLOYMENT_BASELINE_URL` defined in `api/src/mongoDiagnosis.ts`, the same GitHub URL the scaffold links to today.
 
-- [ ] **T5** — Explain a failed Mongo connection in the example backend
+- [x] **T5** — Explain a failed Mongo connection in the example backend
   - Depends on: T4
   - Files: example-backend/src/utils/database.ts, example-backend/src/utils/database.test.ts, example-backend/README.md
   - Criteria:
@@ -253,7 +254,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Blast radius: none (log text only)
   - Test skills: terreno-backend-tests
 
-- [ ] **T6** — Release `@terreno/cli` in lockstep and resolve every `workspace:*` dependency at publish
+- [x] **T6** — Release `@terreno/cli` in lockstep and resolve every `workspace:*` dependency at publish
   - Depends on: none
   - Files: .circleci/continue-config.yml, scripts/ci/prepare-package-publish.mjs, scripts/ci/prepare-package-publish.test.ts, scripts/ci/publish-lockstep-packages.test.ts, scripts/check-license-coverage/lib.ts, syncdb/LICENSE, syncdb/package.json (`files`), .github/workflows/publish-on-tag.yml, cli/package.json, cli/README.md, README.md, CHANGELOG.md (lockstep list line only), docs/how-to/release-automation.md, docs/explanation/versioning-policy.md, changelog/unreleased/cli-lockstep-release.md
   - Criteria:
@@ -278,8 +279,9 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: none specific (plain `bun test` under `scripts/ci/`, as the neighbouring tests)
   - Docs: `docs/how-to/release-automation.md` (CircleCI is the release path; the lockstep set is derived), `docs/explanation/versioning-policy.md` and `README.md` package lists.
 
-- [ ] **T7** — Start the example stack with `bun run dev` at the monorepo root
-  - Depends on: T3, T8 (T8 also writes the root `package.json`; no other relationship)
+- [x] **T7** — Start the example stack with `bun run dev` at the monorepo root
+  - Depends on: T3, T8
+  - Ordering note: T8 also writes the root `package.json`; no other relationship
   - Files: package.json (scripts), cli/e2e/devSmoke.ts, CONTRIBUTING.md, .rulesync/rules/00-root.md (then `bun run rules:sync` output: AGENTS.md, CLAUDE.md and generated copies), docs/how-to/run-tests-locally.md, changelog/unreleased/monorepo-dev-command.md
   - Criteria:
     - The root `dev` script is `bun cli/dist/bin.js dev --backend example-backend --frontend example-frontend`. Verified by a test that reads root `package.json`.
@@ -295,8 +297,9 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: none specific
   - Docs: `CONTRIBUTING.md`, root rule source in `.rulesync/rules/`, `docs/how-to/run-tests-locally.md`. Tutorial and quickstart prose belong to `docs-match-the-code`.
 
-- [ ] **T8** — Generate the scaffold backend from typechecked, linted source files
-  - Depends on: T6 (both write `.circleci/continue-config.yml`; no other relationship)
+- [x] **T8** — Generate the scaffold backend from typechecked, linted source files
+  - Depends on: T6
+  - Ordering note: both write `.circleci/continue-config.yml`; no other relationship
   - Files: create-terreno-app/template/backend/** (new private workspace package named `@terreno-template-app/backend`, so the app-name token turns it into `@<app>/backend`), create-terreno-app/scripts/buildTemplate.ts, create-terreno-app/src/template.ts, create-terreno-app/src/generate.ts, create-terreno-app/src/__tests__/generate.test.ts, create-terreno-app/src/__tests__/template.test.ts, create-terreno-app/src/__tests__/generatedApp.compile.test.ts, create-terreno-app/package.json, create-terreno-app/.gitignore, .gitignore, package.json (workspaces: both `create-terreno-app/template/backend` and `create-terreno-app/template/frontend` are added here, so T9 does not write the root manifest), knip.jsonc, .dependency-cruiser config and baseline, .circleci/continue-config.yml (path filter for `run-create-terreno-app`), scripts/ci/prepush (path map), docs/reference/create-terreno-app.md, docs/explanation/static-analysis.md, changelog/unreleased/scaffold-template-source.md
   - Criteria:
     - Every file the generator writes under `backend/` comes from a file of the same relative path under `create-terreno-app/template/backend/`; `generate.ts` holds no backend source as a template literal. Verified by `template.test.ts` (output paths under `backend/` equal the template's tracked files, minus `node_modules`, `dist` and `bun.lock`).
@@ -321,7 +324,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests
   - Docs: `docs/reference/create-terreno-app.md` (how the template is built and how to change it), `docs/explanation/static-analysis.md` (template packages are covered).
 
-- [ ] **T9** — Generate the scaffold frontend from typechecked, linted source files
+- [x] **T9** — Generate the scaffold frontend from typechecked, linted source files
   - Depends on: T8
   - Files: create-terreno-app/template/frontend/** (new private workspace package named `@terreno-template-app/frontend`), create-terreno-app/template/root/** (README.md, CLAUDE.md, .cursorrules, .gitignore, Dockerfile, .dockerignore, MCP config, CI workflows), create-terreno-app/scripts/buildTemplate.ts, create-terreno-app/src/generate.ts, create-terreno-app/src/__tests__/generate.test.ts, create-terreno-app/src/__tests__/template.test.ts, create-terreno-app/src/__tests__/generatedApp.compile.test.ts, knip.jsonc, docs/reference/create-terreno-app.md
   - Criteria:
@@ -345,7 +348,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-frontend-tests
   - Docs: `docs/reference/create-terreno-app.md`.
 
-- [ ] **T10** — Ship a synced `Todo` model and route in the scaffold backend
+- [x] **T10** — Ship a synced `Todo` model and route in the scaffold backend
   - Depends on: T8, T4
   - Files: create-terreno-app/template/backend/src/models/todo.ts, create-terreno-app/template/backend/src/types/models/todoTypes.ts, create-terreno-app/template/backend/src/api/todos.ts, create-terreno-app/template/backend/src/api/todos.test.ts, create-terreno-app/template/backend/src/models/modelPlugins.ts, create-terreno-app/template/backend/src/server.ts, create-terreno-app/template/backend/src/scripts/seed.ts, create-terreno-app/template/backend/src/utils/database.ts, create-terreno-app/template/backend/bunfig.toml and test preload, create-terreno-app/template/backend/package.json
   - Criteria:
@@ -371,8 +374,9 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests, terreno-test-setup, mongoose-schema-safety
   - Docs: none here; T12 and T13 update the scaffold README and CLAUDE.md once the full shape exists.
 
-- [ ] **T11** — List, add, complete and delete todos through SyncDB in the scaffold frontend
-  - Depends on: T9, T10, T3 (its browser proof starts the template packages with `terreno dev`)
+- [x] **T11** — List, add, complete and delete todos through SyncDB in the scaffold frontend
+  - Depends on: T9, T10, T3
+  - Ordering note: its browser proof starts the template packages with `terreno dev`
   - Files: create-terreno-app/package.json (`e2e:template` script), docs/testing/e2e/create-terreno-app.md, create-terreno-app/template/frontend/app/(tabs)/index.tsx, create-terreno-app/template/frontend/app/(tabs)/index.test.tsx, create-terreno-app/template/frontend/store/syncdb.ts, create-terreno-app/template/frontend/store/syncDbSdk.ts (generated, committed), create-terreno-app/template/frontend/store/apiSdk.ts (regenerated), create-terreno-app/template/frontend/package.json (`sync-sdk` script), create-terreno-app/template/frontend/e2e/todos.spec.ts, create-terreno-app/template/frontend/e2e/helpers/login.ts, create-terreno-app/template/frontend/playwright.config.ts, create-terreno-app/template/frontend test preload
   - Criteria:
     - The home tab is a Todos screen: a text field and Add button, a list of the user's todos with a checkbox each and a delete button, an empty state, and a loading state. Data comes from `useQuery` / `useMutate` on the `todos` collection. Verified by a render test.
@@ -394,8 +398,9 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-frontend-tests, terreno-test-setup, terreno-ui, terreno-data-fetching
   - Docs: none here (see T13).
 
-- [ ] **T12** — Generate the scaffold without the `Todo` example with `--minimal`
-  - Depends on: T11, T3 (T1–T3 also write `cli/src/help.ts` and `docs/reference/cli.md`)
+- [x] **T12** — Generate the scaffold without the `Todo` example with `--minimal`
+  - Depends on: T11, T3
+  - Ordering note: T1–T3 also write `cli/src/help.ts` and `docs/reference/cli.md`
   - Files: create-terreno-app/src/generate.ts, create-terreno-app/src/template.ts, create-terreno-app/src/writeScaffold.ts, create-terreno-app/src/cli.ts, create-terreno-app/scripts/buildTemplate.ts, create-terreno-app/template/example.json (the list of Todo-only files), create-terreno-app/template/backend/src/server.ts, create-terreno-app/template/backend/src/scripts/seed.ts, create-terreno-app/template/frontend/store/syncdb.ts, create-terreno-app/src/__tests__/generate.test.ts, create-terreno-app/src/__tests__/cli.test.ts, create-terreno-app/src/__tests__/generatedApp.compile.test.ts, cli/src/commands/bootstrap.ts, cli/src/commands.test.ts, cli/src/help.ts, create-terreno-app/README.md, docs/reference/create-terreno-app.md, docs/reference/cli.md
   - Criteria:
     - `create-terreno-app my-app --minimal` and `terreno bootstrap app --minimal` write the scaffold without any Todo file, with `SYNC_COLLECTIONS` empty, no `sync-sdk` script, and the home tab showing the welcome text the scaffold has today. Verified by `generate.test.ts`.
@@ -415,7 +420,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests
   - Docs: `create-terreno-app/README.md`, `docs/reference/create-terreno-app.md`, `docs/reference/cli.md` (`--minimal`).
 
-- [ ] **T13** — Give the scaffold a root `bun run dev` and install dependencies on create
+- [x] **T13** — Give the scaffold a root `bun run dev` and install dependencies on create
   - Depends on: T3, T6, T12
   - Files: create-terreno-app/template/root/package.json, create-terreno-app/template/root/README.md, create-terreno-app/template/root/CLAUDE.md, create-terreno-app/template/root/.cursorrules, create-terreno-app/template/root/.gitignore, create-terreno-app/src/writeScaffold.ts, create-terreno-app/src/cli.ts, create-terreno-app/src/install.ts, create-terreno-app/src/__tests__/cli.test.ts, create-terreno-app/src/__tests__/generate.test.ts, create-terreno-app/e2e/smoke.ts, cli/src/linkTerreno.ts, cli/src/linkTerreno.test.ts, mcp-server/src/bootstrap.ts (the bootstrap prompt's command list), mcp-server tests for that prompt, create-terreno-app/README.md, docs/reference/create-terreno-app.md, docs/how-to/create-a-terreno-app.md, docs/testing/e2e/create-terreno-app.md, changelog/unreleased/scaffold-one-command-dev.md
   - Criteria:
@@ -442,7 +447,7 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
   - Test skills: terreno-backend-tests
   - Docs: listed in Files. The tutorial (`docs/tutorials/getting-started.md`) and README quickstart are `docs-match-the-code`'s; this task changes only the commands in the how-to that would otherwise be wrong.
 
-- [ ] **T14** — Prove a generated app reaches a synced todo with two commands
+- [x] **T14** — Prove a generated app reaches a synced todo with two commands
   - Depends on: T13
   - Files: scripts/ci/check-bootstrap-app.sh, .github/workflows/bootstrap-app-check.yml, scripts/ci/prepush (path map: template and `cli/src/dev/**` changes trigger the check), docs/testing/e2e/create-terreno-app.md, docs/testing/e2e.md
   - Criteria:
@@ -515,5 +520,5 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
 
 ## Sign-off
 
-Status: approved 2026-11-13
+Status: complete — delivered in #1780
 Cut: 2 rounds (fresh subagent each), 23 findings: 20 fixed, 3 moved to questions or expansions, 0 rebutted. Round 1: 11 findings, 1 blocking (the backend `dev` scripts hardcode `PORT=4000`, so port overrides were ignored: fixed in T2 and T8); Q1 raised to fundamental; the manual macOS regression case became a macOS runner job. Round 2: 12 findings, 3 blocking (T7 and T9 both wrote the root manifest; `--data-dir` was undefined and the seed marker sat outside it; the template package name could not produce `@<app>/backend`), all fixed; Windows support and seeding an unmanaged local Mongo moved to Q9 and Q10. Not checked by cut and still unverified: npm registry state for `@terreno/cli` (first step of T6), Bun accepting workspaces nested inside the `create-terreno-app` workspace (T8 finds out; the fallback is Q8's other option), and `MongoBinary.getPath()` plus `replSetInitiate` under Bun in the CLI process (T2; fallback in Assumptions).

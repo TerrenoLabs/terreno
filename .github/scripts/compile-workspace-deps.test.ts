@@ -1,6 +1,6 @@
 import {describe, it} from "bun:test";
 import {createRequire} from "node:module";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -37,6 +37,24 @@ describe("compileCommandForDir", () => {
     assert.equal(
       compileCommandForDir(join(thisDir, "../../admin-spa")),
       "bun tsc -p tsconfig.server.json"
+    );
+  });
+
+  it("builds the template JSON before compiling a package with scripts/buildTemplate.ts", (): void => {
+    const dir = mkdtempSync(join(tmpdir(), "compile-workspace-deps-"));
+    try {
+      mkdirSync(join(dir, "scripts"));
+      writeFileSync(join(dir, "scripts", "buildTemplate.ts"), "");
+      assert.equal(compileCommandForDir(dir), "bun scripts/buildTemplate.ts && bun tsc");
+    } finally {
+      rmSync(dir, {force: true, recursive: true});
+    }
+  });
+
+  it("compiles create-terreno-app after building its template", (): void => {
+    assert.equal(
+      compileCommandForDir(join(thisDir, "../../create-terreno-app")),
+      "bun scripts/buildTemplate.ts && bun tsc"
     );
   });
 });

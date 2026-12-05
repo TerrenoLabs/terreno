@@ -197,18 +197,20 @@ export const createBetterAuth = (options: CreateBetterAuthOptions): BetterAuthIn
   const {config, mongoClient} = options;
 
   const secret = config.secret || process.env.BETTER_AUTH_SECRET;
-  if (!secret) {
-    throw new APIError({
-      status: 500,
-      title: "BETTER_AUTH_SECRET must be set in env or config.secret must be provided.",
-    });
-  }
-
   const baseURL = config.baseURL || process.env.BETTER_AUTH_URL;
-  if (!baseURL) {
+  if (!secret || !baseURL) {
+    const missing = [!secret && "BETTER_AUTH_SECRET", !baseURL && "BETTER_AUTH_URL"].filter(
+      Boolean
+    );
+    const fix =
+      !secret && !baseURL
+        ? "config.secret and config.baseURL"
+        : !secret
+          ? "config.secret"
+          : "config.baseURL";
     throw new APIError({
       status: 500,
-      title: "BETTER_AUTH_URL must be set in env or config.baseURL must be provided.",
+      title: `${missing.join(" and ")} must be set in env (or pass ${fix}).`,
     });
   }
 

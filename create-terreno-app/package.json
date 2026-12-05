@@ -55,10 +55,11 @@
     "url": "git+ssh://git@github.com/TerrenoLabs/terreno.git"
   },
   "scripts": {
-    "compile": "tsc",
+    "compile": "bun scripts/buildTemplate.ts && tsc",
     "compile:watch": "tsc -w",
-    "lint": "biome check src/ e2e/",
-    "lint:fix": "biome check --write src/ e2e/",
+    "e2e:template": "bun e2e/template.ts",
+    "lint": "biome check src/ e2e/ scripts/",
+    "lint:fix": "biome check --write src/ e2e/ scripts/",
     "smoke": "bun e2e/smoke.ts",
     "test": "bun run compile && bun ../scripts/test-shards.ts -- src/",
     "test:agent": "AGENT=1 bun ../scripts/test-shards.ts -- --only-failures src/",

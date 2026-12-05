@@ -13,6 +13,8 @@ export interface WriteScaffoldArgs extends BootstrapArgs {
   parentDir?: string;
   /** Write the backend-only MCP server scaffold instead of the full app. */
   mcp?: boolean;
+  /** Whether the caller installs dependencies after writing; shapes the next steps. */
+  noInstall?: boolean;
 }
 
 export interface WriteScaffoldResult {
@@ -36,6 +38,10 @@ export interface ParsedCliArgs {
   /** Write the backend-only MCP server scaffold instead of the full app. */
   mcp: boolean;
   mcpServerUrl?: string;
+  /** Omit the `Todo` example from the full app scaffold. */
+  minimal: boolean;
+  /** Skip `bun install` after writing the files. */
+  noInstall: boolean;
   yes: boolean;
 }
 
@@ -90,20 +96,23 @@ export const resolveScaffoldTarget = (args: {
   return {parentDir, targetPath};
 };
 
-export const formatNextSteps = (targetPath: string): string[] => {
-  const quotedTargetPath = quoteShellArgument(targetPath);
-  return [
-    `cd ${quotedTargetPath}/backend && bun install`,
-    `cd ${quotedTargetPath}/frontend && bun install`,
-    "# Start MongoDB as a replica set (required for sync/realtime)",
-    `cd ${quotedTargetPath}/backend && bun run seed`,
-    `cd ${quotedTargetPath}/backend && bun run dev`,
-    "# In another terminal, with the backend still running:",
-    `cd ${quotedTargetPath}/frontend && bun run sdk`,
-    `cd ${quotedTargetPath}/frontend && bun run web`,
-    "# Open http://localhost:8082 and sign in as test@example.com / testpassword123",
-  ];
-};
+/** Directories `bun install` runs in, relative to the app root: the root, then each app. */
+export const INSTALL_DIRECTORIES = [".", "backend", "frontend"] as const;
+
+/** Next steps for the full app: `bun run dev`, preceded by the installs when they were skipped. */
+export const formatDevNextSteps = ({
+  appName,
+  installed,
+}: {
+  appName: string;
+  installed: boolean;
+}): string[] => [
+  `cd ${quoteShellArgument(appName)}`,
+  ...(installed
+    ? []
+    : ["bun install", "(cd backend && bun install)", "(cd frontend && bun install)"]),
+  "bun run dev",
+];
 
 export const formatMcpNextSteps = (targetPath: string): string[] => {
   const quotedTargetPath = quoteShellArgument(targetPath);
@@ -131,6 +140,8 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
   let appName: string | undefined;
   let expo = false;
   let mcp = false;
+  let minimal = false;
+  let noInstall = false;
   let yes = false;
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -143,6 +154,16 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
 
     if (token === "--mcp") {
       mcp = true;
+      continue;
+    }
+
+    if (token === "--minimal") {
+      minimal = true;
+      continue;
+    }
+
+    if (token === "--no-install") {
+      noInstall = true;
       continue;
     }
 
@@ -213,6 +234,8 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
     expoPlatforms: expoFlags.platforms,
     mcp,
     mcpServerUrl: values.get("--mcp-server-url"),
+    minimal,
+    noInstall,
     yes,
   };
 };
@@ -251,7 +274,7 @@ export const writeScaffold = (args: WriteScaffoldArgs): WriteScaffoldResult => {
   };
   const files = args.mcp
     ? generateMcpServerFiles(sharedArgs)
-    : generateAllFiles({...sharedArgs, bundleId: args.bundleId});
+    : generateAllFiles({...sharedArgs, bundleId: args.bundleId, minimal: args.minimal});
 
   for (const file of files) {
     const filePath = resolve(targetPath, file.path);
@@ -261,7 +284,9 @@ export const writeScaffold = (args: WriteScaffoldArgs): WriteScaffoldResult => {
 
   return {
     exitCode: 0,
-    nextSteps: args.mcp ? formatMcpNextSteps(targetPath) : formatNextSteps(targetPath),
+    nextSteps: args.mcp
+      ? formatMcpNextSteps(targetPath)
+      : formatDevNextSteps({appName: args.appName, installed: !args.noInstall}),
     success: true,
     targetPath,
   };

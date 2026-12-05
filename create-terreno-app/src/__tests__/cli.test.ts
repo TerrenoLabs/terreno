@@ -17,7 +17,6 @@ import {isEntryPoint, runCli} from "../cli.js";
 import {quoteShellArgument} from "../shell.js";
 import {
   deriveDisplayName,
-  formatNextSteps,
   isTargetEmptyEnough,
   parseCliArgs,
   writeScaffold,
@@ -178,27 +177,6 @@ describe("writeScaffold", () => {
     }
   });
 
-  test("formatNextSteps includes install, seed, sdk, and web commands", () => {
-    const steps = formatNextSteps("/tmp/my-app");
-    const joined = steps.join("\n");
-    assert.include(joined, "bun install");
-    assert.include(joined, "bun run seed");
-    assert.include(joined, "bun run sdk");
-    assert.include(joined, "bun run web");
-  });
-
-  test("formatNextSteps seeds before starting the long-running backend", () => {
-    const steps = formatNextSteps("/tmp/my-app");
-    const seedIndex = steps.findIndex((step) => step.includes("bun run seed"));
-    const devIndex = steps.findIndex((step) => step.includes("bun run dev"));
-    const sdkIndex = steps.findIndex((step) => step.includes("bun run sdk"));
-    assert.isAtLeast(seedIndex, 0);
-    assert.isAtLeast(devIndex, 0);
-    assert.isBelow(seedIndex, devIndex);
-    assert.isBelow(devIndex, sdkIndex);
-    assert.include(steps.join("\n"), "In another terminal");
-  });
-
   test("rejects an invalid appName without writing files", () => {
     const parentDir = mkdtempSync(join(tmpdir(), "create-terreno-app-escape-"));
     try {
@@ -263,7 +241,7 @@ describe("runCli", () => {
     const parentDir = mkdtempSync(join(tmpdir(), "create-terreno-app-runcli-"));
     try {
       const result = runCli({
-        argv: ["runcli-app", "--yes"],
+        argv: ["runcli-app", "--yes", "--no-install"],
         cwd: parentDir,
       });
       assert.isTrue(result.success);
@@ -280,7 +258,7 @@ describe("runCli", () => {
     const lines: string[] = [];
     try {
       const result = runCli({
-        argv: ["expo-app", "--yes", "--expo", "--bundle-id", "com.example.expoapp"],
+        argv: ["expo-app", "--yes", "--no-install", "--expo", "--bundle-id", "com.example.expoapp"],
         cwd: parentDir,
         expoOptions: {
           hasToken: true,
@@ -313,7 +291,7 @@ describe("runCli", () => {
     const errors: string[] = [];
     try {
       const result = runCli({
-        argv: ["expo-app", "--yes", "--expo"],
+        argv: ["expo-app", "--yes", "--no-install", "--expo"],
         cwd: parentDir,
         expoOptions: {
           hasToken: true,
@@ -349,7 +327,7 @@ describe("runCli", () => {
       mkdirSync(targetPath, {recursive: true});
       writeFileSync(join(targetPath, "blocker.txt"), "stay", "utf8");
       const result = runCli({
-        argv: ["my-app", "--display-name", "My App"],
+        argv: ["my-app", "--display-name", "My App", "--no-install"],
         cwd: parentDir,
       });
       assert.isFalse(result.success);
@@ -367,15 +345,13 @@ describe("create-terreno-app bin", () => {
     const parentDir = mkdtempSync(join(tmpdir(), "create-terreno-app-cli-"));
     try {
       const {exitCode, stdout, stderr} = await runCliProcess(
-        ["my-app", "--display-name", "My App"],
+        ["my-app", "--display-name", "My App", "--no-install"],
         parentDir
       );
 
       assert.equal(exitCode, 0, stderr);
       assert.include(stdout, "bun install");
-      assert.include(stdout, "bun run seed");
-      assert.include(stdout, "bun run sdk");
-      assert.include(stdout, "bun run web");
+      assert.include(stdout, "bun run dev");
       assert.isTrue(existsSync(join(parentDir, "my-app/backend/package.json")));
       assert.isTrue(existsSync(join(parentDir, "my-app/frontend/package.json")));
       assert.isFalse(existsSync(join(parentDir, "my-app/backend/node_modules")));
@@ -388,7 +364,10 @@ describe("create-terreno-app bin", () => {
   test("--yes succeeds without --display-name", async () => {
     const parentDir = mkdtempSync(join(tmpdir(), "create-terreno-app-yes-"));
     try {
-      const {exitCode, stderr} = await runCliProcess(["billing-app", "--yes"], parentDir);
+      const {exitCode, stderr} = await runCliProcess(
+        ["billing-app", "--yes", "--no-install"],
+        parentDir
+      );
       assert.equal(exitCode, 0, stderr);
       assert.isTrue(existsSync(join(parentDir, "billing-app/backend/package.json")));
     } finally {
@@ -470,7 +449,7 @@ describe("create-terreno-app bin", () => {
       mkdirSync(join(targetPath, ".git"), {recursive: true});
       writeFileSync(join(targetPath, ".gitignore"), "local-only\n", "utf8");
       const {exitCode, stderr} = await runCliProcess(
-        ["my-app", "--display-name", "My App"],
+        ["my-app", "--display-name", "My App", "--no-install"],
         parentDir
       );
       assert.equal(exitCode, 0, stderr);

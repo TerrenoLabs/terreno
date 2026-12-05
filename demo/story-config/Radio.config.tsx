@@ -24,7 +24,12 @@ export const RadioConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Selected: {render: () => <RadioSelected />},
+    Selected: {
+      interactions: [
+        {action: "expectText", value: "Selected only"},
+      ],
+      render: () => <RadioSelected />,
+    },
   },
   usage: {
     do: ["Prefer RadioField when the control needs a label and group semantics."],

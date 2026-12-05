@@ -64,7 +64,19 @@ export const CheckBoxConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    Sizes: {render: CheckboxSizes},
-    Colors: {render: CheckboxColors},
+    Sizes: {
+      interactions: [
+        {action: "expectText", value: "Small"},
+        {action: "expectText", value: "Medium"},
+      ],
+      render: CheckboxSizes,
+    },
+    Colors: {
+      interactions: [
+        {action: "expectText", value: "Default"},
+        {action: "expectText", value: "Accent"},
+      ],
+      render: CheckboxColors,
+    },
   },
 };

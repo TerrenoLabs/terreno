@@ -1,6 +1,8 @@
 import {Box, Button, Card, Heading, Text, ThemeProvider} from "@terreno/ui";
 import type React from "react";
 
+import {assetUri} from "./assetUri";
+
 const darkPrimitives = {
   neutral000: "#1C1C1C",
   neutral050: "#353535",
@@ -18,7 +20,9 @@ const darkPrimitives = {
   primary500: "#40B8E0",
 };
 
-const SAMPLE_IMAGE = "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80";
+// Bundled with the demo (assets/blocks/ATTRIBUTION.md), so stories and snapshots never wait on
+// the network.
+const SAMPLE_IMAGE = assetUri(require("../assets/blocks/dinner-table.jpg")) ?? "";
 
 export const CardDemo = () => {
   return (
@@ -164,10 +168,10 @@ export const DisplaySizes = (): React.ReactElement => {
           buttonOnClick={() => console.info("clicked")}
           buttonText="Explore"
           description="Large cards lay out horizontally on desktop with the image or header on the left."
-          imageAlt="Mountain landscape"
+          imageAlt="A dinner table set for a roast"
           imageUri={SAMPLE_IMAGE}
           size="large"
-          title="Mountain Vista"
+          title="Sunday Table"
           variant="display"
         />
       </Box>
@@ -177,10 +181,10 @@ export const DisplaySizes = (): React.ReactElement => {
           buttonOnClick={() => console.info("clicked")}
           buttonText="Explore"
           description="Default cards use the same horizontal layout as large on desktop."
-          imageAlt="Mountain landscape"
+          imageAlt="A dinner table set for a roast"
           imageUri={SAMPLE_IMAGE}
           size="default"
-          title="Mountain Vista"
+          title="Sunday Table"
           variant="display"
         />
       </Box>
@@ -191,10 +195,10 @@ export const DisplaySizes = (): React.ReactElement => {
             buttonOnClick={() => console.info("clicked")}
             buttonText="Explore"
             description="Small cards are always vertical with a fixed-height image area."
-            imageAlt="Mountain landscape"
+            imageAlt="A dinner table set for a roast"
             imageUri={SAMPLE_IMAGE}
             size="small"
-            title="Mountain Vista"
+            title="Sunday Table"
             variant="display"
           />
         </Box>
@@ -244,9 +248,9 @@ export const WithImage = (): React.ReactElement => {
           buttonOnClick={() => console.info("clicked")}
           buttonText="Explore"
           description="On desktop, the image sits inside the card's 32px padding. On mobile it is edge-to-edge."
-          imageAlt="Mountain landscape"
+          imageAlt="A dinner table set for a roast"
           imageUri={SAMPLE_IMAGE}
-          title="Mountain Vista"
+          title="Sunday Table"
           variant="display"
         />
       </Box>
@@ -256,9 +260,9 @@ export const WithImage = (): React.ReactElement => {
             buttonOnClick={() => console.info("clicked")}
             buttonText="Explore"
             description="On desktop, the image sits inside the card's 32px padding. On mobile it is edge-to-edge."
-            imageAlt="Mountain landscape"
+            imageAlt="A dinner table set for a roast"
             imageUri={SAMPLE_IMAGE}
-            title="Mountain Vista"
+            title="Sunday Table"
             variant="display"
           />
         </Box>

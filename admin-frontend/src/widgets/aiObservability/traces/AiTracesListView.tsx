@@ -81,6 +81,11 @@ const ADDITIONAL_FILTERS: DataTableColumnFilter[] = [
     })),
   },
   {field: TRACE_FILTER_FIELDS.hasComment, kind: "boolean", label: "Has comment"},
+  // Each range takes a min, a max, or both, so one side gives "more than" or "less than".
+  {field: TRACE_FILTER_FIELDS.cost, kind: "numberRange", label: "Cost (USD)"},
+  {field: TRACE_FILTER_FIELDS.latencyMs, kind: "numberRange", label: "Latency (ms)"},
+  {field: TRACE_FILTER_FIELDS.inputTokens, kind: "numberRange", label: "Input tokens"},
+  {field: TRACE_FILTER_FIELDS.outputTokens, kind: "numberRange", label: "Output tokens"},
 ];
 
 /** Two-line cells (name plus steps and user) need more than the default 54px row. */

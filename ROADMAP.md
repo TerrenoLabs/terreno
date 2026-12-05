@@ -2,7 +2,7 @@
 
 > **Generated** from the [Terreno Roadmap](https://github.com/orgs/TerrenoLabs/projects/1) GitHub Project. The board is the source of
 > truth; this file is refreshed by CI. **Target** versions are directional — no calendar
-> dates are promised. Last updated: 2026-11-30T22:46:54.948Z.
+> dates are promised. Last updated: 2026-12-04T14:14:23.099Z.
 
 Discuss priorities in [GitHub Discussions](https://github.com/TerrenoLabs/terreno/discussions).
 See [roadmap process](docs/explanation/roadmap-process.md) for how work is triaged.
@@ -33,7 +33,7 @@ See [roadmap process](docs/explanation/roadmap-process.md) for how work is triag
 ### ai
 
 - [AI observability in production: live evals, alerts, threads, CI suites, prompt optimizer](https://github.com/TerrenoLabs/terreno/issues/1593) (Feature, Planned) — IP: [ai-observability-production-loop](docs/implementationPlans/ai-observability-production-loop.md) · Tasks: [ai-observability-production-loop](docs/tasks/ai-observability-production-loop.md)
-- [Durable agent harness (@terreno/ai/harness)](https://github.com/TerrenoLabs/terreno/issues/1503) (Feature, In progress) — IP: [durable-agent-harness](docs/implementationPlans/durable-agent-harness.md) · Tasks: [durable-agent-harness](docs/tasks/durable-agent-harness.md)
+- [Durable agent harness (@terreno/ai/harness)](https://github.com/TerrenoLabs/terreno/issues/1503) (Feature, In Progress) — IP: [durable-agent-harness](docs/implementationPlans/durable-agent-harness.md) · Tasks: [durable-agent-harness](docs/tasks/durable-agent-harness.md)
 
 ### docs
 

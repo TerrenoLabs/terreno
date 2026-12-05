@@ -388,6 +388,27 @@ export const redactSecrets = (text: string, secrets: (string | undefined)[]): st
     .filter((secret): secret is string => typeof secret === "string" && secret.length >= 8)
     .reduce((result, secret) => result.split(secret).join("[redacted]"), text);
 
+/**
+ * The GitHub `owner/repo` this job runs for. CircleCI's `CIRCLE_PROJECT_USERNAME` and
+ * `CIRCLE_PROJECT_REPONAME` name the CircleCI organization and project, which need not match
+ * GitHub, so the PR URL (or `GITHUB_REPOSITORY`) decides, with this repository as the default.
+ */
+export const githubRepository = (
+  env: Record<string, string | undefined>
+): {owner: string; repo: string} => {
+  const fromPullRequest = /github\.com\/([^/]+)\/([^/]+)\/pull\//.exec(
+    env.CIRCLE_PULL_REQUEST ?? ""
+  );
+  if (fromPullRequest) {
+    return {owner: fromPullRequest[1], repo: fromPullRequest[2]};
+  }
+  const fromActions = /^([^/\s]+)\/([^/\s]+)$/.exec(env.GITHUB_REPOSITORY ?? "");
+  if (fromActions) {
+    return {owner: fromActions[1], repo: fromActions[2]};
+  }
+  return {owner: "TerrenoLabs", repo: "terreno"};
+};
+
 /** The agent's environment: only the allowlisted variables, so GitHub tokens never reach it. */
 export const agentEnvironment = (env: Record<string, string | undefined>): Record<string, string> =>
   Object.fromEntries(

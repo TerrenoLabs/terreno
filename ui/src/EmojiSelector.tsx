@@ -440,6 +440,7 @@ const EmojiSelector = (props: EmojiSelectorProps) => {
         ) : (
           <View style={styles.loader} {...other}>
             <ActivityIndicator
+              accessibilityLabel="Loading"
               color={Platform.OS === "android" ? theme : "#000000"}
               size={"large"}
             />

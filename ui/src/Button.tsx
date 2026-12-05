@@ -97,6 +97,7 @@ const ButtonVisual: React.FC<ButtonVisualProps> = ({
   isLoading,
   onPress,
   pressAnimation = DEFAULT_BUTTON_PRESS_ANIMATION,
+  pressed,
   size = "default",
   state = "default",
   testID,
@@ -169,6 +170,13 @@ const ButtonVisual: React.FC<ButtonVisualProps> = ({
     isPressDisabled ? Pressable : PRESSABLE_BY_ANIMATION[pressAnimation]
   ) as React.ComponentType<ButtonPressableProps>;
   const pressableInteractionProps = isPressDisabled ? {disabled: true} : {enabled: true};
+  const pressedProps = pressed === undefined ? undefined : {"aria-pressed": pressed};
+  // Native screen readers read `accessibilityState`, not `aria-pressed`. `selected` is the closest
+  // native state for a toggle; on web it would render an invalid `aria-selected` on a button.
+  const accessibilityState =
+    pressed !== undefined && isNative()
+      ? {disabled: isPressDisabled, selected: pressed}
+      : {disabled: isPressDisabled};
   // `maxWidth` lets a button in a row fit the row instead of its one-line label. The fixed `sm`
   // height would clip a wrapped second line, so a wrapping `sm` button grows from 28px instead.
   const wrapBoxStyle: ViewStyle | undefined = wrapText
@@ -191,7 +199,8 @@ const ButtonVisual: React.FC<ButtonVisualProps> = ({
       }
       accessibilityLabel={accessibilityLabel ?? text}
       accessibilityRole="button"
-      accessibilityState={{disabled: isPressDisabled}}
+      accessibilityState={accessibilityState}
+      {...pressedProps}
       {...pressableInteractionProps}
       onPress={onPress}
       style={{
@@ -238,13 +247,17 @@ const ButtonVisual: React.FC<ButtonVisualProps> = ({
         </View>
         {isLoading && (
           <Box marginLeft={2}>
-            <ActivityIndicator color={color} size="small" />
+            <ActivityIndicator accessibilityLabel="Loading" color={color} size="small" />
           </Box>
         )}
       </View>
       {children}
     </PressableComponent>
   );
+};
+
+const isPromiseLike = (value: void | Promise<void>): value is Promise<void> => {
+  return typeof (value as Promise<void> | undefined)?.then === "function";
 };
 
 const PlainButton: React.FC<ButtonProps> = (props) => {
@@ -264,10 +277,15 @@ const PlainButton: React.FC<ButtonProps> = (props) => {
     if (!isMountedRef.current) {
       return;
     }
-    setIsHandlingPress(true);
 
     try {
-      await onClick();
+      const pending = onClick();
+      // Only an async handler shows the loading state. Entering it swaps the pressable, which
+      // remounts the element and drops keyboard focus, so a synchronous handler skips it.
+      if (isPromiseLike(pending)) {
+        setIsHandlingPress(true);
+        await pending;
+      }
     } catch (error) {
       if (isMountedRef.current) {
         setIsHandlingPress(false);

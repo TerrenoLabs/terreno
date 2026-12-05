@@ -26,6 +26,7 @@ Canonical copy, language rules, and the Django/Rails comparison:
 - **[How-to guides](how-to/)** — Problem-oriented, practical steps
 - **[Reference](reference/)** — Technical reference for APIs and packages
 - **[Explanation](explanation/)** — Concepts and context
+- **[Features](features/)** — Catalog of shipped product features, one page each, linking to the docs above
 - **[Implementation Plans](implementationPlans/)** — Forward-looking plans for major features
 
 ## Packages

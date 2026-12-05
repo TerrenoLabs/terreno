@@ -58,6 +58,5 @@ or a model call fails.
 ## Models in the example chat
 
 The example's chat model picker lists Gemini 4 Neon, Gemini 4 Argon and Nano Banana 2.1 in
-its fallback set; that set is used when the backend cannot reach Google's live model list. With
-a Gemini API key, the chat's `generate_image` tool draws with Nano Banana 2.1. With Vertex, it
-keeps using `gemini-3-pro-image` (Nano Banana Pro).
+its fallback set; that set is used when the backend cannot reach Google's live model list. The
+chat's `generate_image` tool is unchanged: it draws with `gemini-3-pro-image` (Nano Banana Pro).

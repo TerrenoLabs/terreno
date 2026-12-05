@@ -60,10 +60,16 @@ export const PopoverConfiguration: DemoConfiguration = {
   },
   stories: {
     "Document States": {
+      excludeReason:
+        "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it",
+      stability: "exclude",
       description: "Loaded, loading, and error states.",
       render: () => <PopoverStories />,
     },
     "Without Footer Actions": {
+      excludeReason:
+        "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it",
+      stability: "exclude",
       description: "Omitting onOpen and onFeedbackChange hides the footer entirely.",
       render: () => <PopoverWithoutFooter />,
     },

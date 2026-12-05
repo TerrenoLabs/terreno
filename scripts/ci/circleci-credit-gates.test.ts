@@ -82,6 +82,7 @@ describe("CircleCI credit gates", () => {
     assert.match(command, /repos\/\$\{repository\}\/pulls\/\$\{pr\}/);
     for (const jobName of [
       "deploy-demo-preview",
+      "deploy-demo-major-preview",
       "deploy-frontend-preview",
       "deploy-docs-preview",
       "gcp-cd-preview",

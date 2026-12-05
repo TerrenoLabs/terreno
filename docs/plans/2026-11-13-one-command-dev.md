@@ -520,5 +520,5 @@ components (`Page`, `Box`, `TextField`, `Button`, `CheckBox`, `Text`).
 
 ## Sign-off
 
-Status: approved 2026-11-13
+Status: complete — delivered in #1780
 Cut: 2 rounds (fresh subagent each), 23 findings: 20 fixed, 3 moved to questions or expansions, 0 rebutted. Round 1: 11 findings, 1 blocking (the backend `dev` scripts hardcode `PORT=4000`, so port overrides were ignored: fixed in T2 and T8); Q1 raised to fundamental; the manual macOS regression case became a macOS runner job. Round 2: 12 findings, 3 blocking (T7 and T9 both wrote the root manifest; `--data-dir` was undefined and the seed marker sat outside it; the template package name could not produce `@<app>/backend`), all fixed; Windows support and seeding an unmanaged local Mongo moved to Q9 and Q10. Not checked by cut and still unverified: npm registry state for `@terreno/cli` (first step of T6), Bun accepting workspaces nested inside the `create-terreno-app` workspace (T8 finds out; the fallback is Q8's other option), and `MongoBinary.getPath()` plus `replSetInitiate` under Bun in the CLI process (T2; fallback in Assumptions).

@@ -1,3 +1,4 @@
+import BottomSheet, {BottomSheetView} from "@expo/ui/community/bottom-sheet";
 import {
   forwardRef,
   type MutableRefObject,
@@ -9,12 +10,11 @@ import {
   useRef,
   useState,
 } from "react";
-import {Animated, Platform} from "react-native";
-import {Modalize} from "react-native-modalize";
+import {Platform} from "react-native";
 
 import {Box} from "./Box";
 import {Modal} from "./Modal";
-import {Portal} from "./PortalHost";
+import {useTheme} from "./Theme";
 
 export interface SimpleContentHandle {
   close: () => void;
@@ -49,8 +49,8 @@ interface Props {
 }
 
 export const SimpleContent = forwardRef<SimpleContentHandle, Props>((props, ref) => {
-  const modalizeRef = useRef<SimpleContentHandle | null>(null);
-  const animated = useRef(new Animated.Value(0)).current;
+  const sheetRef = useRef<BottomSheet | null>(null);
+  const {theme} = useTheme();
   const [webVisible, setWebVisible] = useState(false);
   const isWeb = Platform.OS === "web";
 
@@ -59,7 +59,7 @@ export const SimpleContent = forwardRef<SimpleContentHandle, Props>((props, ref)
       setWebVisible(true);
       return;
     }
-    modalizeRef.current?.open();
+    sheetRef.current?.snapToIndex(0);
   }, [isWeb]);
 
   const closeSheet = useCallback((): void => {
@@ -67,7 +67,7 @@ export const SimpleContent = forwardRef<SimpleContentHandle, Props>((props, ref)
       setWebVisible(false);
       return;
     }
-    modalizeRef.current?.close();
+    sheetRef.current?.close();
   }, [isWeb]);
 
   useImperativeHandle(ref, () => ({
@@ -83,20 +83,17 @@ export const SimpleContent = forwardRef<SimpleContentHandle, Props>((props, ref)
     );
   }
 
+  // Native platforms present a SwiftUI sheet (iOS) or Material 3 ModalBottomSheet (Android)
+  // sized to the content; it starts closed and opens through the forwarded handle.
   return (
-    <Portal>
-      <Modalize
-        adjustToContentHeight
-        panGestureAnimatedValue={animated}
-        ref={modalizeRef}
-        scrollViewProps={{
-          showsVerticalScrollIndicator: false,
-          stickyHeaderIndices: [0],
-        }}
-      >
-        {props.children}
-      </Modalize>
-    </Portal>
+    <BottomSheet
+      backgroundStyle={{backgroundColor: theme.surface.base}}
+      enablePanDownToClose
+      index={-1}
+      ref={sheetRef}
+    >
+      <BottomSheetView>{props.children}</BottomSheetView>
+    </BottomSheet>
   );
 });
 

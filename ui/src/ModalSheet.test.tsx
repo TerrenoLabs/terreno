@@ -11,22 +11,23 @@ import * as Utilities from "./Utilities";
 const openMock = mock(() => {});
 const closeMock = mock(() => {});
 
-mock.module("react-native-modalize", () => ({
-  Modalize: forwardRef<React.ElementRef<typeof View>, {children: React.ReactNode}>(
+mock.module("@expo/ui/community/bottom-sheet", () => {
+  const BottomSheet = forwardRef<React.ElementRef<typeof View>, {children: React.ReactNode}>(
     ({children}, ref) => {
-      // The Modalize double exposes only the open/close handle ModalSheet calls.
+      // The BottomSheet double exposes only the snapToIndex/close handle ModalSheet calls.
       useImperativeHandle(
         ref,
-        () => ({close: closeMock, open: openMock}) as unknown as React.ElementRef<typeof View>
+        () =>
+          ({close: closeMock, snapToIndex: openMock}) as unknown as React.ElementRef<typeof View>
       );
-      return (
-        <View ref={ref} testID="modalize">
-          {children}
-        </View>
-      );
+      return <View testID="expo-ui-bottom-sheet">{children}</View>;
     }
-  ),
-}));
+  );
+  return {
+    BottomSheetView: ({children}: {children: React.ReactNode}) => <View>{children}</View>,
+    default: BottomSheet,
+  };
+});
 
 describe("ModalSheet", () => {
   it("renders correctly with children", () => {
@@ -68,7 +69,7 @@ describe("ModalSheet", () => {
     );
     sheetRef.current?.open();
     sheetRef.current?.close();
-    expect(openMock).toHaveBeenCalled();
+    expect(openMock).toHaveBeenCalledWith(0);
     expect(closeMock).toHaveBeenCalled();
   });
 
@@ -126,13 +127,13 @@ describe("ModalSheet on web", () => {
     globalScope.HTMLElement = originalHTMLElement;
   });
 
-  it("renders a hidden Modal instead of Modalize", () => {
+  it("renders a hidden Modal instead of the native bottom sheet", () => {
     const {queryByTestId, UNSAFE_getAllByType} = renderWithTheme(
       <SimpleContent>
         <Text>Web body</Text>
       </SimpleContent>
     );
-    assert.isNull(queryByTestId("modalize"));
+    assert.isNull(queryByTestId("expo-ui-bottom-sheet"));
     const modals = UNSAFE_getAllByType(RNModal);
     assert.lengthOf(modals, 1);
     assert.isFalse(modals[0].props.visible);

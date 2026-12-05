@@ -11,7 +11,7 @@ export const SimpleContentConfiguration: DemoConfiguration = {
   demo: () => <SimpleContentDemo />,
   demoOptions: {size: "lg"},
   description:
-    "Public ModalSheet export wrapping Modalize. Open and dismiss from the default demo.",
+    "Public ModalSheet export: a native Expo UI bottom sheet on iOS and Android, a Modal on web. Open and dismiss from the default demo.",
   interfaceName: "SimpleContentProps",
   name: "SimpleContent",
   props: {},

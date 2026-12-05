@@ -466,14 +466,16 @@ suites:
     `mongoose.connection.transaction(...)`, with a stub push runner and with
     `InlineRunner`
   - Interface:
-    - `afterCommit(session, fn)` is an internal helper. It queues `fn` against the
-      session's current transaction number. The first time it sees a session, it wraps
-      that instance's `commitTransaction`. Once the original resolves, it runs the
-      queued callbacks for the committed transaction number only. Callbacks queued
-      under an earlier, aborted attempt are dropped, and `abortTransaction` drops
-      the queue too. The driver's `withTransaction`, which Mongoose's
-      `connection.transaction` uses, commits through the session's public
-      `commitTransaction`, so the wrapper sees every commit.
+    - `afterCommit(session, fn)` is an internal helper. The first time it sees a session,
+      it wraps three of that instance's methods:
+      - `startTransaction` clears the queue, so callbacks from an earlier aborted attempt
+        are dropped.
+      - `abortTransaction` clears the queue.
+      - `commitTransaction` runs the queued callbacks once the original resolves.
+    - This holds for driver `mongodb` 7.2.0, the version the repo installs. Its
+      `withTransaction`, which Mongoose's `connection.transaction` uses, starts each
+      attempt with `startTransaction` and commits through the public
+      `this.commitTransaction()` (`node_modules/mongodb/lib/sessions.js:608`).
     - The ALS switch lives in `api/src/bulkTransaction.ts`.
   - Cases:
     - **Rollback.** Inside `connection.transaction`, dispatch with the session, then
@@ -601,11 +603,15 @@ suites:
   `docs/reference/jobs.md`, so updating it per task would force a strict order on all 13
   tasks. CLAUDE.md asks for docs "in the same slice", and the slice is this IP's single
   PR. So Roast does not fail T0–T10 for missing docs; Roast and Brew check them at T11
-  (Q8).
+  (D5).
 - No data migration is needed. Legacy rows have no `queue` or `priority`. The `default`
   claim filter matches a missing `queue`. A missing `priority` sorts last under the
   descending sort, so legacy rows run after rows with an explicit priority. They drain
   shortly after deploy, so this is accepted and documented rather than backfilled.
+- The T8 after-commit hook relies on the driver calling the session's public
+  `startTransaction` and `commitTransaction`. This was checked against `mongodb` 7.2.0.
+  Mongoose 8 apps use driver 6.x, which follows the same convenient-transactions spec
+  but was not checked here. T8 records the 6.x check in its commit message.
 - The new indexes come from Mongoose `autoIndex` or the T11 rollout step. Building them on
   a large unretained collection is the Elephant.
 - `unique.key` gets the raw payload, so the docs use `p.user._id.toString()`. They don't
@@ -623,10 +629,8 @@ suites:
 | Q2 | What happens when a hydrated document has been deleted? | Throw `JobModelNotFoundError` and take the normal retry path, so the job ends `dead`. | It's visible in the admin DLQ and needs no executor change | A Laravel-style `deleteWhenMissingModels` (silently complete) adds an executor change to T2 | T2 |
 | Q3 | Which way does priority run? | Higher number runs first, the default is 0, and the range is -100 to 100. | It's what TS developers expect, and it lets you raise or lower priority | Oban-style (0 is highest) flips the sort and the docs | T5, T6, T11 |
 | Q4 | How long does uniqueness hold? | Until the first job leaves in-flight status or the window passes, whichever comes first (Laravel's `ShouldBeUnique` + `uniqueFor`). | It's the common intent: "don't queue another while this one is pending" | Window-only (Oban `period`) also blocks after completion, which changes T7's release rule | T7 |
-| Q5 | How do push runners and `InlineRunner` handle transactions? | Defer `runner.enqueue` until commit, through an in-process after-commit hook on the session. This covers both an explicit `session` and the ALS store. If the dispatch after commit fails, the row stays `pending` and an error is logged. | The request calls waiting for commit a HIPAA correctness fix, and Cloud Tasks is a real production runner (`example-backend/src/jobs/createExampleJobsRuntime.ts`). | Throwing 400 for push runners in a transaction is smaller, but leaves Cloud Tasks apps unfixed. A durable outbox sweeper (X6) also covers a process crash between commit and dispatch, at the cost of about 2 more tasks. | T8 |
 | Q6 | What do push runners do with `queue` and `priority`? | They ignore both and the docs say so. Cloud Tasks and Vercel keep their single configured queue. | Mapping queues to Cloud Tasks queues is separate infrastructure work | Mapping queues per runner adds a config change and tests in both runners (X9) | T11 |
 | Q7 | What does `InlineRunner` do when a handler fails? | `dispatch` resolves, and the row follows normal retry bookkeeping without waiting for a retry. | A thrown error would trigger dispatch compensation and delete the row | Rethrowing to the caller, the way Laravel's `sync` driver does, needs a channel around compensation in T3 | T3 |
-| Q8 | Do docs land per task or in one final task? | One final task (T11), still in the same PR | Every task edits `docs/reference/jobs.md`. Per-task docs would serialize all 13 tasks. | Per-task docs add a docs criterion to every task and a dependency on every earlier task that wrote the reference page | T0–T12 |
 
 ## Expansions (follow up later)
 
@@ -637,7 +641,7 @@ suites:
 | X3 | `terreno_generate_job` MCP/CLI generator | Laravel's `make:job`; the request listed it as "later" | S | T1 |
 | X4 | Admin jobs screen: queue and priority columns, a queue filter, throughput | Laravel Horizon | M | T5 |
 | X5 | Retention / TTL for finished jobs | The Elephant: there is no retention today | S | none |
-| X6 | Durable outbox sweeper, so a crash between commit and push dispatch cannot strand a row | Q5 and the T8 after-commit gap | M | T8 |
+| X6 | Durable outbox sweeper, so a crash between commit and push dispatch cannot strand a row | D3 and the T8 after-commit gap | M | T8 |
 | X8 | Concurrency limits shared across all workers | Oban Pro global limits | M | T6 |
 | X9 | Map named queues to Cloud Tasks / Vercel queues | Q6 | M | T5 |
 | X10 | Encrypted job payloads at rest | Laravel encrypted jobs; matters for HIPAA, though model refs (T2) already keep document bodies out of payloads | M | T2 |
@@ -647,10 +651,13 @@ suites:
 
 | ID | Question asked | Answer | What it changes |
 | --- | --- | --- | --- |
-| D1 | Which tiers does this IP cover? | All four: typed dispatch, inline runner and fake, named queues/priority/concurrency, and windowed uniqueness with transaction-safe dispatch. Middleware, chains, batches and the generator are expansions. | Task list T0–T12 (the per-job timeout from "rules on the job class" is in scope as T12) |
+| D1 | Which tiers does this IP cover? | All four: typed dispatch, inline runner and fake, named queues/priority/concurrency, and windowed uniqueness with transaction-safe dispatch. Middleware, chains, batches and the generator are expansions. | Task list T0–T12 |
 | D2 (durable) | How is windowed uniqueness added? | With new fields (`uniqueKey`, `uniqueUntil`, `uniqueActive`) and their own index. `idempotencyKey` and its permanent unique index are never redefined. | T7, and no production index migration |
+| D3 | Under push runners, how far does after-commit dispatch go? | The in-process hook on the session (T8). A dispatch failure after commit is logged. The durable outbox sweeper stays parked as X6. | T8 |
+| D4 | Is the per-job `timeout` in scope? | Yes, as T12 | T12, T10 |
+| D5 | Do docs land per task or in one final task? | One final task (T11), in the same PR | T11; Roast checks docs at T11 |
 
 ## Sign-off
 
-Status: awaiting sign-off (sent 2026-12-05 via chat)
+Status: approved 2026-12-05
 Cut: 2 rounds, 21 findings: 21 fixed. Round 1: 10, of which 2 were blocking. Round 2: 11, of which 4 were blocking. 0 moved to questions or expansions; 0 rebutted. A docs-timing finding is also kept as Q8.

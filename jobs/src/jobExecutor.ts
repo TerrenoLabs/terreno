@@ -175,6 +175,7 @@ const recordHandlerFailure = async ({
   const runAt = computeRetryRunAt({
     attemptCount: nextAttemptCount,
     backoffMs: job.backoffMs,
+    backoffScheduleMs: job.backoffScheduleMs,
     from: DateTime.utc(),
     maxBackoffMs: job.maxBackoffMs,
   }).toJSDate();

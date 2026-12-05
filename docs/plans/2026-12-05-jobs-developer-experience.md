@@ -513,7 +513,7 @@ suites:
     push-runner apps that dispatch inside bulk transactions: their jobs now go out after
     commit. That is the fix; T11 documents it.
   - Test skills: terreno-backend-tests
-- [ ] **T9** — Use the per-attempt backoff schedule on retry
+- [x] **T9** — Use the per-attempt backoff schedule on retry
   - Depends on: T6
   - Why ordered: both write `jobExecutor.ts`
   - Files: jobs/src/retryBackoff.ts, jobs/src/jobExecutor.ts, jobs/src/tests/jobsRetry.test.ts, jobs/src/tests/retryBackoff.test.ts

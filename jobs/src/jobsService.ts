@@ -1,8 +1,9 @@
 import {createHash} from "node:crypto";
 import {APIError, NotFoundError} from "@terreno/api";
 import {DateTime} from "luxon";
-import mongoose from "mongoose";
+import mongoose, {type ClientSession} from "mongoose";
 import {abortActiveJobExecution} from "./activeJobExecution";
+import {dispatchAfterCommit} from "./afterCommitDispatch";
 import {dispatchJobToRunner} from "./dispatchCompensation";
 import {getDispatchInterceptor} from "./dispatchInterceptor";
 import {Job} from "./models/job";
@@ -23,6 +24,32 @@ const UNKNOWN_JOB_NAME_TITLE = "Unknown job name";
 
 const QUEUE_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const DEFAULT_QUEUE = "default";
+
+/** The session of the surrounding `connection.transaction()` when Mongoose's async local storage is on. */
+const currentTransactionSession = (): ClientSession | undefined => {
+  const storage = (
+    mongoose as unknown as {
+      transactionAsyncLocalStorage?: {getStore(): {session?: ClientSession} | undefined};
+    }
+  ).transactionAsyncLocalStorage;
+  return storage?.getStore()?.session ?? undefined;
+};
+
+const findOneInSession = async (
+  query: Record<string, unknown>,
+  session: ClientSession | undefined
+): Promise<JobDocument | null> => {
+  const rows = await Job.find(query).session(session ?? null);
+  if (rows.length > 1) {
+    throw new APIError({status: 500, title: "findOne query returned multiple documents"});
+  }
+  return rows[0] ?? null;
+};
+
+const isLiveHolder = (holder: JobDocument): boolean =>
+  !TERMINAL_STATUSES.has(holder.status) &&
+  holder.uniqueUntil !== undefined &&
+  holder.uniqueUntil.getTime() > Date.now();
 
 const assertValidQueue = (queue: string): void => {
   if (typeof queue !== "string" || !QUEUE_NAME_PATTERN.test(queue)) {
@@ -205,12 +232,10 @@ export class JobsService {
     const backoffMs = definition.retry?.backoffMs ?? DEFAULT_BACKOFF_MS;
     const maxBackoffMs = definition.retry?.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
     const idempotencyKey = params.idempotencyKey?.trim();
+    const session = params.session ?? currentTransactionSession();
 
     if (idempotencyKey) {
-      const existing = await Job.findOneOrNone({
-        idempotencyKey,
-        name: params.name,
-      });
+      const existing = await findOneInSession({idempotencyKey, name: params.name}, session);
       if (existing) {
         return existing;
       }
@@ -218,6 +243,20 @@ export class JobsService {
 
     const uniqueKey = params.unique ? hashUniqueKey(params.unique.key) : undefined;
     const uniqueForMs = params.unique?.forMs ?? 0;
+
+    // A duplicate-key error aborts a transaction, so inside one the holder is looked up first.
+    if (session && uniqueKey) {
+      const holder = await findOneInSession(
+        {name: params.name, uniqueActive: true, uniqueKey},
+        session
+      );
+      if (holder) {
+        if (isLiveHolder(holder)) {
+          return holder;
+        }
+        await Job.updateOne({_id: holder._id}, {$unset: {uniqueActive: ""}}, {session});
+      }
+    }
 
     const createPayload = {
       attemptCount: 0,
@@ -239,7 +278,7 @@ export class JobsService {
     let job: JobDocument | undefined;
     for (let attempt = 0; attempt < 3 && !job; attempt++) {
       try {
-        job = await Job.create({
+        const doc = {
           ...createPayload,
           ...(uniqueKey
             ? {
@@ -248,7 +287,8 @@ export class JobsService {
                 uniqueUntil: DateTime.utc().plus({milliseconds: uniqueForMs}).toJSDate(),
               }
             : {}),
-        });
+        };
+        job = session ? (await Job.create([doc], {session}))[0] : await Job.create(doc);
       } catch (error: unknown) {
         if (!isDuplicateKeyError(error)) {
           throw error;
@@ -284,7 +324,9 @@ export class JobsService {
       throw new APIError({status: 409, title: "Could not claim unique job"});
     }
 
-    if (this.runner) {
+    if (this.runner && session) {
+      dispatchAfterCommit(session, this.runner, job);
+    } else if (this.runner) {
       await dispatchJobToRunner(this.runner, job);
     }
 

@@ -1,5 +1,6 @@
 import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
+import type {ClientSession} from "mongoose";
 
 import {getDispatchInterceptor, toRecordedOptions} from "./dispatchInterceptor";
 import {type Duration, parseDuration} from "./duration";
@@ -15,6 +16,8 @@ export interface DispatchOptions {
   priority?: number;
   queue?: string;
   runAt?: Date;
+  /** Write the job row in this transaction; the runner is called only after it commits. */
+  session?: ClientSession;
 }
 
 export interface DefineJobParams<P extends object> {
@@ -105,6 +108,7 @@ export const defineJob = <P extends object>(params: DefineJobParams<P>): Terreno
         priority: opts?.priority,
         queue: opts?.queue,
         runAt,
+        session: opts?.session,
         ...(params.unique && uniqueForMs !== undefined
           ? {unique: {forMs: uniqueForMs, key: params.unique.key(payload)}}
           : {}),

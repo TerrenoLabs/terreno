@@ -450,7 +450,7 @@ suites:
     `uniqueActive`. Add a case to `jobsAdmin.test.ts`.
   - Test skills: terreno-backend-tests
   - Supporting skills: mongoose-schema-safety, mongo-index-review
-- [ ] **T8** — Dispatch to the runner only after the transaction commits
+- [x] **T8** — Dispatch to the runner only after the transaction commits
   - Depends on: T0, T7
   - Why ordered: T8 needs T0's replica set to test transactions; T7 and T8 both write `jobsService.ts`
   - Files: jobs/src/jobsService.ts, jobs/src/dispatchCompensation.ts, jobs/src/afterCommit.ts, jobs/src/tests/jobsTransaction.test.ts

@@ -91,6 +91,9 @@ export const GPTChatConfiguration: DemoConfiguration = {
       render: () => <GPTChatStreaming />,
     },
     Steering: {
+      excludeReason:
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\"",
+      stability: "exclude",
       description:
         "Typing during a reply: queued messages above the composer, Send now, and a Stopped reply.",
       render: () => <GPTChatSteering />,

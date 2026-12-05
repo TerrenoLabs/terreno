@@ -492,6 +492,25 @@ export const useDeleteAdminFeatureFlagsByIdMutation = (
     {invalidatesTags: ["featureflags"], ...options}
   );
 
+export type DeleteAdminGptSkillsByIdArgs = string;
+
+export type DeleteAdminGptSkillsByIdRes = null;
+
+export const deleteAdminGptSkillsByIdRequest = (
+  arg: DeleteAdminGptSkillsByIdArgs
+): ApiRequestArgs => ({
+  method: "DELETE",
+  url: `/admin/gpt/skills/${encodeURIComponent(String(arg))}`,
+});
+
+export const useDeleteAdminGptSkillsByIdMutation = (
+  options: UseApiMutationOptions<DeleteAdminGptSkillsByIdArgs, DeleteAdminGptSkillsByIdRes> = {}
+): UseApiMutationResult<DeleteAdminGptSkillsByIdArgs, DeleteAdminGptSkillsByIdRes> =>
+  useApiMutation<DeleteAdminGptSkillsByIdArgs, DeleteAdminGptSkillsByIdRes>(
+    deleteAdminGptSkillsByIdRequest,
+    {invalidatesTags: ["gptskills"], ...options}
+  );
+
 export type DeleteAdminMcpOauthClientsByIdArgs = string;
 
 export type DeleteAdminMcpOauthClientsByIdRes = null;
@@ -757,6 +776,23 @@ export const useDeleteFilesByGcsKeyMutation = (
 ): UseApiMutationResult<DeleteFilesByGcsKeyArgs, DeleteFilesByGcsKeyRes> =>
   useApiMutation<DeleteFilesByGcsKeyArgs, DeleteFilesByGcsKeyRes>(deleteFilesByGcsKeyRequest, {
     invalidatesTags: ["files"],
+    ...options,
+  });
+
+export type DeleteGptSkillsByIdArgs = string;
+
+export type DeleteGptSkillsByIdRes = null;
+
+export const deleteGptSkillsByIdRequest = (arg: DeleteGptSkillsByIdArgs): ApiRequestArgs => ({
+  method: "DELETE",
+  url: `/gpt/skills/${encodeURIComponent(String(arg))}`,
+});
+
+export const useDeleteGptSkillsByIdMutation = (
+  options: UseApiMutationOptions<DeleteGptSkillsByIdArgs, DeleteGptSkillsByIdRes> = {}
+): UseApiMutationResult<DeleteGptSkillsByIdArgs, DeleteGptSkillsByIdRes> =>
+  useApiMutation<DeleteGptSkillsByIdArgs, DeleteGptSkillsByIdRes>(deleteGptSkillsByIdRequest, {
+    invalidatesTags: ["gptskills"],
     ...options,
   });
 
@@ -2417,6 +2453,172 @@ export const useLazyGetAdminFeatureFlagsByIdQuery = (
     ...options,
     providesTags: ["featureflags"],
     toRequest: getAdminFeatureFlagsByIdRequest,
+  });
+
+export type GetAdminGptSkillsArgs = {
+  _id?: {
+    $in?: string[];
+  };
+  q?:
+    | unknown
+    | {
+        $in?: unknown[];
+      };
+  name?:
+    | string
+    | {
+        $in?: string[];
+      };
+  description?:
+    | string
+    | {
+        $in?: string[];
+      };
+  scope?:
+    | ("user" | "global")
+    | {
+        $in?: string[];
+      };
+  enabled?:
+    | boolean
+    | {
+        $in?: boolean[];
+      };
+  updated?:
+    | string
+    | {
+        $gt?: string;
+        $gte?: string;
+        $lt?: string;
+        $lte?: string;
+      };
+  page?: number;
+  sort?: string;
+  limit?: number;
+};
+
+export type GetAdminGptSkillsRes = {
+  data?: {
+    description: string;
+    enabled?: boolean;
+    files?: {
+      filename: string;
+      gcsKey: string;
+      mimeType:
+        | "image/jpeg"
+        | "image/png"
+        | "image/gif"
+        | "image/webp"
+        | "application/pdf"
+        | "text/plain"
+        | "text/csv"
+        | "application/json"
+        | "text/markdown";
+      size: number;
+    }[];
+    instructions: string;
+    name: string;
+    scope?: "user" | "global";
+    userId?: string;
+    _id: string;
+    updated: string;
+    created: string;
+    deleted?: boolean;
+    ownerId?: unknown;
+  }[];
+  limit?: number;
+  more?: boolean;
+  page?: number;
+  total?: number;
+};
+
+export const getAdminGptSkillsRequest = (arg: GetAdminGptSkillsArgs): ApiRequestArgs => ({
+  method: "GET",
+  params: {
+    _id: arg._id,
+    description: arg.description,
+    enabled: arg.enabled,
+    limit: arg.limit,
+    name: arg.name,
+    page: arg.page,
+    q: arg.q,
+    scope: arg.scope,
+    sort: arg.sort,
+    updated: arg.updated,
+  },
+  url: `/admin/gpt/skills/`,
+});
+
+export const useGetAdminGptSkillsQuery = (
+  arg: GetAdminGptSkillsArgs,
+  options: ApiSdkQueryOptions<GetAdminGptSkillsRes> = {}
+): UseApiQueryResult<GetAdminGptSkillsRes> =>
+  useApiQuery<GetAdminGptSkillsRes>(getAdminGptSkillsRequest(arg), {
+    ...options,
+    providesTags: ["gptskills"],
+  });
+
+export const useLazyGetAdminGptSkillsQuery = (
+  options: ApiSdkLazyOptions<GetAdminGptSkillsRes> = {}
+): UseLazyApiQueryResult<GetAdminGptSkillsRes, GetAdminGptSkillsArgs> =>
+  useLazyApiQuery<GetAdminGptSkillsRes, GetAdminGptSkillsArgs>({
+    ...options,
+    providesTags: ["gptskills"],
+    toRequest: getAdminGptSkillsRequest,
+  });
+
+export type GetAdminGptSkillsByIdArgs = string;
+
+export type GetAdminGptSkillsByIdRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const getAdminGptSkillsByIdRequest = (arg: GetAdminGptSkillsByIdArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/admin/gpt/skills/${encodeURIComponent(String(arg))}`,
+});
+
+export const useGetAdminGptSkillsByIdQuery = (
+  arg: GetAdminGptSkillsByIdArgs,
+  options: ApiSdkQueryOptions<GetAdminGptSkillsByIdRes> = {}
+): UseApiQueryResult<GetAdminGptSkillsByIdRes> =>
+  useApiQuery<GetAdminGptSkillsByIdRes>(getAdminGptSkillsByIdRequest(arg), {
+    ...options,
+    providesTags: ["gptskills"],
+  });
+
+export const useLazyGetAdminGptSkillsByIdQuery = (
+  options: ApiSdkLazyOptions<GetAdminGptSkillsByIdRes> = {}
+): UseLazyApiQueryResult<GetAdminGptSkillsByIdRes, GetAdminGptSkillsByIdArgs> =>
+  useLazyApiQuery<GetAdminGptSkillsByIdRes, GetAdminGptSkillsByIdArgs>({
+    ...options,
+    providesTags: ["gptskills"],
+    toRequest: getAdminGptSkillsByIdRequest,
   });
 
 export type GetAdminMcpOauthClientsArgs = {
@@ -5310,6 +5512,148 @@ export const useLazyGetGptDatasetsByIdQuery = (
     toRequest: getGptDatasetsByIdRequest,
   });
 
+export type GetGptSkillsArgs = {
+  _id?: {
+    $in?: string[];
+  };
+  name?:
+    | string
+    | {
+        $in?: string[];
+      };
+  scope?:
+    | ("user" | "global")
+    | {
+        $in?: string[];
+      };
+  enabled?:
+    | boolean
+    | {
+        $in?: boolean[];
+      };
+  page?: number;
+  sort?: string;
+  limit?: number;
+};
+
+export type GetGptSkillsRes = {
+  data?: {
+    description: string;
+    enabled?: boolean;
+    files?: {
+      filename: string;
+      gcsKey: string;
+      mimeType:
+        | "image/jpeg"
+        | "image/png"
+        | "image/gif"
+        | "image/webp"
+        | "application/pdf"
+        | "text/plain"
+        | "text/csv"
+        | "application/json"
+        | "text/markdown";
+      size: number;
+    }[];
+    instructions: string;
+    name: string;
+    scope?: "user" | "global";
+    userId?: string;
+    _id: string;
+    updated: string;
+    created: string;
+    deleted?: boolean;
+    ownerId?: unknown;
+  }[];
+  limit?: number;
+  more?: boolean;
+  page?: number;
+  total?: number;
+};
+
+export const getGptSkillsRequest = (arg: GetGptSkillsArgs): ApiRequestArgs => ({
+  method: "GET",
+  params: {
+    _id: arg._id,
+    enabled: arg.enabled,
+    limit: arg.limit,
+    name: arg.name,
+    page: arg.page,
+    scope: arg.scope,
+    sort: arg.sort,
+  },
+  url: `/gpt/skills/`,
+});
+
+export const useGetGptSkillsQuery = (
+  arg: GetGptSkillsArgs,
+  options: ApiSdkQueryOptions<GetGptSkillsRes> = {}
+): UseApiQueryResult<GetGptSkillsRes> =>
+  useApiQuery<GetGptSkillsRes>(getGptSkillsRequest(arg), {...options, providesTags: ["gptskills"]});
+
+export const useLazyGetGptSkillsQuery = (
+  options: ApiSdkLazyOptions<GetGptSkillsRes> = {}
+): UseLazyApiQueryResult<GetGptSkillsRes, GetGptSkillsArgs> =>
+  useLazyApiQuery<GetGptSkillsRes, GetGptSkillsArgs>({
+    ...options,
+    providesTags: ["gptskills"],
+    toRequest: getGptSkillsRequest,
+  });
+
+export type GetGptSkillsByIdArgs = string;
+
+export type GetGptSkillsByIdRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const getGptSkillsByIdRequest = (arg: GetGptSkillsByIdArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/gpt/skills/${encodeURIComponent(String(arg))}`,
+});
+
+export const useGetGptSkillsByIdQuery = (
+  arg: GetGptSkillsByIdArgs,
+  options: ApiSdkQueryOptions<GetGptSkillsByIdRes> = {}
+): UseApiQueryResult<GetGptSkillsByIdRes> =>
+  useApiQuery<GetGptSkillsByIdRes>(getGptSkillsByIdRequest(arg), {
+    ...options,
+    providesTags: ["gptskills"],
+  });
+
+export const useLazyGetGptSkillsByIdQuery = (
+  options: ApiSdkLazyOptions<GetGptSkillsByIdRes> = {}
+): UseLazyApiQueryResult<GetGptSkillsByIdRes, GetGptSkillsByIdArgs> =>
+  useLazyApiQuery<GetGptSkillsByIdRes, GetGptSkillsByIdArgs>({
+    ...options,
+    providesTags: ["gptskills"],
+    toRequest: getGptSkillsByIdRequest,
+  });
+
 export type GetGptToolsArgs = void;
 
 export type GetGptToolsRes =
@@ -6649,6 +6993,39 @@ export const useGpthistoriesTurnMutation = (
     ...options,
   });
 
+export type GptskillsUploadArgs = void;
+
+export type GptskillsUploadRes = {
+  _id: string;
+  created: string;
+  description: string;
+  enabled: boolean;
+  files: {
+    filename: string;
+    mimeType: string;
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope: "user" | "global";
+  updated: string;
+  userId?: string;
+};
+
+export const gptskillsUploadRequest = (): ApiRequestArgs => ({
+  method: "POST",
+  url: `/gpt/skills/upload`,
+});
+
+/** Create a skill from an uploaded SKILL.md or .zip package */
+export const useGptskillsUploadMutation = (
+  options: UseApiMutationOptions<GptskillsUploadArgs, GptskillsUploadRes> = {}
+): UseApiMutationResult<GptskillsUploadArgs, GptskillsUploadRes> =>
+  useApiMutation<GptskillsUploadArgs, GptskillsUploadRes>(
+    (): ApiRequestArgs => gptskillsUploadRequest(),
+    {invalidatesTags: ["gptskills"], ...options}
+  );
+
 export type HarnessapprovalsApproveArgs = {
   id: string;
   body: {
@@ -7164,6 +7541,83 @@ export const usePatchAdminFeatureFlagsByIdMutation = (
     {invalidatesTags: ["featureflags"], ...options}
   );
 
+export type PatchAdminGptSkillsByIdArgs = {
+  id: string;
+  body: {
+    description?: string;
+    enabled?: boolean;
+    files?: {
+      filename: string;
+      gcsKey: string;
+      mimeType:
+        | "image/jpeg"
+        | "image/png"
+        | "image/gif"
+        | "image/webp"
+        | "application/pdf"
+        | "text/plain"
+        | "text/csv"
+        | "application/json"
+        | "text/markdown";
+      size: number;
+    }[];
+    instructions?: string;
+    name?: string;
+    scope?: "user" | "global";
+    userId?: string;
+    _id?: string;
+    updated?: string;
+    created?: string;
+    deleted?: boolean;
+    ownerId?: unknown;
+  };
+};
+
+export type PatchAdminGptSkillsByIdRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const patchAdminGptSkillsByIdRequest = (
+  arg: PatchAdminGptSkillsByIdArgs
+): ApiRequestArgs => ({
+  body: arg.body,
+  method: "PATCH",
+  url: `/admin/gpt/skills/${encodeURIComponent(String(arg.id))}`,
+});
+
+export const usePatchAdminGptSkillsByIdMutation = (
+  options: UseApiMutationOptions<PatchAdminGptSkillsByIdArgs, PatchAdminGptSkillsByIdRes> = {}
+): UseApiMutationResult<PatchAdminGptSkillsByIdArgs, PatchAdminGptSkillsByIdRes> =>
+  useApiMutation<PatchAdminGptSkillsByIdArgs, PatchAdminGptSkillsByIdRes>(
+    patchAdminGptSkillsByIdRequest,
+    {invalidatesTags: ["gptskills"], ...options}
+  );
+
 export type PatchAdminMcpToolsByIdArgs = {
   id: string;
   body: {
@@ -7626,6 +8080,81 @@ export const usePatchGptHistoriesByIdRatingMutation = (
     patchGptHistoriesByIdRatingRequest,
     {invalidatesTags: ["gpt"], ...options}
   );
+
+export type PatchGptSkillsByIdArgs = {
+  id: string;
+  body: {
+    description?: string;
+    enabled?: boolean;
+    files?: {
+      filename: string;
+      gcsKey: string;
+      mimeType:
+        | "image/jpeg"
+        | "image/png"
+        | "image/gif"
+        | "image/webp"
+        | "application/pdf"
+        | "text/plain"
+        | "text/csv"
+        | "application/json"
+        | "text/markdown";
+      size: number;
+    }[];
+    instructions?: string;
+    name?: string;
+    scope?: "user" | "global";
+    userId?: string;
+    _id?: string;
+    updated?: string;
+    created?: string;
+    deleted?: boolean;
+    ownerId?: unknown;
+  };
+};
+
+export type PatchGptSkillsByIdRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const patchGptSkillsByIdRequest = (arg: PatchGptSkillsByIdArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "PATCH",
+  url: `/gpt/skills/${encodeURIComponent(String(arg.id))}`,
+});
+
+export const usePatchGptSkillsByIdMutation = (
+  options: UseApiMutationOptions<PatchGptSkillsByIdArgs, PatchGptSkillsByIdRes> = {}
+): UseApiMutationResult<PatchGptSkillsByIdArgs, PatchGptSkillsByIdRes> =>
+  useApiMutation<PatchGptSkillsByIdArgs, PatchGptSkillsByIdRes>(patchGptSkillsByIdRequest, {
+    invalidatesTags: ["gptskills"],
+    ...options,
+  });
 
 export type PatchOrgsByIdArgs = {
   id: string;
@@ -8267,6 +8796,108 @@ export const usePostAdminFeatureFlagsBulkPatchMutation = (
 ): UseApiMutationResult<PostAdminFeatureFlagsBulkPatchArgs, PostAdminFeatureFlagsBulkPatchRes> =>
   useApiMutation<PostAdminFeatureFlagsBulkPatchArgs, PostAdminFeatureFlagsBulkPatchRes>(
     postAdminFeatureFlagsBulkPatchRequest,
+    {invalidatesTags: ["admin"], ...options}
+  );
+
+export type PostAdminGptSkillsArgs = {
+  description?: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions?: string;
+  name?: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id?: string;
+  updated?: string;
+  created?: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export type PostAdminGptSkillsRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const postAdminGptSkillsRequest = (arg: PostAdminGptSkillsArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/admin/gpt/skills/`,
+});
+
+export const usePostAdminGptSkillsMutation = (
+  options: UseApiMutationOptions<PostAdminGptSkillsArgs, PostAdminGptSkillsRes> = {}
+): UseApiMutationResult<PostAdminGptSkillsArgs, PostAdminGptSkillsRes> =>
+  useApiMutation<PostAdminGptSkillsArgs, PostAdminGptSkillsRes>(postAdminGptSkillsRequest, {
+    invalidatesTags: ["gptskills"],
+    ...options,
+  });
+
+export type PostAdminGptSkillsBulkPatchArgs = {
+  ids: string[];
+  patch: Record<string, unknown>;
+};
+
+export type PostAdminGptSkillsBulkPatchRes = {
+  failures?: unknown[];
+  updated?: number;
+};
+
+export const postAdminGptSkillsBulkPatchRequest = (
+  arg: PostAdminGptSkillsBulkPatchArgs
+): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/admin/gpt/skills/bulk-patch`,
+});
+
+/** Bulk patch GptSkill documents */
+export const usePostAdminGptSkillsBulkPatchMutation = (
+  options: UseApiMutationOptions<
+    PostAdminGptSkillsBulkPatchArgs,
+    PostAdminGptSkillsBulkPatchRes
+  > = {}
+): UseApiMutationResult<PostAdminGptSkillsBulkPatchArgs, PostAdminGptSkillsBulkPatchRes> =>
+  useApiMutation<PostAdminGptSkillsBulkPatchArgs, PostAdminGptSkillsBulkPatchRes>(
+    postAdminGptSkillsBulkPatchRequest,
     {invalidatesTags: ["admin"], ...options}
   );
 
@@ -9788,6 +10419,78 @@ export const usePostGptRemixMutation = (
 ): UseApiMutationResult<PostGptRemixArgs, PostGptRemixRes> =>
   useApiMutation<PostGptRemixArgs, PostGptRemixRes>(postGptRemixRequest, {
     invalidatesTags: ["gpt"],
+    ...options,
+  });
+
+export type PostGptSkillsArgs = {
+  description?: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions?: string;
+  name?: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id?: string;
+  updated?: string;
+  created?: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export type PostGptSkillsRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const postGptSkillsRequest = (arg: PostGptSkillsArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/gpt/skills/`,
+});
+
+export const usePostGptSkillsMutation = (
+  options: UseApiMutationOptions<PostGptSkillsArgs, PostGptSkillsRes> = {}
+): UseApiMutationResult<PostGptSkillsArgs, PostGptSkillsRes> =>
+  useApiMutation<PostGptSkillsArgs, PostGptSkillsRes>(postGptSkillsRequest, {
+    invalidatesTags: ["gptskills"],
     ...options,
   });
 

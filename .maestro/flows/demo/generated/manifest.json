@@ -1499,6 +1499,15 @@
       "story": "NoHistory"
     },
     {
+      "component": "GPTChat",
+      "flow": "GPTChat/tool-rows.yaml",
+      "golden": "GPTChat/tool-rows.png",
+      "id": "GPTChat / ToolRows",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "ToolRows"
+    },
+    {
       "component": "GPTMemoryModal",
       "flow": "GPTMemoryModal/empty.yaml",
       "golden": "GPTMemoryModal/empty.png",
@@ -3009,6 +3018,33 @@
       ],
       "roleWarnings": [],
       "story": "With Comment"
+    },
+    {
+      "component": "ToggleButton",
+      "flow": "ToggleButton/states.yaml",
+      "golden": "ToggleButton/states.png",
+      "id": "ToggleButton / States",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "States"
+    },
+    {
+      "component": "ToggleButton",
+      "flow": "ToggleButton/icon.yaml",
+      "golden": "ToggleButton/icon.png",
+      "id": "ToggleButton / Icon",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Icon"
+    },
+    {
+      "component": "ToggleButton",
+      "flow": "ToggleButton/controlled.yaml",
+      "golden": "ToggleButton/controlled.png",
+      "id": "ToggleButton / Controlled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Controlled"
     },
     {
       "component": "Tooltip",

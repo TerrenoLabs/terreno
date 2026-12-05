@@ -29,6 +29,7 @@ import {
   type DocsCheckResult,
   exportedNamesInPatch,
   extractShaMarker,
+  githubRepository,
   isCodePath,
   isDocPage,
   type PullRequestSummary,
@@ -57,10 +58,7 @@ const argValue = (argv: string[], flag: string): string | undefined => {
   return index === -1 ? undefined : argv[index + 1];
 };
 
-const repository = (): {owner: string; repo: string} => ({
-  owner: process.env.CIRCLE_PROJECT_USERNAME || "TerrenoLabs",
-  repo: process.env.CIRCLE_PROJECT_REPONAME || "terreno",
-});
+const repository = (): {owner: string; repo: string} => githubRepository(process.env);
 
 const parseOptions = (argv: string[]): Options => {
   const stage = (argValue(argv, "--stage") ?? "all") as Stage;

@@ -2489,6 +2489,7 @@ export interface ToggleButtonProps
   extends Omit<
     ButtonProps,
     | "confirmationText"
+    | "iconName"
     | "loading"
     | "modalSubTitle"
     | "modalTitle"
@@ -2500,6 +2501,12 @@ export interface ToggleButtonProps
     | "withConfirmation"
   > {
   /**
+   * Icon shown while the button is active. The button shows no icon while it is inactive, so the
+   * icon itself tells the user the option is on. Only used when `showIcon` is true.
+   * @default "check"
+   */
+  activeIconName?: IconName;
+  /**
    * Initial active state when uncontrolled. Ignored when `value` is provided.
    * @default false
    */
@@ -2509,6 +2516,12 @@ export interface ToggleButtonProps
    * the button is disabled.
    */
   onChange?: (value: boolean) => void;
+  /**
+   * Turns the state-dependent icon on: `activeIconName` while active and no icon while inactive.
+   * With the default `false` the button never shows an icon.
+   * @default false
+   */
+  showIcon?: boolean;
   /**
    * Active state when controlled. Omit it to let the button manage its own state.
    */

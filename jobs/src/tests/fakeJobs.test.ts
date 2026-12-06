@@ -83,7 +83,7 @@ describe("fakeJobs", () => {
 
     expect(doc).toBeDefined();
     expect(await Job.countDocuments()).toBe(0);
-    fake.assertDispatched("t/legacy", (p: {a: number}) => p.a === 1);
+    fake.assertDispatched("t/legacy", (p) => (p as {a: number}).a === 1);
     expect(fake.dispatched("t/legacy")).toHaveLength(1);
   });
 

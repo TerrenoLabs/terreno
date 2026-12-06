@@ -69,6 +69,11 @@ const jobSchema: JobSchema = new mongoose.Schema<JobDocument, JobModel>(
       description: "Maximum retry delay in milliseconds before backoff is capped",
       type: Number,
     },
+    modelRefKeys: {
+      default: undefined,
+      description: "Top-level payload keys stored as model refs and hydrated when the job runs",
+      type: [String],
+    },
     name: {
       description: "Registered handler name for this job",
       index: true,

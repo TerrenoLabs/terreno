@@ -39,6 +39,8 @@ export interface JobDefinition {
 
 export interface EnqueueJobParams {
   idempotencyKey?: string;
+  /** Top-level payload keys stored as model refs; hydrated when the job runs. */
+  modelRefKeys?: string[];
   name: string;
   payload: unknown;
   priority?: number;

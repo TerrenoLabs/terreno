@@ -8,21 +8,25 @@ export interface RecordedDispatch {
   payload: unknown;
 }
 
-// noExplicitAny: accepts a job of any payload type; TerrenoJob is invariant in P
-// biome-ignore lint/suspicious/noExplicitAny: accepts a job of any payload type
-type AnyJob = TerrenoJob<any> | string;
-
-// noExplicitAny: callers narrow the payload inside the predicate
-// biome-ignore lint/suspicious/noExplicitAny: callers narrow the payload inside the predicate
-type PayloadPredicate = (payload: any) => boolean;
+/** A job made by `defineJob`, matched by name; the payload type comes from the job. */
+type JobSelector<P extends object> = Pick<TerrenoJob<P>, "name">;
 
 export interface FakeJobs {
-  assertDispatched: (job: AnyJob, predicate?: PayloadPredicate) => void;
-  assertDispatchedTimes: (job: AnyJob, times: number) => void;
-  assertNotDispatched: (job: AnyJob, predicate?: PayloadPredicate) => void;
-  dispatched: (job?: AnyJob) => RecordedDispatch[];
+  assertDispatched: {
+    <P extends object>(job: TerrenoJob<P>, predicate?: (payload: P) => boolean): void;
+    (job: string, predicate?: (payload: unknown) => boolean): void;
+  };
+  assertDispatchedTimes: (job: JobSelector<object> | string, times: number) => void;
+  assertNotDispatched: {
+    <P extends object>(job: TerrenoJob<P>, predicate?: (payload: P) => boolean): void;
+    (job: string, predicate?: (payload: unknown) => boolean): void;
+  };
+  dispatched: (job?: JobSelector<object> | string) => RecordedDispatch[];
   restore: () => void;
 }
+
+type AnyJob = JobSelector<object> | string;
+type PayloadPredicate = (payload: unknown) => boolean;
 
 const nameOf = (job: AnyJob): string => (typeof job === "string" ? job : job.name);
 

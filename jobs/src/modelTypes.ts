@@ -32,6 +32,7 @@ export interface JobDocument extends mongoose.Document<mongoose.Types.ObjectId>,
   lockedBy?: string;
   maxAttempts: number;
   maxBackoffMs: number;
+  modelRefKeys?: string[];
   name: string;
   payload?: unknown;
   payloadRedacted: boolean;

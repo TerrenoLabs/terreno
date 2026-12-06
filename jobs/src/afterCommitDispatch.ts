@@ -24,12 +24,19 @@ const dispatchAll = async (pending: PendingDispatch[]): Promise<void> => {
 };
 
 /**
- * Wraps the session's commit and abort once: a successful commit hands the collected jobs to their
- * runners, and an abort (including the one before a transient-error retry) drops them.
+ * Wraps the session once. A successful commit hands the collected jobs to their runners. Starting a
+ * transaction or aborting one drops them: the driver's transient-error retry restarts a failed
+ * transaction without calling abort, and a session can be reused after a failed commit, so jobs
+ * from a rolled-back attempt must never reach a runner.
  */
 const watchSession = (session: ClientSession): void => {
+  const start = session.startTransaction.bind(session);
   const commit = session.commitTransaction.bind(session);
   const abort = session.abortTransaction.bind(session);
+  session.startTransaction = (...args: Parameters<ClientSession["startTransaction"]>): void => {
+    start(...args);
+    pendingBySession.set(session, []);
+  };
   session.commitTransaction = async (): Promise<void> => {
     await commit();
     const pending = pendingBySession.get(session) ?? [];

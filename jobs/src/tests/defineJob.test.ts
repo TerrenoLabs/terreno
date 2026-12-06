@@ -208,3 +208,19 @@ describe("defineJob", () => {
     expect(runs).toBe(1);
   });
 });
+
+describe("scheduled job payload types", () => {
+  it("rejects a schedule on a job whose payload has required fields", (): void => {
+    defineJob<{ok?: boolean}>({
+      handler: async (): Promise<void> => {},
+      name: "t/scheduled-ok",
+      schedule: {cron: "* * * * *"},
+    });
+    defineJob<{id: string}>({
+      handler: async (): Promise<void> => {},
+      name: "t/scheduled-bad",
+      // @ts-expect-error a cron tick enqueues {}, which lacks the required id
+      schedule: {cron: "* * * * *"},
+    });
+  });
+});

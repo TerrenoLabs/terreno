@@ -10,6 +10,7 @@ import {Job} from "./models/job";
 import {JobSchedule} from "./models/jobSchedule";
 import type {JobDocument, JobScheduleDocument} from "./modelTypes";
 import {DEFAULT_BACKOFF_MS, DEFAULT_MAX_BACKOFF_MS} from "./retryBackoff";
+import {InlineRunner} from "./runners/inlineRunner";
 import {
   computeInitialNextRunAt,
   resolveScheduleTimezone,
@@ -264,6 +265,7 @@ export class JobsService {
       maxAttempts,
       maxBackoffMs,
       name: params.name,
+      ...(params.modelRefKeys?.length ? {modelRefKeys: params.modelRefKeys} : {}),
       payload: params.payload,
       payloadRedacted: false,
       priority,
@@ -291,6 +293,15 @@ export class JobsService {
         job = session ? (await Job.create([doc], {session}))[0] : await Job.create(doc);
       } catch (error: unknown) {
         if (!isDuplicateKeyError(error)) {
+          throw error;
+        }
+        if (session?.inTransaction()) {
+          // The transaction is aborted, so nothing may be read or written outside it here. The
+          // label makes the transaction helper rerun the callback, where the in-session lookup
+          // finds the winner.
+          (error as {addErrorLabel?: (label: string) => void}).addErrorLabel?.(
+            "TransientTransactionError"
+          );
           throw error;
         }
         if (uniqueKey) {
@@ -324,10 +335,16 @@ export class JobsService {
       throw new APIError({status: 409, title: "Could not claim unique job"});
     }
 
-    if (this.runner && session) {
+    if (this.runner && session?.inTransaction()) {
       dispatchAfterCommit(session, this.runner, job);
-    } else if (this.runner) {
+      return job;
+    }
+    if (this.runner) {
       await dispatchJobToRunner(this.runner, job);
+      // An inline attempt has already run, so the caller gets the row it settled into.
+      if (this.runner instanceof InlineRunner) {
+        return Job.findExactlyOne({_id: job._id});
+      }
     }
 
     return job;
@@ -368,6 +385,7 @@ export class JobsService {
       ...(original.backoffScheduleMs ? {backoffScheduleMs: original.backoffScheduleMs} : {}),
       maxAttempts: original.maxAttempts,
       maxBackoffMs: original.maxBackoffMs,
+      ...(original.modelRefKeys?.length ? {modelRefKeys: original.modelRefKeys} : {}),
       name: original.name,
       payload: original.payload,
       payloadRedacted: original.payloadRedacted,

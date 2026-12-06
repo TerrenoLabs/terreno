@@ -318,10 +318,11 @@ export const runClaimedJob = async ({
   let handlerError: unknown;
   let handlerFailed = false;
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+  let handlerSettled: Promise<void> = Promise.resolve();
 
   try {
     const handlerRun = runWithRequestContext({jobId: job._id.toString()}, async () => {
-      const payload = await hydrateModelRefs(job.payload);
+      const payload = await hydrateModelRefs(job.payload, job.modelRefKeys);
       await definition.handler(payload, {
         jobId: job._id.toString(),
         log,
@@ -342,7 +343,10 @@ export const runClaimedJob = async ({
           reject(timeoutError);
         }, timeoutMs);
       });
-      handlerRun.catch(() => undefined);
+      handlerSettled = handlerRun.then(
+        () => undefined,
+        () => undefined
+      );
       await Promise.race([handlerRun, timedOut]);
     }
   } catch (error: unknown) {
@@ -373,6 +377,9 @@ export const runClaimedJob = async ({
     return await recordHandlerSuccess(job._id, currentClaim);
   } finally {
     endActiveJobExecution(job._id.toString());
+    // The row is settled at the deadline, but a handler that ignored the signal still runs. The
+    // caller keeps its worker slot, and shutdown keeps waiting, until it finishes.
+    await handlerSettled;
   }
 };
 

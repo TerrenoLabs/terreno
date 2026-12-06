@@ -26,7 +26,9 @@ export interface DefineJobParams<P extends object> {
   priority?: number;
   queue?: string;
   retry?: {backoff?: Duration | Duration[]; maxAttempts?: number; maxBackoff?: Duration};
-  schedule?: JobScheduleDefinition;
+  /** A cron tick enqueues an empty payload, so only a job whose payload may be `{}` can have one. */
+  // biome-ignore lint/complexity/noBannedTypes: `{}` is the empty payload a cron tick enqueues
+  schedule?: {} extends P ? JobScheduleDefinition : never;
   timeout?: Duration;
   /** Blocks a second dispatch with the same key for this long, or until the first job finishes. */
   unique?: {for: Duration; key: (payload: P) => string};
@@ -100,9 +102,10 @@ export const defineJob = <P extends object>(params: DefineJobParams<P>): Terreno
         });
       }
       const runAt = resolveRunAt(opts);
-      const storedPayload = encodeModelRefs(payload);
+      const {modelRefKeys, payload: storedPayload} = encodeModelRefs(payload);
       return getJobsService().enqueue({
         idempotencyKey: opts?.idempotencyKey,
+        modelRefKeys,
         name: params.name,
         payload: storedPayload,
         priority: opts?.priority,

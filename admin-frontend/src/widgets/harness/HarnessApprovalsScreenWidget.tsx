@@ -17,6 +17,7 @@ export const HarnessApprovalsScreenWidget: React.FC<AdminScreenWidgetProps> = ({
     <AdminScreenPage
       backHref={routeBase || "/admin"}
       onBack={selected ? closeDetail : undefined}
+      padding={4}
       title="Approvals"
     >
       <HarnessApprovalInbox

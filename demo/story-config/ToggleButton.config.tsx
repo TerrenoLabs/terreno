@@ -62,8 +62,27 @@ export const ToggleButtonConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    States: {render: () => <ToggleButtonStates />},
-    Icon: {render: () => <ToggleButtonIcon />},
-    Controlled: {render: () => <ToggleButtonControlled />},
+    States: {
+      interactions: [
+        {action: "expectText", value: "Initially inactive"},
+        {action: "press", targetTestID: "toggle-button-inactive"},
+      ],
+      render: () => <ToggleButtonStates />,
+    },
+    Icon: {
+      interactions: [
+        {action: "expectText", value: "Icon on"},
+        {action: "press", targetTestID: "toggle-button-with-icon"},
+      ],
+      render: () => <ToggleButtonIcon />,
+    },
+    Controlled: {
+      interactions: [
+        {action: "expectText", value: "Notifications are off."},
+        {action: "press", targetTestID: "toggle-button-controlled"},
+        {action: "expectText", value: "Notifications are on."},
+      ],
+      render: () => <ToggleButtonControlled />,
+    },
   },
 };

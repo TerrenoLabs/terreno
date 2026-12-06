@@ -179,8 +179,9 @@ executors:
   # Package tests run as concurrent `bun test --shard` processes (scripts/test-shards.ts).
   # A container reports the host's cores, so each job states its shard count in
   # TERRENO_TEST_SHARDS: 1 on medium (2 vCPU, which one backend shard already fills).
-  # api-ci overrides this to 2 on large. Its tests leave TERRENO_TEST_MONGODB_URI
-  # unset, so each shard starts its own memory server instead of sharing the sidecar.
+  # api-tests splits across nodes with `parallelism` instead. Its tests leave
+  # TERRENO_TEST_MONGODB_URI unset, so each node starts its own memory server from the
+  # binary that prepare_mongo_binary caches in MONGOMS_DOWNLOAD_DIR.
   node22:
     docker:
       - image: cimg/node:22.11
@@ -365,6 +366,26 @@ commands:
           name: Gate new files from << parameters.package >> LCOV
           command: bash scripts/ci/check-new-file-coverage-lcov.sh "<< parameters.package >>"
 
+  prepare_mongo_binary:
+    description: Restore or download the mongod binary that mongodb-memory-server starts
+    steps:
+      # Without this, every test process downloads mongod inside its first beforeAll hook,
+      # which can outlast the hook timeout on a busy runner.
+      - restore_cache:
+          keys:
+            - mongoms-binary-v1-{{ checksum "bun.lock" }}
+            - mongoms-binary-v1-
+      - run:
+          name: Prepare mongod binary
+          working_directory: ~/project/api
+          command: |
+            set -euo pipefail
+            bun -e 'const {MongoBinary} = await import("mongodb-memory-server-core"); console.info(await MongoBinary.getPath());'
+      - save_cache:
+          key: mongoms-binary-v1-{{ checksum "bun.lock" }}
+          paths:
+            - ~/.cache/mongodb-binaries
+
   wait_for_mongo:
     description: Wait until MongoDB accepts TCP connections on localhost:27017
     steps:
@@ -548,8 +569,8 @@ commands:
               auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor error-tracking" ;;
               app-todos) specs="todos todo-windows todo-browser" ;;
               app-shell) specs="profile realtime pdf notifications socket-flags" ;;
-              app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent" ;;
-              admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security" ;;
+              app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent ai-image-generation gpt-skills" ;;
+              admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security admin-ai-configuration" ;;
               admin-table) specs="admin-table-search-filter admin-table-bulk-actions admin-custom-screens admin-comms-back harness-approvals harness-intake harness-runs" ;;
               syncdb) specs="syncdb-load-delta syncdb-offline syncdb-conflicts syncdb-storage syncdb-chaos syncdb-cross-tab" ;;
               *) specs="$shard" ;;
@@ -778,14 +799,16 @@ jobs:
             echo "run-rulesync=<< pipeline.parameters.run-rulesync >>"
             echo "run-docs-code=<< pipeline.parameters.run-docs-code >>"
 
-  api-ci:
+  # api tests run on four medium nodes (`parallelism`). Each node runs one `bun test --shard`
+  # of the main suite and every fourth isolated file (scripts/check-coverage.ts --node), then
+  # persists its LCOV. api-ci merges the nodes and applies the 95% gate. Lint runs in api-lint
+  # so it no longer competes with the test processes for CPU.
+  api-tests:
     executor: node22_mongo
-    resource_class: large
-    environment:
-      # Two shards on 4 vCPU. Each process starts its own memory server
-      # (TERRENO_TEST_MONGODB_URI is unset), so they do not share the sidecar database.
-      TERRENO_TEST_SHARDS: "2"
+    parallelism: 4
     working_directory: ~/project
+    environment:
+      MONGOMS_DOWNLOAD_DIR: /home/circleci/.cache/mongodb-binaries
     steps:
       - checkout
       - install_bun_and_deps
@@ -793,30 +816,52 @@ jobs:
       # The api type fixtures compile a consumer against comms/dist (CommsApp takes a userModel).
       - compile_packages:
           packages: api comms
+      - prepare_mongo_binary
       - run:
-          name: Lint / compile / test api
+          name: Test api node
           working_directory: ~/project/api
           environment:
             CI: "true"
           command: |
             set -euo pipefail
-            bun run compile
-            # Lint only reads source. Run it beside the coverage shards.
-            bun run lint > /tmp/api-lint.txt 2>&1 &
-            lint_pid=$!
-            set +e
-            bun run test:coverage
-            test_status=$?
-            set -e
-            lint_status=0
-            wait "$lint_pid" || lint_status=$?
-            cat /tmp/api-lint.txt
-            if [ "$test_status" -ne 0 ]; then
-              exit "$test_status"
-            fi
-            if [ "$lint_status" -ne 0 ]; then
-              exit "$lint_status"
-            fi
+            bun ../scripts/check-coverage.ts \
+              --node="$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL}" \
+              --out=coverage-nodes
+      - persist_to_workspace:
+          root: ~/project
+          paths:
+            - api/coverage-nodes
+
+  api-lint:
+    executor: node22
+    working_directory: ~/project
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - compile_packages:
+          packages: api comms
+      - run:
+          name: Lint api
+          working_directory: ~/project/api
+          command: bun run lint
+
+  # Fan-in gate for the api package: merges the api-tests node reports, checks coverage,
+  # uploads to Codecov, and gates new files.
+  api-ci:
+    executor: node22
+    working_directory: ~/project
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - attach_workspace:
+          at: ~/project
+      - run:
+          name: Merge api coverage
+          working_directory: ~/project/api
+          command: |
+            set -euo pipefail
+            # --nodes must equal api-tests `parallelism`.
+            bun ../scripts/check-coverage.ts --merge=coverage-nodes --nodes=4
             bash ../scripts/upload-codecov.sh api
       - check_new_file_lcov:
           package: api
@@ -3432,7 +3477,12 @@ workflows:
   api:
     when: << pipeline.parameters.run-api >>
     jobs:
-      - api-ci
+      - api-tests
+      - api-lint
+      - api-ci:
+          requires:
+            - api-tests
+            - api-lint
 
   ai:
     when: << pipeline.parameters.run-ai >>
@@ -3673,7 +3723,12 @@ workflows:
         - equal: [false, << pipeline.parameters.run-example-backend >>]
         - equal: [false, << pipeline.parameters.run-admin-spa >>]
     jobs:
-      - api-ci
+      - api-tests
+      - api-lint
+      - api-ci:
+          requires:
+            - api-tests
+            - api-lint
       - ui-ci
       - example-backend-ci
       - e2e-prepare

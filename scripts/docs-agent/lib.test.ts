@@ -14,6 +14,7 @@ import {
   extractJsonObject,
   extractShaMarker,
   foreignCommits,
+  githubRepository,
   hasSweepWork,
   isCodePath,
   isDocPage,
@@ -552,5 +553,27 @@ describe("sweep helpers", () => {
       ])
     ).toEqual([{authorName: "Reviewer", sha: "b"}]);
     expect(foreignCommits([{authorName: SWEEP_AUTHOR, sha: "a"}])).toEqual([]);
+  });
+});
+
+describe("githubRepository", () => {
+  test("reads the owner and repo from the PR URL, not CircleCI's project names", () => {
+    expect(
+      githubRepository({
+        CIRCLE_PROJECT_REPONAME: "Terreno",
+        CIRCLE_PROJECT_USERNAME: "Terreno",
+        CIRCLE_PULL_REQUEST: "https://github.com/TerrenoLabs/terreno/pull/1780",
+      })
+    ).toEqual({owner: "TerrenoLabs", repo: "terreno"});
+  });
+
+  test("falls back to GITHUB_REPOSITORY, then to this repository", () => {
+    expect(githubRepository({GITHUB_REPOSITORY: "acme/widgets"})).toEqual({
+      owner: "acme",
+      repo: "widgets",
+    });
+    expect(
+      githubRepository({CIRCLE_PROJECT_REPONAME: "Terreno", CIRCLE_PROJECT_USERNAME: "Terreno"})
+    ).toEqual({owner: "TerrenoLabs", repo: "terreno"});
   });
 });

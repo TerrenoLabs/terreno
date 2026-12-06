@@ -182,4 +182,5 @@ Polling requests for one session reached different server instances (no session 
 - [Feature flags reference](../reference/feature-flags.md) — live flag updates
 - [Authentication architecture](../explanation/authentication.md)
 - [Run Terreno WebSockets on Vercel Functions](vercel-function-websockets.md) — Vercel's WebSocket beta: transports, reconnects, cross-instance state
+- [Running more than one instance](../explanation/local-first-data.md#running-more-than-one-instance) — why sync needs no Socket.IO adapter, sticky sessions, per-instance limits
 - [Socket.io documentation](https://socket.io/docs/v4/)

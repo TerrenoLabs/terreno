@@ -58,9 +58,10 @@ between Bun releases.
 ## Test shards
 
 Each executor sets `TERRENO_TEST_SHARDS`, the number of concurrent `bun test --shard`
-processes a package's tests use. Medium executors set 1. `api-ci`, the longest test
-job, overrides it to 2 and runs on `large`. See
-[Test sharding](../explanation/test-sharding.md).
+processes a package's tests use. Medium executors set 1. The `api` tests, the longest
+suite, run on 4 nodes of `api-tests` (`parallelism: 4`), with lint in `api-lint`; `api-ci`
+merges the node reports and gates coverage. See
+[Test sharding](../explanation/test-sharding.md#shards-on-separate-circleci-nodes).
 
 ## Bun install is uncached
 
@@ -89,7 +90,7 @@ Fork-only `dco` and PR `architectural-pr-review` always start on continuation
 the same command sequence.
 
 `.circleci/**` sets `run-circleci-config`. On **config-only** PRs that workflow
-runs a representative slice (`api-ci`, `ui-ci`, `example-backend-ci`, `e2e`
+runs a representative slice (`api-tests`, `api-lint`, `api-ci`, `ui-ci`, `example-backend-ci`, `e2e`
 shard `auth`). `repo-policies` still starts from `run-repo-policies` (also set
 for `.circleci/**`, and for `website/src/**`, `website/scripts/**`, and
 `website/package.json` so the website unit tests run); the kitchen-sink does not start a second copy. If the same
@@ -317,7 +318,8 @@ GitHub check names or pull requests will wait for checks that can no longer run.
 
 Dedicated package jobs (`api-ci`, `ai-ci`, `blocks-ci`, `ui-ci`, `syncdb-ci`,
 `comms-ci`, `mcp-server-ci`, `admin-spa-ci`) run `bun run test:coverage`
-(`scripts/check-coverage.ts`, 95% functions and lines). Isolated `syncdb` tests
+(`scripts/check-coverage.ts`, 95% functions and lines). `api-ci` runs the same gate by
+merging the `api-tests` node reports (`check-coverage.ts --merge`). Isolated `syncdb` tests
 are included by that script. Published packages without a dedicated workflow
 (`admin-backend`, `admin-frontend`, `api-health`, `feature-flags`, `test`) run
 the same commands through the parameterized `packages-ci` job, gated by
@@ -332,7 +334,7 @@ the same commands through the parameterized `packages-ci` job, gated by
 | (none) — every package's `typecheck` (src + tests) | `typecheck` (runs with `run-repo-policies`) |
 | `dco` | `dco` |
 | (none) | `approve` |
-| Run all tests (API CI) | `api-ci` |
+| Run all tests (API CI) | `api-ci` (needs `api-tests` and `api-lint`) |
 | Admin backend lint, compile, coverage | `packages-ci` (`admin-backend`) |
 | Admin frontend lint, compile, coverage | `packages-ci` (`admin-frontend`) |
 | Run all tests (AI CI) | `ai-ci` |

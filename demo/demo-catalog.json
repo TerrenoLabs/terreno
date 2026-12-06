@@ -1688,6 +1688,12 @@
           "showInDemo": true,
           "stability": "exclude",
           "excludeReason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\""
+        },
+        {
+          "id": "GPTChat / ToolRows",
+          "name": "ToolRows",
+          "showInDemo": true,
+          "stability": "stable"
         }
       ],
       "usageExample": "import {GPTChat} from \"@terreno/ui\";\n\n<GPTChat />"
@@ -4238,6 +4244,42 @@
         }
       ],
       "usageExample": "import {Toast} from \"@terreno/ui\";\n\n<Toast />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "A small button that stays active until it is pressed again. Use it to turn a single option on or off.",
+      "hidden": false,
+      "name": "ToggleButton",
+      "route": "/demo/ToggleButton",
+      "stories": [
+        {
+          "id": "ToggleButton / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ToggleButton / States",
+          "name": "States",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ToggleButton / Icon",
+          "name": "Icon",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ToggleButton / Controlled",
+          "name": "Controlled",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ToggleButton} from \"@terreno/ui\";\n\n// Uncontrolled\n<ToggleButton defaultValue={false} onChange={(isOn) => {}} text=\"Toggle\" />\n\n// Check while active, no icon while inactive (icons are off by default)\n<ToggleButton showIcon text=\"Toggle\" />\n\n// Controlled\n<ToggleButton onChange={setIsOn} text=\"Toggle\" value={isOn} />"
     },
     {
       "categories": [

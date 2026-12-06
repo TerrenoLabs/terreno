@@ -183,6 +183,20 @@ describe("openApi", () => {
     expect(res.body).toMatchSnapshot();
   });
 
+  it("documents the totalMode query parameter and the totalCapped list response property", async () => {
+    server = supertest(app);
+    const res = await server.get("/openapi.json").expect(200);
+    const list = res.body.paths["/food/"].get;
+    const totalMode = list.parameters.find((p) => p.name === "totalMode");
+    expect(totalMode).toBeDefined();
+    expect(totalMode.in).toBe("query");
+    expect(totalMode.schema.enum).toEqual(["exact", "capped", "none"]);
+
+    const listSchema = list.responses["200"].content["application/json"].schema;
+    expect(listSchema.properties.totalCapped).toEqual({type: "boolean"});
+    expect(listSchema.properties.total).toEqual({type: "number"});
+  });
+
   it("gets the openapi.json and has correct Number query fields", async () => {
     server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);

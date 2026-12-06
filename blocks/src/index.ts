@@ -176,6 +176,7 @@ export type {
   StepperBlock,
   StepperCallback,
   StepperItem,
+  SvgBlock,
   TableBlock,
   TextBlock,
 } from "./schema";
@@ -195,5 +196,11 @@ export {
   STEPPER_ROUNDING,
   wrapAsTextDocument,
 } from "./schema";
+export {
+  isSafeSvgAttributeValue,
+  SVG_ALLOWED_ATTRIBUTES,
+  SVG_ALLOWED_ELEMENTS,
+  svgMarkupIssues,
+} from "./svg";
 export type {ValidateBlocksResult} from "./validate";
 export {validateBlocks} from "./validate";

@@ -167,6 +167,14 @@ describe("readWorkspacePackages", () => {
     assert.isTrue(readWorkspacePackages({repoRoot})[0]?.isPublished);
   });
 
+  it("skips the scaffold's template workspaces", (): void => {
+    const repoRoot = writeRepo([
+      {dir: "api", manifest: {description: "REST API framework", name: "@terreno/api"}},
+      {dir: "create-terreno-app/template/backend", manifest: {name: "backend", private: true}},
+    ]);
+    assert.deepEqual(readWorkspacePackages({repoRoot}), [API]);
+  });
+
   it("throws when a workspace package.json has no description", (): void => {
     const repoRoot = writeRepo([
       {dir: "api", manifest: {description: "REST API framework", name: "@terreno/api"}},

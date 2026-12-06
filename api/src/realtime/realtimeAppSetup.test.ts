@@ -4,7 +4,7 @@
  * injected via RealtimeAppOptions so we never `mock.module` (bun's module mocks
  * are process-wide and would break later files that need the real implementations).
  */
-import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import http from "node:http";
 import {assert} from "chai";
 import express from "express";
@@ -14,6 +14,7 @@ import passportLocalMongoose from "passport-local-mongoose";
 
 import type {UserModel} from "../auth";
 import {BetterAuthApp} from "../betterAuthApp";
+import {logger} from "../logger";
 import {TerrenoApp} from "../terrenoApp";
 import {RealtimeApp} from "./realtimeApp";
 
@@ -28,6 +29,7 @@ interface FakeIo {
 
 let ios: FakeIo[] = [];
 let watcherStarts = 0;
+let adapterCalls = 0;
 
 class FakeServer {
   handlers = new Map<string, Handler>();
@@ -46,6 +48,10 @@ class FakeServer {
 
   on(event: string, handler: Handler): void {
     this.handlers.set(event, handler);
+  }
+
+  adapter(..._args: unknown[]): void {
+    adapterCalls += 1;
   }
 
   close(cb?: () => void): void {
@@ -191,6 +197,93 @@ describe("RealtimeApp.onServerCreated", () => {
       () => app.onServerCreated(fakeServer),
       "Socket authentication requires TOKEN_SECRET or Better Auth"
     );
+  });
+});
+
+describe("RealtimeApp deprecated adapter option", () => {
+  let warnSpy: ReturnType<typeof spyOn<typeof logger, "warn">>;
+  let infoSpy: ReturnType<typeof spyOn<typeof logger, "info">>;
+  let savedValkey: string | undefined;
+  let savedRedis: string | undefined;
+
+  const messagesOf = (spy: {mock: {calls: unknown[][]}}): string[] =>
+    spy.mock.calls.map((call) => String(call[0]));
+  const adapterWarnings = (): string[] =>
+    messagesOf(warnSpy).filter((message) => /adapter|redis|valkey/i.test(message));
+
+  beforeEach(() => {
+    ios = [];
+    watcherStarts = 0;
+    adapterCalls = 0;
+    savedValkey = process.env.VALKEY_URL;
+    savedRedis = process.env.REDIS_URL;
+    process.env.TOKEN_SECRET = "test-secret";
+    warnSpy = spyOn(logger, "warn").mockImplementation(() => logger);
+    infoSpy = spyOn(logger, "info").mockImplementation(() => logger);
+  });
+
+  afterEach(() => {
+    warnSpy.mockRestore();
+    infoSpy.mockRestore();
+    Reflect.deleteProperty(process.env, "TOKEN_SECRET");
+    if (savedValkey === undefined) {
+      Reflect.deleteProperty(process.env, "VALKEY_URL");
+    } else {
+      process.env.VALKEY_URL = savedValkey;
+    }
+    if (savedRedis === undefined) {
+      Reflect.deleteProperty(process.env, "REDIS_URL");
+    } else {
+      process.env.REDIS_URL = savedRedis;
+    }
+  });
+
+  it("warns once that adapter redis has no effect and attaches nothing", () => {
+    const app = new RealtimeApp(
+      testRealtimeOptions({adapter: "redis", debug: true, redisUrl: "redis://u:p@h:6379"})
+    );
+    app.onServerCreated(fakeServer);
+
+    const warnings = adapterWarnings();
+    expect(warnings.length).toBe(1);
+    expect(warnings[0]).toContain("no effect");
+    expect(messagesOf(warnSpy).filter((m) => m.includes("no effect")).length).toBe(1);
+    // The warning names the way out and the removal, so the operator can act on it.
+    expect(warnings[0]).toContain("needs no Socket.IO adapter");
+    expect(warnings[0]).toContain("getIo().adapter(");
+    expect(warnings[0]).toContain("next major");
+    expect(warnings[0]).not.toContain("u:p");
+    expect(messagesOf(infoSpy).some((m) => m.includes("Redis adapter configured"))).toBe(false);
+    expect(adapterCalls).toBe(0);
+  });
+
+  it("gives the same single warning when no URL is in config or env", () => {
+    Reflect.deleteProperty(process.env, "VALKEY_URL");
+    Reflect.deleteProperty(process.env, "REDIS_URL");
+    const app = new RealtimeApp(testRealtimeOptions({adapter: "redis"}));
+    app.onServerCreated(fakeServer);
+
+    const warnings = adapterWarnings();
+    expect(warnings.length).toBe(1);
+    expect(warnings[0]).toContain("no effect");
+    expect(messagesOf(warnSpy).some((m) => m.includes("VALKEY_URL"))).toBe(false);
+    expect(adapterCalls).toBe(0);
+  });
+
+  it("logs no adapter warning for adapter none", () => {
+    const app = new RealtimeApp(testRealtimeOptions({adapter: "none"}));
+    app.onServerCreated(fakeServer);
+
+    expect(adapterWarnings().length).toBe(0);
+    expect(adapterCalls).toBe(0);
+  });
+
+  it("logs no adapter warning when adapter is omitted", () => {
+    const app = new RealtimeApp(testRealtimeOptions());
+    app.onServerCreated(fakeServer);
+
+    expect(adapterWarnings().length).toBe(0);
+    expect(adapterCalls).toBe(0);
   });
 });
 

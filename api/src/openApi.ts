@@ -314,6 +314,37 @@ export const listOpenApiMiddleware = <T>(
               type: "number",
             },
           },
+          {
+            description:
+              "Lower the cost of `total`: `capped` stops counting at the router's cap, `none` " +
+              "omits it. Cannot raise the router's own mode.",
+            in: "query",
+            name: "totalMode",
+            schema: {
+              enum: ["exact", "capped", "none"],
+              type: "string",
+            },
+          },
+          {
+            description:
+              "`cursor` pages by `nextCursor` instead of `page`. The sort must be one field.",
+            in: "query",
+            name: "pagination",
+            schema: {
+              enum: ["cursor"],
+              type: "string",
+            },
+          },
+          {
+            description:
+              "Cursor from the previous page's `nextCursor`; resumes after that row and turns " +
+              "cursor pagination on.",
+            in: "query",
+            name: "after",
+            schema: {
+              type: "string",
+            },
+          },
         ],
         responses: {
           200: {
@@ -335,11 +366,21 @@ export const listOpenApiMiddleware = <T>(
                     more: {
                       type: "boolean",
                     },
+                    nextCursor: {
+                      description:
+                        "Cursor pagination only: pass as `after` for the next page; null on the " +
+                        "last page.",
+                      nullable: true,
+                      type: "string",
+                    },
                     page: {
                       type: "number",
                     },
                     total: {
                       type: "number",
+                    },
+                    totalCapped: {
+                      type: "boolean",
                     },
                   },
                   type: "object",

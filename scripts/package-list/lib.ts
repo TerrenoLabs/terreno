@@ -5,6 +5,9 @@ import {join} from "node:path";
 const BULLET_EXCLUDED_DIRS = new Set(["website"]);
 
 // Published manifests end their npm description with a shared tagline; the bullets drop it.
+// The scaffold's template workspaces are app source generated into new projects, not packages.
+const SCAFFOLD_TEMPLATE_PREFIX = "create-terreno-app/template/";
+
 const SHARED_TAGLINE_PATTERN = /\s+—\s+part of Terreno\b.*$/;
 
 const PACKAGE_BULLETS_REGION = "package-bullets";
@@ -36,9 +39,11 @@ const readManifest = (path: string): Manifest => {
   return JSON.parse(readFileSync(path, "utf8")) as Manifest;
 };
 
-/** Reads every root workspace's package.json, sorted by directory. */
+/** Reads every root workspace's package.json, except scaffold templates, sorted by directory. */
 export const readWorkspacePackages = ({repoRoot}: {repoRoot: string}): WorkspacePackage[] => {
-  const workspaces = readManifest(join(repoRoot, "package.json")).workspaces ?? [];
+  const workspaces = (readManifest(join(repoRoot, "package.json")).workspaces ?? []).filter(
+    (dir) => !dir.startsWith(SCAFFOLD_TEMPLATE_PREFIX)
+  );
   const packages = workspaces.map((dir): WorkspacePackage => {
     const manifest = readManifest(join(repoRoot, dir, "package.json"));
     if (!manifest.description) {

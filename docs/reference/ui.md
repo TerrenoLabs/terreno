@@ -532,6 +532,16 @@ element and keyboard focus stays on it.
 <TextArea grow maxHeight={200} onChange={setNotes} value={notes} />
 ```
 
+### MarkdownEditor and MarkdownEditorField showPreview
+
+Both editors render a preview pane beside the input by default. Pass `showPreview={false}` to
+render only the input, for text that is read as source, such as an LLM prompt. The admin
+`prompt` field widget does this.
+
+```tsx
+<MarkdownEditorField onChange={setPrompt} showPreview={false} title="System prompt" value={prompt} />
+```
+
 ### TextField password visibility
 
 `type="password"` masks the value and renders a show/hide eye control at the end of the field.
@@ -802,6 +812,25 @@ thumbs; set `GPTChatMessage.ratingComment` to show the sent state. `onMessageSig
 "copied")` fires after **Copy message** succeeds (never on a clipboard failure). `promptIndex` is
 the stored `prompts` row, so hidden ask rows keep it aligned with the history.
 
+Each `tool-call` message renders a collapsible tool row with testID `gpt-tool-call-{toolName}`. Pass `toolLabel` to replace the default "Tool: {toolName}" text, which is also the row's accessibility label. It receives `{toolName, args, result?}`; `result` is set once the call's `tool-result` message is in `currentMessages`, so a label can read "Generating image…" until then. Return `undefined` (or an empty string) to keep the default. When the result is an object with an `error` string, the row shows that error text (`gpt-tool-call-error-{toolName}`).
+
+Each image content part renders with testID `gpt-message-image-{messageIndex}-{partIndex}`, where `messageIndex` is the message's index in `currentMessages` and `partIndex` its index in `contentParts`.
+
+```tsx
+<GPTChat
+  {...chatProps}
+  toolLabel={({args, result, toolName}) => {
+    if (toolName === "load_skill") {
+      return `Used skill ${String(args.name)}`;
+    }
+    if (toolName === "generate_image") {
+      return result === undefined ? "Generating image…" : "Generated image";
+    }
+    return undefined;
+  }}
+/>
+```
+
 The attach control (`FilePickerButton`) opens an anchored dropdown with **Photo Library** and **Document**. On web both open a browser file input from the press itself and return `data:` URLs, so attachments survive a reload; on native they use `expo-image-picker` and `expo-document-picker`.
 
 ```tsx
@@ -845,7 +874,7 @@ into a URL.
 />
 ```
 
-Operator steps: [Add a GPT chat mascot](../how-to/add-gpt-chat-mascot.md). Demo story: `GPTChat` → `Mascot`.
+Operator steps: [Add a GPT chat mascot](../how-to/add-gpt-chat-mascot.md). Demo stories: `GPTChat` → `Mascot`, `GPTChat` → `ToolRows`.
 Blocks playground: `BlocksPlayground`.
 The example AI screen demonstrates a consumer selecting one of four bundled mascot
 images once per mount.
@@ -890,7 +919,7 @@ rows, answers, and errors. Steps: [Add agent asks to a chat](../how-to/agent-ui-
 `BlocksView` paints a whole-reply document from `@terreno/blocks`. Pass the assistant text
 as `document`. Leaf blocks in this slice are `heading`, `text`, `metric`, `badge`,
 `divider`, and `context`. `columns` is a row from the `md` breakpoint and a stack on `sm`.
-`card` groups children under an optional title, with an optional small muted `eyebrow` above it (test ID `<card path>-eyebrow`). A `callout` draws `Banner` and is not dismissible. An `image` draws `Image` and requires `alt`; pass `imageHosts` to allow `https` hosts. A `details` block draws `Accordion`. A `chart` draws `LineChart`, `BarChart`,
+`card` groups children under an optional title, with an optional small muted `eyebrow` above it (test ID `<card path>-eyebrow`). A `callout` draws `Banner` and is not dismissible. An `image` draws `Image` and requires `alt`; pass `imageHosts` to allow `https` hosts. An `svg` block draws the agent's vector drawing with its `alt` below: on web an `<img>` with a `data:image/svg+xml` URL, on native `SvgXml` from `react-native-svg`. It is at most 480 wide, its height comes from the `viewBox`, and while `streaming` it is a card saying the drawing appears when the reply finishes. A `details` block draws `Accordion`. A `chart` draws `LineChart`, `BarChart`,
 `AreaChart`, or `DonutChart` from an inline dataset or from `points`. The series is only
 `{label, value}` — a point color in the document is not passed through. A `table` draws
 `DataTable` and maps each dataset column type to a cell: `number` to a right-aligned

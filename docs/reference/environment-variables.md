@@ -60,6 +60,8 @@ Comprehensive guide to environment variables used across Terreno packages and ex
 | `AUTH_SIGN_UP` | example-backend `signUp.mode`: `open` or `closed` ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | `open` | No | server |
 | `PASSKEY_RP_ID` | example-backend `passkey.rpID`: the `FRONTEND_URL` host or a parent domain of it ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | the `FRONTEND_URL` host | No | server |
 
+Better Auth setup reports every missing required variable in one error: `BETTER_AUTH_SECRET and BETTER_AUTH_URL must be set in env (or pass config.secret and config.baseURL).` With one unset, the error names only that one.
+
 ## Server configuration
 
 | Variable | Read by | Required | Default | Secret | Scope |
@@ -229,8 +231,11 @@ for authenticated test sends.
 
 | Variable | Read by | Required | Default | Secret | Scope |
 |----------|---------|----------|---------|--------|-------|
-| `VALKEY_URL` | `@terreno/api` realtime adapter **and** `rateLimit.store: "redis"` | ❌ | — | Yes | server |
-| `REDIS_URL` | `@terreno/api` fallback after `VALKEY_URL` (realtime + Redis rate-limit store) | ❌ | — | Yes | server |
+| `VALKEY_URL` | `@terreno/api` `rateLimit.store: "redis"` | ❌ | — | Yes | server |
+| `REDIS_URL` | `@terreno/api` fallback after `VALKEY_URL` (Redis rate-limit store) | ❌ | — | Yes | server |
+
+Realtime sync reads neither: it needs no Socket.IO adapter, so `RealtimeApp`'s deprecated
+`adapter: "redis"` option attaches nothing and only logs a warning.
 
 There is **no** `RATE_LIMIT_ENABLED` (or similar) read by `@terreno/api`. The limiter is on by default. Apps that want an env toggle pass `rateLimit: process.env.RATE_LIMIT_DISABLED === "true" ? false : {trustProxy: 1}` themselves. See [Rate limiting](../how-to/rate-limiting.md).
 

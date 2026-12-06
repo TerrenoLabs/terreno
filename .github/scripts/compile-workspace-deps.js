@@ -11,7 +11,8 @@
  * Optional extra package directories (absolute or relative to this script's cwd)
  * compile each package's @terreno/* deps in one process so a shared `compiled`
  * set skips duplicate `tsc` work. Packages with `tsconfig.server.json`
- * (admin-spa) compile that config so the published `src/dist` entry exists:
+ * (admin-spa) compile that config so the published `src/dist` entry exists, and packages with
+ * `scripts/buildTemplate.ts` (create-terreno-app) build their template JSON first:
  *   node compile-workspace-deps.js /path/to/api /path/to/syncdb
  */
 const fs = require("fs");
@@ -43,6 +44,10 @@ const compileCommandForDir = (dir) => {
   const resolved = path.resolve(dir);
   if (fs.existsSync(path.join(resolved, "tsconfig.server.json"))) {
     return "bun tsc -p tsconfig.server.json";
+  }
+  // create-terreno-app imports src/template.generated.json, which its build script writes.
+  if (fs.existsSync(path.join(resolved, "scripts", "buildTemplate.ts"))) {
+    return "bun scripts/buildTemplate.ts && bun tsc";
   }
   return "bun tsc";
 };

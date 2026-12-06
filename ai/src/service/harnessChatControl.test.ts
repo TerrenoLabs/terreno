@@ -1,12 +1,19 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
-import {SyncApp, TerrenoApp} from "@terreno/api";
+import {APIError, SyncApp, TerrenoApp} from "@terreno/api";
 import {expectAPIError} from "@terreno/test";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
 import supertest from "supertest";
 
-import {defineAgent, defineTask, Harness, InProcessRunner} from "../harness/harness";
+import {HARNESS_ERRORS} from "../harness/errors";
+import {
+  defineAgent,
+  defineTask,
+  Harness,
+  type HarnessConversationHandle,
+  InProcessRunner,
+} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
@@ -38,6 +45,7 @@ import {
 import type {GptRouteOptions} from "../types";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
+import {finalizeInterruptedTurn, interruptConversation, submitOrQueue} from "./harnessChatControl";
 
 setDefaultTimeout(30_000);
 
@@ -658,7 +666,9 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     const legacyFirst = legacyLive.result;
     await legacy.arrived.promise;
     const legacyHistory = await waitUntil(
-      () => (textOf(legacyLive.frames).includes(PARTIAL) && legacyLive.historyId) || false,
+      // The legacy engine sends a step's text when the step ends, so the opening frame's history
+      // id is the signal that the turn is under way, not the partial text.
+      () => legacyLive.historyId || false,
       "legacy history"
     );
     // The legacy engine stops a reply it has saved as streaming (the #1781 tests wait for it too).
@@ -693,5 +703,160 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(legacyFirstResult.frames.at(-1)).toMatchObject({done: true});
     expect(keysOf(firstResult.frames)).toEqual(["text", "interrupted", "done"]);
     expect(keysOf(second.frames)).toEqual(keysOf(legacySecond.frames));
+  });
+});
+
+describe("harnessChatControl helpers", () => {
+  const MessageModel = registerHarnessMessage();
+  const TaskModel = registerHarnessTask();
+  const ConversationModel = registerHarnessConversation();
+
+  beforeAll(async () => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+    await ensureTestUsers();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      MessageModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      TaskModel.deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  const backgroundTaskOf = async (conversationId: mongoose.Types.ObjectId) => {
+    const harness = await openHarness(createSteerModel().model);
+    const task = await harness.createTask(BACKGROUND_TASK, {});
+    await TaskModel.updateOne(
+      {_id: task._id},
+      {$set: {background: true, "ownership.id": conversationId, "ownership.kind": "conversation"}}
+    );
+    return {harness, task};
+  };
+
+  it("goes on when a task's abort does not return within the wait, and tolerates its later failure", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const {harness} = await backgroundTaskOf(conversationId);
+    const slowAbort = (): Promise<never> =>
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error("late failure")), 60));
+    const fake = {abort: slowAbort} as unknown as Harness;
+
+    const result = await interruptConversation({
+      conversationId,
+      harness: fake,
+      historyId: new mongoose.Types.ObjectId(),
+      scope: "all",
+      waitMs: 10,
+    });
+    await pause(120);
+
+    expect(result).toEqual({background: 1, isForegroundAborted: false});
+    expect(harness).toBeDefined();
+  });
+
+  it("saves a cancelled result for a tool call with no result and keeps one that has a result", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const turnTaskId = String(new mongoose.Types.ObjectId());
+    const history = await GptHistory.create({
+      prompts: [{text: "go", type: "user"}],
+      userId: new mongoose.Types.ObjectId(),
+    });
+    await MessageModel.create([
+      {
+        conversationId,
+        parts: [
+          {input: {}, toolCallId: "call_done", toolName: "doneTool", type: "tool-call"},
+          {input: {}, toolCallId: "call_open", toolName: "openTool", type: "tool-call"},
+        ],
+        role: "assistant",
+        seq: 1,
+        turnTaskId,
+      },
+      {
+        conversationId,
+        parts: [
+          {
+            output: {type: "json", value: {ok: true}},
+            toolCallId: "call_done",
+            toolName: "doneTool",
+            type: "tool-result",
+          },
+        ],
+        role: "tool",
+        seq: 2,
+        turnTaskId,
+      },
+    ]);
+
+    await finalizeInterruptedTurn({conversationId, historyId: history._id, turnTaskId});
+
+    const stored = await GptHistory.findById(history._id);
+    const results = (stored?.prompts ?? []).filter((row) => row.type === "tool-result");
+    expect(results.map((row) => row.toolCallId)).toEqual(["call_open"]);
+  });
+
+  it("queues a prompt and returns the turn it started once the message is linked to a turn", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const requestId = "req-queued";
+    const conversation = {
+      document: {_id: conversationId},
+      send: async () => ({}),
+      submit: async () => {
+        throw new APIError({
+          code: HARNESS_ERRORS.conversationBusy.code,
+          status: 409,
+          title: "busy",
+        });
+      },
+    } as unknown as HarnessConversationHandle;
+    const waiting = submitOrQueue({
+      conversation,
+      isClosed: () => false,
+      submit: {content: "hi", requestId} as never,
+    });
+    await pause(50);
+    await MessageModel.create({
+      conversationId,
+      parts: [{text: "hi", type: "text"}],
+      requestId,
+      role: "user",
+      seq: 1,
+      turnTaskId: new mongoose.Types.ObjectId(),
+    });
+
+    expect(await waiting).toMatch(/^[0-9a-f]{24}$/);
+  });
+
+  it("returns undefined when the client left before the queued prompt started", async () => {
+    const conversation = {
+      document: {_id: new mongoose.Types.ObjectId()},
+      send: async () => ({}),
+      submit: async () => {
+        throw new APIError({
+          code: HARNESS_ERRORS.conversationBusy.code,
+          status: 409,
+          title: "busy",
+        });
+      },
+    } as unknown as HarnessConversationHandle;
+    let polls = 0;
+
+    const turn = await submitOrQueue({
+      conversation,
+      isClosed: () => {
+        polls += 1;
+        return polls > 1;
+      },
+      submit: {content: "hi", requestId: "req-gone"} as never,
+    });
+
+    expect(turn).toBeUndefined();
   });
 });

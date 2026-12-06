@@ -47,7 +47,7 @@ const _OTHER_USER = {
 const FIRST_PROMPT = "first";
 const _SECOND_PROMPT = "second";
 const PARTIAL = "Hello wor";
-const _FULL_FIRST = "Hello world";
+const FULL_FIRST = "Hello world";
 const B_REPLY = "Done";
 const SLOW_CALL = {input: {}, toolCallId: "call_slow", toolName: "slowTool"};
 const USAGE = {inputTokens: 1, outputTokens: 1, totalTokens: 2};
@@ -355,6 +355,40 @@ describe("/gpt/prompt {view} frames (x-terreno-chat-view: 1)", () => {
     expect(finalA).toEqual(finalB);
     expect(finalA).toMatchObject({historyId, queued: 0, status: "idle"});
   });
+
+  // Joins land before, with, and after the final event; none may miss the end of the turn.
+  for (const delayMs of [-60, -20, -5, 0, 5, 20, 60]) {
+    it(`a stream joined ${delayMs}ms from the turn's end still ends idle with the whole reply`, async () => {
+      const {agent, arrived, release} = await setupHeld();
+      const live = readLive(
+        agent.post("/gpt/prompt").set(VIEW_HEADER).send({prompt: FIRST_PROMPT})
+      );
+      await arrived.promise;
+      const historyId = await waitUntil(
+        () => (textOf(live.frames).includes(PARTIAL) && live.historyId) || false,
+        "partial streamed"
+      );
+      const join = (): ReturnType<typeof readLive> =>
+        readLive(agent.get(`/gpt/histories/${historyId}/stream`).set(VIEW_HEADER));
+      let joined: ReturnType<typeof readLive>;
+      if (delayMs < 0) {
+        joined = join();
+        await pause(-delayMs);
+        release.resolve();
+      } else {
+        release.resolve();
+        await pause(delayMs);
+        joined = join();
+      }
+      const [first, second] = await Promise.all([live.result, joined.result]);
+      const views = viewsOf(second.frames);
+
+      expect(second.frames.at(-1)).toMatchObject({done: true, historyId});
+      expect(views.at(-1)).toMatchObject({historyId, status: "idle"});
+      expect(JSON.stringify(views.at(-1))).toContain(FULL_FIRST);
+      expect(viewsOf(first.frames).at(-1)).toEqual(views.at(-1));
+    });
+  }
 
   it("without the header the frame types equal the legacy engine's", async () => {
     const legacyModel = createScriptedModel({steps: [textStep(SIMPLE_REPLY)]});

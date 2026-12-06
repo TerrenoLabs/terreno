@@ -66,4 +66,24 @@ describe("readSseEvents", () => {
     });
     await expect(readSseEvents({body, onEvent: () => {}})).rejects.toThrow("boom");
   });
+
+  it("ignores a cancel that fails when the signal aborts", async () => {
+    const controller = new AbortController();
+    const cancelFailed = Promise.withResolvers<void>();
+    const body = new ReadableStream<Uint8Array>({
+      cancel: () => {
+        cancelFailed.resolve();
+        return Promise.reject(new Error("cancel failed"));
+      },
+      pull: () => new Promise<void>(() => {}),
+    });
+    const reading = readSseEvents({body, onEvent: () => {}, signal: controller.signal});
+    await Promise.resolve();
+    controller.abort();
+    await cancelFailed.promise;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The read stays pending on a stream that never yields; the reader's own cancel settles it.
+    expect(controller.signal.aborted).toBe(true);
+    void reading;
+  });
 });

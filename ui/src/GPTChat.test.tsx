@@ -556,9 +556,9 @@ describe("GPTChat", () => {
     assert.deepEqual(onSubmit.mock.calls, [["Summarize this"]]);
   });
 
-  it("ignores suggested prompts while streaming", async () => {
+  it("queues a tapped suggested prompt while streaming instead of submitting it", async () => {
     const onSubmit = mock((_prompt: string) => {});
-    const {getByLabelText} = renderChat({
+    const {getByLabelText, getByTestId} = renderChat({
       isStreaming: true,
       onSubmit,
       suggestedPrompts: ["Summarize this"],
@@ -567,6 +567,10 @@ describe("GPTChat", () => {
     await press(getByLabelText("Summarize this"));
 
     assert.equal(onSubmit.mock.calls.length, 0);
+    assert.include(
+      JSON.stringify(getByTestId("gpt-queue-item-0").props.children),
+      "Summarize this"
+    );
   });
 
   it("submits typed input and clears the field", async () => {
@@ -590,7 +594,7 @@ describe("GPTChat", () => {
     assert.equal(onSubmit.mock.calls.length, 0);
   });
 
-  it("does not submit while streaming", async () => {
+  it("queues typed input while streaming instead of calling onSubmit", async () => {
     const onSubmit = mock((_prompt: string) => {});
     const {getByTestId} = renderChat({isStreaming: true, onSubmit});
 
@@ -598,6 +602,8 @@ describe("GPTChat", () => {
     await press(getByTestId("gpt-submit"));
 
     assert.equal(onSubmit.mock.calls.length, 0);
+    assert.isOk(getByTestId("gpt-queue-item-0"));
+    assert.equal(getByTestId("gpt-input").props.value, "");
   });
 
   it("renders user and assistant messages", async () => {
@@ -891,10 +897,10 @@ describe("GPTChat", () => {
     assert.isTrue(resetStyle.some((style) => style?.height === 40));
   });
 
-  it("disables input and the attachment picker while streaming", () => {
+  it("keeps the input enabled but disables the attachment picker while streaming", () => {
     const {getByTestId} = renderChat({isStreaming: true, onAttachFiles: () => {}});
 
-    assert.isTrue(getByTestId("gpt-input").props.readOnly);
+    assert.isNotTrue(getByTestId("gpt-input").props.readOnly);
     assert.isTrue(getByTestId("gpt-attach-button").props.disabled);
   });
 
@@ -2037,6 +2043,518 @@ describe("GPTChat rating comments and copy signal", () => {
 
     assert.deepEqual(mockedSetStringAsync.mock.calls, [["Copy me"]]);
     assert.isNull(queryByTestId("gpt-rating-comment-0-input"));
+  });
+});
+
+describe("GPTChat message queue", () => {
+  const PLAN_ASK: ChatAsk = {
+    input: {
+      options: [
+        {id: "starter", label: "Starter"},
+        {id: "team", label: "Team"},
+      ],
+      prompt: "Which plan should I set up?",
+      select: "one",
+    },
+    kind: "choice",
+    status: "pending",
+    toolCallId: "call_plan",
+  };
+
+  const askCall = (ask: ChatAsk): GPTChatMessage => ({
+    ask,
+    content: "Tool call: ask_choice",
+    role: "tool-call",
+    toolCall: {args: {...ask.input}, toolCallId: ask.toolCallId, toolName: "ask_choice"},
+  });
+
+  const user: GPTChatMessage = {content: "Set up my workspace", role: "user"};
+  const pendingAsk = [user, askCall(PLAN_ASK)];
+  const answeredAsk = [user, askCall({...PLAN_ASK, status: "answered"})];
+
+  const chat = (overrides: Partial<GPTChatProps> = {}): React.ReactElement => (
+    <GPTChat
+      currentHistoryId="h1"
+      currentMessages={[]}
+      histories={histories}
+      onCreateHistory={() => {}}
+      onDeleteHistory={() => {}}
+      onSelectHistory={() => {}}
+      onSubmit={() => {}}
+      {...overrides}
+    />
+  );
+
+  type Utils = ReturnType<typeof renderWithTheme>;
+
+  // Types the text and presses submit; the handler identity changes with the input, so each press is a fresh click.
+  const send = async (utils: Utils, text: string): Promise<void> => {
+    fireEvent.changeText(utils.getByTestId("gpt-input"), text);
+    await press(utils.getByTestId("gpt-submit"));
+  };
+
+  const itemText = (utils: Utils, index: number): string =>
+    JSON.stringify(utils.getByTestId(`gpt-queue-item-${index}`).props.children);
+
+  it("labels the submit button Queue while streaming and Send otherwise", () => {
+    const streaming = renderWithTheme(chat({isStreaming: true}));
+    assert.isOk(within(streaming.getByTestId("gpt-submit")).getByText("Queue"));
+    const idle = renderWithTheme(chat());
+    assert.isOk(within(idle.getByTestId("gpt-submit")).getByText("Send"));
+  });
+
+  it("queues messages in order while streaming without calling onSubmit", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSubmit}));
+
+    await send(utils, "a");
+    await send(utils, "b");
+
+    assert.include(itemText(utils, 0), "a");
+    assert.include(itemText(utils, 1), "b");
+    assert.isOk(utils.getByTestId("gpt-queue"));
+    assert.isOk(utils.getByTestId("gpt-queue-remove-0"));
+    assert.isOk(utils.getByTestId("gpt-queue-remove-1"));
+    assert.equal(onSubmit.mock.calls.length, 0);
+  });
+
+  it("trims queued text and clears the input", async () => {
+    const utils = renderWithTheme(chat({isStreaming: true}));
+
+    await send(utils, "  padded  ");
+
+    assert.equal(utils.getByTestId("gpt-input").props.value, "");
+    assert.include(itemText(utils, 0), "padded");
+    assert.notInclude(itemText(utils, 0), "  padded");
+  });
+
+  it("queues nothing for whitespace-only input while streaming", async () => {
+    const utils = renderWithTheme(chat({isStreaming: true}));
+
+    await send(utils, "   ");
+
+    assert.isNull(utils.queryByTestId("gpt-queue"));
+    assert.isNull(utils.queryByTestId("gpt-queue-item-0"));
+  });
+
+  it("renders no queue when nothing is queued", () => {
+    const utils = renderWithTheme(chat({isStreaming: true}));
+
+    assert.isNull(utils.queryByTestId("gpt-queue"));
+  });
+
+  it("queues a block reply action pressed during a reply", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(
+      chat({
+        currentMessages: [
+          {content: BLOCKS_REPLY, id: "m1", role: "assistant"},
+          {content: "Next", id: "m2", role: "user"},
+        ],
+        isStreaming: true,
+        onSubmit,
+        uiBlocks: true,
+      })
+    );
+
+    await pressControl(utils.getByText("Ask again"));
+
+    assert.equal(onSubmit.mock.calls.length, 0);
+    assert.include(itemText(utils, 0), "Show the weekly numbers");
+  });
+
+  it("sends the queue as one combined prompt when the reply ends", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSubmit}));
+    await send(utils, "a");
+    await send(utils, "b");
+
+    utils.rerender(chat({isStreaming: false, onSubmit}));
+
+    assert.deepEqual(onSubmit.mock.calls, [["a\n\nb"]]);
+    assert.isNull(utils.queryByTestId("gpt-queue"));
+  });
+
+  it("drops a removed item from the flush", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSubmit}));
+    await send(utils, "a");
+    await send(utils, "b");
+
+    await press(utils.getByTestId("gpt-queue-remove-0"));
+    utils.rerender(chat({isStreaming: false, onSubmit}));
+
+    assert.deepEqual(onSubmit.mock.calls, [["b"]]);
+  });
+
+  it("sends nothing when the reply ends with an empty queue", () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSubmit}));
+
+    utils.rerender(chat({isStreaming: false, onSubmit}));
+
+    assert.equal(onSubmit.mock.calls.length, 0);
+  });
+
+  it("holds the queue when the reply ends on an unanswered ask, then Send combines it with the input", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({currentMessages: pendingAsk, isStreaming: true, onSubmit}));
+    await send(utils, "a");
+
+    utils.rerender(chat({currentMessages: pendingAsk, isStreaming: false, onSubmit}));
+
+    assert.equal(onSubmit.mock.calls.length, 0);
+    assert.isOk(utils.getByTestId("gpt-queue-held"));
+    assert.isOk(utils.getByTestId("gpt-queue-item-0"));
+
+    await send(utils, "c");
+
+    assert.deepEqual(onSubmit.mock.calls, [["a\n\nc"]]);
+  });
+
+  it("holds the queue when the host reports the last turn failed", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSubmit}));
+    await send(utils, "a");
+
+    utils.rerender(chat({isStreaming: false, lastTurnFailed: true, onSubmit}));
+
+    assert.equal(onSubmit.mock.calls.length, 0);
+    assert.isOk(utils.getByTestId("gpt-queue-held"));
+    assert.isOk(utils.getByTestId("gpt-queue-item-0"));
+  });
+
+  it("keeps the hold after the ask is answered and the next turn ends", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({currentMessages: pendingAsk, isStreaming: true, onSubmit}));
+    await send(utils, "a");
+    utils.rerender(chat({currentMessages: pendingAsk, isStreaming: false, onSubmit}));
+
+    utils.rerender(chat({currentMessages: answeredAsk, isStreaming: true, onSubmit}));
+    utils.rerender(chat({currentMessages: answeredAsk, isStreaming: false, onSubmit}));
+
+    assert.equal(onSubmit.mock.calls.length, 0);
+    assert.isOk(utils.getByTestId("gpt-queue-held"));
+    assert.isOk(utils.getByTestId("gpt-queue-item-0"));
+  });
+
+  it("drops the hold when every held item is removed, so the next reply flushes", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({currentMessages: pendingAsk, isStreaming: true, onSubmit}));
+    await send(utils, "a");
+    utils.rerender(chat({currentMessages: pendingAsk, isStreaming: false, onSubmit}));
+    assert.isOk(utils.getByTestId("gpt-queue-held"));
+
+    await press(utils.getByTestId("gpt-queue-remove-0"));
+    assert.isNull(utils.queryByTestId("gpt-queue-held"));
+
+    utils.rerender(chat({currentMessages: answeredAsk, isStreaming: true, onSubmit}));
+    await send(utils, "b");
+    utils.rerender(chat({currentMessages: answeredAsk, isStreaming: false, onSubmit}));
+
+    assert.deepEqual(onSubmit.mock.calls, [["b"]]);
+  });
+
+  it("queues with Enter on web while streaming", async () => {
+    const originalOS = Platform.OS;
+    Platform.OS = "web";
+    try {
+      const onSubmit = mock((_prompt: string) => {});
+      let keydown: ((event: Event) => void) | undefined;
+      const element = {
+        addEventListener: (_type: string, handler: (event: Event) => void): void => {
+          keydown = handler;
+        },
+        removeEventListener: (): void => {},
+      };
+      const utils = renderWithTheme(chat({isStreaming: true, onSubmit}));
+      const input = utils.getByTestId("gpt-input");
+      await act(async () => {
+        input.props.ref?.(element);
+      });
+      fireEvent.changeText(utils.getByTestId("gpt-input"), "from enter");
+      assert.isOk(keydown, "keydown handler attached");
+      await act(async () => {
+        keydown?.({key: "Enter", preventDefault: () => {}, shiftKey: false} as unknown as Event);
+      });
+
+      assert.equal(onSubmit.mock.calls.length, 0);
+      assert.include(itemText(utils, 0), "from enter");
+    } finally {
+      Platform.OS = originalOS;
+    }
+  });
+
+  it("sends immediately with the Send label when idle and nothing is queued", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({onSubmit}));
+
+    assert.isOk(within(utils.getByTestId("gpt-submit")).getByText("Send"));
+    await send(utils, "Hello");
+
+    assert.deepEqual(onSubmit.mock.calls, [["Hello"]]);
+    assert.isNull(utils.queryByTestId("gpt-queue"));
+  });
+
+  it("clears the queue without sending when the conversation changes", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({currentHistoryId: "h1", isStreaming: true, onSubmit}));
+    await send(utils, "a");
+    assert.isOk(utils.getByTestId("gpt-queue"));
+
+    utils.rerender(chat({currentHistoryId: "h2", isStreaming: true, onSubmit}));
+    assert.isNull(utils.queryByTestId("gpt-queue"));
+    utils.rerender(chat({currentHistoryId: "h2", isStreaming: false, onSubmit}));
+
+    assert.equal(onSubmit.mock.calls.length, 0);
+  });
+
+  it("keeps the queue when a new chat gets its first id", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({currentHistoryId: undefined, isStreaming: true, onSubmit}));
+    await send(utils, "a");
+
+    utils.rerender(chat({currentHistoryId: "h1", isStreaming: true, onSubmit}));
+    assert.isOk(utils.getByTestId("gpt-queue-item-0"));
+    utils.rerender(chat({currentHistoryId: "h1", isStreaming: false, onSubmit}));
+
+    assert.deepEqual(onSubmit.mock.calls, [["a"]]);
+  });
+
+  it("clears the queue when New chat is pressed", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const onCreateHistory = mock(() => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onCreateHistory, onSubmit}));
+    await send(utils, "a");
+    assert.isOk(utils.getByTestId("gpt-queue"));
+
+    await press(utils.getByTestId("gpt-new-chat-button"));
+
+    assert.equal(onCreateHistory.mock.calls.length, 1);
+    assert.isNull(utils.queryByTestId("gpt-queue"));
+    utils.rerender(chat({isStreaming: false, onCreateHistory, onSubmit}));
+    assert.equal(onSubmit.mock.calls.length, 0);
+  });
+});
+
+describe("GPTChat send now and stopped replies", () => {
+  const PLAN_ASK: ChatAsk = {
+    input: {
+      options: [
+        {id: "starter", label: "Starter"},
+        {id: "team", label: "Team"},
+      ],
+      prompt: "Which plan should I set up?",
+      select: "one",
+    },
+    kind: "choice",
+    status: "pending",
+    toolCallId: "call_plan",
+  };
+
+  const user: GPTChatMessage = {content: "Set up my workspace", role: "user"};
+  const pendingAsk: GPTChatMessage[] = [
+    user,
+    {
+      ask: PLAN_ASK,
+      content: "Tool call: ask_choice",
+      role: "tool-call",
+      toolCall: {
+        args: {...PLAN_ASK.input},
+        toolCallId: PLAN_ASK.toolCallId,
+        toolName: "ask_choice",
+      },
+    },
+  ];
+
+  const chat = (overrides: Partial<GPTChatProps> = {}): React.ReactElement => (
+    <GPTChat
+      currentHistoryId="h1"
+      currentMessages={[]}
+      histories={histories}
+      onCreateHistory={() => {}}
+      onDeleteHistory={() => {}}
+      onSelectHistory={() => {}}
+      onSubmit={() => {}}
+      {...overrides}
+    />
+  );
+
+  type Utils = ReturnType<typeof renderWithTheme>;
+
+  const queue = async (utils: Utils, text: string): Promise<void> => {
+    fireEvent.changeText(utils.getByTestId("gpt-input"), text);
+    await press(utils.getByTestId("gpt-submit"));
+  };
+
+  const isDisabled = (element: {props: {accessibilityState?: {disabled?: boolean}}}): boolean =>
+    element.props.accessibilityState?.disabled === true;
+
+  it("sends the queue then the input as one prompt with Send now, clearing both", async () => {
+    const onSendNow = mock((_prompt: string) => {});
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSendNow, onSubmit}));
+    await queue(utils, "a");
+    fireEvent.changeText(utils.getByTestId("gpt-input"), "b");
+
+    await press(utils.getByTestId("gpt-send-now"));
+
+    assert.deepEqual(onSendNow.mock.calls, [["a\n\nb"]]);
+    assert.equal(onSubmit.mock.calls.length, 0);
+    assert.isNull(utils.queryByTestId("gpt-queue"));
+    assert.equal(utils.getByTestId("gpt-input").props.value, "");
+  });
+
+  it("sends only the input with Send now when the queue is empty", async () => {
+    const onSendNow = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSendNow}));
+    fireEvent.changeText(utils.getByTestId("gpt-input"), "just this");
+
+    await press(utils.getByTestId("gpt-send-now"));
+
+    assert.deepEqual(onSendNow.mock.calls, [["just this"]]);
+    assert.equal(utils.getByTestId("gpt-input").props.value, "");
+  });
+
+  it("sends only the queue with Send now when the input is empty", async () => {
+    const onSendNow = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSendNow}));
+    await queue(utils, "a");
+
+    await press(utils.getByTestId("gpt-send-now"));
+
+    assert.deepEqual(onSendNow.mock.calls, [["a"]]);
+    assert.isNull(utils.queryByTestId("gpt-queue"));
+  });
+
+  it("disables Send now while streaming with an empty input and queue", () => {
+    const utils = renderWithTheme(chat({isStreaming: true, onSendNow: () => {}}));
+
+    assert.isTrue(isDisabled(utils.getByTestId("gpt-send-now")));
+  });
+
+  it("enables Send now once the input has text", () => {
+    const utils = renderWithTheme(chat({isStreaming: true, onSendNow: () => {}}));
+    fireEvent.changeText(utils.getByTestId("gpt-input"), "x");
+
+    assert.isFalse(isDisabled(utils.getByTestId("gpt-send-now")));
+  });
+
+  it("disables Send now while a new chat streams before it has an id", () => {
+    const utils = renderWithTheme(
+      chat({currentHistoryId: undefined, isStreaming: true, onSendNow: () => {}})
+    );
+    fireEvent.changeText(utils.getByTestId("gpt-input"), "x");
+
+    assert.isTrue(isDisabled(utils.getByTestId("gpt-send-now")));
+  });
+
+  it("puts Send now and Queue on their own row under the input below the desktop width", () => {
+    const utils = renderWithTheme(chat({isStreaming: true, onSendNow: () => {}}));
+    const row = utils.getByTestId("gpt-composer-actions");
+
+    assert.isOk(within(row).getByTestId("gpt-send-now"));
+    assert.isOk(within(row).getByTestId("gpt-submit"));
+  });
+
+  it("keeps Send now and Queue beside the input at desktop width", () => {
+    const setWindow = useWindowDimensions as (() => ScaledSize) & {
+      mockImplementation: (impl: () => ScaledSize) => void;
+    };
+    setWindow.mockImplementation(() => ({fontScale: 1, height: 900, scale: 2, width: 1280}));
+    try {
+      const utils = renderWithTheme(chat({isStreaming: true, onSendNow: () => {}}));
+
+      assert.isNull(utils.queryByTestId("gpt-composer-actions"));
+      assert.isOk(utils.getByTestId("gpt-send-now"));
+    } finally {
+      setWindow.mockImplementation(() => ({fontScale: 1, height: 812, scale: 2, width: 375}));
+    }
+  });
+
+  it("renders no Send now while streaming without onSendNow", () => {
+    const utils = renderWithTheme(chat({isStreaming: true}));
+
+    assert.isNull(utils.queryByTestId("gpt-send-now"));
+  });
+
+  it("renders no Send now when idle with nothing held", () => {
+    const utils = renderWithTheme(chat({onSendNow: () => {}}));
+
+    assert.isNull(utils.queryByTestId("gpt-send-now"));
+  });
+
+  it("renders no Send now for a held queue when onSendNow is missing", async () => {
+    const utils = renderWithTheme(chat({currentMessages: pendingAsk, isStreaming: true}));
+    await queue(utils, "a");
+    utils.rerender(chat({currentMessages: pendingAsk, isStreaming: false}));
+
+    assert.isOk(utils.getByTestId("gpt-queue-held"));
+    assert.isNull(utils.queryByTestId("gpt-send-now"));
+  });
+
+  it("shows Send now for a queue held on a pending ask and sends it", async () => {
+    const onSendNow = mock((_prompt: string) => {});
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(
+      chat({currentMessages: pendingAsk, isStreaming: true, onSendNow, onSubmit})
+    );
+    await queue(utils, "a");
+    utils.rerender(chat({currentMessages: pendingAsk, isStreaming: false, onSendNow, onSubmit}));
+    assert.isOk(utils.getByTestId("gpt-queue-held"));
+
+    await press(utils.getByTestId("gpt-send-now"));
+
+    assert.deepEqual(onSendNow.mock.calls, [["a"]]);
+    assert.equal(onSubmit.mock.calls.length, 0);
+    assert.isNull(utils.queryByTestId("gpt-queue-held"));
+  });
+
+  it("shows Send now for a queue held after a failed turn", async () => {
+    const onSendNow = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSendNow}));
+    await queue(utils, "a");
+    utils.rerender(chat({isStreaming: false, lastTurnFailed: true, onSendNow}));
+
+    await press(utils.getByTestId("gpt-send-now"));
+
+    assert.deepEqual(onSendNow.mock.calls, [["a"]]);
+  });
+
+  it("does not submit again when the reply ends after Send now", async () => {
+    const onSendNow = mock((_prompt: string) => {});
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSendNow, onSubmit}));
+    await queue(utils, "a");
+    await press(utils.getByTestId("gpt-send-now"));
+
+    utils.rerender(chat({isStreaming: false, onSendNow, onSubmit}));
+
+    assert.equal(onSubmit.mock.calls.length, 0);
+    assert.equal(onSendNow.mock.calls.length, 1);
+  });
+
+  it("renders a Stopped caption under an interrupted assistant message", () => {
+    const utils = renderWithTheme(
+      chat({
+        currentMessages: [
+          {content: "Plan a trip", role: "user"},
+          {content: "Here are three options", isInterrupted: true, role: "assistant"},
+        ],
+      })
+    );
+
+    const caption = utils.getByTestId("gpt-message-stopped-1");
+    assert.include(JSON.stringify(caption.props.children), "Stopped");
+    assert.isNull(utils.queryByTestId("gpt-message-stopped-0"));
+  });
+
+  it("renders no Stopped caption for a message that was not interrupted", () => {
+    const utils = renderWithTheme(
+      chat({currentMessages: [{content: "All done", role: "assistant"}]})
+    );
+
+    assert.isNull(utils.queryByTestId("gpt-message-stopped-0"));
   });
 });
 

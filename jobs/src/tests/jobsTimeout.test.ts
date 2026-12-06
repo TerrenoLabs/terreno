@@ -104,6 +104,32 @@ describe("jobs timeout", () => {
     expect(dead.attempts[0].errorClass).toBe("JobTimeout");
   });
 
+  it("records JobTimeout when abortable I/O rejects with AbortError on the timeout", async (): Promise<void> => {
+    const job = defineJob<{n: number}>({
+      handler: async (_payload, ctx): Promise<void> => {
+        // Rejects synchronously on abort, the way fetch does with an AbortSignal.
+        await new Promise<void>((_resolve, reject) => {
+          ctx.signal.addEventListener("abort", () => {
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          });
+        });
+      },
+      name: "timeout/abort-error",
+      retry: {maxAttempts: 1},
+      timeout: "100ms",
+    });
+    jobsApp.define(job);
+    boot();
+
+    const row = await job.dispatch({n: 1});
+    await jobsApp.startWorker();
+    await waitForStatus(row._id, "dead");
+
+    const dead = await Job.findExactlyOne({_id: row._id});
+    expect(dead.attemptCount).toBe(1);
+    expect(dead.attempts[0].errorClass).toBe("JobTimeout");
+  });
+
   it("retries a timed-out job when attempts remain", async (): Promise<void> => {
     const job = defineJob<{n: number}>({
       handler: async (_payload, ctx): Promise<void> => {

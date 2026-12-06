@@ -317,6 +317,7 @@ export const runClaimedJob = async ({
 
   let handlerError: unknown;
   let handlerFailed = false;
+  let timeoutError: Error | undefined;
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
   let handlerSettled: Promise<void> = Promise.resolve();
 
@@ -337,10 +338,11 @@ export const runClaimedJob = async ({
       // A handler that ignores the signal must not hold the job past its timeout.
       const timedOut = new Promise<never>((_resolve, reject) => {
         timeoutTimer = setTimeout(() => {
-          const timeoutError = new Error(`Job exceeded timeout of ${timeoutMs} ms`);
-          timeoutError.name = JOB_TIMEOUT_ERROR_CLASS;
-          leaseController.abort(timeoutError);
-          reject(timeoutError);
+          const error = new Error(`Job exceeded timeout of ${timeoutMs} ms`);
+          error.name = JOB_TIMEOUT_ERROR_CLASS;
+          timeoutError = error;
+          leaseController.abort(error);
+          reject(error);
         }, timeoutMs);
       });
       handlerSettled = handlerRun.then(
@@ -351,7 +353,8 @@ export const runClaimedJob = async ({
     }
   } catch (error: unknown) {
     handlerFailed = true;
-    handlerError = error;
+    // An AbortError caused by the timeout is a timeout, not a shutdown cancel to release.
+    handlerError = timeoutError ?? error;
   } finally {
     clearTimeout(timeoutTimer);
   }

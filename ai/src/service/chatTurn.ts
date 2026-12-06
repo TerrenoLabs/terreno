@@ -2061,6 +2061,7 @@ const runRegisteredTurn = async ({
           imageHosts: uiBlocks.imageHosts ?? [],
           richBlocks: uiBlocks.richBlocks !== false,
           stepperActions: callbackNames.stepperActions,
+          svg: uiBlocks.svg === true,
         })
       : undefined,
     surface,

@@ -864,7 +864,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
 
   if (isConfigLoading || !modelConfig) {
     return (
-      <AdminScreenPage backHref={resolvedRouteBase} color="transparent" maxWidth="100%" padding={0}>
+      <AdminScreenPage backHref={resolvedRouteBase}>
         <LoadingContent />
       </AdminScreenPage>
     );
@@ -974,13 +974,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   const allPageSelected = pageIds.length > 0 && pageIds.every((id: string) => selectedIds.has(id));
 
   return (
-    <AdminScreenPage
-      backHref={resolvedRouteBase}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      title={modelConfig.displayName}
-    >
+    <AdminScreenPage backHref={resolvedRouteBase} title={modelConfig.displayName}>
       {isWindowed && syncCollection && adminContext?.syncConflicts ? (
         <AdminConflictSheet
           collection={syncCollection}

@@ -401,12 +401,7 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
 
   if (isEditMode && isFormLoading) {
     return (
-      <AdminScreenPage
-        backHref={`${resolvedRouteBase}/consent-forms`}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-      >
+      <AdminScreenPage backHref={`${resolvedRouteBase}/consent-forms`}>
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
@@ -422,7 +417,6 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
   return (
     <AdminScreenPage
       backHref={`${resolvedRouteBase}/consent-forms`}
-      color="transparent"
       footer={
         <Box direction="row" gap={2} justifyContent="between" padding={2}>
           <Box>
@@ -444,8 +438,6 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
           />
         </Box>
       }
-      maxWidth="100%"
-      padding={0}
       scroll
       title="Consent form"
     >

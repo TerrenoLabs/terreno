@@ -1052,6 +1052,63 @@ describe("AdminShell", () => {
     getItem.mockImplementation(() => Promise.resolve(null));
   });
 
+  it("keeps a toggle made before the stored state finishes loading", async () => {
+    restoreWindowWidth?.();
+    restoreWindowWidth = setWindowWidth(1024);
+    const getItem = AsyncStorage.getItem as unknown as ReturnType<typeof mock>;
+    let resolveRead: (value: string | null) => void = () => {};
+    getItem.mockImplementationOnce(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveRead = resolve;
+        })
+    );
+    configState.config = {
+      ...buildConfig(),
+      models: [{...buildConfig().models[0], group: "Work"}],
+    };
+
+    const {getByTestId, queryByTestId} = renderWithTheme(
+      <AdminShell apiBase="/admin" routeBase="/admin">
+        <React.Fragment />
+      </AdminShell>
+    );
+
+    await act(async () => {
+      fireEvent.press(getByTestId("admin-shell-nav-group-work-toggle"));
+    });
+    await act(async () => {
+      resolveRead(JSON.stringify([]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    assert.isNull(queryByTestId("admin-shell-nav-model-Todo-clickable"));
+    expect(getByTestId("admin-shell-nav-group-work-toggle").props.accessibilityState).toEqual({
+      expanded: false,
+    });
+  });
+
+  it("shares collapse state between the empty Models placeholder and the Models group", async () => {
+    restoreWindowWidth?.();
+    restoreWindowWidth = setWindowWidth(1024);
+    const getItem = AsyncStorage.getItem as unknown as ReturnType<typeof mock>;
+    getItem.mockImplementationOnce(() => Promise.resolve(JSON.stringify(["group:models"])));
+    configState.config = {...buildConfig(), models: []};
+
+    const {findByTestId, queryByTestId} = renderWithTheme(
+      <AdminShell apiBase="/admin" routeBase="/admin">
+        <React.Fragment />
+      </AdminShell>
+    );
+
+    const toggle = await findByTestId("admin-shell-nav-group-models-toggle");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(toggle.props.accessibilityState).toEqual({expanded: false});
+    assert.isNull(queryByTestId("admin-shell-nav-group-models-empty"));
+  });
+
   it("starts a section collapsed when this device stored it collapsed", async () => {
     restoreWindowWidth?.();
     restoreWindowWidth = setWindowWidth(1024);

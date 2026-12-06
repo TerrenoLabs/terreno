@@ -141,13 +141,7 @@ export const AdminVersionConfig: React.FC<AdminVersionConfigProps> = ({
       );
     }
     return (
-      <AdminScreenPage
-        backHref={resolvedRouteBase}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-        title="Version"
-      >
+      <AdminScreenPage backHref={resolvedRouteBase} title="Version">
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
@@ -166,13 +160,7 @@ export const AdminVersionConfig: React.FC<AdminVersionConfigProps> = ({
       );
     }
     return (
-      <AdminScreenPage
-        backHref={resolvedRouteBase}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-        title="Version"
-      >
+      <AdminScreenPage backHref={resolvedRouteBase} title="Version">
         <Box alignItems="center" gap={4} justifyContent="center" padding={6}>
           <Text color="error">Failed to load version config. Please try again later.</Text>
           <Button onClick={handleBack} text="Back" variant="outline" />
@@ -288,14 +276,7 @@ export const AdminVersionConfig: React.FC<AdminVersionConfigProps> = ({
   }
 
   return (
-    <AdminScreenPage
-      backHref={resolvedRouteBase}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      scroll
-      title="Version"
-    >
+    <AdminScreenPage backHref={resolvedRouteBase} scroll title="Version">
       <Box gap={4} padding={4}>
         {formInner}
       </Box>

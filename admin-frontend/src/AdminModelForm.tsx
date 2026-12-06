@@ -745,12 +745,7 @@ export const AdminModelForm: React.FC<AdminModelFormProps> = ({
 
   if (isConfigLoading || !modelConfig) {
     return (
-      <AdminScreenPage
-        backHref={`${resolvedRouteBase}/${modelName}`}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-      >
+      <AdminScreenPage backHref={`${resolvedRouteBase}/${modelName}`}>
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
@@ -760,12 +755,7 @@ export const AdminModelForm: React.FC<AdminModelFormProps> = ({
 
   if (mode === "edit" && isItemLoading) {
     return (
-      <AdminScreenPage
-        backHref={`${resolvedRouteBase}/${modelName}`}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-      >
+      <AdminScreenPage backHref={`${resolvedRouteBase}/${modelName}`}>
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
@@ -777,14 +767,7 @@ export const AdminModelForm: React.FC<AdminModelFormProps> = ({
     config?.models.map((m: AdminModelConfig) => ({name: m.name, routePath: m.routePath})) ?? [];
 
   return (
-    <AdminScreenPage
-      backHref={`${resolvedRouteBase}/${modelName}`}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      scroll
-      title={navigationTitle}
-    >
+    <AdminScreenPage backHref={`${resolvedRouteBase}/${modelName}`} scroll title={navigationTitle}>
       {isWindowed && itemId && modelConfig.syncCollection && adminContext?.syncConflicts ? (
         <AdminConflictSheet
           collection={modelConfig.syncCollection}

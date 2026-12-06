@@ -48,14 +48,7 @@ const SECTIONS: FeatureMapSection[] = [
  */
 export const AdminFeatureMapScreen: React.FC<AdminScreenWidgetProps> = ({routeBase}) => {
   return (
-    <AdminScreenPage
-      backHref={routeBase}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      scroll
-      title="Admin feature map"
-    >
+    <AdminScreenPage backHref={routeBase} scroll title="Admin feature map">
       <Box direction="column" gap={4} testID="admin-feature-map-screen">
         {SECTIONS.map((section) => (
           <Card key={section.title} padding={4}>

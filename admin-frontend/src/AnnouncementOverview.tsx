@@ -177,7 +177,7 @@ export const AnnouncementOverview: React.FC<AnnouncementOverviewProps> = ({
   const totals = overview?.totals;
 
   return (
-    <AdminScreenPage color="transparent" maxWidth="100%" padding={0} title="Overview">
+    <AdminScreenPage title="Overview">
       <Box gap={4} padding={4}>
         <Box alignItems="center" direction="row" justifyContent="end">
           {onCreate ? (

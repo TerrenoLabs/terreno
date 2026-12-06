@@ -56,14 +56,7 @@ export const AIRequestsScreenWidget: React.FC<AdminScreenWidgetProps> = ({routeB
   const total = data?.total ?? 0;
 
   return (
-    <AdminScreenPage
-      backHref={routeBase}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      scroll
-      title="AI Requests"
-    >
+    <AdminScreenPage backHref={routeBase} scroll title="AI Requests">
       <AIRequestExplorer
         data={data?.data ?? []}
         endDate={endDate}

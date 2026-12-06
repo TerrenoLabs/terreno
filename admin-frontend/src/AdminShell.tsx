@@ -200,6 +200,9 @@ const isJobsScreen = (screen: AdminCustomScreen): boolean => {
 
 const slugifySection = (label: string): string => label.trim().toLowerCase().replace(/\s+/g, "-");
 
+/** Collapse-state id for a sidebar group, shared by the group and its empty placeholder. */
+const groupSectionId = (group: string): string => `group:${slugifySection(group)}`;
+
 interface AdminShellSidebarNavProps {
   collapsedSections: string[];
   configurationPath?: string;
@@ -399,7 +402,7 @@ const AdminShellSidebarNav: React.FC<AdminShellSidebarNavProps> = ({
         </Box>
         <Box direction="column" gap={4} testID="admin-shell-nav-models">
           {visibleSidebarGroups.map(({customScreens, group, models: groupModels}) => {
-            const sectionId = `group:${slugifySection(group)}`;
+            const sectionId = groupSectionId(group);
             return (
               <NavSection
                 emptyText="No models"
@@ -431,10 +434,10 @@ const AdminShellSidebarNav: React.FC<AdminShellSidebarNavProps> = ({
           {!hasAnyModels && !hasModelsSection ? (
             <NavSection
               emptyText="No models"
-              isCollapsed={isCollapsed("models")}
+              isCollapsed={isCollapsed(groupSectionId(UNGROUPED_MODELS_GROUP))}
               isEmpty
               label={UNGROUPED_MODELS_GROUP}
-              onToggle={() => onToggleSection("models")}
+              onToggle={() => onToggleSection(groupSectionId(UNGROUPED_MODELS_GROUP))}
               palette={palette}
               testID={adminScreenGroupTestId(UNGROUPED_MODELS_GROUP)}
             />
@@ -529,13 +532,17 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     ADMIN_SIDEBAR_COLLAPSED_KEY,
     NO_COLLAPSED_SECTIONS
   );
-  const collapsedSections = storedCollapsedSections ?? NO_COLLAPSED_SECTIONS;
+  // A toggle made before storage finishes loading stays local, so the late read cannot undo it.
+  const [toggledCollapsedSections, setToggledCollapsedSections] = useState<string[] | null>(null);
+  const collapsedSections =
+    toggledCollapsedSections ?? storedCollapsedSections ?? NO_COLLAPSED_SECTIONS;
 
   const toggleSection = useCallback(
     (sectionId: string): void => {
       const next = collapsedSections.includes(sectionId)
         ? collapsedSections.filter((id) => id !== sectionId)
         : [...collapsedSections, sectionId];
+      setToggledCollapsedSections(next);
       void setStoredCollapsedSections(next);
     },
     [collapsedSections, setStoredCollapsedSections]

@@ -67,8 +67,8 @@ canvas (`neutral-050`, or `neutral-900` in dark mode so `surface.base` cards sta
 The colorful teal rail has no dark palette, so dark mode always uses the clinical rail.
 Host apps must give React Navigation a theme that follows the Terreno color scheme
 (the example app uses `buildNavigationTheme` with a transparent background inside the
-admin `Stack`); otherwise its default light screen containers cover the canvas. Nested `Page` screens use `color="transparent"` and
-`padding={0}` so cards sit on that canvas.
+admin `Stack`); otherwise its default light screen containers cover the canvas. `AdminScreenPage` defaults to
+`color="transparent"`, `maxWidth="100%"`, and `padding={0}` so cards sit on that canvas.
 
 Every page except Home has the same chrome, `AdminScreenPage`: a title that matches the
 sidebar label and a back arrow. Top-level pages (model tables, Scripts, Version, custom

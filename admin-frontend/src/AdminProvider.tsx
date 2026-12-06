@@ -75,10 +75,14 @@ export const AdminProvider: React.FC<AdminProviderProps> = ({
     if (screens.length === 0) {
       return registry;
     }
+    // Host components only fill names nothing else registered, matching the sidebar merge where
+    // the backend's entry wins: a clash never renders a component the sidebar did not describe.
     const hostScreenWidgets = Object.fromEntries(
-      screens.map((screen) => [screen.name, screen.component])
+      screens
+        .filter((screen) => !(screen.name in registry.screens))
+        .map((screen) => [screen.name, screen.component])
     );
-    return {...registry, screens: {...registry.screens, ...hostScreenWidgets}};
+    return {...registry, screens: {...hostScreenWidgets, ...registry.screens}};
   }, [screens, userWidgets]);
   const hostScreens = useMemo(
     (): AdminCustomScreen[] => screens.map(({component: _component, ...screen}) => screen),

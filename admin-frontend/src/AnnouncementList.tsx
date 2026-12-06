@@ -171,7 +171,7 @@ export const AnnouncementList: React.FC<AnnouncementListProps> = ({
   const totalPages = listData ? Math.ceil(listData.total / DEFAULT_LIMIT) : 1;
 
   return (
-    <AdminScreenPage color="transparent" maxWidth="100%" padding={0} title="Announcements">
+    <AdminScreenPage title="Announcements">
       <Box alignItems="center" direction="row" justifyContent="end" padding={3}>
         {onCreateNew && (
           <Button

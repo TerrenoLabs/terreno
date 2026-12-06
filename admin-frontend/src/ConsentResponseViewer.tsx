@@ -93,12 +93,7 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
 
   if (isLoading) {
     return (
-      <AdminScreenPage
-        backHref={`${resolvedRouteBase}/consent-responses`}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-      >
+      <AdminScreenPage backHref={`${resolvedRouteBase}/consent-responses`}>
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
@@ -108,12 +103,7 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
 
   if (!response) {
     return (
-      <AdminScreenPage
-        backHref={`${resolvedRouteBase}/consent-responses`}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-      >
+      <AdminScreenPage backHref={`${resolvedRouteBase}/consent-responses`}>
         <Box alignItems="center" padding={6}>
           <Text color="secondaryDark">Response not found.</Text>
         </Box>
@@ -155,9 +145,6 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
   return (
     <AdminScreenPage
       backHref={`${resolvedRouteBase}/consent-responses`}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
       scroll
       title="Consent Response"
     >

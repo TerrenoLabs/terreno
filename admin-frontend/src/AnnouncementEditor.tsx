@@ -470,12 +470,7 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
 
   if (isEditMode && isAnnouncementLoading) {
     return (
-      <AdminScreenPage
-        backHref={`${resolvedRouteBase}/announcements`}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-      >
+      <AdminScreenPage backHref={`${resolvedRouteBase}/announcements`}>
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
@@ -490,7 +485,6 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
   return (
     <AdminScreenPage
       backHref={`${resolvedRouteBase}/announcements`}
-      color="transparent"
       footer={
         <Box direction="row" gap={2} justifyContent="between" padding={2}>
           <Box>
@@ -512,8 +506,6 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
           />
         </Box>
       }
-      maxWidth="100%"
-      padding={0}
       scroll
       title="Announcement"
     >

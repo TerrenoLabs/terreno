@@ -276,7 +276,7 @@ export const ConfigurationScreen: React.FC<ConfigurationScreenProps> = ({
   const isInitialLoading = (isMetaLoading && !configMeta) || (isValuesLoading && !configValues);
   if (isInitialLoading) {
     return (
-      <AdminScreenPage color="transparent" maxWidth="100%" padding={0} title={title}>
+      <AdminScreenPage title={title}>
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
@@ -286,7 +286,7 @@ export const ConfigurationScreen: React.FC<ConfigurationScreenProps> = ({
 
   if (!configMeta) {
     return (
-      <AdminScreenPage color="transparent" maxWidth="100%" padding={0} title={title}>
+      <AdminScreenPage title={title}>
         <Box padding={4}>
           <Text color="secondaryDark">No configuration metadata available.</Text>
         </Box>
@@ -296,7 +296,6 @@ export const ConfigurationScreen: React.FC<ConfigurationScreenProps> = ({
 
   return (
     <AdminScreenPage
-      color="transparent"
       footer={
         <Box direction="row" justifyContent="end" padding={2}>
           <Button
@@ -310,7 +309,6 @@ export const ConfigurationScreen: React.FC<ConfigurationScreenProps> = ({
         </Box>
       }
       maxWidth={800}
-      padding={0}
       scroll
       title={title}
     >

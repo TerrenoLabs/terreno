@@ -20,11 +20,16 @@ export interface AdminScreenPageProps extends PageProps {
  * The arrow navigates to admin home rather than `router.back()` because sidebar
  * navigation does not always leave a reliable history entry on web.
  * Set `backButton={false}` only when the host provides equivalent navigation.
+ * The page sits on the admin canvas by default (`color="transparent"`, `maxWidth="100%"`,
+ * `padding={0}`); pass any of them only to opt out.
  */
 export const AdminScreenPage: React.FC<AdminScreenPageProps> = ({
   backButton = true,
   backHref: backHrefProp,
+  color = "transparent",
+  maxWidth = "100%",
   onBack,
+  padding = 0,
   ...pageProps
 }) => {
   const providerRouteBase = useAdminContext()?.routeBase;
@@ -37,5 +42,14 @@ export const AdminScreenPage: React.FC<AdminScreenPageProps> = ({
     router.push((backHref || "/") as Href);
   }, [backHref, onBack]);
 
-  return <Page backButton={backButton} onBack={handleBack} {...pageProps} />;
+  return (
+    <Page
+      backButton={backButton}
+      color={color}
+      maxWidth={maxWidth}
+      onBack={handleBack}
+      padding={padding}
+      {...pageProps}
+    />
+  );
 };

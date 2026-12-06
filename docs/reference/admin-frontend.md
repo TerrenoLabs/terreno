@@ -743,12 +743,12 @@ assigned role names without requesting the catalog.
 
 ### Custom screen page chrome
 
-Every admin page except Home uses the same chrome: a `Page` header with a title that matches its sidebar label, plus a back arrow. Top-level pages (model tables, Scripts, Version, custom screens) go back to admin home. Detail pages go back to their parent list: model forms to `{routeBase}/{model}`, `/comms/:id` to `/comms`, and job detail to `/jobs`. Wrap custom screen content in `AdminScreenPage` to get this chrome. The arrow uses `router.push(backHref)`, not `router.back()`, because sidebar clicks do not always leave a history entry on web. Pass the host's `routeBase` as `backHref`; an empty standalone-admin base resolves to `/`. Use `color="transparent"` and `padding={0}` so cards sit on the admin canvas. Pass `backButton={false}` only when the host supplies equivalent navigation.
+Every admin page except Home uses the same chrome: a `Page` header with a title that matches its sidebar label, plus a back arrow. Top-level pages (model tables, Scripts, Version, custom screens) go back to admin home. Detail pages go back to their parent list: model forms to `{routeBase}/{model}`, `/comms/:id` to `/comms`, and job detail to `/jobs`. Wrap custom screen content in `AdminScreenPage` to get this chrome. The arrow uses `router.push(backHref)`, not `router.back()`, because sidebar clicks do not always leave a history entry on web. Pass the host's `routeBase` as `backHref`; an empty standalone-admin base resolves to `/`. It defaults to `color="transparent"`, `maxWidth="100%"`, and `padding={0}` so cards sit on the admin canvas; pass one of them only to opt out. Pass `backButton={false}` only when the host supplies equivalent navigation.
 
 ```typescript
 import {AdminScreenPage} from "@terreno/admin-frontend";
 
-<AdminScreenPage backHref={routeBase} color="transparent" padding={0} scroll title="Operations">
+<AdminScreenPage backHref={routeBase} scroll title="Operations">
   <OperationsDashboard />
 </AdminScreenPage>
 ```
@@ -771,7 +771,7 @@ const ADMIN_HOST_SCREENS: AdminHostScreen[] = [
 ```
 
 - The screen opens at `{routeBase}/{name}` through `AdminScreenRouter`, like a backend custom screen.
-- The sidebar and the home Screens cards merge host screens after the backend's `customScreens`. When both name the same screen, the backend entry wins (`mergeAdminCustomScreens`).
+- The sidebar and the home Screens cards merge host screens after the backend's `customScreens`. When both name the same screen, the backend entry wins (`mergeAdminCustomScreens`). The same rule holds for components: a host screen never replaces a built-in or `widgets.screens` component with the same name.
 - Every user who can open the admin (`admin:access`) sees a frontend-only screen. To show a screen only to some admins, declare it on the backend (`AdminApp.customScreens` with `adminAccess`) and register just the component in `widgets.screens`. Do not also list it in `screens`: `/admin/config` omits a screen the caller cannot open, and a host entry would put the link back.
 - `useAdminHostScreens()` returns the registered metadata. `mergeAdminCustomScreens(backend, host)` is the merge the shell uses.
 

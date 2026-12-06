@@ -11,8 +11,9 @@ export interface AIAdminAppOptions {
 
 /**
  * Registers the AI request explorer API and contributes its admin screen (in the "AI
- * Observability" sidebar group) plus the global skills model. Admins manage only global skills: users' personal skills never appear in the panel, and
- * `scope`, `userId`, and `files` stay out of the form so an admin create saves a global skill.
+ * Observability" sidebar group) plus the global skills model. Admins manage only global skills:
+ * users' personal skills never appear in the panel, and `scope`, `userId`, and `files` stay out
+ * of the form so an admin create saves a global skill.
  */
 export class AIAdminApp implements TerrenoPlugin {
   private options: AIAdminAppOptions;

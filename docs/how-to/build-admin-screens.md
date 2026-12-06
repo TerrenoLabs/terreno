@@ -151,14 +151,7 @@ The screen component receives `AdminScreenWidgetProps`. Wrap it in `AdminScreenP
 import {AdminScreenPage, type AdminScreenWidgetProps} from "@terreno/admin-frontend";
 
 export const OperationsScreen: React.FC<AdminScreenWidgetProps> = ({routeBase}) => (
-  <AdminScreenPage
-    backHref={routeBase}
-    color="transparent"
-    maxWidth="100%"
-    padding={0}
-    scroll
-    title="Operations"
-  >
+  <AdminScreenPage backHref={routeBase} scroll title="Operations">
     {/* Cards and @terreno/ui components only */}
   </AdminScreenPage>
 );
@@ -169,8 +162,8 @@ Rules every admin page follows:
 1. **Title.** `title` matches the sidebar `displayName` exactly.
 2. **Back arrow.** A top-level page goes back to Home (`backHref={routeBase}`). A detail page goes
    back to its parent list, for example `backHref={`${routeBase}/comms`}`.
-3. **Canvas.** Use `color="transparent"` and `padding={0}`, and put content in `Card`s so it sits
-   on the admin canvas in light and dark mode.
+3. **Canvas.** `AdminScreenPage` already sits on the admin canvas (`color="transparent"`,
+   `maxWidth="100%"`, `padding={0}`). Put content in `Card`s so it reads in light and dark mode.
 4. **No extra nav.** Do not draw tabs, a second sidebar, or links back to Home. The shell owns
    navigation.
 5. **testIDs.** Give the root a testID: `{screen}-screen`, for example `admin-feature-map-screen`.

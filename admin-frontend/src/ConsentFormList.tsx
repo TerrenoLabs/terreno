@@ -141,7 +141,7 @@ export const ConsentFormList: React.FC<ConsentFormListProps> = ({
   const totalPages = listData ? Math.ceil(listData.total / DEFAULT_LIMIT) : 1;
 
   return (
-    <AdminScreenPage color="transparent" maxWidth="100%" padding={0} title="Consent Forms">
+    <AdminScreenPage title="Consent Forms">
       <Box alignItems="center" direction="row" justifyContent="end" padding={3}>
         {onCreateNew && (
           <Button

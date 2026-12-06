@@ -162,13 +162,7 @@ export const AdminScriptList: React.FC<AdminScriptListProps> = ({
 
   if (isLoading) {
     return (
-      <AdminScreenPage
-        backHref={resolvedRouteBase}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-        title="Scripts"
-      >
+      <AdminScreenPage backHref={resolvedRouteBase} title="Scripts">
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
@@ -178,13 +172,7 @@ export const AdminScriptList: React.FC<AdminScriptListProps> = ({
 
   if (error || !config) {
     return (
-      <AdminScreenPage
-        backHref={resolvedRouteBase}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-        title="Scripts"
-      >
+      <AdminScreenPage backHref={resolvedRouteBase} title="Scripts">
         <Box padding={4}>
           <Text color="error">Failed to load admin configuration.</Text>
         </Box>
@@ -196,13 +184,7 @@ export const AdminScriptList: React.FC<AdminScriptListProps> = ({
 
   if (scripts.length === 0) {
     return (
-      <AdminScreenPage
-        backHref={resolvedRouteBase}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
-        title="Scripts"
-      >
+      <AdminScreenPage backHref={resolvedRouteBase} title="Scripts">
         <Box alignItems="center" padding={6}>
           <Text color="secondaryDark">No scripts registered.</Text>
         </Box>
@@ -385,14 +367,7 @@ export const AdminScriptList: React.FC<AdminScriptListProps> = ({
   );
 
   return (
-    <AdminScreenPage
-      backHref={resolvedRouteBase}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      scroll
-      title="Scripts"
-    >
+    <AdminScreenPage backHref={resolvedRouteBase} scroll title="Scripts">
       {canViewScripts ? (
         <Box paddingX={4} paddingY={4}>
           <SegmentedControl

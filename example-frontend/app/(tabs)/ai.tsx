@@ -267,6 +267,9 @@ const AiScreen: React.FC = () => {
   // Bumped whenever the user opens another chat, starts a new one, or deletes the open one, so a
   // Send now that waited on an earlier turn knows the chat it was pressed in is gone.
   const chatSessionRef = useRef(0);
+  // Set while a Send now waits for the turn before it to go out, so a second Send now pressed in
+  // that wait queues behind it (and stops it) instead of posting alongside it.
+  const sendNowWaitRef = useRef<Promise<void> | null>(null);
   // The conversation each streamed ask waits in, so it can be answered before `{done}` arrives.
   const askHistoryIdsRef = useRef(new Map<string, string>());
   const [geminiApiKey, setGeminiApiKey] = useStoredState<string>("geminiApiKey", "");
@@ -473,6 +476,8 @@ const AiScreen: React.FC = () => {
       } catch (err) {
         if (!controller.signal.aborted) {
           console.error("Error resuming reply:", err);
+          // A reply that could not be resumed ended badly, so messages queued during it hold.
+          setLastTurnFailed(true);
         }
       } finally {
         if (resumeAbortRef.current === controller) {
@@ -1085,22 +1090,44 @@ const AiScreen: React.FC = () => {
   // (encoding attachments) is sent first, so the server saves its prompt before stopping it.
   const handleSendNow = useCallback(
     async (prompt: string): Promise<void> => {
-      const turn = promptTurnRef.current;
-      const isReplyInFlight = turn !== null || resumeAbortRef.current !== null;
-      if (isReplyInFlight) {
-        const chatSession = chatSessionRef.current;
-        promptTurnRef.current = null;
-        stopResume();
-        await turn?.release();
+      const chatSession = chatSessionRef.current;
+      const earlierSendNow = sendNowWaitRef.current;
+      let markStarted = (): void => {};
+      const started = new Promise<void>((resolve) => {
+        markStarted = resolve;
+      });
+      sendNowWaitRef.current = started;
+      try {
+        // An earlier Send now is still waiting; once its turn has started, this one stops it.
+        if (earlierSendNow) {
+          await earlierSendNow;
+        }
+        const turn = promptTurnRef.current;
+        const isReplyInFlight = turn !== null || resumeAbortRef.current !== null;
+        if (isReplyInFlight) {
+          promptTurnRef.current = null;
+          stopResume();
+          await turn?.release();
+        }
         // The user opened another chat while the earlier prompt was still going out. That turn
         // keeps running in its own chat; nothing here may land in the chat now on screen.
         if (chatSessionRef.current !== chatSession) {
           console.info("Send now dropped: the chat it was pressed in is no longer open.");
           return;
         }
-        setCurrentMessages(withInterruptedReply);
+        if (isReplyInFlight) {
+          setCurrentMessages(withInterruptedReply);
+        }
+        // sendPrompt starts its turn before its first await, so a waiting Send now sees it.
+        const sending = sendPrompt(prompt, {interrupt: true});
+        markStarted();
+        await sending;
+      } finally {
+        markStarted();
+        if (sendNowWaitRef.current === started) {
+          sendNowWaitRef.current = null;
+        }
       }
-      await sendPrompt(prompt, {interrupt: true});
     },
     [sendPrompt, stopResume]
   );

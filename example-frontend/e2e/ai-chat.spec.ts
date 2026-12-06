@@ -790,6 +790,41 @@ test.describe("AI Chat", () => {
     expect(gpt.requests).toHaveLength(2);
   });
 
+  test("pressing send now twice while the reply before it is preparing sends each in order", async ({
+    page,
+  }) => {
+    const gpt = await holdGptStream(page);
+    const historyId = "mock-history-send-now-twice";
+    await startConversation(page, gpt, historyId);
+    await holdFileReads(page);
+    await submitWithAttachment(page, "Summarize this receipt");
+    await page.getByTestId("gpt-input").fill("Only the total, please");
+    await page.getByTestId("gpt-send-now").click();
+    await page.getByTestId("gpt-input").fill("Actually, list the items");
+    await page.getByTestId("gpt-send-now").click();
+
+    // Both Send nows wait for the earlier prompt, then go out one after the other, each stopping
+    // the turn before it.
+    expect(gpt.requests).toHaveLength(1);
+    await releaseFileReads(page);
+    await expect.poll(() => gpt.requests.length).toBe(4);
+    expect(gpt.requests[1]).toMatchObject({historyId, prompt: "Summarize this receipt"});
+    expect(gpt.requests[2]).toMatchObject({
+      historyId,
+      interrupt: true,
+      prompt: "Only the total, please",
+    });
+    expect(gpt.requests[3]).toMatchObject({
+      historyId,
+      interrupt: true,
+      prompt: "Actually, list the items",
+    });
+
+    await gpt.release([{text: "Coffee, $4.50. "}, {done: true, historyId, title: "Receipt"}]);
+    await expect(page.getByText("Coffee, $4.50.")).toBeVisible();
+    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(2);
+  });
+
   test("queued message waits when the reply asks a question", async ({page}) => {
     const gpt = await holdGptStream(page);
     const historyId = "mock-history-held-queue";
@@ -1081,6 +1116,51 @@ test.describe("AI chat history", () => {
     await expect.poll(() => gpt.requests.length).toBe(2);
     expect(gpt.requests[1]).toMatchObject({historyId: openId, prompt: "Add Tuesday"});
     await unmockGptStream(page);
+  });
+
+  test("a queued message holds when resuming the open reply fails", async ({
+    page,
+    consoleGuard,
+  }) => {
+    consoleGuard.allow("Error resuming reply");
+    consoleGuard.allow("status of 500");
+    const gpt = await holdGptStream(page);
+    let releaseResume: () => void = () => {};
+    const resumeHeld = new Promise<void>((resolve) => {
+      releaseResume = resolve;
+    });
+    await page.route("**/gpt/histories/*/stream**", async (route) => {
+      await resumeHeld;
+      await route.fulfill({body: "{}", contentType: "application/json", status: 500});
+    });
+    const title = `History resume ${Date.now()}`;
+    const streaming = await seedGptHistory({
+      prompts: [
+        {text: "Plan a trip", type: "user"},
+        {status: "streaming", text: "Lisbon first", type: "assistant"},
+      ],
+      title,
+      user: TEST_USER,
+    });
+    try {
+      await page.getByLabel(`Select chat: ${title}`).click();
+      await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Queue");
+      await page.getByTestId("gpt-input").fill("Just Portugal");
+      await page.getByTestId("gpt-submit").click();
+      await expect(page.getByTestId("gpt-queue-item-0")).toBeVisible();
+
+      // The resume fails, so the reply did not finish well: the queue holds instead of sending.
+      releaseResume();
+      await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+      await expect(page.getByTestId("gpt-queue-held")).toBeVisible();
+      await expect(page.getByTestId("gpt-queue-item-0")).toBeVisible();
+      expect(gpt.requests).toHaveLength(0);
+    } finally {
+      releaseResume();
+      await page.unroute("**/gpt/histories/*/stream**");
+      await unmockGptStream(page);
+      await streaming.remove();
+    }
   });
 
   test("user renames a chat and the new title survives a reload", async ({page}) => {

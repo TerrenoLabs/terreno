@@ -33,6 +33,7 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 - `registerMCPTool`, `getMCPRegistry`
 - MCP OAuth grants: `McpOAuthGrant`, `McpOAuthGrantAccess`, `McpOAuthGrantPreset`, `MCP_OAUTH_GRANT_PRESETS`, `canUseMcpTool`
 - `APIError`, `logger`, `asyncHandler`, `authenticateMiddleware`
+- Mongo diagnosis: `describeMongoConnectionFailure({uri, error})` returns `{kind: "standalone" | "wrongSetName" | "unreachable" | "unknown", message}` (probes the server, never throws, masks `user:pass@`); `checkMongoDeployment()` returns `{isReplicaSet, setName?}` for the current mongoose connection. `TerrenoApp.start()` logs one `error` when `SyncApp` or `RealtimeApp` is registered on a standalone server (not when `skipListen` is true) and keeps starting.
 - Logging: `logger`, `createScopedLogger`, `createFeatureFlaggedLogger`, `setupLogging`, `formatLogContextSuffix`
 - Error tracking: `initErrorTracking`, `redactSensitiveEvent`, also on `@terreno/api/sentry` (see [Track errors with Sentry or GlitchTip](../how-to/error-tracking.md))
 - Correlation: `runWithRequestContext`, `getCurrentLogContext`, `requestContextMiddleware`, `REQUEST_CONTEXT_ATTRIBUTE_NAMES`
@@ -371,9 +372,65 @@ check, as they skip the other modelRouter permissions.
 ## modelRouter list queries
 
 `GET /{path}` accepts filters on fields listed in `queryFields` (qs syntax, so operators work:
-`?status[$in][0]=open&created[$gte]=2026-01-01`), plus the reserved `limit`, `page`, and `sort`.
-`limit` is clamped to `maxLimit` (default 500); the response echoes the applied `limit` with
-`{data, limit, more, page, total}`.
+`?status[$in][0]=open&created[$gte]=2026-01-01`), plus the reserved `limit`, `page`, `sort`
+and `totalMode`. `limit` is clamped to `maxLimit` (default 500); the response echoes the
+applied `limit` with `{data, limit, more, page, total}`.
+
+### List totals
+
+`total` costs a `countDocuments` over the whole filter. The router's `total` option and the
+request's `totalMode` choose how much of that cost to pay:
+
+| Mode | `total` in the response | Count run |
+| --- | --- | --- |
+| `"exact"` (default) | The exact count | None when the first page holds the whole result; otherwise `countDocuments(filter)` (beside the find on later pages) |
+| `"capped"` | The count, or `totalCap` with `totalCapped: true` when the result is larger | The same free path; otherwise `countDocuments(filter, {limit: totalCap + 1})` |
+| `"none"` | No `total` key | None |
+
+- **Free path.** A request with no `page` (or `page=1`) whose find returns at most `limit`
+  rows already holds the whole result, so `total` is that row count and no count runs.
+- **Router options.** `total: "exact" | "capped" | "none"` (default `"exact"`) and
+  `totalCap` (default `10000`).
+- **Request parameter.** `?totalMode=exact|capped|none` can lower the router's mode, never
+  raise it (`none` < `capped` < `exact`). Any other value is a 400 with
+  `code: "invalid-total-mode"`. `totalMode` is never treated as a filter.
+- `totalCapped` appears only when the cap was hit. `data`, `limit`, `more` and `page` do not
+  change with the mode.
+
+```typescript
+modelRouter("/events", Event, {
+  permissions: {list: [Permissions.IsAuthenticated] /* ... */},
+  total: "capped",
+  totalCap: 5000,
+});
+```
+
+### Cursor pagination
+
+`?pagination=cursor` (or any non-empty `after`) pages by position instead of by `page`, so a
+long walk never pays for `skip`. See [Paginate large lists](../how-to/paginate-large-lists.md).
+
+| Parameter or field | Meaning |
+| --- | --- |
+| `pagination=cursor` | Turns cursor mode on for the first page |
+| `after=<cursor>` | Resumes strictly after the row the cursor names; also turns cursor mode on |
+| `nextCursor` (response) | `string` when `more` is true, otherwise `null`; present only in cursor mode |
+| `totalMode` | Cursor mode defaults to `none`; send `totalMode=exact` or `capped` to get `total` |
+
+- **Sort.** One field: the request's `sort`, else the router's `sort`, else `_id` ascending.
+  `_id` breaks ties in the same direction. The sort allowlist runs first, unchanged.
+- **Cursor.** base64url JSON `{v: 1, id}`. It never holds a sort value: the server reads the
+  anchor row under the request's own permissions, query filter and filter parameters, and pages
+  after its current value. Inserts during a walk are safe; a row whose sort value changes can
+  repeat or be skipped, and an anchor that no longer matches is `invalid-cursor`.
+  Supported sort value types are string, number, boolean, Date, ObjectId, Decimal128, and null
+  or missing.
+- **Errors (400).** `cursor-with-page` (`page` with cursor mode); `cursor-sort-unsupported`
+  (more than one sort field, or an anchor value that is an object or array);
+  `invalid-cursor` (undecodable, unknown `v`, a non-string `id`, extra keys, `after` sent
+  twice, or an anchor the caller's filter does not return).
+- Requests without `pagination=cursor` or `after` are unchanged. `pagination` and `after` are
+  reserved, so a model field with either name cannot be used as a filter.
 
 A filter on a field missing from `queryFields` is rejected before query validation runs, so
 it can never be stripped and silently ignored:

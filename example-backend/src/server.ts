@@ -77,7 +77,7 @@ import {createExampleJobsApp} from "./jobs/createExampleJobsApp";
 import {shouldStartJobsWorkerInApiProcess} from "./jobs/jobsStartWorker";
 import {registerJobsWorkerShutdown} from "./jobs/shutdownJobsWorker";
 import {resolveExampleMigrationsDir} from "./migrationsDir";
-import {AppConfiguration} from "./models/appConfiguration";
+import {AppConfiguration, appConfigurationOptions} from "./models/appConfiguration";
 import {Configuration} from "./models/configuration";
 import {organizationSettingsSchema} from "./models/organizationSettings";
 import {User} from "./models/user";
@@ -95,7 +95,6 @@ import {
 import {connectToMongoDB} from "./utils/database";
 import {parseObservabilityPriceMap} from "./utils/observabilityConfig";
 import {createExampleInboundWebhooks} from "./webhooksExample";
-import {io} from "./websockets";
 
 const BOOT_START_TIME = process.hrtime();
 const notificationsApp = new NotificationsApp({
@@ -260,7 +259,7 @@ export const start = async (
       rateLimit: isDeployed ? {trustProxy: 1} : false,
       skipListen,
       userModel: User,
-    }).configure(AppConfiguration);
+    }).configure(AppConfiguration, appConfigurationOptions);
 
     registerUsersTodoStatusTool();
 
@@ -452,7 +451,7 @@ export const start = async (
       .register(
         new FeatureFlagsApp({
           liveUpdates: {
-            socketIoServer: () => realtimeApp?.getIo() ?? io,
+            socketIoServer: () => realtimeApp?.getIo() ?? null,
           },
           segments: exampleFeatureFlagSegments,
         })

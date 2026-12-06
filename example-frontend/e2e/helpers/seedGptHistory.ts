@@ -157,13 +157,16 @@ const userToken = async (api: APIRequestContext, user: E2EUser): Promise<string>
  * reaches a signed-in app over sync (`gpt/histories`), as one saved by `/gpt/prompt` does.
  */
 export const seedGptHistory = async ({
-  prompt,
-  reply,
+  prompt = "",
+  prompts,
+  reply = "",
   title,
   user,
 }: {
-  prompt: string;
-  reply: string;
+  prompt?: string;
+  /** Stored rows to save instead of the `prompt` / `reply` pair (tool calls, image parts). */
+  prompts?: Record<string, unknown>[];
+  reply?: string;
   title: string;
   user: E2EUser;
 }): Promise<SeededHistory> => {
@@ -171,7 +174,7 @@ export const seedGptHistory = async ({
   const headers = {authorization: `Bearer ${await userToken(api, user)}`, origin: FRONTEND_ORIGIN};
   const created = await api.post("/gpt/histories", {
     data: {
-      prompts: [
+      prompts: prompts ?? [
         {text: prompt, type: "user"},
         {text: reply, type: "assistant"},
       ],

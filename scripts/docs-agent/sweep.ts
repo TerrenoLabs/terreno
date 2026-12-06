@@ -24,6 +24,7 @@ import {
   codeCommits,
   type DocsCodeViolation,
   foreignCommits,
+  githubRepository,
   hasSweepWork,
   newViolations,
   parseGitLog,
@@ -94,10 +95,7 @@ const revertPaths = (paths: string[]): void => {
   }
 };
 
-const repository = (): {owner: string; repo: string} => ({
-  owner: process.env.CIRCLE_PROJECT_USERNAME || "TerrenoLabs",
-  repo: process.env.CIRCLE_PROJECT_REPONAME || "terreno",
-});
+const repository = (): {owner: string; repo: string} => githubRepository(process.env);
 
 interface SweepState {
   body: string;

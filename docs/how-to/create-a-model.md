@@ -6,7 +6,8 @@ holds `backend/` and `frontend/`.
 
 ## Prerequisites
 
-- An app generated with `bunx create-terreno-app`
+- An app generated with `bunx create-terreno-app <appName> --minimal`. Apps made without
+  `--minimal` already include this `Todo` model, route, and screen.
 - The backend running against a MongoDB replica set (`cd backend && bun run dev`), which sync
   needs for change streams
 
@@ -122,8 +123,7 @@ Import `todoRouter` and register it after `userRouter`. The generated server alr
 <summary>The full <code>backend/src/server.ts</code> after the change</summary>
 
 ```typescript title="backend/src/server.ts"
-import {AdminApp} from "@terreno/admin-backend";
-import {HealthApp} from "@terreno/api-health";
+import {AdminApp, type AdminModelConfig} from "@terreno/admin-backend";
 import {
   AccountSecurityApp,
   AuditApp,
@@ -135,6 +135,7 @@ import {
   SyncApp,
   TerrenoApp,
 } from "@terreno/api";
+import {HealthApp} from "@terreno/api-health";
 import type express from "express";
 import mongoose from "mongoose";
 import {access} from "./access";
@@ -165,6 +166,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
   const terraApp = new TerrenoApp({
     accessControl: access,
     corsOrigin: getWebOrigins(),
+    legacyAuth: false,
     loggingOptions: {
       disableConsoleColors: isDeployed,
       level: "debug",
@@ -174,7 +176,6 @@ export const start = async (skipListen = false): Promise<express.Application> =>
       settingsSchema: organizationSettingsSchema,
     },
     rateLimit: isDeployed ? {trustProxy: 1} : false,
-    legacyAuth: false,
     skipListen,
     userModel: User,
   }).configure(AppConfiguration);
@@ -191,6 +192,15 @@ export const start = async (skipListen = false): Promise<express.Application> =>
   // Account recovery for operators at /users/:id/security/*. Needs AuditApp: every recovery
   // action writes a security AuditEvent.
   terraApp.register(new AuditApp()).register(new AccountSecurityApp({accessControl: access}));
+
+  const adminModels: AdminModelConfig[] = [
+    {
+      displayName: "Users",
+      listFields: ["email", "name", "admin", "created"],
+      model: User,
+      routePath: "/users",
+    },
+  ];
 
   return terraApp
     .register(userRouter)
@@ -211,14 +221,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
     )
     .register(
       new AdminApp({
-        models: [
-          {
-            displayName: "Users",
-            listFields: ["email", "name", "admin", "created"],
-            model: User,
-            routePath: "/users",
-          },
-        ],
+        models: adminModels,
       })
     )
     .register(

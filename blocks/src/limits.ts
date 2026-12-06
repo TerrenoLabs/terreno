@@ -50,4 +50,5 @@ export const BLOCK_LIMITS = {
   stepperLabelMaxLength: 80,
   stepperNoteMaxLength: 280,
   stepperUnitMaxLength: 40,
+  svgMaxBytes: 100_000,
 } as const;

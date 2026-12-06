@@ -1,7 +1,7 @@
 /**
  * Real-process smoke for create-terreno-app. Run `bun e2e/smoke.ts` after `bun run compile`.
  *
- * Runs the compiled `create-terreno-app` binary with `--yes` in an empty temp directory, with
+ * Runs the compiled `create-terreno-app` binary with `--yes --no-install` in an empty temp directory, with
  * stdin at end-of-input, so it must finish on its flags alone. It checks that every package the
  * generated backend imports is declared in its `package.json`. Then it links the backend's
  * `node_modules` to the monorepo's, so every `@terreno/*` dependency resolves to its workspace
@@ -18,6 +18,7 @@ import {dirname, join, resolve, sep} from "node:path";
 import {fileURLToPath} from "node:url";
 import {freePort, runBin, smokeMongoUri, spawnUntilReady, stopSmokeMongo} from "@terreno/test";
 import {Glob} from "bun";
+import {isTestSource} from "./testSources";
 
 const APP_NAME = "smoke-app";
 const PACKAGE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -81,13 +82,15 @@ const undeclaredImports = ({
 }): string[] => {
   const transpiler = new Bun.Transpiler({loader: "ts"});
   const imported = new Set(
-    Array.from(new Glob("src/**/*.ts").scanSync(backendDir)).flatMap((file) =>
-      transpiler
-        .scanImports(readFileSync(join(backendDir, file), "utf8"))
-        .map(({path}) => path)
-        .filter((path) => !path.startsWith(".") && !path.startsWith("node:"))
-        .map(packageName)
-    )
+    Array.from(new Glob("src/**/*.ts").scanSync(backendDir))
+      .filter((file) => !isTestSource(file))
+      .flatMap((file) =>
+        transpiler
+          .scanImports(readFileSync(join(backendDir, file), "utf8"))
+          .map(({path}) => path)
+          .filter((path) => !path.startsWith(".") && !path.startsWith("node:"))
+          .map(packageName)
+      )
   );
   return [...imported].filter((name) => !builtinModules.includes(name) && !dependencies[name]);
 };
@@ -515,7 +518,11 @@ const run = async (): Promise<void> => {
   const parentDir = realpathSync(mkdtempSync(join(tmpdir(), "create-terreno-app-smoke-")));
 
   try {
-    const generated = await runBin({args: [APP_NAME, "--yes"], bin: resolveBin(), cwd: parentDir});
+    const generated = await runBin({
+      args: [APP_NAME, "--yes", "--no-install"],
+      bin: resolveBin(),
+      cwd: parentDir,
+    });
     const appDir = join(parentDir, APP_NAME);
     if (generated.exitCode !== 0) {
       throw new Error(

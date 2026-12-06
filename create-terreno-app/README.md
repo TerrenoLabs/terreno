@@ -39,13 +39,16 @@ See [Track errors with Sentry or GlitchTip](https://github.com/TerrenoLabs/terre
 | `appName` (positional) | yes | kebab-case directory and package name |
 | `--display-name` | unless `--yes` | derived from `appName` when `--yes` |
 | `--description` | no | empty |
+| `--minimal` | no | omit the `Todo` example: no Todo files, `SYNC_COLLECTIONS` empty, no `sync-sdk` script, welcome home tab |
 | `--mcp` | no | write a backend-only MCP server (no frontend); see `docs/how-to/create-an-mcp-server.md` |
 | `--mcp-server-url` | no | hosted Terreno MCP URL |
+| `--no-install` | no | off. Skip `bun install` in the app root, `backend/` and `frontend/` |
 | `--yes` | no | off |
 
 The CLI writes `<cwd>/<appName>/` and refuses to overwrite a target that already
-contains anything other than `.git` or `.gitignore`. It does not run
-`bun install` or seed scripts.
+contains anything other than `.git` or `.gitignore`. It runs `bun install` in the
+app root, `backend/` and `frontend/` unless you pass `--no-install`, and never runs
+seed scripts. Then `cd <appName> && bun run dev` starts MongoDB, the API and the web app.
 
 ## Library exports
 

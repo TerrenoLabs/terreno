@@ -50,7 +50,7 @@ Each `build()` creates a fresh memory store, so most suites never reach a limit.
 ## Redis on Cloud Run
 
 1. Add a Valkey or Redis instance (Memorystore or equivalent).
-2. Set `VALKEY_URL` (preferred) or `REDIS_URL` on the Cloud Run service. Same URL as realtime Redis.
+2. Set `VALKEY_URL` (preferred) or `REDIS_URL` on the Cloud Run service.
 3. Pass `store: "redis"`:
 
 ```typescript

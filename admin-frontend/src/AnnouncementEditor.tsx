@@ -6,7 +6,6 @@ import {
   MarkdownEditor,
   MultiselectField,
   NumberField,
-  Page,
   SelectField,
   Spinner,
   Text,
@@ -15,6 +14,7 @@ import {
 } from "@terreno/ui";
 import {DateTime} from "luxon";
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {resolveAdminBases} from "./types";
 import {useAdminModelApi} from "./useAdminModelApi";
 import {
@@ -141,7 +141,11 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
   onSave,
   onCancel,
 }) => {
-  const {apiBase: resolvedApiBase} = resolveAdminBases({apiBase, baseUrl, routeBase});
+  const {apiBase: resolvedApiBase, routeBase: resolvedRouteBase} = resolveAdminBases({
+    apiBase,
+    baseUrl,
+    routeBase,
+  });
   const isEditMode = Boolean(id);
   const toast = useToast();
 
@@ -466,11 +470,11 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
 
   if (isEditMode && isAnnouncementLoading) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0}>
+      <AdminScreenPage backHref={`${resolvedRouteBase}/announcements`}>
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
@@ -479,8 +483,8 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
   const canArchive = isEditMode && status === "published";
 
   return (
-    <Page
-      color="transparent"
+    <AdminScreenPage
+      backHref={`${resolvedRouteBase}/announcements`}
       footer={
         <Box direction="row" gap={2} justifyContent="between" padding={2}>
           <Box>
@@ -502,9 +506,8 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
           />
         </Box>
       }
-      maxWidth="100%"
-      padding={0}
       scroll
+      title="Announcement"
     >
       <Box gap={4} padding={4}>
         {isEditMode && (
@@ -655,6 +658,6 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
           />
         </Box>
       </Box>
-    </Page>
+    </AdminScreenPage>
   );
 };

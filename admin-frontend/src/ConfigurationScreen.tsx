@@ -6,7 +6,6 @@ import {
   FormContainer,
   Heading,
   MarkdownEditorField,
-  Page,
   Spinner,
   Text,
   TextField,
@@ -14,6 +13,7 @@ import {
 } from "@terreno/ui";
 import startCase from "lodash/startCase";
 import React, {useCallback, useMemo, useState} from "react";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {useConfigurationApi} from "./useConfigurationApi";
 
 /**
@@ -276,27 +276,26 @@ export const ConfigurationScreen: React.FC<ConfigurationScreenProps> = ({
   const isInitialLoading = (isMetaLoading && !configMeta) || (isValuesLoading && !configValues);
   if (isInitialLoading) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0} title={title}>
+      <AdminScreenPage title={title}>
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
   if (!configMeta) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0} title={title}>
+      <AdminScreenPage title={title}>
         <Box padding={4}>
           <Text color="secondaryDark">No configuration metadata available.</Text>
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
   return (
-    <Page
-      color="transparent"
+    <AdminScreenPage
       footer={
         <Box direction="row" justifyContent="end" padding={2}>
           <Button
@@ -310,7 +309,6 @@ export const ConfigurationScreen: React.FC<ConfigurationScreenProps> = ({
         </Box>
       }
       maxWidth={800}
-      padding={0}
       scroll
       title={title}
     >
@@ -329,6 +327,6 @@ export const ConfigurationScreen: React.FC<ConfigurationScreenProps> = ({
           ))
         )}
       </FormContainer>
-    </Page>
+    </AdminScreenPage>
   );
 };

@@ -1,6 +1,6 @@
 # Implementation Plan: Remove @terreno/rtk and Redux in Terreno 58
 
-**Status:** Approved  
+**Status:** Complete — `@terreno/rtk` and Redux removed in Terreno 58.0.0 (#1310)  
 **Roadmap:** Area=`syncdb`, Target=`58`, Impact=`Breaking`  
 **Branch:** `remove-rtk-58` (one PR into `release-58.0.0`)  
 **Owner:** Josh Gachnang  

@@ -258,13 +258,7 @@ export const OrgMembersScreen: React.FC<OrgMembersScreenProps> = ({
   );
 
   return (
-    <AdminScreenPage
-      backHref={`${routeBase}/orgs/${organizationId}`}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      title="Organization members"
-    >
+    <AdminScreenPage backHref={`${routeBase}/orgs/${organizationId}`} title="Organization members">
       <Box gap={4} padding={4}>
         <Box direction="row" gap={2} justifyContent="end">
           <Button disabled onClick={handleInvite} text="Invite" variant="outline" />

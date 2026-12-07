@@ -2,6 +2,7 @@ import {Box, Card, Heading, Text} from "@terreno/ui";
 import type {Href} from "expo-router";
 import {router} from "expo-router";
 import React, {memo, useCallback} from "react";
+import {mergeAdminCustomScreens, useAdminHostScreens} from "../adminContext";
 import type {AdminCustomScreen, AdminHomeWidgetProps} from "../types";
 
 interface CustomScreenCardProps {
@@ -36,7 +37,8 @@ CustomScreenCard.displayName = "CustomScreenCard";
 
 /** Lists custom admin screens from config as navigable cards (tools section). */
 export const CustomScreensListWidget: React.FC<AdminHomeWidgetProps> = ({config, routeBase}) => {
-  const screens = config.customScreens ?? [];
+  const hostScreens = useAdminHostScreens();
+  const screens = mergeAdminCustomScreens(config.customScreens ?? [], hostScreens);
 
   const onPress = useCallback(
     (screenName: string): void => {

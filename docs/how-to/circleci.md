@@ -58,9 +58,10 @@ between Bun releases.
 ## Test shards
 
 Each executor sets `TERRENO_TEST_SHARDS`, the number of concurrent `bun test --shard`
-processes a package's tests use. Medium executors set 1. `api-ci`, the longest test
-job, overrides it to 2 and runs on `large`. See
-[Test sharding](../explanation/test-sharding.md).
+processes a package's tests use. Medium executors set 1. The `api` tests, the longest
+suite, run on 4 nodes of `api-tests` (`parallelism: 4`), with lint in `api-lint`; `api-ci`
+merges the node reports and gates coverage. See
+[Test sharding](../explanation/test-sharding.md#shards-on-separate-circleci-nodes).
 
 ## Bun install is uncached
 
@@ -89,9 +90,10 @@ Fork-only `dco` and PR `architectural-pr-review` always start on continuation
 the same command sequence.
 
 `.circleci/**` sets `run-circleci-config`. On **config-only** PRs that workflow
-runs a representative slice (`api-ci`, `ui-ci`, `example-backend-ci`, `e2e`
+runs a representative slice (`api-tests`, `api-lint`, `api-ci`, `ui-ci`, `example-backend-ci`, `e2e`
 shard `auth`). `repo-policies` still starts from `run-repo-policies` (also set
-for `.circleci/**`); the kitchen-sink does not start a second copy. If the same
+for `.circleci/**`, and for `website/src/**`, `website/scripts/**`, and
+`website/package.json` so the website unit tests run); the kitchen-sink does not start a second copy. If the same
 pipeline already set `run-api`, `run-ui`, `run-e2e`, `run-example-backend`, or
 `run-admin-spa`, that kitchen-sink workflow is skipped so jobs are not doubled.
 `comms/**` also sets `run-example-backend` and `run-example-backend-script`,
@@ -115,13 +117,27 @@ Actions twins run that script with `working-directory: .` so a package-level
 `new-file-coverage` job skips those packages and only reruns tests for
 workspaces without a coverage job in the same pipeline (example apps). Reruns
 prefer colocated `*.test.ts` files and compile `@terreno/*` dist deps only
-when the package imports them. Coverage-script unit tests run in the cheap
+when the package imports them. It generates `demo/ui-types-documentation.json` first,
+because demo tests load it through `demoConfig.tsx`. Coverage-script unit tests run in the cheap
 `coverage-scripts` job.
 
-Playwright runs five shards after `e2e-prepare` (`auth`, `app`, `admin-core`,
-`admin-table`, `syncdb`) instead of one container per spec file. Each shard
-first checks the [affected gate](#e2e-affected-gate) and halts when no changed
-file can reach it. The cross-site bearer specs run beside them in `e2e-cross-site`,
+Playwright runs seven shards after `e2e-prepare` (`auth`, `app-todos`, `app-shell`,
+`app-ai`, `admin-core`, `admin-table`, `syncdb`) instead of one container per spec file.
+`e2e-prepare` compiles the workspace and exports the web app at the same time: the export
+bundles `@terreno/*` from source (`TERRENO_METRO_FROM_SOURCE`), and compile writes `dist`
+for the backend. Smoke does the same split across jobs: `smoke-compile` and one
+`smoke-export-*` job per web app run together, then `smoke` runs the package scripts.
+`smoke-compile` archives package `dist` trees, including `admin-spa/src/dist` (the
+`AdminSpaServeApp` plugin). It leaves `admin-spa/dist` out so the web export from
+`smoke-export-admin-spa` is the bundle the admin-spa smoke serves. The demo export
+compiles `@terreno/blocks` and generates `demo/ui-types-documentation.json` first, and the
+example-frontend export compiles `@terreno/test`, because those two need dist output that only
+a full compile produced before. The example-backend Docker build compiles the same packages
+through `scripts/ci/docker-compile-and-export.sh`, including `@terreno/test`, which `api` and
+`admin-backend` type-check against.
+A GCP preview builds the example-backend image once and deploys the backend and tasks
+services together. Each shard first checks the [affected gate](#e2e-affected-gate)
+and halts when no changed file can reach it. The cross-site bearer specs run beside them in `e2e-cross-site`,
 which builds its own web bundle and backend (`playwright.config.ts` with
 `E2E_CROSS_SITE_BEARER=true`), has no affected gate, and is not a required check. Repository
 policy checks share one `repo-policies` job so eight small checkouts do not
@@ -129,9 +145,9 @@ sit in the concurrency queue. `repo-policies` uses Node 22.14 because Knip's
 oxc-parser throws `ERR_REQUIRE_ESM` on the shared 22.11 executor.
 The `typecheck` job runs in the same workflow: it compiles every package, then
 runs `bun run typecheck`. Require `repo-policies` and `typecheck` in branch protection. Require `e2e-auth` /
-`e2e-app` / … only as path-filtered checks; config-only PRs post `e2e-auth`
-as the smoke shard and do not run the other four. Do not require the old
-`no-barrel-imports` / `e2e-login` names.
+`e2e-app-todos` / `e2e-app-shell` / `e2e-app-ai` / … only as path-filtered checks; config-only PRs post `e2e-auth`
+as the smoke shard and do not run the other shards. Do not require the old
+`no-barrel-imports` / `e2e-login` / `e2e-app` names.
 
 ## E2E affected gate
 
@@ -197,7 +213,7 @@ an isolated `pr-N` backend: `deploy-frontend-preview` always points
 up to 20 minutes for its `/health` before publishing, because `gcp-cd-preview`
 runs in a separate workflow.
 
-Those backend deploys set `GCS_BUCKET` to `flourish-terreno-example-documents` (override with `GCP_DOCUMENTS_BUCKET`). Preview revisions also set `GCS_FOLDER_PREFIX=pr-<number>/` so each PR keeps its own folder. Without `GCS_BUCKET`, `GET /documents/` returns 503 and the Files section shows “Storage is not configured.”
+Those backend deploys set `GCS_BUCKET` to the example documents bucket named by `GCP_DOCUMENTS_BUCKET`. Preview revisions also set `GCS_FOLDER_PREFIX=pr-<number>/` so each PR keeps its own folder. Without `GCS_BUCKET`, `GET /documents/` returns 503 and the Files section shows “Storage is not configured.”
 
 Backend previews prune not-Ready tagged revisions from traffic
 (`rebuild-cloud-run-ready-traffic.sh`), deploy untagged with
@@ -256,8 +272,8 @@ restrict `terreno-release` and `terreno-npm` to tag/manual release pipelines.
 | `terreno-gcp` | `GCP_WIF_PROVIDER_PROD`, `GCP_TF_ADMIN_SA_PROD`, `GCP_CD_DEPLOYER_SA_PROD`, optional `GCP_INFRA_MANAGER_LOCATION`, `MCP_SENTRY_DSN` | GCP CD + cleanup |
 | `terreno-e2e` | `E2E_TOKEN_SECRET`, `E2E_REFRESH_TOKEN_SECRET`, `E2E_SESSION_SECRET` | `e2e`, `admin-spa-integration`, `maestro-e2e` |
 | `terreno-release` | `REPO_ADMIN_TOKEN`, `ZOOM_WEBHOOK_URL`, `ZOOM_WEBHOOK_TOKEN` | stable version bump + release notification |
-| `terreno-agentic` | `CURSOR_API_KEY`, optional `CURSOR_MODEL` | `architectural-pr-review` |
-| `terreno-github-api` | PAT (`pull-requests`, `contents`, …) | `dco`, `architectural-pr-review`, `approve` |
+| `terreno-agentic` | `CURSOR_API_KEY`, optional `CURSOR_MODEL` | `architectural-pr-review`, `docs-check`, `docs-sweep` (with no GitHub context) |
+| `terreno-github-api` | PAT (`pull-requests`, `contents`, …; `docs-sweep` needs `contents: write` and `pull-requests: write`) | `dco`, `architectural-pr-review`, `docs-check`, `docs-sweep-publish` (pushes the `docs-sweep` branch), `approve` |
 | `terreno-approve` | `TERRENO_APP_ID`, `TERRENO_APP_PRIVATE_KEY` (the terreno-approval-agent GitHub App), `ANTHROPIC_API_KEY` | `approve` |
 | `terreno-github-deployments` | `GITHUB_DEPLOYMENTS_TOKEN`: fine-grained PAT on `TerrenoLabs/terreno` with **Deployments: read/write** and **Pull requests: read** only | GitHub Deployment records + preview PR lookup in every Netlify/GCP deploy job |
 
@@ -266,8 +282,10 @@ Until contexts exist, e2e jobs may use **project env vars for `E2E_*` secrets on
 GitHub PAT) in project env vars — those are injected into every job, including
 `bun` scripts from the PR. `terreno-github-api` must hold the PAT as
 `GITHUB_TOKEN`; restrict it to this project and leave fork-PR secret passing off.
-The `always` workflow attaches it **only** to `dco`, `architectural-pr-review`
-(which also gets `terreno-agentic`), and `approve` (which also gets `terreno-approve`).
+The `always` workflow attaches it **only** to `dco`, `architectural-pr-review` and
+`docs-check` (which also get `terreno-agentic`), and `approve` (which also gets
+`terreno-approve`). The scheduled `docs-sweep` workflow attaches it only to
+`docs-sweep-publish`, never to the `docs-sweep` job that runs the agent.
 DCO skips if `GITHUB_TOKEN` is unset.
 `architectural-pr-review` also skips if `GITHUB_TOKEN` or `CURSOR_API_KEY` is
 unset, and it skips fork PRs. The job checks out `origin/master` before running
@@ -300,7 +318,8 @@ GitHub check names or pull requests will wait for checks that can no longer run.
 
 Dedicated package jobs (`api-ci`, `ai-ci`, `blocks-ci`, `ui-ci`, `syncdb-ci`,
 `comms-ci`, `mcp-server-ci`, `admin-spa-ci`) run `bun run test:coverage`
-(`scripts/check-coverage.ts`, 95% functions and lines). Isolated `syncdb` tests
+(`scripts/check-coverage.ts`, 95% functions and lines). `api-ci` runs the same gate by
+merging the `api-tests` node reports (`check-coverage.ts --merge`). Isolated `syncdb` tests
 are included by that script. Published packages without a dedicated workflow
 (`admin-backend`, `admin-frontend`, `api-health`, `feature-flags`, `test`) run
 the same commands through the parameterized `packages-ci` job, gated by
@@ -310,12 +329,12 @@ the same commands through the parameterized `packages-ci` job, gated by
 
 | GHA job `name:` / workflow | CircleCI job |
 |----------------------------|--------------|
-| Repository policies (barrels, source rules, explicit any, licenses, changelog, parity, lifecycle, static analysis) | `repo-policies` |
+| Repository policies (barrels, source rules, explicit any, licenses, changelog, parity, lifecycle, static analysis, website unit tests) | `repo-policies` |
 | Verify rules are in sync | `rulesync-check` |
 | (none) — every package's `typecheck` (src + tests) | `typecheck` (runs with `run-repo-policies`) |
 | `dco` | `dco` |
 | (none) | `approve` |
-| Run all tests (API CI) | `api-ci` |
+| Run all tests (API CI) | `api-ci` (needs `api-tests` and `api-lint`) |
 | Admin backend lint, compile, coverage | `packages-ci` (`admin-backend`) |
 | Admin frontend lint, compile, coverage | `packages-ci` (`admin-frontend`) |
 | Run all tests (AI CI) | `ai-ci` |
@@ -323,6 +342,7 @@ the same commands through the parameterized `packages-ci` job, gated by
 | Syncdb Lint, Build, and Tests | `syncdb-ci` |
 | UI Lint, Build, Types, and Tests + demo typecheck | `ui-ci` |
 | Demo Lint and TypeScript Check | `ui-demo-ci` (demo-only PRs) |
+| (none) — demo story interactions, axe, and visual snapshots in Chromium | `demo-web-checks` (with `ui-ci` on `ui/**`, `demo/**`, `scripts/demo/**`) |
 | Lint, compile, and test communications | `comms-ci` |
 | Lint, Build, and Test (MCP) | `mcp-server-ci` |
 | Lint, compile, and coverage (create-terreno-app) | `create-terreno-app-ci` |
@@ -339,8 +359,12 @@ the same commands through the parameterized `packages-ci` job, gated by
 | E2E Load · syncdb-loadlab | `e2e-load` (trigger-gated, see below) |
 | Admin SPA Backend Integration E2E | `admin-spa-integration` |
 | _(e2e compile+export once)_ | `e2e-prepare` |
-| Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets) |
-| Maestro E2E Tests | `maestro-e2e` (`include-demo` when ui/demo Maestro flows change) |
+| (none) | `docs-check` (advisory sticky comment; see [Docs agents](#docs-agents)) |
+| Docs audit (weekly cron, removed) | `docs-sweep` (scheduled; see [Docs agents](#docs-agents)) |
+| Architectural PR review | `architectural-pr-review` (non-blocking; skip forks / missing secrets). Also flags plan drift: a plan in `docs/implementationPlans/`, `docs/plans/`, or `docs/tasks/` that the PR changes or names whose Status line or checklist no longer matches the code after merge |
+| Maestro E2E Tests | `maestro-e2e` (app flows: login, create-todo, todo-browser) |
+| Maestro demo smokes | `maestro-demo` (only when ui/demo Maestro flows change; exports demo and serves it on 8085) |
+| (none) — demo story Android checks: role checks, interactions, cropped PNGs | `demo-android-build` (builds the demo APK once) then `demo-android-checks` (every stable story, `parallelism: 10` with `--shard=<i>/<n>`), both with `maestro-demo` on `ui/**`, `demo/**`, `scripts/demo/**`; Android machine image, Pixel 6 API 34 emulator. `demo-android-story-health` fans in after every shard (`[success, failed]`) and writes the Android story health file and JUnit summary |
 | New file coverage | `new-file-coverage` |
 | Coverage gate scripts | `coverage-scripts` |
 | Netlify production | `deploy-demo`, `deploy-frontend`, `deploy-docs` |
@@ -513,7 +537,8 @@ compile+export jobs (`maestro-e2e`, `admin-spa-integration`, `e2e-load`) stay
 on `large`. Chaos e2e treats a hidden Offline banner after `goOnline` as
 reconnect — a `client.stop()`/`start()` handshake hung 30s on the static
 export. `maestro-e2e` follows the same static-export rule: it exports
-example-frontend and serves the static `dist`. If the browsers image has no
+example-frontend and serves the static `dist`. The demo flows run in their own
+`maestro-demo` job, so they do not wait behind the app export or the backend. If the browsers image has no
 Xvfb on `:99`, a `background: true` fallback starts one and keeps it alive
 for later steps.
 
@@ -536,6 +561,36 @@ pipeline parameters.
 This replaces the GHA cron / `workflow_dispatch` / `load-test` label triggers in
 `e2e-load-nightly.yml`. Create a CircleCI schedule with
 `{"run-e2e-load":true}` at `0 6 * * *` to retain the nightly run.
+
+## Docs agents
+
+Two jobs keep the docs true to the code. `cursor-agent` always gets an allowlisted
+environment. The sweep agent can edit files and run commands, so it runs in the `docs-sweep`
+job, which has no GitHub token. A separate `docs-sweep-publish` job starts from a fresh checkout,
+applies only the doc-pages patch, and pushes. The PR check's model has no tools (no `--force`)
+and runs in its own step under `env -u GITHUB_TOKEN`; the steps around it read the PR and
+comment. Their logic is in `scripts/docs-agent/lib.ts` (tested in
+`docs-code-check`).
+
+| Job | When | What it does |
+| --- | --- | --- |
+| `docs-sweep` | Weekly scheduled trigger on `master` | Runs `check:docs-code` and `website/scripts/docs-audit.ts`, lists the package-source commits from the last 8 days, and has the agent fix the drift and update the pages that cover those commits. It keeps edits only to doc pages (`docs/{tutorials,how-to,reference,explanation,testing,user-guide}/`, READMEs, `CONTRIBUTING.md`, `SECURITY.md`) and reverts the rest. If its edits add a `check:docs-code` violation or leave package lists stale, it fails without a PR. Otherwise `docs-sweep-publish` re-checks that the patch touches only doc pages, force-pushes the `docs-sweep` branch and opens or updates that branch's single PR, which lists any drift it did not fix. It stops instead of force-pushing when a person has pushed commits to that PR. With no edits but drift left (for example an audit error in a page it may not edit), the job fails and lists the drift, so the scheduled pipeline turns red. |
+| `docs-check` | Every same-repo PR (`always` workflow) | Skips PRs that change no package source and the `docs-sweep` PR. Otherwise it picks the pages that cover the change (the reference page and README of each changed package, plus pages that name an export the diff adds or removes, cut to the matching sections) and asks the model, with no tools, which of them the PR leaves wrong. It posts one sticky comment. Advisory: it never fails, and it runs `master`'s script, so a PR cannot change its own checker. |
+
+Create the weekly trigger once: **Project Settings → Triggers → Add trigger**, scheduled, branch
+`master`, parameters `{"run-docs-sweep": true}`, cron `0 14 * * 1` (Mondays 14:00 UTC). The
+setup config continues with `{"docs-sweep": true}`, the same split as the load test.
+
+Run either locally without changing anything:
+
+```bash
+bun scripts/docs-agent/check.ts --pr <number> --print-prompt   # model input for a PR
+bun scripts/docs-agent/sweep.ts --print-prompt                # this week's sweep input
+bun scripts/docs-agent/sweep.ts --dry-run                     # run the agent, keep edits, no push
+```
+
+`--dry-run` on `check.ts` runs the model and prints the comment instead of posting it. Both
+need `cursor-agent` signed in (or `CURSOR_API_KEY`).
 
 ## Local validation
 
@@ -562,7 +617,7 @@ for all PRs. It also lists which job finished last.
 | Term | Definition |
 | --- | --- |
 | Wall clock | First `ci/circleci:` status to the last terminal status of a test or build job |
-| Not counted as the end | `approve`, `architectural-pr-review`, `dco`, `deploy-*`, `*-preview`, `serial-*` |
+| Not counted as the end | `approve`, `architectural-pr-review`, `dco`, `docs-check`, `deploy-*`, `*-preview`, `serial-*` |
 | Average PR | Touches at most `--max-directories` top-level directories, not counting `docs/`, `website/`, dot-directories, or root files |
 | Rerun job | Its newest status counts; a job whose newest status is pending makes the PR unmeasured |
 | PRs over 100 files | Directories are counted from the first 100 files (`gh pr list` limit) |

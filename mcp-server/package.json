@@ -99,7 +99,7 @@
     "url": "git+ssh://git@github.com/TerrenoLabs/terreno.git"
   },
   "scripts": {
-    "build": "bun run sync-ui-docs && bun run sync-versioned-docs && bun run sync-package-guidelines && NODE_OPTIONS=--max-old-space-size=8192 tsc && cp -r src/docs dist/",
+    "build": "bun run sync-ui-docs && bun run sync-demo-catalog && bun run sync-versioned-docs && bun run sync-package-guidelines && NODE_OPTIONS=--max-old-space-size=8192 tsc && cp -r src/docs dist/",
     "compile": "NODE_OPTIONS=--max-old-space-size=8192 tsc",
     "compile:watch": "tsc -w",
     "dev": "bun --watch src/index.ts",
@@ -109,6 +109,7 @@
     "prepublishOnly": "bun run build",
     "smoke": "bun e2e/smoke.ts",
     "start": "bun dist/index.js",
+    "sync-demo-catalog": "cp ../demo/demo-catalog.json src/docs/demo-catalog.json",
     "sync-package-guidelines": "bun run scripts/sync-package-guidelines.ts",
     "sync-ui-docs": "cp ../demo/ui-types-documentation.json src/docs/ 2>/dev/null || true",
     "sync-versioned-docs": "bun run scripts/sync-versioned-docs.ts",
@@ -119,5 +120,5 @@
     "typecheck": "NODE_OPTIONS=--max-old-space-size=8192 tsc -p tsconfig.typecheck.json"
   },
   "type": "module",
-  "version": "58.2.0"
+  "version": "58.3.2"
 }

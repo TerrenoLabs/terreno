@@ -28,6 +28,11 @@ export const LinkConfiguration: DemoConfiguration = {
   demo: LinkDemo,
   demoOptions: {},
   stories: {
-    Link: {render: LinkDemo},
+    Link: {
+      interactions: [
+        {action: "expectText", value: "Google!"},
+      ],
+      render: LinkDemo,
+    },
   },
 };

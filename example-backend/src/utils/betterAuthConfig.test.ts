@@ -124,7 +124,8 @@ describe("buildBetterAuthConfig auth features", () => {
   it("enables every auth feature with the default env", async () => {
     const config = requireConfig();
     expect(config.accountLinking).toEqual({mode: "verified-email"});
-    expect(config.signUp).toEqual({mode: "open"});
+    expect(config.signUp?.mode).toBe("open");
+    expect(config.signUp?.isOpen).toBeFunction();
     expect(config.twoFactor).toEqual({issuer: "Terreno Example"});
     expect(EXAMPLE_APP_NAME).toBe("Terreno Example");
     expect(config.passkey).toEqual({
@@ -165,7 +166,7 @@ describe("buildBetterAuthConfig auth features", () => {
   it("closes sign-up with AUTH_SIGN_UP=closed", async () => {
     process.env.AUTH_SIGN_UP = "closed";
     const config = requireConfig();
-    expect(config.signUp).toEqual({mode: "closed"});
+    expect(config.signUp?.mode).toBe("closed");
     expect((await methodsFor(config)).signUp).toBe(false);
   });
 

@@ -4,11 +4,14 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {
+  baseBunTestArgs,
   evaluateCoverage,
   formatLcov,
   isBunCoverageThresholdExit,
   isEmptyShardOutput,
+  isolatedFilesForNode,
   listCoveredSourceFiles,
+  mergeCoverageNodes,
   mergeIsolatedLcov,
   mergeLcov,
   normalizeLcovPath,
@@ -46,6 +49,29 @@ describe("parseArgs", () => {
 
   it("ignores unrelated flags", () => {
     expect(parseArgs(["--foo", "bar", "--threshold=50"])).toEqual({threshold: 50});
+  });
+
+  it("parses a coverage node and its output directory", () => {
+    expect(parseArgs(["--node=2/4", "--out=nodes"])).toEqual({
+      node: {index: 2, outDir: "nodes", total: 4},
+      threshold: 95,
+    });
+    expect(parseArgs(["--node=1/1"]).node?.outDir).toBe("coverage-nodes");
+  });
+
+  it("parses a merge of a split run", () => {
+    expect(parseArgs(["--merge=nodes", "--nodes=4", "--threshold=90"])).toEqual({
+      merge: {dir: "nodes", total: 4},
+      threshold: 90,
+    });
+  });
+
+  it("rejects a node outside its total, a merge without a node count, and both modes", () => {
+    expect(parseArgs(["--node=5/4"]).error).toContain("1 <= index <= total");
+    expect(parseArgs(["--node=0/4"]).error).toContain("1 <= index <= total");
+    expect(parseArgs(["--merge=nodes"]).error).toContain("--nodes=<n>");
+    expect(parseArgs(["--merge=nodes", "--nodes=0"]).error).toContain("--nodes=<n>");
+    expect(parseArgs(["--node=1/2", "--merge=nodes", "--nodes=2"]).error).toContain("not both");
   });
 
   it("keeps the last value when the flag appears multiple times", () => {
@@ -596,5 +622,136 @@ describe("sharded coverage", () => {
     ).toBe(true);
     expect(isEmptyShardOutput("--shard=1/2: running 3/6 test files\n 3 pass\n")).toBe(false);
     expect(isEmptyShardOutput(" 12 pass\n 0 fail\n")).toBe(false);
+  });
+});
+
+describe("isolatedFilesForNode", () => {
+  it("gives every isolated file to exactly one node, keeping its sorted position", () => {
+    const files = ["a", "b", "c", "d", "e"];
+    const assigned = [1, 2, 3].map((index) => isolatedFilesForNode(files, {index, total: 3}));
+    expect(assigned).toEqual([
+      [
+        {file: "a", position: 0},
+        {file: "d", position: 3},
+      ],
+      [
+        {file: "b", position: 1},
+        {file: "e", position: 4},
+      ],
+      [{file: "c", position: 2}],
+    ]);
+  });
+});
+
+describe("mergeCoverageNodes", () => {
+  const withNodeDir = (files: Record<string, string>, run: (dir: string) => void): void => {
+    const cwd = mkdtempSync(join(tmpdir(), "coverage-nodes-"));
+    try {
+      mkdirSync(join(cwd, "nodes"));
+      for (const [name, text] of Object.entries(files)) {
+        writeFileSync(join(cwd, "nodes", name), text);
+      }
+      run(cwd);
+    } finally {
+      rmSync(cwd, {force: true, recursive: true});
+    }
+  };
+
+  const shardA = lcovRecord({
+    functions: [
+      {hits: 1, line: 1, name: "one"},
+      {hits: 0, line: 5, name: "two"},
+    ],
+    lines: [
+      {hits: 1, line: 1},
+      {hits: 0, line: 5},
+    ],
+    path: "src/foo.ts",
+  });
+  const shardB = lcovRecord({
+    functions: [
+      {hits: 0, line: 1, name: "one"},
+      {hits: 3, line: 5, name: "two"},
+    ],
+    lines: [
+      {hits: 0, line: 1},
+      {hits: 3, line: 5},
+    ],
+    path: "src/foo.ts",
+  });
+
+  it("unions every node's main shard like a sharded run", () => {
+    withNodeDir(
+      {
+        "node-1.done": "1/2\n",
+        "node-1.main.lcov": shardA,
+        "node-2.done": "2/2\n",
+        "node-2.main.lcov": shardB,
+      },
+      (cwd) => {
+        const merged = mergeCoverageNodes({cwd, dir: "nodes", isolatedCount: 0, total: 2});
+        expect(merged.error).toBeUndefined();
+        // Lines merge exactly; functions are the sharded estimate (largest hit over largest found).
+        expect(merged.summary).toEqual({functions: 50, lines: 100});
+        expect(merged.coverage.get("src/foo.ts")?.lines.get(5)).toBe(3);
+      }
+    );
+  });
+
+  it("accepts a node whose shard had no files", () => {
+    withNodeDir(
+      {"node-1.done": "1/2\n", "node-1.main.lcov": shardA, "node-2.done": "2/2\n"},
+      (cwd) => {
+        const merged = mergeCoverageNodes({cwd, dir: "nodes", isolatedCount: 0, total: 2});
+        expect(merged.error).toBeUndefined();
+        expect(merged.summary.lines).toBe(50);
+      }
+    );
+  });
+
+  it("merges isolated reports with only the files they hit", () => {
+    const untouched = lcovRecord({functions: [], lines: [{hits: 0, line: 1}], path: "src/bar.ts"});
+    withNodeDir(
+      {
+        "isolated-0.lcov": `${shardB}\n${untouched}`,
+        "node-1.done": "1/1\n",
+        "node-1.main.lcov": shardA,
+      },
+      (cwd) => {
+        const merged = mergeCoverageNodes({cwd, dir: "nodes", isolatedCount: 1, total: 1});
+        expect(merged.error).toBeUndefined();
+        expect(merged.coverage.has("src/bar.ts")).toBe(false);
+        expect(merged.summary).toEqual(summarizeLcov(merged.coverage));
+        expect(merged.summary.lines).toBe(100);
+      }
+    );
+  });
+
+  it("refuses to gate when a node never reported", () => {
+    withNodeDir({"node-1.done": "1/3\n", "node-1.main.lcov": shardA}, (cwd) => {
+      expect(mergeCoverageNodes({cwd, dir: "nodes", isolatedCount: 0, total: 3}).error).toBe(
+        "No coverage from node(s) 2, 3 of 3."
+      );
+    });
+  });
+
+  it("refuses to gate when an isolated file's report is missing", () => {
+    withNodeDir(
+      {"isolated-0.lcov": shardB, "node-1.done": "1/1\n", "node-1.main.lcov": shardA},
+      (cwd) => {
+        expect(mergeCoverageNodes({cwd, dir: "nodes", isolatedCount: 2, total: 1}).error).toBe(
+          "No coverage for isolated file(s) at position 1."
+        );
+      }
+    );
+  });
+});
+
+describe("baseBunTestArgs", () => {
+  it("raises the per-test timeout for api only", () => {
+    expect(baseBunTestArgs(["--coverage"], "/repo/api")).toContain("--timeout=30000");
+    expect(baseBunTestArgs(["--coverage"], "/repo/ui").some((a) => a.startsWith("--timeout"))).toBe(
+      false
+    );
   });
 });

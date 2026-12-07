@@ -172,7 +172,7 @@ const NumberRangeFilterField: FC<NumberRangeFilterFieldProps> = memo(
           }}
           testID={`data-table-filter-${field}-gte`}
           title={`${label} min`}
-          type="number"
+          type="decimal"
           value={range.$gte === undefined ? "" : String(range.$gte)}
         />
         <NumberField
@@ -186,7 +186,7 @@ const NumberRangeFilterField: FC<NumberRangeFilterFieldProps> = memo(
           }}
           testID={`data-table-filter-${field}-lte`}
           title={`${label} max`}
-          type="number"
+          type="decimal"
           value={range.$lte === undefined ? "" : String(range.$lte)}
         />
       </Box>

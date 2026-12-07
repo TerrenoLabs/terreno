@@ -1,7 +1,3 @@
-import {Caveat_400Regular} from "@expo-google-fonts/caveat";
-import {DancingScript_400Regular} from "@expo-google-fonts/dancing-script";
-import {GreatVibes_400Regular} from "@expo-google-fonts/great-vibes";
-import {Sacramento_400Regular} from "@expo-google-fonts/sacramento";
 import {useFonts} from "expo-font";
 import {type FC, memo, type ReactElement, useCallback} from "react";
 import {Text as NativeText, Pressable, View} from "react-native";
@@ -12,19 +8,9 @@ import {FieldHelperText} from "./fieldElements/FieldHelperText";
 import {FieldTitle} from "./fieldElements/FieldTitle";
 import {TextField} from "./TextField";
 import {useTheme} from "./Theme";
+import {TERRENO_SIGNATURE_FONTS} from "./terrenoFonts";
 import {resolveFieldTestIDsFromProps} from "./testing/resolveTestId";
 import {useStableCallback} from "./useStableCallback";
-
-/**
- * Font families registered by this component via expo-font. Prefixed with "signature-" to
- * avoid colliding with the app's text/heading font families.
- */
-const SIGNATURE_FONT_MODULES = {
-  "signature-caveat": Caveat_400Regular,
-  "signature-dancing-script": DancingScript_400Regular,
-  "signature-great-vibes": GreatVibes_400Regular,
-  "signature-sacramento": Sacramento_400Regular,
-} as const;
 
 /**
  * The default set of signature typefaces bundled with the library. Consumers persist the
@@ -120,7 +106,7 @@ export const TypedSignatureField = ({
   const {theme} = useTheme();
   // Load the bundled signature fonts. Rendering is not blocked on load — previews fall back to
   // the system font briefly, then re-render once the families are available.
-  useFonts(SIGNATURE_FONT_MODULES);
+  useFonts(TERRENO_SIGNATURE_FONTS);
 
   const fieldTestIDs = resolveFieldTestIDsFromProps({testID, testIDs});
 

@@ -54,7 +54,21 @@ export const DateTimeFieldConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    DateTimeField: {render: DateTimeFieldStory},
-    "Date Time Types": {render: DateTimeFieldTypes},
+    DateTimeField: {
+      interactions: [
+        {action: "expectText", value: "DateTimeField with timezone handling"},
+        {action: "expectText", value: "type datetime"},
+        {action: "expectRole", name: "Toggle Disabled", role: "button"},
+      ],
+      render: DateTimeFieldStory,
+    },
+    "Date Time Types": {
+      interactions: [
+        {action: "expectText", value: "type datetime"},
+        {action: "expectText", value: "type time"},
+        {action: "expectRole", name: "Toggle Disabled", role: "button"},
+      ],
+      render: DateTimeFieldTypes,
+    },
   },
 };

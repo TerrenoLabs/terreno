@@ -6,6 +6,7 @@ import type {McpOAuthGrant} from "../index";
 import {
   buildAuthorizationServerMetadata,
   type McpOAuthOptions,
+  redirectDestination,
   resolveMcpOAuthOption,
   sendProtocolJson,
 } from "./oauthMetadata";
@@ -139,5 +140,16 @@ describe("resolveMcpOAuthOption grants", () => {
     expect(() =>
       resolveMcpOAuthOption(withGrants([{access: "admin", label: "A", scope: "todos"}]))
     ).toThrow();
+  });
+});
+
+describe("redirectDestination", () => {
+  it("shows an https host alone and keeps the scheme on an app redirect", () => {
+    expect(redirectDestination("https://claude.ai/api/mcp/auth_callback")).toBe("claude.ai");
+    expect(redirectDestination("cursor://anysphere.cursor-mcp/oauth/callback")).toBe(
+      "cursor://anysphere.cursor-mcp"
+    );
+    expect(redirectDestination("evil://claude.ai/cb")).toBe("evil://claude.ai");
+    expect(redirectDestination("myapp:/callback")).toBe("myapp:");
   });
 });

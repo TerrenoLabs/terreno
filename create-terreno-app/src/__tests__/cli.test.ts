@@ -13,14 +13,12 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {assert} from "chai";
-
 import {isEntryPoint, runCli} from "../cli.js";
+import {quoteShellArgument} from "../shell.js";
 import {
   deriveDisplayName,
-  formatNextSteps,
   isTargetEmptyEnough,
   parseCliArgs,
-  quoteShellArgument,
   writeScaffold,
 } from "../writeScaffold.js";
 
@@ -77,6 +75,41 @@ describe("parseCliArgs", () => {
     assert.equal(parsed.description, "A cool app");
     assert.equal(parsed.mcpServerUrl, "https://custom.example.com");
     assert.isEmpty(parsed.errors);
+  });
+});
+
+describe("parseCliArgs Expo flags", () => {
+  test("accepts --expo with its account, platform, and bundle id", () => {
+    const parsed = parseCliArgs([
+      "my-app",
+      "--yes",
+      "--expo",
+      "--expo-account",
+      "acme",
+      "--expo-platform",
+      "ios",
+      "--bundle-id",
+      "com.acme.myapp",
+    ]);
+    assert.deepEqual(parsed.errors, []);
+    assert.isTrue(parsed.expo);
+    assert.equal(parsed.expoAccount, "acme");
+    assert.deepEqual(parsed.expoPlatforms, ["ios"]);
+    assert.equal(parsed.bundleId, "com.acme.myapp");
+  });
+
+  test("leaves Expo setup off by default", () => {
+    assert.isFalse(parseCliArgs(["my-app", "--yes"]).expo);
+  });
+
+  test("rejects bad bundle ids, bad platforms, and Expo flags without --expo", () => {
+    const errors = (argv: string[]): string => parseCliArgs(argv).errors.join("; ");
+    assert.include(errors(["my-app", "--yes", "--bundle-id", "my-app"]), "--bundle-id must be");
+    assert.include(
+      errors(["my-app", "--yes", "--expo", "--expo-platform", "windows"]),
+      "--expo-platform must be"
+    );
+    assert.include(errors(["my-app", "--yes", "--expo-account", "acme"]), "require --expo");
   });
 });
 
@@ -144,27 +177,6 @@ describe("writeScaffold", () => {
     }
   });
 
-  test("formatNextSteps includes install, seed, sdk, and web commands", () => {
-    const steps = formatNextSteps("/tmp/my-app");
-    const joined = steps.join("\n");
-    assert.include(joined, "bun install");
-    assert.include(joined, "bun run seed");
-    assert.include(joined, "bun run sdk");
-    assert.include(joined, "bun run web");
-  });
-
-  test("formatNextSteps seeds before starting the long-running backend", () => {
-    const steps = formatNextSteps("/tmp/my-app");
-    const seedIndex = steps.findIndex((step) => step.includes("bun run seed"));
-    const devIndex = steps.findIndex((step) => step.includes("bun run dev"));
-    const sdkIndex = steps.findIndex((step) => step.includes("bun run sdk"));
-    assert.isAtLeast(seedIndex, 0);
-    assert.isAtLeast(devIndex, 0);
-    assert.isBelow(seedIndex, devIndex);
-    assert.isBelow(devIndex, sdkIndex);
-    assert.include(steps.join("\n"), "In another terminal");
-  });
-
   test("rejects an invalid appName without writing files", () => {
     const parentDir = mkdtempSync(join(tmpdir(), "create-terreno-app-escape-"));
     try {
@@ -229,12 +241,71 @@ describe("runCli", () => {
     const parentDir = mkdtempSync(join(tmpdir(), "create-terreno-app-runcli-"));
     try {
       const result = runCli({
-        argv: ["runcli-app", "--yes"],
+        argv: ["runcli-app", "--yes", "--no-install"],
         cwd: parentDir,
       });
       assert.isTrue(result.success);
       assert.equal(result.exitCode, 0);
       assert.isTrue(existsSync(join(parentDir, "runcli-app/backend/package.json")));
+    } finally {
+      rmSync(parentDir, {force: true, recursive: true});
+    }
+  });
+
+  test("--expo runs the Expo setup in the generated frontend", () => {
+    const parentDir = mkdtempSync(join(tmpdir(), "create-terreno-app-runcli-expo-"));
+    const calls: string[] = [];
+    const lines: string[] = [];
+    try {
+      const result = runCli({
+        argv: ["expo-app", "--yes", "--no-install", "--expo", "--bundle-id", "com.example.expoapp"],
+        cwd: parentDir,
+        expoOptions: {
+          hasToken: true,
+          isInteractive: false,
+          run: (command) => {
+            calls.push(`${command.cwd}: ${command.command} ${command.args.join(" ")}`);
+            return {exitCode: 0, stdout: ""};
+          },
+        },
+        write: (line) => lines.push(line),
+      });
+      const frontendPath = join(parentDir, "expo-app/frontend");
+      assert.isTrue(result.success);
+      assert.deepEqual(calls, [
+        `${frontendPath}: bun install`,
+        `${frontendPath}: bunx eas-cli@27 init --non-interactive --force`,
+      ]);
+      assert.include(lines.join("\n"), "project: done");
+      const appJson = JSON.parse(readFileSync(join(frontendPath, "app.json"), "utf8"));
+      assert.equal(appJson.expo.ios.bundleIdentifier, "com.example.expoapp");
+      assert.equal(appJson.expo.android.package, "com.example.expoapp");
+      assert.isTrue(existsSync(join(frontendPath, "eas.json")));
+    } finally {
+      rmSync(parentDir, {force: true, recursive: true});
+    }
+  });
+
+  test("a failed Expo setup exits non-zero but keeps the written app", () => {
+    const parentDir = mkdtempSync(join(tmpdir(), "create-terreno-app-runcli-expo-fail-"));
+    const errors: string[] = [];
+    try {
+      const result = runCli({
+        argv: ["expo-app", "--yes", "--no-install", "--expo"],
+        cwd: parentDir,
+        expoOptions: {
+          hasToken: true,
+          isInteractive: false,
+          run: () => ({exitCode: 1, stdout: ""}),
+        },
+        write: () => {},
+        writeError: (line) => errors.push(line),
+      });
+      assert.isFalse(result.success);
+      assert.equal(result.exitCode, 1);
+      assert.isAbove(result.nextSteps.length, 0);
+      assert.include(errors.join("\n"), "Expo setup did not finish");
+      assert.isTrue(existsSync(join(parentDir, "expo-app/frontend/app.json")));
     } finally {
       rmSync(parentDir, {force: true, recursive: true});
     }
@@ -256,7 +327,7 @@ describe("runCli", () => {
       mkdirSync(targetPath, {recursive: true});
       writeFileSync(join(targetPath, "blocker.txt"), "stay", "utf8");
       const result = runCli({
-        argv: ["my-app", "--display-name", "My App"],
+        argv: ["my-app", "--display-name", "My App", "--no-install"],
         cwd: parentDir,
       });
       assert.isFalse(result.success);
@@ -274,15 +345,13 @@ describe("create-terreno-app bin", () => {
     const parentDir = mkdtempSync(join(tmpdir(), "create-terreno-app-cli-"));
     try {
       const {exitCode, stdout, stderr} = await runCliProcess(
-        ["my-app", "--display-name", "My App"],
+        ["my-app", "--display-name", "My App", "--no-install"],
         parentDir
       );
 
       assert.equal(exitCode, 0, stderr);
       assert.include(stdout, "bun install");
-      assert.include(stdout, "bun run seed");
-      assert.include(stdout, "bun run sdk");
-      assert.include(stdout, "bun run web");
+      assert.include(stdout, "bun run dev");
       assert.isTrue(existsSync(join(parentDir, "my-app/backend/package.json")));
       assert.isTrue(existsSync(join(parentDir, "my-app/frontend/package.json")));
       assert.isFalse(existsSync(join(parentDir, "my-app/backend/node_modules")));
@@ -295,7 +364,10 @@ describe("create-terreno-app bin", () => {
   test("--yes succeeds without --display-name", async () => {
     const parentDir = mkdtempSync(join(tmpdir(), "create-terreno-app-yes-"));
     try {
-      const {exitCode, stderr} = await runCliProcess(["billing-app", "--yes"], parentDir);
+      const {exitCode, stderr} = await runCliProcess(
+        ["billing-app", "--yes", "--no-install"],
+        parentDir
+      );
       assert.equal(exitCode, 0, stderr);
       assert.isTrue(existsSync(join(parentDir, "billing-app/backend/package.json")));
     } finally {
@@ -377,7 +449,7 @@ describe("create-terreno-app bin", () => {
       mkdirSync(join(targetPath, ".git"), {recursive: true});
       writeFileSync(join(targetPath, ".gitignore"), "local-only\n", "utf8");
       const {exitCode, stderr} = await runCliProcess(
-        ["my-app", "--display-name", "My App"],
+        ["my-app", "--display-name", "My App", "--no-install"],
         parentDir
       );
       assert.equal(exitCode, 0, stderr);

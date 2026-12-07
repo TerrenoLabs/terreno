@@ -1,9 +1,10 @@
 import {existsSync, statSync} from "node:fs";
 import {mkdir, readdir, readFile, writeFile} from "node:fs/promises";
-import {basename, join} from "node:path";
+import {basename, dirname, join, relative} from "node:path";
 
 interface PackageManifest {
   dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
   name?: string;
   optionalDependencies?: Record<string, string>;
   overrides?: Record<string, string>;
@@ -42,10 +43,18 @@ export interface LinkTerrenoOptions {
 }
 
 const dependencyFields = ["dependencies", "peerDependencies", "optionalDependencies"] as const;
+const rewriteFields = [...dependencyFields, "devDependencies"] as const;
 
-const terrenoDependencies = (manifest: PackageManifest): string[] => {
-  return dependencyFields.flatMap((field): string[] =>
-    Object.keys(manifest[field] ?? {}).filter((name): boolean => name.startsWith("@terreno/"))
+/** Terreno packages: the scoped `@terreno/*` ones plus the unscoped generator the CLI depends on. */
+const isTerrenoPackage = (name: string): boolean =>
+  name.startsWith("@terreno/") || name === "create-terreno-app";
+
+const terrenoDependencies = (
+  manifest: PackageManifest,
+  fields: readonly (typeof rewriteFields)[number][] = dependencyFields
+): string[] => {
+  return fields.flatMap((field): string[] =>
+    Object.keys(manifest[field] ?? {}).filter(isTerrenoPackage)
   );
 };
 
@@ -88,7 +97,7 @@ export const prepareLinkTerreno = async ({
       continue;
     }
     const manifest = await readManifest(manifestPath);
-    if (manifest.name?.startsWith("@terreno/")) {
+    if (manifest.name && isTerrenoPackage(manifest.name)) {
       packages.set(manifest.name, {directory, manifest});
     }
   }
@@ -97,16 +106,22 @@ export const prepareLinkTerreno = async ({
   }
 
   const manifests: {manifest: PackageManifest; path: string}[] = [];
-  for (const directory of ["backend", "frontend"]) {
-    const path = `${directory}/package.json`;
+  // The root package holds @terreno/cli as a dev dependency; the backend and frontend are required.
+  for (const directory of ["", "backend", "frontend"]) {
+    const path = directory ? `${directory}/package.json` : "package.json";
     const file = files.find((candidate): boolean => candidate.path === path);
+    if (!file && directory !== "backend") {
+      continue;
+    }
     if (!file) {
       throw new Error(`Generated app is missing ${path}.`);
     }
     manifests.push({manifest: JSON.parse(file.content) as PackageManifest, path});
   }
   const closure = new Set(
-    manifests.flatMap(({manifest}): string[] => terrenoDependencies(manifest))
+    manifests.flatMap(({manifest, path}): string[] =>
+      terrenoDependencies(manifest, path === "package.json" ? rewriteFields : dependencyFields)
+    )
   );
   const packagesToPack: {directory: string; name: string}[] = [];
   for (const name of closure) {
@@ -117,11 +132,21 @@ export const prepareLinkTerreno = async ({
     for (const dependency of terrenoDependencies(pkg.manifest)) {
       closure.add(dependency);
     }
-    const dist = join(pkg.directory, "dist");
-    if (!existsSync(dist) || !statSync(dist).isDirectory()) {
+    // The admin SPA compiles its Express server into src/dist and exports its web build to dist.
+    const isAdminSpa = name === "@terreno/admin-spa";
+    const compiled = isAdminSpa ? join(pkg.directory, "src", "dist") : join(pkg.directory, "dist");
+    if (!existsSync(compiled) || !statSync(compiled).isDirectory()) {
       throw new Error(
-        `${name} has no dist directory. Run bun run compile in the Terreno checkout.`
+        `${name} has no ${isAdminSpa ? "src/dist" : "dist"} directory. Run bun run compile in the Terreno checkout.`
       );
+    }
+    if (isAdminSpa) {
+      const webExport = join(pkg.directory, "dist", "server");
+      if (!existsSync(webExport) || !statSync(webExport).isDirectory()) {
+        throw new Error(
+          `${name} has no dist/server directory. Run bun run --cwd admin-spa build:web in the Terreno checkout.`
+        );
+      }
     }
     packagesToPack.push({directory: pkg.directory, name});
   }
@@ -138,15 +163,20 @@ export const linkTerreno = async ({
   const destination = join(appRoot, "vendor", "terreno");
   await mkdir(destination, {recursive: true});
   const linkedPackages = plan.packagesToPack.map(({name}): string => name);
-  const overrides: Record<string, string> = {};
+  const tarballs: Record<string, string> = {};
   for (const {directory, name} of plan.packagesToPack) {
-    const tarball = await pack({destination, packageDir: directory});
-    overrides[name] = `file:../vendor/terreno/${basename(tarball)}`;
+    tarballs[name] = basename(await pack({destination, packageDir: directory}));
   }
   for (const source of plan.manifests) {
     const path = join(appRoot, source.path);
     const manifest = await readManifest(path);
-    for (const field of dependencyFields) {
+    // `file:` paths resolve from the manifest's own directory (`./vendor` at the root, `../vendor` below).
+    const toVendor = relative(dirname(path), appRoot) || ".";
+    const overrides: Record<string, string> = {};
+    for (const [name, tarball] of Object.entries(tarballs)) {
+      overrides[name] = `file:${toVendor}/vendor/terreno/${tarball}`;
+    }
+    for (const field of rewriteFields) {
       const dependencies = manifest[field];
       for (const name of Object.keys(dependencies ?? {})) {
         if (dependencies && overrides[name]) {

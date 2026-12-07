@@ -28,20 +28,28 @@ deploy.
 
 ## Packages
 
-- **api/** - REST API framework built on Express/Mongoose (`@terreno/api`)
-- **ui/** - React Native UI component library (`@terreno/ui`)
-- **syncdb/** - Frontend data layer for @terreno/api backends: local-first collections (TinyBase store, durable outbox, delta sync), request client + generated API hooks, auth session, feature flags, and app utilities (`@terreno/syncdb`)
-- **admin-backend/** - Admin panel backend plugin for @terreno/api (`@terreno/admin-backend`)
-- **admin-frontend/** - Admin panel frontend screens for @terreno/api backends (`@terreno/admin-frontend`)
-- **admin-spa/** - Standalone admin SPA (Expo Router web app) + Express plugin to serve it from a backend (`@terreno/admin-spa`)
-- **blocks/** - Shared contracts for agent-driven UI: ask schemas, answer validation, simple cards, and JSON Schemas for native clients (`@terreno/blocks`)
-- **comms/** - Pluggable transactional communications (`@terreno/comms`)
-- **cli/** - Operator CLI (`@terreno/cli`, bin `terreno`) for docs, codegen, bootstrap, OpenAPI REST, and every MCP tool (logs, database, SyncDB, web drive) from a shell
-- **jobs/** - Durable background jobs plugin for `@terreno/api` (`@terreno/jobs`)
-- **mcp-server/** - MCP server for AI assistant integration (`@terreno/mcp`, bins `terreno-mcp` + `terreno-mcp-local`)
-- **demo/** - Demo app for showcasing and testing UI components
-- **example-frontend/** - Example Expo app demonstrating full stack usage
-- **example-backend/** - Example Express backend using @terreno/api
+<!-- terreno:package-bullets:start -->
+- **admin-backend/** — Admin panel backend plugin for @terreno/api (`@terreno/admin-backend`)
+- **admin-frontend/** — Admin panel frontend screens for @terreno/api backends (`@terreno/admin-frontend`)
+- **admin-spa/** — Standalone admin SPA (Expo Router web) plus Express serve plugin (`@terreno/admin-spa`)
+- **ai/** — Provider-agnostic AI service with streaming chat, request logging, and admin tools (`@terreno/ai`)
+- **announcements/** — In-app product update announcements plugin for @terreno/api (`@terreno/announcements`)
+- **api/** — REST API framework for Express/Mongoose (modelRouter, auth, OpenAPI) (`@terreno/api`)
+- **api-health/** — Health check plugin for @terreno/api (`@terreno/api-health`)
+- **blocks/** — Shared contracts for agent-driven UI: ask schemas, simple cards, and whole-reply block documents (`@terreno/blocks`)
+- **cli/** — Terreno CLI for docs, codegen, app scaffolding, and OpenAPI-driven REST clients (`@terreno/cli`)
+- **comms/** — Pluggable mail, SMS, push, and verification providers (`@terreno/comms`)
+- **create-terreno-app/** — Scaffold a deployable Terreno full-stack app (`create-terreno-app`)
+- **demo/** — Demo app for showcasing and testing UI components (`terreno-demo`)
+- **example-backend/** — Example Express backend using @terreno/api (`@terreno/example-backend`)
+- **example-frontend/** — Example Expo app demonstrating full stack usage (`@terreno/example-frontend`)
+- **feature-flags/** — Feature flags and A/B testing plugin for @terreno/api (`@terreno/feature-flags`)
+- **jobs/** — Durable background jobs plugin for @terreno/api (`@terreno/jobs`)
+- **mcp-server/** — MCP server that gives coding agents Terreno docs, codegen tools, and prompts (`@terreno/mcp`)
+- **syncdb/** — Local-first data layer with TinyBase, durable outbox, and delta sync (`@terreno/syncdb`)
+- **test/** — Shared Bun test helpers, MongoDB preload utilities, and HTTP fixtures (`@terreno/test`)
+- **ui/** — React Native UI component library for iOS, Android, and web (`@terreno/ui`)
+<!-- terreno:package-bullets:end -->
 
 ## Agentic lifecycle
 
@@ -212,7 +220,7 @@ The three core packages form a complete full-stack framework:
 ### Integration Flow
 
 1. **Backend (api)**: Define Mongoose models with `syncPlugin` + `isDeletedPlugin`; use `modelRouter` with a `sync` config; register `SyncApp` and `RealtimeApp`
-2. **OpenAPI Generation**: `setupServer` generates `/openapi.json` for non-synced routes
+2. **OpenAPI Generation**: `TerrenoApp` generates `/openapi.json` for non-synced routes
 3. **SDK Codegen**: Frontend runs `bun run sdk` (`terreno-syncdb-codegen --api-out` → `store/apiSdk.ts`) for auth, AI, actions, and custom endpoints, and `bun run sync-sdk` (→ `store/syncDbSdk.ts`) for synced collections
 4. **Frontend (syncdb + ui)**: Use `useQuery` / `useMutate` for synced data; use generated `store/apiSdk.ts` hooks for non-synced routes; session via `SessionProvider` / `useSession` from `@terreno/syncdb/auth`
 
@@ -282,7 +290,7 @@ REST API framework providing:
 - **modelRouter**: Auto-generates CRUD endpoints for Mongoose models
 - **Permissions**: `IsAuthenticated`, `IsOwner`, `IsAdmin`, `IsAuthenticatedOrReadOnly`
 - **Query Filters**: `OwnerQueryFilter` for filtering list queries by owner
-- **setupServer**: Express server setup with auth, OpenAPI, and middleware
+- **TerrenoApp**: Express server setup with auth, OpenAPI, and middleware
 - **APIError**: Standardized error handling
 - **logger**: Winston-based logging
 
@@ -290,7 +298,7 @@ Key imports:
 ```typescript
 import {
   modelRouter,
-  setupServer,
+  TerrenoApp,
   Permissions,
   OwnerQueryFilter,
   APIError,
@@ -303,9 +311,9 @@ import {
 #### modelRouter Usage
 
 ```typescript
-import {modelRouter, modelRouterOptions, Permissions} from "@terreno/api";
+import {modelRouter, Permissions} from "@terreno/api";
 
-const router = modelRouter(YourModel, {
+const yourModelRouter = modelRouter("/your-models", YourModel, {
   permissions: {
     list: [Permissions.IsAuthenticated],
     create: [Permissions.IsAuthenticated],
@@ -316,6 +324,8 @@ const router = modelRouter(YourModel, {
   sort: "-created",
   queryFields: ["_id", "type", "name"],
 });
+
+// Register on the app: new TerrenoApp({userModel: User}).register(yourModelRouter)
 ```
 
 #### Custom endpoints (modelRouter actions)
@@ -360,11 +370,11 @@ auth/health/version plugins, SSE.
 #### API Conventions
 
 - Throw `APIError` with appropriate status codes: `throw new APIError({status: 400, title: "Message"})`
-- Do not use `Model.findOne` - use `Model.findExactlyOne` or `Model.findOneOrThrow`
+- Do not use `Model.findOne` - use `Model.findExactlyOne` or `Model.findOneOrNone`
 - Define statics/methods by direct assignment: `schema.methods = {bar() {}}`
-- All model types live in `src/modelInterfaces.ts`
-- In routes: `req.user` is `UserDocument | undefined`
-- In @terreno/api callbacks: cast with `const user = u as unknown as UserDocument`
+- All model types live in `src/types/models/<name>Types.ts`
+- User type: register the app user once (`declare module "@terreno/api" {interface TerrenoRegister {user: UserDocument}}`) and `user` in callbacks is typed; never cast
+- In routes: import `@terreno/api/expressUser` once so `req.user` is typed as the registered user
 
 ### @terreno/ui
 
@@ -404,7 +414,7 @@ Buttons:
 ```typescript
 <Button
   text="Submit"
-  variant="primary"  // 'primary' | 'secondary' | 'outline' | 'ghost'
+  variant="primary"  // 'primary' | 'secondary' | 'muted' | 'outline' | 'destructive' | 'ghost'
   onClick={handleSubmit}
   loading={isLoading}
   iconName="check"
@@ -414,10 +424,10 @@ Buttons:
 Forms:
 ```typescript
 <TextField
-  label="Email"
+  title="Email"
   value={email}
-  onChangeText={setEmail}
-  error={emailError}
+  onChange={setEmail}
+  errorText={emailError}
   helperText="Enter a valid email"
 />
 ```
@@ -430,7 +440,8 @@ Modals:
   primaryButtonText="Confirm"
   secondaryButtonText="Cancel"
   onDismiss={() => setIsVisible(false)}
-  onPrimaryAction={handleConfirm}
+  primaryButtonOnClick={handleConfirm}
+  secondaryButtonOnClick={() => setIsVisible(false)}
 >
   <Text>Are you sure?</Text>
 </Modal>
@@ -569,8 +580,12 @@ Shared install script (in **flourish** repo): `bash /agent/repos/flourish/script
 
 | Service | Port | Start command |
 |---------|------|---------------|
-| example-backend | 4000 | `bun run backend:dev` (from repo root) |
-| example-frontend web | 8082 | `bun run frontend:web` |
+| example-backend | 4000 | `bun run dev` (from repo root, after `bun bootstrap`) |
+| example-frontend web | 8082 | `bun run dev` (same command) |
+
+`bun run dev` starts a replica-set `mongod`, the backend and the web app; `example-backend/.env` supplies the secrets. Pass `terreno dev` flags after `--` (`bun run dev -- --no-web`).
+
+#### Running without `terreno dev`
 
 The running `example-backend` needs a **real MongoDB replica set** (change streams power the realtime/feature-flag sync) at `MONGO_URI`, plus auth secrets `TOKEN_SECRET`, `TOKEN_ISSUER`, `REFRESH_TOKEN_SECRET`, `SESSION_SECRET`. (Only the bun **test** suites use the auto-managed in-memory Mongo from `@terreno/test`; the dev server does not.)
 

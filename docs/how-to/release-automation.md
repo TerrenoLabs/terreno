@@ -54,12 +54,23 @@ stable tag fails if any of these is true:
 
 Prerelease tags (`-beta.N`) skip the gate; they are often cut from a feature branch.
 
+`publish-release` names its packages in three lists in `.circleci/continue-config.yml`: compile,
+publish, and the master version bump. Every workspace package that is not `private` and has
+`publishConfig.access: "public"` must be in all three. `scripts/ci/publish-lockstep-packages.test.ts`
+fails when a list misses one, and the weekly docs audit reads the published set from those lists.
+
 The manual fallback `.github/workflows/publish-on-tag.yml` runs the same `check-tag` gate. It also
 fails unless it was dispatched from the tag itself, because its publish jobs build the dispatched
 ref, not the tag by name. Use **Run workflow** with the tag selected as the ref.
 
 `scripts/ci/prepare-package-publish.mjs` copies the root `CHANGELOG.md` into each package before
 `npm publish`. Packages that declare a `files` whitelist list `CHANGELOG.md` in it.
+
+The same script resolves `workspace:*` in `dependencies` and `peerDependencies` to the release
+version, but only for public workspace packages (not private, `publishConfig.access: public`). A
+private or unknown workspace, or a range other than `workspace:*`, fails the publish.
+`devDependencies` are left alone. The GitHub fallback `publish-cli` job resolves
+`create-terreno-app` the same way.
 
 ## One-time GitHub setup
 

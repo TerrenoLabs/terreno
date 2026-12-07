@@ -9,7 +9,8 @@ shaped](../explanation/admin-interface.md) first.
 | --- | --- |
 | CRUD table + form for a Mongoose model | Add `admin` on `modelRouter`. Stop. No new Expo screen. |
 | Dashboard tile on Home | Add a home widget ID to `AdminApp.home.slots` and register `widgets.home`. |
-| Operator tool that is not a model | Register `customScreens` + `widgets.screens` with the same `name`. |
+| Show off a new screen fast, with no backend change and no product nav | One `AdminProvider.screens` entry. See section 4a. |
+| Operator tool that only some admins may open | Backend `customScreens` with `adminAccess` + `widgets.screens` with the same `name`. See section 4b. |
 | Workflow the generic form cannot do | Dedicated Expo route (see consent and comms). Keep the model table for search. |
 
 Adding a model: [Add a model to the admin](admin-add-model.md). Home tiles:
@@ -31,6 +32,7 @@ const syncConflicts = useConflicts();
   routeBase="/admin"
   syncConflicts={syncConflicts}
   syncDb={adminSyncDb}
+  screens={ADMIN_HOST_SCREENS}
   widgets={{screens: {"sync-lab": SyncLabScreen}}}
 >
   <AdminShellLayout
@@ -87,37 +89,84 @@ into a new file per model.
 
 Create paths are `[model]/create`, not `new`.
 
-## 4. Add a custom screen (both sides)
+## 4a. Add a frontend-only screen (one place)
 
-Backend (`name` is the URL segment and the widget key):
+This is the quickest way to put a screen in front of people. It needs no backend entry and no
+product navigation change, and it works in an app whose only frontend is the admin. Add one entry
+to `screens` on `AdminProvider`:
+
+```tsx
+// app/admin/_layout.tsx
+import {type AdminHostScreen} from "@terreno/admin-frontend";
+import {FeatureDemoScreen} from "@/components/FeatureDemoScreen";
+
+const ADMIN_HOST_SCREENS: AdminHostScreen[] = [
+  {
+    component: FeatureDemoScreen,
+    description: "Preview of the new scheduling flow",
+    displayName: "Scheduling preview",
+    group: "Scheduling",
+    name: "scheduling-preview",
+  },
+];
+
+<AdminProvider /* ...existing props */ screens={ADMIN_HOST_SCREENS}>
+```
+
+The screen opens at `/admin/scheduling-preview`, joins the **Scheduling** sidebar section, and
+shows as a card on the home Screens widget. Keep `ADMIN_HOST_SCREENS` at module scope so it is
+one stable array. The example app's **Developer tools → Admin feature map** is built this way
+(`example-frontend/components/AdminFeatureMapScreen.tsx`).
+
+Every user who can open the admin (`admin:access`) sees a frontend-only screen. The data it
+loads is still protected by the API it calls.
+
+## 4b. Add a backend-declared screen (per-screen access)
+
+Use this when only some admins may see the screen. Backend (`name` is the URL segment and the
+widget key):
 
 ```ts
 new AdminApp({
   customScreens: [{
-    displayName: "SyncDB Load Lab",
-    name: "sync-lab",
+    adminAccess: {action: "syncLab", resource: "adminScreen"},
     description: "Stress-test the local-first sync layer",
+    displayName: "SyncDB Load Lab",
+    group: "Developer tools",
+    name: "sync-lab",
   }],
 });
 ```
 
-Frontend: register `widgets.screens["sync-lab"]` on `AdminProvider`. Built-in IDs
-(`comms`, `documents`, `ai-requests`, `version-config`) are already in the
-registry — do not re-map them.
+Frontend: register only the component, `widgets.screens["sync-lab"]`, on `AdminProvider`. Do
+not also list it in `screens`. `/admin/config` omits a screen the caller cannot open, and a
+`screens` entry would put the link back. Built-in IDs (`comms`, `documents`, `ai-requests`,
+`version-config`) are already in the registry. Do not re-map them.
 
-The screen component receives `AdminScreenWidgetProps`. Wrap UI in
-`AdminScreenPage` with `backHref={routeBase}`:
+## 4c. Make the screen look like every other admin page
+
+The screen component receives `AdminScreenWidgetProps`. Wrap it in `AdminScreenPage`:
 
 ```tsx
-import {AdminScreenPage} from "@terreno/admin-frontend";
-import type {AdminScreenWidgetProps} from "@terreno/admin-frontend";
+import {AdminScreenPage, type AdminScreenWidgetProps} from "@terreno/admin-frontend";
 
 export const OperationsScreen: React.FC<AdminScreenWidgetProps> = ({routeBase}) => (
-  <AdminScreenPage backHref={routeBase} color="transparent" padding={0} title="Operations">
-    {/* @terreno/ui only */}
+  <AdminScreenPage backHref={routeBase} scroll title="Operations">
+    {/* Cards and @terreno/ui components only */}
   </AdminScreenPage>
 );
 ```
+
+Rules every admin page follows:
+
+1. **Title.** `title` matches the sidebar `displayName` exactly.
+2. **Back arrow.** A top-level page goes back to Home (`backHref={routeBase}`). A detail page goes
+   back to its parent list, for example `backHref={`${routeBase}/comms`}`.
+3. **Canvas.** `AdminScreenPage` already sits on the admin canvas (`color="transparent"`,
+   `maxWidth="100%"`, `padding={0}`). Put content in `Card`s so it reads in light and dark mode.
+4. **No extra nav.** Do not draw tabs, a second sidebar, or links back to Home. The shell owns
+   navigation.
+5. **testIDs.** Give the root a testID: `{screen}-screen`, for example `admin-feature-map-screen`.
 
 If the screen has extra URL segments (for example `/comms/:id`), add Expo files
 for those paths. Otherwise `[model]/[id]` treats the id as a generic document.
@@ -136,22 +185,47 @@ for those paths. Otherwise `[model]/[id]` treats the id as a generic document.
 
 ## 6. Sidebar and grouping
 
-Set `admin.group` on the model so related collections share a Models heading.
-Do not add sidebar links in app code. The shell reads `/admin/config`.
+Do not add sidebar links in app code. The shell builds the rail from `/admin/config` plus
+`AdminProvider.screens`:
 
-Platform links appear only when `platformTools` says they should. Pass
-`configurationPath`, `rolesPath`, and `versionConfigPath` into `AdminShellLayout`
-so those buttons have destinations. Jobs (`customScreens` name `jobs`) appears
-under Platform, not Screens.
+| You want the link in | Set |
+| --- | --- |
+| A feature section, such as "Billing" | `group: "Billing"` on the screen, or `admin.group` on the model. Screens and models with the same group share one section, screens first. |
+| **Models** (no group) | Nothing. Use this only for a one-off model. |
+| **Screens** (no group) | Nothing. Use this only for a one-off tool. |
+| **Platform** | Nothing to set. It holds built-ins only: scripts, migrations, roles, version, audit log, feature flags, jobs, configuration. |
 
-## 7. Verify
+Name groups after the feature, not after the kind of thing ("AI Observability", not "AI screens").
+Reuse an existing group name exactly. A one-letter difference makes a second section.
+
+Every section collapses from its header, and the choice is remembered on the device. Pass
+`configurationPath`, `rolesPath`, and `versionConfigPath` into `AdminShellLayout` so those
+Platform links have destinations.
+
+## 7. An admin-only app
+
+The prebuilt `@terreno/admin-spa` cannot take your own screens. To ship an app that is only the
+admin, with your custom screens, make an Expo app whose root layout is the admin:
+
+1. Mount the providers (`SyncDbProvider`, `AdminProvider` with `screens`, `AdminShellLayout`) in
+   `app/_layout.tsx` with `routeBase=""` and `apiBase="/admin"`.
+2. Add the generic routes at the root: `app/index.tsx` (`AdminHome`), `app/[model]/index.tsx`
+   (`AdminScreenRouter`), `app/[model]/create.tsx`, and `app/[model]/[id].tsx`.
+3. Add a login route, and gate the shell with `canOpenAdminPage`.
+
+Every frontend-only screen is then one `screens` entry. `admin-spa/app/` is the reference
+layout for these routes.
+
+## 8. Verify
 
 Log in as an admin (`admin@example.com` / `testpassword123` in the example). Open
 `/admin` (or `/console` for the SPA). Confirm:
 
 1. Home loads with the expected widgets.
-2. The new model or screen is in the correct sidebar section.
-3. Table → create → edit round-trips, or the custom screen's primary action works.
-4. A user without `admin:access` cannot open the page.
+2. The new model or screen is in the correct sidebar section, and its page title matches the
+   link.
+3. The back arrow goes to Home (top-level) or the parent list (detail).
+4. Table → create → edit round-trips, or the custom screen's primary action works.
+5. A user without `admin:access` cannot open the page.
 
 Follow `verify-ui-changes`. Save evidence under `/opt/cursor/artifacts/`.

@@ -49,11 +49,51 @@ export const AiSuggestionBoxConfiguration: DemoConfiguration = {
   demo: AiSuggestionMainDemo,
   demoOptions: {},
   stories: {
-    NotStarted: {render: AiSuggestionNotStarted},
-    Generating: {render: AiSuggestionGenerating},
-    Ready: {render: AiSuggestionReady},
-    Added: {render: AiSuggestionAdded},
-    Hidden: {render: AiSuggestionHidden},
-    AllStates: {render: AiSuggestionAllStates},
+    NotStarted: {
+      interactions: [
+        {action: "expectText", value: "Not Started"},
+        {action: "expectText", value: "AI note will be generated once the session ends."},
+      ],
+      render: AiSuggestionNotStarted,
+    },
+    Generating: {
+      interactions: [
+        {action: "expectText", value: "Generating"},
+        {action: "expectText", value: "AI note generation in progress..."},
+      ],
+      render: AiSuggestionGenerating,
+    },
+    Ready: {
+      interactions: [
+        {action: "expectText", value: "AI-generated note"},
+        {action: "press", name: "Add to note", role: "button"},
+        {action: "expectText", value: "AI-generated note added!"},
+      ],
+      render: AiSuggestionReady,
+    },
+    Added: {
+      interactions: [
+        {action: "expectText", value: "Added (collapsed, Show re-expands)"},
+        {action: "expectText", value: "AI-generated note added!"},
+        {action: "expectRole", name: "Show", role: "button"},
+      ],
+      render: AiSuggestionAdded,
+    },
+    Hidden: {
+      interactions: [
+        {action: "expectText", value: "AI-generated note (hidden)"},
+        {action: "press", name: "Show", role: "button"},
+        {action: "expectRole", name: "Hide", role: "button"},
+      ],
+      render: AiSuggestionHidden,
+    },
+    AllStates: {
+      interactions: [
+        {action: "expectText", value: "Not Started"},
+        {action: "expectText", value: "AI note will be generated once the session ends."},
+        {action: "expectRole", name: "Thumbs up", role: "checkbox"},
+      ],
+      render: AiSuggestionAllStates,
+    },
   },
 };

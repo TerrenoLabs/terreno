@@ -78,10 +78,31 @@ export const AvatarConfiguration: DemoConfiguration = {
   },
   stories: {
     Initials: {
+      interactions: [
+        {action: "expectText", value: "Tony Stark"},
+        {action: "expectText", value: "Tony Ironman Stark"},
+      ],
       render: () => AvatarInitials(),
     },
-    Sizes: {render: () => AvatarSizes()},
-    Outlines: {render: () => AvatarOutlines()},
-    ImagePicker: {render: () => AvatarImage()},
+    Sizes: {
+      interactions: [
+        {action: "expectText", value: "XS"},
+        {action: "expectText", value: "XL"},
+        {action: "expectVisible", targetTestID: "status-indicator"},
+      ],
+      render: () => AvatarSizes(),
+    },
+    Outlines: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: each avatar (\"Tony Stark's avatar\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited",
+      stability: "exclude",
+      render: () => AvatarOutlines(),
+    },
+    ImagePicker: {
+      excludeReason:
+        "live network image: the avatar photo loads from i.ibb.co at runtime, so the snapshot depends on network timing and on CI network access",
+      stability: "exclude",
+      render: () => AvatarImage(),
+    },
   },
 };

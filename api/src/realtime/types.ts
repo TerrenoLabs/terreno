@@ -1,5 +1,5 @@
 import type {Server as SocketIoServer} from "socket.io";
-import type {UserModel} from "../auth";
+import type {TerrenoUserModel} from "../auth";
 import type {SyncAppOptions} from "../sync/routes";
 import type {startChangeStreamWatcher} from "./changeStreamWatcher";
 import type {BetterAuthSocketOptions} from "./socketAuth";
@@ -12,7 +12,7 @@ export interface ChangeStreamConfig {
   ignoredCollections?: string[];
   /** Operation types to ignore */
   ignoredOperations?: string[];
-  /** Non-modelRouter collections to watch (emits raw events) */
+  /** @deprecated Has no effect. The change stream watches synced collections only. */
   additionalCollections?: string[];
   /** Change stream batch size (default: 50) */
   batchSize?: number;
@@ -29,15 +29,15 @@ export interface RealtimeAppOptions {
   /** CORS configuration for Socket.io */
   cors?: {origin: string | string[]; methods?: string[]};
   /**
-   * Socket.io adapter for multi-instance deployments.
-   * - 'none': single-instance mode, no adapter (default)
-   * - 'redis': use Redis adapter (requires redisUrl or VALKEY_URL env var)
+   * Socket.IO adapter selector (no-op).
    *
-   * For MongoDB adapter or custom adapters, configure the Socket.io instance
-   * directly via getIo() after server creation.
+   * @deprecated Has no effect; removed in the next major version. Terreno sync needs no
+   * Socket.IO adapter, because every instance runs its own change stream. `"redis"` only logs
+   * a warning. An app that wants an adapter for its own rooms attaches it with
+   * `getIo().adapter(...)` after server creation.
    */
   adapter?: "redis" | "none";
-  /** Redis URL for the Redis adapter */
+  /** @deprecated Has no effect; removed in the next major version. */
   redisUrl?: string;
   /**
    * JWT secret for socket authentication (default: process.env.TOKEN_SECRET).
@@ -75,7 +75,7 @@ export interface RealtimeAppOptions {
    * the TerrenoApp this RealtimeApp is registered on is used; without either, socket-side
    * authorization falls back to the synthetic shape (pre-D2 behavior).
    */
-  userModel?: UserModel;
+  userModel?: TerrenoUserModel;
   /**
    * Interval in ms for the periodic socket session re-validation sweep (D1): re-checks
    * JWT expiry / Better Auth session validity and the user's `disabled` flag for every

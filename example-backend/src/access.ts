@@ -17,6 +17,8 @@ export const appStatements = {
   ...terrenoStatements,
   adminAuditEvent: ["list", "read"],
   adminAuditLog: ["list", "read"],
+  // AIAdminApp's global skills; without it RBAC hides GptSkill from the admin panel.
+  adminGptSkill: ADMIN_MODEL_ACCESS,
   ...mcpAdminStatements,
   adminProject: ADMIN_MODEL_ACCESS,
   adminScreen: ["showcase", "syncLab"],
@@ -37,6 +39,7 @@ const appStatementDescriptions = {
     list: "List the audit log in the admin panel",
     read: "View an audit log entry in the admin panel",
   },
+  adminGptSkill: adminModelDescriptions("global AI skills"),
   adminMcpOAuthClient: adminModelDescriptions("MCP OAuth clients"),
   adminMcpOAuthConnection: adminModelDescriptions("MCP OAuth connections"),
   adminMcpRequestLog: adminModelDescriptions("MCP request logs"),
@@ -68,5 +71,5 @@ export const access = createAccess({
   },
   statementDescriptions: appStatementDescriptions,
   statements: appStatements,
-  userModel: User as unknown as import("@terreno/api").UserModel,
+  userModel: User,
 });

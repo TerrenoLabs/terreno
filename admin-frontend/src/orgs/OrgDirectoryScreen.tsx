@@ -154,7 +154,7 @@ export const OrgDirectoryScreen: React.FC<OrgDirectoryScreenProps> = ({
   }
 
   return (
-    <AdminScreenPage backHref={routeBase} color="transparent" padding={0} title="Organizations">
+    <AdminScreenPage backHref={routeBase} maxWidth={800} title="Organizations">
       <Box gap={4} padding={4}>
         <Box alignItems="center" direction="row" justifyContent="between">
           <Text color="secondaryDark">Manage organizations and enter tenant context.</Text>

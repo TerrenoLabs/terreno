@@ -92,16 +92,13 @@ export const ensureTestUsers = async (
   return createdUsers;
 };
 
-/**
- * `app` may also be the URL of a served app (`serveApp`). supertest accepts a URL, though
- * `@terreno/test` types only an app.
- */
+/** `app` may also be the URL of a served app (`serveApp`). */
 export const authAsUser = async (
   app: express.Application | string,
   type: StandardAiTestUserRole
 ): Promise<TestAgent> => {
   const preset = STANDARD_AI_TEST_USERS[type];
-  return authAsUserWithCredentials(app as express.Application, {
+  return authAsUserWithCredentials(app, {
     email: preset.email,
     password: preset.password,
   });

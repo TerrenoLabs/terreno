@@ -50,12 +50,24 @@ export const DropdownPanelConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     DropdownPanel: {
+      interactions: [
+        {action: "press", name: "Filter", role: "button"},
+        {action: "expectText", value: "Due date"},
+      ],
       render: () => <DropdownPanelDemo />,
     },
     "Without Action Buttons": {
+      interactions: [
+        {action: "press", name: "Filters", role: "button"},
+        {action: "expectText", value: "Assigned to me only"},
+      ],
       render: () => <DropdownPanelNoActionsDemo />,
     },
     "Sub-components": {
+      interactions: [
+        {action: "expectText", value: "Select menu"},
+        {action: "expectText", value: "Due date"},
+      ],
       render: () => <DropdownPanelSubComponentsDemo />,
     },
   },

@@ -19,6 +19,14 @@
       "default": "./dist/generate.js",
       "types": "./dist/generate.d.ts"
     },
+    "./expoSetup": {
+      "default": "./dist/expoSetup.js",
+      "types": "./dist/expoSetup.d.ts"
+    },
+    "./generateMcp": {
+      "default": "./dist/generateMcp.js",
+      "types": "./dist/generateMcp.d.ts"
+    },
     "./writeScaffold": {
       "default": "./dist/writeScaffold.js",
       "types": "./dist/writeScaffold.d.ts"
@@ -47,10 +55,11 @@
     "url": "git+ssh://git@github.com/TerrenoLabs/terreno.git"
   },
   "scripts": {
-    "compile": "tsc",
+    "compile": "bun scripts/buildTemplate.ts && tsc",
     "compile:watch": "tsc -w",
-    "lint": "biome check src/ e2e/",
-    "lint:fix": "biome check --write src/ e2e/",
+    "e2e:template": "bun e2e/template.ts",
+    "lint": "biome check src/ e2e/ scripts/",
+    "lint:fix": "biome check --write src/ e2e/ scripts/",
     "smoke": "bun e2e/smoke.ts",
     "test": "bun run compile && bun ../scripts/test-shards.ts -- src/",
     "test:agent": "AGENT=1 bun ../scripts/test-shards.ts -- --only-failures src/",
@@ -59,5 +68,5 @@
     "typecheck": "tsc -p tsconfig.typecheck.json"
   },
   "type": "module",
-  "version": "58.2.0"
+  "version": "58.3.2"
 }

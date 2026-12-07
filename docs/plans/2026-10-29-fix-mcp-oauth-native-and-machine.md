@@ -65,4 +65,4 @@ Documented the existing `req.user` short-circuit in `docs/how-to/enable-mcp-oaut
 
 ## Sign-off
 
-Status: approved 2026-10-29 (tap: #1655 #1653; #1654 documented `req.user` short-circuit)
+Status: approved 2026-10-29 (tap: #1655 #1653; #1654 documented `req.user` short-circuit); complete — shipped in #1656 (verified 2026-11-30)

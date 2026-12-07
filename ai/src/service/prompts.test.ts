@@ -53,6 +53,13 @@ describe("AI prompt constants", () => {
     expect(uiBlocksSystemPrompt({hostActions: [], richBlocks: false})).not.toContain("checklist");
   });
 
+  it("offers the svg block only when the host opts in", () => {
+    expect(TERRENO_UI_BLOCKS_SYSTEM_PROMPT).not.toContain("svg requires");
+    const section = uiBlocksSystemPrompt({hostActions: [], svg: true});
+    expect(section).toBe(blocksPromptSection({svg: true}));
+    expect(section).toContain("svg requires");
+  });
+
   it("names the checklist action in the prompt when the host registers one", () => {
     const section = uiBlocksSystemPrompt({
       checklistActions: ["toggleChecklist"],

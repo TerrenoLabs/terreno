@@ -41,6 +41,9 @@ export const TableTitleConfiguration: DemoConfiguration = {
   },
   stories: {
     Example: {
+      interactions: [
+        {action: "expectText", value: "Standard Table Title"},
+      ],
       render: TableTitleExample,
     },
   },

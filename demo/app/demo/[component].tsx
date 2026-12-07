@@ -1,6 +1,7 @@
 import {DemoPreviewFrame} from "@components/DemoPreviewFrame";
 import {ErrorBoundary} from "@components/ErrorBoundary";
 import {RelatedComponents} from "@components/RelatedComponents";
+import {StoryHealth} from "@components/StoryHealth";
 import {UsageSnippet} from "@components/UsageSnippet";
 import {
   DemoConfig,
@@ -30,6 +31,10 @@ import {type FC, useEffect, useState} from "react";
 import {Linking, Pressable} from "react-native";
 import {controlDefault, storiesForDemo} from "../../catalogContract";
 import {formatPropComment, formatPropType} from "../../formatPropType";
+import {parseStoryHealth} from "../../storyHealth";
+
+// Committed as an empty stub; CI writes real results into its own build (see demo/README.md).
+const STORY_HEALTH = parseStoryHealth(require("../../story-health.json"));
 
 export const generateStaticParams = () => DemoConfig.map((c) => ({component: c.name}));
 
@@ -441,6 +446,11 @@ const ComponentPage: FC = () => {
           <ComponentA11yNotes config={config!} />
           <ComponentProps props={config?.props?.children} />
           <ComponentStatus config={config!} />
+          <StoryHealth
+            component={config.name}
+            health={STORY_HEALTH}
+            stories={Object.keys(storiesForDemo(config.stories ?? {}))}
+          />
           <ComponentAdditionalDocs config={config!} />
           {Boolean(config?.related.length) && (
             <Box marginBottom={4}>

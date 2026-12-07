@@ -228,6 +228,150 @@ describe("MCP OAuth authorization server", () => {
   });
 
   describe("dynamic client registration", () => {
+    it("registers a desktop client with an app-scheme redirect", async () => {
+      const {allowedRedirectHosts: _hosts, ...rest} = oauthOptions;
+      const open = buildApp({mcpOAuth: rest});
+      const res = await supertest(open)
+        .post("/oauth/register")
+        .send({
+          client_name: "Cursor",
+          redirect_uris: ["cursor://anysphere.cursor-mcp/oauth/callback"],
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.token_endpoint_auth_method).toBe("none");
+      const stored = await McpOAuthClient.findOneOrNone({clientId: res.body.client_id});
+      expect(stored?.dynamicallyRegistered).toBe(true);
+    });
+
+    it("keeps an explicit host allowlist strict for loopback and app schemes", async () => {
+      const {allowedRedirectHosts: _hosts, ...rest} = oauthOptions;
+      const strict = buildApp({mcpOAuth: {...rest, allowedRedirectHosts: ["claude.ai"]}});
+
+      const loopback = await supertest(strict)
+        .post("/oauth/register")
+        .send({redirect_uris: ["http://localhost:33418/callback"]});
+      const appScheme = await supertest(strict)
+        .post("/oauth/register")
+        .send({redirect_uris: ["cursor://anysphere.cursor-mcp/oauth/callback"]});
+
+      expect(loopback.status).toBe(400);
+      expect(appScheme.status).toBe(400);
+    });
+
+    it("prunes unused clients a day old when the total cap is reached", async () => {
+      const {allowedRedirectHosts: _hosts, ...rest} = oauthOptions;
+      const small = buildApp({mcpOAuth: {...rest, maxRegisteredClients: 2}});
+      const old = new Date(Date.now() - 2 * 24 * 3600 * 1000);
+      await McpOAuthClient.insertMany(
+        ["a", "b"].map((id) => ({
+          clientId: `old-${id}`,
+          created: old,
+          dynamicallyRegistered: true,
+          redirectUris: [REDIRECT_URI],
+        }))
+      );
+
+      const res = await supertest(small)
+        .post("/oauth/register")
+        .send({redirect_uris: [REDIRECT_URI]});
+
+      expect(res.status).toBe(201);
+      expect(await McpOAuthClient.countDocuments({dynamicallyRegistered: true})).toBe(1);
+    });
+
+    it("refuses redirects that run code or carry credentials", async () => {
+      for (const uri of [
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "file:///etc/passwd",
+        "https://user:pw@claude.ai/callback",
+        "cursor://host/cb#frag",
+      ]) {
+        const res = await supertest(app)
+          .post("/oauth/register")
+          .send({redirect_uris: [uri]});
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe("invalid_redirect_uri");
+      }
+    });
+
+    it("stops registering after 20 clients in an hour", async () => {
+      await McpOAuthClient.insertMany(
+        Array.from({length: 20}, (_, index) => ({
+          clientId: `dyn-${index}`,
+          created: new Date(),
+          dynamicallyRegistered: true,
+          redirectUris: [REDIRECT_URI],
+        }))
+      );
+
+      const res = await supertest(app)
+        .post("/oauth/register")
+        .send({redirect_uris: [REDIRECT_URI]});
+
+      expect(res.status).toBe(429);
+      expect(res.body.error).toBe("temporarily_unavailable");
+    });
+
+    it("answers CORS preflight even when the app restricts its own corsOrigin", async () => {
+      const restricted = new TerrenoApp({
+        corsOrigin: ["https://app.example.com"],
+        mcpOAuth: oauthOptions,
+        mcpServiceTokens: true,
+        skipListen: true,
+        userModel: typedUserModel,
+      })
+        .register(noteRouter())
+        .build();
+
+      const res = await supertest(restricted)
+        .options("/oauth/register")
+        .set("Origin", "https://client.example")
+        .set("Access-Control-Request-Method", "POST");
+
+      expect(res.headers["access-control-allow-origin"]).toBe("*");
+    });
+
+    it("keeps a day-old client that still holds a token when pruning", async () => {
+      const {allowedRedirectHosts: _hosts, ...rest} = oauthOptions;
+      const small = buildApp({mcpOAuth: {...rest, maxRegisteredClients: 1}});
+      await McpOAuthClient.insertMany([
+        {
+          clientId: "old-live",
+          created: new Date(Date.now() - 2 * 24 * 3600 * 1000),
+          dynamicallyRegistered: true,
+          redirectUris: [REDIRECT_URI],
+        },
+      ]);
+      await McpOAuthToken.collection.insertOne({
+        accessTokenHash: "h",
+        clientId: "old-live",
+        expiresAt: new Date(Date.now() + 3600_000),
+        familyId: "f",
+      });
+
+      const res = await supertest(small)
+        .post("/oauth/register")
+        .send({redirect_uris: [REDIRECT_URI]});
+
+      expect(res.status).toBe(429);
+      expect(await McpOAuthClient.countDocuments({clientId: "old-live"})).toBe(1);
+    });
+
+    it("answers CORS preflight on the registration and token endpoints", async () => {
+      for (const path of ["/oauth/register", "/oauth/token"]) {
+        const res = await supertest(app)
+          .options(path)
+          .set("Origin", "https://client.example")
+          .set("Access-Control-Request-Method", "POST");
+
+        expect(res.status).toBe(204);
+        expect(res.headers["access-control-allow-origin"]).toBe("*");
+      }
+    });
+
     it("rejects a redirect URI outside allowedRedirectHosts", async () => {
       const res = await supertest(app)
         .post("/oauth/register")
@@ -1182,6 +1326,23 @@ describe("MCP OAuth authorization server", () => {
       expect(second.body.scope).toBe("mcp:read");
     });
 
+    it("refreshing a narrowed token ignores a wider scope parameter", async () => {
+      const pending = await startPending("mcp:read mcp:write");
+      const token = await approveAndExchange(pending, {scope: "mcp:read"});
+
+      const refreshed = await supertest(pending.rwApp).post("/oauth/token").type("form").send({
+        client_id: pending.clientId,
+        grant_type: "refresh_token",
+        refresh_token: token.body.refresh_token,
+        scope: "mcp:read mcp:write",
+      });
+
+      expect(refreshed.status).toBe(200);
+      expect(refreshed.body.scope).toBe("mcp:read");
+      const stored = await McpOAuthToken.find({clientId: pending.clientId});
+      expect(stored.map((row) => row.scope)).toEqual(["mcp:read", "mcp:read"]);
+    });
+
     it("approve with no body grants the full requested scope", async () => {
       const pending = await startPending("mcp:read mcp:write");
 
@@ -1237,6 +1398,20 @@ describe("MCP OAuth authorization server", () => {
 
       expect(res.status).toBe(400);
       expect(await McpOAuthToken.countDocuments({})).toBe(0);
+    });
+
+    it("a scope outside the request issues no code and the request stays pending", async () => {
+      const pending = await startPending("mcp:read");
+
+      const res = await pending.rwAgent
+        .post(`/oauth/authorize/${pending.requestId}/approve`)
+        .send({scope: "mcp:write"});
+
+      expect(res.status).toBe(400);
+      const stored = await McpOAuthAuthorization.findOne({requestId: pending.requestId});
+      expect(stored?.status).toBe("pending");
+      expect(stored?.codeHash).toBeUndefined();
+      expect(stored?.scope).toBe("mcp:read");
     });
 
     it("a rejected narrowing leaves the request pending for a valid approve", async () => {
@@ -1622,7 +1797,7 @@ describe("MCP OAuth granted scopes", () => {
     return JSON.parse(dataLine ? dataLine.slice("data:".length) : text).result;
   };
 
-  const tokenWithScope = async (scope: string): Promise<string> => {
+  const tokenWithScope = async (scope: string, approved?: string): Promise<string> => {
     const clientId = await registerClient(app);
     const {challenge, verifier} = createPkce();
     const authorize = await startAuthorization(app, {
@@ -1633,12 +1808,12 @@ describe("MCP OAuth granted scopes", () => {
       response_type: "code",
       scope,
     });
-    const approve = await agent.post(
-      `/oauth/authorize/${requestIdFrom(authorize.headers.location)}/approve`
-    );
+    const approve = await agent
+      .post(`/oauth/authorize/${requestIdFrom(authorize.headers.location)}/approve`)
+      .send(approved === undefined ? {} : {scope: approved});
     const code = new URL(approve.body.data.redirectUrl).searchParams.get("code") as string;
     const token = await exchangeCode(app, {clientId, code, verifier});
-    expect(token.body.scope).toBe(scope);
+    expect(token.body.scope).toBe(approved ?? scope);
     return token.body.access_token as string;
   };
 
@@ -1668,6 +1843,25 @@ describe("MCP OAuth granted scopes", () => {
     const res = await callTool(token, "scoped_scopes");
 
     expect(JSON.parse(rpcResult(res.text).content[0].text)).toEqual({scopes: ["read"]});
+  });
+
+  it("puts only the approved subset in the request context", async () => {
+    const token = await tokenWithScope("read write", "read");
+
+    const res = await callTool(token, "scoped_scopes");
+
+    expect(JSON.parse(rpcResult(res.text).content[0].text)).toEqual({scopes: ["read"]});
+  });
+
+  it("refuses a scope-gated tool when the user approved a subset without it", async () => {
+    const narrowed = await tokenWithScope("read write", "read");
+    const full = await tokenWithScope("read write");
+
+    const denied = rpcResult((await callTool(narrowed, "scoped_write")).text);
+    const allowed = rpcResult((await callTool(full, "scoped_write")).text);
+
+    expect(denied.isError).toBe(true);
+    expect(JSON.parse(allowed.content[0].text)).toEqual({written: true});
   });
 
   it("refuses a tool that requires a scope the token was not granted", async () => {
@@ -1718,19 +1912,19 @@ describe("resolveMcpOAuthOption", () => {
     ).toThrow("MCP OAuth is misconfigured");
   });
 
-  it("throws at boot when registration is on without allowed redirect hosts", () => {
-    expect(() => resolveMcpOAuthOption({...oauthOptions, allowedRedirectHosts: []})).toThrow(
-      "MCP OAuth is misconfigured"
-    );
-  });
-
-  it("leaves dynamic client registration off unless asked for", () => {
+  it("turns dynamic client registration on by default, with any https host allowed", () => {
     const {allowedRedirectHosts: _hosts, dynamicClientRegistration: _dcr, ...rest} = oauthOptions;
 
     expect(resolveMcpOAuthOption(rest)).toMatchObject({
       allowedRedirectHosts: [],
-      dynamicClientRegistration: false,
+      dynamicClientRegistration: true,
     });
+  });
+
+  it("turns dynamic client registration off when asked to", () => {
+    expect(
+      resolveMcpOAuthOption({...oauthOptions, dynamicClientRegistration: false})
+    ).toMatchObject({dynamicClientRegistration: false});
   });
 });
 
@@ -1757,12 +1951,25 @@ describe("MCP OAuth opt-in", () => {
 
   it("mounts no OAuth routes, metadata, or /mcp challenge without mcpOAuth", async () => {
     for (const mcpOAuth of [undefined, {...oauthOptions, enabled: false}]) {
-      const app = buildApp({mcpOAuth});
+      const app = new TerrenoApp({
+        corsOrigin: ["https://app.example.com"],
+        mcpOAuth,
+        mcpServiceTokens: true,
+        skipListen: true,
+        userModel: typedUserModel,
+      })
+        .register(noteRouter())
+        .build();
 
       for (const [method, path] of oauthPaths) {
         const res = await (method === "get" ? supertest(app).get(path) : supertest(app).post(path));
         expect(`${method} ${path} ${res.status}`).toBe(`${method} ${path} 404`);
       }
+      const preflight = await supertest(app)
+        .options("/oauth/register")
+        .set("Origin", "https://evil.example")
+        .set("Access-Control-Request-Method", "POST");
+      expect(preflight.headers["access-control-allow-origin"]).not.toBe("*");
       const mcp = await callMcp(app);
       expect(mcp.status).not.toBe(401);
       expect(mcp.headers["www-authenticate"]).toBeUndefined();
@@ -1774,8 +1981,8 @@ describe("MCP OAuth opt-in", () => {
     let agent: TestAgent;
 
     beforeEach(async () => {
-      const {allowedRedirectHosts: _hosts, dynamicClientRegistration: _dcr, ...rest} = oauthOptions;
-      app = buildApp({mcpOAuth: rest});
+      const {allowedRedirectHosts: _hosts, ...rest} = oauthOptions;
+      app = buildApp({mcpOAuth: {...rest, dynamicClientRegistration: false}});
       agent = await authAsUser(app, "notAdmin");
     });
 

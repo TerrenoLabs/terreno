@@ -485,14 +485,7 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
   };
 
   return (
-    <AdminScreenPage
-      backButton={backButton}
-      backHref={backHref}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      title={title}
-    >
+    <AdminScreenPage backButton={backButton} backHref={backHref} title={title}>
       {headerRow}
       {uploadError && (
         <Box paddingX={4} paddingY={2} testID="document-upload-error">

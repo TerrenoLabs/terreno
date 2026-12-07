@@ -30,10 +30,11 @@ Registration throws `AccountSecurityApp requires AuditApp` unless `AuditApp` is 
 the same `TerrenoApp` or you pass `audit: false`. Recovery changes who can reach an account, so
 the default is to refuse to run without an audit trail.
 
-### Outside TerrenoApp (setupServer)
+### Outside TerrenoApp
 
 The plugin reads `AuditApp`, Better Auth, and the user model from the `TerrenoApp` it is
-registered on. With `setupServer` there is no `TerrenoApp`, so:
+registered on. When you call `register(app)` on a plain Express app instead, there is no
+`TerrenoApp`, so:
 
 - Register `AuditApp` before `AccountSecurityApp`. The startup check then looks for an
   installed audit recorder instead of a registration.
@@ -49,9 +50,9 @@ registered on. With `setupServer` there is no `TerrenoApp`, so:
 | `accessControl` | `AnyTerrenoAccess` | the TerrenoApp's `accessControl` | RBAC used for the platform routes. Without RBAC, the routes require `admin: true` |
 | `audit` | `boolean` | `true` | `false` boots without `AuditApp`. Actions still run and still reach listeners, but nothing is written to the audit log |
 | `basePath` | `string` | `"/users"` | Prefix for the platform routes |
-| `getBetterAuth` | `() => BetterAuthInstance \| undefined` | the registered `BetterAuthApp`'s instance | Better Auth instance to read from. Required with `setupServer` |
+| `getBetterAuth` | `() => BetterAuthInstance \| undefined` | the registered `BetterAuthApp`'s instance | Better Auth instance to read from. Required outside `TerrenoApp` |
 | `notifications` | `{enabled?, includeOrgName?, throttleMinutes?, render?, sendMail?}` | `{enabled: true, includeOrgName: false, throttleMinutes: 10}` | Security notification emails; see [Notifications](#notifications) |
-| `publicAppUrl` | `string` | the registered `BetterAuthApp`'s `publicAppUrl` | App page base for `issue-sign-in-link` URLs (`{publicAppUrl}/resetPassword?token=`). Required with `setupServer` to issue links |
+| `publicAppUrl` | `string` | the registered `BetterAuthApp`'s `publicAppUrl` | App page base for `issue-sign-in-link` URLs (`{publicAppUrl}/resetPassword?token=`). Required outside `TerrenoApp` to issue links |
 | `userModel` | `UserModel` | the TerrenoApp's `userModel` | App User model. Registration throws without one |
 
 ## Permissions
@@ -564,7 +565,7 @@ new AccountSecurityApp({
 | `includeOrgName` | `false` | Name the organization in emails about actions an org-admin ran |
 | `throttleMinutes` | `10` | At most one email per user, template, origin (self or admin), and org in this window, so a burst of the same change is one email but an administrator's change is never hidden behind the user's own (D3). Expired entries are pruned as emails go out. `0` sends every one. Every action is still audited |
 | `render` | the built-in renderer | Renders the emails instead, for example `@terreno/comms` `renderAuthMail`. See [Templates](#templates) |
-| `sendMail` | the registered `BetterAuthApp`'s `sendMail` | Mailer for the notifications. Set it with `setupServer` |
+| `sendMail` | the registered `BetterAuthApp`'s `sendMail` | Mailer for the notifications. Set it outside `TerrenoApp` |
 
 Each email:
 

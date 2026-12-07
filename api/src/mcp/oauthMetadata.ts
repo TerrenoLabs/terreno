@@ -6,6 +6,7 @@
 import type {Response} from "express";
 
 import {APIError} from "../errors";
+import {logger} from "../logger";
 
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 const DEFAULT_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -96,6 +97,74 @@ export const redirectUriSchemeProblem = (uri: unknown): string | undefined => {
   return undefined;
 };
 
+/** Schemes a dynamically registered client may never redirect to: they run code or leave the app. */
+const BLOCKED_REDIRECT_SCHEMES = new Set([
+  "about:",
+  "blob:",
+  "data:",
+  "file:",
+  "ftp:",
+  "javascript:",
+  "mailto:",
+  "vbscript:",
+  "ws:",
+  "wss:",
+]);
+
+/** True for an app scheme such as `cursor:`: not http(s) and not on the block list. */
+const isPrivateUseRedirectScheme = (protocol: string): boolean =>
+  protocol !== "https:" && protocol !== "http:" && !BLOCKED_REDIRECT_SCHEMES.has(protocol);
+
+/**
+ * Why `uri` can't be a dynamically registered client's redirect URI, or undefined. Like
+ * {@link redirectUriSchemeProblem}, plus app schemes (`cursor://...`, RFC 8252 section 7.1) that
+ * desktop and mobile clients use. Credentials in the URL are refused. Client metadata documents
+ * keep the stricter check.
+ */
+export const registrationRedirectProblem = (
+  uri: unknown,
+  allowedSchemes?: string[]
+): string | undefined => {
+  if (typeof uri !== "string") {
+    return "redirect_uris must be strings";
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return `${uri} is not an absolute URL`;
+  }
+  if (parsed.username || parsed.password) {
+    return `${uri} must not contain credentials`;
+  }
+  if (!isPrivateUseRedirectScheme(parsed.protocol)) {
+    return redirectUriSchemeProblem(uri);
+  }
+  if (BLOCKED_REDIRECT_SCHEMES.has(parsed.protocol)) {
+    return `The ${parsed.protocol} scheme is not allowed`;
+  }
+  if (parsed.hash) {
+    return `${uri} must not contain a fragment`;
+  }
+  if (allowedSchemes && !allowedSchemes.includes(parsed.protocol.slice(0, -1))) {
+    return `The ${parsed.protocol} scheme is not an allowed redirect scheme`;
+  }
+  return undefined;
+};
+
+/**
+ * Where a redirect sends the user, for the consent screen. An https host reads as itself. An app
+ * scheme keeps its scheme (`cursor://`, `cursor://anysphere.cursor-mcp`), so `evil://claude.ai`
+ * can't pass for `claude.ai`.
+ */
+export const redirectDestination = (uri: string): string => {
+  const parsed = new URL(uri);
+  if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+    return parsed.host;
+  }
+  return parsed.host ? `${parsed.protocol}//${parsed.host}` : parsed.protocol;
+};
+
 /** Path of the built-in consent page for one pending request, relative to the issuer. */
 export const builtinConsentPath = (requestId: string): string =>
   `/oauth/consent/${encodeURIComponent(requestId)}`;
@@ -115,6 +184,19 @@ export interface McpOAuthClientIdMetadataDocumentsOption {
   allowedClientIds: string[];
   /** Injected for tests. Defaults to the global `fetch`. */
   fetch?: McpOAuthMetadataFetch;
+  /**
+   * Runtime switch, read on every request. While it resolves `false`, URL client ids are refused
+   * at authorize and at the token route (refresh included) as if unlisted, discovery omits
+   * `client_id_metadata_document_supported`, and consent goes to `consentUrl`. While `true`, every
+   * client consents on the built-in page. Needs Better Auth with `twoFactor`. A throw counts as
+   * off and logs one `error` line. Absent means always on.
+   */
+  isEnabled?: () => boolean | Promise<boolean>;
+  /** Approval policy of the built-in consent page while `isEnabled` is true. */
+  consentWhileEnabled?: {
+    /** Only admins may approve. Default `true`. */
+    requireAdmin: boolean;
+  };
 }
 
 /** `mcpOAuth.consent`: who may approve a connection. */
@@ -144,6 +226,12 @@ export interface McpOAuthOptions {
   /** Turns the authorization server on. Every other field is ignored while false. */
   enabled: boolean;
   /**
+   * Runtime switch, read on every request. While it resolves `false`, discovery and every
+   * `/oauth/*` route answer 404 and OAuth access tokens are refused on `/mcp`; service tokens are
+   * unaffected. Absent means always on. A throw counts as off and logs one `error` line.
+   */
+  isEnabled?: () => boolean | Promise<boolean>;
+  /**
    * Public origin of this API, for example `https://api.example.com`. It is the RFC 8414
    * `issuer`, and every endpoint URL in the metadata is built from it. It must be an origin with
    * no path, because the well-known documents are served from the root of this app.
@@ -158,18 +246,31 @@ export interface McpOAuthOptions {
   consentUrl?: string;
   /**
    * Mount RFC 7591 dynamic client registration at `POST /oauth/register` and advertise it in the
-   * metadata. Default: false. The endpoint is unauthenticated, so anyone who can reach the API
-   * can create a client; the consent screen is then the only gate. While off, only clients you
-   * create as `McpOAuthClient` documents can run the flow, and `/oauth/register` returns 404.
+   * metadata. Default: true, because clients such as Cursor register themselves and cannot be
+   * given a pre-made `client_id`. Registration only makes public PKCE clients (no secret), allows
+   * https, loopback http and app-scheme redirects, caps new registrations at 20 an hour and 500
+   * in total, and the consent screen names where the user is sent back to. Registering grants no
+   * access: the user still approves on the consent screen. Set `false` to serve only clients you
+   * create as `McpOAuthClient` documents; `/oauth/register` then returns 404.
    */
   dynamicClientRegistration?: boolean;
   /**
-   * Hostnames a registering client may put redirect URIs on, for example
-   * `["claude.ai", "chatgpt.com"]`. Required with `dynamicClientRegistration`, unused without it.
-   * `*.example.com` matches any subdomain. Add `localhost` to allow loopback `http://` redirects
-   * for local clients.
+   * Restrict the hostnames a registering client may put https redirect URIs on, for example
+   * `["claude.ai", "chatgpt.com"]`. Default: any host. `*.example.com` matches any subdomain.
+   * When set, loopback hosts (`localhost`) must be listed too, and app-scheme redirects are
+   * refused unless `allowedRedirectSchemes` is also set.
    */
   allowedRedirectHosts?: string[];
+  /**
+   * Restrict the app schemes a registering client may redirect to, for example `["cursor"]`.
+   * Default: any scheme except ones that run code or leave the app (`javascript:`, `data:`,
+   * `file:` and the like).
+   */
+  allowedRedirectSchemes?: string[];
+  /** Most new dynamically registered clients per hour. Default: 20. */
+  maxRegistrationsPerHour?: number;
+  /** Most dynamically registered clients held at once. Default: 500. Unused ones are pruned. */
+  maxRegisteredClients?: number;
   /** RFC 8707 resource identifier for `/mcp`. Default: `${issuer}/mcp`. */
   resource?: string;
   /**
@@ -207,15 +308,28 @@ export type McpOAuthAppOption = McpOAuthOptions;
 export interface ResolvedMcpOAuthOptions {
   accessTokenTtlSeconds: number;
   allowedRedirectHosts: string[];
+  allowedRedirectSchemes: string[] | undefined;
+  maxRegisteredClients: number;
+  maxRegistrationsPerHour: number;
   authorizationCodeTtlSeconds: number;
   authorizationRequestTtlSeconds: number;
   /** Allowlisted CIMD client ids and the fetch to load them, or undefined while off. */
-  clientIdMetadataDocuments: {allowedClientIds: string[]; fetch: McpOAuthMetadataFetch} | undefined;
+  clientIdMetadataDocuments:
+    | {
+        allowedClientIds: string[];
+        /** Defaults to `{requireAdmin: true}` when absent. */
+        consentWhileEnabled?: {requireAdmin: boolean};
+        fetch: McpOAuthMetadataFetch;
+        isEnabled?: (() => boolean | Promise<boolean>) | undefined;
+      }
+    | undefined;
   /** Approval policy, enforced on the consent endpoints, and where consent happens. */
   consent: {mode: "builtin" | "url"; requireAdmin: boolean; requireTwoFactor: boolean};
   /** The app's consent page. Undefined in builtin mode without one. */
   consentUrl: string | undefined;
   dynamicClientRegistration: boolean;
+  /** Runtime on/off switch from `mcpOAuth.isEnabled`; absent means always on. */
+  isEnabled?: (() => boolean | Promise<boolean>) | undefined;
   issuer: string;
   refreshTokenTtlSeconds: number;
   resource: string;
@@ -288,13 +402,22 @@ const resolveGrants = (grants: McpOAuthOptions["grants"]): McpOAuthGrant[] => {
 };
 
 const resolveClientIdMetadataDocuments = (
-  option: McpOAuthClientIdMetadataDocumentsOption | undefined
+  option: McpOAuthClientIdMetadataDocumentsOption | undefined,
+  betterAuthTwoFactor: boolean
 ): ResolvedMcpOAuthOptions["clientIdMetadataDocuments"] => {
   const ids = option?.allowedClientIds ?? [];
   if (!Array.isArray(ids)) {
     throw misconfigured("mcpOAuth.clientIdMetadataDocuments.allowedClientIds must be an array");
   }
-  if (ids.length === 0) {
+  if (option?.isEnabled && !betterAuthTwoFactor) {
+    // The title is the error message, so it names the option rather than the generic title.
+    throw new APIError({
+      code: "mcp-oauth-misconfigured",
+      status: 500,
+      title: "mcpOAuth.clientIdMetadataDocuments.isEnabled needs Better Auth with twoFactor",
+    });
+  }
+  if (ids.length === 0 && !option?.isEnabled) {
     return undefined;
   }
   for (const id of ids) {
@@ -312,7 +435,12 @@ const resolveClientIdMetadataDocuments = (
       );
     }
   }
-  return {allowedClientIds: [...ids], fetch: option?.fetch ?? ((url, init) => fetch(url, init))};
+  return {
+    allowedClientIds: [...ids],
+    consentWhileEnabled: {requireAdmin: option?.consentWhileEnabled?.requireAdmin !== false},
+    fetch: option?.fetch ?? ((url, init) => fetch(url, init)),
+    isEnabled: option?.isEnabled,
+  };
 };
 
 /** RFC 9728 §3.1: the well-known segment goes between the host and the resource's path. */
@@ -366,13 +494,13 @@ export const resolveMcpOAuthOption = (
   if (option.consentUrl !== undefined) {
     parseAbsoluteUrl(option.consentUrl, "consentUrl");
   }
-  const dynamicClientRegistration = option.dynamicClientRegistration === true;
-  const allowedRedirectHosts = option.allowedRedirectHosts ?? [];
-  if (dynamicClientRegistration && allowedRedirectHosts.length === 0) {
-    throw misconfigured(
-      "mcpOAuth.allowedRedirectHosts must list at least one host when dynamicClientRegistration is on"
+  const dynamicClientRegistration = option.dynamicClientRegistration !== false;
+  if (option.dynamicClientRegistration === undefined && !option.allowedRedirectHosts?.length) {
+    logger.warn(
+      "[mcp] mcpOAuth dynamic client registration is on by default and accepts any https or app-scheme redirect. Set dynamicClientRegistration: false to turn it off, or allowedRedirectHosts to restrict it."
     );
   }
+  const allowedRedirectHosts = option.allowedRedirectHosts ?? [];
   const issuer = issuerUrl.origin;
   const resource = option.resource ?? `${issuer}/mcp`;
   parseAbsoluteUrl(resource, "resource");
@@ -392,6 +520,9 @@ export const resolveMcpOAuthOption = (
       "accessTokenTtlSeconds"
     ),
     allowedRedirectHosts: allowedRedirectHosts.map((host) => host.toLowerCase()),
+    allowedRedirectSchemes: option.allowedRedirectSchemes?.map((scheme) =>
+      scheme.toLowerCase().replace(/:$/, "")
+    ),
     authorizationCodeTtlSeconds: positiveInteger(
       option.authorizationCodeTtlSeconds,
       DEFAULT_AUTHORIZATION_CODE_TTL_SECONDS,
@@ -402,12 +533,22 @@ export const resolveMcpOAuthOption = (
       DEFAULT_AUTHORIZATION_REQUEST_TTL_SECONDS,
       "authorizationRequestTtlSeconds"
     ),
-    clientIdMetadataDocuments: resolveClientIdMetadataDocuments(option.clientIdMetadataDocuments),
+    clientIdMetadataDocuments: resolveClientIdMetadataDocuments(
+      option.clientIdMetadataDocuments,
+      Boolean(context.betterAuthTwoFactor)
+    ),
     consent,
     consentUrl: option.consentUrl,
     dynamicClientRegistration,
     grants,
+    isEnabled: option.isEnabled,
     issuer,
+    maxRegisteredClients: positiveInteger(option.maxRegisteredClients, 500, "maxRegisteredClients"),
+    maxRegistrationsPerHour: positiveInteger(
+      option.maxRegistrationsPerHour,
+      20,
+      "maxRegistrationsPerHour"
+    ),
     refreshTokenTtlSeconds: positiveInteger(
       option.refreshTokenTtlSeconds,
       DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
@@ -417,6 +558,72 @@ export const resolveMcpOAuthOption = (
     resourceMetadataUrl: `${issuer}${protectedResourceMetadataPath(resource)}`,
     scopesSupported,
   };
+};
+
+/**
+ * Whether OAuth is on for this request. A missing `isEnabled` means always on; a throwing one
+ * counts as off so a broken flag store never opens the surface.
+ */
+export const isMcpOAuthActive = async (oauth: ResolvedMcpOAuthOptions): Promise<boolean> => {
+  if (!oauth.isEnabled) {
+    return true;
+  }
+  try {
+    return (await oauth.isEnabled()) === true;
+  } catch (error) {
+    logger.error(`[mcp] mcpOAuth.isEnabled threw, treating OAuth as off: ${String(error)}`);
+    return false;
+  }
+};
+
+/**
+ * Whether Claude client identity (CIMD) is on for this request. No CIMD config means off; no
+ * `isEnabled` means always on; a throwing `isEnabled` counts as off and logs one `error` line.
+ */
+export const isCimdActive = async (oauth: ResolvedMcpOAuthOptions): Promise<boolean> => {
+  const cimd = oauth.clientIdMetadataDocuments;
+  if (!cimd) {
+    return false;
+  }
+  if (!cimd.isEnabled) {
+    return true;
+  }
+  try {
+    return (await cimd.isEnabled()) === true;
+  } catch (error) {
+    logger.error(
+      `[mcp] mcpOAuth.clientIdMetadataDocuments.isEnabled threw, treating CIMD as off: ${String(error)}`
+    );
+    return false;
+  }
+};
+
+/**
+ * Whether consent runs on the built-in page because the runtime CIMD switch is on. Always false
+ * without `isEnabled`, which keeps the static `consent.mode` behaviour.
+ */
+export const isCimdConsentActive = async (oauth: ResolvedMcpOAuthOptions): Promise<boolean> =>
+  Boolean(oauth.clientIdMetadataDocuments?.isEnabled) && (await isCimdActive(oauth));
+
+/**
+ * Whether `clientId` is a URL client id. Dynamic registration issues UUIDs, so an `https://` id is
+ * always a metadata-document client, including a stored one whose URL has left the allowlist.
+ */
+export const isCimdClientId = (clientId: string): boolean => clientId.startsWith("https://");
+
+/**
+ * Whether a URL client id is refused right now: the runtime CIMD switch is off, or the id is no
+ * longer on the allowlist. Always false for ids that are not URLs.
+ */
+export const isCimdClientRefused = async (
+  oauth: ResolvedMcpOAuthOptions,
+  clientId: string
+): Promise<boolean> => {
+  if (!isCimdClientId(clientId)) {
+    return false;
+  }
+  const allowed = oauth.clientIdMetadataDocuments?.allowedClientIds.includes(clientId) === true;
+  return !allowed || !(await isCimdActive(oauth));
 };
 
 /**
@@ -441,12 +648,13 @@ export const buildProtectedResourceMetadata = (
 
 /** RFC 8414 authorization-server metadata. */
 export const buildAuthorizationServerMetadata = (
-  oauth: ResolvedMcpOAuthOptions
+  oauth: ResolvedMcpOAuthOptions,
+  {cimdActive = Boolean(oauth.clientIdMetadataDocuments)}: {cimdActive?: boolean} = {}
 ): Record<string, unknown> => ({
   ...(oauth.dynamicClientRegistration
     ? {registration_endpoint: `${oauth.issuer}/oauth/register`}
     : {}),
-  ...(oauth.clientIdMetadataDocuments ? {client_id_metadata_document_supported: true} : {}),
+  ...(cimdActive ? {client_id_metadata_document_supported: true} : {}),
   authorization_endpoint: `${oauth.issuer}/oauth/authorize`,
   authorization_response_iss_parameter_supported: true,
   code_challenge_methods_supported: ["S256"],

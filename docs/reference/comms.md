@@ -67,7 +67,7 @@ not retry.
 
 Push follows the account lifecycle. `POST /comms/pushTokens` records the caller's `tokenEpoch`
 on the token. When `CommsService` has a user model (`CommsApp` takes `TerrenoApp`'s unless
-`userModel` is set; a standalone `CommsService` or `setupServer` app passes `userModel` or calls
+`userModel` is set; a standalone `CommsService` passes `userModel` or calls
 `service.setUserModel(User)`), `sendPushToUser()` sends nothing to a missing, disabled, or
 `deleted` user and deactivates that user's tokens. It also deactivates tokens registered under
 an earlier `tokenEpoch`, so a password reset, password change, or session revocation stops pushes

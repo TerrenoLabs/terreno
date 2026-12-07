@@ -71,6 +71,7 @@ export {
 } from "./consentStatus";
 export * from "./envConfigurationPlugin";
 export * from "./errors";
+export {type ErrorTrackingOptions, initErrorTracking, redactSensitiveEvent} from "./errorTracking";
 export * from "./expressServer";
 export {
   FRAMEWORK_MODEL_PUBLIC_NAMES,
@@ -167,6 +168,11 @@ export {McpToolSetting} from "./models/mcpToolSetting";
 export * from "./models/notification";
 export * from "./models/notificationPreference";
 export * from "./models/versionConfig";
+export {
+  checkMongoDeployment,
+  DEPLOYMENT_BASELINE_URL,
+  describeMongoConnectionFailure,
+} from "./mongoDiagnosis";
 export {
   configureNotificationService,
   createNotificationService,
@@ -355,6 +361,7 @@ export type {
   McpOAuthTokenDocument,
   McpOAuthTokenEndpointAuthMethod,
 } from "./types/mcpOAuth";
+export type {RegisteredUser, TerrenoRegister} from "./types/register";
 export * from "./utils";
 export * from "./versionCheckPlugin";
 export type {

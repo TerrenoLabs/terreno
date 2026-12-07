@@ -159,7 +159,7 @@ The operator cutover (domain mapping, DNS, retiring the old hostname) is in the
 
 `terreno-local` starts without any of the items below, but each tool reads only what it can find.
 The full rules are in the
-[local server reference](../reference/mcp-server.md#local-server-terreno-mcp-local).
+[local server reference](../reference/mcp-server.md#local-tools).
 
 | Need | What to do |
 | --- | --- |
@@ -238,7 +238,6 @@ of labor, including when a flow should become a Maestro test.
    - **name**: @setup-check/frontend
    - **version**: 1.0.0
    - @terreno/admin-frontend: ^57.14.0
-   - @terreno/rtk: ^57.14.0
    - @terreno/syncdb: ^57.14.0
    - @terreno/ui: ^57.14.0
    - **expo**: ~57.0.14

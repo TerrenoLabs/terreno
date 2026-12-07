@@ -49,9 +49,10 @@ events, waits, and approvals with the admin inbox, the SSE event stream, and ver
 pinning. The example backend's `clinic.intakeSummary` runs all of it end to end, including
 a crash drill: [Build a durable workflow](../how-to/build-a-durable-workflow.md).
 
-Phase 2 so far: `InProcessRunner` concurrency (up to 8 tasks at once by
-default) and the `JobsRunner`, which runs each phase as a `@terreno/jobs` job across many
-instances. The Runs admin screen is still to come.
+Phase 2: `InProcessRunner` concurrency (up to 8 tasks at once by
+default), the `JobsRunner`, which runs each phase as a `@terreno/jobs` job across many
+instances, and the admin **Runs** screen, where an operator sees the task tree, aborts a
+live run, and resolves an interrupted one.
 
 ## Why the audit span shares the checkpoint transaction
 
@@ -453,6 +454,15 @@ clinician-facing screen. It lists only what the viewer may decide, so the inbox 
 approve route answer the same permission question. See
 [the inbox reference](../reference/admin-frontend.md#ai-harness-approvals-inbox).
 
+The operator's side is the **Runs** screen, also contributed by `HarnessApp`. A phase with
+`replay: "never"` (an EHR write) that a crash cut off parks `interrupted`, because the
+harness cannot know whether the side effect happened. Someone has to check the outside
+system and decide. Runs lists tasks as a tree with status filters, so the operator finds the
+interrupted task, opens its trace, and picks retry, abort, or complete with a required
+reason. That reason and the operator's id land on a `resolveInterrupted` span in the same
+trace. Listing tasks is admin-only: task input and state can hold PHI, and the list crosses
+owners. See [the Runs reference](../reference/admin-frontend.md#ai-harness-runs).
+
 ### Approvers are code, looked up by name
 
 Who may approve is a list of permission functions in the same shape as modelRouter
@@ -542,3 +552,55 @@ arrival, keeps the transcript in the order the model saw it (tool results direct
 their calls). A steer that arrives after the last request started becomes the next turn.
 
 API: [Event stream (SSE)](../reference/ai-harness.md#event-stream-sse), [send, queue, and steer](../reference/ai-harness.md#send-queue-and-steer).
+
+### Compaction is a task, and placing it is a separate step
+
+A long conversation outgrows the model's window, so `conversation.compact` folds older
+messages into a summary with its own durable task. Summarizing can take several model
+calls and minutes, so it must not hold the conversation: a turn may run meanwhile, and the
+compaction stops before that turn's own messages. Writing the summary into the transcript is
+a different act. It changes what every later request sees, so it happens only at a moment
+nothing is mid-request: when the compaction ends on an idle conversation, or at the start of
+the next request phase. Both go through one idempotent placement keyed on the compaction
+task, so a crash, a lease takeover, or two racing writers produce one boundary. Stored
+messages are never changed; the boundary only moves where model history starts.
+
+API: [compact](../reference/ai-harness.md#compact).
+
+## Long context
+
+A conversation can outlive its model's window. The harness keeps the full transcript and
+changes only what the model is shown.
+
+### Boundaries
+
+A boundary is an ordinary `system` message, so it commits, replays, streams
+(`message.created`), and searches like any other. Two kinds exist: `compaction` (a model-written
+summary of everything up to `coversToSeq`) and `reset` (a handoff note written by a tool or
+the caller). Model history is the newest boundary's text followed by the messages after
+`coversToSeq`. Nothing before it is deleted, and the `historySearch` extension lets the
+agent search the originals. A summary is model-written and can drop a fact; search is the way back.
+
+### Placement rules
+
+Writing a boundary changes what every later request sees, so it happens only when nothing
+is mid-request: when a compaction ends on an idle conversation, or at the start of the next
+request phase. Both use one idempotent placement keyed on the compaction task, so crashes,
+takeovers, and racing writers yield one boundary. A `reset` goes through a tool's handoff
+(the turn ends after its tool results) or an idle `conversation.reset`, then queues "Continue."
+to start the fresh context.
+
+### Forks
+
+`conversation.fork({atSeq})` reads the parent's messages by reference and continues at
+`atSeq + 1`, so a fork costs no copy and the parent is untouched. A fork always takes the
+parent's owner, because it reads messages that can hold PHI.
+
+### Documents
+
+A `defineDoc` document holds structured state (a plan, a form) that must stay consistent with the
+transcript. It is written inside a commit, so it appears or rolls back with the messages next to it.
+`rewindable` documents keep a version per write; `fork: "asOf"` gives a fork the value as of its
+fork point, and `rewindDoc` restores an older one with an audit span.
+
+API: [Long context](../reference/ai-harness.md#long-context).

@@ -1,0 +1,72 @@
+# Terreno Template App
+
+A full-stack application built with the Terreno framework.
+
+## Project Structure
+
+- **frontend/** - Expo/React Native frontend using @terreno/ui and @terreno/syncdb (data, request client, generated API hooks, Better Auth session)
+- **backend/** - Express/Mongoose backend using @terreno/api
+
+## Development
+
+Uses [Bun](https://bun.sh/) as the package manager.
+
+```bash
+bun run dev    # Start MongoDB, seed, the backend (port 4000) and the web frontend (port 8082)
+bun run sdk    # Regenerate store/apiSdk.ts and syncDbSdk.ts after backend changes (backend running)
+```
+
+## Code Style
+
+### TypeScript/JavaScript
+- Use ES module syntax and TypeScript for all code
+- Prefer interfaces over types; avoid enums, use maps
+- Prefer const arrow functions over `function` keyword
+- Use descriptive variable names with auxiliary verbs (e.g., `isLoading`)
+- Favor named exports
+- Use the RORO pattern (Receive an Object, Return an Object)
+
+### Dates and Time
+- Always use Luxon instead of Date or dayjs
+
+### Error Handling
+- Check error conditions at start of functions and return early
+- Limit nested if statements
+- Use multiline syntax with curly braces for all conditionals
+
+### React Best Practices
+- Use functional components with `React.FC` type
+- Add explanatory comment above each `useEffect`
+- Wrap callbacks in `useCallback`
+- Use React context, local state, or `useStoredState` for app state (no Redux)
+
+### Backend Conventions
+- Use `modelRouter` for CRUD endpoints
+- Use `APIError` for error responses
+- Use `logger.info/warn/error/debug` for logging
+- Use `Model.findExactlyOne` or `Model.findOneOrNone` (not `Model.findOne`)
+
+### Frontend Conventions
+- Use `@terreno/syncdb/react` hooks (`useQuery`, `useMutate`) for synced collection CRUD
+- Use generated hooks from `@/store/apiSdk` (`useGetAuthMeQuery`, `usePatchAuthMeMutation`, ...) for non-synced routes only
+- Read the session with `useSession()` from `@terreno/syncdb/auth` (`userId`, `isLoading`, `logout`, `refresh`)
+- Use @terreno/ui components (Box, Page, Button, TextField, etc.)
+- Never modify `apiSdk.ts` manually - regenerate with `bun run sdk`
+
+## AI Assistance
+
+This project uses Terreno MCP for docs, codegen, **and runtime debugging**.
+
+- **Hosted `terreno`**: search docs, generate models/routes/screens, validate schemas.
+- **Local `terreno-local`**: read merged logs, query Mongo, inspect client/SyncDB state, drive web
+  (`browser`) and native (`navigate`) — **standard path for bugs and verification**.
+
+Before fixing a bug: run the dev stack, enable `terreno-local`, follow the **debug-with-mcp**
+skill (or `docs/how-to/debug-with-mcp.md`). Set `TERRENO_MCP_EVAL=1` on the MCP server only
+when you need state-changing tools (`navigate`, `syncdb_action`, storage writes, etc.).
+
+Use the MCP tools and prompts for:
+- Generating new models and routes
+- Creating screens and forms
+- Following Terreno patterns and best practices
+- Observing logs and client state instead of pasting stack traces into chat

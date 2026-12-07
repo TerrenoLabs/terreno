@@ -9,6 +9,7 @@ import type {
   HarnessApprovalDocument,
   HarnessCreateTaskOptions,
   HarnessDecideApprovalOptions,
+  HarnessDocDefinition,
   HarnessExtensionDefinition,
   HarnessInboxEventDocument,
   HarnessLeaseSettings,
@@ -43,12 +44,21 @@ import {
 } from "./conversation";
 import {extensionName} from "./defineAgent";
 import {taskDefinitionKey} from "./defineTask";
+import {
+  createDocReader,
+  type HarnessDocRegistry,
+  listDocHistory,
+  rewindDocument,
+} from "./documents";
 import {harnessError} from "./errors";
 import {resolveStreamingOptions} from "./events";
 import type {ExecutionEnv} from "./executionEnv";
+import {historySearch} from "./historySearch";
 import {acquireOwnerLease, releaseOwnerLease} from "./leases";
 import {registerHarnessApproval} from "./models/harnessApproval";
 import {registerHarnessConversation} from "./models/harnessConversation";
+import {registerHarnessDoc} from "./models/harnessDoc";
+import {registerHarnessDocVersion} from "./models/harnessDocVersion";
 import {registerHarnessEvent, registerHarnessEventStream} from "./models/harnessEvent";
 import {registerHarnessInboxEvent} from "./models/harnessInboxEvent";
 import {registerHarnessMemo} from "./models/harnessMemo";
@@ -186,8 +196,17 @@ export {
   HARNESS_WAIT_RESOLUTIONS,
   HARNESS_WHEN_BUSY,
 } from "../types/harness";
-export {AI_HARNESS_GROUP, HARNESS_APPROVALS_SCREEN, harnessAdminScreens} from "./adminScreens";
-export {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
+export {
+  AI_HARNESS_GROUP,
+  HARNESS_APPROVALS_SCREEN,
+  HARNESS_RUNS_SCREEN,
+  harnessAdminScreens,
+} from "./adminScreens";
+export {
+  AGENT_TOOL_TASK_NAME,
+  AGENT_TURN_TASK_NAME,
+  COMPACTION_TASK_NAME,
+} from "./agentTaskNames";
 export {
   type ApprovalGateOptions,
   approvalGate,
@@ -196,6 +215,7 @@ export {
   HarnessApprovalConflictError,
 } from "./approvals";
 export {HarnessCommitConflictError} from "./commit";
+export {estimateContextTokens} from "./contextBudget";
 export {
   HarnessConversationBusyError,
   HarnessConversationHandle,
@@ -203,8 +223,9 @@ export {
 } from "./conversation";
 export {defineAgent} from "./defineAgent";
 export {defineTask} from "./defineTask";
-export {defineTool} from "./defineTool";
+export {defineTool, toolControl} from "./defineTool";
 export {HarnessDefinitionError} from "./definitionError";
+export {defineDoc} from "./documents";
 export {HARNESS_ERRORS, type HarnessErrorKind, type HarnessErrorKindName} from "./errors";
 export type {
   ExecutionEnv,
@@ -220,6 +241,7 @@ export {
   wrapTool,
 } from "./extensions";
 export {HarnessApp, type HarnessAppOptions} from "./harnessApp";
+export {historySearch} from "./historySearch";
 export {
   HarnessModelCallError,
   isRetryableModelError,
@@ -314,6 +336,7 @@ export class Harness {
   private readonly extensions: Map<string, HarnessExtensionDefinition>;
   private isStarted = false;
   private nextQueueSweepAt = DateTime.fromMillis(0);
+  private readonly docs: HarnessDocRegistry;
   private readonly models: HarnessModels;
   private readonly runner: HarnessRunner;
   private readonly testHooks: HarnessTestHooks | undefined;
@@ -322,6 +345,7 @@ export class Harness {
     agents,
     agentTasks,
     definitions,
+    docs,
     env,
     extensions,
     models,
@@ -331,6 +355,7 @@ export class Harness {
     agents: Map<string, HarnessAgentDefinition>;
     agentTasks: AgentTasks;
     definitions: Map<string, HarnessTaskDefinition>;
+    docs: HarnessDocRegistry;
     env?: ExecutionEnv;
     extensions: Map<string, HarnessExtensionDefinition>;
     models: HarnessModels;
@@ -340,6 +365,7 @@ export class Harness {
     this.agents = agents;
     this.agentTasks = agentTasks;
     this.definitions = definitions;
+    this.docs = docs;
     this.extensions = extensions;
     this.models = models;
     this.runner = runner;
@@ -348,6 +374,7 @@ export class Harness {
       agents,
       controllers: new Map(),
       definitions,
+      docs,
       env,
       extensions,
       models,
@@ -363,7 +390,15 @@ export class Harness {
   static async open(options: HarnessOpenOptions): Promise<Harness> {
     const {span, trace} = resolveObservabilityModels();
     await assertReplicaSet();
-    const {agents, extensions, tasks} = splitRegistry(options.registry);
+    const {agents, docs, extensions, tasks} = splitRegistry([
+      ...(options.registry.some(
+        (entry) =>
+          entry.kind === "extension" && "name" in entry && entry.name === historySearch.name
+      )
+        ? []
+        : [historySearch]),
+      ...options.registry,
+    ]);
     if (agents.size > 0 && !options.models) {
       throw harnessError({
         detail: "Harness.open: the registry lists agents; pass `models` to resolve them",
@@ -373,6 +408,8 @@ export class Harness {
     const models: HarnessModels = {
       approval: registerHarnessApproval(),
       conversation: registerHarnessConversation(),
+      doc: registerHarnessDoc(),
+      docVersion: registerHarnessDocVersion(),
       event: registerHarnessEvent(),
       eventStream: registerHarnessEventStream(),
       inbox: registerHarnessInboxEvent(),
@@ -385,6 +422,7 @@ export class Harness {
     };
     const agentTasks = createAgentTasks({
       agents,
+      docs,
       extensions,
       models,
       priceMap: () => options.priceMap ?? getObservabilityApp()?.priceMap,
@@ -396,6 +434,7 @@ export class Harness {
     const definitions = buildTaskRegistry([
       ...tasks,
       agentTasks.turn as unknown as AnyHarnessTaskDefinition,
+      agentTasks.compact as unknown as AnyHarnessTaskDefinition,
       agentTasks.tool as unknown as AnyHarnessTaskDefinition,
     ]);
     // Transactions cannot create collections or indexes on every server version.
@@ -404,6 +443,7 @@ export class Harness {
       agents,
       agentTasks,
       definitions,
+      docs,
       env: options.env,
       extensions,
       models,
@@ -736,6 +776,39 @@ export class Harness {
     return new HarnessConversationHandle(this.conversationContext(), document);
   }
 
+  /**
+   * The latest committed value of a document, or its `initial()` when it was never
+   * written. Throws `harness-doc-not-registered` for a definition missing from the registry.
+   */
+  async docState<T>(definition: HarnessDocDefinition<T>, scopeId: string): Promise<T> {
+    return createDocReader({docs: this.docs, models: this.models})(definition, scopeId);
+  }
+
+  /**
+   * The recorded versions of a `history: "rewindable"` document, newest first (by seq).
+   * Throws `harness-doc-not-rewindable` for a `history: "latest"` document.
+   */
+  async docHistory<T>(
+    definition: HarnessDocDefinition<T>,
+    scopeId: string,
+    {limit}: {limit?: number} = {}
+  ): Promise<Array<{created: Date; seq: number; value: T}>> {
+    return listDocHistory({definition, docs: this.docs, limit, models: this.models, scopeId});
+  }
+
+  /**
+   * Set a rewindable document to its latest version with `seq <= toSeq` (or `initial()`),
+   * record that as a new version, and record a `doc.rewind` CHAIN span with
+   * `{toSeq, reason, decidedBy}`. Throws `harness-doc-not-rewindable` for `history: "latest"`.
+   */
+  async rewindDoc<T>(
+    definition: HarnessDocDefinition<T>,
+    scopeId: string,
+    options: {reason: string; toSeq: number; userId: string}
+  ): Promise<T> {
+    return rewindDocument({definition, docs: this.docs, models: this.models, options, scopeId});
+  }
+
   /** Load a conversation. Throws when it does not exist. */
   async conversation(
     conversationId: mongoose.Types.ObjectId | string
@@ -746,6 +819,8 @@ export class Harness {
 
   private conversationContext(): ConversationContext {
     return {
+      compact: this.agentTasks.compact as unknown as HarnessTaskDefinition,
+      docs: this.docs,
       models: this.models,
       turn: this.agentTasks.turn as unknown as HarnessTaskDefinition,
       wake: () => this.runner.wake(),

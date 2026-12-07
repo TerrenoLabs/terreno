@@ -210,7 +210,15 @@ CHAIN clinic.intakeSummary@1
 | Cut off during | What happens | You do |
 | --- | --- | --- |
 | `fetch`, `summarize`, `review` | After the lease expires (`HARNESS_LEASE_SECONDS`, default 30), the next runner replays the phase. A cut-off model request is re-requested; an error `request` span records the interruption. | Nothing |
-| `write` | The task goes `interrupted`. | Check the EHR for `note-<taskId>`, then `POST /harness/tasks/:id/resolveInterrupted` with `{action: "retry" \| "complete" \| "abort", reason}` |
+| `write` | The task goes `interrupted`. | Check the EHR for `note-<taskId>`, then resolve it on **Admin → AI Harness → Runs** (filter **interrupted**, open the run, pick an action, give a reason, **Resolve**), or `POST /harness/tasks/:id/resolveInterrupted` with `{action: "retry" \| "complete" \| "abort", reason}` |
+
+Pick the action from what the EHR shows:
+
+| EHR shows | Action | Result |
+| --- | --- | --- |
+| No note `note-<taskId>` | Retry the phase | The write runs again; the idempotency key keeps it to one note. |
+| The note was filed | Mark complete with a result | The task ends `completed` with your JSON result (for example `{"status": "filed", "noteId": "..."}`), and nothing is written again. |
+| The run should not file at all | Abort the task | The task ends `aborted`. |
 
 The proof is `example-backend/src/harness/clinicalIntake.crash.test.ts`. It starts the real
 API process (`bun run src/index.ts`) against a replica set with
@@ -220,7 +228,36 @@ the run ends `filed`, exactly one `FakeClinicalNote` exists, and the trace has o
 span plus an interruption span naming the dead process's lease. Run it with
 `cd example-backend && bun test src/harness/clinicalIntake.crash.test.ts` (about 50 s).
 The Playwright spec `example-frontend/e2e/harness-intake.spec.ts` covers approve-in-inbox →
-`filed` → span tree in the Traces screen.
+`filed` → span tree in the Traces screen, and `harness-runs.spec.ts` covers resolving an
+interrupted `write` with **Retry** on the Runs screen.
+
+## Keep a long-running agent inside its context window
+
+1. Set the window on the agent:
+
+   ```typescript
+   const agent = defineAgent({
+     name: "clinic.summarizer",
+     context: {contextWindow: 200_000, reserveTokens: 16_384},
+     extensions: [historySearch],
+     // ...
+   });
+   ```
+
+   The harness starts a background compaction before the window fills, and a request that
+   would overflow waits for it.
+2. Optional: set `context.compactionModel` to use another model for summaries. It must be a
+   provider already approved for the agent's data. A summary carries conversation content, so
+   a model from a new vendor sends that content to the new vendor. The default is the agent's own model.
+3. List `historySearch` in `extensions` so the agent can call `search_history` for details a
+   summary dropped.
+4. Compact on demand with `await (await handle.compact({instructions: "Keep dosages"})).id`,
+   then `harness.waitForTask`.
+5. Let a tool hand off to a fresh context: `return toolControl(result, {handoff: "Plan so far: ..."})`.
+6. Branch a conversation with `handle.fork({atSeq})`; keep structured state in a `defineDoc`
+   document (`history: "rewindable"`, `fork: "asOf"`) so a fork and `harness.rewindDoc` see the right value.
+
+Reference: [Long context](../reference/ai-harness.md#long-context).
 
 ## Configuration
 

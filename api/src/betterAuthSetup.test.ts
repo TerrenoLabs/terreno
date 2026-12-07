@@ -28,6 +28,7 @@ import {
   syncBetterAuthUser,
   verifyBetterAuthCredentialPassword,
 } from "./betterAuthSetup";
+import {APIError} from "./errors";
 
 type SessionRequest = Request & {betterAuthSession?: BetterAuthSessionData};
 const makeReq = (overrides: Partial<SessionRequest> = {}): SessionRequest =>
@@ -118,7 +119,7 @@ const getClient = (): MongoClientLike => conn.getClient();
 afterAll(async () => {
   await conn?.close();
   await mongod?.stop();
-});
+}, 120_000);
 
 afterEach(async () => {
   await setup;
@@ -138,11 +139,42 @@ describe("createBetterAuth", () => {
       enabled: true,
     };
 
-    expect(() => createBetterAuth({config, mongoClient: getClient()})).toThrow(
-      "BETTER_AUTH_SECRET must be set"
-    );
+    try {
+      expect(() => createBetterAuth({config, mongoClient: getClient()})).toThrow(
+        "BETTER_AUTH_SECRET must be set"
+      );
+      expect(() => createBetterAuth({config, mongoClient: getClient()})).not.toThrow(
+        "BETTER_AUTH_URL"
+      );
+    } finally {
+      process.env.BETTER_AUTH_SECRET = originalSecret;
+    }
+  });
 
-    process.env.BETTER_AUTH_SECRET = originalSecret;
+  it("reports both missing variables in one error", async () => {
+    await setup;
+    const originalSecret = process.env.BETTER_AUTH_SECRET;
+    const originalUrl = process.env.BETTER_AUTH_URL;
+    delete process.env.BETTER_AUTH_SECRET;
+    delete process.env.BETTER_AUTH_URL;
+
+    try {
+      const config: BetterAuthConfig = {enabled: true};
+      let thrown: unknown;
+      try {
+        createBetterAuth({config, mongoClient: getClient()});
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(APIError);
+      expect((thrown as APIError).status).toBe(500);
+      expect((thrown as APIError).title).toBe(
+        "BETTER_AUTH_SECRET and BETTER_AUTH_URL must be set in env (or pass config.secret and config.baseURL)."
+      );
+    } finally {
+      process.env.BETTER_AUTH_SECRET = originalSecret;
+      process.env.BETTER_AUTH_URL = originalUrl;
+    }
   });
 
   it("throws if baseURL is not provided", async () => {
@@ -155,11 +187,16 @@ describe("createBetterAuth", () => {
       secret: "test-secret-at-least-32-characters-long",
     };
 
-    expect(() => createBetterAuth({config, mongoClient: getClient()})).toThrow(
-      "BETTER_AUTH_URL must be set"
-    );
-
-    process.env.BETTER_AUTH_URL = originalUrl;
+    try {
+      expect(() => createBetterAuth({config, mongoClient: getClient()})).toThrow(
+        "BETTER_AUTH_URL must be set"
+      );
+      expect(() => createBetterAuth({config, mongoClient: getClient()})).not.toThrow(
+        "BETTER_AUTH_SECRET"
+      );
+    } finally {
+      process.env.BETTER_AUTH_URL = originalUrl;
+    }
   });
 
   it("creates a Better Auth instance with valid config", async () => {

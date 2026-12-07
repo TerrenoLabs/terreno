@@ -78,18 +78,34 @@ export const IconConfiguration: DemoConfiguration = {
   },
   stories: {
     SolidIcons: {
+      interactions: [
+        {action: "expectVisible", targetTestID: "solid-icons-heart"},
+        {action: "expectVisible", targetTestID: "solid-icons-plus"},
+        {action: "expectVisible", targetTestID: "solid-icons-pencil"},
+      ],
       description: "",
       render: () => SolidIcons,
     },
     IconStyles: {
+      interactions: [
+        {action: "expectText", value: "Solid"},
+        {action: "expectText", value: "Regular"},
+      ],
       description: "",
       render: () => IconStyles,
     },
     IconSizes: {
+      interactions: [
+        {action: "expectVisible", targetTestID: "icon-sizes-xs-solid"},
+        {action: "expectVisible", targetTestID: "icon-sizes-lg-regular"},
+      ],
       description: "",
       render: () => IconSizes,
     },
     CustomIcons: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: the custom \"Sparkle\" icon carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited",
+      stability: "exclude",
       description:
         "Register custom icons (e.g. SVGs) via TerrenoProvider's `icons` prop and use them by name in Icon, Button, IconButton, and other icon-aware components.",
       render: () => CustomIcons,

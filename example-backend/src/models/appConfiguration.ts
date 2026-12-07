@@ -1,11 +1,16 @@
+import {aiConfigurationSchema} from "@terreno/ai";
 import {
   CachingSecretProvider,
   CompositeSecretProvider,
+  type ConfigurationAppOptions,
   type ConfigurationModel,
   configurationPlugin,
   createdUpdatedPlugin,
   EnvSecretProvider,
+  isAuditRecorderInstalled,
+  recordAuditEvent,
 } from "@terreno/api";
+import type express from "express";
 import mongoose, {Schema} from "mongoose";
 
 /**
@@ -93,6 +98,35 @@ const notificationsSchema = new Schema(
   {_id: false}
 );
 
+const authSchema = new Schema(
+  {
+    signUpOpen: {
+      default: true,
+      description: "Let anyone create an account while AUTH_SIGN_UP is open. Off closes sign-up",
+      type: Boolean,
+    },
+  },
+  {_id: false}
+);
+
+const mcpSchema = new Schema(
+  {
+    claudeIdentityEnabled: {
+      default: true,
+      description:
+        "Let Claude connect by its published client identity (needs MCP_OAUTH_CIMD=true). Off refuses it",
+      type: Boolean,
+    },
+    oauthEnabled: {
+      default: true,
+      description:
+        "Allow OAuth connections to /mcp. Off cuts connectors off; service tokens keep working",
+      type: Boolean,
+    },
+  },
+  {_id: false}
+);
+
 const debugSchema = new Schema(
   {
     websocketsDebug: {
@@ -105,6 +139,13 @@ const debugSchema = new Schema(
 );
 
 export interface AppConfigDocument {
+  ai: {
+    imageStylePrompt: string;
+    systemPrompt: string;
+  };
+  auth: {
+    signUpOpen: boolean;
+  };
   general: {
     appName: string;
     maintenanceMode: boolean;
@@ -115,6 +156,10 @@ export interface AppConfigDocument {
     openAiModel: string;
     sendgridApiKey: string;
     sendgridFromEmail: string;
+  };
+  mcp: {
+    claudeIdentityEnabled: boolean;
+    oauthEnabled: boolean;
   };
   notifications: {
     emailNotificationsEnabled: boolean;
@@ -127,6 +172,14 @@ export interface AppConfigDocument {
 
 const appConfigSchema = new Schema<AppConfigDocument>(
   {
+    ai: {
+      description: "AI assistant defaults for every user's chat",
+      type: aiConfigurationSchema,
+    },
+    auth: {
+      description: "Account sign-up settings",
+      type: authSchema,
+    },
     debug: {
       description: "Debug and diagnostic settings",
       type: debugSchema,
@@ -138,6 +191,10 @@ const appConfigSchema = new Schema<AppConfigDocument>(
     integrations: {
       description: "Third-party service integrations",
       type: integrationsSchema,
+    },
+    mcp: {
+      description: "MCP server connection settings",
+      type: mcpSchema,
     },
     notifications: {
       description: "Notification preferences and channels",
@@ -154,3 +211,73 @@ export const AppConfiguration = mongoose.model<AppConfigDocument>(
   "AppConfiguration",
   appConfigSchema
 ) as ConfigurationModel<AppConfigDocument>;
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
+
+/** Dot paths of every leaf whose value differs between two configuration snapshots. */
+const changedConfigPaths = ({
+  after,
+  before,
+  prefix = "",
+}: {
+  after: Record<string, unknown>;
+  before: Record<string, unknown>;
+  prefix?: string;
+}): string[] => {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].flatMap((key) => {
+    if (["_id", "__v", "created", "updated"].includes(key)) {
+      return [];
+    }
+    const path = `${prefix}${key}`;
+    const previous = before[key];
+    const next = after[key];
+    if (isPlainObject(previous) || isPlainObject(next)) {
+      return changedConfigPaths({
+        after: isPlainObject(next) ? next : {},
+        before: isPlainObject(previous) ? previous : {},
+        prefix: `${path}.`,
+      });
+    }
+    return JSON.stringify(previous) === JSON.stringify(next) ? [] : [path];
+  });
+};
+
+/**
+ * Writes one `AuditEvent` per configuration edit (actor plus changed dot paths) when `AuditApp`
+ * is registered, so edits to the default AI prompt are audited like skill edits.
+ */
+const auditConfigurationUpdate = async (
+  config: Record<string, unknown>,
+  prevValue: Record<string, unknown>,
+  req: express.Request
+): Promise<void> => {
+  if (!isAuditRecorderInstalled()) {
+    return;
+  }
+  const changedPaths = changedConfigPaths({after: config, before: prevValue});
+  if (changedPaths.length === 0) {
+    return;
+  }
+  const user = req.user as {_id?: unknown; id?: unknown} | undefined;
+  const actorId = user?.id ?? user?._id;
+  await recordAuditEvent({
+    actorId: actorId ? String(actorId) : undefined,
+    after: {changedPaths},
+    modelName: "AppConfiguration",
+    operation: "update",
+    recordLabel: changedPaths.join(", "),
+    source: "admin",
+    verb: "updated",
+  });
+};
+
+/** Options for `TerrenoApp.configure(AppConfiguration, ...)`. */
+export const appConfigurationOptions: Omit<ConfigurationAppOptions, "model"> = {
+  fieldOverrides: {
+    "ai.imageStylePrompt": {widget: "prompt"},
+    "ai.systemPrompt": {widget: "prompt"},
+  },
+  postUpdate: auditConfigurationUpdate,
+};

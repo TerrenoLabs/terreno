@@ -1,14 +1,20 @@
 import {existsSync, mkdirSync, readdirSync, statSync, writeFileSync} from "node:fs";
 import {dirname, relative, resolve} from "node:path";
 
-import {type BootstrapArgs, generateAllFiles} from "./generate.js";
+import {type ExpoPlatform, validateExpoFlags} from "./expoSetup.js";
+import {type BootstrapArgs, generateAllFiles, isValidAppName} from "./generate.js";
+import {generateMcpServerFiles} from "./generateMcp.js";
+import {quoteShellArgument} from "./shell.js";
 
 const ALLOWED_EXISTING_ENTRIES = new Set([".git", ".gitignore"]);
-const APP_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
 export interface WriteScaffoldArgs extends BootstrapArgs {
   /** Directory that will contain `<appName>/`. Defaults to `process.cwd()`. */
   parentDir?: string;
+  /** Write the backend-only MCP server scaffold instead of the full app. */
+  mcp?: boolean;
+  /** Whether the caller installs dependencies after writing; shapes the next steps. */
+  noInstall?: boolean;
 }
 
 export interface WriteScaffoldResult {
@@ -21,10 +27,21 @@ export interface WriteScaffoldResult {
 
 export interface ParsedCliArgs {
   appName?: string;
+  bundleId?: string;
   description?: string;
   displayName?: string;
   errors: string[];
+  /** Run the Expo setup (sign in, EAS project, build credentials) after writing files. */
+  expo: boolean;
+  expoAccount?: string;
+  expoPlatforms?: ExpoPlatform[];
+  /** Write the backend-only MCP server scaffold instead of the full app. */
+  mcp: boolean;
   mcpServerUrl?: string;
+  /** Omit the `Todo` example from the full app scaffold. */
+  minimal: boolean;
+  /** Skip `bun install` after writing the files. */
+  noInstall: boolean;
   yes: boolean;
 }
 
@@ -36,9 +53,7 @@ export const deriveDisplayName = (appName: string): string => {
     .join(" ");
 };
 
-export const isValidAppName = (appName: string): boolean => {
-  return APP_NAME_PATTERN.test(appName);
-};
+export {isValidAppName};
 
 export const isTargetEmptyEnough = (targetPath: string): boolean => {
   if (!existsSync(targetPath)) {
@@ -52,13 +67,6 @@ export const isTargetEmptyEnough = (targetPath: string): boolean => {
 
   const entries = readdirSync(targetPath);
   return entries.every((entry: string) => ALLOWED_EXISTING_ENTRIES.has(entry));
-};
-
-export const quoteShellArgument = (value: string): string => {
-  if (/^[A-Za-z0-9_./:@-]+$/.test(value)) {
-    return value;
-  }
-  return `'${value.replace(/'/g, "'\\''")}'`;
 };
 
 export const resolveScaffoldTarget = (args: {
@@ -88,27 +96,52 @@ export const resolveScaffoldTarget = (args: {
   return {parentDir, targetPath};
 };
 
-export const formatNextSteps = (targetPath: string): string[] => {
+/** Directories `bun install` runs in, relative to the app root: the root, then each app. */
+export const INSTALL_DIRECTORIES = [".", "backend", "frontend"] as const;
+
+/** Next steps for the full app: `bun run dev`, preceded by the installs when they were skipped. */
+export const formatDevNextSteps = ({
+  appName,
+  installed,
+}: {
+  appName: string;
+  installed: boolean;
+}): string[] => [
+  `cd ${quoteShellArgument(appName)}`,
+  ...(installed
+    ? []
+    : ["bun install", "(cd backend && bun install)", "(cd frontend && bun install)"]),
+  "bun run dev",
+];
+
+export const formatMcpNextSteps = (targetPath: string): string[] => {
   const quotedTargetPath = quoteShellArgument(targetPath);
   return [
     `cd ${quotedTargetPath}/backend && bun install`,
-    `cd ${quotedTargetPath}/frontend && bun install`,
-    "# Start MongoDB as a replica set (required for sync/realtime)",
+    "# Start MongoDB as a replica set",
     `cd ${quotedTargetPath}/backend && bun run seed`,
     `cd ${quotedTargetPath}/backend && bun run dev`,
-    "# In another terminal, with the backend still running:",
-    `cd ${quotedTargetPath}/frontend && bun run sdk`,
-    `cd ${quotedTargetPath}/frontend && bun run web`,
-    "# Open http://localhost:8082 and sign in as test@example.com / testpassword123",
+    "# Open http://localhost:4000/console and sign in as admin@example.com / testpassword123 (development defaults; set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD to choose your own)",
   ];
 };
 
+const VALUE_FLAGS = [
+  "--bundle-id",
+  "--description",
+  "--display-name",
+  "--expo-account",
+  "--expo-platform",
+  "--mcp-server-url",
+];
+
 export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
   const errors: string[] = [];
+  const values = new Map<string, string>();
   let appName: string | undefined;
-  let displayName: string | undefined;
-  let description: string | undefined;
-  let mcpServerUrl: string | undefined;
+  let expo = false;
+  let mcp = false;
+  let minimal = false;
+  let noInstall = false;
   let yes = false;
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -119,35 +152,33 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
       continue;
     }
 
-    if (token === "--display-name") {
-      const value = argv[index + 1];
-      if (!value || value.startsWith("-")) {
-        errors.push("--display-name requires a value");
-        continue;
-      }
-      displayName = value;
-      index += 1;
+    if (token === "--mcp") {
+      mcp = true;
       continue;
     }
 
-    if (token === "--description") {
-      const value = argv[index + 1];
-      if (!value || value.startsWith("-")) {
-        errors.push("--description requires a value");
-        continue;
-      }
-      description = value;
-      index += 1;
+    if (token === "--minimal") {
+      minimal = true;
       continue;
     }
 
-    if (token === "--mcp-server-url") {
+    if (token === "--no-install") {
+      noInstall = true;
+      continue;
+    }
+
+    if (token === "--expo") {
+      expo = true;
+      continue;
+    }
+
+    if (VALUE_FLAGS.includes(token)) {
       const value = argv[index + 1];
       if (!value || value.startsWith("-")) {
-        errors.push("--mcp-server-url requires a value");
+        errors.push(`${token} requires a value`);
         continue;
       }
-      mcpServerUrl = value;
+      values.set(token, value);
       index += 1;
       continue;
     }
@@ -165,6 +196,12 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
     appName = token;
   }
 
+  let displayName = values.get("--display-name");
+  const bundleId = values.get("--bundle-id");
+  const expoAccount = values.get("--expo-account");
+  const expoPlatform = values.get("--expo-platform");
+  const expoFlags = validateExpoFlags({bundleId, expo, expoAccount, expoPlatform});
+
   if (!appName) {
     errors.push("Missing required appName argument");
   }
@@ -177,12 +214,28 @@ export const parseCliArgs = (argv: string[]): ParsedCliArgs => {
     errors.push("Missing required --display-name (or pass --yes to derive it from appName)");
   }
 
+  errors.push(...expoFlags.errors);
+
+  // The MCP scaffold has no Expo app, so the Expo flags have nothing to act on.
+  if (mcp && (expo || bundleId || expoAccount || expoPlatform)) {
+    errors.push(
+      "--expo, --bundle-id, --expo-account and --expo-platform cannot be used with --mcp"
+    );
+  }
+
   return {
     appName,
-    description,
+    bundleId,
+    description: values.get("--description"),
     displayName,
     errors,
-    mcpServerUrl,
+    expo,
+    expoAccount,
+    expoPlatforms: expoFlags.platforms,
+    mcp,
+    mcpServerUrl: values.get("--mcp-server-url"),
+    minimal,
+    noInstall,
     yes,
   };
 };
@@ -213,12 +266,15 @@ export const writeScaffold = (args: WriteScaffoldArgs): WriteScaffoldResult => {
     };
   }
 
-  const files = generateAllFiles({
+  const sharedArgs = {
     appDisplayName: args.appDisplayName,
     appName: args.appName,
     description: args.description,
     mcpServerUrl: args.mcpServerUrl,
-  });
+  };
+  const files = args.mcp
+    ? generateMcpServerFiles(sharedArgs)
+    : generateAllFiles({...sharedArgs, bundleId: args.bundleId, minimal: args.minimal});
 
   for (const file of files) {
     const filePath = resolve(targetPath, file.path);
@@ -228,7 +284,9 @@ export const writeScaffold = (args: WriteScaffoldArgs): WriteScaffoldResult => {
 
   return {
     exitCode: 0,
-    nextSteps: formatNextSteps(targetPath),
+    nextSteps: args.mcp
+      ? formatMcpNextSteps(targetPath)
+      : formatDevNextSteps({appName: args.appName, installed: !args.noInstall}),
     success: true,
     targetPath,
   };

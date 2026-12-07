@@ -298,6 +298,18 @@ So `?prompt=base-rules` on the trace list finds every call that used the shared 
 
 The seeded queue uses `output-quality-questions` and `helpfulness-questions`: three required yes/no questions on one screen. Re-running `bun run backend:seed` updates those question sets in place and points any queue item still using `correctness-human` or `helpfulness-human` at the matching three-question set. On the item screen, **What the AI was given** and **What the AI wrote** are headings above equal columns. Each column's card holds the field labels (for example source text) and the values. The output card uses the `ai` surface. Segmented Yes / No (and a numeric or categorical control) sit in a fixed left column. On web, `Y` / `N` answer the highlighted question as soon as the item opens, including when a Yes/No segment is focused, `Enter` submits, and `S` skips.
 
+## Find and inspect traces
+
+1. Open **Admin → AI Observability → Traces**. **More filters** narrows the list by cost (USD),
+   latency (ms), input tokens, and output tokens. Each range takes a min, a max, or both, so a
+   single bound gives "more than" or "less than". A trace with no usage for a field never matches a
+   range on that field, and an unfinished trace never matches a latency range.
+2. The same ranges are query params on `GET /ai/observability/traces` (see the reference for the
+   names). A non-numeric or negative bound is **400**.
+3. Open a trace to see its environment badge, the prompt versions it used, and its input, output,
+   and metadata. Each span shows its own input, output, model parameters, and metadata. Sensitive
+   traces start with input, output, and metadata collapsed.
+
 ## Check that an LLM judge agrees with people
 
 Use a review batch: a fixed set of traces (one input and one output each) that reviewers answer

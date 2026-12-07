@@ -14,8 +14,10 @@ export {AdminPrimitiveArrayField} from "./AdminPrimitiveArrayField";
 export type {AdminProviderProps} from "./AdminProvider";
 export {
   AdminProvider,
+  mergeAdminCustomScreens,
   resetAdminWidgetWarningsForTests,
   useAdminContext,
+  useAdminHostScreens,
   useDeprecatedCustomScreensProp,
   useFieldWidget,
   useHomeWidget,
@@ -36,7 +38,12 @@ export {AdminScreenPage, type AdminScreenPageProps} from "./AdminScreenPage";
 export {AdminScreenRouter, type AdminScreenRouterProps} from "./AdminScreenRouter";
 export {AdminScriptList} from "./AdminScriptList";
 export {AdminScriptRunModal} from "./AdminScriptRunModal";
-export {AdminShell, type AdminShellProps, type AdminShellSidebarVariant} from "./AdminShell";
+export {
+  ADMIN_SIDEBAR_COLLAPSED_KEY,
+  AdminShell,
+  type AdminShellProps,
+  type AdminShellSidebarVariant,
+} from "./AdminShell";
 export {AdminShellLayout, type AdminShellLayoutProps} from "./AdminShellLayout";
 export {AdminVersionConfig} from "./AdminVersionConfig";
 export {AnnouncementEditor} from "./AnnouncementEditor";
@@ -161,6 +168,7 @@ export type {
   AdminFieldWidgetProps,
   AdminGetAuthHeaders,
   AdminHomeWidgetProps,
+  AdminHostScreen,
   AdminModelConfig,
   AdminProviderValue,
   AdminScreenProps,
@@ -251,7 +259,14 @@ export {
   HARNESS_ADMIN_WIDGETS,
   HarnessApprovalsScreenWidget,
 } from "./widgets/harness/HarnessApprovalsScreenWidget";
+export {HarnessRuns, type HarnessRunsProps} from "./widgets/harness/HarnessRuns";
+export {HarnessRunsScreenWidget} from "./widgets/harness/HarnessRunsScreenWidget";
 export type {HarnessApprovalRow} from "./widgets/harness/harnessApprovalTypes";
+export {
+  type HarnessResolveAction,
+  type HarnessRunRow,
+  useHarnessRuns,
+} from "./widgets/harness/useHarnessRuns";
 export {homeWidgetUrls} from "./widgets/homeWidgetUrls";
 export {ModelsGridWidget} from "./widgets/ModelsGridWidget";
 export {RecentActivityWidget} from "./widgets/RecentActivityWidget";

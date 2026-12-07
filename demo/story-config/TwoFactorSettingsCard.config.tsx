@@ -85,11 +85,37 @@ export const TwoFactorSettingsCardConfiguration: DemoConfiguration = {
   demoOptions: {size: "lg"},
   stories: {
     "Turn on, new codes and turn off": {
+      interactions: [
+        {action: "expectText", value: "Two-factor authentication"},
+        {action: "expectText", value: "Sign in with a code from an authenticator"},
+        {action: "expectRole", name: "Turn on", role: "button"},
+      ],
       description: 'The password is "password" and the code is 123456.',
       render: () => <TwoFactorSettingsCardDemo />,
     },
-    "Low on backup codes": {render: () => <TwoFactorSettingsCardLowCodes />},
-    "No password yet": {render: () => <TwoFactorSettingsCardNeedsPassword />},
-    "Passwordless server": {render: () => <TwoFactorSettingsCardPasswordless />},
+    "Low on backup codes": {
+      interactions: [
+        {action: "expectText", value: "Two-factor authentication"},
+        {action: "expectText", value: "Sign in with a code from an authenticator"},
+        {action: "expectRole", name: "Get new backup codes", role: "button"},
+      ],
+      render: () => <TwoFactorSettingsCardLowCodes />,
+    },
+    "No password yet": {
+      interactions: [
+        {action: "expectText", value: "Two-factor authentication"},
+        {action: "expectText", value: "Sign in with a code from an authenticator"},
+        {action: "expectRole", name: "Turn on", role: "button"},
+      ],
+      render: () => <TwoFactorSettingsCardNeedsPassword />,
+    },
+    "Passwordless server": {
+      interactions: [
+        {action: "expectText", value: "Two-factor authentication"},
+        {action: "expectText", value: "Sign in with a code from an authenticator"},
+        {action: "expectRole", name: "Turn on", role: "button"},
+      ],
+      render: () => <TwoFactorSettingsCardPasswordless />,
+    },
   },
 };

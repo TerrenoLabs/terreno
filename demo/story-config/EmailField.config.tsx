@@ -28,6 +28,10 @@ export const EmailFieldConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Email Field": {
+      interactions: [
+        {action: "expectText", value: "Email"},
+        {action: "expectText", value: "We only return correct email address back to"},
+      ],
       render: () => <EmailFieldDemo />,
     },
   },

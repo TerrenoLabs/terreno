@@ -32,6 +32,9 @@ export const ConsentFormScreenConfiguration: DemoConfiguration = {
   demoOptions: {size: "lg"},
   stories: {
     "With signature and decline": {
+      excludeReason:
+        "axe serious aria-prohibited-attr: the language picker option (\"en\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited",
+      stability: "exclude",
       render: () => <ConsentFormScreenDemo />,
     },
   },

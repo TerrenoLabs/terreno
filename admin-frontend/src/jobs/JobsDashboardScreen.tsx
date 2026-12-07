@@ -293,14 +293,7 @@ export const JobsDashboardScreen: React.FC<JobsDashboardScreenProps> = ({
   );
 
   return (
-    <AdminScreenPage
-      backHref={routeBase}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      scroll
-      title="Jobs"
-    >
+    <AdminScreenPage backHref={routeBase} scroll title="Jobs">
       <Box gap={4} padding={4} testID="jobs-dashboard">
         {statsLoading ? (
           <Box alignItems="center" padding={4} testID="jobs-stats-loading">

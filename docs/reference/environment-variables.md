@@ -35,9 +35,9 @@ Comprehensive guide to environment variables used across Terreno packages and ex
 | Variable | Read by | Required | Default | Secret | Scope |
 |----------|---------|----------|---------|--------|-------|
 | `AUTH_PROVIDER` | `@terreno/api` | ❌ | `jwt` | No | server |
-| `TOKEN_SECRET` | `@terreno/api` | ✅ if JWT | — | Yes | server |
+| `TOKEN_SECRET` | `@terreno/api` | ✅ if JWT (not read with `legacyAuth: false`) | — | Yes | server |
 | `TOKEN_ISSUER` | `@terreno/api` | ✅ if JWT | — | No | server |
-| `REFRESH_TOKEN_SECRET` | `@terreno/api` | ✅ if JWT | — | Yes | server |
+| `REFRESH_TOKEN_SECRET` | `@terreno/api` | ✅ if JWT (not read with `legacyAuth: false`) | — | Yes | server |
 | `SESSION_SECRET` | `@terreno/api` | ✅ if JWT | — | Yes | server |
 | `TOKEN_EXPIRES_IN` | `@terreno/api` | ❌ | `15m` | No | server |
 | `REFRESH_TOKEN_EXPIRES_IN` | `@terreno/api` | ❌ | `30d` | No | server |
@@ -59,6 +59,8 @@ Comprehensive guide to environment variables used across Terreno packages and ex
 | `AUTH_ACCOUNT_LINKING` | example-backend `accountLinking.mode`: `verified-email`, `explicit`, or `never` ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | `verified-email` | No | server |
 | `AUTH_SIGN_UP` | example-backend `signUp.mode`: `open` or `closed` ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | `open` | No | server |
 | `PASSKEY_RP_ID` | example-backend `passkey.rpID`: the `FRONTEND_URL` host or a parent domain of it ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | the `FRONTEND_URL` host | No | server |
+
+Better Auth setup reports every missing required variable in one error: `BETTER_AUTH_SECRET and BETTER_AUTH_URL must be set in env (or pass config.secret and config.baseURL).` With one unset, the error names only that one.
 
 ## Server configuration
 
@@ -108,7 +110,7 @@ Resolution order for API base URL (`syncdb/src/config/resolveBaseUrls.ts`):
 3. `extra.BASE_URL` (production only, when env unset)
 4. Dev fallbacks: `hostUri`, experience URL, `localhost` on the dev API port
 
-`EXPO_PUBLIC_API_URL` is inlined only into app source. Code under `node_modules`, including `@terreno/rtk`, does not see the inlined value in a production export and falls back to `extra.BASE_URL`, so set both for production web builds. `example-frontend/scripts/vercelBuild.ts` writes `extra.BASE_URL` from `EXPO_PUBLIC_API_URL` before `expo export`.
+`EXPO_PUBLIC_API_URL` is inlined only into app source. Code under `node_modules`, including `@terreno/syncdb`, does not see the inlined value in a production export and falls back to `extra.BASE_URL`, so set both for production web builds. `example-frontend/scripts/vercelBuild.ts` writes `extra.BASE_URL` from `EXPO_PUBLIC_API_URL` before `expo export`.
 
 ### Per-environment values on hosting platforms
 
@@ -149,7 +151,7 @@ Hosting platforms scope variables per environment. Vercel has **Production**, **
 | `GCS_PROJECT_ID` | GCS clients | ❌ | — | No | server |
 | `GCS_SERVICE_ACCOUNT_KEY` | GCS clients | ❌ | — | Yes | server |
 
-Example-backend Cloud Run deploys set `GCS_BUCKET` (default `flourish-terreno-example-documents`). Preview deploys also set `GCS_FOLDER_PREFIX=pr-<number>/`.
+Example-backend Cloud Run deploys set `GCS_BUCKET` to the example documents bucket (`GCP_DOCUMENTS_BUCKET`). Preview deploys also set `GCS_FOLDER_PREFIX=pr-<number>/`.
 
 ## Feature flags
 
@@ -209,9 +211,14 @@ for authenticated test sends.
 
 | Variable | Read by | Required | Default | Secret | Scope |
 |----------|---------|----------|---------|--------|-------|
-| `SENTRY_DSN` | `@terreno/api`, frontends | ❌ | — | No | server / client |
-| `SENTRY_ENVIRONMENT` | Sentry SDK | ❌ | — | No | server |
-| `SENTRY_TRACES_SAMPLE_RATE` | Sentry SDK | ❌ | — | No | server |
+| `SENTRY_DSN` | `@terreno/api` (`initErrorTracking`), frontends | ❌ | — | No | server / client |
+| `SENTRY_ENVIRONMENT` | Sentry SDK, `initErrorTracking` | ❌ | — | No | server |
+| `EXPO_PUBLIC_SENTRY_DSN` | `@terreno/syncdb/errorTracking` (web reads `/pier-config.js` first) | ❌ | — | No | client |
+| `EXPO_PUBLIC_SENTRY_ENVIRONMENT`, `EXPO_PUBLIC_SENTRY_RELEASE` | `@terreno/syncdb/errorTracking` | ❌ | — | No | client |
+| `ERROR_TRACKING_ENVIRONMENT` | `initErrorTracking` | ❌ | `NODE_ENV` | No | server |
+| `SENTRY_RELEASE` | Sentry SDK, `initErrorTracking` | ❌ | — | No | server |
+| `RELEASE` | `initErrorTracking` (used when `SENTRY_RELEASE` is unset) | ❌ | — | No | server |
+| `SENTRY_TRACES_SAMPLE_RATE` | Sentry SDK (ignored by `initErrorTracking`, which sets tracing to `0`; pass `sentryOptions.tracesSampleRate`) | ❌ | — | No | server |
 | `USE_SENTRY_LOGGING` | `@terreno/api` | ❌ | `false` | No | server |
 | `SLOW_REQUEST_THRESHOLD_MS` | `@terreno/api` | ❌ | `5000` | No | server |
 | `SLOW_DB_QUERY_THRESHOLD_MS` | `@terreno/api` | ❌ | `100` | No | server |
@@ -224,8 +231,11 @@ for authenticated test sends.
 
 | Variable | Read by | Required | Default | Secret | Scope |
 |----------|---------|----------|---------|--------|-------|
-| `VALKEY_URL` | `@terreno/api` realtime adapter **and** `rateLimit.store: "redis"` | ❌ | — | Yes | server |
-| `REDIS_URL` | `@terreno/api` fallback after `VALKEY_URL` (realtime + Redis rate-limit store) | ❌ | — | Yes | server |
+| `VALKEY_URL` | `@terreno/api` `rateLimit.store: "redis"` | ❌ | — | Yes | server |
+| `REDIS_URL` | `@terreno/api` fallback after `VALKEY_URL` (Redis rate-limit store) | ❌ | — | Yes | server |
+
+Realtime sync reads neither: it needs no Socket.IO adapter, so `RealtimeApp`'s deprecated
+`adapter: "redis"` option attaches nothing and only logs a warning.
 
 There is **no** `RATE_LIMIT_ENABLED` (or similar) read by `@terreno/api`. The limiter is on by default. Apps that want an env toggle pass `rateLimit: process.env.RATE_LIMIT_DISABLED === "true" ? false : {trustProxy: 1}` themselves. See [Rate limiting](../how-to/rate-limiting.md).
 
@@ -328,7 +338,8 @@ skips it, so no deployed revision holds those accounts. The exception is a PR pr
 | `ANDROID_APP_PATH`, `ANDROID_DEVICE_NAME` | mobile e2e | tooling |
 | `IOS_APP_PATH`, `IOS_DEVICE_NAME`, `IOS_DEVICE_UDID`, `IOS_PLATFORM_VERSION` | mobile e2e | tooling |
 | `EXPO_OS` | Expo tooling | tooling |
-| `DEMO_URL`, `DOCS_URL` | link checkers | tooling |
+| `DEMO_URL`, `DOCS_URL` | docs build (`website/docusaurus.config.ts`), link checkers | tooling |
+| `DEMO_VERSIONS_URL` | docs build: demo manifest that picks the component embed URL | tooling |
 | `DEBUG_BILLING` | debug | tooling |
 | `TZ` | tests | tooling |
 | `X` | debug flag | tooling |

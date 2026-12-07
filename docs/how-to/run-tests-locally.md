@@ -4,9 +4,10 @@ Every CircleCI test job has a local command. On Cursor Cloud, run the failed tes
 from the last CI run with these commands before pushing.
 
 Package unit tests use in-memory Mongo from `@terreno/test`. Playwright, Maestro, and
-the example-backend **dev** server need a replica-set `mongod` (see
+the example-backend **dev** server need a replica-set `mongod`. `bun run dev` starts one
+for you (and the backend and web app) after `bun run bootstrap`; see
 [AGENTS.md](https://github.com/TerrenoLabs/terreno/blob/master/AGENTS.md) Cursor Cloud
-section).
+section for the manual recipe.
 
 ## Do now — prepush mirrors CI
 
@@ -28,6 +29,20 @@ Jobs that need infrastructure (Playwright e2e, Maestro, admin-spa integration, D
 are listed at the end with the command to run by hand. A test in
 `scripts/ci/prepush/plan.test.ts` fails when the mapping gains a parameter that
 `prepush` neither runs nor lists.
+
+## Docs code and package lists
+
+```bash
+bun run check:docs-code      # fenced @terreno/* imports name real exports; no removed APIs
+bun run check:package-lists  # package lists match the workspace manifests
+bun run packages:sync        # regenerate the package lists
+```
+
+`check:docs-code` prints `file:line` for each bad import or removed name. Fix the snippet. If
+the block is meant to show broken or third-party code, put
+`<!-- docs-code: ignore -- <reason> -->` on the line before it. A migration or history page
+that must name a removed API gets an entry with a reason in
+`scripts/check-docs-code/allow/*.json`. CircleCI runs both checks in `docs-code-check`.
 
 ## Typecheck
 
@@ -65,7 +80,8 @@ bun test --only-failures <path>
 
 | CircleCI job | Local command |
 | --- | --- |
-| `api-ci` | `bun run api:test` |
+| `api-tests`, `api-ci` | `bun run api:test` |
+| `api-lint` | `cd api && bun run lint` |
 | `ai-ci` | `cd ai && bun run test:ci` |
 | `blocks-ci` | `bun run blocks:test` |
 | `ui-ci` | `bun run ui:test` |
@@ -79,6 +95,11 @@ bun test --only-failures <path>
 | `smoke` | `bun run smoke` (see [Package smokes](#package-smokes-smoke)) |
 | `example-frontend-ci` | `bun run frontend:test` |
 | `ui-demo-ci` | `cd demo && bun run test:ci` then `bun run check:demo-coverage` |
+| `demo-web-checks` | `bun test scripts/demo/`, `(cd demo && bun run export)`, `bun run demo:web-checks`, then `bun run demo:snapshots:compare` (see [Demo web checks](#demo-web-checks-demo-web-checks)) |
+| `demo-android-build` | `bash scripts/ci/build-demo-android-apk.sh` (see [Demo Android checks](#demo-android-checks-demo-android-checks)) |
+| `demo-android-checks` | install the demo APK on an emulator, then `bun run demo:android-checks` (`--only=<Component>` for one component; see [Demo Android checks](#demo-android-checks-demo-android-checks)) |
+| `demo-story-health` | `bun run demo:story-health` after `demo:web-checks` and `demo:snapshots:compare` (see [Demo story health](../reference/test.md#demo-story-health)) |
+| `demo-android-story-health` | `bun run demo:story-health` after `demo:android-checks` (reads `demo/android-checks-output/report*.json`) |
 | `new-file-coverage` | `bun run check:new-file-coverage --base=origin/master --threshold=90` |
 | `repo-policies` | `bun run prepush` (runs every repo-policies step) |
 
@@ -112,6 +133,153 @@ version; install Chromium with `PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwri
 Without `TERRENO_TEST_MONGODB_URI`, a smoke that needs Mongo starts its own in-memory
 replica set. To reuse a local replica-set `mongod`, export
 `TERRENO_TEST_MONGODB_URI="mongodb://127.0.0.1:27017/?replicaSet=rs0"` first.
+
+## Demo web checks (`demo-web-checks`)
+
+The CircleCI `demo-web-checks` job runs beside `ui-ci` on every `ui/**`, `demo/**`, or
+`scripts/demo/**` change. It opens each stable registered demo story alone in Chromium
+(`/dev/<Component>?story=<name>`), runs axe (WCAG 2.0–2.2 A/AA tags) on the story root, then runs the
+story's `interactions` steps from its `demo/story-config/*.config.tsx`. Serious and critical
+axe violations fail the story. Moderate violations print as `WARN`. Stories with
+`stability: "exclude"` print as `SKIP` with their `excludeReason`. A stable story with no
+steps fails. CI runs every stable story, split over `parallelism` containers with
+`--shard=<i>/<n>`.
+
+```bash
+(cd demo && bun run export)              # static web export to demo/dist (about 1 minute)
+bun run demo:web-checks                  # every stable story, 4 pages at a time
+bun run demo:web-checks --only=Button    # one component
+bun run demo:web-checks --shard=2/4      # the second of four CI slices
+```
+
+The command reuses a demo that is already serving on `http://127.0.0.1:8085`. If none is
+running, it serves `demo/dist` itself. Point it elsewhere with `--base-url=<url>` or
+`DEMO_WEB_CHECKS_BASE_URL`. Each failing story leaves a screenshot, and every run leaves a
+`report.json` (`report-<i>-of-<n>.json` with `--shard`), in `demo/web-checks-output/`. Merge
+the reports into `demo/story-health.json` with `bun run demo:story-health` (see
+[Demo story health](../reference/test.md#demo-story-health)). Unit tests for the argument parsing, step
+mapping, and axe classification: `bun test scripts/demo/`.
+
+The same job then runs `bun run demo:snapshots:compare` on the same shard, which diffs a cropped
+PNG of each stable story against `demo/rendered-snapshots/web/`. See
+[Compare demo story snapshots](compare-demo-snapshots.md).
+
+## Demo Android checks (`demo-android-checks`)
+
+The CircleCI `demo-android-build` and `demo-android-checks` jobs run beside `maestro-demo` on
+every `ui/**`, `demo/**`, or `scripts/demo/**` change. `demo-android-build` builds a standalone
+demo APK once. `demo-android-checks` installs it on a Pixel 6 API 34 emulator in each of its
+parallel containers and runs one generated Maestro flow per stable story. Each story must pass
+three checks:
+
+1. **Accessibility tree.** Each `expectRole` step before the first press must have the matching
+   Android class in `maestro hierarchy`.
+2. **Interactions.** The story's `interactions` steps run as Maestro commands.
+3. **Cropped PNG.** A screenshot cropped to the story root (`demo-preview-root`) must match
+   `demo/rendered-snapshots/android/<Component>/<story-slug>.png`. A missing golden fails.
+
+CI runs the whole stable catalog, split across the job's `parallelism` containers with
+`--shard=<i>/<n>` (sorted story ids, dealt round-robin). Each container needs about 5 minutes
+of setup and 20 to 35 seconds per story. A container runs about 28 of the 275 flows, so expect
+roughly 15 to 20 minutes per container. `demo-android-build` takes 10 to 25 minutes before it,
+depending on the Gradle cache. These are estimates, because no Android run of the full catalog
+has finished yet. The job does not fit the PR wall-clock target.
+
+A stable story that cannot run on Android carries an `androidExcludeReason` (see
+[Android exclusions](../reference/test.md#android-exclusions)). It has no flow, prints as
+`SKIP <id>: Android only: <reason>`, and is never in the failure list. The web checks still run
+it.
+
+### Run it against an emulator (about 40 minutes cold, 2 minutes warm)
+
+1. Boot a device and connect adb. Use an Android Studio emulator, or the companion emulator in a
+   zerg session:
+
+   ```bash
+   hive-companion start emulator
+   adb connect 127.0.0.1:5555
+   ```
+
+2. Build the APK, then install it. The first Gradle build is long because the cache is cold.
+   `ANDROID_HOME` must be writable and hold the platform, build-tools, and NDK versions that
+   `node_modules/react-native/gradle/libs.versions.toml` pins.
+
+   ```bash
+   bash scripts/ci/build-demo-android-apk.sh 2>&1 | tee /tmp/demo-apk.log
+   adb -s 127.0.0.1:5555 install -r demo/android/app/build/outputs/apk/release/app-release.apk
+   ```
+
+   In a sandbox where `/tmp` is mounted `noexec`, point the JVM temp dir elsewhere first:
+   `export JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$HOME/.tmp-gradle -Dorg.sqlite.tmpdir=$HOME/.tmp-gradle"`.
+   Otherwise KSP fails to load sqlite-jdbc.
+
+3. Turn off animations so screenshots are stable:
+
+   ```bash
+   for key in window_animation_scale transition_animation_scale animator_duration_scale; do
+     adb -s 127.0.0.1:5555 shell settings put global "$key" 0
+   done
+   ```
+
+4. Run the checks:
+
+   ```bash
+   bun run demo:android-checks --only=Button --device=127.0.0.1:5555   # one component
+   bun run demo:android-checks --shard=1/10 --device=127.0.0.1:5555    # one CI shard
+   ```
+
+   To run one flow by hand, use
+   `maestro --device 127.0.0.1:5555 test --test-output-dir /tmp/maestro-out .maestro/flows/demo/generated/Button/variants.yaml`.
+   Maestro 2.11 writes the cropped PNG to
+   `/tmp/maestro-out/<session>/<flow name with "/" as "_">/takeScreenshot/Button/variants.png`.
+   The runner searches its output folder for that file name, so other Maestro layouts also work.
+
+Output goes to `demo/android-checks-output/` (git-ignored): `actual/` and `diff/` PNGs, one
+Maestro log per story under `maestro/`, and `report.json`
+([schema](../reference/test.md#android-report)).
+
+### Regenerate the flows
+
+The flows in `.maestro/flows/demo/generated/` are committed. They are generated from each
+story's `interactions`, so never edit them by hand. The catalog only loads under the Bun test
+runner, so the generator runs `demo/generatedMaestroFlows.test.ts` with `MAESTRO_FLOWS_WRITE=1`.
+The same test runs in `cd demo && bun run test:ci`. It fails when a committed flow drifts from
+its story, when a stable story has no flow, or when a flow is left over from a removed story.
+
+```bash
+bun run demo:maestro:generate           # every stable story; deletes flows of removed stories
+bun run demo:maestro:generate --check   # fail on drift without writing
+```
+
+### Update the Android goldens
+
+CI is the reference device: Pixel 6, API 34, 1080x2400 at 420 dpi. Other devices crop the story
+root to a different size, and the matcher then fails on a size mismatch. To update the goldens:
+
+1. Download the `demo-android-checks` artifacts from each container of the CircleCI job into
+   one folder. Keep each container's files in its own subfolder, or merge them, since each
+   story's PNG comes from only one shard.
+2. Copy the PNGs into the goldens. This needs no device:
+
+   ```bash
+   bun run demo:android-checks --seed-from="$HOME/Downloads/demo-android-checks"
+   ```
+
+   It copies each `actual/<Component>/<story-slug>.png` whose story has a generated flow into
+   `demo/rendered-snapshots/android/`. It ignores `diff/` and Maestro's own copies, and it warns
+   about PNGs that match no story. You can also point it at the `actual/` folder itself.
+3. Review the images and commit them.
+
+A story with no golden fails with `golden ... is missing`. The job uploads
+`demo-android-checks/actual/` even when every story fails, so the first CI run of a new story
+gives you its PNG. No Android goldens are committed yet, Button's included: the first CI run of
+the full catalog provides them.
+
+`--update` writes goldens from the device you are on. Use it only to bootstrap a component, and
+then replace those goldens with the CI artifact.
+
+Android uses the same pixel tolerance as web and charts (`scripts/charts/compareChartImages.ts`).
+There is no Android-specific tolerance.
 
 ## Playwright (example-frontend e2e)
 
@@ -193,7 +361,7 @@ Production deploys never run it. To re-run it:
    ```bash
    cd example-frontend
    SMOKE_BASE_URL=https://pr-<n>--terreno-frontend.netlify.app \
-     SMOKE_API_URL=https://pr-<n>---terreno-backend-example-7knxlrnpqq-uc.a.run.app \
+     SMOKE_API_URL=https://pr-<n>---<backend-host> \
      bun run smoke:deployed
    ```
 

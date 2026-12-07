@@ -28,20 +28,28 @@ const EXPECTED_PATHS = [
   "backend/biome.jsonc",
   "backend/package.json",
   "backend/src/access.ts",
+  "backend/src/api/todos.test.ts",
+  "backend/src/api/todos.ts",
   "backend/src/api/users.ts",
   "backend/src/index.ts",
+  "backend/src/instrument.ts",
   "backend/src/models/appConfiguration.ts",
-  "backend/src/models/index.ts",
   "backend/src/models/modelPlugins.ts",
   "backend/src/models/organizationSettings.ts",
+  "backend/src/models/todo.ts",
   "backend/src/models/user.ts",
+  "backend/src/rbacRoles.ts",
+  "backend/src/scripts/seed.test.ts",
   "backend/src/scripts/seed.ts",
+  "backend/src/server.test.ts",
   "backend/src/server.ts",
-  "backend/src/types/index.ts",
-  "backend/src/types/models/index.ts",
+  "backend/src/tests/setup.ts",
+  "backend/src/types/expressUser.ts",
   "backend/src/types/models/organizationSettingsTypes.ts",
+  "backend/src/types/models/todoTypes.ts",
   "backend/src/types/models/userTypes.ts",
   "backend/src/utils/betterAuthConfig.ts",
+  "backend/src/utils/database.test.ts",
   "backend/src/utils/database.ts",
   "backend/tsconfig.json",
   "frontend/.env",
@@ -52,6 +60,14 @@ const EXPECTED_PATHS = [
   "frontend/app/(tabs)/admin/configuration.tsx",
   "frontend/app/(tabs)/admin/index.tsx",
   "frontend/app/(tabs)/index.tsx",
+  "frontend/tests/todosScreen.test.tsx",
+  "frontend/bunfig.toml",
+  "frontend/e2e/helpers/login.ts",
+  "frontend/e2e/todos.spec.ts",
+  "frontend/hooks/useSyncDbReady.ts",
+  "frontend/playwright.config.ts",
+  "frontend/store/syncDbSdk.ts",
+  "frontend/tests/testPreload.ts",
   "frontend/app/(tabs)/profile.tsx",
   "frontend/app/+not-found.tsx",
   "frontend/app/_layout.tsx",
@@ -60,14 +76,18 @@ const EXPECTED_PATHS = [
   "frontend/app/signup.tsx",
   "frontend/biome.jsonc",
   "frontend/constants/theme.ts",
+  "frontend/eas.json",
   "frontend/lib/betterAuth.ts",
+  "frontend/lib/errorTracking.ts",
   "frontend/metro.config.js",
   "frontend/package.json",
   "frontend/store/apiClient.ts",
   "frontend/store/apiSdk.ts",
   "frontend/store/syncdb.ts",
   "frontend/tsconfig.json",
-  "frontend/utils/index.ts",
+  "frontend/utils/errorReporting.ts",
+  "package.json",
+  "pier.toml",
 ];
 const TERRENO_RANGE = `^${packageJson.version}`;
 
@@ -79,7 +99,57 @@ describe("generateAllFiles", () => {
     });
     const paths = files.map((file) => file.path);
 
-    assert.deepEqual(paths.toSorted(), EXPECTED_PATHS);
+    // The TerrenoRegister augmentation file is the one extra file; its path is the
+    // implementation's choice, so it is located by content below.
+    const augmentation = files.filter((file) => file.content.includes("interface TerrenoRegister"));
+    assert.lengthOf(augmentation, 1);
+    assert.deepEqual(
+      paths.filter((path) => path !== augmentation[0].path).toSorted(),
+      EXPECTED_PATHS.toSorted()
+    );
+  });
+
+  test("generated backend has no `as unknown as` cast", () => {
+    const files = generateAllFiles({appDisplayName: "My App", appName: "my-app"});
+    const offenders = files
+      .filter((file) => file.path.startsWith("backend/"))
+      .filter((file) => /as\s+unknown\s+as/.test(file.content))
+      .map((file) => file.path);
+
+    assert.deepEqual(offenders, []);
+  });
+
+  test("generated app has no `as unknown as` cast in any source file", () => {
+    const files = generateAllFiles({appDisplayName: "My App", appName: "my-app"});
+    const offenders = files
+      .filter((file) => /\.(ts|tsx)$/.test(file.path))
+      .filter((file) => /as\s+unknown\s+as/.test(file.content))
+      .map((file) => file.path);
+
+    assert.deepEqual(offenders, []);
+  });
+
+  test("generated backend passes the user model with no `as any` cast", () => {
+    const files = generateAllFiles({appDisplayName: "My App", appName: "my-app"});
+    const offenders = files
+      .filter((file) => file.path.startsWith("backend/"))
+      .filter((file) => /\bUser\s+as\s+any\b/.test(file.content))
+      .map((file) => file.path);
+
+    assert.deepEqual(offenders, []);
+  });
+
+  test("one backend file augments TerrenoRegister with user: UserDocument", () => {
+    const files = generateAllFiles({appDisplayName: "My App", appName: "my-app"});
+    const matches = files.filter(
+      (file) =>
+        file.path.startsWith("backend/") &&
+        file.content.includes('declare module "@terreno/api"') &&
+        file.content.includes("interface TerrenoRegister")
+    );
+
+    assert.lengthOf(matches, 1);
+    assert.match(matches[0].content, /user:\s*UserDocument/);
   });
 
   test("pins every generated @terreno/* dependency to ^PACKAGE_VERSION", () => {
@@ -379,13 +449,14 @@ describe("generateAllFiles", () => {
     assert.notInclude(server, "betterAuth:", "RealtimeApp finds the registered BetterAuthApp");
   });
 
-  test("generated users router casts User for modelRouter compatibility", () => {
+  test("generated users router passes User to modelRouter without a cast", () => {
     const users = generateAllFiles({
       appDisplayName: "Users App",
       appName: "users-app",
     }).find((file) => file.path === "backend/src/api/users.ts")?.content;
 
-    assert.include(users, "User as unknown as Model<UserDocument>");
+    assert.include(users, 'modelRouter("/users", User,');
+    assert.notInclude(users, "as unknown as");
     assert.include(users, "list: [Permissions.IsAdmin]");
     assert.include(users, "read: [Permissions.IsAdmin]");
     assert.notInclude(users, "list: [Permissions.IsAuthenticated]");
@@ -403,15 +474,15 @@ describe("generateAllFiles", () => {
     assert.notInclude(config, "secret-app-better-auth-secret-dev-only-32chars");
   });
 
-  test("generated userTypes import passport-local-mongoose model types", () => {
+  test("generated userTypes carry no passport-local-mongoose model types", () => {
     const userTypes = generateAllFiles({
       appDisplayName: "Types App",
       appName: "types-app",
     }).find((file) => file.path === "backend/src/types/models/userTypes.ts")?.content;
 
-    assert.include(userTypes, 'from "passport-local-mongoose"');
-    assert.include(userTypes, "PassportLocalMongooseModel<UserDocument>");
-    assert.include(userTypes, "PassportLocalMongooseDocument");
+    assert.notInclude(userTypes, "passport-local-mongoose");
+    assert.notInclude(userTypes, "PassportLocalMongooseModel");
+    assert.notInclude(userTypes, "PassportLocalMongooseDocument");
     assert.notInclude(userTypes, "mongoose.PassportLocalModel");
     assert.notInclude(userTypes, "mongoose.PassportLocalDocument");
   });
@@ -438,7 +509,7 @@ describe("generated frontend Terreno 58 compatibility", () => {
     const home = read("frontend/app/(tabs)/index.tsx");
     const notFound = read("frontend/app/+not-found.tsx");
 
-    assert.include(home, 'color="secondaryDark"');
+    assert.include(home, 'color={completed ? "secondaryLight" : "primary"}');
     assert.notInclude(home, 'color="secondary"');
 
     assert.include(notFound, 'flex="grow"');
@@ -540,7 +611,7 @@ describe("generated frontend Terreno 58 compatibility", () => {
     assert.equal(frontendPackageJson.scripts["api-sdk"], API_SDK_SCRIPT);
     assert.include(API_SDK_SCRIPT, "terreno-syncdb-codegen");
     assert.include(API_SDK_SCRIPT, "--api-out ./store/apiSdk.ts");
-    assert.equal(frontendPackageJson.scripts.sdk, "bun run api-sdk");
+    assert.equal(frontendPackageJson.scripts.sdk, "bun run api-sdk && bun run sync-sdk");
     assert.include(apiSdk, "GENERATED by @terreno/syncdb (terreno-syncdb-codegen --api-out)");
     assert.include(apiSdk, "export const useGetAuthMeQuery = (");
     assert.include(apiSdk, "export const usePatchAuthMeMutation = (");
@@ -565,7 +636,11 @@ describe("generated frontend Terreno 58 compatibility", () => {
     }
     assert.equal(frontendPackageJson.dependencies["better-auth"], BETTER_AUTH_VERSION);
     assert.equal(frontendPackageJson.dependencies["@better-auth/expo"], BETTER_AUTH_VERSION);
-    assert.equal(frontendPackageJson.dependencies["@better-auth/passkey"], BETTER_AUTH_VERSION);
+    assert.equal(BETTER_AUTH_VERSION, rootPackageJson.catalog["better-auth"]);
+    assert.equal(
+      frontendPackageJson.dependencies["@better-auth/passkey"],
+      rootPackageJson.catalog["@better-auth/passkey"]
+    );
     assert.equal(frontendPackageJson.dependencies["@modelcontextprotocol/client"], "^2.0.0");
     assert.property(frontendPackageJson.dependencies, "expo-secure-store");
 
@@ -651,7 +726,10 @@ describe("generated auth suite", () => {
     const seed = read("backend/src/scripts/seed.ts");
 
     assert.include(userModel, 'import {rbacUserPlugin} from "@terreno/api";');
-    assert.include(userModel, 'userSchema.plugin(rbacUserPlugin, {defaultRoles: ["member"]});');
+    assert.include(
+      userModel,
+      "userSchema.plugin(rbacUserPlugin, {defaultRoles: [DEFAULT_USER_ROLE]});"
+    );
     assert.isBelow(
       userModel.indexOf("userSchema.plugin(rbacUserPlugin"),
       userModel.indexOf("mongoose.model<UserDocument, UserModel>")
@@ -738,5 +816,111 @@ describe("generated auth suite", () => {
 
     assert.include(profile, 'router.push("/settings/security")');
     assert.include(profile, 'testID="profile-security-button"');
+  });
+});
+
+describe("generated error tracking", () => {
+  const files = generateAllFiles({
+    appDisplayName: "Track App",
+    appName: "track-app",
+  });
+  const read = (path: string): string => files.find((file) => file.path === path)?.content ?? "";
+
+  test("backend starts error tracking from @terreno/api/sentry before the server loads", () => {
+    const instrument = read("backend/src/instrument.ts");
+    const index = read("backend/src/index.ts");
+
+    assert.include(instrument, 'import {initErrorTracking} from "@terreno/api/sentry";');
+    assert.include(instrument, "initErrorTracking();");
+    assert.notInclude(instrument, 'from "@terreno/api";');
+    assert.isBelow(index.indexOf('import "./instrument"'), index.indexOf('import "./server"'));
+    assert.include(index, 'import "./instrument"');
+  });
+
+  test("frontend starts error tracking from @terreno/syncdb/errorTracking before the router", () => {
+    const helper = read("frontend/lib/errorTracking.ts");
+    const layout = read("frontend/app/_layout.tsx");
+
+    assert.include(helper, 'import {initErrorTracking} from "@terreno/syncdb/errorTracking";');
+    assert.include(helper, "initErrorTracking();");
+    const firstImport = layout.indexOf("import ");
+    assert.equal(layout.indexOf('import "@/lib/errorTracking";'), firstImport);
+  });
+
+  test("documents SENTRY_DSN for the backend and the web DSN for the frontend", () => {
+    assert.match(read("backend/.env.example"), /^SENTRY_DSN=$/m);
+    assert.match(read("frontend/.env.example"), /^# EXPO_PUBLIC_SENTRY_DSN=/m);
+    assert.notInclude(read("backend/.env"), "SENTRY_DSN");
+  });
+
+  test("pier.toml is valid TOML with a web DSN in public_env per environment", () => {
+    const manifest = Bun.TOML.parse(read("pier.toml")) as {
+      app: string;
+      services: {api: {health: string; root: string; run: string}};
+      static: {web: {public_env: Record<string, Record<string, string>>; root: string}};
+    };
+
+    assert.equal(manifest.app, "track-app");
+    assert.equal(manifest.services.api.root, "backend");
+    assert.equal(manifest.services.api.health, "/health");
+    assert.equal(manifest.static.web.root, "frontend");
+    for (const environment of ["staging", "production"]) {
+      assert.property(manifest.static.web.public_env[environment], "EXPO_PUBLIC_SENTRY_DSN");
+    }
+  });
+
+  test("pier.toml app name fits Pier's 2 to 20 character limit", () => {
+    const manifest = Bun.TOML.parse(
+      generateAllFiles({appDisplayName: "Long", appName: "a-very-long-application-name"}).find(
+        (file) => file.path === "pier.toml"
+      )?.content ?? ""
+    ) as {app: string};
+
+    assert.isAtMost(manifest.app.length, 20);
+    assert.match(manifest.app, /^[a-z][a-z0-9-]*[a-z0-9]$/);
+  });
+
+  test("pier.toml app name is at least 2 characters for a one-letter app", () => {
+    const manifest = Bun.TOML.parse(
+      generateAllFiles({appDisplayName: "A", appName: "a"}).find(
+        (file) => file.path === "pier.toml"
+      )?.content ?? ""
+    ) as {app: string};
+
+    assert.isAtLeast(manifest.app.length, 2);
+  });
+
+  test("pier.toml gives the web build an API URL", () => {
+    assert.match(
+      read("pier.toml"),
+      /build = "EXPO_PUBLIC_API_URL=https:\/\/[^ ]+ bunx expo export/
+    );
+  });
+
+  test("metro stubs @sentry/react-native so native bundles resolve without it", () => {
+    const metro = read("frontend/metro.config.js");
+
+    assert.include(metro, 'moduleName === "@sentry/react-native"');
+    assert.include(metro, 'return {type: "empty"}');
+  });
+
+  test("the @sentry/react range matches the one @terreno/syncdb is built against", () => {
+    const frontend = JSON.parse(read("frontend/package.json")) as {
+      dependencies: Record<string, string>;
+    };
+
+    assert.equal(
+      frontend.dependencies["@sentry/react"],
+      (rootPackageJson.catalog as Record<string, string>)["@sentry/react"]
+    );
+    assert.notProperty(frontend.dependencies, "@sentry/react-native");
+  });
+
+  test("the backend adds no @sentry pin of its own", () => {
+    const backend = JSON.parse(read("backend/package.json")) as {
+      dependencies: Record<string, string>;
+    };
+
+    assert.isEmpty(Object.keys(backend.dependencies).filter((name) => name.startsWith("@sentry/")));
   });
 });

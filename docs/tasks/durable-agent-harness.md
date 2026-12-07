@@ -149,33 +149,40 @@ created in 1.1 and extended by every later task — never deferred.
   - Acceptance: AC11 — two workers race one phase; exactly one commit; stale owner rejected; knip clean without jobs installed
   - Shipped: `ai/src/harness/runners/jobsRunner.test.ts` (two-worker race, stale-lease commit rejected, re-dispatch of a dead job, root imports never reach `@terreno/jobs`). Drift: the job key is `taskId:phase:attempt:claims` — `claims` (new `HarnessTask` counter) gives a phase revisited by an event wake or crash replay its own job, since jobs idempotency keys are permanent. Built before Task 2.0; it does not depend on `InProcessRunner` concurrency. Roast: PASS (2026-10-04; 17 targeted tests, ai suite 1185/0, knip clean, two mutation checks red)
 
-- [ ] **Task 2.2**: Runs admin screen
+- [x] **Task 2.2**: Runs admin screen
   - Delivers: task list/tree with status filters, abort, resolve-interrupted (retry/abort/complete + reason), link to trace
   - Files: `admin-frontend/src/widgets/harness/HarnessRuns*.tsx`, `ai/src/harness/routes/tasks.ts`
   - Blocked by: 2.1
   - Skills: `building-admin-interfaces`, `verify-ui-changes`
   - Docs: admin-frontend reference
   - Acceptance: Playwright resolves an interrupted EHR write; screenshots
+  - Shipped: admin-only `GET /harness/tasks` list (filters `status`, `rootTaskId`, `name`; lease stripped from responses and OpenAPI at any depth) in `ai/src/harness/routes/tasks.ts`; `HarnessRuns`, `useHarnessRuns`, `HarnessRunsScreenWidget` (custom screen `harness-runs`) in `admin-frontend/src/widgets/harness/`. `example-frontend/e2e/harness-runs.spec.ts` parks a clinical intake `interrupted` mid-`write` (expired lease from a dead owner), resolves it with Retry on the Runs screen, and asserts one filed note. Drift: non-admin list is 405 (modelRouter's failed-list-permission status), not 403. Roast: PASS (2026-11-30; route, adminScreens and widget suites green, two mutation checks red, docs checked against code)
 
 ## Phase 3 — Long context
 
-- [ ] **Task 3.1**: Background compaction + manual `compact(instructions)`; originals stay searchable
-- [ ] **Task 3.2**: `reset` / handoff tool control
-- [ ] **Task 3.3**: Conversation forks at any message (parent history by reference)
-- [ ] **Task 3.4**: `defineDoc` typed documents (`scope`, `history: rewindable`, `fork: asOf`), committed atomically with transcripts
+Detailed plan: [durable-agent-harness-long-context.md](../implementationPlans/durable-agent-harness-long-context.md) (one PR).
+
+- [x] **Task 3.1**: Background compaction + manual `compact(instructions)`; originals stay searchable
+- [x] **Task 3.2**: `reset` / handoff tool control
+- [x] **Task 3.3**: Conversation forks at any message (parent history by reference)
+- [x] **Task 3.4**: `defineDoc` typed documents (`scope`, `history: rewindable`, `fork: asOf`), committed atomically with transcripts
 
 Each 3.x task: Blocked by 1.12; Docs: reference + explanation sections; Acceptance: bun tests (10k-message conversation fits budget; fork isolation; doc rewind).
 
 ## Phase 4 — Durable chat + multiplayer
 
+Detailed plan: [durable-agent-harness-durable-chat.md](../implementationPlans/durable-agent-harness-durable-chat.md) (one PR; `/gpt/*` kept as a facade, decided 2026-12-02; 4.3's hook is `useGptConversation` in `@terreno/syncdb`, since rtk was removed in Terreno 58).
+
 - [x] **Task 4.0**: Human gate — `GptHistory` migration strategy → **one-shot migration** script at deploy (decided 2026-10-02)
 - [ ] **Task 4.1**: `/gpt/prompt` on the harness; history mapping
 - [ ] **Task 4.2**: Steering, foreground/background abort, `viewState` over SSE
-- [ ] **Task 4.3**: rtk `useHarnessConversation` SSE hook + `GPTChat` adapter in example-frontend
+- [ ] **Task 4.3**: `useGptConversation` hook in `@terreno/syncdb/react` + `GPTChat` Stop/send-while-streaming in example-frontend
 
 Acceptance: kill backend mid-chat, reconnect resumes; two browsers see the same view (Playwright, screenshots).
 
 ## Phase 5 — Coding agents + malleability
+
+Detailed plan: [durable-agent-harness-coding-agents.md](../implementationPlans/durable-agent-harness-coding-agents.md) (one PR; sandbox pulls over HTTPS, decided 2026-12-02).
 
 - [x] **Task 5.0**: Human gate — sandbox provider → **Cloud Run Jobs container** (decided 2026-10-02)
 - [ ] **Task 5.1**: `NodeExecutionEnv` + `CodingTools` (read/write/edit/bash with replay classes)
@@ -183,3 +190,9 @@ Acceptance: kill backend mid-chat, reconnect resumes; two browsers see the same 
 - [ ] **Task 5.3**: Registry hot-replace (running calls finish on old code)
 
 Acceptance: a coding agent fixes a failing test in a fixture repo after a forced crash.
+
+## Phase 6 — Claude Code model backend
+
+Detailed plan: [durable-agent-harness-claude-code-backend.md](../implementationPlans/durable-agent-harness-claude-code-backend.md) (one PR; added 2026-12-02 at the owner's request: agents run on direct API calls or on the `claude` CLI for subscription logins).
+
+- [ ] **Task 6.1**: `claudeCode()` agent backend (Agent SDK), auth modes, MCP tools, resume, built-in tools

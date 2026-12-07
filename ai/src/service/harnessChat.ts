@@ -28,7 +28,7 @@ import {
   type HarnessTurnSettings,
 } from "../types/harness";
 import type {AIService} from "./aiService";
-import {resolveAskFiles} from "./askFiles";
+import {rememberTransientAskFiles, resolveAskFiles, storedFilesAnswer} from "./askFiles";
 import {resolveAskKinds, resolveMaxFileSizeBytes} from "./asks";
 import {
   type AskAnswer,
@@ -313,7 +313,16 @@ const resolveChat = async ({
     userId,
   });
   if (existing) {
-    await GptHistory.updateOne({_id: existing._id}, {$set: {conversationId: conversation.id}});
+    // Claim the absent link atomically: a concurrent first send to the same empty history
+    // may have linked its own conversation, and the last writer must not replace that link.
+    const claimed = await GptHistory.updateOne(
+      {_id: existing._id, $or: [{conversationId: {$exists: false}}, {conversationId: null}]},
+      {$set: {conversationId: conversation.id}}
+    );
+    if (claimed.modifiedCount === 0) {
+      await registerHarnessConversation().deleteOne({_id: conversation.id});
+      return resolveChat({body, options, userId});
+    }
     return {conversation, historyId: existing._id, isNew: false};
   }
   try {
@@ -692,8 +701,8 @@ interface ResumedTurn {
 /**
  * An accepted `files` answer goes through the same checks as on the legacy engine: every `fileId`
  * must be an upload of the caller, and each file must fit the byte cap and match its type. The
- * conversation then stores each file as a data URL of the checked bytes, which `ask_files`
- * replays to the model; a `fileId` alone would reach the model as a name it cannot open.
+ * conversation then stores only each file's metadata (never its bytes, as on the legacy
+ * engine); the bytes reach the model for the answering turn through a transient in-memory key.
  */
 const checkedFilesAnswer = async ({
   answer,
@@ -715,15 +724,12 @@ const checkedFilesAnswer = async ({
     maxFileSizeBytes: resolveMaxFileSizeBytes(options.asks),
     userId,
   });
+  const stored = storedFilesAnswer(files) as {content: Record<string, unknown>};
   return {
     action: "accept",
     content: {
-      files: files.map(({bytes, fileId, filename, mimeType}) => ({
-        ...(fileId === undefined ? {} : {fileId}),
-        filename,
-        mimeType,
-        url: `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`,
-      })),
+      ...stored.content,
+      loadKey: rememberTransientAskFiles(files),
     },
   };
 };

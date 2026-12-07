@@ -493,6 +493,31 @@ describe("executeUpdate", () => {
     expect(seenIds).toEqual([doc._id.toString(), doc._id.toString()]);
   });
 
+  it("gives each mutation of a shared HTTP request its own params.id", async () => {
+    const first = await createDoc();
+    const second = await createDoc();
+    const seenIds: unknown[] = [];
+    const options = baseOptions({
+      preUpdate: (body, req) => {
+        seenIds.push(req.params.id);
+        return body as ExecStuff;
+      },
+    });
+    const shared = {params: {}, user: owner} as unknown as express.Request;
+    for (const doc of [first, second]) {
+      await executeUpdate<ExecStuff>({
+        body: {name: "renamed"},
+        id: doc._id.toString(),
+        model: ExecStuffModel,
+        options,
+        req: shared,
+        user: owner,
+      });
+    }
+    expect(seenIds).toEqual([first._id.toString(), second._id.toString()]);
+    expect(shared.params).toEqual({});
+  });
+
   it("keeps an MCP request's empty params, so its hooks get the id another way", async () => {
     const doc = await createDoc();
     const seenParams: unknown[] = [];

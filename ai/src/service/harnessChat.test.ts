@@ -505,6 +505,23 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     expect((await GptHistory.findById(history._id))?.get("conversationId")).toBeTruthy();
   });
 
+  it("links one conversation when two first sends race on an existing empty history", async () => {
+    const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
+    const harness = await openHarness({model});
+    const history = await GptHistory.create({prompts: [], userId: ownerId});
+    const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+    const [first, second] = await Promise.all([
+      post(agent, {historyId: history._id.toString(), prompt: "a"}),
+      post(agent, {historyId: history._id.toString(), prompt: "b"}),
+    ]);
+
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(await ConversationModel.countDocuments({})).toBe(1);
+    const linked = (await GptHistory.findById(history._id))?.get("conversationId");
+    expect(String(linked)).toBe(String((await ConversationModel.find({}).lean())[0]?._id));
+  });
+
   it("ends with {error} then {done} when the model fails every attempt", async () => {
     const model = createScriptedModel({
       steps: Array.from({length: 6}, () => failingTextStep("", "model exploded")),

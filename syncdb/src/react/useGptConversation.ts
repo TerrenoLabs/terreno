@@ -402,6 +402,7 @@ export const useGptConversation = (
       await readSseEvents({
         body: response.body,
         onEvent: (event) => {
+          const isNewEventId = event.id !== undefined && event.id !== state.lastEventId;
           if (event.id !== undefined) {
             state.lastEventId = event.id;
           }
@@ -414,7 +415,11 @@ export const useGptConversation = (
           if (!frame || typeof frame !== "object") {
             return;
           }
-          state.progressed = true;
+          // A resume that only repeats its opening view (same event id) made no progress, so the
+          // reconnect budget keeps counting instead of retrying forever.
+          if (isNewEventId || frame.view === undefined) {
+            state.progressed = true;
+          }
           if (typeof frame.historyId === "string") {
             const nextId = frame.historyId;
             historyIdRef.current = nextId;

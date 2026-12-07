@@ -553,6 +553,23 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       expect(asJson(modelCall(model, 1).prompt)).toContain("widgets,7");
     });
 
+    it("stores no file bytes in the conversation or the history", async () => {
+      const {agent, historyId} = await pause();
+      const base64 = Buffer.from(CSV_TEXT).toString("base64");
+
+      await post(agent, {
+        askResponse: {action: "accept", content: {files: [csvFile]}, toolCallId: "call_files"},
+        historyId,
+      });
+
+      const messages = await registerHarnessMessage().find({}).lean();
+      expect(JSON.stringify(messages)).not.toContain(base64);
+      expect(JSON.stringify(messages)).not.toContain("widgets,7");
+      const history = await GptHistory.findById(historyId).lean();
+      expect(JSON.stringify(history)).not.toContain(base64);
+      expect(JSON.stringify(history)).toContain("export.csv");
+    });
+
     it("refuses an upload id the caller does not own and keeps the ask pending", async () => {
       const {agent, historyId, model} = await pause();
 

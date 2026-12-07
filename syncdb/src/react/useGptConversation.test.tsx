@@ -444,6 +444,21 @@ describe("useGptConversation", () => {
     expect(result.current.error).toBeUndefined();
   }, 8000);
 
+  it("gives up when every resume only repeats the same opening view", async () => {
+    const view = frame({view: {historyId: "h1", messages: []}}, 5);
+    responses.push(...Array.from({length: 7}, () => fixedStream([view])));
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "long"});
+    });
+
+    await waitFor(() => expect(result.current.error).toBeDefined(), {timeout: 25000});
+    // The send plus at most five resumes; a repeated snapshot never resets the budget.
+    expect(calls.length).toBeLessThanOrEqual(7);
+    expect(result.current.isStreaming).toBe(false);
+  }, 30000);
+
   it("reconnects when the connection errors mid-stream, such as going offline", async () => {
     let failRead: ((reason: unknown) => void) | undefined;
     const body = new ReadableStream<Uint8Array>({

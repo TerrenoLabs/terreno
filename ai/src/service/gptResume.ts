@@ -102,9 +102,10 @@ const findTurn = async ({
   }
   const events = registerHarnessEvent();
   if (lastEventId !== undefined) {
-    const seen = await events
-      .findOne({seq: lastEventId, streamId: conversationId})
+    const [seen] = await events
+      .find({seq: lastEventId, streamId: conversationId})
       .select({payload: 1})
+      .limit(1)
       .lean();
     const seenTurn = ((seen?.payload ?? {}) as TurnEventPayload).turnTaskId;
     if (seenTurn) {
@@ -180,9 +181,10 @@ export const streamHarnessResume = async ({
     // The terminal frames (ask, view, done) share the id of the turn's `turnFinished` event. A
     // client cut after one of them but before `done` resumes at that id, so replay the event
     // itself; resuming after it would wait for a finish that is already in the log.
-    const finishedAtCursor = await events
-      .findOne({seq: lastEventId, streamId: conversationId, type: HARNESS_EVENT_TYPES.turnFinished})
+    const [finishedAtCursor] = await events
+      .find({seq: lastEventId, streamId: conversationId, type: HARNESS_EVENT_TYPES.turnFinished})
       .select({payload: 1})
+      .limit(1)
       .lean();
     const isCutInTerminalFrames =
       ((finishedAtCursor?.payload ?? {}) as TurnEventPayload).turnTaskId === turnTaskId;
@@ -201,13 +203,14 @@ export const streamHarnessResume = async ({
   } else {
     const scanned = await scanText({conversationId, turnTaskId});
     const [finished] = await events
-      .find({streamId: conversationId, type: HARNESS_EVENT_TYPES.turnFinished})
+      .find({
+        "payload.turnTaskId": turnTaskId,
+        streamId: conversationId,
+        type: HARNESS_EVENT_TYPES.turnFinished,
+      })
       .sort({seq: -1})
-      .limit(50)
-      .lean()
-      .then((docs) =>
-        docs.filter((doc) => ((doc.payload ?? {}) as TurnEventPayload).turnTaskId === turnTaskId)
-      );
+      .limit(1)
+      .lean();
     // A finished turn's committed reply is the text; its deltas can have expired.
     const text = finished
       ? isHoldingText

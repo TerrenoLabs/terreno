@@ -165,13 +165,17 @@ const requestForId = ({
   user?: User;
 }): express.Request => {
   const request = req ?? stubRequest(user);
-  // Over HTTP `/sync/mutate`, params is an empty object, so the id is missing there too.
   // An MCP stub request keeps its own empty `params`: its hooks get the id another way.
   const isMcp = (request as {isMCPRequest?: boolean}).isMCPRequest === true;
-  if (!isMcp && request.params?.id === undefined) {
-    request.params = {...request.params, id};
+  if (isMcp) {
+    return request;
   }
-  return request;
+  // A `/sync/mutate` batch reuses one HTTP request for every mutation, so each mutation gets
+  // its own shallow copy (same prototype, user and body) with its own `params.id`; writing the
+  // id onto the shared request would show the first mutation's id to every later hook.
+  const own = Object.create(request) as express.Request;
+  own.params = {...request.params, id};
+  return own;
 };
 
 /**

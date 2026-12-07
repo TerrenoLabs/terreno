@@ -7,9 +7,10 @@ import {
   SelectField,
   Text,
   TextField,
+  useStableCallback,
 } from "@terreno/ui";
 import startCase from "lodash/startCase";
-import React, {memo, useCallback, useLayoutEffect, useRef} from "react";
+import React, {memo} from "react";
 import {AdminRefField} from "./AdminRefField";
 import type {RefRendererMap} from "./types";
 
@@ -217,27 +218,19 @@ export const AdminPrimitiveArrayField: React.FC<AdminPrimitiveArrayFieldProps> =
   const isReadOnly = Boolean(readOnly);
   const arrayValue = Array.isArray(value) ? value : [];
 
-  const handleAdd = useCallback(() => {
+  // Rows are memoized, so their handlers keep one identity and always read the newest list
+  // and `onChange`.
+  const handleAdd = useStableCallback((): void => {
     onChange([...arrayValue, defaultForType(itemType)]);
-  }, [arrayValue, itemType, onChange]);
-
-  // Rows are memoized, so their handlers keep one identity and read the newest list and
-  // `onChange` from a ref that is refreshed after every commit.
-  const latestRef = useRef({arrayValue, onChange});
-  // Point the row handlers at the newest list and `onChange` before any event can fire.
-  useLayoutEffect(() => {
-    latestRef.current = {arrayValue, onChange};
   });
 
-  const handleRemove = useCallback((index: number): void => {
-    const latest = latestRef.current;
-    latest.onChange(latest.arrayValue.filter((_, i) => i !== index));
-  }, []);
+  const handleRemove = useStableCallback((index: number): void => {
+    onChange(arrayValue.filter((_, i) => i !== index));
+  });
 
-  const handleUpdate = useCallback((index: number, itemValue: PrimitiveItem): void => {
-    const latest = latestRef.current;
-    latest.onChange(latest.arrayValue.map((item, i) => (i === index ? itemValue : item)));
-  }, []);
+  const handleUpdate = useStableCallback((index: number, itemValue: PrimitiveItem): void => {
+    onChange(arrayValue.map((item, i) => (i === index ? itemValue : item)));
+  });
 
   const refModel =
     itemType === "objectid" && itemRef && modelConfigs

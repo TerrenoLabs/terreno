@@ -13,6 +13,7 @@ import {
   printDateAndTime,
   Spinner,
   Text,
+  useStableCallback,
   useToast,
 } from "@terreno/ui";
 import type {Href} from "expo-router";
@@ -482,10 +483,9 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   listParamsRef.current = listParams;
   const refreshGenerationRef = useRef(0);
   const [deleteItem] = useDeleteMutation();
-  // The mutation triggers and the toast API are new functions on every render. Row handlers
-  // read them through refs so their identity, and so the memoized row cells, stay stable.
-  const deleteItemRef = useRef(deleteItem);
-  deleteItemRef.current = deleteItem;
+  // The mutation triggers are new functions on every render. Stable wrappers keep the row
+  // handlers' identity, and so the memoized row cells, the same across renders.
+  const stableDeleteItem = useStableCallback(deleteItem);
 
   // Invalidate in-flight Refresh when membership query params change or the table unmounts.
   useEffect(() => {
@@ -494,14 +494,11 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     };
   }, [listParams]);
   const [patchItem] = useUpdateMutation();
-  const patchItemRef = useRef(patchItem);
-  patchItemRef.current = patchItem;
+  const stablePatchItem = useStableCallback(patchItem);
   const [bulkPatch] = useBulkPatchMutation();
-  const bulkPatchRef = useRef(bulkPatch);
-  bulkPatchRef.current = bulkPatch;
+  const stableBulkPatch = useStableCallback(bulkPatch);
   const [enqueueBackground] = useAdminBackgroundTaskMutation(resolvedApiBase);
-  const enqueueBackgroundRef = useRef(enqueueBackground);
-  enqueueBackgroundRef.current = enqueueBackground;
+  const stableEnqueueBackground = useStableCallback(enqueueBackground);
 
   const membershipRows = useMemo((): Array<Record<string, AdminFieldValue>> => {
     const envelope = listData as AdminListEnvelope | undefined;
@@ -728,7 +725,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
 
   const handleDelete = useCallback(async (id: string): Promise<void> => {
     try {
-      await deleteItemRef.current(id).unwrap();
+      await stableDeleteItem(id).unwrap();
     } catch (err) {
       console.error("Failed to delete:", err);
     }
@@ -810,21 +807,19 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
         return;
       }
       if (action.background) {
-        await enqueueBackgroundRef
-          .current({
-            ids,
-            kind: action.id,
-            metadata: {actionId: action.id},
-            resourceRoute: modelConfig.routePath,
-          })
-          .unwrap();
+        await stableEnqueueBackground({
+          ids,
+          kind: action.id,
+          metadata: {actionId: action.id},
+          resourceRoute: modelConfig.routePath,
+        }).unwrap();
         toastRef.current.success("Background task queued");
       } else if (action.patchKeys && action.patchKeys.length > 0) {
         const patch: Record<string, unknown> = {};
         for (const k of action.patchKeys) {
           patch[k] = true;
         }
-        const result = (await bulkPatchRef.current({ids, patch}).unwrap()) as {
+        const result = (await stableBulkPatch({ids, patch}).unwrap()) as {
           failures?: {id: string; title: string}[];
           updated?: number;
         };
@@ -846,7 +841,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   const handleInlineBooleanToggle = useCallback(
     async (rowId: string, fieldKey: string, next: boolean): Promise<void> => {
       try {
-        await patchItemRef.current({body: {[fieldKey]: next}, id: rowId}).unwrap();
+        await stablePatchItem({body: {[fieldKey]: next}, id: rowId}).unwrap();
       } catch (err) {
         toastRef.current.catch(err, "Update failed");
       }

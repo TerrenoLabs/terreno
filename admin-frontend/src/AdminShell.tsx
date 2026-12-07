@@ -6,6 +6,7 @@ import {
   Spinner,
   Text,
   type TextColor,
+  useStableCallback,
   useStoredState,
   useTheme,
 } from "@terreno/ui";
@@ -589,16 +590,15 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   const collapsedSections =
     toggledCollapsedSections ?? storedCollapsedSections ?? NO_COLLAPSED_SECTIONS;
 
-  const toggleSection = useCallback(
-    (sectionId: string): void => {
-      const next = collapsedSections.includes(sectionId)
-        ? collapsedSections.filter((id) => id !== sectionId)
-        : [...collapsedSections, sectionId];
-      setToggledCollapsedSections(next);
-      void setStoredCollapsedSections(next);
-    },
-    [collapsedSections, setStoredCollapsedSections]
-  );
+  // Stable so the memoized sidebar keeps its props: `useStoredState`'s setter is a new function
+  // on every render.
+  const toggleSection = useStableCallback((sectionId: string): void => {
+    const next = collapsedSections.includes(sectionId)
+      ? collapsedSections.filter((id) => id !== sectionId)
+      : [...collapsedSections, sectionId];
+    setToggledCollapsedSections(next);
+    void setStoredCollapsedSections(next);
+  });
 
   const navigate = useCallback(
     (path: string) => {

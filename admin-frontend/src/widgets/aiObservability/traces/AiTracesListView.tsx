@@ -14,16 +14,10 @@ import {
   SelectField,
   Spinner,
   Text,
+  useStableCallback,
 } from "@terreno/ui";
 import {DateTime} from "luxon";
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-} from "react";
+import React, {createContext, useCallback, useContext, useMemo} from "react";
 import {ObservabilityEmptyState, ObservabilityErrorState} from "../shell/ObservabilityStates";
 import {ObservabilityStatusBadge} from "../shell/ObservabilityStatusBadge";
 import {
@@ -493,25 +487,16 @@ export const AiTracesListView: React.FC<AiTracesListViewProps> = ({
     });
   }, [filterValues]);
 
-  // Callers may pass inline handlers; the cells call the newest ones through this ref so the
-  // context value, and with it every name and select cell, stays put.
-  const cellHandlersRef = useRef<TraceCellHandlers>({onOpenTrace, onToggleSelect});
-
-  // Point at the newest handlers after every commit, before any press can fire.
-  useLayoutEffect(() => {
-    cellHandlersRef.current = {onOpenTrace, onToggleSelect};
-  });
-
+  // Callers may pass inline handlers; stable wrappers keep the context value, and with it every
+  // name and select cell, put.
+  const stableOnOpenTrace = useStableCallback(onOpenTrace);
+  const stableOnToggleSelect = useStableCallback(onToggleSelect);
   const cellHandlers = useMemo(
     (): TraceCellHandlers => ({
-      onOpenTrace: (id: string): void => {
-        cellHandlersRef.current.onOpenTrace(id);
-      },
-      onToggleSelect: (id: string): void => {
-        cellHandlersRef.current.onToggleSelect(id);
-      },
+      onOpenTrace: stableOnOpenTrace,
+      onToggleSelect: stableOnToggleSelect,
     }),
-    []
+    [stableOnOpenTrace, stableOnToggleSelect]
   );
 
   const columns = useMemo(() => buildColumns(promptOptions), [promptOptions]);

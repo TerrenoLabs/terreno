@@ -8,6 +8,7 @@ import type {AdminConfigResponse} from "../../src/types";
 
 mock.module("expo-router", () => ({
   router: {push: (): void => {}},
+  usePathname: (): string => "/admin",
 }));
 
 const MODEL_COUNT = 12;

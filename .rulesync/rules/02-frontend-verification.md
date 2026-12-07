@@ -31,6 +31,9 @@ This applies to work in `ui/`, `demo/`, `example-frontend/`, `admin-frontend/`, 
 
 Follow the `verify-ui-changes` skill for package-specific app URLs, credentials, and capture guidance. Delegate GUI work to the `ui-verifier` subagent when available.
 
+Before saving evidence, run the `ui-smell-check` skill on the changed screens and fix or
+justify each smell it finds.
+
 ## Blockers
 
 If environment setup prevents verification, add one `⚠️ Not tested` row naming the

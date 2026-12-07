@@ -395,7 +395,7 @@ export const replyTextOf = async ({
     .join("");
 };
 
-export const API_KEY_MISSING_ERROR = "per-request-api-key-missing";
+const API_KEY_MISSING_ERROR = "per-request-api-key-missing";
 
 interface TurnSettings {
   promptLabel?: string;

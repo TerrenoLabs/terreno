@@ -8,7 +8,7 @@ import type {GptRouteOptions} from "../types";
 import type {AnyHarnessToolDefinition, HarnessConversationToolScope} from "../types/harness";
 import {createAskTools, resolveAskKinds, withoutReservedToolNames} from "./asks";
 
-export const HARNESS_REQUEST_TOOLS_UNSUPPORTED = "harness-request-tools-unsupported";
+const HARNESS_REQUEST_TOOLS_UNSUPPORTED = "harness-request-tools-unsupported";
 
 interface ParseResult {
   data?: unknown;
@@ -140,7 +140,7 @@ export const toHarnessTools = (
  * One client-side harness tool per ask kind: no `execute`, so the call ends the turn until the
  * user answers. A second ask in the same step is answered with `cancel` (`one_ask_at_a_time`).
  */
-export const askHarnessTools = (
+const askHarnessTools = (
   kinds: readonly AskKind[],
   surface: AskSurface = "full"
 ): ReadonlyArray<AnyHarnessToolDefinition> =>
@@ -158,7 +158,7 @@ export const askHarnessTools = (
  * Check the tool options once, when the routes are built. `createRequestTools` takes the HTTP
  * request, which a turn resumed after a crash does not have.
  */
-export const assertHarnessToolOptions = (options: GptRouteOptions): void => {
+const assertHarnessToolOptions = (options: GptRouteOptions): void => {
   if (!options.createRequestTools) {
     return;
   }

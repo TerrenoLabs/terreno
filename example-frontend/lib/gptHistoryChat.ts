@@ -6,7 +6,7 @@ import {askFromHistoryPrompt} from "@/lib/gptAsks";
 import type {GptHistory} from "@/types/gptHistory";
 
 /** The caption under a reply that is a block document, such as "3 components". */
-export const componentCaption = (text: string): string | undefined => {
+const componentCaption = (text: string): string | undefined => {
   const parsed = parseBlocks(text);
   if (!parsed.ok) {
     return undefined;

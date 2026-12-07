@@ -1,8 +1,9 @@
 import {afterEach, describe, expect, it, setSystemTime} from "bun:test";
 
-import {CONVERSATION_API_KEY_TTL, createConversationCredentials} from "./conversationCredentials";
+import {createConversationCredentials} from "./conversationCredentials";
 
-const TTL_MS = CONVERSATION_API_KEY_TTL.toMillis();
+// The 24-hour idle expiry the credentials store documents.
+const TTL_MS = 24 * 60 * 60 * 1000;
 
 describe("conversationCredentials", () => {
   afterEach(() => {

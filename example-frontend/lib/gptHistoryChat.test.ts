@@ -2,7 +2,7 @@ import {describe, expect, it} from "bun:test";
 
 import type {GptHistory} from "@/types/gptHistory";
 
-import {componentCaption, mapHistoryToChat, mapViewToChat} from "./gptHistoryChat";
+import {mapHistoryToChat, mapViewToChat} from "./gptHistoryChat";
 
 const historyWith = (prompts: GptHistory["prompts"]): GptHistory =>
   ({
@@ -48,16 +48,19 @@ describe("mapHistoryToChat", () => {
   });
 });
 
-describe("componentCaption", () => {
+describe("block captions on assistant replies", () => {
+  const captionOf = (text: string): string | undefined =>
+    mapHistoryToChat(historyWith([{text, type: "assistant"}])).prompts[0]?.blockNote;
+
   it("counts the blocks of a block document", () => {
-    expect(componentCaption("v: 1\nblocks:\n  - type: divider\n")).toBe("1 component");
+    expect(captionOf("v: 1\nblocks:\n  - type: divider\n")).toBe("1 component");
     expect(
-      componentCaption("v: 1\nblocks:\n  - type: divider\n  - type: divider\n  - type: divider\n")
+      captionOf("v: 1\nblocks:\n  - type: divider\n  - type: divider\n  - type: divider\n")
     ).toBe("3 components");
   });
 
   it("gives no caption for plain text", () => {
-    expect(componentCaption("Lisbon and Porto.")).toBeUndefined();
+    expect(captionOf("Lisbon and Porto.")).toBeUndefined();
   });
 });
 

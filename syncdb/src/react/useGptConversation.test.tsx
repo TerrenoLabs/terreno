@@ -11,6 +11,7 @@ interface FetchCall {
   body: Record<string, unknown> | undefined;
   headers: Record<string, string>;
   method: string;
+  signalAborted: boolean | undefined;
   url: string;
 }
 
@@ -90,6 +91,7 @@ const installFetch = (): void => {
       body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
       headers,
       method: init?.method ?? "GET",
+      signalAborted: init?.signal?.aborted,
       url: String(input),
     });
     const next = responses.shift();
@@ -332,6 +334,40 @@ describe("useGptConversation", () => {
     expect(result.current.error).toBeUndefined();
   }, 8000);
 
+  it("reconnects when the connection errors mid-stream, such as going offline", async () => {
+    let failRead: ((reason: unknown) => void) | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(encoder.encode(frame({text: "part"}, 3)));
+        failRead = (reason) => controller.error(reason);
+      },
+    });
+    const second = openStream();
+    responses.push(
+      {response: new Response(body, {headers: {"content-type": "text/event-stream"}, status: 200})},
+      second
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "long"});
+    });
+    await waitFor(() => expect(result.current.view?.streaming?.text).toBe("part"));
+    await act(async () => {
+      failRead?.(new TypeError("network error"));
+    });
+
+    await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+    expect(calls[1].headers["last-event-id"]).toBe("3");
+    await act(async () => {
+      second.handle?.push(frame({text: "ial"}, 4));
+      second.handle?.push(frame({done: true}, 5));
+      second.handle?.close();
+    });
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(result.current.error).toBeUndefined();
+  }, 8000);
+
   it("does not reconnect on 401 and sets error", async () => {
     responses.push(jsonResponse(401, {title: "Unauthorized"}));
     const {result} = renderConversation();
@@ -445,6 +481,22 @@ describe("useGptConversation", () => {
     expect(calls[0].headers["x-terreno-chat-view"]).toBe("1");
     await waitFor(() => expect(result.current.isStreaming).toBe(false));
     expect(result.current.view?.messages.at(-1)?.text).toBe("Back");
+  });
+
+  it("reconnect() after reset() fetches with a live signal and shows the reply", async () => {
+    responses.push(fixedStream([frame({text: "Late"}, 1), frame({done: true}, 2)]));
+    const {result} = renderConversation();
+
+    await act(async () => {
+      result.current.reset("h1");
+    });
+    await act(async () => {
+      await result.current.reconnect();
+    });
+
+    expect(calls[0].signalAborted).toBe(false);
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(result.current.view?.messages.at(-1)?.text).toBe("Late");
   });
 
   it("closes the reader on unmount and does not reconnect", async () => {

@@ -22,6 +22,7 @@
     "@terreno/admin-backend": "workspace:*",
     "@terreno/api": "workspace:*",
     "@terreno/jobs": "workspace:*",
+    "@terreno/syncdb": "workspace:*",
     "@terreno/test": "workspace:*",
     "@types/bun": "catalog:",
     "@types/express": "catalog:",
@@ -47,12 +48,6 @@
       "import": "./dist/aiAdminApp.js",
       "require": "./dist/aiAdminApp.js",
       "types": "./dist/aiAdminApp.d.ts"
-    },
-    "./migrations/gptHistoryToHarness": {
-      "default": "./dist/migrations/gptHistoryToHarness.js",
-      "import": "./dist/migrations/gptHistoryToHarness.js",
-      "require": "./dist/migrations/gptHistoryToHarness.js",
-      "types": "./dist/migrations/gptHistoryToHarness.d.ts"
     },
     "./harness": {
       "default": "./dist/harness/harness.js",
@@ -89,6 +84,12 @@
       "import": "./dist/harness/runners/jobsRunner.js",
       "require": "./dist/harness/runners/jobsRunner.js",
       "types": "./dist/harness/runners/jobsRunner.d.ts"
+    },
+    "./migrations/gptHistoryToHarness": {
+      "default": "./dist/migrations/gptHistoryToHarness.js",
+      "import": "./dist/migrations/gptHistoryToHarness.js",
+      "require": "./dist/migrations/gptHistoryToHarness.js",
+      "types": "./dist/migrations/gptHistoryToHarness.d.ts"
     },
     "./observability/localPlugin": {
       "default": "./dist/observability/local/localPlugin.js",
@@ -129,6 +130,7 @@
     "@ai-sdk/google-vertex": "^4.0.199",
     "@terreno/api": "workspace:*",
     "@terreno/jobs": "workspace:*",
+    "@terreno/syncdb": "workspace:*",
     "mongoose": "^8.0.0 || ^9.0.0"
   },
   "peerDependenciesMeta": {

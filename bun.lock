@@ -157,6 +157,7 @@
         "@terreno/admin-backend": "workspace:*",
         "@terreno/api": "workspace:*",
         "@terreno/jobs": "workspace:*",
+        "@terreno/syncdb": "workspace:*",
         "@terreno/test": "workspace:*",
         "@types/bun": "catalog:",
         "@types/express": "catalog:",
@@ -174,6 +175,7 @@
         "@ai-sdk/google-vertex": "^4.0.199",
         "@terreno/api": "workspace:*",
         "@terreno/jobs": "workspace:*",
+        "@terreno/syncdb": "workspace:*",
         "mongoose": "^8.0.0 || ^9.0.0",
       },
       "optionalPeers": [

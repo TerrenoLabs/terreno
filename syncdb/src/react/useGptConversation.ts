@@ -441,7 +441,10 @@ export const useGptConversation = (
 
   /** Runs a request, then resumes the history stream until `done`. */
   const run = useCallback(
-    async (start: () => Promise<Response>, startedWithPost: boolean): Promise<void> => {
+    async (
+      start: (signal: AbortSignal) => Promise<Response>,
+      startedWithPost: boolean
+    ): Promise<void> => {
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -457,7 +460,7 @@ export const useGptConversation = (
       let attempts = 0;
       let isDone = false;
       try {
-        let response = await start();
+        let response = await start(controller.signal);
         for (;;) {
           if (!response.ok) {
             if (response.status === 404 && !startedWithPost && attempts === 0) {
@@ -479,7 +482,16 @@ export const useGptConversation = (
             throw new GptConversationError(failure);
           }
           state.progressed = false;
-          isDone = await consume(response, controller.signal, state);
+          try {
+            isDone = await consume(response, controller.signal, state);
+          } catch (readError) {
+            // A connection that errors mid-stream (offline, reset) is a drop to resume, like a
+            // clean close before `done`; the reconnect budget below decides when to give up.
+            if (!isCurrent()) {
+              return;
+            }
+            console.debug("Chat stream read failed; resuming", readError);
+          }
           if (isDone || !isCurrent()) {
             return;
           }
@@ -536,13 +548,14 @@ export const useGptConversation = (
   );
 
   const postPrompt = useCallback(
-    (body: Record<string, unknown>) => async (): Promise<Response> =>
-      fetch(`${baseUrl}/gpt/prompt`, {
-        body: JSON.stringify({...extraRef.current.body, ...body}),
-        headers: await buildHeaders({"Content-Type": "application/json"}),
-        method: "POST",
-        signal: controllerRef.current?.signal,
-      }),
+    (body: Record<string, unknown>) =>
+      async (signal: AbortSignal): Promise<Response> =>
+        fetch(`${baseUrl}/gpt/prompt`, {
+          body: JSON.stringify({...extraRef.current.body, ...body}),
+          headers: await buildHeaders({"Content-Type": "application/json"}),
+          method: "POST",
+          signal,
+        }),
     [baseUrl, buildHeaders]
   );
 
@@ -595,11 +608,11 @@ export const useGptConversation = (
       return;
     }
     await run(
-      async () =>
+      async (signal) =>
         fetch(`${baseUrl}/gpt/histories/${id}/stream`, {
           headers: await buildHeaders(),
           method: "GET",
-          signal: controllerRef.current?.signal,
+          signal,
         }),
       false
     );

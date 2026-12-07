@@ -5,17 +5,11 @@ import type {AskSubmission, GPTChatMessage, SelectedFile} from "@terreno/ui";
 import type {GptHistory} from "@/types/gptHistory";
 
 import {
-  answerHistoryId,
   askErrorsFromBody,
   askFromHistoryPrompt,
-  askMessage,
   createAskFilesResolver,
   createAskFileUploader,
   errorDetailFromBody,
-  withInterruptedReply,
-  withoutEmptyAssistant,
-  withResolvedAsk,
-  withToolResult,
 } from "./gptAsks";
 
 const PLAN_INPUT = {
@@ -116,73 +110,6 @@ describe("askFromHistoryPrompt", () => {
   });
 });
 
-describe("askMessage", () => {
-  it("makes a tool-call message that holds the pending ask", () => {
-    const message = askMessage({
-      input: PLAN_INPUT,
-      kind: "choice",
-      simple: PLAN_CARD,
-      toolCallId: "call_plan",
-    });
-
-    expect(message).toMatchObject({
-      ask: {input: PLAN_INPUT, kind: "choice", simple: PLAN_CARD, status: "pending"},
-      content: "Tool call: ask_choice",
-      role: "tool-call",
-      toolCall: {args: PLAN_INPUT, toolCallId: "call_plan", toolName: "ask_choice"},
-    });
-  });
-});
-
-describe("withResolvedAsk", () => {
-  const userMessage: GPTChatMessage = {content: "Help me pick a plan", role: "user"};
-  const pendingMessage = askMessage({input: PLAN_INPUT, kind: "choice", toolCallId: "call_plan"});
-
-  it("marks the answered ask and adds its result row right after it", () => {
-    const messages = withResolvedAsk({
-      action: "accept",
-      messages: [userMessage, pendingMessage],
-      submitted: TEAM_ANSWER,
-      toolCallId: "call_plan",
-    });
-
-    expect(messages.map((message) => message.role)).toEqual(["user", "tool-call", "tool-result"]);
-    expect(messages[1]?.ask).toMatchObject({response: TEAM_ANSWER.response, status: "answered"});
-    expect(messages[2]).toEqual({
-      content: "Tool result: ask_choice",
-      role: "tool-result",
-      toolResult: {result: TEAM_ANSWER.response, toolCallId: "call_plan", toolName: "ask_choice"},
-    });
-  });
-
-  it("records the cancel for a message sent instead, before that message", () => {
-    const nextMessage: GPTChatMessage = {content: "Never mind", role: "user"};
-    const cancel = {action: "cancel", reason: "user_sent_message"};
-
-    const messages = withResolvedAsk({
-      action: "cancel",
-      messages: [userMessage, pendingMessage, nextMessage],
-      toolCallId: "call_plan",
-    });
-
-    expect(messages.map((message) => message.role)).toEqual([
-      "user",
-      "tool-call",
-      "tool-result",
-      "user",
-    ]);
-    expect(messages[1]?.ask).toMatchObject({response: cancel, status: "cancelled"});
-    expect(messages[2]?.toolResult?.result).toEqual(cancel);
-    expect(messages[3]).toBe(nextMessage);
-  });
-
-  it("leaves the transcript alone when the ask is not in it", () => {
-    const messages = [userMessage];
-
-    expect(withResolvedAsk({action: "accept", messages, toolCallId: "call_other"})).toBe(messages);
-  });
-});
-
 describe("askErrorsFromBody", () => {
   it("returns the fields of a 400 answer response", () => {
     const fields = [
@@ -203,154 +130,6 @@ describe("askErrorsFromBody", () => {
     expect(askErrorsFromBody({title: "Invalid askResponse"})).toBeUndefined();
     expect(askErrorsFromBody({fields: []})).toBeUndefined();
     expect(askErrorsFromBody("Bad request")).toBeUndefined();
-  });
-});
-
-describe("withoutEmptyAssistant", () => {
-  it("drops an assistant row with no text and no attachments", () => {
-    const messages: GPTChatMessage[] = [HELLO_MESSAGE, {content: "", role: "assistant"}];
-
-    expect(withoutEmptyAssistant(messages)).toEqual([HELLO_MESSAGE]);
-  });
-
-  it("keeps an assistant row that holds only an image or a file", () => {
-    const imageReply: GPTChatMessage = {
-      content: "",
-      contentParts: [{mimeType: "image/png", type: "image", url: "data:image/png;base64,AAAA"}],
-      role: "assistant",
-    };
-    const fileReply: GPTChatMessage = {
-      content: "",
-      contentParts: [
-        {filename: "plan.pdf", mimeType: "application/pdf", type: "file", url: "data:,"},
-      ],
-      role: "assistant",
-    };
-
-    expect(withoutEmptyAssistant([HELLO_MESSAGE, imageReply, fileReply])).toEqual([
-      HELLO_MESSAGE,
-      imageReply,
-      fileReply,
-    ]);
-  });
-
-  it("keeps an empty reply the user stopped, so its Stopped caption stays", () => {
-    const stopped: GPTChatMessage = {content: "", isInterrupted: true, role: "assistant"};
-
-    expect(withoutEmptyAssistant([HELLO_MESSAGE, stopped])).toEqual([HELLO_MESSAGE, stopped]);
-  });
-});
-
-describe("withInterruptedReply", () => {
-  it("marks the reply that was streaming as stopped, keeping its text", () => {
-    const partial: GPTChatMessage = {content: "Here are three", role: "assistant"};
-
-    expect(withInterruptedReply([HELLO_MESSAGE, partial])).toEqual([
-      HELLO_MESSAGE,
-      {content: "Here are three", isInterrupted: true, role: "assistant"},
-    ]);
-  });
-
-  it("adds an empty stopped reply when no text had arrived yet", () => {
-    expect(withInterruptedReply([HELLO_MESSAGE])).toEqual([
-      HELLO_MESSAGE,
-      {content: "", isInterrupted: true, role: "assistant"},
-    ]);
-  });
-
-  it("adds a stopped reply after a tool call that has no reply row yet", () => {
-    const toolCall: GPTChatMessage = {
-      content: "Tool call: lookup",
-      role: "tool-call",
-      toolCall: {args: {}, toolCallId: "call_1", toolName: "lookup"},
-    };
-
-    expect(withInterruptedReply([HELLO_MESSAGE, toolCall])).toEqual([
-      HELLO_MESSAGE,
-      toolCall,
-      {content: "", isInterrupted: true, role: "assistant"},
-    ]);
-  });
-});
-
-describe("withToolResult", () => {
-  const DELETE_RESULT = {
-    result: {deleted: 2, titles: ["Buy milk", "File taxes"]},
-    toolCallId: "call_delete",
-    toolName: "deleteCompletedTodos",
-  };
-  const DELETE_RESULT_MESSAGE: GPTChatMessage = {
-    content: "Tool result: deleteCompletedTodos",
-    role: "tool-result",
-    toolResult: DELETE_RESULT,
-  };
-  const DELETE_CALL_MESSAGE: GPTChatMessage = {
-    content: "Tool call: deleteCompletedTodos",
-    role: "tool-call",
-    toolCall: {args: {}, toolCallId: "call_delete", toolName: "deleteCompletedTodos"},
-  };
-
-  it("puts the result before the empty reply its tool call opened", () => {
-    const messages: GPTChatMessage[] = [
-      HELLO_MESSAGE,
-      DELETE_CALL_MESSAGE,
-      {content: "", role: "assistant"},
-    ];
-
-    expect(withToolResult({messages, toolResult: DELETE_RESULT})).toEqual([
-      HELLO_MESSAGE,
-      DELETE_CALL_MESSAGE,
-      DELETE_RESULT_MESSAGE,
-      {content: "", role: "assistant"},
-    ]);
-  });
-
-  it("adds the result of a tool an answered approval ran, which streams no tool call", () => {
-    const approvalAsk = askMessage({
-      input: {prompt: "Delete all of your completed todos?"},
-      kind: "confirm",
-      toolCallId: "call_approval",
-    });
-    const messages = withResolvedAsk({
-      action: "accept",
-      messages: [HELLO_MESSAGE, approvalAsk],
-      toolCallId: "call_approval",
-    });
-
-    expect(withToolResult({messages, toolResult: DELETE_RESULT})).toEqual([
-      ...messages,
-      DELETE_RESULT_MESSAGE,
-    ]);
-  });
-
-  it("adds the result after a reply that already has text", () => {
-    const reply: GPTChatMessage = {content: "Deleting them now.", role: "assistant"};
-
-    expect(withToolResult({messages: [HELLO_MESSAGE, reply], toolResult: DELETE_RESULT})).toEqual([
-      HELLO_MESSAGE,
-      reply,
-      DELETE_RESULT_MESSAGE,
-    ]);
-  });
-});
-
-describe("answerHistoryId", () => {
-  it("answers in the conversation the ask's event named, before {done} opens it", () => {
-    const askHistoryIds = new Map([["call_plan", "history-new"]]);
-
-    expect(
-      answerHistoryId({askHistoryIds, currentHistoryId: undefined, toolCallId: "call_plan"})
-    ).toBe("history-new");
-  });
-
-  it("answers in the open conversation for an ask loaded from a saved history", () => {
-    expect(
-      answerHistoryId({
-        askHistoryIds: new Map(),
-        currentHistoryId: "history-open",
-        toolCallId: "call_plan",
-      })
-    ).toBe("history-open");
   });
 });
 

@@ -872,6 +872,9 @@ Why: [Durable agent harness](../explanation/durable-agent-harness.md).
 steering (`interrupt`, queueing, `POST /gpt/histories/:id/abort`), and resume from any instance by
 `Last-Event-ID`. `createRequestTools` is not supported there; use `createConversationTools`.
 API: [Chat on the harness](ai-harness.md#chat-on-the-harness).
+The chat view reducer (`createGptChatView`, `reduceGptChatView`, `viewEventOfFrame`) and
+`finalizeInterruptedTurn` (closes the reply a steered turn stopped) are exported from `@terreno/ai`
+for hosts that build their own chat view or steering.
 Move existing chats: [Run MongoDB migrations](../how-to/run-mongodb-migrations.md#move-gpt-histories-to-the-durable-harness).
 How-to: [Build a durable workflow](../how-to/build-a-durable-workflow.md),
 [Ship a new task version](../how-to/ship-a-new-task-version.md).

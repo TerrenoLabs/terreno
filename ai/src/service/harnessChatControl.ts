@@ -25,11 +25,11 @@ type Harness = NonNullable<GptRouteOptions["harness"]>;
 const DEFAULT_INTERRUPT_WAIT = Duration.fromObject({seconds: 10});
 const QUEUE_POLL_INTERVAL = Duration.fromObject({milliseconds: 40});
 
-export const INTERRUPT_REASON = "interrupted";
+const INTERRUPT_REASON = "interrupted";
 
 export type AbortScope = "all" | "foreground";
 
-export const CONVERSATION_IDLE_ERROR = "harness-conversation-idle";
+const CONVERSATION_IDLE_ERROR = "harness-conversation-idle";
 
 const sleep = (duration: Duration): Promise<void> =>
   new Promise((resolve) => {

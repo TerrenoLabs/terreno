@@ -280,17 +280,16 @@ system prompt that asks add tells it how. See [Enable asks](../reference/agent-u
 ```typescript
 if (data.ask) {
   askHistoryIdsRef.current.set(data.ask.toolCallId, data.historyId);
-  setCurrentMessages((prev) => [...withoutEmptyAssistant(prev), askMessage(data.ask)]);
+  // Append a tool-call message holding the pending ask (kind, input, simple, status "pending").
 } else if (data.askResolved) {
-  const {action, toolCallId} = data.askResolved;
-  setCurrentMessages((prev) => withResolvedAsk({action, messages: prev, submitted, toolCallId}));
+  // Mark that ask answered (cancelled for "cancel"), set its response, and insert its result row.
 }
 ```
 
-Copy `askMessage`, `withResolvedAsk`, `withoutEmptyAssistant`, and `answerHistoryId` from
-`example-frontend/lib/gptAsks.ts`. `submitted` is the answer this turn sent, so the summary can
-name the chosen option. `withoutEmptyAssistant` drops the empty assistant placeholder but keeps a
-reply that holds only an image or a file. `askHistoryIdsRef` is a `useRef(new Map<string, string>())`.
+`example-frontend` no longer maps these events by hand: `useGptConversation` from
+`@terreno/syncdb/react` applies them and returns a ready view, and `askFromHistoryPrompt` in
+`example-frontend/lib/gptAsks.ts` restores asks from saved rows. `askHistoryIdsRef` is a
+`useRef(new Map<string, string>())` that remembers the conversation each ask named.
 
 Insert the `tool-result` message even though `GPTChat` hides it. The server stores the ask and its
 answer as two rows, and ratings are sent by message index.
@@ -715,7 +714,7 @@ in `@terreno/ui` draws the same card in React Native ([props](../reference/ui.md
 | Test | Covers |
 | --- | --- |
 | `example-frontend/e2e/ai-chat.spec.ts` | Against a mocked stream: a quick-reply answer, a radio answer after a rejected one, an answer another tab sent first, a turn that streams only `{done}`, a message that goes through after another tab answered the ask, an ask on a new chat answered before `{done}`, the result card of a tool an approval ran shown live, and a receipt sent as data URLs after a rejected answer and as uploads |
-| `example-frontend/lib/gptAsks.test.ts` | Stream events and saved rows mapped to messages, tool results placed with and without a streamed tool call, image-only replies kept, the conversation an answer goes to, and the upload resolver with its data URL fallback |
+| `example-frontend/lib/gptAsks.test.ts` | Saved rows mapped to asks, answer error fields, and the upload resolver with its data URL fallback |
 | `example-backend/src/api/demoAgent.test.ts` | The demo agent's ask, answers, and replies on both surfaces, a plan ask answered over HTTP with a button of its simple card, an announcement draft edited in chat and approved as is with its card's Approve draft button, and a receipt upload rejected for a wrong file and then named file by file |
 | `ai/src/routes/gptApprovals.test.ts` | Approval asks: the pause without running the tool, the host and default approval inputs, the compact surface, approve running the tool once, deny, decline, and cancel never running it, a prompt that cancels it, extra approvals denied with `one_ask_at_a_time`, `turn` buttons, and crafted answers refused |
 | `example-backend/src/api/todoTools.test.ts`, `demoAgent.test.ts` (cleanup) | `deleteCompletedTodos` soft-deletes only the caller's completed todos, and the demo agent's approval flow over `/gpt/prompt` and `turn` |

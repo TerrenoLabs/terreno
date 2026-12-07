@@ -17,87 +17,12 @@ type AskFileRef = Awaited<ReturnType<AskFilesResolver>>[number];
 type HistoryPrompt = GptHistory["prompts"][number];
 
 /** The `{ask}` event the server streams when the model asks the user a question. */
-export interface AskStreamEvent {
+interface AskStreamEvent {
   input: Record<string, unknown>;
   kind: ChatAsk["kind"];
   simple?: Record<string, unknown>;
   toolCallId: string;
 }
-
-/**
- * The transcript without assistant rows that hold nothing to show. A row with only an image or a
- * file is kept: its text is empty but its attachments are the reply. A reply the user stopped is
- * kept even when empty, so its "Stopped" caption stays.
- */
-export const withoutEmptyAssistant = (messages: GPTChatMessage[]): GPTChatMessage[] =>
-  messages.filter(
-    (message) =>
-      message.role !== "assistant" ||
-      Boolean(message.content) ||
-      Boolean(message.isInterrupted) ||
-      (message.contentParts?.length ?? 0) > 0
-  );
-
-/**
- * Marks the reply that was streaming as stopped (Send now). When no reply row exists yet, because
- * no text had arrived, an empty stopped reply is added so the transcript matches the stored rows.
- */
-export const withInterruptedReply = (messages: GPTChatMessage[]): GPTChatMessage[] => {
-  const last = messages[messages.length - 1];
-  if (last?.role === "assistant") {
-    return [...messages.slice(0, -1), {...last, isInterrupted: true}];
-  }
-  return [...messages, {content: "", isInterrupted: true, role: "assistant"}];
-};
-
-/**
- * Applies a `{toolResult}` event. A tool call opens an empty reply for the text that follows its
- * result, so the result goes before that reply. A tool run by an answered approval streams no tool
- * call, so its result goes last, after the ask's own result row, as the server saves it.
- */
-export const withToolResult = ({
-  messages,
-  toolResult,
-}: {
-  messages: GPTChatMessage[];
-  toolResult: NonNullable<GPTChatMessage["toolResult"]>;
-}): GPTChatMessage[] => {
-  const resultMessage: GPTChatMessage = {
-    content: `Tool result: ${toolResult.toolName}`,
-    role: "tool-result",
-    toolResult,
-  };
-  const last = messages.at(-1);
-  if (last && withoutEmptyAssistant([last]).length === 0) {
-    return [...messages.slice(0, -1), resultMessage, last];
-  }
-  return [...messages, resultMessage];
-};
-
-/**
- * The conversation an answer goes to: the one the ask's `{ask}` event named, so an ask on a new
- * chat can be answered before `{done}` opens it, else the open conversation.
- */
-export const answerHistoryId = ({
-  askHistoryIds,
-  currentHistoryId,
-  toolCallId,
-}: {
-  askHistoryIds: ReadonlyMap<string, string>;
-  currentHistoryId: string | undefined;
-  toolCallId: string;
-}): string | undefined => askHistoryIds.get(toolCallId) ?? currentHistoryId;
-
-/** The `{askResolved}` event that starts a turn which answered or cancelled an ask. */
-export interface AskResolvedStreamEvent {
-  action: AskResponse["action"];
-  toolCallId: string;
-}
-
-/** What the server records for a pending ask when the user sends a message instead of answering. */
-const CANCELLED_BY_MESSAGE: AskResponse = {action: "cancel", reason: "user_sent_message"};
-
-const askToolName = (kind: ChatAsk["kind"]): string => `ask_${kind}`;
 
 /**
  * The server validates an ask's input and card before storing or streaming them, and `AskCard`
@@ -138,70 +63,6 @@ export const askFromHistoryPrompt = ({
     status,
     toolCallId: prompt.toolCallId,
   });
-};
-
-/** The transcript message for a streamed `{ask}`: a tool-call row holding the pending ask. */
-export const askMessage = (event: AskStreamEvent): GPTChatMessage => {
-  const toolName = askToolName(event.kind);
-  return {
-    ask: toChatAsk({...event, status: "pending"}),
-    content: `Tool call: ${toolName}`,
-    role: "tool-call",
-    toolCall: {args: event.input, toolCallId: event.toolCallId, toolName},
-  };
-};
-
-const resolvedResponse = ({
-  action,
-  submitted,
-  toolCallId,
-}: AskResolvedStreamEvent & {submitted?: AskSubmission}): AskResponse | undefined => {
-  if (submitted?.toolCallId === toolCallId) {
-    return submitted.response;
-  }
-  if (action === "cancel") {
-    return CANCELLED_BY_MESSAGE;
-  }
-  return undefined;
-};
-
-/**
- * Applies an `{askResolved}` event: marks the ask answered or cancelled and adds its result row
- * right after it, as the server saves them, so message indexes keep matching history rows (ratings
- * are sent by index). `submitted` is the answer this client sent, when the turn is an answer.
- */
-export const withResolvedAsk = ({
-  action,
-  messages,
-  submitted,
-  toolCallId,
-}: AskResolvedStreamEvent & {
-  messages: GPTChatMessage[];
-  submitted?: AskSubmission;
-}): GPTChatMessage[] => {
-  const index = messages.findIndex((message) => message.ask?.toolCallId === toolCallId);
-  const resolvedMessage = messages[index];
-  if (!resolvedMessage?.ask) {
-    return messages;
-  }
-  const response = resolvedResponse({action, submitted, toolCallId});
-  const toolName = askToolName(resolvedMessage.ask.kind);
-  const ask: ChatAsk = {
-    ...resolvedMessage.ask,
-    status: action === "cancel" ? "cancelled" : "answered",
-    ...(response ? {response} : {}),
-  };
-  const resultMessage: GPTChatMessage = {
-    content: `Tool result: ${toolName}`,
-    role: "tool-result",
-    toolResult: {result: response ?? {action}, toolCallId, toolName},
-  };
-  return [
-    ...messages.slice(0, index),
-    {...resolvedMessage, ask},
-    resultMessage,
-    ...messages.slice(index + 1),
-  ];
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

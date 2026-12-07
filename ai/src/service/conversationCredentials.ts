@@ -1,7 +1,7 @@
 import {DateTime, Duration} from "luxon";
 
 /** How long a key stays after its last use. */
-export const CONVERSATION_API_KEY_TTL = Duration.fromObject({hours: 24});
+const CONVERSATION_API_KEY_TTL = Duration.fromObject({hours: 24});
 
 /**
  * Per-request API keys (`x-ai-api-key`) held in this process only, by conversation id. A key is

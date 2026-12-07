@@ -137,7 +137,7 @@ export const viewEventOfFrame = (frame: Record<string, unknown>): GptChatViewEve
 };
 
 /** The projected transcript rows of a history. */
-export const loadViewMessages = async (
+const loadViewMessages = async (
   historyId: mongoose.Types.ObjectId
 ): Promise<GptHistoryPrompt[]> => {
   const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
@@ -145,7 +145,7 @@ export const loadViewMessages = async (
 };
 
 /** How many submissions wait behind the running turn. */
-export const loadQueuedCount = async (conversationId: mongoose.Types.ObjectId): Promise<number> => {
+const loadQueuedCount = async (conversationId: mongoose.Types.ObjectId): Promise<number> => {
   const conversation = await registerHarnessConversation()
     .findById(conversationId)
     .select({queued: 1})

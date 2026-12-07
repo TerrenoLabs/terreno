@@ -28,6 +28,8 @@ Terreno's feature-flag plugin opens a change stream on startup. Without a replic
 [feature-flags] FeatureFlag.watch() failed — live updates require MongoDB as a replica set (even single-node).
 ```
 
+When `SyncApp` or `RealtimeApp` is registered and the connected server is not a replica set, `TerrenoApp` logs one `error` (`MongoDB at <host:port> is a standalone server, but sync and realtime need a replica set...`) and keeps starting. Call `describeMongoConnectionFailure` from your own connect code to explain a failed connection (wrong replica set name, nothing listening).
+
 Use [MongoDB Atlas](https://www.mongodb.com/atlas) or a single-node replica set for development.
 
 **3 — Short-lived serverless timeouts**

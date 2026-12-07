@@ -110,36 +110,24 @@ Generated `@terreno/*` dependencies pin to `^<create-terreno-app version>` at sc
 
 `bun run sdk` runs the `api-sdk` script: `terreno-syncdb-codegen --schema $OPENAPI_URL --api-out ./store/apiSdk.ts` (default schema `http://localhost:4000/openapi.json`). Never edit `apiSdk.ts` by hand.
 
-## 2. Install dependencies
+## 2. Start the app
+
+`create-terreno-app` already ran `bun install` in the app root, `backend/` and `frontend/`. (With `--no-install` it skips that; run the three installs yourself.) From the app root:
 
 ```bash
 cd my-app
-(cd backend && bun install)
-(cd frontend && bun install)
+bun run dev
 ```
 
-## 3. Start MongoDB (replica set)
+`bun run dev` is `terreno dev`: it starts a local MongoDB replica set (sync and realtime need one; see the [deployment baseline](../explanation/deployment-baseline.md)), seeds the logins, then runs the API on port `4000` and the web UI on port `8082`. Data lives in `.terreno/dev/mongo`, which is git-ignored.
 
-Sync and realtime require a replica set (even a single-node dev set). See the [deployment baseline](../explanation/deployment-baseline.md).
+Health check: `curl http://localhost:4000/health` → `"healthy":true`.
 
-From the generated app root, run this local single-node example after `mongod` is available:
+The scaffold sets `MONGO_URI` in `backend/.env` to `mongodb://127.0.0.1:27017/<app_name>?replicaSet=rs0` (hyphens in `appName` become underscores in the database name). To use your own MongoDB, set `MONGO_URI` there and run `(cd backend && bun run seed && bun run dev)` and `(cd frontend && bun run web)` yourself. Copy from `backend/.env.example` when you need production values.
 
-```bash
-mkdir -p .devdata/mongo
-mongod --replSet rs0 --port 27017 --bind_ip 127.0.0.1 --dbpath .devdata/mongo &
-# Initiate once (use node for the driver command if bun errors on bson):
-node -e 'import("mongodb").then(async ({MongoClient})=>{const c=new MongoClient("mongodb://127.0.0.1:27017/?directConnection=true");await c.connect();await c.db("admin").command({replSetInitiate:{_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]}}).catch(()=>{});await c.close();})'
-```
+## 3. Seed login users
 
-The scaffold sets `MONGO_URI` in `backend/.env` to `mongodb://127.0.0.1:27017/<app_name>?replicaSet=rs0` (hyphens in `appName` become underscores in the database name). Copy from `backend/.env.example` when you need production values.
-
-## 4. Seed login users
-
-With MongoDB running as a replica set:
-
-```bash
-(cd backend && bun run seed)
-```
+`bun run dev` seeds these for you. To seed again by hand with MongoDB running as a replica set, run `bun run seed` in the app root.
 
 Creates:
 
@@ -150,22 +138,9 @@ Creates:
 
 Seed behavior and flags: [Seed a database](seed-a-database.md). Better Auth setup: [Configure Better Auth](configure-better-auth.md).
 
-## 5. Run the stack
+## 4. Regenerate the API hooks
 
-Terminal 1 — API (default port `4000`):
-
-```bash
-(cd backend && bun run dev)
-```
-
-Health check: `curl http://localhost:4000/health` → `"healthy":true`.
-
-Terminal 2 — web UI (port `8082`):
-
-```bash
-(cd frontend && bun run sdk)   # after backend is up; regenerates store/apiSdk.ts
-(cd frontend && bun run web)
-```
+After backend route changes, with the backend running: `bun run sdk` in the app root regenerates `frontend/store/apiSdk.ts`.
 
 Open `http://localhost:8082` and sign in as `test@example.com` / `testpassword123`.
 

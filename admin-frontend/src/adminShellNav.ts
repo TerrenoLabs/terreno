@@ -11,12 +11,15 @@ export interface AdminSidebarGroup {
   models: AdminModelConfig[];
 }
 
+/** Sidebar heading for models that set no `admin.group`; it sorts after every named group. */
+export const UNGROUPED_MODELS_GROUP = "Models";
+
 const sortSidebarGroupKeys = (keys: string[]): string[] => {
   return [...keys].sort((a, b) => {
-    if (a === "General") {
+    if (a === UNGROUPED_MODELS_GROUP) {
       return 1;
     }
-    if (b === "General") {
+    if (b === UNGROUPED_MODELS_GROUP) {
       return -1;
     }
     return a.localeCompare(b);
@@ -25,7 +28,7 @@ const sortSidebarGroupKeys = (keys: string[]): string[] => {
 
 /**
  * Groups admin models by {@link AdminModelConfig.group} for sidebar navigation.
- * Models without a group go under "General", which is sorted last.
+ * Models without a group go under "Models" ({@link UNGROUPED_MODELS_GROUP}), which is sorted last.
  */
 export const groupAdminModelsByGroup = (models: AdminModelConfig[]): AdminModelGroup[] => {
   if (!Array.isArray(models)) {
@@ -33,7 +36,7 @@ export const groupAdminModelsByGroup = (models: AdminModelConfig[]): AdminModelG
   }
   const map = new Map<string, AdminModelConfig[]>();
   for (const model of models) {
-    const group = model.group?.trim() || "General";
+    const group = model.group?.trim() || UNGROUPED_MODELS_GROUP;
     const list = map.get(group);
     if (list) {
       list.push(model);
@@ -65,11 +68,13 @@ export const buildAdminSidebarGroups = ({
     groupNames.add(group);
   }
   for (const screen of groupedScreens) {
-    groupNames.add(screen.group?.trim() ?? "General");
+    groupNames.add(screen.group?.trim() ?? UNGROUPED_MODELS_GROUP);
   }
 
   const groups = sortSidebarGroupKeys([...groupNames]).map((group) => ({
-    customScreens: groupedScreens.filter((screen) => (screen.group?.trim() || "General") === group),
+    customScreens: groupedScreens.filter(
+      (screen) => (screen.group?.trim() || UNGROUPED_MODELS_GROUP) === group
+    ),
     group,
     models: modelGroups.find((entry) => entry.group === group)?.models ?? [],
   }));

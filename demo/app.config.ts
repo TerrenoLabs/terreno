@@ -1,5 +1,10 @@
 import type {ExpoConfig, ConfigContext} from "expo/config";
-import {withAppBuildGradle, type ConfigPlugin} from "expo/config-plugins";
+import {
+  AndroidConfig,
+  type ConfigPlugin,
+  withAndroidStyles,
+  withAppBuildGradle,
+} from "expo/config-plugins";
 
 import appJson from "./app.json";
 
@@ -18,6 +23,20 @@ const withAppiumCiEmbeddedBundle: ConfigPlugin = (config) =>
       "react {\n    // Appium CI ships standalone debug builds without Metro.\n    debuggableVariants = []"
     );
     return gradleConfig;
+  });
+
+// After any key event (Maestro's inputText) Android leaves touch mode and outlines the first
+// focusable view of the next screen it opens, so a story's screenshot depended on the story run
+// before it. The test APK turns that outline off.
+export const withNoDefaultFocusHighlight: ConfigPlugin = (config) =>
+  withAndroidStyles(config, (stylesConfig) => {
+    stylesConfig.modResults = AndroidConfig.Styles.assignStylesValue(stylesConfig.modResults, {
+      add: true,
+      name: "android:defaultFocusHighlightEnabled",
+      parent: AndroidConfig.Styles.getAppThemeGroup(),
+      value: "false",
+    });
+    return stylesConfig;
   });
 
 export default ({config}: ConfigContext): ExpoConfig => {
@@ -42,6 +61,10 @@ export default ({config}: ConfigContext): ExpoConfig => {
     autolinking: {
       exclude: ["expo-dev-client"],
     },
-    plugins: [...(baseConfig.plugins ?? []), withAppiumCiEmbeddedBundle],
+    plugins: [
+      ...(baseConfig.plugins ?? []),
+      withAppiumCiEmbeddedBundle,
+      withNoDefaultFocusHighlight,
+    ],
   } as ExpoConfig;
 };

@@ -28,6 +28,10 @@ export const PhoneNumberConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Phone Number Field": {
+      interactions: [
+        {action: "expectText", value: "Phone Number"},
+        {action: "expectText", value: "We only return correct phone numbers back to"},
+      ],
       render: () => <PhoneNumberFieldDemo />,
     },
   },

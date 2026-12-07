@@ -30,6 +30,24 @@ for routine release notes.
 3. Open the app. The banner shows the latest version and how many earlier releases the viewer
    has not seen. **See what's new** opens a modal with the notes for every unseen release.
 
+## Hide notes for releases that are not live yet
+
+Pass the running app's semver as `currentVersion`. Releases newer than it stay hidden, so you can
+add notes for `2.5.0` while users still run `2.4.x`:
+
+```tsx
+import Constants from "expo-constants";
+
+<WhatsNewBanner currentVersion={Constants.expoConfig?.version} releases={RELEASES} />
+```
+
+An app on `2.4.1` sees `2.4.1` and earlier; it sees `2.5.0` once it updates. Releases whose
+`version` is not semver always show. Only pass `currentVersion` when release versions match the
+app's `expo.version`.
+
+For server-managed notes, set `minAppVersion` on a [product announcement](./product-announcements.md#publish-release-notes-before-the-release-ships)
+instead: the server hides it until the app reports that version.
+
 The last seen version is stored on the device under `@TerrenoUI:whatsNew:lastSeenVersion`.
 Pass `storageKey` to keep separate histories, for example one per product.
 

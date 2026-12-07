@@ -25,11 +25,23 @@ export const HARNESS_ERRORS = {
     status: 409,
     title: "Harness commit lost its checkpoint fence",
   },
+  /** A compaction chunk overflowed the summarizer's window even after being halved. */
+  compactionOverflow: {
+    code: "harness-compaction-overflow",
+    status: 413,
+    title: "Compaction chunk exceeds the context window",
+  },
   /** Invalid `Harness.open`, `HarnessApp`, runner, or model-resolver configuration. */
   configInvalid: {
     code: "harness-config-invalid",
     status: 500,
     title: "Invalid harness configuration",
+  },
+  /** The request still exceeded the model's context window after one compaction and retry. */
+  contextOverflow: {
+    code: "harness-context-overflow",
+    status: 413,
+    title: "Conversation exceeds the context window",
   },
   /** A conversation is running a turn and `submit` cannot start another. */
   conversationBusy: {
@@ -49,8 +61,32 @@ export const HARNESS_ERRORS = {
     status: 500,
     title: "Invalid harness definition",
   },
+  /** A document changed between the read a write was based on and its commit. */
+  docConflict: {
+    code: "harness-doc-conflict",
+    status: 409,
+    title: "Document changed since it was loaded",
+  },
+  /** A `defineDoc` definition is not in this harness registry. */
+  docNotRegistered: {
+    code: "harness-doc-not-registered",
+    status: 404,
+    title: "Document is not registered in this harness",
+  },
+  /** `rewindDoc` or `docHistory` on a `history: "latest"` document. */
+  docNotRewindable: {
+    code: "harness-doc-not-rewindable",
+    status: 400,
+    title: "Document keeps only its latest value",
+  },
   /** An internal invariant broke; the work is retried or logged. */
   internal: {code: "harness-internal", status: 500, title: "Harness invariant violated"},
+  /** `fork` with an `atSeq` below 1 or past the parent's last seq. */
+  invalidForkSeq: {
+    code: "harness-invalid-fork-seq",
+    status: 400,
+    title: "Invalid fork point",
+  },
   /** A caller passed an invalid argument to a harness method. */
   invalidRequest: {code: "harness-invalid-request", status: 400, title: "Invalid harness request"},
   /** A harness row the call depends on no longer exists. */

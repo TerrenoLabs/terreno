@@ -70,6 +70,10 @@ Each package CI job (`api-ci`, `blocks-ci`, and so on) runs `decide_test_mode` f
   and function coverage for that package), uploads to Codecov, and runs the 90% new-file gate.
   Nothing changes from before.
 
+`api` splits across jobs (see `docs/explanation/test-sharding.md`). In `testsuite` mode, node 0
+of `api-tests` runs `circleci testsuite run "api"`, the other nodes exit early, and `api-ci`
+skips the coverage merge and new-file gate.
+
 The rule needs positive evidence for `testsuite`, so a file it does not recognize keeps the
 gate.
 

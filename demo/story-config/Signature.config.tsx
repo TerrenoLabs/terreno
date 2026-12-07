@@ -23,7 +23,12 @@ export const SignatureConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    FullWidth: {render: () => <SignatureFullWidth />},
+    FullWidth: {
+      interactions: [
+        {action: "expectText", value: "Clear"},
+      ],
+      render: () => <SignatureFullWidth />,
+    },
   },
   usage: {
     do: ["Use SignatureField when the product needs a label, error, or disabled state."],

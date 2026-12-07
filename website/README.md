@@ -71,6 +71,22 @@ one bundle and needed more than 8 GB.
 - Production build: `bun run build` or root `bun run website:build`
 - Hosting is Netlify (see the site's Netlify config in the repo). Set `DOCS_PREVIEW=true` for PR preview builds that skip the search index.
 
+## Component demo embeds
+
+Generated component pages render `<ComponentDemo name="Button" />`
+(`src/components/ComponentDemo/index.tsx`). It frames `<demo>/demo/<name>?embed=1` and links to
+`<demo>/demo/<name>` as the playground. `<demo>` is the demo deploy for the major these docs
+document: production, a frozen `v<major>` alias, or a `preview/<major>` alias, read from the
+demo's `versions.json` at build time and again when the page loads. See
+[Switch between demo versions](https://github.com/TerrenoLabs/terreno/blob/master/docs/how-to/demo-versions.md#docs-embeds-follow-the-demo-major).
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `DEMO_URL` | `https://terreno-demo.netlify.app` | Production demo origin: the fallback embed and the navbar link |
+| `DEMO_VERSIONS_URL` | `https://terreno-demo.netlify.app/versions.json` | Manifest used to pick the embed |
+
+Unit tests: `bun run test:ci` (runs `scripts/` and `src/`). CircleCI runs them in `repo-policies`.
+
 ## Documentation
 
 Docs index: [docs/README.md](https://github.com/TerrenoLabs/terreno/blob/master/docs/README.md)

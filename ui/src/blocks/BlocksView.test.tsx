@@ -772,6 +772,42 @@ blocks:
     ).toBeTruthy();
   });
 
+  it("draws an svg block natively, and only once the reply finishes", () => {
+    const block: Record<string, string> = {};
+    block.type = "svg";
+    block.alt = "A teal mountain";
+    block.svg = '<svg viewBox="0 0 120 80"><path d="M10 70 L50 20 L90 70 Z" fill="#2b6072"/></svg>';
+    const fields: Record<string, unknown> = {};
+    fields.v = 1;
+    fields.blocks = [block];
+    const document = untypedDocument(fields);
+
+    const streaming = renderWithTheme(<BlocksView document={document} streaming />);
+    expect(streaming.getByText("The drawing appears when this reply finishes.")).toBeTruthy();
+    expect(streaming.queryByTestId("blocks-0-drawing")).toBeNull();
+
+    const done = renderWithTheme(<BlocksView document={document} />);
+    const drawing = done.getByTestId("blocks-0-drawing");
+    expect(drawing.props.xml).toBe(block.svg);
+    expect(drawing.props.accessibilityLabel).toBe("A teal mountain");
+    expect(done.getByText("A teal mountain")).toBeTruthy();
+  });
+
+  it("never draws an svg block with a script, handler, or outside reference", () => {
+    const block: Record<string, string> = {};
+    block.type = "svg";
+    block.alt = "A logo";
+    block.svg =
+      '<svg viewBox="0 0 10 10" onload="steal()"><script>alert(1)</script><foreignObject><b>x</b></foreignObject><use href="https://evil.example.com/a.svg#x"/></svg>';
+    const fields: Record<string, unknown> = {};
+    fields.v = 1;
+    fields.blocks = [block];
+
+    const view = renderWithTheme(<BlocksView document={untypedDocument(fields)} />);
+    expect(view.queryByTestId("blocks-0-drawing")).toBeNull();
+    expect(view.getAllByText(/SVG_UNSAFE|outside reference/).length).toBeGreaterThan(0);
+  });
+
   it("keeps html as a placeholder until the host allows it and the reply finishes", () => {
     const block: Record<string, string> = {};
     block.type = "html";

@@ -197,6 +197,23 @@ describe("DataTableFilterFields", () => {
     expect(getByTestId("data-table-filter-age-lte").props.value).toBe("2");
   });
 
+  it("accepts decimal bounds in number range inputs", async () => {
+    const onDraftChange = mock(() => {});
+    const {getByTestId} = renderWithTheme(
+      <DraftHarness
+        filters={[{field: "cost", kind: "numberRange", label: "Cost"}]}
+        onDraftChange={onDraftChange}
+      />
+    );
+    await act(async () => {
+      fireEvent.changeText(getByTestId("data-table-filter-cost-gte"), "0.05");
+    });
+    await act(async () => {
+      fireEvent.changeText(getByTestId("data-table-filter-cost-lte"), "1.5");
+    });
+    expect(onDraftChange).toHaveBeenLastCalledWith({cost: {$gte: 0.05, $lte: 1.5}});
+  });
+
   it("clears number range bounds when the inputs are emptied", async () => {
     const onDraftChange = mock(() => {});
     const {getByTestId} = renderWithTheme(

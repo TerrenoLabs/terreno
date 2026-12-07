@@ -171,7 +171,7 @@ export const DataTableFilterFields: FC<DataTableFilterFieldsProps> = ({
               }}
               testID={`data-table-filter-${field}-gte`}
               title={`${label} min`}
-              type="number"
+              type="decimal"
               value={range.$gte === undefined ? "" : String(range.$gte)}
             />
             <NumberField
@@ -185,7 +185,7 @@ export const DataTableFilterFields: FC<DataTableFilterFieldsProps> = ({
               }}
               testID={`data-table-filter-${field}-lte`}
               title={`${label} max`}
-              type="number"
+              type="decimal"
               value={range.$lte === undefined ? "" : String(range.$lte)}
             />
           </Box>

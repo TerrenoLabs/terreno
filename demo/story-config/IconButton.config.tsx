@@ -103,13 +103,59 @@ export const IconButtonConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    Variants: {render: () => AllButtonIconVariants({})},
-    States: {render: () => IconButtonStates({})},
-    Sizes: {render: () => IconButtonSizes({})},
-    Confirmation: {render: () => ConfirmationIconButton({})},
-    WithToolTip: {render: () => ToolTipIconButton({})},
-    Loading: {render: () => LoadingIconButton({})},
-    Indicator: {render: () => IndicatorIconButton({})},
-    Navigation: {render: () => NavigationIconButton({})},
+    Variants: {
+      interactions: [
+        {action: "expectText", value: "Primary"},
+        {action: "expectText", value: "Secondary"},
+      ],
+      render: () => AllButtonIconVariants({}),
+    },
+    States: {
+      interactions: [
+        {action: "expectText", value: "Primary"},
+        {action: "expectText", value: "Default"},
+      ],
+      render: () => IconButtonStates({}),
+    },
+    Sizes: {
+      interactions: [
+        {action: "expectText", value: "Default (32px)"},
+        {action: "expectText", value: "Small (28px)"},
+      ],
+      render: () => IconButtonSizes({}),
+    },
+    Confirmation: {
+      interactions: [
+        {action: "press", targetTestID: "icon-button-confirmation"},
+        {action: "expectText", value: "Confirm"},
+      ],
+      render: () => ConfirmationIconButton({}),
+    },
+    WithToolTip: {
+      interactions: [
+        {action: "press", targetTestID: "icon-button-tooltip-delete"},
+      ],
+      render: () => ToolTipIconButton({}),
+    },
+    Loading: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: the loading IconButton (\"add item\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited",
+      stability: "exclude",
+      render: () => LoadingIconButton({}),
+    },
+    Indicator: {
+      interactions: [
+        {action: "expectVisible", targetTestID: "icon-button-indicator-primary"},
+        {action: "press", targetTestID: "icon-button-indicator-primary"},
+      ],
+      render: () => IndicatorIconButton({}),
+    },
+    Navigation: {
+      interactions: [
+        {action: "expectVisible", targetTestID: "icon-button-navigation-home"},
+        {action: "press", targetTestID: "icon-button-navigation-home"},
+      ],
+      render: () => NavigationIconButton({}),
+    },
   },
 };

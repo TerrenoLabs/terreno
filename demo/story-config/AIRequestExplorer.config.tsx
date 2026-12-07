@@ -23,7 +23,12 @@ export const AIRequestExplorerConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Loading: {render: () => <AIRequestExplorerLoading />},
+    Loading: {
+      interactions: [
+        {action: "expectRole", name: "Loading", role: "progressbar"},
+      ],
+      render: () => <AIRequestExplorerLoading />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

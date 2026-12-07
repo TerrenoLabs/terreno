@@ -7,6 +7,7 @@ import type {
   HarnessConversationDocument,
   HarnessExtensionDefinition,
   HarnessMessageDocument,
+  HarnessModelRef,
   HarnessSendOptions,
   HarnessSubmitOptions,
   HarnessSubmitResult,
@@ -24,9 +25,17 @@ import {
 } from "../types/harness";
 import type {AgentTurnInput} from "./agentLoop";
 import {createTaskRecords, type HarnessModels} from "./commit";
+import {startConversationCompaction} from "./compaction";
+import {copyDocsToFork, type HarnessDocRegistry} from "./documents";
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendEvents, insertMessages} from "./events";
 import {resolveExtensions, resolveTools} from "./extensions";
+import {
+  type HistorySearchOptions,
+  type HistorySearchResult,
+  searchConversationHistory,
+} from "./historySearch";
+import {queueResetContinue, writeResetBoundary} from "./reset";
 import {inTransaction} from "./transaction";
 
 /** A turn is already running and the submission did not say what to do (`submit`). */
@@ -70,11 +79,16 @@ class LostClaimSignal extends Error {
 
 /** What a conversation handle needs from its harness. */
 export interface ConversationContext {
+  compact: HarnessTaskDefinition;
+  docs: HarnessDocRegistry;
   models: HarnessModels;
   turn: HarnessTaskDefinition;
   /** Tell the runner a new turn is runnable. */
   wake: () => void;
 }
+
+/** What starting a turn needs; the engine has no use for the rest of a conversation handle's. */
+export type TurnStartContext = Pick<ConversationContext, "models" | "turn" | "wake">;
 
 /** Turn `requestId`s are namespaced so two conversations can reuse a caller's key. */
 const turnRequestId = (conversationId: string, requestId: string): string =>
@@ -128,7 +142,7 @@ const startTurnRecords = async ({
   requestId,
 }: {
   content: string;
-  context: ConversationContext;
+  context: TurnStartContext;
   conversation: HarnessConversationDocument;
   isQueued: boolean;
   requestId: string;
@@ -189,7 +203,7 @@ export const startNextQueuedTurn = async ({
   context,
   conversationId,
 }: {
-  context: ConversationContext;
+  context: TurnStartContext;
   conversationId: mongoose.Types.ObjectId | string;
 }): Promise<HarnessTaskDocument | null> => {
   const {models, wake} = context;
@@ -251,6 +265,191 @@ export class HarnessConversationHandle {
   /** Every message, in `seq` order. */
   async messages(): Promise<HarnessMessageDocument[]> {
     return this.context.models.message.find({conversationId: this.document._id}).sort({seq: 1});
+  }
+
+  /** Case-insensitive literal search over every original message, newest first. */
+  async searchHistory(
+    query: string,
+    options: HistorySearchOptions = {}
+  ): Promise<HistorySearchResult> {
+    return searchConversationHistory({conversationId: this.id, options, query});
+  }
+
+  /**
+   * Start a child conversation that reads this one's messages 1 to `atSeq` by reference;
+   * nothing is copied. The child keeps the owner and ownership, and the agent snapshot with
+   * any `agent` fields replaced. Its own messages continue at `atSeq + 1`. `atSeq` must be
+   * a whole number from 1 to this conversation's last seq, else `harness-invalid-fork-seq`.
+   */
+  async fork({
+    agent,
+    atSeq,
+  }: {
+    agent?: {instructions?: string; model?: HarnessModelRef; tools?: string[]};
+    atSeq: number;
+  }): Promise<HarnessConversationHandle> {
+    const {models} = this.context;
+    const parent = await this.load();
+    if (!Number.isInteger(atSeq) || atSeq < 1 || atSeq > parent.seq) {
+      throw harnessError({
+        detail: `fork atSeq ${atSeq} must be a whole number from 1 to ${parent.seq}, the last seq of conversation ${this.id}`,
+        kind: "invalidForkSeq",
+      });
+    }
+    const snapshot = parent.toObject().agent;
+    const childAgent = {
+      ...snapshot,
+      ...(agent?.instructions === undefined ? {} : {instructions: agent.instructions}),
+      ...(agent?.model
+        ? {model: {modelId: agent.model.modelId, provider: agent.model.provider}}
+        : {}),
+      ...(agent?.tools ? {tools: [...agent.tools]} : {}),
+    };
+    const child = await inTransaction(async (session) => {
+      const [created] = await models.conversation.create(
+        [
+          {
+            agent: childAgent,
+            ownership: {id: parent.ownership?.id, kind: parent.ownership?.kind ?? "root"},
+            parent: {conversationId: parent._id, seq: atSeq},
+            seq: atSeq,
+            userId: parent.userId,
+          },
+        ],
+        {session}
+      );
+      await copyDocsToFork({
+        atSeq,
+        childId: String(created?._id),
+        docs: this.context.docs,
+        models,
+        parentId: this.id,
+        session,
+      });
+      await appendEvents({
+        events: [
+          {
+            payload: {atSeq, childId: String(created?._id)},
+            type: HARNESS_EVENT_TYPES.conversationForked,
+          },
+        ],
+        models,
+        session,
+        streamId: this.id,
+      });
+      return created as HarnessConversationDocument;
+    });
+    return new HarnessConversationHandle(this.context, child);
+  }
+
+  /**
+   * Fold the older messages into a summary boundary with the built-in compaction task.
+   * The boundary is committed when the task ends if the conversation is idle, else by the
+   * next request phase of a turn. At most one compaction runs per conversation: a call
+   * while one is in flight returns that task. A repeated `requestId` returns its task,
+   * even after it finished, and starts nothing.
+   */
+  async compact({
+    instructions,
+    requestId,
+  }: {
+    instructions?: string;
+    requestId?: string;
+  } = {}): Promise<HarnessTaskDocument> {
+    const {models, wake} = this.context;
+    if (instructions !== undefined && typeof instructions !== "string") {
+      throw harnessError({detail: "compact instructions must be a string", kind: "invalidRequest"});
+    }
+    if (requestId !== undefined && (typeof requestId !== "string" || !requestId.trim())) {
+      throw harnessError({detail: "compact requestId must be non-empty", kind: "invalidRequest"});
+    }
+    const conversation = await this.load();
+    const {isNew, task} = await startConversationCompaction({
+      definition: this.context.compact,
+      input: {
+        conversationId: this.id,
+        ...(instructions ? {instructions} : {}),
+      },
+      models,
+      requestKey: requestId ? `harness-compaction:${this.id}:${requestId}` : undefined,
+      userId: conversation.userId,
+    });
+    if (isNew) {
+      wake();
+    }
+    return task;
+  }
+
+  /**
+   * Replace the context with a reset boundary holding `note`, queue "Continue." and start
+   * the turn that runs it. Only while the conversation is idle (else
+   * `HarnessConversationBusyError`). A repeated `requestId` returns the first boundary and
+   * writes nothing.
+   */
+  async reset({
+    note,
+    requestId,
+  }: {
+    note: string;
+    requestId: string;
+  }): Promise<HarnessMessageDocument> {
+    if (typeof note !== "string" || !note.trim()) {
+      throw harnessError({detail: "reset requires a non-empty note", kind: "invalidRequest"});
+    }
+    if (typeof requestId !== "string" || !requestId.trim()) {
+      throw harnessError({detail: "reset requires a requestId", kind: "invalidRequest"});
+    }
+    const {models} = this.context;
+    const conversationId = this.document._id;
+    const boundaryRequestId = `reset:${requestId}`;
+    const findRepeat = (): Promise<HarnessMessageDocument | null> =>
+      models.message.findOneOrNone({conversationId, requestId: boundaryRequestId});
+    const repeat = await findRepeat();
+    if (repeat) {
+      return repeat;
+    }
+    const conversation = await this.load();
+    if (!(await releaseFinishedTurn({conversation, models})) || conversation.queued.length > 0) {
+      throw new HarnessConversationBusyError(this.id, String(conversation.activeTurnTaskId));
+    }
+    const boundary = await inTransaction(async (session) => {
+      // Fence on the conversation staying idle with an empty queue until the commit.
+      const fenced = await models.conversation.updateOne(
+        {
+          _id: conversationId,
+          "queued.0": {$exists: false},
+          status: HARNESS_CONVERSATION_STATUSES.idle,
+        },
+        {$set: {status: HARNESS_CONVERSATION_STATUSES.idle}},
+        {session}
+      );
+      if (fenced.matchedCount === 0) {
+        return null;
+      }
+      const written = await writeResetBoundary({
+        boundaryRequestId,
+        conversationId: this.id,
+        models,
+        note,
+        session,
+      });
+      await queueResetContinue({
+        conversationId: this.id,
+        models,
+        requestId: `reset-continue:${requestId}`,
+        session,
+      });
+      return written;
+    });
+    if (!boundary) {
+      const winner = await findRepeat();
+      if (winner) {
+        return winner;
+      }
+      throw new HarnessConversationBusyError(this.id);
+    }
+    await startNextQueuedTurn({context: this.context, conversationId});
+    return boundary;
   }
 
   /**

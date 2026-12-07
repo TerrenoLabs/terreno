@@ -87,9 +87,11 @@ export interface ObsTraceDocument extends mongoose.Document<mongoose.Types.Objec
   created: Date;
   deleted: boolean;
   endedAt?: Date;
+  environment?: string;
   errorSummary?: string;
   flaggedForDataset: boolean;
   input?: unknown;
+  metadata?: Record<string, unknown>;
   name: string;
   output?: unknown;
   prompts: ObsPromptRef[];
@@ -116,9 +118,12 @@ export interface ObsSpanDocument extends mongoose.Document<mongoose.Types.Object
   deleted: boolean;
   durationMs?: number;
   endedAt?: Date;
+  environment?: string;
   error?: string;
   input?: unknown;
   kind: "AGENT" | "CHAIN" | "EVALUATOR" | "LLM" | "RETRIEVER" | "TOOL";
+  metadata?: Record<string, unknown>;
+  modelParameters?: Record<string, unknown>;
   name: string;
   output?: unknown;
   parentSpanId?: mongoose.Types.ObjectId;

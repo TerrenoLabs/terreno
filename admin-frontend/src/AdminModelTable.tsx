@@ -10,7 +10,6 @@ import {
   type DataTableCustomComponentMap,
   IconButton,
   Link,
-  Page,
   printDateAndTime,
   Spinner,
   Text,
@@ -31,6 +30,7 @@ import {Pressable} from "react-native";
 import {AdminActionMenu} from "./AdminActionMenu";
 import {AdminConflictSheet} from "./AdminConflictSheet";
 import {AdminRefField} from "./AdminRefField";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {useAdminContext} from "./adminContext";
 import {
   ADMIN_LIST_MAX_SELECTION,
@@ -864,9 +864,9 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
 
   if (isConfigLoading || !modelConfig) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0}>
+      <AdminScreenPage backHref={resolvedRouteBase}>
         <LoadingContent />
-      </Page>
+      </AdminScreenPage>
     );
   }
 
@@ -974,7 +974,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   const allPageSelected = pageIds.length > 0 && pageIds.every((id: string) => selectedIds.has(id));
 
   return (
-    <Page color="transparent" maxWidth="100%" padding={0}>
+    <AdminScreenPage backHref={resolvedRouteBase} title={modelConfig.displayName}>
       {isWindowed && syncCollection && adminContext?.syncConflicts ? (
         <AdminConflictSheet
           collection={syncCollection}
@@ -1061,6 +1061,6 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
           </Box>
         </Box>
       </Box>
-    </Page>
+    </AdminScreenPage>
   );
 };

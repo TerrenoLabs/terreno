@@ -36,9 +36,31 @@ export const TextAreaConfiguration: DemoConfiguration = {
   demo: TextAreas,
   demoOptions: {},
   stories: {
-    TextArea: {render: TextAreas},
-    WithLabelTextArea: {render: WithLabelTextArea},
-    TextAreaDisabled: {render: TextAreaDisabled},
-    TextAreaErrored: {render: TextAreaErrored},
+    TextArea: {
+      interactions: [
+        {action: "type", targetTestID: "text-area-basic", value: "A few words"},
+      ],
+      render: TextAreas,
+    },
+    WithLabelTextArea: {
+      interactions: [
+        {action: "expectText", value: "Enter a bunch of text"},
+        {action: "expectText", value: "And some subtext"},
+      ],
+      render: WithLabelTextArea,
+    },
+    TextAreaDisabled: {
+      interactions: [
+        {action: "expectVisible", targetTestID: "text-area-disabled"},
+      ],
+      render: TextAreaDisabled,
+    },
+    TextAreaErrored: {
+      interactions: [
+        {action: "expectText", value: "Enter a bunch of text"},
+        {action: "expectText", value: "There's been an error"},
+      ],
+      render: TextAreaErrored,
+    },
   },
 };

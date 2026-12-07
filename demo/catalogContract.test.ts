@@ -58,4 +58,43 @@ describe("catalog contract", () => {
     ]);
     assert.include(issues.join("\n"), "Button / Multiline");
   });
+
+  it("reports a stable story that has no interaction steps", () => {
+    const issues = catalogIssues([
+      {
+        name: "Badge",
+        related: [],
+        stories: {
+          Basic: {},
+          Proven: {interactions: [{action: "expectText", value: "New"}]},
+          Skipped: {excludeReason: "random data", stability: "exclude"},
+        },
+      },
+    ]);
+    assert.deepEqual(
+      issues.filter((issue) => issue.includes("interaction")),
+      ["Badge / Basic is stable but has no interaction steps"]
+    );
+  });
+
+  it("reports an Android exclusion with a blank reason", () => {
+    const issues = catalogIssues([
+      {
+        name: "HtmlFrame",
+        related: [],
+        stories: {
+          Blank: {
+            androidExcludeReason: "  ",
+            interactions: [{action: "expectText", value: "Invoice"}],
+          },
+          Reasoned: {
+            androidExcludeReason: "iframe is web only",
+            interactions: [{action: "expectText", value: "Invoice"}],
+          },
+        },
+        usageExample: "<HtmlFrame />",
+      },
+    ]);
+    assert.deepEqual(issues, ["HtmlFrame / Blank has an empty androidExcludeReason"]);
+  });
 });

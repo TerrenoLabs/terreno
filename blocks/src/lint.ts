@@ -10,6 +10,7 @@ import {
   type InlineDataset,
   type StepperBlock,
 } from "./schema";
+import {svgMarkupIssues} from "./svg";
 
 export interface KnownDataset {
   columns: DatasetColumn[];
@@ -425,6 +426,9 @@ export const lintDocument = (
           })
         );
       }
+    }
+    if (block.type === "svg") {
+      errors.push(...svgMarkupIssues(block.svg, `${path}.svg`));
     }
     if (block.type === "image") {
       const imageIssue = imageSourceIssue(block.src, options?.imageHosts, path);

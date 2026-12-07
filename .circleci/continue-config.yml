@@ -179,8 +179,9 @@ executors:
   # Package tests run as concurrent `bun test --shard` processes (scripts/test-shards.ts).
   # A container reports the host's cores, so each job states its shard count in
   # TERRENO_TEST_SHARDS: 1 on medium (2 vCPU, which one backend shard already fills).
-  # api-ci overrides this to 2 on large. Its tests leave TERRENO_TEST_MONGODB_URI
-  # unset, so each shard starts its own memory server instead of sharing the sidecar.
+  # api-tests splits across nodes with `parallelism` instead. Its tests leave
+  # TERRENO_TEST_MONGODB_URI unset, so each node starts its own memory server from the
+  # binary that prepare_mongo_binary caches in MONGOMS_DOWNLOAD_DIR.
   node22:
     docker:
       - image: cimg/node:22.11
@@ -386,6 +387,26 @@ commands:
             fi
             bash scripts/ci/check-new-file-coverage-lcov.sh "<< parameters.package >>"
 
+  prepare_mongo_binary:
+    description: Restore or download the mongod binary that mongodb-memory-server starts
+    steps:
+      # Without this, every test process downloads mongod inside its first beforeAll hook,
+      # which can outlast the hook timeout on a busy runner.
+      - restore_cache:
+          keys:
+            - mongoms-binary-v1-{{ checksum "bun.lock" }}
+            - mongoms-binary-v1-
+      - run:
+          name: Prepare mongod binary
+          working_directory: ~/project/api
+          command: |
+            set -euo pipefail
+            bun -e 'const {MongoBinary} = await import("mongodb-memory-server-core"); console.info(await MongoBinary.getPath());'
+      - save_cache:
+          key: mongoms-binary-v1-{{ checksum "bun.lock" }}
+          paths:
+            - ~/.cache/mongodb-binaries
+
   wait_for_mongo:
     description: Wait until MongoDB accepts TCP connections on localhost:27017
     steps:
@@ -569,8 +590,8 @@ commands:
               auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor error-tracking" ;;
               app-todos) specs="todos todo-windows todo-browser" ;;
               app-shell) specs="profile realtime pdf notifications socket-flags" ;;
-              app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent" ;;
-              admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security" ;;
+              app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent ai-image-generation gpt-skills" ;;
+              admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security admin-ai-configuration" ;;
               admin-table) specs="admin-table-search-filter admin-table-bulk-actions admin-custom-screens admin-comms-back harness-approvals harness-intake harness-runs" ;;
               syncdb) specs="syncdb-load-delta syncdb-offline syncdb-conflicts syncdb-storage syncdb-chaos syncdb-cross-tab" ;;
               *) specs="$shard" ;;
@@ -799,14 +820,16 @@ jobs:
             echo "run-rulesync=<< pipeline.parameters.run-rulesync >>"
             echo "run-docs-code=<< pipeline.parameters.run-docs-code >>"
 
-  api-ci:
+  # api tests run on four medium nodes (`parallelism`). Each node runs one `bun test --shard`
+  # of the main suite and every fourth isolated file (scripts/check-coverage.ts --node), then
+  # persists its LCOV. api-ci merges the nodes and applies the 95% gate. Lint runs in api-lint
+  # so it no longer competes with the test processes for CPU.
+  api-tests:
     executor: node22_mongo
-    resource_class: large
-    environment:
-      # Two shards on 4 vCPU. Each process starts its own memory server
-      # (TERRENO_TEST_MONGODB_URI is unset), so they do not share the sidecar database.
-      TERRENO_TEST_SHARDS: "2"
+    parallelism: 4
     working_directory: ~/project
+    environment:
+      MONGOMS_DOWNLOAD_DIR: /home/circleci/.cache/mongodb-binaries
     steps:
       - checkout
       - install_bun_and_deps
@@ -816,37 +839,67 @@ jobs:
       # The api type fixtures compile a consumer against comms/dist (CommsApp takes a userModel).
       - compile_packages:
           packages: api comms
+      - prepare_mongo_binary
       - run:
-          name: Lint / compile / test api
+          name: Test api node
           working_directory: ~/project/api
           environment:
             CI: "true"
           command: |
             set -euo pipefail
-            bun run compile
-            # Lint only reads source. Run it beside the coverage shards.
-            bun run lint > /tmp/api-lint.txt 2>&1 &
-            lint_pid=$!
-            set +e
-            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
-              bun run test:coverage
-            else
-              circleci testsuite run "api"
+            mkdir -p coverage-nodes
+            if [ "$TERRENO_TEST_MODE" != "coverage" ]; then
+              # Only upstream packages changed: node 0 runs the whole suite without coverage.
+              if [ "$CIRCLE_NODE_INDEX" = "0" ]; then
+                circleci testsuite run "api"
+              fi
+              exit 0
             fi
-            test_status=$?
-            set -e
-            lint_status=0
-            wait "$lint_pid" || lint_status=$?
-            cat /tmp/api-lint.txt
-            if [ "$test_status" -ne 0 ]; then
-              exit "$test_status"
+            bun ../scripts/check-coverage.ts \
+              --node="$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL}" \
+              --out=coverage-nodes
+      - persist_to_workspace:
+          root: ~/project
+          paths:
+            - api/coverage-nodes
+
+  api-lint:
+    executor: node22
+    working_directory: ~/project
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - compile_packages:
+          packages: api comms
+      - run:
+          name: Lint api
+          working_directory: ~/project/api
+          command: bun run lint
+
+  # Fan-in gate for the api package: merges the api-tests node reports, checks coverage,
+  # uploads to Codecov, and gates new files.
+  api-ci:
+    executor: node22
+    working_directory: ~/project
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - decide_test_mode:
+          package: api
+      - attach_workspace:
+          at: ~/project
+      - run:
+          name: Merge api coverage
+          working_directory: ~/project/api
+          command: |
+            set -euo pipefail
+            if [ "$TERRENO_TEST_MODE" != "coverage" ]; then
+              echo "Only upstream packages changed; api-tests ran the testsuite without coverage"
+              exit 0
             fi
-            if [ "$lint_status" -ne 0 ]; then
-              exit "$lint_status"
-            fi
-            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
-              bash ../scripts/upload-codecov.sh api
-            fi
+            # --nodes must equal api-tests `parallelism`.
+            bun ../scripts/check-coverage.ts --merge=coverage-nodes --nodes=4
+            bash ../scripts/upload-codecov.sh api
       - check_new_file_lcov:
           package: api
 
@@ -935,6 +988,152 @@ jobs:
       - check_new_file_lcov:
           package: ui
       - demo_lint_and_typecheck
+
+  # Every stable demo story, with ui-ci on every ui/** or demo/** change: interactions + axe
+  # (scripts/demo/runWebStoryChecks.ts), then the cropped web PNG against its golden
+  # (scripts/demo/compareDemoSnapshots.ts). `parallelism` splits the catalog by sorted story id
+  # (`--shard=<i>/<n>`). Each container exports the demo itself, in parallel with the Chromium
+  # install: a separate export job would add a serial job start plus a second bun install.
+  demo-web-checks:
+    executor: node22_browsers
+    resource_class: large
+    parallelism: 6
+    environment:
+      CI: "true"
+      EXPO_NO_TELEMETRY: "1"
+      NODE_OPTIONS: "--max-old-space-size=3072"
+      TERRENO_METRO_FROM_SOURCE: "1"
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Unit test the web check logic
+          # Every shard runs the same tests, so only the first one does.
+          command: |
+            if [ "$CIRCLE_NODE_INDEX" = "0" ]; then
+              bun test scripts/demo/
+            fi
+      - run:
+          name: Install Playwright Chromium
+          background: true
+          command: bunx playwright install --with-deps chromium > /tmp/playwright-install.log 2>&1 && touch /tmp/playwright-installed
+      - run:
+          name: Export demo web
+          no_output_timeout: 20m
+          command: |
+            set -euo pipefail
+            bun run --filter '@terreno/blocks' compile
+            bun run --cwd demo generate-types
+            cd demo
+            bun run export
+      - run:
+          name: Run demo web checks
+          no_output_timeout: 15m
+          command: |
+            set -euo pipefail
+            for i in $(seq 1 120); do
+              [ -f /tmp/playwright-installed ] && break
+              sleep 2
+            done
+            cat /tmp/playwright-install.log
+            test -f /tmp/playwright-installed
+            # Story failures are recorded, not raised, so the shard report is still persisted for
+            # demo-story-health; "Fail on demo story failures" fails the shard at the end.
+            status=0
+            bun run demo:web-checks --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL} --concurrency=4 || status=$?
+            echo "$status" > /tmp/demo-web-checks.status
+      # Visual goldens are rendered in this same image (cimg/node:22.11-browsers + Playwright's
+      # Chromium and fonts), so CI is the reference. To regenerate after a font or rendering
+      # change, copy the demo-snapshots/actual artifact over demo/rendered-snapshots
+      # (docs/how-to/compare-demo-snapshots.md).
+      - run:
+          name: Compare demo web snapshots
+          when: always
+          no_output_timeout: 10m
+          command: |
+            status=0
+            bun run demo:snapshots:compare --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL} --concurrency=4 || status=$?
+            echo "$status" > /tmp/demo-snapshots.status
+      # Each shard writes report-<i>-of-<n>.json, and screenshot and diff names are per story, so
+      # the shards' files never collide in the workspace.
+      - run:
+          name: Stage shard reports for demo-story-health
+          when: always
+          command: |
+            set -euo pipefail
+            mkdir -p /tmp/demo-health/web-checks-output /tmp/demo-health/demo-snapshots-output
+            # persist_to_workspace fails on an empty directory, which would also skip the artifact
+            # uploads after it; story-health only reads report-*.json, so the marker is ignored.
+            touch /tmp/demo-health/web-checks-output/.staged /tmp/demo-health/demo-snapshots-output/.staged
+            cp demo/web-checks-output/report-*.json demo/web-checks-output/*.png /tmp/demo-health/web-checks-output/ 2>/dev/null || true
+            cp demo/demo-snapshots-output/report-*.json /tmp/demo-health/demo-snapshots-output/ 2>/dev/null || true
+            if [ -d demo/demo-snapshots-output/diff ]; then
+              cp -R demo/demo-snapshots-output/diff /tmp/demo-health/demo-snapshots-output/
+            fi
+      - persist_to_workspace:
+          root: /tmp/demo-health
+          paths:
+            - web-checks-output
+            - demo-snapshots-output
+      - store_artifacts:
+          path: demo/web-checks-output
+          destination: demo-web-checks
+      - store_artifacts:
+          path: demo/demo-snapshots-output
+          destination: demo-snapshots
+      - run:
+          name: Fail on demo story failures
+          when: always
+          command: |
+            web="$(cat /tmp/demo-web-checks.status 2>/dev/null || echo 1)"
+            snapshots="$(cat /tmp/demo-snapshots.status 2>/dev/null || echo 1)"
+            echo "demo:web-checks exit ${web}, demo:snapshots:compare exit ${snapshots}"
+            test "$web" = 0 && test "$snapshots" = 0
+
+  # Fan-in after every demo-web-checks shard, passed or failed: merges the shard reports into
+  # demo/story-health.json (scripts/demo/writeStoryHealth.ts) and stores it, the PNG diffs, and
+  # the Markdown summary as artifacts. The check summary is JUnit through store_test_results:
+  # the job's Tests tab, linked from its GitHub status, lists each failed story id and check.
+  # It never comments on the pull request. The writer uses only node built-ins, so no install.
+  # Android cells stay not-run here: demo-android-checks runs in the maestro-demo workflow and
+  # has its own fan-in, demo-android-story-health, in the same format.
+  demo-story-health:
+    executor: node22
+    resource_class: small
+    steps:
+      - checkout
+      - node/install-bun:
+          version: "1.4.4"
+      - attach_workspace:
+          at: /tmp/demo-health
+      - run:
+          name: Write story health and the check summary
+          command: |
+            status=0
+            bun run demo:story-health \
+              --web-dir=/tmp/demo-health/web-checks-output \
+              --snapshots-dir=/tmp/demo-health/demo-snapshots-output \
+              --out=/tmp/demo-health/story-health.json \
+              --junit=/tmp/demo-health/junit/story-health.xml \
+              --summary=/tmp/demo-health/story-health-summary.md || status=$?
+            echo "$status" > /tmp/demo-story-health.status
+            mkdir -p /tmp/demo-health/junit /tmp/demo-health/demo-snapshots-output/diff
+            touch /tmp/demo-health/story-health.json /tmp/demo-health/story-health-summary.md
+      - store_test_results:
+          path: /tmp/demo-health/junit
+      - store_artifacts:
+          path: /tmp/demo-health/story-health.json
+          destination: story-health/story-health.json
+      - store_artifacts:
+          path: /tmp/demo-health/story-health-summary.md
+          destination: story-health/summary.md
+      - store_artifacts:
+          path: /tmp/demo-health/demo-snapshots-output/diff
+          destination: story-health/diff
+      - run:
+          name: Fail when a demo story failed
+          when: always
+          command: test "$(cat /tmp/demo-story-health.status 2>/dev/null || echo 1)" = 0
 
   admin-backend-ci:
     executor: node22_mongo
@@ -1039,6 +1238,10 @@ jobs:
           command: git fetch origin master
       - compile_packages:
           packages: api blocks jobs ai api-health comms admin-backend feature-flags ui syncdb admin-frontend admin-spa announcements create-terreno-app mcp-server
+      - run:
+          # demo/demoConfig.tsx requires this gitignored file; the demo catalog test loads it.
+          name: Generate demo UI type documentation
+          command: bun run --cwd demo generate-types
       - run:
           name: Check new source file coverage
           command: |
@@ -1760,6 +1963,10 @@ jobs:
             bun run check:user-guide
             bun test scripts/userGuide/
       - run:
+          name: Website unit tests
+          working_directory: ~/project/website
+          command: bun run test:ci
+      - run:
           name: License coverage
           command: bun run check:licenses
       - run:
@@ -2300,6 +2507,207 @@ jobs:
           path: /home/circleci/.maestro/tests
           destination: maestro-demo-screenshots
 
+  # Builds the standalone demo APK once (scripts/ci/build-demo-android-apk.sh) and hands it to the
+  # sharded demo-android-checks job through the workspace, so its containers do not each spend a
+  # Gradle build. Runs with maestro-demo on ui/** or demo/**.
+  demo-android-build:
+    machine:
+      image: android:2026.10.1
+    # large is the biggest android machine class in this plan. With a 6 GB heap and 4 workers the
+    # parallel NDK/CMake builds were killed mid-build with no Gradle error, so cap heap and workers.
+    resource_class: large
+    environment:
+      CI: "true"
+      EXPO_NO_TELEMETRY: "1"
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvm.options=-Xmx2g"
+      TERRENO_METRO_FROM_SOURCE: "1"
+    steps:
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Unit test the generator and Android check logic
+          command: bun test scripts/demo/maestroFlows.test.ts scripts/demo/androidReport.test.ts scripts/demo/demoSnapshots.test.ts
+      - run:
+          name: Install the SDK packages react-native pins
+          command: |
+            set -euo pipefail
+            versions=node_modules/react-native/gradle/libs.versions.toml
+            compile_sdk="$(sed -n 's/^compileSdk = "\(.*\)"/\1/p' "$versions")"
+            build_tools="$(sed -n 's/^buildTools = "\(.*\)"/\1/p' "$versions")"
+            ndk="$(sed -n 's/^ndkVersion = "\(.*\)"/\1/p' "$versions")"
+            yes | sdkmanager --licenses > /dev/null || true
+            sdkmanager "platforms;android-${compile_sdk}.0" "build-tools;${build_tools}" "ndk;${ndk}" \
+              || sdkmanager "platforms;android-${compile_sdk}" "build-tools;${build_tools}" "ndk;${ndk}"
+      - restore_cache:
+          keys:
+            - demo-android-gradle-v1-{{ checksum "bun.lock" }}-{{ checksum "demo/app.json" }}
+            - demo-android-gradle-v1-
+      - run:
+          name: Build the standalone demo APK
+          no_output_timeout: 40m
+          command: |
+            set -euo pipefail
+            bun run --filter '@terreno/blocks' compile
+            bash scripts/ci/build-demo-android-apk.sh | tee /tmp/apk-build.log
+            mkdir -p /tmp/demo-apk
+            cp demo/android/app/build/outputs/apk/release/app-release.apk /tmp/demo-apk/
+      - save_cache:
+          key: demo-android-gradle-v1-{{ checksum "bun.lock" }}-{{ checksum "demo/app.json" }}
+          paths:
+            - ~/.gradle/caches
+            - ~/.gradle/wrapper
+      - persist_to_workspace:
+          root: /tmp/demo-apk
+          paths:
+            - app-release.apk
+
+  # Android proof for every stable demo story (scripts/demo/runAndroidStoryChecks.ts): boots a
+  # Pixel 6 API 34 emulator, installs the APK from demo-android-build, runs the generated Maestro
+  # flows in .maestro/flows/demo/generated/ (accessibility-tree role checks, interaction steps,
+  # cropped story PNG), and compares the PNGs with demo/rendered-snapshots/android/. A missing
+  # golden fails. Stories with `androidExcludeReason` print as SKIP with their reason.
+  # `parallelism` splits the catalog by sorted story id (`--shard=<i>/<n>`). Goldens come from
+  # this emulator: seed them from the demo-android-checks/actual artifact with
+  # `bun run demo:android-checks --seed-from=<dir>` (docs/how-to/run-tests-locally.md).
+  demo-android-checks:
+    machine:
+      image: android:2026.10.1
+    resource_class: large
+    parallelism: 10
+    environment:
+      AVD_NAME: pixel6-api34
+      AVD_SYSTEM_IMAGE: system-images;android-34;google_apis;x86_64
+      CI: "true"
+    steps:
+      - checkout
+      # sdkmanager holds a lock on the SDK, so every install runs in the foreground before the
+      # emulator starts in the background.
+      - run:
+          name: Install the emulator and create the Pixel 6 API 34 AVD
+          command: |
+            set -euo pipefail
+            yes | sdkmanager --licenses > /dev/null || true
+            sdkmanager "emulator" "platform-tools" "$AVD_SYSTEM_IMAGE" > /tmp/emulator-sdk.log
+            echo no | avdmanager create avd --force -n "$AVD_NAME" -k "$AVD_SYSTEM_IMAGE" -d pixel_6
+      - run:
+          name: Boot Pixel 6 API 34 emulator
+          background: true
+          command: |
+            "$ANDROID_HOME/emulator/emulator" -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim \
+              -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none
+      - install_bun_and_deps
+      - attach_workspace:
+          at: /tmp/demo-apk
+      - run:
+          name: Install Maestro
+          command: |
+            curl -fsSL "https://get.maestro.mobile.dev" | bash
+            echo 'export PATH="$HOME/.maestro/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Wait for the emulator and install the APK
+          no_output_timeout: 15m
+          command: |
+            set -euo pipefail
+            for i in $(seq 1 180); do
+              [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+              sleep 5
+            done
+            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
+            # A slow swiftshader emulator can raise a "System UI isn't responding" dialog that
+            # covers every later story in the shard; suppress ANR and crash dialogs.
+            adb shell settings put global hide_error_dialogs 1
+            adb shell 'getprop ro.build.version.sdk; getprop ro.product.model; wm size; wm density'
+            adb install -r /tmp/demo-apk/app-release.apk
+            # The checks call Maestro with --no-reinstall-driver; install its driver once here.
+            # shellcheck disable=SC1090
+            source "$BASH_ENV"
+            maestro --version
+            maestro hierarchy > /dev/null
+      - run:
+          name: Run Android story checks
+          no_output_timeout: 30m
+          command: |
+            set -euo pipefail
+            # shellcheck disable=SC1090
+            source "$BASH_ENV"
+            # Story failures are recorded, not raised, so the shard report is still persisted for
+            # demo-android-story-health; "Fail on Android story failures" fails the shard at the end.
+            status=0
+            bun run demo:android-checks --shard=$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL} || status=$?
+            echo "$status" > /tmp/demo-android-checks.status
+      # Each shard writes report-<i>-of-<n>.json (the web reports' naming), so the shards' reports
+      # never collide in the workspace (docs/reference/test.md, "Android report").
+      - run:
+          name: Stage shard report for demo-android-story-health
+          when: always
+          command: |
+            set -euo pipefail
+            mkdir -p /tmp/demo-health/android-checks-output
+            # persist_to_workspace fails on an empty directory, which would also skip the artifact
+            # upload after it; story-health only reads report-*.json, so the marker is ignored.
+            touch /tmp/demo-health/android-checks-output/.staged
+            cp demo/android-checks-output/report-*.json /tmp/demo-health/android-checks-output/ 2>/dev/null || true
+      - persist_to_workspace:
+          root: /tmp/demo-health
+          paths:
+            - android-checks-output
+      # Uploaded on every run that reaches here, so a run where every story fails on a missing
+      # golden still ships actual/.
+      - store_artifacts:
+          path: demo/android-checks-output
+          destination: demo-android-checks
+      - run:
+          name: Fail on Android story failures
+          when: always
+          command: |
+            android="$(cat /tmp/demo-android-checks.status 2>/dev/null || echo 1)"
+            echo "demo:android-checks exit ${android}"
+            test "$android" = 0
+
+  # Android fan-in after every demo-android-checks shard, passed or failed: the same writer and
+  # format as demo-story-health, with only the android cells filled. CircleCI `requires` cannot
+  # cross workflows, and demo-story-health (ui workflow, run-ui) and demo-android-checks
+  # (maestro-demo workflow, run-maestro-demo) start on different path sets, so each platform has
+  # its own fan-in rather than the web summary waiting on the APK build and emulator run.
+  demo-android-story-health:
+    executor: node22
+    resource_class: small
+    steps:
+      - checkout
+      - node/install-bun:
+          version: "1.4.4"
+      - attach_workspace:
+          at: /tmp/demo-health
+      - run:
+          name: Write Android story health and the check summary
+          command: |
+            status=0
+            bun run demo:story-health \
+              --android-dir=/tmp/demo-health/android-checks-output \
+              --web-dir=/tmp/demo-health/web-checks-output \
+              --snapshots-dir=/tmp/demo-health/demo-snapshots-output \
+              --out=/tmp/demo-health/story-health.json \
+              --junit=/tmp/demo-health/junit/story-health.xml \
+              --summary=/tmp/demo-health/story-health-summary.md || status=$?
+            echo "$status" > /tmp/demo-android-story-health.status
+            mkdir -p /tmp/demo-health/junit
+            touch /tmp/demo-health/story-health.json /tmp/demo-health/story-health-summary.md
+      - store_test_results:
+          path: /tmp/demo-health/junit
+      - store_artifacts:
+          path: /tmp/demo-health/story-health.json
+          destination: story-health-android/story-health.json
+      - store_artifacts:
+          path: /tmp/demo-health/story-health-summary.md
+          destination: story-health-android/summary.md
+      - run:
+          name: Fail when an Android demo story failed
+          when: always
+          command: test "$(cat /tmp/demo-android-story-health.status 2>/dev/null || echo 1)" = 0
+
   e2e-prepare:
     executor: node22
     resource_class: large
@@ -2548,6 +2956,9 @@ jobs:
           destination: admin-spa-integration-test-results
 
   deploy-demo:
+    # When master's ui major is above production's versions.json currentMajor, the deploy first
+    # builds the last commit of the old major and freezes it onto alias v<old> (needs the full
+    # git history that checkout clones). See docs/how-to/demo-versions.md.
     executor: node22
     resource_class: large
     steps:
@@ -2556,7 +2967,7 @@ jobs:
       - checkout
       - install_bun_and_deps
       - run:
-          name: Build and deploy demo to Netlify
+          name: Freeze the previous demo major if it changed, then deploy demo to Netlify
           command: scripts/ci/netlify-deploy.sh demo production
 
   deploy-frontend:
@@ -2654,6 +3065,20 @@ jobs:
       - run:
           name: Deploy demo preview to Netlify
           command: scripts/ci/netlify-deploy.sh demo preview "pr-${PR_NUMBER}"
+
+  deploy-demo-major-preview:
+    # preview/<major> deploys to alias v<major>; production versions.json lists it as "<major> preview".
+    executor: node22
+    resource_class: large
+    steps:
+      - skip_if_fork_deploy
+      - require_netlify_context:
+          site-id-var: NETLIFY_DEMO_SITE_ID
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Deploy demo major preview to Netlify
+          command: scripts/ci/netlify-deploy.sh demo preview "v${CIRCLE_BRANCH#preview/}"
 
   deploy-frontend-preview:
     # The browsers image carries Chromium's system libraries for the deployed smoke.
@@ -3145,7 +3570,12 @@ workflows:
   api:
     when: << pipeline.parameters.run-api >>
     jobs:
-      - api-ci
+      - api-tests
+      - api-lint
+      - api-ci:
+          requires:
+            - api-tests
+            - api-lint
 
   ai:
     when: << pipeline.parameters.run-ai >>
@@ -3161,6 +3591,10 @@ workflows:
     when: << pipeline.parameters.run-ui >>
     jobs:
       - ui-ci
+      - demo-web-checks
+      - demo-story-health:
+          requires:
+            - demo-web-checks: [success, failed]
 
   # Mirror GHA ui-demo-ci: only when demo changed and ui did not.
   ui-demo:
@@ -3358,6 +3792,13 @@ workflows:
     when: << pipeline.parameters.run-maestro-demo >>
     jobs:
       - maestro-demo
+      - demo-android-build
+      - demo-android-checks:
+          requires:
+            - demo-android-build
+      - demo-android-story-health:
+          requires:
+            - demo-android-checks: [success, failed]
 
   # Path-filter `run-circleci-config` is set for `.circleci/**`. On config-only
   # PRs, dual-run the documented representative slice (not every ported job).
@@ -3375,7 +3816,12 @@ workflows:
         - equal: [false, << pipeline.parameters.run-example-backend >>]
         - equal: [false, << pipeline.parameters.run-admin-spa >>]
     jobs:
-      - api-ci
+      - api-tests
+      - api-lint
+      - api-ci:
+          requires:
+            - api-tests
+            - api-lint
       - ui-ci
       - example-backend-ci
       - e2e-prepare
@@ -3487,6 +3933,21 @@ workflows:
             tags:
               ignore: /.*/
 
+  deploy-demo-major-preview:
+    when:
+      and:
+        - << pipeline.parameters.run-deploy-demo >>
+        - matches: {pattern: "^preview/[0-9]+$", value: << pipeline.git.branch >>}
+    jobs:
+      - deploy-demo-major-preview:
+          context: [terreno-netlify, terreno-github-deployments]
+          serial-group: << pipeline.project.slug >>/netlify-demo-major-preview-<< pipeline.git.branch >>
+          filters:
+            branches:
+              only: /^preview\/[0-9]+$/
+            tags:
+              ignore: /.*/
+
   deploy-demo-preview:
     when: << pipeline.parameters.run-deploy-demo >>
     jobs:
@@ -3496,7 +3957,11 @@ workflows:
           filters:
             branches:
               # ci-bench/* are benchmark replays (scripts/ci/bench); they never need a preview.
-              ignore: [master, /ci-bench\/.*/]
+              # preview/<major> publishes v<major> (deploy-demo-major-preview), not pr-<N>.
+              ignore:
+                - master
+                - /ci-bench\/.*/
+                - /^preview\/[0-9]+$/
             tags:
               ignore: /.*/
       - vercel-deploy:

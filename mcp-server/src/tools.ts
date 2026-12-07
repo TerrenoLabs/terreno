@@ -1,6 +1,11 @@
 import type {Tool} from "@modelcontextprotocol/server";
 import {type BlockError, parseBlocks, validateBlocks} from "@terreno/blocks";
 import {bootstrapTools, handleBootstrapToolCall} from "./bootstrap.js";
+import {
+  DEMO_CATALOG_TOOL_NAMES,
+  demoCatalogTools,
+  handleDemoCatalogToolCall,
+} from "./demoCatalog.js";
 import {askUpdateHelp, getUpdateNote, searchUpdateNotes} from "./help/updateNotes.js";
 import {getComponentDocsMarkdown, searchDocs} from "./search/docIndex.js";
 import {getUpgradeGuideMarkdown} from "./upgradeGuide.js";
@@ -160,6 +165,7 @@ const helpTools: Tool[] = [
 export const tools: Tool[] = [
   ...bootstrapTools,
   ...docSearchTools,
+  ...demoCatalogTools,
   ...helpTools,
   {
     description:
@@ -1231,6 +1237,10 @@ export const handleToolCall = async (
   // Handle bootstrap tools
   if (name === "terreno_bootstrap_ai_rules") {
     return handleBootstrapToolCall(name, args);
+  }
+
+  if (DEMO_CATALOG_TOOL_NAMES.includes(name)) {
+    return handleDemoCatalogToolCall(name, args);
   }
 
   let result: string;

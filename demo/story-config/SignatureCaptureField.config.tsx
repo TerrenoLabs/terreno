@@ -43,15 +43,31 @@ export const SignatureCaptureFieldConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Signature Capture Field": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+        {action: "expectText", value: "Draw"},
+      ],
       render: () => <SignatureCaptureFieldDemo />,
     },
     "Draw Mode First": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+        {action: "expectText", value: "Draw"},
+      ],
       render: () => <SignatureCaptureFieldDemoDrawFirst />,
     },
     "Signature Capture Field With Error": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+        {action: "expectText", value: "A signature is required."},
+      ],
       render: () => <SignatureCaptureFieldDemoWithError />,
     },
     "Signature Capture Field Disabled": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+        {action: "expectText", value: "Full name"},
+      ],
       render: () => <SignatureCaptureFieldDemoDisabled />,
     },
   },

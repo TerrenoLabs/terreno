@@ -22,6 +22,14 @@ describe("Spinner", () => {
     expect(toJSON()).toMatchSnapshot();
   });
 
+  it("names the indicator Loading for screen readers", async () => {
+    const {getByLabelText} = renderWithTheme(<Spinner />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    expect(getByLabelText("Loading")).toBeTruthy();
+  });
+
   it("renders with small size", async () => {
     const {toJSON} = renderWithTheme(<Spinner size="sm" />);
 

@@ -27,7 +27,12 @@ export const UnifiedAddressAutoCompleteFieldConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Disabled: {render: () => <UnifiedAddressAutoCompleteFieldDisabled />},
+    Disabled: {
+      interactions: [
+        {action: "expectText", value: "Street Address"},
+      ],
+      render: () => <UnifiedAddressAutoCompleteFieldDisabled />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

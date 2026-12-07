@@ -1,0 +1,16 @@
+{
+  "devDependencies": {
+    "@terreno/cli": "workspace:*"
+  },
+  "name": "terreno-template-app",
+  "overrides": {
+    "bson": "7.2.0",
+    "mongodb": "7.2.0"
+  },
+  "private": true,
+  "scripts": {
+    "dev": "terreno dev",
+    "sdk": "bun run --cwd frontend sdk",
+    "seed": "bun run --cwd backend seed"
+  }
+}

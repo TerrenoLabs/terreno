@@ -6,7 +6,7 @@ import {Platform} from "react-native";
 // Drive the preload's shared expo-constants mock (src/bunSetup.ts) instead of replacing the
 // module: Bun's mock.module is process-global, so a second registration leaks into siblings.
 const constantsState = Constants as unknown as {
-  expoConfig: {extra: {buildNumber?: number | string}};
+  expoConfig: {extra: {buildNumber?: number | string}; version?: string};
 };
 
 import {createFakeRequestClient, fakeHttpError} from "./test-utils";
@@ -24,6 +24,7 @@ describe("useAcknowledgeAnnouncement", () => {
 
   afterEach(() => {
     constantsState.expoConfig.extra.buildNumber = undefined;
+    constantsState.expoConfig.version = undefined;
     Platform.OS = originalOS;
   });
 
@@ -50,9 +51,22 @@ describe("useAcknowledgeAnnouncement", () => {
       {
         body: {platform: "ios"},
         method: "POST",
+        params: {platform: "ios"},
         url: "/api/announcements/announcement-1/impression",
       },
     ]);
+  });
+
+  it("sends appVersion and build version with impressions so gated notes can be dismissed", async () => {
+    constantsState.expoConfig.extra.buildNumber = 42;
+    constantsState.expoConfig.version = "2.4.0";
+    Platform.OS = "web";
+    const {client, calls} = buildClient();
+    const {result} = renderHook(() => useAcknowledgeAnnouncement(client, "/api"));
+    await act(async () => {
+      await result.current.recordImpression("announcement-1");
+    });
+    expect(calls[0]?.params).toEqual({appVersion: "2.4.0", platform: "web", version: 42});
   });
 
   it("records primary-action clicks with platform and build version in the query", async () => {

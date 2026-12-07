@@ -74,6 +74,34 @@ describe("AdminProvider widget registry", () => {
     expect(registry?.screens.custom).toBe(CustomScreen);
   });
 
+  it("never lets a host screen replace a widget registered under the same name", () => {
+    const WidgetScreen: ScreenWidgetComponent = () => null;
+    const HostScreen: ScreenWidgetComponent = () => null;
+    const NewHostScreen: ScreenWidgetComponent = () => null;
+    let registry = null as AdminWidgetRegistry | null;
+    const Probe: React.FC = () => {
+      registry = useAdminWidgetRegistry();
+      return null;
+    };
+
+    renderWithTheme(
+      <AdminProvider
+        apiBase="/admin"
+        routeBase="/admin"
+        screens={[
+          {component: HostScreen, displayName: "Host reports", name: "reports"},
+          {component: NewHostScreen, displayName: "Feature map", name: "feature-map"},
+        ]}
+        widgets={{screens: {reports: WidgetScreen}}}
+      >
+        <Probe />
+      </AdminProvider>
+    );
+
+    expect(registry?.screens.reports).toBe(WidgetScreen);
+    expect(registry?.screens["feature-map"]).toBe(NewHostScreen);
+  });
+
   it("resolves widget hooks with and without a provider", () => {
     const CustomHome: HomeWidgetComponent = () => null;
     const CustomField: FieldWidgetComponent = () => null;

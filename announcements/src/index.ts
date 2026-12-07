@@ -1,4 +1,11 @@
 export {AnnouncementsApp} from "./announcementsApp";
+export {
+  compareAppVersions,
+  isValidAppVersion,
+  parseAppVersion,
+  parseQueryAppVersion,
+  passesMinAppVersion,
+} from "./appVersion";
 export type {AnnouncementHelpDetail, AnnouncementHelpSummary} from "./help";
 export {
   buildHelpStatusFilter,
@@ -18,6 +25,7 @@ export {
   isInterruptDisplayMode,
   matchAudienceByType,
   parseQueryVersion,
+  passesClientVersion,
   passesMinBuildNumber,
   requiresAcknowledgementForAnnouncement,
   resolveAcknowledgementPolicy,

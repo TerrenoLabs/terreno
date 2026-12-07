@@ -234,6 +234,7 @@ const buildApp = ({
         aiService: new AIService({model: model as unknown as LanguageModel}),
         harness,
         openApiOptions: options,
+        streamResumeFirstTurnWaitMs: 300,
         streamResumePollIntervalMs: 20,
         ...(uiBlocks ? {uiBlocks: true} : {}),
       } as GptRouteOptions;
@@ -576,6 +577,71 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     });
     expect((resumed.frames[4].data.toolResult as {result: string}).result).toBe("Tool call failed");
     expect(resumed.frames[5].data.error).toBe("boom");
+  });
+
+  it("ignores a ?streamId that is not a turn of this conversation and follows the latest turn", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const whole = await read(startPrompt(owner, "hi"));
+    const historyId = historyIdOf(whole.frames);
+
+    const resumed = await read(
+      owner.get(`/gpt/histories/${historyId}/stream?streamId=${new mongoose.Types.ObjectId()}`)
+    );
+
+    expect(resumed.frames.some((frame) => frame.data.done === true)).toBe(true);
+    expect(textOf(resumed.frames)).toBe(FULL_TEXT);
+  });
+
+  it("answers 404 for a history linked to a conversation that is not its own", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const whole = await read(startPrompt(owner, "hi"));
+    const historyId = historyIdOf(whole.frames);
+    const history = await GptHistory.findById(historyId);
+    await ConversationModel.updateOne(
+      {_id: history?.get("conversationId")},
+      {$set: {historyId: new mongoose.Types.ObjectId()}}
+    );
+
+    const resumed = await owner.get(`/gpt/histories/${historyId}/stream`);
+    const deleted = await owner.delete(`/gpt/histories/${historyId}`);
+
+    expectAPIError(resumed, {status: 404});
+    expect(deleted.status).toBeLessThan(300);
+    const conversation = await ConversationModel.findById(history?.get("conversationId")).lean();
+    expect(conversation?.deleted).not.toBe(true);
+  });
+
+  it("waits for the first turn of a new empty chat, then ends with done when none starts", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const whole = await read(startPrompt(owner, "hi"));
+    const historyId = historyIdOf(whole.frames);
+    const history = await GptHistory.findById(historyId);
+    await registerHarnessEvent().deleteMany({streamId: history?.get("conversationId")});
+    await GptHistory.collection.updateOne(
+      {_id: new mongoose.Types.ObjectId(historyId)},
+      {$set: {prompts: []}}
+    );
+
+    const startedAt = Date.now();
+    const resumed = await read(owner.get(`/gpt/histories/${historyId}/stream`));
+
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(250);
+    expect(resumed.frames.some((frame) => frame.data.done === true)).toBe(true);
   });
 
   it("ends at once with done when the conversation has no turn", async () => {

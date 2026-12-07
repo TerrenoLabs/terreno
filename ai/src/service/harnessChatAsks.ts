@@ -147,6 +147,33 @@ export const clearPendingAsk = async ({
   );
 };
 
+/**
+ * Drops a history's pending ask when the conversation no longer waits on it, for instance when
+ * a queued prompt started and settled the ask. Returns the stale ask's tool call id, if any.
+ */
+export const clearStalePendingAsk = async ({
+  conversationId,
+  historyId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+}): Promise<string | undefined> => {
+  const history = await GptHistory.findById(historyId).select({pendingAsk: 1}).lean();
+  const staleId = history?.pendingAsk?.toolCallId;
+  if (!staleId) {
+    return undefined;
+  }
+  const pending = await registerHarnessConversation()
+    .findById(conversationId)
+    .select({pendingToolCall: 1})
+    .lean();
+  if (pending?.pendingToolCall?.toolCallId === staleId) {
+    return undefined;
+  }
+  await clearPendingAsk({historyId, toolCallId: staleId});
+  return staleId;
+};
+
 /** The call the conversation waits on, read fresh from storage. */
 export const loadPendingCall = async (
   conversationId: mongoose.Types.ObjectId

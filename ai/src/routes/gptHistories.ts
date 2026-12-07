@@ -27,7 +27,12 @@ import {GptHistory} from "../models/gptHistory";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {collectBufferedTurn, runBufferedChatTurn, staleAskError} from "../service/chatTurn";
 import {createConversationCredentials} from "../service/conversationCredentials";
-import {linkHistory, migrateOnDemand, runHarnessChatTurn} from "../service/harnessChat";
+import {
+  conversationBelongsTo,
+  linkHistory,
+  migrateOnDemand,
+  runHarnessChatTurn,
+} from "../service/harnessChat";
 import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
 import type {GptHistoryDocument, GptHistoryRouteOptions, GptRouteOptions} from "../types";
 
@@ -584,6 +589,11 @@ export const addGptHistoryRoutes = (
       await routerOptions.postDelete?.(req, history);
       const conversationId = conversationIdOf(history);
       if (!chat?.harness || !conversationId) {
+        return;
+      }
+      // Only a conversation that belongs to this history and its owner is deleted with it.
+      const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+      if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
         return;
       }
       await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {deleted: true}});

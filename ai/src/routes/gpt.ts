@@ -21,7 +21,7 @@ import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from ".
 import {createConversationCredentials} from "../service/conversationCredentials";
 import {streamHarnessResume} from "../service/gptResume";
 import {CHAT_VIEW_HEADER} from "../service/gptViewState";
-import {runHarnessChatTurn} from "../service/harnessChat";
+import {conversationBelongsTo, runHarnessChatTurn} from "../service/harnessChat";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
 import type {GptRouteOptions} from "../types";
 import {addGptActionRoutes} from "./gptActions";
@@ -234,6 +234,9 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
 
       const conversationId = history.get("conversationId") as mongoose.Types.ObjectId | undefined;
       if (options.harness && conversationId) {
+        if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
+          throw new APIError({status: 404, title: "Conversation not found"});
+        }
         let isHarnessClosed = false;
         req.on("close", () => {
           isHarnessClosed = true;

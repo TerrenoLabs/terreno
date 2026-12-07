@@ -499,6 +499,8 @@ export interface GptRouteOptions {
   streamPersistIntervalMs?: number;
   /** How often the resume endpoint polls for new partial output. Defaults to 500ms. */
   streamResumePollIntervalMs?: number;
+  /** How long a resume of a new, still-empty chat waits for its first turn to start (default 10s). */
+  streamResumeFirstTurnWaitMs?: number;
   /** A streaming reply with no persisted update for this long is treated as interrupted. Defaults to 60000ms. */
   streamStaleAfterMs?: number;
   /**

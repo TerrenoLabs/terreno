@@ -47,6 +47,7 @@ export const readSseEvents = async ({
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let pending = "";
   const cancel = (): void => {
     reader.cancel().catch(() => {});
   };
@@ -59,9 +60,16 @@ export const readSseEvents = async ({
     for (;;) {
       const {done, value} = await reader.read();
       if (done) {
+        buffer += pending.replace(/\r\n?/g, "\n");
+        pending = "";
         break;
       }
-      buffer += decoder.decode(value, {stream: true}).replace(/\r\n?/g, "\n");
+      // A trailing CR may be the first half of a CRLF split across chunks; hold
+      // it back until the next chunk so it is not read as a lone line ending.
+      pending += decoder.decode(value, {stream: true});
+      const held = pending.endsWith("\r") ? "\r" : "";
+      buffer += pending.slice(0, pending.length - held.length).replace(/\r\n?/g, "\n");
+      pending = held;
       let boundary = buffer.indexOf("\n\n");
       while (boundary !== -1) {
         const event = parseBlock(buffer.slice(0, boundary));

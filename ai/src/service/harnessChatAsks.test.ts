@@ -11,6 +11,7 @@ import {
 import {SyncApp, TerrenoApp} from "@terreno/api";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
+import mongoose from "mongoose";
 import supertest from "supertest";
 
 import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
@@ -43,7 +44,7 @@ import {
 import type {GptRouteOptions} from "../types";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
-import {askOfPendingCall, cancelResultOf} from "./harnessChatAsks";
+import {askOfPendingCall, cancelResultOf, clearStalePendingAsk} from "./harnessChatAsks";
 
 setDefaultTimeout(30_000);
 
@@ -668,5 +669,54 @@ describe("harnessChatAsks helpers", () => {
       action: "cancel",
       reason: "user_sent_message",
     });
+  });
+});
+
+describe("clearStalePendingAsk", () => {
+  const ConversationModel = registerHarnessConversation();
+
+  beforeAll(async () => {
+    await ensureTestUsers();
+  });
+
+  const seed = async (
+    pendingToolCallId: string | undefined
+  ): Promise<{conversationId: mongoose.Types.ObjectId; historyId: mongoose.Types.ObjectId}> => {
+    const conversation = await ConversationModel.create({
+      ...(pendingToolCallId
+        ? {
+            pendingToolCall: {
+              input: {},
+              kind: "client",
+              toolCallId: pendingToolCallId,
+              toolName: "ask_confirm",
+            },
+          }
+        : {}),
+      agent: {name: "gpt-chat"},
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const historyId = new mongoose.Types.ObjectId();
+    await GptHistory.collection.insertOne({
+      _id: historyId,
+      pendingAsk: {kind: "confirm", toolCallId: "call-1"},
+      prompts: [],
+      userId: conversation.userId,
+    });
+    return {conversationId: conversation._id, historyId};
+  };
+
+  it("clears an ask the conversation no longer waits on and returns its id", async () => {
+    const {conversationId, historyId} = await seed(undefined);
+
+    expect(await clearStalePendingAsk({conversationId, historyId})).toBe("call-1");
+    expect((await GptHistory.findById(historyId).lean())?.pendingAsk).toBeUndefined();
+  });
+
+  it("keeps an ask the conversation still waits on", async () => {
+    const {conversationId, historyId} = await seed("call-1");
+
+    expect(await clearStalePendingAsk({conversationId, historyId})).toBeUndefined();
+    expect((await GptHistory.findById(historyId).lean())?.pendingAsk?.toolCallId).toBe("call-1");
   });
 });

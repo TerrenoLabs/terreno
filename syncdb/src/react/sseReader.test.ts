@@ -32,6 +32,11 @@ describe("readSseEvents", () => {
     ]);
   });
 
+  it("keeps the id when a chunk ends between CR and LF", async () => {
+    expect(await collect(["id: 7\r", "\ndata: x\r\n\r\n"])).toEqual([{data: "x", id: "7"}]);
+    expect(await collect(["id: 8\r\ndata: y\r\n\r", "\n"])).toEqual([{data: "y", id: "8"}]);
+  });
+
   it("skips comments and joins multi-line data", async () => {
     expect(await collect([": ping\n\ndata: a\ndata: b\nretry: 5\n\n"])).toEqual([{data: "a\nb"}]);
   });

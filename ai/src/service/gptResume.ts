@@ -16,6 +16,7 @@ import {
   type TurnEventPayload,
 } from "./harnessChat";
 
+const FIRST_TURN_WAIT = Duration.fromObject({seconds: 10});
 const EVENT_POLL_INTERVAL = Duration.fromObject({milliseconds: 40});
 const EVENT_PAGE_SIZE = 200;
 
@@ -97,10 +98,18 @@ const findTurn = async ({
   lastEventId?: number;
   turnTaskId?: string;
 }): Promise<string | undefined> => {
-  if (turnTaskId) {
-    return turnTaskId;
-  }
   const events = registerHarnessEvent();
+  if (turnTaskId) {
+    // A stale or foreign id (a legacy stream id, another conversation's turn) is ignored.
+    const [known] = await events
+      .find({streamId: conversationId, taskId: turnTaskId, type: HARNESS_EVENT_TYPES.turnStarted})
+      .select({_id: 1})
+      .limit(1)
+      .lean();
+    if (known) {
+      return turnTaskId;
+    }
+  }
   if (lastEventId !== undefined) {
     const [seen] = await events
       .find({seq: lastEventId, streamId: conversationId})
@@ -146,7 +155,19 @@ export const streamHarnessResume = async ({
 }: ResumeParams): Promise<void> => {
   const historyIdText = String(historyId);
   const isHoldingText = options.uiBlocks !== undefined && options.uiBlocks !== false;
-  const turnTaskId = await findTurn({conversationId, lastEventId, turnTaskId: requestedTurn});
+  let turnTaskId = await findTurn({conversationId, lastEventId, turnTaskId: requestedTurn});
+  if (!turnTaskId && !isClosed()) {
+    // A brand-new chat whose first POST is still being accepted has a history but no turn yet;
+    // wait a bounded time for the turn to start instead of reporting an empty, finished chat.
+    const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
+    const isFirstTurnPending = (history?.prompts ?? []).length === 0;
+    const deadline =
+      Date.now() + (options.streamResumeFirstTurnWaitMs ?? FIRST_TURN_WAIT.toMillis());
+    while (isFirstTurnPending && !turnTaskId && !isClosed() && Date.now() < deadline) {
+      await sleep(EVENT_POLL_INTERVAL);
+      turnTaskId = await findTurn({conversationId, lastEventId, turnTaskId: requestedTurn});
+    }
+  }
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");

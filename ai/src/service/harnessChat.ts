@@ -65,6 +65,7 @@ import {
   assertValidAnswer,
   cancelResultOf,
   clearPendingAsk,
+  clearStalePendingAsk,
   type HarnessAsk,
   loadPendingCall,
   toolResultOfAnswer,
@@ -167,7 +168,7 @@ const adoptRegistryAgent = async ({
  * A history's `conversationId` is server-made, but a row written before that rule, or by a host
  * script, could point at a conversation that is not the caller's. Refuse it as not found.
  */
-const assertConversationBelongsTo = async ({
+export const conversationBelongsTo = async ({
   conversationId,
   historyId,
   userId,
@@ -175,11 +176,19 @@ const assertConversationBelongsTo = async ({
   conversationId: mongoose.Types.ObjectId;
   historyId: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId | undefined;
-}): Promise<void> => {
+}): Promise<boolean> => {
   const record = await registerHarnessConversation().findOneOrNone({_id: conversationId});
   const ownerMismatch = Boolean(userId && record?.userId && !record.userId.equals(userId));
   const linkMismatch = Boolean(record?.historyId && !record.historyId.equals(historyId));
-  if (!record || ownerMismatch || linkMismatch) {
+  return Boolean(record) && !ownerMismatch && !linkMismatch;
+};
+
+const assertConversationBelongsTo = async (params: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<void> => {
+  if (!(await conversationBelongsTo(params))) {
     throw new APIError({status: 404, title: "Conversation not found"});
   }
 };
@@ -981,6 +990,13 @@ export const runHarnessChatTurn = async ({
       return;
     }
     turnTaskId = startedId;
+    // A queued prompt that started while the previous turn waited on an ask settled that ask.
+    const staleAskId = resumed
+      ? undefined
+      : await clearStalePendingAsk({conversationId, historyId});
+    if (staleAskId) {
+      sink.emit({askResolved: {action: "cancel", toolCallId: staleAskId}});
+    }
   } catch (error: unknown) {
     await discardNewChat();
     throw error;

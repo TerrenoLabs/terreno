@@ -1,0 +1,3279 @@
+{
+  "skipped": [
+    {
+      "id": "HtmlFrame / Invoice",
+      "platform": "android",
+      "reason": "the step checks testID html-frame-web, the web iframe; Android renders a WebView under html-frame-native (ui/src/HtmlFrame.tsx)"
+    },
+    {
+      "id": "LoginScreen / Continue with email",
+      "platform": "android",
+      "reason": "Autofocuses the password field on open, so the soft keyboard races the screenshot."
+    },
+    {
+      "id": "Sidebar navigation (non-expo) / Default",
+      "platform": "android",
+      "reason": "SidebarNavigation.native.tsx keeps the items in a bottom sheet that opens from the \"Open navigation menu\" button, so \"Dashboard\" is not on screen until it opens; the web sidebar always shows it"
+    },
+    {
+      "id": "Sidebar navigation (non-expo) / Minimal",
+      "platform": "android",
+      "reason": "SidebarNavigation.native.tsx keeps the items in a bottom sheet that opens from the \"Open navigation menu\" button, so \"Home\" is not on screen until it opens; the web sidebar always shows it"
+    },
+    {
+      "id": "Sidebar navigation (non-expo) / ManyItems",
+      "platform": "android",
+      "reason": "SidebarNavigation.native.tsx keeps the items in a bottom sheet that opens from the \"Open navigation menu\" button, so \"Analytics\" is not on screen until it opens; the web sidebar always shows it"
+    },
+    {
+      "id": "AccountSecurityScreen / As a page",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\""
+    },
+    {
+      "id": "AreaChart / Default",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "AskCard / Form",
+      "reason": "axe serious aria-prohibited-attr: the form's choice options (\"Text message\", \"Phone call\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
+    },
+    {
+      "id": "AskCard / Form error",
+      "reason": "axe serious aria-prohibited-attr: the form's date field renders its \"Show calendar\" control as a clickable Box; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so its aria-label sits on a role-less div"
+    },
+    {
+      "id": "AskCard / Pick many",
+      "reason": "axe serious aria-prohibited-attr: the checkbox options (\"Olives\", \"Peppers\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
+    },
+    {
+      "id": "Avatar / Outlines",
+      "reason": "axe serious aria-prohibited-attr: each avatar (\"Tony Stark's avatar\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
+    },
+    {
+      "id": "Avatar / ImagePicker",
+      "reason": "live network image: the avatar photo loads from i.ibb.co at runtime, so the snapshot depends on network timing and on CI network access"
+    },
+    {
+      "id": "Badge / Badge vs SelectBadge",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Badge\""
+    },
+    {
+      "id": "Badge / Badges",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Failed\"; #1a7f36 on #dcf2e2 (4.31:1) in \"Failed\""
+    },
+    {
+      "id": "Banner / Warning",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"This banner has a warning stat\""
+    },
+    {
+      "id": "BarChart / Default",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "BarChart / Zero and negative",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "BlocksPlayground / All blocks",
+      "reason": "axe serious aria-prohibited-attr: the chart block's point hit targets are clickable Boxes labelled \"Jan: 120\" and so on; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "BlocksView / Actions",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "BlocksView / Display",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Seats renew on Friday.\""
+    },
+    {
+      "id": "BlocksView / Gallery",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "BlocksView / List",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "BlocksView / Layout",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "Card / Plain",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"JG\""
+    },
+    {
+      "id": "Card / LightAndDark",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1) in \"Light mode\""
+    },
+    {
+      "id": "ChartCard / Default",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "ChartCard / Filter summary",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "ConsentFormScreen / With signature and decline",
+      "reason": "axe serious aria-prohibited-attr: the language picker option (\"en\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
+    },
+    {
+      "id": "Custom Select Field / Disabled",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1)"
+    },
+    {
+      "id": "DashboardGrid / Default",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "DataTable / StandardDataTable",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "DataTable / LargeVirtualizedDataTable",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "DonutChart / Default",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "DraggableList / TwoItems",
+      "reason": "renders an empty container on web: the gesture-handler/reanimated list draws no rows in the static web export, so there is no content to assert, check with axe, or snapshot"
+    },
+    {
+      "id": "EditableCard / States",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"Verified\""
+    },
+    {
+      "id": "EditableCard / LightAndDark",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"Verified\""
+    },
+    {
+      "id": "Emoji selector / Emoji Selector",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1) in \"None\"; #8f8f8f on #ffffff (3.23:1) in \"All\""
+    },
+    {
+      "id": "Field / Multiselect Field",
+      "reason": "axe serious aria-prohibited-attr: the multiselect options (\"Option1\", \"Option2\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
+    },
+    {
+      "id": "GPTChat / Transcript",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\""
+    },
+    {
+      "id": "GPTChat / Blocks",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "GPTChat / Streaming",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\""
+    },
+    {
+      "id": "GPTChat / Steering",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #0e9dcd (3.12:1) in \"Onboarding questions\""
+    },
+    {
+      "id": "Heading / Headings",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #949494 on #ffffff (3.03:1) in \"extraLight\"; #0e9dcd on #ffffff (3.12:1) in \"linkLight\""
+    },
+    {
+      "id": "Icon / CustomIcons",
+      "reason": "axe serious aria-prohibited-attr: the custom \"Sparkle\" icon carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
+    },
+    {
+      "id": "IconButton / Loading",
+      "reason": "axe serious aria-prohibited-attr: the loading IconButton (\"add item\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
+    },
+    {
+      "id": "Image / Contain",
+      "reason": "live network image: the photo loads from picsum.photos at runtime, so the snapshot depends on network timing and on CI network access"
+    },
+    {
+      "id": "ImageBackground / Caption",
+      "reason": "live network image: the background loads from picsum.photos at runtime, so the snapshot depends on network timing (it captured with and without the photo in two runs) and on CI network access"
+    },
+    {
+      "id": "LineChart / Default",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "LineChart / Loading",
+      "reason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
+    },
+    {
+      "id": "LineChart / Tooltip",
+      "reason": "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div"
+    },
+    {
+      "id": "Multiselect Field / Variants",
+      "reason": "axe serious aria-prohibited-attr: the multiselect options (\"Option 2\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
+    },
+    {
+      "id": "Page / LoadingBoolean",
+      "reason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
+    },
+    {
+      "id": "Popover / Document States",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "Popover / Without Footer Actions",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "Scorecard / Comparison",
+      "reason": "axe serious aria-prohibited-attr: SparklineChart puts its accessibilityLabel (\"Sparkline chart\") on a Box with no role, so the aria-label is prohibited"
+    },
+    {
+      "id": "Select field / Select Field Examples",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1)"
+    },
+    {
+      "id": "SelectBadge / Badge vs SelectBadge",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Badge\""
+    },
+    {
+      "id": "SelectBadge / SelectBadges",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Option 1\""
+    },
+    {
+      "id": "SessionsCard / Sign out sessions",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\""
+    },
+    {
+      "id": "SessionsCard / Only this device",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\""
+    },
+    {
+      "id": "SessionsCard / Error",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #1a7f36 on #dcf2e2 (4.31:1) in \"This device\""
+    },
+    {
+      "id": "Skeleton / BoxLoading",
+      "reason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
+    },
+    {
+      "id": "Skeleton / CardLoading",
+      "reason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
+    },
+    {
+      "id": "Skeleton / CustomComponent",
+      "reason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
+    },
+    {
+      "id": "SparklineChart / Comparison",
+      "reason": "axe serious aria-prohibited-attr: SparklineChart puts its accessibilityLabel (\"Sparkline chart\") on a Box with no role, so the aria-label is prohibited"
+    },
+    {
+      "id": "SparklineChart / Empty",
+      "reason": "axe serious aria-prohibited-attr: SparklineChart puts its accessibilityLabel (\"Sparkline chart\") on a Box with no role, so the aria-label is prohibited"
+    },
+    {
+      "id": "SplitPage / Loading",
+      "reason": "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited"
+    },
+    {
+      "id": "SplitPage / Tall desktop columns",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "SplitPage / Tall min-width columns",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "SplitPage / Tall segmented columns",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "SplitPage / Bounded internal scroll",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "SplitPage / Min-width horizontal scroll",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "SyncStatusBanner / Offline",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"1 queued\""
+    },
+    {
+      "id": "Table / Standard",
+      "reason": "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it"
+    },
+    {
+      "id": "Table boolean / States",
+      "reason": "axe serious aria-prohibited-attr: the editable boolean cell's checkbox icon carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
+    },
+    {
+      "id": "Tap to edit / Tap to edit",
+      "reason": "axe serious aria-prohibited-attr: the tap-to-edit rows (\"Link\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited"
+    },
+    {
+      "id": "Text / Texts",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #949494 on #ffffff (3.03:1) in \"extraLight\"; #0e9dcd on #ffffff (3.12:1) in \"linkLight\""
+    },
+    {
+      "id": "Toast / Toasts",
+      "reason": "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"Toast title\""
+    }
+  ],
+  "stories": [
+    {
+      "component": "Accordion",
+      "flow": "Accordion/accordion-demo.yaml",
+      "golden": "Accordion/accordion-demo.png",
+      "id": "Accordion / Accordion Demo",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Accordion Demo"
+    },
+    {
+      "component": "Accordion",
+      "flow": "Accordion/accordion-on-toggle-demo.yaml",
+      "golden": "Accordion/accordion-on-toggle-demo.png",
+      "id": "Accordion / Accordion OnToggle Demo",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Accordion OnToggle Demo"
+    },
+    {
+      "component": "AccountSecurityScreen",
+      "flow": "AccountSecurityScreen/every-card.yaml",
+      "golden": "AccountSecurityScreen/every-card.png",
+      "id": "AccountSecurityScreen / Every card",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Unlink Google (ada@example.com)"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Every card"
+    },
+    {
+      "component": "AccountSecurityScreen",
+      "flow": "AccountSecurityScreen/passkeys-and-two-factor-off.yaml",
+      "golden": "AccountSecurityScreen/passkeys-and-two-factor-off.png",
+      "id": "AccountSecurityScreen / Passkeys and two-factor off",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Unlink Google (ada@example.com)"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Passkeys and two-factor off"
+    },
+    {
+      "component": "AccountSecurityScreen",
+      "flow": "AccountSecurityScreen/loading.yaml",
+      "golden": "AccountSecurityScreen/loading.png",
+      "id": "AccountSecurityScreen / Loading",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Loading"
+    },
+    {
+      "component": "AccountSecurityScreen",
+      "flow": "AccountSecurityScreen/error.yaml",
+      "golden": "AccountSecurityScreen/error.png",
+      "id": "AccountSecurityScreen / Error",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Try again"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Error"
+    },
+    {
+      "component": "ActionSheet",
+      "flow": "ActionSheet/closed.yaml",
+      "golden": "ActionSheet/closed.png",
+      "id": "ActionSheet / Closed",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Closed"
+    },
+    {
+      "component": "AI Suggestion Box",
+      "flow": "AI Suggestion Box/not-started.yaml",
+      "golden": "AI Suggestion Box/not-started.png",
+      "id": "AI Suggestion Box / NotStarted",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "NotStarted"
+    },
+    {
+      "component": "AI Suggestion Box",
+      "flow": "AI Suggestion Box/generating.yaml",
+      "golden": "AI Suggestion Box/generating.png",
+      "id": "AI Suggestion Box / Generating",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Generating"
+    },
+    {
+      "component": "AI Suggestion Box",
+      "flow": "AI Suggestion Box/ready.yaml",
+      "golden": "AI Suggestion Box/ready.png",
+      "id": "AI Suggestion Box / Ready",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Ready"
+    },
+    {
+      "component": "AI Suggestion Box",
+      "flow": "AI Suggestion Box/added.yaml",
+      "golden": "AI Suggestion Box/added.png",
+      "id": "AI Suggestion Box / Added",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Show"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Added"
+    },
+    {
+      "component": "AI Suggestion Box",
+      "flow": "AI Suggestion Box/hidden.yaml",
+      "golden": "AI Suggestion Box/hidden.png",
+      "id": "AI Suggestion Box / Hidden",
+      "roleChecks": [],
+      "roleWarnings": [
+        "role \"button\" on name=\"Hide\" comes after a press; checked visibility only"
+      ],
+      "story": "Hidden"
+    },
+    {
+      "component": "AI Suggestion Box",
+      "flow": "AI Suggestion Box/all-states.yaml",
+      "golden": "AI Suggestion Box/all-states.png",
+      "id": "AI Suggestion Box / AllStates",
+      "roleChecks": [
+        {
+          "className": "android.widget.CheckBox",
+          "role": "checkbox",
+          "name": "Thumbs up"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "AllStates"
+    },
+    {
+      "component": "AIRequestExplorer",
+      "flow": "AIRequestExplorer/loading.yaml",
+      "golden": "AIRequestExplorer/loading.png",
+      "id": "AIRequestExplorer / Loading",
+      "roleChecks": [],
+      "roleWarnings": [
+        "role \"progressbar\" has no Android class; checked visibility of name=\"Loading\" only"
+      ],
+      "story": "Loading"
+    },
+    {
+      "component": "AreaChart",
+      "flow": "AreaChart/empty.yaml",
+      "golden": "AreaChart/empty.png",
+      "id": "AreaChart / Empty",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Empty"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/answered.yaml",
+      "golden": "AskCard/answered.png",
+      "id": "AskCard / Answered",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Answered"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/confirm.yaml",
+      "golden": "AskCard/confirm.png",
+      "id": "AskCard / Confirm",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Confirm"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/confirm-answered.yaml",
+      "golden": "AskCard/confirm-answered.png",
+      "id": "AskCard / Confirm answered",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Confirm answered"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/confirm-destructive.yaml",
+      "golden": "AskCard/confirm-destructive.png",
+      "id": "AskCard / Confirm destructive",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Archive 12 chats"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Confirm destructive"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/confirm-read-only.yaml",
+      "golden": "AskCard/confirm-read-only.png",
+      "id": "AskCard / Confirm read only",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Archive 12 chats"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Confirm read only"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/files.yaml",
+      "golden": "AskCard/files.png",
+      "id": "AskCard / Files",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Choose files"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Files"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/files-answered.yaml",
+      "golden": "AskCard/files-answered.png",
+      "id": "AskCard / Files answered",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Files answered"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/files-error.yaml",
+      "golden": "AskCard/files-error.png",
+      "id": "AskCard / Files error",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Choose files"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Files error"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/form-answered.yaml",
+      "golden": "AskCard/form-answered.png",
+      "id": "AskCard / Form answered",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Form answered"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/markdown.yaml",
+      "golden": "AskCard/markdown.png",
+      "id": "AskCard / Markdown",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Send it back"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Markdown"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/markdown-answered.yaml",
+      "golden": "AskCard/markdown-answered.png",
+      "id": "AskCard / Markdown answered",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Show all"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Markdown answered"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/markdown-error.yaml",
+      "golden": "AskCard/markdown-error.png",
+      "id": "AskCard / Markdown error",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Send it back"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Markdown error"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/radio-options.yaml",
+      "golden": "AskCard/radio-options.png",
+      "id": "AskCard / Radio options",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Use this region"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Radio options"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/read-only.yaml",
+      "golden": "AskCard/read-only.png",
+      "id": "AskCard / Read only",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Team"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Read only"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/searchable-options.yaml",
+      "golden": "AskCard/searchable-options.png",
+      "id": "AskCard / Searchable options",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Submit"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Searchable options"
+    },
+    {
+      "component": "AskCard",
+      "flow": "AskCard/server-error.yaml",
+      "golden": "AskCard/server-error.png",
+      "id": "AskCard / Server error",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Use this region"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Server error"
+    },
+    {
+      "component": "AttachmentPreview",
+      "flow": "AttachmentPreview/empty.yaml",
+      "golden": "AttachmentPreview/empty.png",
+      "id": "AttachmentPreview / Empty",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Empty"
+    },
+    {
+      "component": "Avatar",
+      "flow": "Avatar/initials.yaml",
+      "golden": "Avatar/initials.png",
+      "id": "Avatar / Initials",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Initials"
+    },
+    {
+      "component": "Avatar",
+      "flow": "Avatar/sizes.yaml",
+      "golden": "Avatar/sizes.png",
+      "id": "Avatar / Sizes",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Sizes"
+    },
+    {
+      "component": "Banner",
+      "flow": "Banner/dismissible.yaml",
+      "golden": "Banner/dismissible.png",
+      "id": "Banner / Dismissible",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Dismissible"
+    },
+    {
+      "component": "Banner",
+      "flow": "Banner/permanent.yaml",
+      "golden": "Banner/permanent.png",
+      "id": "Banner / Permanent",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Permanent"
+    },
+    {
+      "component": "Banner",
+      "flow": "Banner/alert.yaml",
+      "golden": "Banner/alert.png",
+      "id": "Banner / Alert",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Alert"
+    },
+    {
+      "component": "Banner",
+      "flow": "Banner/info.yaml",
+      "golden": "Banner/info.png",
+      "id": "Banner / Info",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Info"
+    },
+    {
+      "component": "Banner",
+      "flow": "Banner/has-icon.yaml",
+      "golden": "Banner/has-icon.png",
+      "id": "Banner / HasIcon",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "HasIcon"
+    },
+    {
+      "component": "Banner",
+      "flow": "Banner/button.yaml",
+      "golden": "Banner/button.png",
+      "id": "Banner / Button",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Button"
+    },
+    {
+      "component": "Banner",
+      "flow": "Banner/has-icon-and-button.yaml",
+      "golden": "Banner/has-icon-and-button.png",
+      "id": "Banner / HasIconAndButton",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "HasIconAndButton"
+    },
+    {
+      "component": "BarChart",
+      "flow": "BarChart/empty.yaml",
+      "golden": "BarChart/empty.png",
+      "id": "BarChart / Empty",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Empty"
+    },
+    {
+      "component": "BlocksPlayground",
+      "flow": "BlocksPlayground/playground.yaml",
+      "golden": "BlocksPlayground/playground.png",
+      "id": "BlocksPlayground / Playground",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Sunday roast"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Playground"
+    },
+    {
+      "component": "BlocksPlayground",
+      "flow": "BlocksPlayground/sunday-roast.yaml",
+      "golden": "BlocksPlayground/sunday-roast.png",
+      "id": "BlocksPlayground / Sunday roast",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Sunday roast"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Sunday roast"
+    },
+    {
+      "component": "BlocksView",
+      "flow": "BlocksView/checklist.yaml",
+      "golden": "BlocksView/checklist.png",
+      "id": "BlocksView / Checklist",
+      "roleChecks": [
+        {
+          "className": "android.widget.CheckBox",
+          "role": "checkbox",
+          "name": "Preheat the oven"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Checklist"
+    },
+    {
+      "component": "BlocksView",
+      "flow": "BlocksView/invalid.yaml",
+      "golden": "BlocksView/invalid.png",
+      "id": "BlocksView / Invalid",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Invalid"
+    },
+    {
+      "component": "Body",
+      "flow": "Body/loading.yaml",
+      "golden": "Body/loading.png",
+      "id": "Body / Loading",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Loading"
+    },
+    {
+      "component": "Boolean field",
+      "flow": "Boolean field/boolean-field.yaml",
+      "golden": "Boolean field/boolean-field.png",
+      "id": "Boolean field / Boolean Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Boolean Field"
+    },
+    {
+      "component": "Boolean field",
+      "flow": "Boolean field/boolean-field-with-title.yaml",
+      "golden": "Boolean field/boolean-field-with-title.png",
+      "id": "Boolean field / Boolean Field with Title",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Boolean Field with Title"
+    },
+    {
+      "component": "Boolean field",
+      "flow": "Boolean field/disabled-boolean-field.yaml",
+      "golden": "Boolean field/disabled-boolean-field.png",
+      "id": "Boolean field / Disabled Boolean Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled Boolean Field"
+    },
+    {
+      "component": "Boolean field",
+      "flow": "Boolean field/disabled-boolean-field-with-title.yaml",
+      "golden": "Boolean field/disabled-boolean-field-with-title.png",
+      "id": "Boolean field / Disabled Boolean Field with Title",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled Boolean Field with Title"
+    },
+    {
+      "component": "Boolean field",
+      "flow": "Boolean field/boolean-field-without-label.yaml",
+      "golden": "Boolean field/boolean-field-without-label.png",
+      "id": "Boolean field / Boolean Field without label",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Boolean Field without label"
+    },
+    {
+      "component": "Boolean field",
+      "flow": "Boolean field/boolean-field-with-stored-state.yaml",
+      "golden": "Boolean field/boolean-field-with-stored-state.png",
+      "id": "Boolean field / Boolean Field with Stored State",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Boolean Field with Stored State"
+    },
+    {
+      "component": "Box",
+      "flow": "Box/flex-box.yaml",
+      "golden": "Box/flex-box.png",
+      "id": "Box / FlexBox",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "FlexBox"
+    },
+    {
+      "component": "Box",
+      "flow": "Box/colors.yaml",
+      "golden": "Box/colors.png",
+      "id": "Box / Colors",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Colors"
+    },
+    {
+      "component": "Box",
+      "flow": "Box/responsive.yaml",
+      "golden": "Box/responsive.png",
+      "id": "Box / Responsive",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Responsive"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/variants.yaml",
+      "golden": "Button/variants.png",
+      "id": "Button / Variants",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "testID": "button-variant-primary"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Variants"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/states.yaml",
+      "golden": "Button/states.png",
+      "id": "Button / States",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Primary default"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "States"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/sizes.yaml",
+      "golden": "Button/sizes.png",
+      "id": "Button / Sizes",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Sizes"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/icon-position.yaml",
+      "golden": "Button/icon-position.png",
+      "id": "Button / IconPosition",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Icon default"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "IconPosition"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/loading.yaml",
+      "golden": "Button/loading.png",
+      "id": "Button / Loading",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "testID": "button-loading-async"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Loading"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/confirmation.yaml",
+      "golden": "Button/confirmation.png",
+      "id": "Button / Confirmation",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Confirmation"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/full-width.yaml",
+      "golden": "Button/full-width.png",
+      "id": "Button / FullWidth",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "FullWidth"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/press-animations.yaml",
+      "golden": "Button/press-animations.png",
+      "id": "Button / PressAnimations",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "PressAnimations"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/multiline.yaml",
+      "golden": "Button/multiline.png",
+      "id": "Button / Multiline",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Multiline"
+    },
+    {
+      "component": "Button",
+      "flow": "Button/wrap-text.yaml",
+      "golden": "Button/wrap-text.png",
+      "id": "Button / WrapText",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Save all changes now"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "WrapText"
+    },
+    {
+      "component": "Card",
+      "flow": "Card/display.yaml",
+      "golden": "Card/display.png",
+      "id": "Card / Display",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Display"
+    },
+    {
+      "component": "Card",
+      "flow": "Card/variants.yaml",
+      "golden": "Card/variants.png",
+      "id": "Card / Variants",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Action"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Variants"
+    },
+    {
+      "component": "Card",
+      "flow": "Card/display-sizes.yaml",
+      "golden": "Card/display-sizes.png",
+      "id": "Card / DisplaySizes",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Explore"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "DisplaySizes"
+    },
+    {
+      "component": "Card",
+      "flow": "Card/with-image.yaml",
+      "golden": "Card/with-image.png",
+      "id": "Card / WithImage",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Explore"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "WithImage"
+    },
+    {
+      "component": "CheckBox",
+      "flow": "CheckBox/sizes.yaml",
+      "golden": "CheckBox/sizes.png",
+      "id": "CheckBox / Sizes",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Sizes"
+    },
+    {
+      "component": "CheckBox",
+      "flow": "CheckBox/colors.yaml",
+      "golden": "CheckBox/colors.png",
+      "id": "CheckBox / Colors",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Colors"
+    },
+    {
+      "component": "ConflictSheet",
+      "flow": "ConflictSheet/empty.yaml",
+      "golden": "ConflictSheet/empty.png",
+      "id": "ConflictSheet / Empty",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Empty"
+    },
+    {
+      "component": "Custom Select Field",
+      "flow": "Custom Select Field/with-title.yaml",
+      "golden": "Custom Select Field/with-title.png",
+      "id": "Custom Select Field / WithTitle",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "WithTitle"
+    },
+    {
+      "component": "Custom Select Field",
+      "flow": "Custom Select Field/helper-text.yaml",
+      "golden": "Custom Select Field/helper-text.png",
+      "id": "Custom Select Field / HelperText",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "HelperText"
+    },
+    {
+      "component": "Custom Select Field",
+      "flow": "Custom Select Field/error-text.yaml",
+      "golden": "Custom Select Field/error-text.png",
+      "id": "Custom Select Field / ErrorText",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "ErrorText"
+    },
+    {
+      "component": "DashboardGridItem",
+      "flow": "DashboardGridItem/default.yaml",
+      "golden": "DashboardGridItem/default.png",
+      "id": "DashboardGridItem / Default",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Default"
+    },
+    {
+      "component": "DataTable",
+      "flow": "DataTable/auto-width-data-table.yaml",
+      "golden": "DataTable/auto-width-data-table.png",
+      "id": "DataTable / AutoWidthDataTable",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "AutoWidthDataTable"
+    },
+    {
+      "component": "DataTable",
+      "flow": "DataTable/filterable-data-table.yaml",
+      "golden": "DataTable/filterable-data-table.png",
+      "id": "DataTable / FilterableDataTable",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "FilterableDataTable"
+    },
+    {
+      "component": "Date & Time field",
+      "flow": "Date & Time field/date-time-field.yaml",
+      "golden": "Date & Time field/date-time-field.png",
+      "id": "Date & Time field / DateTimeField",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Toggle Disabled"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "DateTimeField"
+    },
+    {
+      "component": "Date & Time field",
+      "flow": "Date & Time field/date-time-types.yaml",
+      "golden": "Date & Time field/date-time-types.png",
+      "id": "Date & Time field / Date Time Types",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Toggle Disabled"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Date Time Types"
+    },
+    {
+      "component": "DecimalRangeActionSheet",
+      "flow": "DecimalRangeActionSheet/closed.yaml",
+      "golden": "DecimalRangeActionSheet/closed.png",
+      "id": "DecimalRangeActionSheet / Closed",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Closed"
+    },
+    {
+      "component": "DismissButton",
+      "flow": "DismissButton/secondary.yaml",
+      "golden": "DismissButton/secondary.png",
+      "id": "DismissButton / Secondary",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Secondary"
+    },
+    {
+      "component": "DonutChart",
+      "flow": "DonutChart/empty.yaml",
+      "golden": "DonutChart/empty.png",
+      "id": "DonutChart / Empty",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Empty"
+    },
+    {
+      "component": "DropdownPanel",
+      "flow": "DropdownPanel/dropdown-panel.yaml",
+      "golden": "DropdownPanel/dropdown-panel.png",
+      "id": "DropdownPanel / DropdownPanel",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "DropdownPanel"
+    },
+    {
+      "component": "DropdownPanel",
+      "flow": "DropdownPanel/without-action-buttons.yaml",
+      "golden": "DropdownPanel/without-action-buttons.png",
+      "id": "DropdownPanel / Without Action Buttons",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Without Action Buttons"
+    },
+    {
+      "component": "DropdownPanel",
+      "flow": "DropdownPanel/sub-components.yaml",
+      "golden": "DropdownPanel/sub-components.png",
+      "id": "DropdownPanel / Sub-components",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Sub-components"
+    },
+    {
+      "component": "Email field",
+      "flow": "Email field/email-field.yaml",
+      "golden": "Email field/email-field.png",
+      "id": "Email field / Email Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Email Field"
+    },
+    {
+      "component": "ErrorBoundary",
+      "flow": "ErrorBoundary/caught.yaml",
+      "golden": "ErrorBoundary/caught.png",
+      "id": "ErrorBoundary / Caught",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Caught"
+    },
+    {
+      "component": "ErrorPage",
+      "flow": "ErrorPage/network.yaml",
+      "golden": "ErrorPage/network.png",
+      "id": "ErrorPage / Network",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Try again"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Network"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/text-field.yaml",
+      "golden": "Field/text-field.png",
+      "id": "Field / Text Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Text Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/boolean-field.yaml",
+      "golden": "Field/boolean-field.png",
+      "id": "Field / Boolean Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Boolean Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/email-text-field.yaml",
+      "golden": "Field/email-text-field.png",
+      "id": "Field / Email Text Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Email Text Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/text-area-field.yaml",
+      "golden": "Field/text-area-field.png",
+      "id": "Field / Text Area Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Text Area Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/number-field.yaml",
+      "golden": "Field/number-field.png",
+      "id": "Field / Number Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Number Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/select-field.yaml",
+      "golden": "Field/select-field.png",
+      "id": "Field / Select Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Select Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/password-field.yaml",
+      "golden": "Field/password-field.png",
+      "id": "Field / Password Field",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Show password"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Password Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/phone-number-field.yaml",
+      "golden": "Field/phone-number-field.png",
+      "id": "Field / Phone Number Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Phone Number Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/url-field.yaml",
+      "golden": "Field/url-field.png",
+      "id": "Field / URL Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "URL Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/date-and-time-fields.yaml",
+      "golden": "Field/date-and-time-fields.png",
+      "id": "Field / Date And Time Fields",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Date And Time Fields"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/address-field.yaml",
+      "golden": "Field/address-field.png",
+      "id": "Field / Address Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Address Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/custom-select-field.yaml",
+      "golden": "Field/custom-select-field.png",
+      "id": "Field / Custom Select Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Custom Select Field"
+    },
+    {
+      "component": "Field",
+      "flow": "Field/field-with-error-message.yaml",
+      "golden": "Field/field-with-error-message.png",
+      "id": "Field / Field With Error Message",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Field With Error Message"
+    },
+    {
+      "component": "FilePickerButton",
+      "flow": "FilePickerButton/disabled.yaml",
+      "golden": "FilePickerButton/disabled.png",
+      "id": "FilePickerButton / Disabled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled"
+    },
+    {
+      "component": "FormContainer",
+      "flow": "FormContainer/sign-in.yaml",
+      "golden": "FormContainer/sign-in.png",
+      "id": "FormContainer / Sign in",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Sign in"
+    },
+    {
+      "component": "FormContainer",
+      "flow": "FormContainer/change-password-with-a-hidden-username.yaml",
+      "golden": "FormContainer/change-password-with-a-hidden-username.png",
+      "id": "FormContainer / Change password with a hidden username",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Show password"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Change password with a hidden username"
+    },
+    {
+      "component": "GPTChat",
+      "flow": "GPTChat/empty.yaml",
+      "golden": "GPTChat/empty.png",
+      "id": "GPTChat / Empty",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Send"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Empty"
+    },
+    {
+      "component": "GPTChat",
+      "flow": "GPTChat/mascot.yaml",
+      "golden": "GPTChat/mascot.png",
+      "id": "GPTChat / Mascot",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Mascot"
+    },
+    {
+      "component": "GPTChat",
+      "flow": "GPTChat/no-history.yaml",
+      "golden": "GPTChat/no-history.png",
+      "id": "GPTChat / NoHistory",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "NoHistory"
+    },
+    {
+      "component": "GPTChat",
+      "flow": "GPTChat/tool-rows.yaml",
+      "golden": "GPTChat/tool-rows.png",
+      "id": "GPTChat / ToolRows",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "ToolRows"
+    },
+    {
+      "component": "GPTMemoryModal",
+      "flow": "GPTMemoryModal/empty.yaml",
+      "golden": "GPTMemoryModal/empty.png",
+      "id": "GPTMemoryModal / Empty",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Empty"
+    },
+    {
+      "component": "Height field",
+      "flow": "Height field/basic-height-field.yaml",
+      "golden": "Height field/basic-height-field.png",
+      "id": "Height field / Basic Height Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Basic Height Field"
+    },
+    {
+      "component": "Height field",
+      "flow": "Height field/height-field-with-value.yaml",
+      "golden": "Height field/height-field-with-value.png",
+      "id": "Height field / Height Field with Value",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Height Field with Value"
+    },
+    {
+      "component": "Height field",
+      "flow": "Height field/height-field-with-helper-text.yaml",
+      "golden": "Height field/height-field-with-helper-text.png",
+      "id": "Height field / Height Field with Helper Text",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Height Field with Helper Text"
+    },
+    {
+      "component": "Height field",
+      "flow": "Height field/height-field-with-error.yaml",
+      "golden": "Height field/height-field-with-error.png",
+      "id": "Height field / Height Field with Error",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Height Field with Error"
+    },
+    {
+      "component": "Height field",
+      "flow": "Height field/disabled-height-field.yaml",
+      "golden": "Height field/disabled-height-field.png",
+      "id": "Height field / Disabled Height Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled Height Field"
+    },
+    {
+      "component": "Icon",
+      "flow": "Icon/solid-icons.yaml",
+      "golden": "Icon/solid-icons.png",
+      "id": "Icon / SolidIcons",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "SolidIcons"
+    },
+    {
+      "component": "Icon",
+      "flow": "Icon/icon-styles.yaml",
+      "golden": "Icon/icon-styles.png",
+      "id": "Icon / IconStyles",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "IconStyles"
+    },
+    {
+      "component": "Icon",
+      "flow": "Icon/icon-sizes.yaml",
+      "golden": "Icon/icon-sizes.png",
+      "id": "Icon / IconSizes",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "IconSizes"
+    },
+    {
+      "component": "IconButton",
+      "flow": "IconButton/variants.yaml",
+      "golden": "IconButton/variants.png",
+      "id": "IconButton / Variants",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Variants"
+    },
+    {
+      "component": "IconButton",
+      "flow": "IconButton/states.yaml",
+      "golden": "IconButton/states.png",
+      "id": "IconButton / States",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "States"
+    },
+    {
+      "component": "IconButton",
+      "flow": "IconButton/sizes.yaml",
+      "golden": "IconButton/sizes.png",
+      "id": "IconButton / Sizes",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Sizes"
+    },
+    {
+      "component": "IconButton",
+      "flow": "IconButton/confirmation.yaml",
+      "golden": "IconButton/confirmation.png",
+      "id": "IconButton / Confirmation",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Confirmation"
+    },
+    {
+      "component": "IconButton",
+      "flow": "IconButton/with-tool-tip.yaml",
+      "golden": "IconButton/with-tool-tip.png",
+      "id": "IconButton / WithToolTip",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "WithToolTip"
+    },
+    {
+      "component": "IconButton",
+      "flow": "IconButton/indicator.yaml",
+      "golden": "IconButton/indicator.png",
+      "id": "IconButton / Indicator",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Indicator"
+    },
+    {
+      "component": "IconButton",
+      "flow": "IconButton/navigation.yaml",
+      "golden": "IconButton/navigation.png",
+      "id": "IconButton / Navigation",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Navigation"
+    },
+    {
+      "component": "InfoModalIcon",
+      "flow": "InfoModalIcon/with-subtitle.yaml",
+      "golden": "InfoModalIcon/with-subtitle.png",
+      "id": "InfoModalIcon / WithSubtitle",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "WithSubtitle"
+    },
+    {
+      "component": "InfoTooltipButton",
+      "flow": "InfoTooltipButton/long.yaml",
+      "golden": "InfoTooltipButton/long.png",
+      "id": "InfoTooltipButton / Long",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Long"
+    },
+    {
+      "component": "LineChart",
+      "flow": "LineChart/empty.yaml",
+      "golden": "LineChart/empty.png",
+      "id": "LineChart / Empty",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Empty"
+    },
+    {
+      "component": "Link",
+      "flow": "Link/link.yaml",
+      "golden": "Link/link.png",
+      "id": "Link / Link",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Link"
+    },
+    {
+      "component": "LinkedAccountsCard",
+      "flow": "LinkedAccountsCard/link-and-unlink.yaml",
+      "golden": "LinkedAccountsCard/link-and-unlink.png",
+      "id": "LinkedAccountsCard / Link and unlink",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Unlink Google (ada@example.com)"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Link and unlink"
+    },
+    {
+      "component": "LinkedAccountsCard",
+      "flow": "LinkedAccountsCard/last-sign-in-method.yaml",
+      "golden": "LinkedAccountsCard/last-sign-in-method.png",
+      "id": "LinkedAccountsCard / Last sign-in method",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Unlink Google (ada@example.com)"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Last sign-in method"
+    },
+    {
+      "component": "LinkedAccountsCard",
+      "flow": "LinkedAccountsCard/generic-provider.yaml",
+      "golden": "LinkedAccountsCard/generic-provider.png",
+      "id": "LinkedAccountsCard / Generic provider",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Link Google"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Generic provider"
+    },
+    {
+      "component": "LinkedAccountsCard",
+      "flow": "LinkedAccountsCard/error.yaml",
+      "golden": "LinkedAccountsCard/error.png",
+      "id": "LinkedAccountsCard / Error",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Unlink Google (ada@example.com)"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Error"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/returning-user.yaml",
+      "golden": "LoginScreen/returning-user.png",
+      "id": "LoginScreen / Returning user",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Continue as Ada Lovelace, GitHub"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Returning user"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/first-visit.yaml",
+      "golden": "LoginScreen/first-visit.png",
+      "id": "LoginScreen / First visit",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Continue with GitHub, last used"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "First visit"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/sign-in-another-way.yaml",
+      "golden": "LoginScreen/sign-in-another-way.png",
+      "id": "LoginScreen / Sign in another way",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Continue as Ada Lovelace, GitHub"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Sign in another way"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/edit-accounts.yaml",
+      "golden": "LoginScreen/edit-accounts.png",
+      "id": "LoginScreen / Edit accounts",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Remove Grace Hopper, Google, from this device"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Edit accounts"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/signing-in.yaml",
+      "golden": "LoginScreen/signing-in.png",
+      "id": "LoginScreen / Signing in",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Continue with Google"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Signing in"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/sign-in-cancelled.yaml",
+      "golden": "LoginScreen/sign-in-cancelled.png",
+      "id": "LoginScreen / Sign-in cancelled",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Dismiss"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Sign-in cancelled"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/account-not-linked.yaml",
+      "golden": "LoginScreen/account-not-linked.png",
+      "id": "LoginScreen / Account not linked",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Sign in with Google"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Account not linked"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/wrong-password.yaml",
+      "golden": "LoginScreen/wrong-password.png",
+      "id": "LoginScreen / Wrong password",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Continue with Google"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Wrong password"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/with-providers.yaml",
+      "golden": "LoginScreen/with-providers.png",
+      "id": "LoginScreen / With providers",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Continue with Google"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "With providers"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/last-used-passkey.yaml",
+      "golden": "LoginScreen/last-used-passkey.png",
+      "id": "LoginScreen / Last used passkey",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Sign in with a passkey, last used"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Last used passkey"
+    },
+    {
+      "component": "LoginScreen",
+      "flow": "LoginScreen/continue-as.yaml",
+      "golden": "LoginScreen/continue-as.png",
+      "id": "LoginScreen / Continue as",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Continue as Ada Lovelace, GitHub"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Continue as"
+    },
+    {
+      "component": "Markdown editor field",
+      "flow": "Markdown editor field/default.yaml",
+      "golden": "Markdown editor field/default.png",
+      "id": "Markdown editor field / Default",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Default"
+    },
+    {
+      "component": "Markdown editor field",
+      "flow": "Markdown editor field/with-helper-text.yaml",
+      "golden": "Markdown editor field/with-helper-text.png",
+      "id": "Markdown editor field / WithHelperText",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "WithHelperText"
+    },
+    {
+      "component": "Markdown editor field",
+      "flow": "Markdown editor field/with-error.yaml",
+      "golden": "Markdown editor field/with-error.png",
+      "id": "Markdown editor field / WithError",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "WithError"
+    },
+    {
+      "component": "Markdown editor field",
+      "flow": "Markdown editor field/disabled.yaml",
+      "golden": "Markdown editor field/disabled.png",
+      "id": "Markdown editor field / Disabled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled"
+    },
+    {
+      "component": "MarkdownEditor",
+      "flow": "MarkdownEditor/disabled.yaml",
+      "golden": "MarkdownEditor/disabled.png",
+      "id": "MarkdownEditor / Disabled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled"
+    },
+    {
+      "component": "MarkdownView",
+      "flow": "MarkdownView/markdown-view.yaml",
+      "golden": "MarkdownView/markdown-view.png",
+      "id": "MarkdownView / MarkdownView",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "MarkdownView"
+    },
+    {
+      "component": "MobileAddressAutocomplete",
+      "flow": "MobileAddressAutocomplete/disabled.yaml",
+      "golden": "MobileAddressAutocomplete/disabled.png",
+      "id": "MobileAddressAutocomplete / Disabled",
+      "roleChecks": [
+        {
+          "className": "android.widget.EditText",
+          "role": "textbox",
+          "name": "Text input field"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Disabled"
+    },
+    {
+      "component": "Modal",
+      "flow": "Modal/modals.yaml",
+      "golden": "Modal/modals.png",
+      "id": "Modal / Modals",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Modals"
+    },
+    {
+      "component": "Native Modules",
+      "flow": "Native Modules/native-module-versions.yaml",
+      "golden": "Native Modules/native-module-versions.png",
+      "id": "Native Modules / Native module versions",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Native module versions"
+    },
+    {
+      "component": "Number field",
+      "flow": "Number field/basic-number-field.yaml",
+      "golden": "Number field/basic-number-field.png",
+      "id": "Number field / Basic Number Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Basic Number Field"
+    },
+    {
+      "component": "Number field",
+      "flow": "Number field/number-field-with-label.yaml",
+      "golden": "Number field/number-field-with-label.png",
+      "id": "Number field / Number Field with Label",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Number Field with Label"
+    },
+    {
+      "component": "Number field",
+      "flow": "Number field/decimal-field.yaml",
+      "golden": "Number field/decimal-field.png",
+      "id": "Number field / Decimal Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Decimal Field"
+    },
+    {
+      "component": "Number field",
+      "flow": "Number field/number-field-with-error-message.yaml",
+      "golden": "Number field/number-field-with-error-message.png",
+      "id": "Number field / Number Field with Error Message",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Number Field with Error Message"
+    },
+    {
+      "component": "Number field",
+      "flow": "Number field/disabled-number-field.yaml",
+      "golden": "Number field/disabled-number-field.png",
+      "id": "Number field / Disabled Number Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled Number Field"
+    },
+    {
+      "component": "NumberPickerActionSheet",
+      "flow": "NumberPickerActionSheet/closed.yaml",
+      "golden": "NumberPickerActionSheet/closed.png",
+      "id": "NumberPickerActionSheet / Closed",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Closed"
+    },
+    {
+      "component": "OAuthButtons",
+      "flow": "OAuthButtons/disabled.yaml",
+      "golden": "OAuthButtons/disabled.png",
+      "id": "OAuthButtons / Disabled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled"
+    },
+    {
+      "component": "OfflineBanner",
+      "flow": "OfflineBanner/idle.yaml",
+      "golden": "OfflineBanner/idle.png",
+      "id": "OfflineBanner / Idle",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Idle"
+    },
+    {
+      "component": "OfflineBanner",
+      "flow": "OfflineBanner/syncing.yaml",
+      "golden": "OfflineBanner/syncing.png",
+      "id": "OfflineBanner / Syncing",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Syncing"
+    },
+    {
+      "component": "OpenAPI Context",
+      "flow": "OpenAPI Context/field-metadata.yaml",
+      "golden": "OpenAPI Context/field-metadata.png",
+      "id": "OpenAPI Context / Field metadata",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Field metadata"
+    },
+    {
+      "component": "OtpField",
+      "flow": "OtpField/six-digits.yaml",
+      "golden": "OtpField/six-digits.png",
+      "id": "OtpField / Six digits",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Six digits"
+    },
+    {
+      "component": "OtpField",
+      "flow": "OtpField/four-digits.yaml",
+      "golden": "OtpField/four-digits.png",
+      "id": "OtpField / Four digits",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Four digits"
+    },
+    {
+      "component": "OtpField",
+      "flow": "OtpField/error.yaml",
+      "golden": "OtpField/error.png",
+      "id": "OtpField / Error",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Error"
+    },
+    {
+      "component": "OtpField",
+      "flow": "OtpField/disabled.yaml",
+      "golden": "OtpField/disabled.png",
+      "id": "OtpField / Disabled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled"
+    },
+    {
+      "component": "Page",
+      "flow": "Page/loading-text.yaml",
+      "golden": "Page/loading-text.png",
+      "id": "Page / LoadingText",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "LoadingText"
+    },
+    {
+      "component": "Pagination",
+      "flow": "Pagination/pagination-sizes.yaml",
+      "golden": "Pagination/pagination-sizes.png",
+      "id": "Pagination / PaginationSizes",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "PaginationSizes"
+    },
+    {
+      "component": "Pagination",
+      "flow": "Pagination/pagination-more.yaml",
+      "golden": "Pagination/pagination-more.png",
+      "id": "Pagination / PaginationMore",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "PaginationMore"
+    },
+    {
+      "component": "PasskeysCard",
+      "flow": "PasskeysCard/add-rename-and-remove.yaml",
+      "golden": "PasskeysCard/add-rename-and-remove.png",
+      "id": "PasskeysCard / Add, rename and remove",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Rename passkey Work laptop"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Add, rename and remove"
+    },
+    {
+      "component": "PasskeysCard",
+      "flow": "PasskeysCard/empty.yaml",
+      "golden": "PasskeysCard/empty.png",
+      "id": "PasskeysCard / Empty",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Add a passkey"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Empty"
+    },
+    {
+      "component": "PasskeysCard",
+      "flow": "PasskeysCard/unsupported-device.yaml",
+      "golden": "PasskeysCard/unsupported-device.png",
+      "id": "PasskeysCard / Unsupported device",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Rename passkey Work laptop"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Unsupported device"
+    },
+    {
+      "component": "PasskeysCard",
+      "flow": "PasskeysCard/error.yaml",
+      "golden": "PasskeysCard/error.png",
+      "id": "PasskeysCard / Error",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Remove passkey YubiKey"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Error"
+    },
+    {
+      "component": "PasswordCard",
+      "flow": "PasswordCard/change-password.yaml",
+      "golden": "PasswordCard/change-password.png",
+      "id": "PasswordCard / Change password",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Show password"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Change password"
+    },
+    {
+      "component": "PasswordCard",
+      "flow": "PasswordCard/set-a-password.yaml",
+      "golden": "PasswordCard/set-a-password.png",
+      "id": "PasswordCard / Set a password",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Show password"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Set a password"
+    },
+    {
+      "component": "PasswordCard",
+      "flow": "PasswordCard/error.yaml",
+      "golden": "PasswordCard/error.png",
+      "id": "PasswordCard / Error",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Show password"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Error"
+    },
+    {
+      "component": "PasswordCard",
+      "flow": "PasswordCard/loading.yaml",
+      "golden": "PasswordCard/loading.png",
+      "id": "PasswordCard / Loading",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Show password"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Loading"
+    },
+    {
+      "component": "PasswordRequirements",
+      "flow": "PasswordRequirements/unmet.yaml",
+      "golden": "PasswordRequirements/unmet.png",
+      "id": "PasswordRequirements / Unmet",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Unmet"
+    },
+    {
+      "component": "Phone number field",
+      "flow": "Phone number field/phone-number-field.yaml",
+      "golden": "Phone number field/phone-number-field.png",
+      "id": "Phone number field / Phone Number Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Phone Number Field"
+    },
+    {
+      "component": "Radio",
+      "flow": "Radio/selected.yaml",
+      "golden": "Radio/selected.png",
+      "id": "Radio / Selected",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Selected"
+    },
+    {
+      "component": "Radio field",
+      "flow": "Radio field/left-text.yaml",
+      "golden": "Radio field/left-text.png",
+      "id": "Radio field / Left Text",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Left Text"
+    },
+    {
+      "component": "Radio field",
+      "flow": "Radio field/right-text.yaml",
+      "golden": "Radio field/right-text.png",
+      "id": "Radio field / Right Text",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Right Text"
+    },
+    {
+      "component": "Scorecard",
+      "flow": "Scorecard/string-value.yaml",
+      "golden": "Scorecard/string-value.png",
+      "id": "Scorecard / String value",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "String value"
+    },
+    {
+      "component": "SectionDivider",
+      "flow": "SectionDivider/basic.yaml",
+      "golden": "SectionDivider/basic.png",
+      "id": "SectionDivider / Basic",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Basic"
+    },
+    {
+      "component": "SectionDivider",
+      "flow": "SectionDivider/in-card.yaml",
+      "golden": "SectionDivider/in-card.png",
+      "id": "SectionDivider / InCard",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "InCard"
+    },
+    {
+      "component": "SectionDivider",
+      "flow": "SectionDivider/in-list.yaml",
+      "golden": "SectionDivider/in-list.png",
+      "id": "SectionDivider / InList",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "InList"
+    },
+    {
+      "component": "SectionDivider",
+      "flow": "SectionDivider/spacing.yaml",
+      "golden": "SectionDivider/spacing.png",
+      "id": "SectionDivider / Spacing",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Spacing"
+    },
+    {
+      "component": "Segmented control",
+      "flow": "Segmented control/default.yaml",
+      "golden": "Segmented control/default.png",
+      "id": "Segmented control / Default",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Default"
+    },
+    {
+      "component": "Segmented control",
+      "flow": "Segmented control/large.yaml",
+      "golden": "Segmented control/large.png",
+      "id": "Segmented control / Large",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Large"
+    },
+    {
+      "component": "Segmented control",
+      "flow": "Segmented control/overflow.yaml",
+      "golden": "Segmented control/overflow.png",
+      "id": "Segmented control / Overflow",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Overflow"
+    },
+    {
+      "component": "Segmented control",
+      "flow": "Segmented control/with-badges.yaml",
+      "golden": "Segmented control/with-badges.png",
+      "id": "Segmented control / WithBadges",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "WithBadges"
+    },
+    {
+      "component": "Segmented control",
+      "flow": "Segmented control/scrolling-with-badges.yaml",
+      "golden": "Segmented control/scrolling-with-badges.png",
+      "id": "Segmented control / ScrollingWithBadges",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "ScrollingWithBadges"
+    },
+    {
+      "component": "Select field",
+      "flow": "Select field/many-options-150.yaml",
+      "golden": "Select field/many-options-150.png",
+      "id": "Select field / Many options (150)",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Many options (150)"
+    },
+    {
+      "component": "Select field",
+      "flow": "Select field/searchable-dropdown.yaml",
+      "golden": "Select field/searchable-dropdown.png",
+      "id": "Select field / Searchable dropdown",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Searchable dropdown"
+    },
+    {
+      "component": "Side drawer",
+      "flow": "Side drawer/left.yaml",
+      "golden": "Side drawer/left.png",
+      "id": "Side drawer / Left",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Left"
+    },
+    {
+      "component": "Side drawer",
+      "flow": "Side drawer/right.yaml",
+      "golden": "Side drawer/right.png",
+      "id": "Side drawer / Right",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Right"
+    },
+    {
+      "component": "Sidebar navigation (expo-router)",
+      "flow": "Sidebar navigation (expo-router)/live-demo.yaml",
+      "golden": "Sidebar navigation (expo-router)/live-demo.png",
+      "id": "Sidebar navigation (expo-router) / LiveDemo",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Open live demo"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "LiveDemo"
+    },
+    {
+      "component": "Signature",
+      "flow": "Signature/full-width.yaml",
+      "golden": "Signature/full-width.png",
+      "id": "Signature / FullWidth",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "FullWidth"
+    },
+    {
+      "component": "Signature capture field",
+      "flow": "Signature capture field/signature-capture-field.yaml",
+      "golden": "Signature capture field/signature-capture-field.png",
+      "id": "Signature capture field / Signature Capture Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Signature Capture Field"
+    },
+    {
+      "component": "Signature capture field",
+      "flow": "Signature capture field/draw-mode-first.yaml",
+      "golden": "Signature capture field/draw-mode-first.png",
+      "id": "Signature capture field / Draw Mode First",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Draw Mode First"
+    },
+    {
+      "component": "Signature capture field",
+      "flow": "Signature capture field/signature-capture-field-with-error.yaml",
+      "golden": "Signature capture field/signature-capture-field-with-error.png",
+      "id": "Signature capture field / Signature Capture Field With Error",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Signature Capture Field With Error"
+    },
+    {
+      "component": "Signature capture field",
+      "flow": "Signature capture field/signature-capture-field-disabled.yaml",
+      "golden": "Signature capture field/signature-capture-field-disabled.png",
+      "id": "Signature capture field / Signature Capture Field Disabled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Signature Capture Field Disabled"
+    },
+    {
+      "component": "Signature field",
+      "flow": "Signature field/basic-signature-field.yaml",
+      "golden": "Signature field/basic-signature-field.png",
+      "id": "Signature field / Basic Signature Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Basic Signature Field"
+    },
+    {
+      "component": "Signature field",
+      "flow": "Signature field/completed-signature-field.yaml",
+      "golden": "Signature field/completed-signature-field.png",
+      "id": "Signature field / Completed Signature Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Completed Signature Field"
+    },
+    {
+      "component": "Signature field",
+      "flow": "Signature field/signature-field-disabled.yaml",
+      "golden": "Signature field/signature-field-disabled.png",
+      "id": "Signature field / Signature Field Disabled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Signature Field Disabled"
+    },
+    {
+      "component": "Signature field",
+      "flow": "Signature field/error-signature-field.yaml",
+      "golden": "Signature field/error-signature-field.png",
+      "id": "Signature field / Error Signature Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Error Signature Field"
+    },
+    {
+      "component": "SignUpScreen",
+      "flow": "SignUpScreen/with-oauth.yaml",
+      "golden": "SignUpScreen/with-oauth.png",
+      "id": "SignUpScreen / WithOauth",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "WithOauth"
+    },
+    {
+      "component": "SimpleAskCard",
+      "flow": "SimpleAskCard/every-fixture.yaml",
+      "golden": "SimpleAskCard/every-fixture.png",
+      "id": "SimpleAskCard / Every fixture",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Go team 🎉🎉🎉🎉🎉…"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Every fixture"
+    },
+    {
+      "component": "SimpleContent",
+      "flow": "SimpleContent/copy.yaml",
+      "golden": "SimpleContent/copy.png",
+      "id": "SimpleContent / Copy",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Copy"
+    },
+    {
+      "component": "Skeleton",
+      "flow": "Skeleton/shapes.yaml",
+      "golden": "Skeleton/shapes.png",
+      "id": "Skeleton / Shapes",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Shapes"
+    },
+    {
+      "component": "Skeleton",
+      "flow": "Skeleton/animations.yaml",
+      "golden": "Skeleton/animations.png",
+      "id": "Skeleton / Animations",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Animations"
+    },
+    {
+      "component": "Slider",
+      "flow": "Slider/basic-slider.yaml",
+      "golden": "Slider/basic-slider.png",
+      "id": "Slider / Basic Slider",
+      "roleChecks": [
+        {
+          "className": "android.widget.SeekBar",
+          "role": "slider",
+          "name": "Brightness"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Basic Slider"
+    },
+    {
+      "component": "Slider",
+      "flow": "Slider/slider-with-box-shadow.yaml",
+      "golden": "Slider/slider-with-box-shadow.png",
+      "id": "Slider / Slider with Box Shadow",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Slider with Box Shadow"
+    },
+    {
+      "component": "Slider",
+      "flow": "Slider/slider-with-emojis.yaml",
+      "golden": "Slider/slider-with-emojis.png",
+      "id": "Slider / Slider with Emojis",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Slider with Emojis"
+    },
+    {
+      "component": "Slider",
+      "flow": "Slider/slider-with-value.yaml",
+      "golden": "Slider/slider-with-value.png",
+      "id": "Slider / Slider with Value",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Slider with Value"
+    },
+    {
+      "component": "Slider",
+      "flow": "Slider/slider-with-icons.yaml",
+      "golden": "Slider/slider-with-icons.png",
+      "id": "Slider / Slider with Icons",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Slider with Icons"
+    },
+    {
+      "component": "Slider",
+      "flow": "Slider/slider-with-labels.yaml",
+      "golden": "Slider/slider-with-labels.png",
+      "id": "Slider / Slider with Labels",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Slider with Labels"
+    },
+    {
+      "component": "Slider",
+      "flow": "Slider/slider-with-inline-labels.yaml",
+      "golden": "Slider/slider-with-inline-labels.png",
+      "id": "Slider / Slider with Inline Labels",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Slider with Inline Labels"
+    },
+    {
+      "component": "SocialLoginButton",
+      "flow": "SocialLoginButton/providers.yaml",
+      "golden": "SocialLoginButton/providers.png",
+      "id": "SocialLoginButton / Providers",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Providers"
+    },
+    {
+      "component": "SocialLoginButton",
+      "flow": "SocialLoginButton/outline.yaml",
+      "golden": "SocialLoginButton/outline.png",
+      "id": "SocialLoginButton / Outline",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Continue with Google"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Outline"
+    },
+    {
+      "component": "SocialLoginButton",
+      "flow": "SocialLoginButton/states.yaml",
+      "golden": "SocialLoginButton/states.png",
+      "id": "SocialLoginButton / States",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "States"
+    },
+    {
+      "component": "Spinner",
+      "flow": "Spinner/spinner-variations.yaml",
+      "golden": "Spinner/spinner-variations.png",
+      "id": "Spinner / SpinnerVariations",
+      "roleChecks": [],
+      "roleWarnings": [
+        "role \"progressbar\" has no Android class; checked visibility of name=\"Loading\" only"
+      ],
+      "story": "SpinnerVariations"
+    },
+    {
+      "component": "SplitPage",
+      "flow": "SplitPage/opt-in-layouts.yaml",
+      "golden": "SplitPage/opt-in-layouts.png",
+      "id": "SplitPage / OptInLayouts",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "OptInLayouts"
+    },
+    {
+      "component": "SplitPage",
+      "flow": "SplitPage/narrow-below-width.yaml",
+      "golden": "SplitPage/narrow-below-width.png",
+      "id": "SplitPage / NarrowBelowWidth",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "NarrowBelowWidth"
+    },
+    {
+      "component": "SplitPage",
+      "flow": "SplitPage/narrow-labeled-scroll.yaml",
+      "golden": "SplitPage/narrow-labeled-scroll.png",
+      "id": "SplitPage / Narrow labeled scroll",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Narrow labeled scroll"
+    },
+    {
+      "component": "SplitPage",
+      "flow": "SplitPage/narrow-dotted-scroll.yaml",
+      "golden": "SplitPage/narrow-dotted-scroll.png",
+      "id": "SplitPage / Narrow dotted scroll",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Narrow dotted scroll"
+    },
+    {
+      "component": "Swiper",
+      "flow": "Swiper/empty.yaml",
+      "golden": "Swiper/empty.png",
+      "id": "Swiper / Empty",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Empty"
+    },
+    {
+      "component": "SyncStatusBanner",
+      "flow": "SyncStatusBanner/offline-grace-period.yaml",
+      "golden": "SyncStatusBanner/offline-grace-period.png",
+      "id": "SyncStatusBanner / Offline (grace period)",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Offline (grace period)"
+    },
+    {
+      "component": "Table",
+      "flow": "Table/sortable-expandable.yaml",
+      "golden": "Table/sortable-expandable.png",
+      "id": "Table / SortableExpandable",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "SortableExpandable"
+    },
+    {
+      "component": "Table badge",
+      "flow": "Table badge/states.yaml",
+      "golden": "Table badge/states.png",
+      "id": "Table badge / States",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "States"
+    },
+    {
+      "component": "Table date",
+      "flow": "Table date/annotations.yaml",
+      "golden": "Table date/annotations.png",
+      "id": "Table date / Annotations",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Annotations"
+    },
+    {
+      "component": "Table icon button",
+      "flow": "Table icon button/states.yaml",
+      "golden": "Table icon button/states.png",
+      "id": "Table icon button / States",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "States"
+    },
+    {
+      "component": "Table number",
+      "flow": "Table number/table-number.yaml",
+      "golden": "Table number/table-number.png",
+      "id": "Table number / TableNumber",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "TableNumber"
+    },
+    {
+      "component": "Table Text",
+      "flow": "Table Text/variants.yaml",
+      "golden": "Table Text/variants.png",
+      "id": "Table Text / Variants",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Variants"
+    },
+    {
+      "component": "Table title",
+      "flow": "Table title/example.yaml",
+      "golden": "Table title/example.png",
+      "id": "Table title / Example",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Example"
+    },
+    {
+      "component": "Text",
+      "flow": "Text/truncate.yaml",
+      "golden": "Text/truncate.png",
+      "id": "Text / Truncate",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Truncate"
+    },
+    {
+      "component": "Text",
+      "flow": "Text/text-links.yaml",
+      "golden": "Text/text-links.png",
+      "id": "Text / TextLinks",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "TextLinks"
+    },
+    {
+      "component": "Text area",
+      "flow": "Text area/text-area.yaml",
+      "golden": "Text area/text-area.png",
+      "id": "Text area / TextArea",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "TextArea"
+    },
+    {
+      "component": "Text area",
+      "flow": "Text area/with-label-text-area.yaml",
+      "golden": "Text area/with-label-text-area.png",
+      "id": "Text area / WithLabelTextArea",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "WithLabelTextArea"
+    },
+    {
+      "component": "Text area",
+      "flow": "Text area/text-area-disabled.yaml",
+      "golden": "Text area/text-area-disabled.png",
+      "id": "Text area / TextAreaDisabled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "TextAreaDisabled"
+    },
+    {
+      "component": "Text area",
+      "flow": "Text area/text-area-errored.yaml",
+      "golden": "Text area/text-area-errored.png",
+      "id": "Text area / TextAreaErrored",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "TextAreaErrored"
+    },
+    {
+      "component": "Text field",
+      "flow": "Text field/basic-text-field.yaml",
+      "golden": "Text field/basic-text-field.png",
+      "id": "Text field / Basic Text Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Basic Text Field"
+    },
+    {
+      "component": "Text field",
+      "flow": "Text field/text-field-with-label.yaml",
+      "golden": "Text field/text-field-with-label.png",
+      "id": "Text field / Text Field with Label",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Text Field with Label"
+    },
+    {
+      "component": "Text field",
+      "flow": "Text field/text-field-with-helper-text.yaml",
+      "golden": "Text field/text-field-with-helper-text.png",
+      "id": "Text field / Text Field with Helper Text",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Text Field with Helper Text"
+    },
+    {
+      "component": "Text field",
+      "flow": "Text field/text-field-with-error-message.yaml",
+      "golden": "Text field/text-field-with-error-message.png",
+      "id": "Text field / Text Field with Error Message",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Text Field with Error Message"
+    },
+    {
+      "component": "Text field",
+      "flow": "Text field/password-text-field.yaml",
+      "golden": "Text field/password-text-field.png",
+      "id": "Text field / Password Text Field",
+      "roleChecks": [],
+      "roleWarnings": [
+        "role \"button\" on name=\"Hide password\" comes after a press; checked visibility only"
+      ],
+      "story": "Password Text Field"
+    },
+    {
+      "component": "Text field",
+      "flow": "Text field/password-text-field-without-show-hide.yaml",
+      "golden": "Text field/password-text-field-without-show-hide.png",
+      "id": "Text field / Password Text Field without Show/Hide",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Password Text Field without Show/Hide"
+    },
+    {
+      "component": "Text field",
+      "flow": "Text field/disabled-text-field.yaml",
+      "golden": "Text field/disabled-text-field.png",
+      "id": "Text field / Disabled Text Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled Text Field"
+    },
+    {
+      "component": "Theme",
+      "flow": "Theme/theme-font.yaml",
+      "golden": "Theme/theme-font.png",
+      "id": "Theme / ThemeFont",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Some Button Text"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "ThemeFont"
+    },
+    {
+      "component": "Theme",
+      "flow": "Theme/theme-component.yaml",
+      "golden": "Theme/theme-component.png",
+      "id": "Theme / ThemeComponent",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "primary"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "ThemeComponent"
+    },
+    {
+      "component": "Theme",
+      "flow": "Theme/theme-field.yaml",
+      "golden": "Theme/theme-field.png",
+      "id": "Theme / ThemeField",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "ThemeField"
+    },
+    {
+      "component": "ThumbsUpDownFeedback",
+      "flow": "ThumbsUpDownFeedback/binary-feedback.yaml",
+      "golden": "ThumbsUpDownFeedback/binary-feedback.png",
+      "id": "ThumbsUpDownFeedback / Binary Feedback",
+      "roleChecks": [
+        {
+          "className": "android.widget.CheckBox",
+          "role": "checkbox",
+          "name": "Thumbs up"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Binary Feedback"
+    },
+    {
+      "component": "ThumbsUpDownFeedback",
+      "flow": "ThumbsUpDownFeedback/inline-feedback-prompt.yaml",
+      "golden": "ThumbsUpDownFeedback/inline-feedback-prompt.png",
+      "id": "ThumbsUpDownFeedback / Inline Feedback Prompt",
+      "roleChecks": [],
+      "roleWarnings": [
+        "role \"checkbox\" on name=\"Thumbs up\" comes after a press; checked visibility only"
+      ],
+      "story": "Inline Feedback Prompt"
+    },
+    {
+      "component": "ThumbsUpDownFeedback",
+      "flow": "ThumbsUpDownFeedback/with-comment.yaml",
+      "golden": "ThumbsUpDownFeedback/with-comment.png",
+      "id": "ThumbsUpDownFeedback / With Comment",
+      "roleChecks": [
+        {
+          "className": "android.widget.CheckBox",
+          "role": "checkbox",
+          "name": "Thumbs up"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "With Comment"
+    },
+    {
+      "component": "ToggleButton",
+      "flow": "ToggleButton/states.yaml",
+      "golden": "ToggleButton/states.png",
+      "id": "ToggleButton / States",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "States"
+    },
+    {
+      "component": "ToggleButton",
+      "flow": "ToggleButton/icon.yaml",
+      "golden": "ToggleButton/icon.png",
+      "id": "ToggleButton / Icon",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Icon"
+    },
+    {
+      "component": "ToggleButton",
+      "flow": "ToggleButton/controlled.yaml",
+      "golden": "ToggleButton/controlled.png",
+      "id": "ToggleButton / Controlled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Controlled"
+    },
+    {
+      "component": "Tooltip",
+      "flow": "Tooltip/positions.yaml",
+      "golden": "Tooltip/positions.png",
+      "id": "Tooltip / Positions",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Positions"
+    },
+    {
+      "component": "Tooltip",
+      "flow": "Tooltip/include-arrows.yaml",
+      "golden": "Tooltip/include-arrows.png",
+      "id": "Tooltip / IncludeArrows",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "IncludeArrows"
+    },
+    {
+      "component": "Tooltip",
+      "flow": "Tooltip/around-text.yaml",
+      "golden": "Tooltip/around-text.png",
+      "id": "Tooltip / AroundText",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "AroundText"
+    },
+    {
+      "component": "TwoFactorChallengeScreen",
+      "flow": "TwoFactorChallengeScreen/authenticator-code.yaml",
+      "golden": "TwoFactorChallengeScreen/authenticator-code.png",
+      "id": "TwoFactorChallengeScreen / Authenticator code",
+      "roleChecks": [
+        {
+          "className": "android.widget.CheckBox",
+          "role": "checkbox",
+          "name": "Trust this device"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Authenticator code"
+    },
+    {
+      "component": "TwoFactorChallengeScreen",
+      "flow": "TwoFactorChallengeScreen/wrong-code.yaml",
+      "golden": "TwoFactorChallengeScreen/wrong-code.png",
+      "id": "TwoFactorChallengeScreen / Wrong code",
+      "roleChecks": [
+        {
+          "className": "android.widget.CheckBox",
+          "role": "checkbox",
+          "name": "Trust this device"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Wrong code"
+    },
+    {
+      "component": "TwoFactorChallengeScreen",
+      "flow": "TwoFactorChallengeScreen/backup-code.yaml",
+      "golden": "TwoFactorChallengeScreen/backup-code.png",
+      "id": "TwoFactorChallengeScreen / Backup code",
+      "roleChecks": [
+        {
+          "className": "android.widget.CheckBox",
+          "role": "checkbox",
+          "name": "Trust this device"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Backup code"
+    },
+    {
+      "component": "TwoFactorChallengeScreen",
+      "flow": "TwoFactorChallengeScreen/loading.yaml",
+      "golden": "TwoFactorChallengeScreen/loading.png",
+      "id": "TwoFactorChallengeScreen / Loading",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Verify"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Loading"
+    },
+    {
+      "component": "TwoFactorSettingsCard",
+      "flow": "TwoFactorSettingsCard/turn-on-new-codes-and-turn-off.yaml",
+      "golden": "TwoFactorSettingsCard/turn-on-new-codes-and-turn-off.png",
+      "id": "TwoFactorSettingsCard / Turn on, new codes and turn off",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Turn on"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Turn on, new codes and turn off"
+    },
+    {
+      "component": "TwoFactorSettingsCard",
+      "flow": "TwoFactorSettingsCard/low-on-backup-codes.yaml",
+      "golden": "TwoFactorSettingsCard/low-on-backup-codes.png",
+      "id": "TwoFactorSettingsCard / Low on backup codes",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Get new backup codes"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Low on backup codes"
+    },
+    {
+      "component": "TwoFactorSettingsCard",
+      "flow": "TwoFactorSettingsCard/no-password-yet.yaml",
+      "golden": "TwoFactorSettingsCard/no-password-yet.png",
+      "id": "TwoFactorSettingsCard / No password yet",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Turn on"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "No password yet"
+    },
+    {
+      "component": "TwoFactorSettingsCard",
+      "flow": "TwoFactorSettingsCard/passwordless-server.yaml",
+      "golden": "TwoFactorSettingsCard/passwordless-server.png",
+      "id": "TwoFactorSettingsCard / Passwordless server",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Turn on"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Passwordless server"
+    },
+    {
+      "component": "Typed signature field",
+      "flow": "Typed signature field/basic-typed-signature-field.yaml",
+      "golden": "Typed signature field/basic-typed-signature-field.png",
+      "id": "Typed signature field / Basic Typed Signature Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Basic Typed Signature Field"
+    },
+    {
+      "component": "Typed signature field",
+      "flow": "Typed signature field/prefilled-typed-signature-field.yaml",
+      "golden": "Typed signature field/prefilled-typed-signature-field.png",
+      "id": "Typed signature field / Prefilled Typed Signature Field",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Prefilled Typed Signature Field"
+    },
+    {
+      "component": "Typed signature field",
+      "flow": "Typed signature field/typed-signature-field-with-error.yaml",
+      "golden": "Typed signature field/typed-signature-field-with-error.png",
+      "id": "Typed signature field / Typed Signature Field With Error",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Typed Signature Field With Error"
+    },
+    {
+      "component": "Typed signature field",
+      "flow": "Typed signature field/typed-signature-field-disabled.yaml",
+      "golden": "Typed signature field/typed-signature-field-disabled.png",
+      "id": "Typed signature field / Typed Signature Field Disabled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Typed Signature Field Disabled"
+    },
+    {
+      "component": "UnifiedAddressAutoCompleteField",
+      "flow": "UnifiedAddressAutoCompleteField/disabled.yaml",
+      "golden": "UnifiedAddressAutoCompleteField/disabled.png",
+      "id": "UnifiedAddressAutoCompleteField / Disabled",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Disabled"
+    },
+    {
+      "component": "UpgradeRequiredScreen",
+      "flow": "UpgradeRequiredScreen/cannot-update.yaml",
+      "golden": "UpgradeRequiredScreen/cannot-update.png",
+      "id": "UpgradeRequiredScreen / CannotUpdate",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "CannotUpdate"
+    },
+    {
+      "component": "WebAddressAutocomplete",
+      "flow": "WebAddressAutocomplete/disabled.yaml",
+      "golden": "WebAddressAutocomplete/disabled.png",
+      "id": "WebAddressAutocomplete / Disabled",
+      "roleChecks": [
+        {
+          "className": "android.widget.EditText",
+          "role": "textbox",
+          "name": "Text input field"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "Disabled"
+    },
+    {
+      "component": "WhatsNewBanner",
+      "flow": "WhatsNewBanner/single-release.yaml",
+      "golden": "WhatsNewBanner/single-release.png",
+      "id": "WhatsNewBanner / SingleRelease",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "SingleRelease"
+    }
+  ]
+}

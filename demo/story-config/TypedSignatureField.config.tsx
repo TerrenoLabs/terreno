@@ -40,15 +40,31 @@ export const TypedSignatureFieldConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Basic Typed Signature Field": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+        {action: "expectText", value: "Full name"},
+      ],
       render: () => <TypedSignatureFieldDemo />,
     },
     "Prefilled Typed Signature Field": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+        {action: "expectText", value: "Full name"},
+      ],
       render: () => <TypedSignatureFieldDemoPrefilled />,
     },
     "Typed Signature Field With Error": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+        {action: "expectText", value: "A signature is required."},
+      ],
       render: () => <TypedSignatureFieldDemoWithError />,
     },
     "Typed Signature Field Disabled": {
+      interactions: [
+        {action: "expectText", value: "Signature"},
+        {action: "expectText", value: "Full name"},
+      ],
       render: () => <TypedSignatureFieldDemoDisabled />,
     },
   },

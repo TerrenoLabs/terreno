@@ -25,6 +25,8 @@ coverage-main/
 coverage-iso-*/
 coverage-shard-*/
 coverage-main-shard-*/
+coverage-node-*/
+coverage-nodes/
 *.lcov
 .nyc_output/
 
@@ -67,6 +69,7 @@ research.md
 # Generated typedoc output (embeds commit SHA, causes noisy diffs)
 demo/ui-types-documentation.json
 mcp-server/src/docs/ui-types-documentation.json
+mcp-server/src/docs/demo-catalog.json
 mcp-server/src/docs/versioned/
 
 # Generated docs site artifacts (built at site build time)
@@ -81,12 +84,23 @@ website/node_modules/
 
 .claude/worktrees/
 .terreno-skills-sync/
+.terreno/dev/
 .terreno/pipeline/
 .terreno/scan/
 .terreno/ci-bench/
 .roast-probe/
 demo/chart-visual-output/
+demo/web-checks-output/
+demo/demo-snapshots-output/
+demo/android-checks-output/
 .terreno/brewery/
 
 # Vercel CLI link and build output (credential-bearing; never commit)
 .vercel
+
+# Graphics from `bun run graphic` (example-backend)
+.graphics/
+
+# The scaffold template carries dev-only env files the generator copies into new apps
+!create-terreno-app/template/**/.env
+!create-terreno-app/template/**/.env.example

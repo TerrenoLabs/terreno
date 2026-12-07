@@ -123,6 +123,19 @@ gate and the real Git pre-commit hook covers commits made outside an agent.
 `simple-git-hooks` installs the pre-commit hook during `bun install` through the root
 `prepare` script.
 
+## Docs that name real code
+
+`bun run check:docs-code` reads the fenced `ts` / `tsx` blocks in agent rules, skills,
+package `.ai/` guidelines, READMEs, `docs/`, and the MCP prompts and templates (the
+`include` list in `scripts/check-docs-code/config.ts`). It fails when a block imports a name
+that the `@terreno/*` package or subpath does not export, and when a file names a removed API
+listed in `REMOVED_NAMES` in the same config. Put
+`<!-- docs-code: ignore -- <reason> -->` on the line before a block that is meant to show
+broken or third-party code. A history or migration page that must name a removed API gets an
+entry with a reason in `scripts/check-docs-code/allow/*.json`. `bun run check:package-lists`
+fails when a generated package list differs from the workspace manifests; regenerate them with
+`bun run packages:sync`. CircleCI runs both in the `docs-code-check` job.
+
 ## Configuration ownership
 
 | File | Purpose |
@@ -134,3 +147,12 @@ gate and the real Git pre-commit hook covers commits made outside an agent.
 
 Generated agent hook files must not be edited directly. Change `.rulesync/hooks.json`,
 then run `bun run rules`.
+
+## Scaffold template packages
+
+`create-terreno-app/template/backend` (and, with the frontend template, `template/frontend`) are
+private root workspaces. They hold the source `create-terreno-app` writes into new apps, so the
+repository's lint, typecheck, barrel, source-rule and Knip checks cover scaffold code as they cover
+any package. Knip treats every template source file as an entry, because the generated app, not this
+repository, imports them; only unused dependencies are reported. Their `.env` files are tracked
+dev-only values. See [create-terreno-app](../reference/create-terreno-app.md#template-source).

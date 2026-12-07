@@ -45,6 +45,7 @@ import {
 - [defineTool](#definetool)
 - [defineAgent](#defineagent)
 - [Conversations](#conversations)
+- [Long context](#long-context)
 - [The agent turn task](#the-agent-turn-task)
 - [Model-call resilience](#model-call-resilience)
 - [Subagents (rt.runAgent)](#subagents-rtrunagent)
@@ -935,6 +936,10 @@ are on the caller's task stream.
 | --- | --- | --- | --- |
 | `message.created` | Conversation | With the message, in its commit | `{message}`: the stored `HarnessMessage` (`_id`, `seq`, `role`, `parts`, `turnTaskId`, `requestId?`, `toolCallId?`, `toolName?`, `status?`). Every role, including recorded system prompts. |
 | `message.queued` | Conversation | With the queue entry | `{content, requestId, whenBusy}` |
+| `context.compacted` | Conversation | With the compaction boundary message | `{boundarySeq, coversToSeq}` |
+| `context.reset` | Conversation | With the reset boundary message | `{boundarySeq}` |
+| `conversation.forked` | Conversation (the parent's) | With the child conversation | `{atSeq, childId}` |
+| `doc.updated` | Document's scope (conversation or task) | With the document write, in its commit | `{kind, scopeId, seq}` |
 | `turn.started` | Conversation | With the turn task | `{turnTaskId, status}` |
 | `turn.finished` | Conversation | With the turn's terminal commit (completed, failed, or aborted) | `{turnTaskId, status, outcome: {status, result?, error?}}` |
 | `tool.started` | Conversation | With the tool-call task | `{taskId, toolCallId, toolName, turnTaskId, status}` |
@@ -1184,6 +1189,7 @@ A failing tool is never retried: the error goes to the model, which decides what
 | `fallbackModels` | `Array<{provider, modelId}>` | No | Tried in order after the primary model's retryable failures run out. |
 | `modelRetry` | `{maxAttempts?, backoffMs?, maxBackoffMs?}` | No | Retries per model. Defaults `HARNESS_MODEL_RETRY_DEFAULTS`: 3 attempts, 500 ms base, 8 s cap. |
 | `output` | zod schema | No | The final answer is parsed as JSON (code fences and preamble tolerated) and validated. The turn result carries `output`; a mismatch fails the turn. Also the default `output` of `rt.runAgent`. |
+| `context` | `{contextWindow?, compactionModel?}` | No | Long-conversation settings. `contextWindow` (tokens, default 128,000) sizes the chunks a compaction sends the summarizer. `compactionModel` writes the summaries instead of the agent's model; it must be a provider already approved for the agent's data, because the transcript is sent to it. |
 
 ## Conversations
 
@@ -1258,6 +1264,70 @@ Rules:
   then start the oldest submission of each idle conversation with a queue. The conversation's next `send` also
   starts it. The start is fenced on the entry being first in an idle conversation, so it
   runs once however many sweeps race.
+
+### compact
+
+`conversation.compact({instructions?, requestId?})` starts the built-in
+`terreno.conversation.compact@1` task (`COMPACTION_TASK_NAME`), owned by the conversation,
+and returns it. Wait with `harness.waitForTask`.
+
+- **Summarize.** Starting from the previous boundary's text, the `summarize` phase folds the
+  messages after its `coversToSeq` into the summary in chunks. Each summarizer request is
+  estimated (characters / 4) at no more than `contextWindow - 4096` tokens, and the next
+  chunk's request carries the summary so far. `instructions` goes into every request. A chunk
+  that overflows the window is halved and retried once; a second overflow fails the task with
+  `harness-compaction-overflow` and places nothing. Retries, 429 / 5xx handling, and fallbacks
+  follow the agent's `modelRetry`; the summarizer is `context.compactionModel`, else the
+  agent's model and fallbacks. Its LLM calls are children of the task's CHAIN span, with usage.
+- **Which messages.** The task covers the messages up to the newest stored one, except that
+  while a turn is running it stops before that turn's own messages, and it never ends on a
+  tool call whose results are not stored yet.
+- **Placement.** The `place` phase completes the task and, when the conversation is idle
+  (read in the same transaction), commits a `compaction` boundary message and appends
+  `context.compacted`. Otherwise the boundary waits: every turn's request phase first places
+  the newest completed, unplaced compaction (`placeCompaction`). The boundary row's
+  `requestId` is `compaction:<taskId>`, so a compaction is placed once however many
+  writers race, and one that covers nothing past the current boundary places nothing.
+- **Idempotency.** One compaction runs per conversation: calling `compact` while one is in
+  flight returns it. The slot is taken atomically with the task's creation, so concurrent
+  callers, manual or background, never create two. A repeated `requestId`, or one whose call was
+  returned an in-flight task, returns that task even after it finished. Aborted messages are not
+  summarized. A backend `summarize` that throws a context-overflow error gets the same halve-and-retry as a model.
+
+## Long context
+
+How a conversation stays inside the model's window, and how it branches. Concepts:
+[Long context](../explanation/durable-agent-harness.md#long-context). Steps:
+[Keep a long-running agent inside its context window](../how-to/build-a-durable-workflow.md#keep-a-long-running-agent-inside-its-context-window).
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| `compact` | `conversation.compact({instructions?, requestId?})` | Summarizes older messages into a `compaction` boundary. See [compact](#compact). |
+| `context` | `defineAgent({context})` option, `HarnessAgentContextOptions` | `contextWindow` (default 128,000), `reserveTokens` (16,384), `backgroundTokens` (32,768), `compactionModel` (default the agent's model), `summarize` (the backend's own summarizer; `compactionModel` is then unused). A request estimated (characters / 4) past `contextWindow - reserveTokens` waits for compaction; one past `contextWindow - reserveTokens - backgroundTokens` starts a background compaction. |
+| `historySearch` | Built-in extension | List it in an agent's `extensions` (off by default). Adds the `search_history` tool. |
+| `search_history` | Tool `({query, limit?, beforeSeq?})` | Case-insensitive literal search over every original message, boundary-covered ones included, newest first. `limit` 1-50 (default 20); snippets up to 500 characters. Returns `{matches: [{role, seq, text}], more}`; page with `beforeSeq` set to the last match's `seq`. A fork also searches its ancestors up to the fork point. `conversation.searchHistory(query, options)` runs the same search. |
+| `toolControl` | `toolControl(result, {handoff?})` | Return it from a tool's `execute`. `result` is recorded as the tool result; `handoff` ends the turn after the step's tool results, commits a `reset` boundary holding the note, and starts a fresh turn that sends "Continue.". |
+| `reset` | `conversation.reset({note, requestId})` | Same as a handoff, started by the caller. Only while the conversation is idle (else `HarnessConversationBusyError`); a blank `note` or `requestId` throws `harness-invalid-request`; a repeated `requestId` returns the first boundary and writes nothing. |
+| `fork` | `conversation.fork({atSeq, agent?})` | Starts a child conversation that reads messages 1 to `atSeq` of the parent by reference; nothing is copied. The child keeps the parent's owner and ownership; `agent` replaces `instructions`, `model`, or `tools` in the snapshot. `atSeq` must be a whole number from 1 to the parent's last seq, else `harness-invalid-fork-seq`. A cut at a tool call leaves that call out of the child's requests until its result is in the child's history. The child's own messages continue at `atSeq + 1`. |
+| `defineDoc` | `defineDoc({kind, version, scope, history, fork, initial, schema})` | A typed document kept beside the transcript. `scope`: `conversation` or `task` (what `scopeId` names). `history`: `latest` or `rewindable` (a version per write). `fork`: how a fork starts it: `asOf` (value as of `atSeq`; needs `rewindable`), `current`, or `fresh` (`initial()`). Written only in a commit (`rt.commit({docs})`, or a tool's `api.doc`), so it commits, rolls back, and emits `doc.updated` with the rows around it. List it in `Harness.open({registry})`; an unlisted kind throws `harness-doc-not-registered`. |
+| Document updates | `await tx.load(def, id)` in a phase's `docs` callback; `await api.loadDoc(def, id)` in a tool | `get` and `update` need the document loaded first; `set` alone does not. A write based on a loaded value commits only if the document is still at the revision it was loaded at. A phase's `docs` callback then runs again against the new value (up to 5 times). A tool whose document changed since it loaded it gets an error result `harness-doc-conflict: ...` and none of its writes are saved; the model can call it again. A `set` without `load` overwrites. A task-scoped version is stamped with the step of the task `scopeId` names. A tool's staged values are stored with its outcome and never appear in the trace. |
+| `estimateContextTokens` | `estimateContextTokens({lastInputTokens?, texts})` from `@terreno/ai/harness` | The estimate the budget uses: `lastInputTokens` plus characters / 4 of `texts`. A request still estimated past `contextWindow` after a blocking compaction fails the turn with `harness-context-overflow`, without a model call. |
+| `docState` | `harness.docState(definition, scopeId)` | Latest committed value, or `initial()` when never written. |
+| `docHistory` | `harness.docHistory(definition, scopeId, {limit?})` | Recorded versions `{created, seq, value}`, newest first. Throws `harness-doc-not-rewindable` for a `latest` document. |
+| `rewindDoc` | `harness.rewindDoc(definition, scopeId, {toSeq, reason, userId})` | Sets a rewindable document to its latest version with `seq <= toSeq` (else `initial()`), records that as a new version, and records a `doc.rewind` CHAIN span with `{toSeq, reason, decidedBy}`. A document's `seq` for conversation scope is the conversation's message seq at commit time, so `toSeq` and `asOf` share the transcript's timeline. |
+
+Boundary messages: a `compaction` or `reset` boundary is a `system` message whose
+single `boundary` part has `kind`, `text`, and `coversToSeq`. Model history starts at the
+newest boundary; stored messages are never changed.
+
+New event types (conversation stream unless noted; full table in [Event types](#event-types)):
+
+| Type | Payload |
+| --- | --- |
+| `context.compacted` | `{boundarySeq, coversToSeq}`, with the compaction boundary |
+| `context.reset` | `{boundarySeq}`, with the reset boundary |
+| `conversation.forked` | `{atSeq, childId}`, on the parent's stream |
+| `doc.updated` | `{kind, scopeId, seq}`, on the stream of the document's scope |
 
 ## The agent turn task
 

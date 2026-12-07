@@ -111,6 +111,21 @@ The backend needs `MCP_OAUTH_ENABLED=true`, `PUBLIC_API_URL=http://localhost:400
 the backend it starts, and CircleCI's "Start example-backend" step exports them. Against a backend
 without `MCP_OAUTH_ENABLED`, the spec skips itself.
 
+## SyncDB specs
+
+The syncdb specs (`example-frontend/e2e/syncdb-*.spec.ts`) each use a dedicated user and run
+as one Playwright project per file locally (`syncdbFiles` in `playwright.config.ts`).
+
+[`syncdb-cross-tab.spec.ts`](https://github.com/TerrenoLabs/terreno/blob/master/example-frontend/e2e/syncdb-cross-tab.spec.ts)
+proves that two tabs do not lose each other's offline writes. Two tabs are two pages of
+**one** browser context (`openSecondTab`, which calls `page.context().newPage()`), because
+only pages in the same context share IndexedDB. `openSecondSession` creates a separate
+context with its own IndexedDB and cannot show this. Each tab queues a todo offline; tab 1
+closes; tab 2 reloads with its sync socket and `POST /sync/mutate` still refused
+(`reloadWithSyncSocketBlocked`) and shows both todos queued; after reconnect the server lists
+each title exactly once. A second test has both tabs send the same queued write and checks
+the server applies it once.
+
 ## Add an e2e test
 
 - **A screen, hook, or store helper changed:** add a unit test next to it. The smoke stays one

@@ -2,6 +2,7 @@ import {describe, expect, it} from "bun:test";
 
 import {
   COVERAGE_COMMAND,
+  COVERAGE_MERGE_COMMAND,
   DEDICATED_PACKAGE_CI_JOBS,
   findDedicatedJobsMissingCoverage,
   findGhaCodecovUploadsMissingToken,
@@ -38,6 +39,13 @@ describe("sourceRunsCoverage", () => {
   it("detects the coverage script command", () => {
     expect(sourceRunsCoverage(`bun run lint\n${COVERAGE_COMMAND}\n`)).toBe(true);
     expect(sourceRunsCoverage("bun run test:ci")).toBe(false);
+  });
+
+  it("accepts the merge of per-node coverage reports", () => {
+    expect(sourceRunsCoverage(`bun ../${COVERAGE_MERGE_COMMAND}coverage-nodes --nodes=4`)).toBe(
+      true
+    );
+    expect(sourceRunsCoverage("bun ../scripts/check-coverage.ts --node=1/4")).toBe(false);
   });
 });
 

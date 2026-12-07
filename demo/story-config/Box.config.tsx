@@ -38,8 +38,25 @@ export const BoxConfiguration: DemoConfiguration = {
   demo: BoxDemo,
   demoOptions: {},
   stories: {
-    FlexBox: {render: FlexBox},
-    Colors: {render: BoxColors},
-    Responsive: {render: () => <ResponsiveBoxLayout />},
+    FlexBox: {
+      interactions: [
+        {action: "expectText", value: "Josh Gachnang"},
+      ],
+      render: FlexBox,
+    },
+    Colors: {
+      interactions: [
+        {action: "expectText", value: "base"},
+        {action: "expectText", value: "primary"},
+      ],
+      render: BoxColors,
+    },
+    Responsive: {
+      interactions: [
+        {action: "expectText", value: "Resize the viewport"},
+        {action: "expectText", value: "Native: sm 320pt, md 375pt, lg 600pt, xl"},
+      ],
+      render: () => <ResponsiveBoxLayout />,
+    },
   },
 };

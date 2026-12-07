@@ -12,6 +12,12 @@ import {harnessError} from "./errors";
 /** Key of the engine-only runtime surface; never part of the public `rt`. */
 export const HARNESS_INTERNAL_RUNTIME = Symbol("terreno.harness.internalRuntime");
 
+/** Engine-only knobs of one commit. */
+export interface HarnessCommitOptions {
+  /** Recorded as the task span's output in place of the terminal result. */
+  traceOutput?: unknown;
+}
+
 /** Engine-only extras built-in tasks (the agent turn) need beyond the public runtime. */
 export interface HarnessInternalRuntime {
   /** `rt.approval` whose approvers come from `extension`'s `approvals` (tool hooks). */
@@ -19,7 +25,8 @@ export interface HarnessInternalRuntime {
   /** `rt.commit` plus extra rows written in the same transaction. */
   commitWithWrites: (
     next: HarnessCommit<unknown, unknown>,
-    writes: HarnessCommitWrites
+    writes?: HarnessCommitWrites,
+    options?: HarnessCommitOptions
   ) => Promise<void>;
   /** A memo scoped to another task (the turn, for tool hooks), fenced on this run's lease. */
   memoFor: (scopeTaskId: mongoose.Types.ObjectId | string) => HarnessMemo;

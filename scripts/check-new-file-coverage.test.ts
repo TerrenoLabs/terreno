@@ -83,10 +83,15 @@ describe("isCoverageSourceFile", () => {
         "mcp-server/src/docs/templates/bootstrap/frontend/app/signup.template.tsx"
       )
     );
+    assert.isFalse(isCoverageSourceFile("create-terreno-app/template/backend/src/server.ts"));
+    assert.isFalse(isCoverageSourceFile("create-terreno-app/template/frontend/app/login.tsx"));
+    assert.isTrue(isCoverageSourceFile("create-terreno-app/src/generate.ts"));
     assert.isFalse(isCoverageSourceFile("api/src/types/authToken.ts"));
     assert.isFalse(isCoverageSourceFile("announcements/src/types.ts"));
     assert.isFalse(isCoverageSourceFile("admin-frontend/src/testing/useAdminApiDouble.ts"));
     assert.isFalse(isCoverageSourceFile("jobs/src/types.ts"));
+    assert.isFalse(isCoverageSourceFile("ui/benchmarks/renderAudit/renderAudit.ts"));
+    assert.isTrue(isCoverageSourceFile("ui/src/benchmarks/importGraph.ts"));
     assert.isFalse(isCoverageSourceFile("example-backend/src/jobsWorker.ts"));
     assert.isFalse(isCoverageSourceFile("demo/story-config/LoginScreen.config.tsx"));
     assert.isFalse(isCoverageSourceFile("api/src/migrations/fixtures/bad-name/not-a-migration.ts"));

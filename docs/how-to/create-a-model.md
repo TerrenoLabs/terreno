@@ -1,47 +1,64 @@
-# How to Create a Mongoose Model
+# How to create a synced model
 
-Learn how to create a Mongoose model with Terreno conventions for use with modelRouter.
+Add a `Todo` model to an app made with `create-terreno-app`, sync it to the frontend with
+`@terreno/syncdb`, and show it on a screen. Every path below is relative to the app root, which
+holds `backend/` and `frontend/`.
 
 ## Prerequisites
 
-- Basic understanding of MongoDB and Mongoose
-- @terreno/api installed
-- MongoDB connection configured
+- An app generated with `bunx create-terreno-app <appName> --minimal`. Apps made without
+  `--minimal` already include this `Todo` model, route, and screen.
+- The backend running against a MongoDB replica set (`cd backend && bun run dev`), which sync
+  needs for change streams
 
-## Step-by-step
+## 1. Define the types
 
-### 1. Define TypeScript interfaces
+Synced documents use a String `_id`, because offline clients mint their own ids.
 
-Create type definitions for your model document, model statics, and methods:
-
-``````typescript
-// src/types/models/todoTypes.ts
+```typescript title="backend/src/types/models/todoTypes.ts"
+import type {FindExactlyOnePlugin, FindOneOrNonePlugin} from "@terreno/api";
 import type mongoose from "mongoose";
-import type {DefaultDoc, DefaultModel} from "@terreno/api";
 
-export interface TodoDocument extends DefaultDoc {
+// biome-ignore lint/complexity/noBannedTypes: No methods.
+type TodoMethods = {};
+
+interface TodoStatics
+  extends FindExactlyOnePlugin<TodoDocument>,
+    FindOneOrNonePlugin<TodoDocument> {}
+
+export interface TodoModel extends mongoose.Model<TodoDocument, object, TodoMethods>, TodoStatics {}
+
+export interface TodoDocument extends mongoose.Document<string>, TodoMethods {
+  _id: string;
   title: string;
   completed: boolean;
   ownerId: mongoose.Types.ObjectId;
+  created: Date;
+  updated: Date;
+  deleted: boolean;
 }
+```
 
-export interface TodoModel extends DefaultModel<TodoDocument> {
-  // Add custom static methods here if needed
-}
-``````
+## 2. Create the model with `syncPlugin`
 
-### 2. Create the schema with field descriptions
+Every field needs a `description`: it flows into the OpenAPI spec, the admin panel, and MCP tool
+schemas. `addDefaultPlugins` adds `created` / `updated`, soft delete (`isDeletedPlugin`, which sync
+requires), `findExactlyOne`, and `findOneOrNone`. `syncPlugin` stamps the sequence number sync
+uses on every write.
 
-**Important:** Every field **must** include a `description` property. Terreno's `describeModel()` reads descriptions into the canonical field graph; that graph feeds the OpenAPI spec, admin `/admin/config` field metadata, and MCP tool schemas.
-
-``````typescript
-// src/models/todo.ts
+```typescript title="backend/src/models/todo.ts"
+import {syncPlugin} from "@terreno/api";
 import mongoose from "mongoose";
-import type {TodoDocument, TodoModel} from "../types";
+import type {TodoDocument, TodoModel} from "../types/models/todoTypes";
 import {addDefaultPlugins} from "./modelPlugins";
 
 const todoSchema = new mongoose.Schema<TodoDocument, TodoModel>(
   {
+    _id: {
+      default: (): string => new mongoose.Types.ObjectId().toHexString(),
+      description: "The document id (String so offline sync clients can mint ids)",
+      type: String,
+    },
     completed: {
       default: false,
       description: "Whether the todo item has been completed",
@@ -60,106 +77,266 @@ const todoSchema = new mongoose.Schema<TodoDocument, TodoModel>(
       type: String,
     },
   },
-  {
-    strict: "throw",
-    toJSON: {virtuals: true},
-    toObject: {virtuals: true},
-  }
+  {strict: "throw", toJSON: {virtuals: true}, toObject: {virtuals: true}}
 );
-``````
 
-### 3. Add plugins
-
-Apply default plugins to get standard fields (created, updated, deleted):
-
-``````typescript
 addDefaultPlugins(todoSchema);
-``````
+todoSchema.plugin(syncPlugin);
 
-The default plugins typically include:
-- `createdUpdatedPlugin` — Adds `created` and `updated` timestamps
-- `isDeletedPlugin` — Adds soft delete support with `deleted` field
-- `findExactlyOne` and `findOneOrNone` — Safe query methods
-
-### 4. Export the model
-
-``````typescript
 export const Todo = mongoose.model<TodoDocument, TodoModel>("Todo", todoSchema);
-``````
+```
 
-### 5. Create routes with modelRouter
+## 3. Create the route with a sync scope
 
-Use the model with `modelRouter` to generate CRUD endpoints:
+Use the path-first `modelRouter` form; sync only works with it. The `owner` scope syncs each
+user's own todos, keyed on `ownerId`. `queryFilter` limits REST lists to the caller's todos,
+and the `@terreno/api/expressUser` import types `req.user` as your app's user.
 
-``````typescript
-// src/api/todos.ts
-import {Router} from "express";
-import {modelRouter, Permissions, OwnerQueryFilter} from "@terreno/api";
+```typescript title="backend/src/api/todos.ts"
+import {modelRouter, Permissions} from "@terreno/api";
+import type {} from "@terreno/api/expressUser";
 import {Todo} from "../models/todo";
+import type {TodoDocument} from "../types/models/todoTypes";
 
-export const addTodoRoutes = (router: Router) => {
-  router.use(
-    "/todos",
-    modelRouter(Todo, {
-      permissions: {
-        create: [Permissions.IsAuthenticated],
-        list: [Permissions.IsAuthenticated],
-        read: [Permissions.IsOwner],
-        update: [Permissions.IsOwner],
-        delete: [Permissions.IsOwner],
-      },
-      preCreate: (body, req) => ({
-        ...body,
-        ownerId: req.user?._id,
-      }),
-      queryFilter: OwnerQueryFilter,
-      queryFields: ["completed", "ownerId"],
-      sort: "-created",
-    })
+export const todoRouter = modelRouter("/todos", Todo, {
+  permissions: {
+    create: [Permissions.IsAuthenticated],
+    delete: [Permissions.IsOwner],
+    list: [Permissions.IsAuthenticated],
+    read: [Permissions.IsOwner],
+    update: [Permissions.IsOwner],
+  },
+  preCreate: (body, req) => ({...body, ownerId: req.user?._id}) as TodoDocument,
+  queryFields: ["completed", "ownerId"],
+  queryFilter: (user) => (user ? {ownerId: user._id} : null),
+  sort: "-created",
+  sync: {scope: {type: "owner"}},
+});
+```
+
+## 4. Register the route in `server.ts`
+
+Import `todoRouter` and register it after `userRouter`. The generated server already registers
+`SyncApp` and `RealtimeApp`, which serve sync.
+
+<details>
+<summary>The full <code>backend/src/server.ts</code> after the change</summary>
+
+```typescript title="backend/src/server.ts"
+import {AdminApp, type AdminModelConfig} from "@terreno/admin-backend";
+import {
+  AccountSecurityApp,
+  AuditApp,
+  BetterAuthApp,
+  checkModelsStrict,
+  logger,
+  Membership,
+  RealtimeApp,
+  SyncApp,
+  TerrenoApp,
+} from "@terreno/api";
+import {HealthApp} from "@terreno/api-health";
+import type express from "express";
+import mongoose from "mongoose";
+import {access} from "./access";
+import {todoRouter} from "./api/todos";
+import {userRouter} from "./api/users";
+import {AppConfiguration} from "./models/appConfiguration";
+import {organizationSettingsSchema} from "./models/organizationSettings";
+import {User} from "./models/user";
+import "./types/models/organizationSettingsTypes";
+import {buildBetterAuthConfig, getWebOrigins} from "./utils/betterAuthConfig";
+import {connectToMongoDB} from "./utils/database";
+
+const isDeployed = process.env.NODE_ENV === "production";
+
+export const start = async (skipListen = false): Promise<express.Application> => {
+  await connectToMongoDB();
+
+  logger.info(`Starting server on port ${process.env.PORT || 4000}`);
+
+  if (!isDeployed) {
+    checkModelsStrict();
+  }
+
+  await access.roles.seedDefaults();
+
+  const betterAuthConfig = buildBetterAuthConfig();
+
+  const terraApp = new TerrenoApp({
+    accessControl: access,
+    corsOrigin: getWebOrigins(),
+    legacyAuth: false,
+    loggingOptions: {
+      disableConsoleColors: isDeployed,
+      level: "debug",
+      logRequests: !isDeployed,
+    },
+    organizations: {
+      settingsSchema: organizationSettingsSchema,
+    },
+    rateLimit: isDeployed ? {trustProxy: 1} : false,
+    skipListen,
+    userModel: User,
+  }).configure(AppConfiguration);
+
+  if (betterAuthConfig) {
+    terraApp.register(
+      new BetterAuthApp({
+        config: betterAuthConfig,
+        userModel: User,
+      })
+    );
+  }
+
+  // Account recovery for operators at /users/:id/security/*. Needs AuditApp: every recovery
+  // action writes a security AuditEvent.
+  terraApp.register(new AuditApp()).register(new AccountSecurityApp({accessControl: access}));
+
+  const adminModels: AdminModelConfig[] = [
+    {
+      displayName: "Users",
+      listFields: ["email", "name", "admin", "created"],
+      model: User,
+      routePath: "/users",
+    },
+  ];
+
+  return terraApp
+    .register(userRouter)
+    .register(todoRouter)
+    .register(
+      new HealthApp({
+        check: async () => {
+          const mongoConnected = mongoose.connection.readyState === 1;
+          return {
+            details: {
+              database: mongoConnected ? "connected" : "disconnected",
+              uptime: process.uptime(),
+            },
+            healthy: mongoConnected,
+          };
+        },
+      })
+    )
+    .register(
+      new AdminApp({
+        models: adminModels,
+      })
+    )
+    .register(
+      new SyncApp({
+        accessControl: access,
+        getUserScopes: async (user) => {
+          const memberships = await Membership.findActiveForUser(user.id);
+          return memberships.map((membership) => String(membership.organizationId));
+        },
+      })
+    )
+    .register(
+      new RealtimeApp({
+        userModel: User,
+      })
+    )
+    .start();
+};
+
+start().catch((error) => {
+  logger.error(`Fatal error starting server: ${error}`);
+});
+```
+
+</details>
+
+## 5. Add the collection to the frontend
+
+Add a `sync-sdk` script to the `scripts` in `frontend/package.json`. The scaffold ships `sdk`
+and `api-sdk`, which generate only `store/apiSdk.ts`:
+
+```json title="frontend/package.json"
+"sync-sdk": "terreno-syncdb-codegen --schema ${OPENAPI_URL:-http://localhost:4000/openapi.json} --out ./store/syncDbSdk.ts"
+```
+
+Then change one line in `frontend/store/syncdb.ts` to add `"todos"` to the synced collections:
+
+```typescript title="frontend/store/syncdb.ts"
+export const SYNC_COLLECTIONS: string[] = ["todos"];
+```
+
+## 6. Regenerate both SDKs
+
+With the backend running, from `frontend/`:
+
+```bash
+bun run sdk       # store/apiSdk.ts: every non-synced route
+bun run sync-sdk  # store/syncDbSdk.ts: useTodos, useCreateTodo, and the other collection hooks
+```
+
+Commit both files and never edit them by hand. See
+[Generate the client SDK](./generate-the-client-sdk.md).
+
+## 7. Build the screen
+
+`store/syncDbSdk.ts` must exist (step 6) before this screen compiles. Reads come from the local
+store; creates apply at once and sync in the background. Writes wait until `syncDb.start()` has
+resolved for the signed-in user.
+
+```tsx title="frontend/app/(tabs)/index.tsx"
+import {generateMutationId} from "@terreno/syncdb";
+import {Box, Button, Card, Heading, Page, Text, TextField} from "@terreno/ui";
+import type React from "react";
+import {useCallback, useState, useSyncExternalStore} from "react";
+import {getSyncDbReadySnapshot, subscribeSyncDbReady} from "@/store/syncdb";
+import {useCreateTodo, useTodos} from "@/store/syncDbSdk";
+
+const TodosScreen: React.FC = () => {
+  const {data: todos} = useTodos({sort: "-created"});
+  const [createTodo] = useCreateTodo();
+  const isSyncDbReady = useSyncExternalStore(subscribeSyncDbReady, getSyncDbReadySnapshot);
+  const [title, setTitle] = useState("");
+
+  const handleCreate = useCallback((): void => {
+    if (!isSyncDbReady || !title.trim()) {
+      return;
+    }
+    const id = generateMutationId();
+    createTodo({data: {_id: id, completed: false, title: title.trim()}, id});
+    setTitle("");
+  }, [createTodo, isSyncDbReady, title]);
+
+  return (
+    <Page navigation={undefined} title="Todos">
+      <Box gap={3} padding={4} testID="todos-screen">
+        <Heading>Todos</Heading>
+        <TextField
+          onChange={setTitle}
+          testID="todos-title-input"
+          title="New todo"
+          value={title}
+        />
+        <Button
+          disabled={!isSyncDbReady}
+          onClick={handleCreate}
+          testID="todos-create-button"
+          text="Add"
+        />
+        {todos.length === 0 ? <Text>No todos yet.</Text> : null}
+        {todos.map((todo) => (
+          <Card key={todo._id} padding={3} testID={`todos-item-${todo._id}`}>
+            <Text>{todo.completed ? `✓ ${todo.title}` : todo.title}</Text>
+          </Card>
+        ))}
+      </Box>
+    </Page>
   );
 };
-``````
 
-## Field description guidelines
-
-When writing field descriptions:
-
-- **Be concise:** One clear sentence is usually enough
-- **Explain purpose, not type:** The type is already specified
-- **Use active voice:** "The user who owns..." not "The owner of..."
-- **Include constraints if relevant:** "Email address (must be unique)"
-
-### Good examples
-
-``````typescript
-{
-  email: {
-    description: "User's email address (must be unique)",
-    type: String,
-    required: true,
-    unique: true,
-  },
-  createdAt: {
-    description: "Timestamp when the record was created",
-    type: Date,
-    default: Date.now,
-  },
-  status: {
-    description: "Current status of the order",
-    type: String,
-    enum: ["pending", "processing", "completed"],
-  },
-}
-``````
-
-## Next steps
-
-- Learn about [modelRouter options](../reference/api.md)
-- Explore [permissions and access control](../reference/api.md#permissions)
-- See the [example-backend](../../example-backend/) for a complete working example
+export default TodosScreen;
+```
 
 ## See also
 
-- [@terreno/api reference](../reference/api.md)
-- [Getting started tutorial](../tutorials/getting-started.md)
-- [example-backend source](../../example-backend/src/models/)
+- [`@terreno/syncdb` reference](../reference/syncdb.md): sync scopes, hooks, and codegen
+- [`@terreno/api` reference](../reference/api.md): every `modelRouter` option
+- [example-backend todo model](https://github.com/TerrenoLabs/terreno/blob/master/example-backend/src/models/todo.ts)
+  and [sync todo screen](https://github.com/TerrenoLabs/terreno/blob/master/example-frontend/components/SyncTodosScreen.tsx)

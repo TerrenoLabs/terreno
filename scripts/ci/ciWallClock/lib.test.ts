@@ -39,6 +39,7 @@ describe("measureCiWallClock", () => {
         status("approve", "success", "2026-10-25T10:30:00Z"),
         status("architectural-pr-review", "success", "2026-10-25T10:25:00Z"),
         status("dco", "success", "2026-10-25T10:20:00Z"),
+        status("docs-check", "success", "2026-10-25T10:22:00Z"),
         status("deploy-docs-preview", "success", "2026-10-25T10:15:00Z"),
         status("gcp-cd-preview", "success", "2026-10-25T10:16:00Z"),
         status("vercel-frontend-preview", "success", "2026-10-25T10:17:00Z"),

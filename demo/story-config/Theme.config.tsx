@@ -30,8 +30,28 @@ export const ThemeConfiguration: DemoConfiguration = {
   demo: DefaultDemo,
   demoOptions: {},
   stories: {
-    ThemeFont: {render: ThemeFontStories},
-    ThemeComponent: {render: ThemeComponentStories},
-    ThemeField: {render: ThemeFieldStories},
+    ThemeFont: {
+      interactions: [
+        {action: "expectText", value: "This is a heading"},
+        {action: "expectText", value: "This is some text in a new font"},
+        {action: "expectRole", name: "Some Button Text", role: "button"},
+      ],
+      render: ThemeFontStories,
+    },
+    ThemeComponent: {
+      interactions: [
+        {action: "expectText", value: "Theme"},
+        {action: "expectText", value: "Heading"},
+        {action: "expectRole", name: "primary", role: "button"},
+      ],
+      render: ThemeComponentStories,
+    },
+    ThemeField: {
+      interactions: [
+        {action: "expectText", value: "Field theme"},
+        {action: "expectText", value: "Text field"},
+      ],
+      render: ThemeFieldStories,
+    },
   },
 };

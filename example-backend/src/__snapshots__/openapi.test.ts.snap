@@ -246,6 +246,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -312,11 +344,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -821,6 +861,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -904,11 +976,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -1404,6 +1484,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -1479,11 +1591,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -2057,6 +2177,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -2231,11 +2383,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -3630,6 +3790,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -3733,11 +3925,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -4548,6 +4748,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -4691,11 +4923,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -5924,6 +6164,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -6103,11 +6375,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -6738,6 +7018,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -6885,11 +7197,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -7958,6 +8278,1294 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
         ],
       },
     },
+    "/admin/gpt/skills/": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "_id",
+            "schema": {
+              "properties": {
+                "$in": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "oneOf": [
+                null,
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {},
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "description",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "When to use the skill; listed in the chat's skill catalog",
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "user skills are visible to their owner; global skills to every user",
+                  "enum": [
+                    "user",
+                    "global",
+                  ],
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "enabled",
+            "schema": {
+              "oneOf": [
+                {
+                  "default": true,
+                  "description": "Disabled skills are left out of the catalog and load_skill",
+                  "type": "boolean",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "boolean",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "updated",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "When this document was last updated",
+                  "format": "date-time",
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$gt": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "$gte": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "$lt": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "$lte": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "created": {
+                            "description": "When this document was created",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "deleted": {
+                            "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                            "type": "boolean",
+                          },
+                          "description": {
+                            "description": "When to use the skill; listed in the chat's skill catalog",
+                            "type": "string",
+                          },
+                          "enabled": {
+                            "description": "Disabled skills are left out of the catalog and load_skill",
+                            "type": "boolean",
+                          },
+                          "files": {
+                            "description": "Reference files stored with the skill",
+                            "items": {
+                              "properties": {
+                                "filename": {
+                                  "description": "Original file name",
+                                  "type": "string",
+                                },
+                                "gcsKey": {
+                                  "description": "Storage key of the file; never sent to clients",
+                                  "type": "string",
+                                },
+                                "mimeType": {
+                                  "description": "MIME type of the file",
+                                  "enum": [
+                                    "image/jpeg",
+                                    "image/png",
+                                    "image/gif",
+                                    "image/webp",
+                                    "application/pdf",
+                                    "text/plain",
+                                    "text/csv",
+                                    "application/json",
+                                    "text/markdown",
+                                  ],
+                                  "type": "string",
+                                },
+                                "size": {
+                                  "description": "File size in bytes",
+                                  "type": "number",
+                                },
+                              },
+                              "required": [
+                                "filename",
+                                "gcsKey",
+                                "mimeType",
+                                "size",
+                              ],
+                              "type": "object",
+                            },
+                            "type": "array",
+                          },
+                          "instructions": {
+                            "description": "Full markdown instructions returned by load_skill",
+                            "type": "string",
+                          },
+                          "name": {
+                            "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                            "type": "string",
+                          },
+                          "ownerId": {
+                            "type": "any",
+                          },
+                          "scope": {
+                            "description": "user skills are visible to their owner; global skills to every user",
+                            "enum": [
+                              "user",
+                              "global",
+                            ],
+                            "type": "string",
+                          },
+                          "updated": {
+                            "description": "When this document was last updated",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "userId": {
+                            "description": "Owner of a user skill; unset for global skills",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "description",
+                          "instructions",
+                          "name",
+                          "_id",
+                          "created",
+                          "updated",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "limit": {
+                      "type": "number",
+                    },
+                    "more": {
+                      "type": "boolean",
+                    },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
+                    "page": {
+                      "type": "number",
+                    },
+                    "total": {
+                      "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful list",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "gptskills",
+        ],
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "_id": {
+                    "type": "string",
+                  },
+                  "created": {
+                    "description": "When this document was created",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "deleted": {
+                    "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                    "type": "boolean",
+                  },
+                  "description": {
+                    "description": "When to use the skill; listed in the chat's skill catalog",
+                    "type": "string",
+                  },
+                  "enabled": {
+                    "description": "Disabled skills are left out of the catalog and load_skill",
+                    "type": "boolean",
+                  },
+                  "files": {
+                    "description": "Reference files stored with the skill",
+                    "items": {
+                      "properties": {
+                        "filename": {
+                          "description": "Original file name",
+                          "type": "string",
+                        },
+                        "gcsKey": {
+                          "description": "Storage key of the file; never sent to clients",
+                          "type": "string",
+                        },
+                        "mimeType": {
+                          "description": "MIME type of the file",
+                          "enum": [
+                            "image/jpeg",
+                            "image/png",
+                            "image/gif",
+                            "image/webp",
+                            "application/pdf",
+                            "text/plain",
+                            "text/csv",
+                            "application/json",
+                            "text/markdown",
+                          ],
+                          "type": "string",
+                        },
+                        "size": {
+                          "description": "File size in bytes",
+                          "type": "number",
+                        },
+                      },
+                      "required": [
+                        "filename",
+                        "gcsKey",
+                        "mimeType",
+                        "size",
+                      ],
+                      "type": "object",
+                    },
+                    "type": "array",
+                  },
+                  "instructions": {
+                    "description": "Full markdown instructions returned by load_skill",
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                    "type": "string",
+                  },
+                  "ownerId": {
+                    "type": "any",
+                  },
+                  "scope": {
+                    "description": "user skills are visible to their owner; global skills to every user",
+                    "enum": [
+                      "user",
+                      "global",
+                    ],
+                    "type": "string",
+                  },
+                  "updated": {
+                    "description": "When this document was last updated",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "userId": {
+                    "description": "Owner of a user skill; unset for global skills",
+                    "format": "objectid",
+                    "type": "string",
+                  },
+                },
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "description": {
+                      "description": "When to use the skill; listed in the chat's skill catalog",
+                      "type": "string",
+                    },
+                    "enabled": {
+                      "description": "Disabled skills are left out of the catalog and load_skill",
+                      "type": "boolean",
+                    },
+                    "files": {
+                      "description": "Reference files stored with the skill",
+                      "items": {
+                        "properties": {
+                          "filename": {
+                            "description": "Original file name",
+                            "type": "string",
+                          },
+                          "gcsKey": {
+                            "description": "Storage key of the file; never sent to clients",
+                            "type": "string",
+                          },
+                          "mimeType": {
+                            "description": "MIME type of the file",
+                            "enum": [
+                              "image/jpeg",
+                              "image/png",
+                              "image/gif",
+                              "image/webp",
+                              "application/pdf",
+                              "text/plain",
+                              "text/csv",
+                              "application/json",
+                              "text/markdown",
+                            ],
+                            "type": "string",
+                          },
+                          "size": {
+                            "description": "File size in bytes",
+                            "type": "number",
+                          },
+                        },
+                        "required": [
+                          "filename",
+                          "gcsKey",
+                          "mimeType",
+                          "size",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "instructions": {
+                      "description": "Full markdown instructions returned by load_skill",
+                      "type": "string",
+                    },
+                    "name": {
+                      "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                      "type": "string",
+                    },
+                    "ownerId": {
+                      "type": "any",
+                    },
+                    "scope": {
+                      "description": "user skills are visible to their owner; global skills to every user",
+                      "enum": [
+                        "user",
+                        "global",
+                      ],
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "userId": {
+                      "description": "Owner of a user skill; unset for global skills",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "instructions",
+                    "name",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful create",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "gptskills",
+        ],
+      },
+    },
+    "/admin/gpt/skills/bulk-patch": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "ids": {
+                    "description": "Document ids to update",
+                    "items": {
+                      "type": "string",
+                    },
+                    "required": true,
+                    "type": "array",
+                  },
+                  "patch": {
+                    "description": "Partial document; keys must be allowlisted for this model",
+                    "required": true,
+                    "type": "object",
+                  },
+                },
+                "required": [
+                  "ids",
+                  "patch",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "failures": {
+                      "type": "array",
+                    },
+                    "updated": {
+                      "type": "number",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Success",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Bulk patch GptSkill documents",
+        "tags": [
+          "admin",
+        ],
+      },
+    },
+    "/admin/gpt/skills/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful delete",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "gptskills",
+        ],
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "description": {
+                      "description": "When to use the skill; listed in the chat's skill catalog",
+                      "type": "string",
+                    },
+                    "enabled": {
+                      "description": "Disabled skills are left out of the catalog and load_skill",
+                      "type": "boolean",
+                    },
+                    "files": {
+                      "description": "Reference files stored with the skill",
+                      "items": {
+                        "properties": {
+                          "filename": {
+                            "description": "Original file name",
+                            "type": "string",
+                          },
+                          "gcsKey": {
+                            "description": "Storage key of the file; never sent to clients",
+                            "type": "string",
+                          },
+                          "mimeType": {
+                            "description": "MIME type of the file",
+                            "enum": [
+                              "image/jpeg",
+                              "image/png",
+                              "image/gif",
+                              "image/webp",
+                              "application/pdf",
+                              "text/plain",
+                              "text/csv",
+                              "application/json",
+                              "text/markdown",
+                            ],
+                            "type": "string",
+                          },
+                          "size": {
+                            "description": "File size in bytes",
+                            "type": "number",
+                          },
+                        },
+                        "required": [
+                          "filename",
+                          "gcsKey",
+                          "mimeType",
+                          "size",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "instructions": {
+                      "description": "Full markdown instructions returned by load_skill",
+                      "type": "string",
+                    },
+                    "name": {
+                      "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                      "type": "string",
+                    },
+                    "ownerId": {
+                      "type": "any",
+                    },
+                    "scope": {
+                      "description": "user skills are visible to their owner; global skills to every user",
+                      "enum": [
+                        "user",
+                        "global",
+                      ],
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "userId": {
+                      "description": "Owner of a user skill; unset for global skills",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "instructions",
+                    "name",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful read",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "gptskills",
+        ],
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "_id": {
+                    "type": "string",
+                  },
+                  "created": {
+                    "description": "When this document was created",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "deleted": {
+                    "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                    "type": "boolean",
+                  },
+                  "description": {
+                    "description": "When to use the skill; listed in the chat's skill catalog",
+                    "type": "string",
+                  },
+                  "enabled": {
+                    "description": "Disabled skills are left out of the catalog and load_skill",
+                    "type": "boolean",
+                  },
+                  "files": {
+                    "description": "Reference files stored with the skill",
+                    "items": {
+                      "properties": {
+                        "filename": {
+                          "description": "Original file name",
+                          "type": "string",
+                        },
+                        "gcsKey": {
+                          "description": "Storage key of the file; never sent to clients",
+                          "type": "string",
+                        },
+                        "mimeType": {
+                          "description": "MIME type of the file",
+                          "enum": [
+                            "image/jpeg",
+                            "image/png",
+                            "image/gif",
+                            "image/webp",
+                            "application/pdf",
+                            "text/plain",
+                            "text/csv",
+                            "application/json",
+                            "text/markdown",
+                          ],
+                          "type": "string",
+                        },
+                        "size": {
+                          "description": "File size in bytes",
+                          "type": "number",
+                        },
+                      },
+                      "required": [
+                        "filename",
+                        "gcsKey",
+                        "mimeType",
+                        "size",
+                      ],
+                      "type": "object",
+                    },
+                    "type": "array",
+                  },
+                  "instructions": {
+                    "description": "Full markdown instructions returned by load_skill",
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                    "type": "string",
+                  },
+                  "ownerId": {
+                    "type": "any",
+                  },
+                  "scope": {
+                    "description": "user skills are visible to their owner; global skills to every user",
+                    "enum": [
+                      "user",
+                      "global",
+                    ],
+                    "type": "string",
+                  },
+                  "updated": {
+                    "description": "When this document was last updated",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "userId": {
+                    "description": "Owner of a user skill; unset for global skills",
+                    "format": "objectid",
+                    "type": "string",
+                  },
+                },
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "description": {
+                      "description": "When to use the skill; listed in the chat's skill catalog",
+                      "type": "string",
+                    },
+                    "enabled": {
+                      "description": "Disabled skills are left out of the catalog and load_skill",
+                      "type": "boolean",
+                    },
+                    "files": {
+                      "description": "Reference files stored with the skill",
+                      "items": {
+                        "properties": {
+                          "filename": {
+                            "description": "Original file name",
+                            "type": "string",
+                          },
+                          "gcsKey": {
+                            "description": "Storage key of the file; never sent to clients",
+                            "type": "string",
+                          },
+                          "mimeType": {
+                            "description": "MIME type of the file",
+                            "enum": [
+                              "image/jpeg",
+                              "image/png",
+                              "image/gif",
+                              "image/webp",
+                              "application/pdf",
+                              "text/plain",
+                              "text/csv",
+                              "application/json",
+                              "text/markdown",
+                            ],
+                            "type": "string",
+                          },
+                          "size": {
+                            "description": "File size in bytes",
+                            "type": "number",
+                          },
+                        },
+                        "required": [
+                          "filename",
+                          "gcsKey",
+                          "mimeType",
+                          "size",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "instructions": {
+                      "description": "Full markdown instructions returned by load_skill",
+                      "type": "string",
+                    },
+                    "name": {
+                      "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                      "type": "string",
+                    },
+                    "ownerId": {
+                      "type": "any",
+                    },
+                    "scope": {
+                      "description": "user skills are visible to their owner; global skills to every user",
+                      "enum": [
+                        "user",
+                        "global",
+                      ],
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "userId": {
+                      "description": "Owner of a user skill; unset for global skills",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "instructions",
+                    "name",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful update",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "gptskills",
+        ],
+      },
+    },
     "/admin/mcp-oauth-clients/": {
       "get": {
         "parameters": [
@@ -8240,6 +9848,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -8340,11 +9980,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -9057,6 +10705,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -9160,11 +10840,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -9841,6 +11529,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -9937,11 +11657,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -10526,6 +12254,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -10618,11 +12378,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -11204,6 +12972,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -11274,11 +13074,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -12143,6 +13951,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -12226,11 +14066,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -13168,6 +15016,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -13264,11 +15144,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -17036,6 +18924,70 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
             },
           },
           {
+            "in": "query",
+            "name": "costMin",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "costMax",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "latencyMsMin",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "latencyMsMax",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "inputTokensMin",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "inputTokensMax",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "outputTokensMin",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "outputTokensMax",
+            "required": false,
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
             "description": "Sort column, \`-\` prefix for descending. Defaults to \`-startedAt\`.",
             "in": "query",
             "name": "sort",
@@ -17827,6 +19779,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -18001,11 +19985,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -22347,6 +24339,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -22526,11 +24550,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -24001,6 +26033,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -24148,11 +26212,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -25736,6 +27808,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -25914,6 +28018,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                   },
                                   "type": "array",
                                 },
+                                "interruptRequested": {
+                                  "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                                  "type": "boolean",
+                                },
                                 "model": {
                                   "description": "AI model identifier used for this prompt",
                                   "type": "string",
@@ -25930,11 +28038,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                   "description": "Result returned from a tool call",
                                 },
                                 "status": {
-                                  "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                                  "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                                   "enum": [
                                     "streaming",
                                     "complete",
                                     "error",
+                                    "interrupted",
                                   ],
                                   "type": "string",
                                 },
@@ -26008,11 +28117,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -26247,6 +28364,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "type": "array",
                         },
+                        "interruptRequested": {
+                          "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                          "type": "boolean",
+                        },
                         "model": {
                           "description": "AI model identifier used for this prompt",
                           "type": "string",
@@ -26263,11 +28384,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "description": "Result returned from a tool call",
                         },
                         "status": {
-                          "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                          "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                           "enum": [
                             "streaming",
                             "complete",
                             "error",
+                            "interrupted",
                           ],
                           "type": "string",
                         },
@@ -26505,6 +28627,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             },
                             "type": "array",
                           },
+                          "interruptRequested": {
+                            "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                            "type": "boolean",
+                          },
                           "model": {
                             "description": "AI model identifier used for this prompt",
                             "type": "string",
@@ -26521,11 +28647,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Result returned from a tool call",
                           },
                           "status": {
-                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                             "enum": [
                               "streaming",
                               "complete",
                               "error",
+                              "interrupted",
                             ],
                             "type": "string",
                           },
@@ -27143,6 +29270,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             },
                             "type": "array",
                           },
+                          "interruptRequested": {
+                            "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                            "type": "boolean",
+                          },
                           "model": {
                             "description": "AI model identifier used for this prompt",
                             "type": "string",
@@ -27159,11 +29290,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Result returned from a tool call",
                           },
                           "status": {
-                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                             "enum": [
                               "streaming",
                               "complete",
                               "error",
+                              "interrupted",
                             ],
                             "type": "string",
                           },
@@ -27465,6 +29597,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "type": "array",
                         },
+                        "interruptRequested": {
+                          "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                          "type": "boolean",
+                        },
                         "model": {
                           "description": "AI model identifier used for this prompt",
                           "type": "string",
@@ -27481,11 +29617,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "description": "Result returned from a tool call",
                         },
                         "status": {
-                          "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                          "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                           "enum": [
                             "streaming",
                             "complete",
                             "error",
+                            "interrupted",
                           ],
                           "type": "string",
                         },
@@ -27723,6 +29860,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             },
                             "type": "array",
                           },
+                          "interruptRequested": {
+                            "description": "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+                            "type": "boolean",
+                          },
                           "model": {
                             "description": "AI model identifier used for this prompt",
                             "type": "string",
@@ -27739,11 +29880,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Result returned from a tool call",
                           },
                           "status": {
-                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
+                            "description": "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
                             "enum": [
                               "streaming",
                               "complete",
                               "error",
+                              "interrupted",
                             ],
                             "type": "string",
                           },
@@ -28505,6 +30647,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   "historyId": {
                     "type": "string",
                   },
+                  "interrupt": {
+                    "description": "Stop the reply this conversation is still streaming, keeping its partial text, before running this prompt",
+                    "type": "boolean",
+                  },
                   "model": {
                     "type": "string",
                   },
@@ -28678,6 +30824,1258 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
         "summary": "Remix text",
         "tags": [
           "gpt",
+        ],
+      },
+    },
+    "/gpt/skills/": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "_id",
+            "schema": {
+              "properties": {
+                "$in": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "user skills are visible to their owner; global skills to every user",
+                  "enum": [
+                    "user",
+                    "global",
+                  ],
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "enabled",
+            "schema": {
+              "oneOf": [
+                {
+                  "default": true,
+                  "description": "Disabled skills are left out of the catalog and load_skill",
+                  "type": "boolean",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "boolean",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "created": {
+                            "description": "When this document was created",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "deleted": {
+                            "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                            "type": "boolean",
+                          },
+                          "description": {
+                            "description": "When to use the skill; listed in the chat's skill catalog",
+                            "type": "string",
+                          },
+                          "enabled": {
+                            "description": "Disabled skills are left out of the catalog and load_skill",
+                            "type": "boolean",
+                          },
+                          "files": {
+                            "description": "Reference files stored with the skill",
+                            "items": {
+                              "properties": {
+                                "filename": {
+                                  "description": "Original file name",
+                                  "type": "string",
+                                },
+                                "gcsKey": {
+                                  "description": "Storage key of the file; never sent to clients",
+                                  "type": "string",
+                                },
+                                "mimeType": {
+                                  "description": "MIME type of the file",
+                                  "enum": [
+                                    "image/jpeg",
+                                    "image/png",
+                                    "image/gif",
+                                    "image/webp",
+                                    "application/pdf",
+                                    "text/plain",
+                                    "text/csv",
+                                    "application/json",
+                                    "text/markdown",
+                                  ],
+                                  "type": "string",
+                                },
+                                "size": {
+                                  "description": "File size in bytes",
+                                  "type": "number",
+                                },
+                              },
+                              "required": [
+                                "filename",
+                                "gcsKey",
+                                "mimeType",
+                                "size",
+                              ],
+                              "type": "object",
+                            },
+                            "type": "array",
+                          },
+                          "instructions": {
+                            "description": "Full markdown instructions returned by load_skill",
+                            "type": "string",
+                          },
+                          "name": {
+                            "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                            "type": "string",
+                          },
+                          "ownerId": {
+                            "type": "any",
+                          },
+                          "scope": {
+                            "description": "user skills are visible to their owner; global skills to every user",
+                            "enum": [
+                              "user",
+                              "global",
+                            ],
+                            "type": "string",
+                          },
+                          "updated": {
+                            "description": "When this document was last updated",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "userId": {
+                            "description": "Owner of a user skill; unset for global skills",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "description",
+                          "instructions",
+                          "name",
+                          "_id",
+                          "created",
+                          "updated",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "limit": {
+                      "type": "number",
+                    },
+                    "more": {
+                      "type": "boolean",
+                    },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
+                    "page": {
+                      "type": "number",
+                    },
+                    "total": {
+                      "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful list",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "gptskills",
+        ],
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "_id": {
+                    "type": "string",
+                  },
+                  "created": {
+                    "description": "When this document was created",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "deleted": {
+                    "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                    "type": "boolean",
+                  },
+                  "description": {
+                    "description": "When to use the skill; listed in the chat's skill catalog",
+                    "type": "string",
+                  },
+                  "enabled": {
+                    "description": "Disabled skills are left out of the catalog and load_skill",
+                    "type": "boolean",
+                  },
+                  "files": {
+                    "description": "Reference files stored with the skill",
+                    "items": {
+                      "properties": {
+                        "filename": {
+                          "description": "Original file name",
+                          "type": "string",
+                        },
+                        "gcsKey": {
+                          "description": "Storage key of the file; never sent to clients",
+                          "type": "string",
+                        },
+                        "mimeType": {
+                          "description": "MIME type of the file",
+                          "enum": [
+                            "image/jpeg",
+                            "image/png",
+                            "image/gif",
+                            "image/webp",
+                            "application/pdf",
+                            "text/plain",
+                            "text/csv",
+                            "application/json",
+                            "text/markdown",
+                          ],
+                          "type": "string",
+                        },
+                        "size": {
+                          "description": "File size in bytes",
+                          "type": "number",
+                        },
+                      },
+                      "required": [
+                        "filename",
+                        "gcsKey",
+                        "mimeType",
+                        "size",
+                      ],
+                      "type": "object",
+                    },
+                    "type": "array",
+                  },
+                  "instructions": {
+                    "description": "Full markdown instructions returned by load_skill",
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                    "type": "string",
+                  },
+                  "ownerId": {
+                    "type": "any",
+                  },
+                  "scope": {
+                    "description": "user skills are visible to their owner; global skills to every user",
+                    "enum": [
+                      "user",
+                      "global",
+                    ],
+                    "type": "string",
+                  },
+                  "updated": {
+                    "description": "When this document was last updated",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "userId": {
+                    "description": "Owner of a user skill; unset for global skills",
+                    "format": "objectid",
+                    "type": "string",
+                  },
+                },
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "description": {
+                      "description": "When to use the skill; listed in the chat's skill catalog",
+                      "type": "string",
+                    },
+                    "enabled": {
+                      "description": "Disabled skills are left out of the catalog and load_skill",
+                      "type": "boolean",
+                    },
+                    "files": {
+                      "description": "Reference files stored with the skill",
+                      "items": {
+                        "properties": {
+                          "filename": {
+                            "description": "Original file name",
+                            "type": "string",
+                          },
+                          "gcsKey": {
+                            "description": "Storage key of the file; never sent to clients",
+                            "type": "string",
+                          },
+                          "mimeType": {
+                            "description": "MIME type of the file",
+                            "enum": [
+                              "image/jpeg",
+                              "image/png",
+                              "image/gif",
+                              "image/webp",
+                              "application/pdf",
+                              "text/plain",
+                              "text/csv",
+                              "application/json",
+                              "text/markdown",
+                            ],
+                            "type": "string",
+                          },
+                          "size": {
+                            "description": "File size in bytes",
+                            "type": "number",
+                          },
+                        },
+                        "required": [
+                          "filename",
+                          "gcsKey",
+                          "mimeType",
+                          "size",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "instructions": {
+                      "description": "Full markdown instructions returned by load_skill",
+                      "type": "string",
+                    },
+                    "name": {
+                      "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                      "type": "string",
+                    },
+                    "ownerId": {
+                      "type": "any",
+                    },
+                    "scope": {
+                      "description": "user skills are visible to their owner; global skills to every user",
+                      "enum": [
+                        "user",
+                        "global",
+                      ],
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "userId": {
+                      "description": "Owner of a user skill; unset for global skills",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "instructions",
+                    "name",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful create",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "gptskills",
+        ],
+      },
+    },
+    "/gpt/skills/upload": {
+      "post": {
+        "description": "Multipart \`file\` (a SKILL.md or .zip skill package, at most 10 MB) and optional \`scope\`.",
+        "operationId": "gptskills_upload",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "_id": {
+                          "type": "string",
+                        },
+                        "created": {
+                          "description": "ISO 8601 creation time",
+                          "type": "string",
+                        },
+                        "description": {
+                          "type": "string",
+                        },
+                        "enabled": {
+                          "type": "boolean",
+                        },
+                        "files": {
+                          "items": {
+                            "properties": {
+                              "filename": {
+                                "type": "string",
+                              },
+                              "mimeType": {
+                                "type": "string",
+                              },
+                              "size": {
+                                "type": "number",
+                              },
+                            },
+                            "required": [
+                              "filename",
+                              "mimeType",
+                              "size",
+                            ],
+                            "type": "object",
+                          },
+                          "type": "array",
+                        },
+                        "instructions": {
+                          "type": "string",
+                        },
+                        "name": {
+                          "type": "string",
+                        },
+                        "scope": {
+                          "enum": [
+                            "user",
+                            "global",
+                          ],
+                          "type": "string",
+                        },
+                        "updated": {
+                          "description": "ISO 8601 last update time",
+                          "type": "string",
+                        },
+                        "userId": {
+                          "description": "Owner of a user skill; absent for global skills",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "_id",
+                        "created",
+                        "description",
+                        "enabled",
+                        "files",
+                        "instructions",
+                        "name",
+                        "scope",
+                        "updated",
+                      ],
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "data",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Create a skill from an uploaded SKILL.md or .zip package",
+        "tags": [
+          "gptskills",
+        ],
+      },
+    },
+    "/gpt/skills/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful delete",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "gptskills",
+        ],
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "description": {
+                      "description": "When to use the skill; listed in the chat's skill catalog",
+                      "type": "string",
+                    },
+                    "enabled": {
+                      "description": "Disabled skills are left out of the catalog and load_skill",
+                      "type": "boolean",
+                    },
+                    "files": {
+                      "description": "Reference files stored with the skill",
+                      "items": {
+                        "properties": {
+                          "filename": {
+                            "description": "Original file name",
+                            "type": "string",
+                          },
+                          "gcsKey": {
+                            "description": "Storage key of the file; never sent to clients",
+                            "type": "string",
+                          },
+                          "mimeType": {
+                            "description": "MIME type of the file",
+                            "enum": [
+                              "image/jpeg",
+                              "image/png",
+                              "image/gif",
+                              "image/webp",
+                              "application/pdf",
+                              "text/plain",
+                              "text/csv",
+                              "application/json",
+                              "text/markdown",
+                            ],
+                            "type": "string",
+                          },
+                          "size": {
+                            "description": "File size in bytes",
+                            "type": "number",
+                          },
+                        },
+                        "required": [
+                          "filename",
+                          "gcsKey",
+                          "mimeType",
+                          "size",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "instructions": {
+                      "description": "Full markdown instructions returned by load_skill",
+                      "type": "string",
+                    },
+                    "name": {
+                      "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                      "type": "string",
+                    },
+                    "ownerId": {
+                      "type": "any",
+                    },
+                    "scope": {
+                      "description": "user skills are visible to their owner; global skills to every user",
+                      "enum": [
+                        "user",
+                        "global",
+                      ],
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "userId": {
+                      "description": "Owner of a user skill; unset for global skills",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "instructions",
+                    "name",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful read",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "gptskills",
+        ],
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "_id": {
+                    "type": "string",
+                  },
+                  "created": {
+                    "description": "When this document was created",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "deleted": {
+                    "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                    "type": "boolean",
+                  },
+                  "description": {
+                    "description": "When to use the skill; listed in the chat's skill catalog",
+                    "type": "string",
+                  },
+                  "enabled": {
+                    "description": "Disabled skills are left out of the catalog and load_skill",
+                    "type": "boolean",
+                  },
+                  "files": {
+                    "description": "Reference files stored with the skill",
+                    "items": {
+                      "properties": {
+                        "filename": {
+                          "description": "Original file name",
+                          "type": "string",
+                        },
+                        "gcsKey": {
+                          "description": "Storage key of the file; never sent to clients",
+                          "type": "string",
+                        },
+                        "mimeType": {
+                          "description": "MIME type of the file",
+                          "enum": [
+                            "image/jpeg",
+                            "image/png",
+                            "image/gif",
+                            "image/webp",
+                            "application/pdf",
+                            "text/plain",
+                            "text/csv",
+                            "application/json",
+                            "text/markdown",
+                          ],
+                          "type": "string",
+                        },
+                        "size": {
+                          "description": "File size in bytes",
+                          "type": "number",
+                        },
+                      },
+                      "required": [
+                        "filename",
+                        "gcsKey",
+                        "mimeType",
+                        "size",
+                      ],
+                      "type": "object",
+                    },
+                    "type": "array",
+                  },
+                  "instructions": {
+                    "description": "Full markdown instructions returned by load_skill",
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                    "type": "string",
+                  },
+                  "ownerId": {
+                    "type": "any",
+                  },
+                  "scope": {
+                    "description": "user skills are visible to their owner; global skills to every user",
+                    "enum": [
+                      "user",
+                      "global",
+                    ],
+                    "type": "string",
+                  },
+                  "updated": {
+                    "description": "When this document was last updated",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "userId": {
+                    "description": "Owner of a user skill; unset for global skills",
+                    "format": "objectid",
+                    "type": "string",
+                  },
+                },
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "description": {
+                      "description": "When to use the skill; listed in the chat's skill catalog",
+                      "type": "string",
+                    },
+                    "enabled": {
+                      "description": "Disabled skills are left out of the catalog and load_skill",
+                      "type": "boolean",
+                    },
+                    "files": {
+                      "description": "Reference files stored with the skill",
+                      "items": {
+                        "properties": {
+                          "filename": {
+                            "description": "Original file name",
+                            "type": "string",
+                          },
+                          "gcsKey": {
+                            "description": "Storage key of the file; never sent to clients",
+                            "type": "string",
+                          },
+                          "mimeType": {
+                            "description": "MIME type of the file",
+                            "enum": [
+                              "image/jpeg",
+                              "image/png",
+                              "image/gif",
+                              "image/webp",
+                              "application/pdf",
+                              "text/plain",
+                              "text/csv",
+                              "application/json",
+                              "text/markdown",
+                            ],
+                            "type": "string",
+                          },
+                          "size": {
+                            "description": "File size in bytes",
+                            "type": "number",
+                          },
+                        },
+                        "required": [
+                          "filename",
+                          "gcsKey",
+                          "mimeType",
+                          "size",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "instructions": {
+                      "description": "Full markdown instructions returned by load_skill",
+                      "type": "string",
+                    },
+                    "name": {
+                      "description": "Skill name: lowercase letters, digits and hyphens, at most 64 characters",
+                      "type": "string",
+                    },
+                    "ownerId": {
+                      "type": "any",
+                    },
+                    "scope": {
+                      "description": "user skills are visible to their owner; global skills to every user",
+                      "enum": [
+                        "user",
+                        "global",
+                      ],
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "userId": {
+                      "description": "Owner of a user skill; unset for global skills",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "instructions",
+                    "name",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful update",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "gptskills",
         ],
       },
     },
@@ -29616,6 +33014,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -29708,11 +33138,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -30193,6 +33631,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -30267,11 +33737,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -31042,6 +34520,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -31128,11 +34638,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -33049,6 +36567,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -33121,11 +36671,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -33486,6 +37044,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -33547,11 +37137,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -34625,6 +38223,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -34708,11 +38338,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",
@@ -36217,6 +39855,38 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "number",
             },
           },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -36313,11 +39983,19 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "more": {
                       "type": "boolean",
                     },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
                     "page": {
                       "type": "number",
                     },
                     "total": {
                       "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
                     },
                   },
                   "type": "object",

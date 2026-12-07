@@ -65,12 +65,20 @@ import {
 import {assertFileUploadsEnabled} from "./fileUploadsGate";
 import {fillMissingActionIds} from "./fillActionIds";
 import {
+  createGenerateImageTool,
+  GENERATE_IMAGE_TOOL_NAME,
+  IMAGE_OUTPUT_PROVIDER_OPTIONS,
+  isImageOutputModel,
+} from "./generateImageTool";
+import {
   COMPACT_SURFACE_SYSTEM_PROMPT,
   TITLE_GENERATION_PROMPT,
   UI_BLOCKS_REPAIR_SYSTEM_PROMPT,
   uiBlocksSystemPrompt,
 } from "./prompts";
 import {sanitizeBlocksText} from "./sanitizeHtml";
+import {resolveTurnSkills} from "./skills";
+import {INTERRUPTED_TOOL_RESULT, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
 
 export const DEMO_RESPONSE =
   "This is demo mode. To use AI features, paste your Gemini API key in Settings.";
@@ -131,8 +139,14 @@ interface ChatTurnToolResultEvent {
   toolResult: {result: unknown; toolCallId: string; toolName: string};
 }
 
+/** The user stopped this turn; `{done}` follows. */
+interface ChatTurnInterruptedEvent {
+  interrupted: true;
+}
+
 type ChatTurnEvent =
   | ChatTurnAskEvent
+  | ChatTurnInterruptedEvent
   | ChatTurnAskResolvedEvent
   | ChatTurnBlocksEvent
   | ChatTurnDoneEvent
@@ -170,6 +184,8 @@ interface GeneratedImageFile {
 }
 
 interface GeneratedImage {
+  /** Storage key of an image the `generate_image` tool stored. */
+  gcsKey?: string;
   mimeType: string;
   url: string;
 }
@@ -932,7 +948,7 @@ const ownedUploadKeys = async (
  * Only a key whose upload belongs to the conversation's owner is signed, as `GET /files/*gcsKey`
  * requires; any other part keeps its stored URL.
  */
-const resolveStoredAttachmentUrls = async (
+export const resolveStoredAttachmentUrls = async (
   prompts: GptHistoryPrompt[],
   ownerId: mongoose.Types.ObjectId | undefined,
   fileStorageService?: GptRouteOptions["fileStorageService"]
@@ -1160,6 +1176,36 @@ const startTurn = async ({
 const lastUserText = (prompts: GptHistoryPrompt[]): string =>
   prompts.findLast((prompt) => prompt.type === "user")?.text ?? "";
 
+/**
+ * The app-wide default system prompt for this request, trimmed. A failing function must not
+ * break the turn, so it is logged and treated as unset.
+ */
+const resolveDefaultSystemPrompt = async ({
+  options,
+  req,
+}: {
+  options: GptRouteOptions;
+  req: express.Request;
+}): Promise<string | undefined> => {
+  const {defaultSystemPrompt} = options;
+  if (defaultSystemPrompt === undefined) {
+    return undefined;
+  }
+  try {
+    const value =
+      typeof defaultSystemPrompt === "function"
+        ? await defaultSystemPrompt({req})
+        : defaultSystemPrompt;
+    const trimmed = typeof value === "string" ? value.trim() : "";
+    return trimmed || undefined;
+  } catch (error) {
+    logger.warn("Default system prompt skipped: resolving it failed", {
+      error: (error as Error).message,
+    });
+    return undefined;
+  }
+};
+
 /** The route's default registry system prompt, or undefined when it cannot be loaded. */
 const loadRegistrySystemPrompt = async (
   options: GptRouteOptions
@@ -1182,16 +1228,23 @@ const loadRegistrySystemPrompt = async (
   }
 };
 
-/** The request's system prompt with project context and the registry prompt prepended. */
+/**
+ * The request's system prompt with project context and the registry prompt prepended. The
+ * app-wide default goes first, so it leads the system prompt.
+ */
 const buildSystemPrompt = async ({
   history,
+  options,
   projectId,
+  req,
   registryPrompt,
   systemPrompt,
   userId,
 }: {
   history: GptHistoryDocument;
+  options: GptRouteOptions;
   projectId: unknown;
+  req: express.Request;
   registryPrompt?: string;
   systemPrompt: unknown;
   userId: mongoose.Types.ObjectId | undefined;
@@ -1228,18 +1281,27 @@ const buildSystemPrompt = async ({
       ? `${registryPrompt}\n\n${effectiveSystemPrompt}`
       : registryPrompt;
   }
+
+  const defaultSystemPrompt = await resolveDefaultSystemPrompt({options, req});
+  if (defaultSystemPrompt) {
+    effectiveSystemPrompt = effectiveSystemPrompt
+      ? `${defaultSystemPrompt}\n\n${effectiveSystemPrompt}`
+      : defaultSystemPrompt;
+  }
   return effectiveSystemPrompt;
 };
 
-/** Route, per-request, and MCP tools, plus the ask tools when asks are offered. */
+/** Route, per-request, MCP, and built-in tools, plus the ask tools when asks are offered. */
 const collectTools = async ({
   askKinds,
+  builtInTools,
   options,
   req,
   supportsTools,
   surface,
 }: {
   askKinds: AskKind[];
+  builtInTools?: Record<string, Tool>;
   options: GptRouteOptions;
   req: express.Request;
   supportsTools: boolean;
@@ -1247,7 +1309,10 @@ const collectTools = async ({
 }): Promise<Record<string, Tool> | undefined> => {
   const {createRequestTools, mcpService, tools: routeTools} = options;
   const requestTools = createRequestTools ? createRequestTools(req) : undefined;
-  if (!supportsTools || (!routeTools && !requestTools && !mcpService && askKinds.length === 0)) {
+  if (
+    !supportsTools ||
+    (!routeTools && !requestTools && !mcpService && !builtInTools && askKinds.length === 0)
+  ) {
     return undefined;
   }
   const allTools: Record<string, Tool> = {...(routeTools ?? {}), ...(requestTools ?? {})};
@@ -1266,6 +1331,13 @@ const collectTools = async ({
     } catch {
       // MCP tool discovery failure should not block the request
     }
+  }
+  // Built-in tools are part of a feature's contract, so a host tool of the same name gives way.
+  for (const [name, builtInTool] of Object.entries(builtInTools ?? {})) {
+    if (Object.hasOwn(allTools, name)) {
+      logger.warn(`Replacing the host tool ${name} with the built-in ${name} tool`, {tool: name});
+    }
+    allTools[name] = builtInTool;
   }
   if (askKinds.length === 0) {
     return allTools;
@@ -1404,6 +1476,7 @@ interface ApprovalContext {
  * the turn. `deniedReasons` holds why each approval this turn resumes with was denied.
  */
 const consumeStream = async ({
+  abortSignal,
   approvals,
   askKinds,
   deniedReasons,
@@ -1413,6 +1486,8 @@ const consumeStream = async ({
   result,
   sink,
 }: {
+  /** Aborted when the user stops the turn; the abort is not reported as a stream error. */
+  abortSignal?: AbortSignal;
   approvals?: ApprovalContext;
   askKinds: AskKind[];
   deniedReasons: Map<string, string | undefined>;
@@ -1513,6 +1588,9 @@ const consumeStream = async ({
     }
 
     if (part.type === "error") {
+      if (abortSignal?.aborted) {
+        continue;
+      }
       const errMsg =
         part.error instanceof Error
           ? part.error.message
@@ -1638,8 +1716,10 @@ const consumeStream = async ({
   }
 
   await startStream();
-  // Flush any remaining buffered text from the last step
+  // Flush any remaining buffered text from the last step. A stopped stream ends without
+  // `finish-step`, so the buffer is cleared here or the step's text would count twice.
   commitStepText();
+  stepTextBuffer = "";
   publishStreamingText();
   if (record.fullResponse.trim() === "" && toolStepDocument) {
     record.fullResponse = toolStepDocument;
@@ -1701,6 +1781,7 @@ const assistantRows = ({
     mimeType: img.mimeType,
     type: "image" as const,
     url: img.url,
+    ...(img.gcsKey ? {gcsKey: img.gcsKey} : {}),
   }));
   return [
     {
@@ -1778,16 +1859,53 @@ const toolSpansFromRows = ({
  * `{error}` event. `/gpt/prompt` drives it with a server-sent events sink and the headless
  * `turn` action with `runBufferedChatTurn`.
  */
-export const runChatTurn = async ({
-  body,
-  options,
-  req,
-  sink,
-}: {
+interface ChatTurnArgs {
   body: Record<string, unknown>;
   options: GptRouteOptions;
   req: express.Request;
   sink: ChatTurnSink;
+}
+
+/**
+ * Runs one chat turn. The turn is registered as running as soon as it has its conversation, so a
+ * Send now (`interrupt: true`) that arrives while it is still preparing stops it too.
+ */
+export const runChatTurn = async (args: ChatTurnArgs): Promise<void> => {
+  const abortController = new AbortController();
+  const streamId = randomUUID();
+  let unregisterTurn: (() => void) | undefined;
+  let registeredHistoryId: string | undefined;
+  try {
+    await runRegisteredTurn({
+      ...args,
+      abortController,
+      onHistory: (historyId) => {
+        if (registeredHistoryId === historyId) {
+          return;
+        }
+        unregisterTurn?.();
+        registeredHistoryId = historyId;
+        unregisterTurn = registerRunningTurn({controller: abortController, historyId, streamId});
+      },
+      streamId,
+    });
+  } finally {
+    unregisterTurn?.();
+  }
+};
+
+const runRegisteredTurn = async ({
+  abortController,
+  body,
+  onHistory,
+  options,
+  req,
+  sink,
+  streamId,
+}: ChatTurnArgs & {
+  abortController: AbortController;
+  onHistory: (historyId: string) => void;
+  streamId: string;
 }): Promise<void> => {
   const {toolChoice, maxSteps} = options;
   const {model: requestModel, projectId, systemPrompt} = body;
@@ -1821,7 +1939,35 @@ export const runChatTurn = async ({
     return;
   }
 
+  // Image-output models (e.g. gemini-2.5-flash-image, Nano Banana) don't support tool calling
+  const modelId = aiService.modelId;
+  const supportsTools = !isImageOutputModel(modelId);
+  // Resolved before the turn starts so an unknown `/name` is a 400 that saves nothing.
+  const turnSkills = await resolveTurnSkills({
+    isEnabled: options.skills === true,
+    prompt: body.prompt,
+    supportsTools,
+    userId,
+  });
+  // Send now: stop the reply this conversation is still streaming, and wait until it has saved
+  // its partial text, so this turn's history includes it and its rows land after it.
+  if (body.interrupt === true) {
+    await interruptRunningTurn({
+      historyId: body.historyId,
+      pollIntervalMs: options.streamResumePollIntervalMs,
+      userId,
+      waitMs: options.interruptWaitMs,
+    });
+  }
+  // An existing conversation registers before setup (history load, attachment upload), so Send
+  // now during setup stops this turn too. It registers after its own interrupt, which would
+  // otherwise stop itself. A new conversation registers once it has an id.
+  if (typeof body.historyId === "string" && /^[0-9a-fA-F]{24}$/.test(body.historyId)) {
+    onHistory(body.historyId);
+  }
+
   const turn = await startTurn({aiService, askAnswer, body, options, req, userId});
+  onHistory(turn.history._id.toString());
   const {answer, isNewHistory, logPrompt, messages, replayedMessages, resolvedAsk, titlePrompt} =
     turn;
   let {history} = turn;
@@ -1829,11 +1975,18 @@ export const runChatTurn = async ({
   const registryPrompt = promptName ? undefined : await loadRegistrySystemPrompt(options);
   let effectiveSystemPrompt = await buildSystemPrompt({
     history,
+    options,
     projectId,
     registryPrompt: registryPrompt?.body,
+    req,
     systemPrompt,
     userId,
   });
+  if (turnSkills.systemPrompt) {
+    effectiveSystemPrompt = effectiveSystemPrompt
+      ? `${effectiveSystemPrompt}\n\n${turnSkills.systemPrompt}`
+      : turnSkills.systemPrompt;
+  }
   // Minted up front so the assistant row carries it and feedback on the reply can find the trace.
   const traceId = getObservabilityApp() ? createTraceId() : undefined;
   const resolvedObservability = await aiService.resolveGenerateObservability({
@@ -1853,47 +2006,6 @@ export const runChatTurn = async ({
     : resolvedObservability;
   effectiveSystemPrompt = observability.systemPrompt;
 
-  // Some models (e.g. gemini-2.5-flash-image) don't support tool calling
-  const modelId = aiService.modelId;
-  const supportsTools = !modelId?.includes("image");
-  const offeredAskKinds = supportsTools ? askKindsForSurface({kinds: askKinds, surface}) : [];
-  const allTools = await collectTools({
-    askKinds: offeredAskKinds,
-    options,
-    req,
-    supportsTools,
-    surface,
-  });
-  const uiBlocks = resolveUiBlocks(options.uiBlocks);
-  const callbackNames = blockCallbackNames(uiBlocks);
-  const system = withTurnSystemPrompt({
-    askKinds: offeredAskKinds,
-    blocksPrompt: uiBlocks
-      ? uiBlocksSystemPrompt({
-          allowHtml: uiBlocks.html === true,
-          checklistActions: callbackNames.checklistActions,
-          hostActions: callbackNames.hostActions ?? [],
-          imageHosts: uiBlocks.imageHosts ?? [],
-          richBlocks: uiBlocks.richBlocks !== false,
-          stepperActions: callbackNames.stepperActions,
-        })
-      : undefined,
-    surface,
-    systemPrompt: effectiveSystemPrompt,
-  });
-
-  // Rows saved after the answer mean the turn moved on, so a failure keeps the answer.
-  let answeredRowCount = 0;
-  if (answer) {
-    const resolved = await resolvePendingAsk({history, ...answer});
-    if (!resolved) {
-      throw staleAskError(answer.toolCallId);
-    }
-    history = resolved;
-    answeredRowCount = resolved.prompts.length;
-  }
-
-  const startTime = DateTime.now().toMillis();
   const record: TurnRecord = {
     askCalls: [],
     fullResponse: "",
@@ -1912,6 +2024,62 @@ export const runChatTurn = async ({
     },
     open: sink.open,
   };
+  const generateImageTool = supportsTools
+    ? createGenerateImageTool({
+        fileStorageService: options.fileStorageService,
+        imageGeneration: options.imageGeneration,
+        onImage: ({displayUrl, ...image}) => {
+          record.generatedImages.push(image);
+          outputSink.emit({image: {mimeType: image.mimeType, url: displayUrl}});
+        },
+        req,
+        userId,
+      })
+    : undefined;
+  const builtInTools = generateImageTool
+    ? {...turnSkills.tools, [GENERATE_IMAGE_TOOL_NAME]: generateImageTool}
+    : turnSkills.tools;
+
+  const offeredAskKinds = supportsTools ? askKindsForSurface({kinds: askKinds, surface}) : [];
+  const allTools = await collectTools({
+    askKinds: offeredAskKinds,
+    builtInTools,
+    options,
+    req,
+    supportsTools,
+    surface,
+  });
+  const uiBlocks = resolveUiBlocks(options.uiBlocks);
+  const callbackNames = blockCallbackNames(uiBlocks);
+  const system = withTurnSystemPrompt({
+    askKinds: offeredAskKinds,
+    blocksPrompt: uiBlocks
+      ? uiBlocksSystemPrompt({
+          allowHtml: uiBlocks.html === true,
+          checklistActions: callbackNames.checklistActions,
+          hostActions: callbackNames.hostActions ?? [],
+          imageHosts: uiBlocks.imageHosts ?? [],
+          richBlocks: uiBlocks.richBlocks !== false,
+          stepperActions: callbackNames.stepperActions,
+          svg: uiBlocks.svg === true,
+        })
+      : undefined,
+    surface,
+    systemPrompt: effectiveSystemPrompt,
+  });
+
+  // Rows saved after the answer mean the turn moved on, so a failure keeps the answer.
+  let answeredRowCount = 0;
+  const startTime = DateTime.now().toMillis();
+  if (answer) {
+    const resolved = await resolvePendingAsk({history, ...answer});
+    if (!resolved) {
+      throw staleAskError(answer.toolCallId);
+    }
+    history = resolved;
+    answeredRowCount = resolved.prompts.length;
+  }
+
   let isSaved = false;
   let historyIsNew = isNewHistory;
   const saveRows = async (rows: GptHistoryPrompt[]): Promise<number> => {
@@ -1926,9 +2094,16 @@ export const runChatTurn = async ({
     isSaved = true;
     return saved.firstRowIndex;
   };
+  /** Whether another turn has written to this conversation since this turn loaded it. */
+  const hasLaterRows = async (): Promise<boolean> => {
+    if (historyIsNew) {
+      return false;
+    }
+    const stored = await GptHistory.findById(history._id).select({prompts: 1}).lean();
+    return (stored?.prompts.length ?? 0) > history.prompts.length;
+  };
   // An ask whose call row is saved pending but that is not yet the conversation's pending ask.
   let unclaimedAsk: AskCall | undefined;
-  const streamId = randomUUID();
   let pausedPromptIndex = turn.promptIndex;
   let persistTimer: ReturnType<typeof setInterval> | undefined;
   let persistQueue: Promise<void> = Promise.resolve();
@@ -1939,17 +2114,45 @@ export const runChatTurn = async ({
     }
     await persistQueue;
   };
-  const removeStreamingPlaceholder = async (): Promise<void> => {
-    await GptHistory.updateOne({_id: history._id}, {$pull: {prompts: {streamId}}});
+  /**
+   * Removes the reply row while it is still streaming. Returns false when another request already
+   * saved it as interrupted: then this turn's late rows are dropped, not appended after its turn.
+   */
+  const removeStreamingPlaceholder = async (): Promise<boolean> => {
+    const removed = await GptHistory.updateOne(
+      {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+      {$pull: {prompts: {streamId}}}
+    );
+    return removed.modifiedCount > 0;
   };
+  // The reply row while it streams and no one has asked to stop it. Writes that finish the reply
+  // filter on this, so a stop requested at any point before they land wins over completion.
+  const openReply = (): {
+    _id: mongoose.Types.ObjectId;
+    prompts: {$elemMatch: {interruptRequested: {$ne: true}; status: "streaming"; streamId: string}};
+  } => ({
+    _id: history._id,
+    prompts: {$elemMatch: {interruptRequested: {$ne: true}, status: "streaming", streamId}},
+  });
+  const isInterruptPending = async (): Promise<boolean> =>
+    (await GptHistory.exists({
+      _id: history._id,
+      prompts: {$elemMatch: {interruptRequested: true, status: "streaming", streamId}},
+    })) !== null;
 
   // Open before the model runs so a failure that yields no part is still an SSE error.
   // The reply row is saved on the first part, after concurrent turns have loaded this history.
   sink.open();
   let lastPersistedText = "";
+  let isTickInFlight = false;
   let lastPersistedAt = DateTime.now();
   const persistIntervalMs = options.streamPersistIntervalMs ?? DEFAULT_STREAM_PERSIST_INTERVAL_MS;
   const beginStreaming = async (): Promise<void> => {
+    // Stopped before the model's first part: the interrupted ending saves this turn's rows, after
+    // checking that the turn that stopped it has not written first.
+    if (abortController.signal.aborted) {
+      return;
+    }
     const earlyRows = await saveRows([
       ...record.rows,
       {
@@ -1967,29 +2170,48 @@ export const runChatTurn = async ({
     record.rows = [];
     sink.emit({historyId: history._id.toString(), started: true, streamId});
     persistTimer = setInterval(() => {
-      const text = record.streamingText;
-      const isHeartbeatDue = DateTime.now().diff(lastPersistedAt).toMillis() >= STREAM_HEARTBEAT_MS;
-      if (text === lastPersistedText && !isHeartbeatDue) {
+      // A slow database must not pile up ticks: skip this one while the last is still running.
+      if (isTickInFlight) {
         return;
       }
-      lastPersistedText = text;
-      lastPersistedAt = DateTime.now();
+      const text = record.streamingText;
+      const isHeartbeatDue = DateTime.now().diff(lastPersistedAt).toMillis() >= STREAM_HEARTBEAT_MS;
+      const shouldWrite = text !== lastPersistedText || isHeartbeatDue;
+      if (shouldWrite) {
+        lastPersistedText = text;
+        lastPersistedAt = DateTime.now();
+      }
+      // Every tick also checks for an interrupt from another instance, even while a tool runs and
+      // no text arrives. A reply that is no longer open (flagged, or saved elsewhere) stops this
+      // turn, and its stored text is left alone.
+      isTickInFlight = true;
       persistQueue = persistQueue
         .then(async () => {
-          await GptHistory.updateOne(
-            {_id: history._id, "prompts.streamId": streamId},
-            {
-              $set: {
-                "prompts.$.text": text,
-                updated: DateTime.now().toJSDate(),
-              },
-            }
-          );
+          if (abortController.signal.aborted) {
+            return;
+          }
+          const isOpen = shouldWrite
+            ? (
+                await GptHistory.updateOne(openReply(), {
+                  $set: {"prompts.$.text": text, updated: DateTime.now().toJSDate()},
+                })
+              ).matchedCount > 0
+            : (await GptHistory.exists(openReply())) !== null;
+          if (!isOpen) {
+            logger.debug("Stopping a turn whose reply was interrupted", {
+              historyId: history._id.toString(),
+              streamId,
+            });
+            abortController.abort();
+          }
         })
         .catch((persistErr: unknown) => {
           logger.warn("Failed to persist partial GPT response", {
             error: persistErr instanceof Error ? persistErr.message : String(persistErr),
           });
+        })
+        .finally(() => {
+          isTickInFlight = false;
         });
     }, persistIntervalMs);
   };
@@ -2050,21 +2272,30 @@ export const runChatTurn = async ({
     try {
       if (isSaved) {
         const partial = record.streamingText;
-        if (partial) {
-          await GptHistory.updateOne(
-            {_id: history._id, "prompts.streamId": streamId},
+        // Images the tool already sent stay with the reply, as the client showed them.
+        const [imageRow] = assistantRows({
+          fullResponse: "",
+          generatedImages: record.generatedImages,
+          modelId: aiService.modelId,
+        });
+        let isReplyOpen: boolean;
+        if (partial || imageRow?.content) {
+          const updated = await GptHistory.updateOne(
+            {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
             {
               $set: {
                 "prompts.$.status": "error",
                 "prompts.$.text": partial,
+                ...(imageRow?.content ? {"prompts.$.content": imageRow.content} : {}),
                 updated: DateTime.now().toJSDate(),
               },
             }
           );
+          isReplyOpen = updated.modifiedCount > 0;
         } else {
-          await removeStreamingPlaceholder();
+          isReplyOpen = await removeStreamingPlaceholder();
         }
-        if (record.rows.length > 0) {
+        if (isReplyOpen && record.rows.length > 0) {
           await saveRows(record.rows);
           record.rows = [];
         }
@@ -2092,20 +2323,107 @@ export const runChatTurn = async ({
     });
   };
 
+  /**
+   * Ends a turn the user stopped: the reply keeps the text streamed so far as `interrupted`, each
+   * tool call left without a result gets a cancelled one, and the stream ends `{interrupted}`,
+   * `{done}`. Asks the turn collected are dropped: it cannot pause on them.
+   */
+  const endInterruptedTurn = async (): Promise<void> => {
+    await stopPersisting();
+    const partial = record.streamingText;
+    const answered = new Set(
+      record.rows.filter((row) => row.type === "tool-result").map((row) => row.toolCallId)
+    );
+    const cancelledResults: GptHistoryPrompt[] = record.rows
+      .filter((row) => row.type === "tool-call" && row.toolCallId && !answered.has(row.toolCallId))
+      .map((call) => ({
+        result: INTERRUPTED_TOOL_RESULT,
+        text: `Tool result: ${call.toolName}`,
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        type: "tool-result",
+      }));
+    const toolRows = [...record.rows, ...cancelledResults];
+    record.rows = [];
+    const reply: GptHistoryPrompt = {
+      model: aiService.modelId,
+      status: "interrupted",
+      streamId,
+      text: partial,
+      ...(traceId ? {traceId} : {}),
+      type: "assistant",
+    };
+    try {
+      if (!isSaved) {
+        // Stopped before it saved anything (still in setup). When the interrupting turn stopped
+        // waiting and already wrote, these rows would land after it, so they are dropped.
+        if (await hasLaterRows()) {
+          logger.warn("Dropping a stopped GPT turn that a later turn already followed", {
+            historyId: history._id.toString(),
+            streamId,
+          });
+        } else {
+          await saveRows([...toolRows, reply]);
+        }
+      } else if (toolRows.length === 0) {
+        await GptHistory.updateOne(
+          {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+          {
+            $set: {
+              "prompts.$.status": "interrupted",
+              "prompts.$.text": partial,
+              updated: DateTime.now().toJSDate(),
+            },
+          }
+        );
+      } else {
+        // Tool rows go before the reply, as on a finished turn. A reply another request already
+        // saved as interrupted (this turn took too long to stop) keeps the rows it saved.
+        if (await removeStreamingPlaceholder()) {
+          await saveRows([...toolRows, reply]);
+        }
+      }
+    } catch (saveErr) {
+      logger.error("Failed to save an interrupted turn's rows", {
+        error: saveErr instanceof Error ? saveErr.message : String(saveErr),
+        historyId: history._id.toString(),
+      });
+    }
+    try {
+      await aiService.recordGenerate({
+        childSpans: toolSpansFromRows({rows: toolRows, startTime}),
+        metadata: {...answeredAskMetadata(resolvedAsk), interrupted: true},
+        observability,
+        prompt: logPrompt,
+        requestType: "general",
+        response: partial || undefined,
+        responseTime: DateTime.now().toMillis() - startTime,
+        startTime,
+        userId: userId ?? undefined,
+      });
+    } catch (logErr) {
+      logger.warn("Failed to log an interrupted AIRequest", {
+        error: logErr instanceof Error ? logErr.message : String(logErr),
+      });
+    }
+    sink.emit({interrupted: true});
+    sink.emit({
+      done: true,
+      historyId: history._id.toString(),
+      ...(history.title ? {title: history.title} : {}),
+    });
+  };
+
   try {
     if (resolvedAsk) {
       sink.emit({askResolved: {action: resolvedAsk.action, toolCallId: resolvedAsk.toolCallId}});
     }
     logger.debug("Starting streamText", {model: modelId, supportsTools});
     const result = streamText({
+      abortSignal: abortController.signal,
       messages,
       model: aiService.model,
-      providerOptions: !supportsTools
-        ? {
-            google: {responseModalities: ["TEXT", "IMAGE"]},
-            vertex: {responseModalities: ["TEXT", "IMAGE"]},
-          }
-        : undefined,
+      providerOptions: supportsTools ? undefined : IMAGE_OUTPUT_PROVIDER_OPTIONS,
       stopWhen: allTools ? stepCountIs(maxSteps ?? 5) : stepCountIs(1),
       system: system ?? undefined,
       temperature: aiService.defaultTemperature,
@@ -2114,6 +2432,7 @@ export const runChatTurn = async ({
     });
 
     await consumeStream({
+      abortSignal: abortController.signal,
       approvals:
         askKinds.length > 0 && allTools
           ? {asks: options.asks, surface, tools: allTools}
@@ -2126,6 +2445,10 @@ export const runChatTurn = async ({
       result,
       sink: outputSink,
     });
+    if (abortController.signal.aborted) {
+      await endInterruptedTurn();
+      return;
+    }
     if (answer && !record.hasOutput && record.streamError !== undefined) {
       await endFailedTurn({errorMessage: record.streamError, isErrorSent: true});
       return;
@@ -2215,24 +2538,30 @@ export const runChatTurn = async ({
     const [onlyRow] = finalRows;
     const replacesPlaceholder =
       finalRows.length === 1 && onlyRow?.type === "assistant" && onlyRow.streamId === streamId;
+    let isReplyOpen: boolean;
     if (replacesPlaceholder) {
-      await GptHistory.updateOne(
-        {_id: history._id, "prompts.streamId": streamId},
-        {
-          $set: {
-            "prompts.$.model": onlyRow.model,
-            "prompts.$.status": "complete",
-            "prompts.$.text": onlyRow.text,
-            ...(onlyRow.content ? {"prompts.$.content": onlyRow.content} : {}),
-            updated: DateTime.now().toJSDate(),
-          },
-        }
-      );
+      const completed = await GptHistory.updateOne(openReply(), {
+        $set: {
+          "prompts.$.model": onlyRow.model,
+          "prompts.$.status": "complete",
+          "prompts.$.text": onlyRow.text,
+          ...(onlyRow.content ? {"prompts.$.content": onlyRow.content} : {}),
+          updated: DateTime.now().toJSDate(),
+        },
+      });
+      isReplyOpen = completed.modifiedCount > 0;
     } else {
-      await removeStreamingPlaceholder();
-      if (finalRows.length > 0) {
+      const removed = await GptHistory.updateOne(openReply(), {$pull: {prompts: {streamId}}});
+      isReplyOpen = removed.modifiedCount > 0;
+      if (isReplyOpen && finalRows.length > 0) {
         await saveRows(finalRows);
       }
+    }
+    // Send now landed after the model finished but before the reply was saved: the user asked to
+    // stop it, so it is saved as interrupted rather than complete.
+    if (!isReplyOpen && (await isInterruptPending())) {
+      await endInterruptedTurn();
+      return;
     }
     unclaimedAsk = ask;
     const isPaused = ask
@@ -2330,6 +2659,10 @@ export const runChatTurn = async ({
       ...(pausedAsk ? {pendingAsk: {toolCallId: pausedAsk.toolCallId}} : {}),
     });
   } catch (error) {
+    if (abortController.signal.aborted) {
+      await endInterruptedTurn();
+      return;
+    }
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error("Error in GPT stream", {error: errorMessage});
     try {

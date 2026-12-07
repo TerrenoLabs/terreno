@@ -494,6 +494,25 @@ export const useDeleteAdminFeatureFlagsByIdMutation = (
     {invalidatesTags: ["featureflags"], ...options}
   );
 
+export type DeleteAdminGptSkillsByIdArgs = string;
+
+export type DeleteAdminGptSkillsByIdRes = null;
+
+export const deleteAdminGptSkillsByIdRequest = (
+  arg: DeleteAdminGptSkillsByIdArgs
+): ApiRequestArgs => ({
+  method: "DELETE",
+  url: `/admin/gpt/skills/${encodeURIComponent(String(arg))}`,
+});
+
+export const useDeleteAdminGptSkillsByIdMutation = (
+  options: UseApiMutationOptions<DeleteAdminGptSkillsByIdArgs, DeleteAdminGptSkillsByIdRes> = {}
+): UseApiMutationResult<DeleteAdminGptSkillsByIdArgs, DeleteAdminGptSkillsByIdRes> =>
+  useApiMutation<DeleteAdminGptSkillsByIdArgs, DeleteAdminGptSkillsByIdRes>(
+    deleteAdminGptSkillsByIdRequest,
+    {invalidatesTags: ["gptskills"], ...options}
+  );
+
 export type DeleteAdminMcpOauthClientsByIdArgs = string;
 
 export type DeleteAdminMcpOauthClientsByIdRes = null;
@@ -762,6 +781,23 @@ export const useDeleteFilesByGcsKeyMutation = (
     ...options,
   });
 
+export type DeleteGptSkillsByIdArgs = string;
+
+export type DeleteGptSkillsByIdRes = null;
+
+export const deleteGptSkillsByIdRequest = (arg: DeleteGptSkillsByIdArgs): ApiRequestArgs => ({
+  method: "DELETE",
+  url: `/gpt/skills/${encodeURIComponent(String(arg))}`,
+});
+
+export const useDeleteGptSkillsByIdMutation = (
+  options: UseApiMutationOptions<DeleteGptSkillsByIdArgs, DeleteGptSkillsByIdRes> = {}
+): UseApiMutationResult<DeleteGptSkillsByIdArgs, DeleteGptSkillsByIdRes> =>
+  useApiMutation<DeleteGptSkillsByIdArgs, DeleteGptSkillsByIdRes>(deleteGptSkillsByIdRequest, {
+    invalidatesTags: ["gptskills"],
+    ...options,
+  });
+
 export type DeleteOrgsByIdArgs = string;
 
 export type DeleteOrgsByIdRes = unknown;
@@ -1017,6 +1053,9 @@ export type GetAdminAnnouncementAcknowledgementsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminAnnouncementAcknowledgementsRes = {
@@ -1032,8 +1071,10 @@ export type GetAdminAnnouncementAcknowledgementsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminAnnouncementAcknowledgementsRequest = (
@@ -1043,11 +1084,14 @@ export const getAdminAnnouncementAcknowledgementsRequest = (
   params: {
     _id: arg._id,
     acknowledgedAt: arg.acknowledgedAt,
+    after: arg.after,
     announcementId: arg.announcementId,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     userId: arg.userId,
     version: arg.version,
   },
@@ -1170,6 +1214,9 @@ export type GetAdminAnnouncementClickEventsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminAnnouncementClickEventsRes = {
@@ -1187,8 +1234,10 @@ export type GetAdminAnnouncementClickEventsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminAnnouncementClickEventsRequest = (
@@ -1198,13 +1247,16 @@ export const getAdminAnnouncementClickEventsRequest = (
   params: {
     _id: arg._id,
     action: arg.action,
+    after: arg.after,
     announcementId: arg.announcementId,
     clickedAt: arg.clickedAt,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     platform: arg.platform,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     userId: arg.userId,
     version: arg.version,
   },
@@ -1315,6 +1367,9 @@ export type GetAdminAnnouncementImpressionsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminAnnouncementImpressionsRes = {
@@ -1331,8 +1386,10 @@ export type GetAdminAnnouncementImpressionsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminAnnouncementImpressionsRequest = (
@@ -1341,12 +1398,15 @@ export const getAdminAnnouncementImpressionsRequest = (
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     announcementId: arg.announcementId,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     platform: arg.platform,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     userId: arg.userId,
     version: arg.version,
     viewedAt: arg.viewedAt,
@@ -1473,6 +1533,9 @@ export type GetAdminAnnouncementsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminAnnouncementsRes = {
@@ -1511,8 +1574,10 @@ export type GetAdminAnnouncementsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminAnnouncementsRequest = (arg: GetAdminAnnouncementsArgs): ApiRequestArgs => ({
@@ -1520,15 +1585,18 @@ export const getAdminAnnouncementsRequest = (arg: GetAdminAnnouncementsArgs): Ap
   params: {
     _id: arg._id,
     acknowledgementPolicy: arg.acknowledgementPolicy,
+    after: arg.after,
     expiresAt: arg.expiresAt,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     priority: arg.priority,
     publishedAt: arg.publishedAt,
     q: arg.q,
     sort: arg.sort,
     status: arg.status,
     title: arg.title,
+    totalMode: arg.totalMode,
     version: arg.version,
   },
   url: `/admin/announcements/`,
@@ -1653,6 +1721,9 @@ export type GetAdminAuditEventsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminAuditEventsRes = {
@@ -1680,8 +1751,10 @@ export type GetAdminAuditEventsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminAuditEventsRequest = (arg: GetAdminAuditEventsArgs): ApiRequestArgs => ({
@@ -1689,13 +1762,16 @@ export const getAdminAuditEventsRequest = (arg: GetAdminAuditEventsArgs): ApiReq
   params: {
     _id: arg._id,
     actorId: arg.actorId,
+    after: arg.after,
     created: arg.created,
     limit: arg.limit,
     modelName: arg.modelName,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     recordLabel: arg.recordLabel,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     verb: arg.verb,
   },
   url: `/admin/audit-events/`,
@@ -1866,6 +1942,9 @@ export type GetAdminConsentFormsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminConsentFormsRes = {
@@ -1897,8 +1976,10 @@ export type GetAdminConsentFormsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminConsentFormsRequest = (arg: GetAdminConsentFormsArgs): ApiRequestArgs => ({
@@ -1906,13 +1987,16 @@ export const getAdminConsentFormsRequest = (arg: GetAdminConsentFormsArgs): ApiR
   params: {
     _id: arg._id,
     active: arg.active,
+    after: arg.after,
     limit: arg.limit,
     order: arg.order,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     slug: arg.slug,
     sort: arg.sort,
     title: arg.title,
+    totalMode: arg.totalMode,
     type: arg.type,
     version: arg.version,
   },
@@ -2031,6 +2115,9 @@ export type GetAdminConsentResponsesArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminConsentResponsesRes = {
@@ -2073,8 +2160,10 @@ export type GetAdminConsentResponsesRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminConsentResponsesRequest = (
@@ -2083,14 +2172,17 @@ export const getAdminConsentResponsesRequest = (
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     agreed: arg.agreed,
     agreedAt: arg.agreedAt,
     limit: arg.limit,
     locale: arg.locale,
     page: arg.page,
+    pagination: arg.pagination,
     provisional: arg.provisional,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     userId: arg.userId,
   },
   url: `/admin/consent-responses/`,
@@ -2229,6 +2321,9 @@ export type GetAdminFeatureFlagsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminFeatureFlagsRes = {
@@ -2262,14 +2357,17 @@ export type GetAdminFeatureFlagsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminFeatureFlagsRequest = (arg: GetAdminFeatureFlagsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     archived: arg.archived,
     created: arg.created,
     defaultVariant: arg.defaultVariant,
@@ -2278,8 +2376,10 @@ export const getAdminFeatureFlagsRequest = (arg: GetAdminFeatureFlagsArgs): ApiR
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     type: arg.type,
   },
   url: `/admin/feature-flags/`,
@@ -2359,6 +2459,172 @@ export const useLazyGetAdminFeatureFlagsByIdQuery = (
     toRequest: getAdminFeatureFlagsByIdRequest,
   });
 
+export type GetAdminGptSkillsArgs = {
+  _id?: {
+    $in?: string[];
+  };
+  q?:
+    | unknown
+    | {
+        $in?: unknown[];
+      };
+  name?:
+    | string
+    | {
+        $in?: string[];
+      };
+  description?:
+    | string
+    | {
+        $in?: string[];
+      };
+  scope?:
+    | ("user" | "global")
+    | {
+        $in?: string[];
+      };
+  enabled?:
+    | boolean
+    | {
+        $in?: boolean[];
+      };
+  updated?:
+    | string
+    | {
+        $gt?: string;
+        $gte?: string;
+        $lt?: string;
+        $lte?: string;
+      };
+  page?: number;
+  sort?: string;
+  limit?: number;
+};
+
+export type GetAdminGptSkillsRes = {
+  data?: {
+    description: string;
+    enabled?: boolean;
+    files?: {
+      filename: string;
+      gcsKey: string;
+      mimeType:
+        | "image/jpeg"
+        | "image/png"
+        | "image/gif"
+        | "image/webp"
+        | "application/pdf"
+        | "text/plain"
+        | "text/csv"
+        | "application/json"
+        | "text/markdown";
+      size: number;
+    }[];
+    instructions: string;
+    name: string;
+    scope?: "user" | "global";
+    userId?: string;
+    _id: string;
+    updated: string;
+    created: string;
+    deleted?: boolean;
+    ownerId?: unknown;
+  }[];
+  limit?: number;
+  more?: boolean;
+  page?: number;
+  total?: number;
+};
+
+export const getAdminGptSkillsRequest = (arg: GetAdminGptSkillsArgs): ApiRequestArgs => ({
+  method: "GET",
+  params: {
+    _id: arg._id,
+    description: arg.description,
+    enabled: arg.enabled,
+    limit: arg.limit,
+    name: arg.name,
+    page: arg.page,
+    q: arg.q,
+    scope: arg.scope,
+    sort: arg.sort,
+    updated: arg.updated,
+  },
+  url: `/admin/gpt/skills/`,
+});
+
+export const useGetAdminGptSkillsQuery = (
+  arg: GetAdminGptSkillsArgs,
+  options: ApiSdkQueryOptions<GetAdminGptSkillsRes> = {}
+): UseApiQueryResult<GetAdminGptSkillsRes> =>
+  useApiQuery<GetAdminGptSkillsRes>(getAdminGptSkillsRequest(arg), {
+    ...options,
+    providesTags: ["gptskills"],
+  });
+
+export const useLazyGetAdminGptSkillsQuery = (
+  options: ApiSdkLazyOptions<GetAdminGptSkillsRes> = {}
+): UseLazyApiQueryResult<GetAdminGptSkillsRes, GetAdminGptSkillsArgs> =>
+  useLazyApiQuery<GetAdminGptSkillsRes, GetAdminGptSkillsArgs>({
+    ...options,
+    providesTags: ["gptskills"],
+    toRequest: getAdminGptSkillsRequest,
+  });
+
+export type GetAdminGptSkillsByIdArgs = string;
+
+export type GetAdminGptSkillsByIdRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const getAdminGptSkillsByIdRequest = (arg: GetAdminGptSkillsByIdArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/admin/gpt/skills/${encodeURIComponent(String(arg))}`,
+});
+
+export const useGetAdminGptSkillsByIdQuery = (
+  arg: GetAdminGptSkillsByIdArgs,
+  options: ApiSdkQueryOptions<GetAdminGptSkillsByIdRes> = {}
+): UseApiQueryResult<GetAdminGptSkillsByIdRes> =>
+  useApiQuery<GetAdminGptSkillsByIdRes>(getAdminGptSkillsByIdRequest(arg), {
+    ...options,
+    providesTags: ["gptskills"],
+  });
+
+export const useLazyGetAdminGptSkillsByIdQuery = (
+  options: ApiSdkLazyOptions<GetAdminGptSkillsByIdRes> = {}
+): UseLazyApiQueryResult<GetAdminGptSkillsByIdRes, GetAdminGptSkillsByIdArgs> =>
+  useLazyApiQuery<GetAdminGptSkillsByIdRes, GetAdminGptSkillsByIdArgs>({
+    ...options,
+    providesTags: ["gptskills"],
+    toRequest: getAdminGptSkillsByIdRequest,
+  });
+
 export type GetAdminMcpOauthClientsArgs = {
   _id?: {
     $in?: string[];
@@ -2417,6 +2683,9 @@ export type GetAdminMcpOauthClientsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminMcpOauthClientsRes = {
@@ -2438,8 +2707,10 @@ export type GetAdminMcpOauthClientsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminMcpOauthClientsRequest = (
@@ -2448,17 +2719,20 @@ export const getAdminMcpOauthClientsRequest = (
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     clientId: arg.clientId,
     clientName: arg.clientName,
     created: arg.created,
     grantTypes: arg.grantTypes,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     redirectUris: arg.redirectUris,
     revokedAt: arg.revokedAt,
     sort: arg.sort,
     tokenEndpointAuthMethod: arg.tokenEndpointAuthMethod,
+    totalMode: arg.totalMode,
     userId: arg.userId,
   },
   url: `/admin/mcp-oauth-clients/`,
@@ -2598,6 +2872,9 @@ export type GetAdminMcpOauthConnectionsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminMcpOauthConnectionsRes = {
@@ -2621,8 +2898,10 @@ export type GetAdminMcpOauthConnectionsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminMcpOauthConnectionsRequest = (
@@ -2632,17 +2911,20 @@ export const getAdminMcpOauthConnectionsRequest = (
   params: {
     _id: arg._id,
     accessExpiresAt: arg.accessExpiresAt,
+    after: arg.after,
     clientId: arg.clientId,
     created: arg.created,
     familyId: arg.familyId,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     refreshExpiresAt: arg.refreshExpiresAt,
     revokedAt: arg.revokedAt,
     rotatedAt: arg.rotatedAt,
     scope: arg.scope,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     userId: arg.userId,
   },
   url: `/admin/mcp-oauth-connections/`,
@@ -2775,6 +3057,9 @@ export type GetAdminMcpRequestLogArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminMcpRequestLogRes = {
@@ -2795,14 +3080,17 @@ export type GetAdminMcpRequestLogRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminMcpRequestLogRequest = (arg: GetAdminMcpRequestLogArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     created: arg.created,
     credential: arg.credential,
     durationMs: arg.durationMs,
@@ -2811,10 +3099,12 @@ export const getAdminMcpRequestLogRequest = (arg: GetAdminMcpRequestLogArgs): Ap
     oauthClientId: arg.oauthClientId,
     outcome: arg.outcome,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     serviceTokenId: arg.serviceTokenId,
     sort: arg.sort,
     toolName: arg.toolName,
+    totalMode: arg.totalMode,
     userId: arg.userId,
   },
   url: `/admin/mcp-request-log/`,
@@ -2940,6 +3230,9 @@ export type GetAdminMcpServiceTokensArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminMcpServiceTokensRes = {
@@ -2961,8 +3254,10 @@ export type GetAdminMcpServiceTokensRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminMcpServiceTokensRequest = (
@@ -2971,16 +3266,19 @@ export const getAdminMcpServiceTokensRequest = (
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     created: arg.created,
     expiresAt: arg.expiresAt,
     lastUsedAt: arg.lastUsedAt,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     revokedAt: arg.revokedAt,
     sort: arg.sort,
     tokenPrefix: arg.tokenPrefix,
+    totalMode: arg.totalMode,
     userId: arg.userId,
   },
   url: `/admin/mcp-service-tokens/`,
@@ -3093,6 +3391,9 @@ export type GetAdminMcpToolsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminMcpToolsRes = {
@@ -3109,24 +3410,29 @@ export type GetAdminMcpToolsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminMcpToolsRequest = (arg: GetAdminMcpToolsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     description: arg.description,
     enabled: arg.enabled,
     lastRegisteredAt: arg.lastRegisteredAt,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     registered: arg.registered,
     sort: arg.sort,
     source: arg.source,
+    totalMode: arg.totalMode,
   },
   url: `/admin/mcp-tools/`,
 });
@@ -3241,6 +3547,9 @@ export type GetAdminTodosArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminTodosRes = {
@@ -3259,14 +3568,17 @@ export type GetAdminTodosRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminTodosRequest = (arg: GetAdminTodosArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     completed: arg.completed,
     created: arg.created,
     created_gte: arg.created_gte,
@@ -3274,11 +3586,13 @@ export const getAdminTodosRequest = (arg: GetAdminTodosArgs): ApiRequestArgs => 
     limit: arg.limit,
     ownerId: arg.ownerId,
     page: arg.page,
+    pagination: arg.pagination,
     priority: arg.priority,
     q: arg.q,
     sort: arg.sort,
     tags: arg.tags,
     title: arg.title,
+    totalMode: arg.totalMode,
   },
   url: `/admin/todos/`,
 });
@@ -3377,6 +3691,9 @@ export type GetAdminUsersArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminUsersRes = {
@@ -3399,8 +3716,10 @@ export type GetAdminUsersRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminUsersRequest = (arg: GetAdminUsersArgs): ApiRequestArgs => ({
@@ -3408,14 +3727,17 @@ export const getAdminUsersRequest = (arg: GetAdminUsersArgs): ApiRequestArgs => 
   params: {
     _id: arg._id,
     admin: arg.admin,
+    after: arg.after,
     created: arg.created,
     email: arg.email,
     emailVerified: arg.emailVerified,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     sort: arg.sort,
+    totalMode: arg.totalMode,
   },
   url: `/admin/users/`,
 });
@@ -4117,6 +4439,9 @@ export type GetAnnouncementsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAnnouncementsRes = {
@@ -4155,20 +4480,25 @@ export type GetAnnouncementsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAnnouncementsRequest = (arg: GetAnnouncementsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     priority: arg.priority,
     sort: arg.sort,
     status: arg.status,
     title: arg.title,
+    totalMode: arg.totalMode,
   },
   url: `/announcements/`,
 });
@@ -4749,6 +5079,9 @@ export type GetConsentResponsesArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetConsentResponsesRes = {
@@ -4791,13 +5124,23 @@ export type GetConsentResponsesRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getConsentResponsesRequest = (arg: GetConsentResponsesArgs): ApiRequestArgs => ({
   method: "GET",
-  params: {_id: arg._id, limit: arg.limit, page: arg.page, sort: arg.sort},
+  params: {
+    _id: arg._id,
+    after: arg.after,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    sort: arg.sort,
+    totalMode: arg.totalMode,
+  },
   url: `/consent-responses/`,
 });
 
@@ -4983,6 +5326,9 @@ export type GetFeatureFlagsFlagsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetFeatureFlagsFlagsRes = {
@@ -5016,13 +5362,23 @@ export type GetFeatureFlagsFlagsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getFeatureFlagsFlagsRequest = (arg: GetFeatureFlagsFlagsArgs): ApiRequestArgs => ({
   method: "GET",
-  params: {_id: arg._id, limit: arg.limit, page: arg.page, sort: arg.sort},
+  params: {
+    _id: arg._id,
+    after: arg.after,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    sort: arg.sort,
+    totalMode: arg.totalMode,
+  },
   url: `/feature-flags/flags/`,
 });
 
@@ -5170,6 +5526,148 @@ export const useLazyGetGptDatasetsByIdQuery = (
     toRequest: getGptDatasetsByIdRequest,
   });
 
+export type GetGptSkillsArgs = {
+  _id?: {
+    $in?: string[];
+  };
+  name?:
+    | string
+    | {
+        $in?: string[];
+      };
+  scope?:
+    | ("user" | "global")
+    | {
+        $in?: string[];
+      };
+  enabled?:
+    | boolean
+    | {
+        $in?: boolean[];
+      };
+  page?: number;
+  sort?: string;
+  limit?: number;
+};
+
+export type GetGptSkillsRes = {
+  data?: {
+    description: string;
+    enabled?: boolean;
+    files?: {
+      filename: string;
+      gcsKey: string;
+      mimeType:
+        | "image/jpeg"
+        | "image/png"
+        | "image/gif"
+        | "image/webp"
+        | "application/pdf"
+        | "text/plain"
+        | "text/csv"
+        | "application/json"
+        | "text/markdown";
+      size: number;
+    }[];
+    instructions: string;
+    name: string;
+    scope?: "user" | "global";
+    userId?: string;
+    _id: string;
+    updated: string;
+    created: string;
+    deleted?: boolean;
+    ownerId?: unknown;
+  }[];
+  limit?: number;
+  more?: boolean;
+  page?: number;
+  total?: number;
+};
+
+export const getGptSkillsRequest = (arg: GetGptSkillsArgs): ApiRequestArgs => ({
+  method: "GET",
+  params: {
+    _id: arg._id,
+    enabled: arg.enabled,
+    limit: arg.limit,
+    name: arg.name,
+    page: arg.page,
+    scope: arg.scope,
+    sort: arg.sort,
+  },
+  url: `/gpt/skills/`,
+});
+
+export const useGetGptSkillsQuery = (
+  arg: GetGptSkillsArgs,
+  options: ApiSdkQueryOptions<GetGptSkillsRes> = {}
+): UseApiQueryResult<GetGptSkillsRes> =>
+  useApiQuery<GetGptSkillsRes>(getGptSkillsRequest(arg), {...options, providesTags: ["gptskills"]});
+
+export const useLazyGetGptSkillsQuery = (
+  options: ApiSdkLazyOptions<GetGptSkillsRes> = {}
+): UseLazyApiQueryResult<GetGptSkillsRes, GetGptSkillsArgs> =>
+  useLazyApiQuery<GetGptSkillsRes, GetGptSkillsArgs>({
+    ...options,
+    providesTags: ["gptskills"],
+    toRequest: getGptSkillsRequest,
+  });
+
+export type GetGptSkillsByIdArgs = string;
+
+export type GetGptSkillsByIdRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const getGptSkillsByIdRequest = (arg: GetGptSkillsByIdArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/gpt/skills/${encodeURIComponent(String(arg))}`,
+});
+
+export const useGetGptSkillsByIdQuery = (
+  arg: GetGptSkillsByIdArgs,
+  options: ApiSdkQueryOptions<GetGptSkillsByIdRes> = {}
+): UseApiQueryResult<GetGptSkillsByIdRes> =>
+  useApiQuery<GetGptSkillsByIdRes>(getGptSkillsByIdRequest(arg), {
+    ...options,
+    providesTags: ["gptskills"],
+  });
+
+export const useLazyGetGptSkillsByIdQuery = (
+  options: ApiSdkLazyOptions<GetGptSkillsByIdRes> = {}
+): UseLazyApiQueryResult<GetGptSkillsByIdRes, GetGptSkillsByIdArgs> =>
+  useLazyApiQuery<GetGptSkillsByIdRes, GetGptSkillsByIdArgs>({
+    ...options,
+    providesTags: ["gptskills"],
+    toRequest: getGptSkillsByIdRequest,
+  });
+
 export type GetGptToolsArgs = void;
 
 export type GetGptToolsRes =
@@ -5224,6 +5722,9 @@ export type GetHarnessApprovalsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetHarnessApprovalsRes = {
@@ -5250,19 +5751,24 @@ export type GetHarnessApprovalsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getHarnessApprovalsRequest = (arg: GetHarnessApprovalsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     limit: arg.limit,
     page: arg.page,
+    pagination: arg.pagination,
     rootTaskId: arg.rootTaskId,
     sort: arg.sort,
     taskId: arg.taskId,
+    totalMode: arg.totalMode,
   },
   url: `/harness/approvals/`,
 });
@@ -5341,6 +5847,9 @@ export type GetHarnessConversationsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetHarnessConversationsRes = {
@@ -5383,15 +5892,25 @@ export type GetHarnessConversationsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getHarnessConversationsRequest = (
   arg: GetHarnessConversationsArgs
 ): ApiRequestArgs => ({
   method: "GET",
-  params: {_id: arg._id, limit: arg.limit, page: arg.page, sort: arg.sort},
+  params: {
+    _id: arg._id,
+    after: arg.after,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    sort: arg.sort,
+    totalMode: arg.totalMode,
+  },
   url: `/harness/conversations/`,
 });
 
@@ -5500,6 +6019,9 @@ export type GetHarnessTasksArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetHarnessTasksRes = {
@@ -5557,20 +6079,25 @@ export type GetHarnessTasksRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getHarnessTasksRequest = (arg: GetHarnessTasksArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     rootTaskId: arg.rootTaskId,
     sort: arg.sort,
     status: arg.status,
+    totalMode: arg.totalMode,
   },
   url: `/harness/tasks/`,
 });
@@ -6064,6 +6591,9 @@ export type GetPhotoLibraryArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetPhotoLibraryRes = {
@@ -6080,13 +6610,24 @@ export type GetPhotoLibraryRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getPhotoLibraryRequest = (arg: GetPhotoLibraryArgs): ApiRequestArgs => ({
   method: "GET",
-  params: {_id: arg._id, limit: arg.limit, page: arg.page, sort: arg.sort, tags: arg.tags},
+  params: {
+    _id: arg._id,
+    after: arg.after,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    sort: arg.sort,
+    tags: arg.tags,
+    totalMode: arg.totalMode,
+  },
   url: `/photoLibrary/`,
 });
 
@@ -6162,6 +6703,9 @@ export type GetUsersArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetUsersRes = {
@@ -6184,19 +6728,24 @@ export type GetUsersRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getUsersRequest = (arg: GetUsersArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     email: arg.email,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     sort: arg.sort,
+    totalMode: arg.totalMode,
   },
   url: `/users/`,
 });
@@ -6457,6 +7006,39 @@ export const useGpthistoriesTurnMutation = (
     invalidatesTags: ["gpthistories"],
     ...options,
   });
+
+export type GptskillsUploadArgs = void;
+
+export type GptskillsUploadRes = {
+  _id: string;
+  created: string;
+  description: string;
+  enabled: boolean;
+  files: {
+    filename: string;
+    mimeType: string;
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope: "user" | "global";
+  updated: string;
+  userId?: string;
+};
+
+export const gptskillsUploadRequest = (): ApiRequestArgs => ({
+  method: "POST",
+  url: `/gpt/skills/upload`,
+});
+
+/** Create a skill from an uploaded SKILL.md or .zip package */
+export const useGptskillsUploadMutation = (
+  options: UseApiMutationOptions<GptskillsUploadArgs, GptskillsUploadRes> = {}
+): UseApiMutationResult<GptskillsUploadArgs, GptskillsUploadRes> =>
+  useApiMutation<GptskillsUploadArgs, GptskillsUploadRes>(
+    (): ApiRequestArgs => gptskillsUploadRequest(),
+    {invalidatesTags: ["gptskills"], ...options}
+  );
 
 export type HarnessapprovalsApproveArgs = {
   id: string;
@@ -6975,6 +7557,83 @@ export const usePatchAdminFeatureFlagsByIdMutation = (
     {invalidatesTags: ["featureflags"], ...options}
   );
 
+export type PatchAdminGptSkillsByIdArgs = {
+  id: string;
+  body: {
+    description?: string;
+    enabled?: boolean;
+    files?: {
+      filename: string;
+      gcsKey: string;
+      mimeType:
+        | "image/jpeg"
+        | "image/png"
+        | "image/gif"
+        | "image/webp"
+        | "application/pdf"
+        | "text/plain"
+        | "text/csv"
+        | "application/json"
+        | "text/markdown";
+      size: number;
+    }[];
+    instructions?: string;
+    name?: string;
+    scope?: "user" | "global";
+    userId?: string;
+    _id?: string;
+    updated?: string;
+    created?: string;
+    deleted?: boolean;
+    ownerId?: unknown;
+  };
+};
+
+export type PatchAdminGptSkillsByIdRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const patchAdminGptSkillsByIdRequest = (
+  arg: PatchAdminGptSkillsByIdArgs
+): ApiRequestArgs => ({
+  body: arg.body,
+  method: "PATCH",
+  url: `/admin/gpt/skills/${encodeURIComponent(String(arg.id))}`,
+});
+
+export const usePatchAdminGptSkillsByIdMutation = (
+  options: UseApiMutationOptions<PatchAdminGptSkillsByIdArgs, PatchAdminGptSkillsByIdRes> = {}
+): UseApiMutationResult<PatchAdminGptSkillsByIdArgs, PatchAdminGptSkillsByIdRes> =>
+  useApiMutation<PatchAdminGptSkillsByIdArgs, PatchAdminGptSkillsByIdRes>(
+    patchAdminGptSkillsByIdRequest,
+    {invalidatesTags: ["gptskills"], ...options}
+  );
+
 export type PatchAdminMcpToolsByIdArgs = {
   id: string;
   body: {
@@ -7439,6 +8098,81 @@ export const usePatchGptHistoriesByIdRatingMutation = (
     patchGptHistoriesByIdRatingRequest,
     {invalidatesTags: ["gpt"], ...options}
   );
+
+export type PatchGptSkillsByIdArgs = {
+  id: string;
+  body: {
+    description?: string;
+    enabled?: boolean;
+    files?: {
+      filename: string;
+      gcsKey: string;
+      mimeType:
+        | "image/jpeg"
+        | "image/png"
+        | "image/gif"
+        | "image/webp"
+        | "application/pdf"
+        | "text/plain"
+        | "text/csv"
+        | "application/json"
+        | "text/markdown";
+      size: number;
+    }[];
+    instructions?: string;
+    name?: string;
+    scope?: "user" | "global";
+    userId?: string;
+    _id?: string;
+    updated?: string;
+    created?: string;
+    deleted?: boolean;
+    ownerId?: unknown;
+  };
+};
+
+export type PatchGptSkillsByIdRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const patchGptSkillsByIdRequest = (arg: PatchGptSkillsByIdArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "PATCH",
+  url: `/gpt/skills/${encodeURIComponent(String(arg.id))}`,
+});
+
+export const usePatchGptSkillsByIdMutation = (
+  options: UseApiMutationOptions<PatchGptSkillsByIdArgs, PatchGptSkillsByIdRes> = {}
+): UseApiMutationResult<PatchGptSkillsByIdArgs, PatchGptSkillsByIdRes> =>
+  useApiMutation<PatchGptSkillsByIdArgs, PatchGptSkillsByIdRes>(patchGptSkillsByIdRequest, {
+    invalidatesTags: ["gptskills"],
+    ...options,
+  });
 
 export type PatchOrgsByIdArgs = {
   id: string;
@@ -8082,6 +8816,108 @@ export const usePostAdminFeatureFlagsBulkPatchMutation = (
 ): UseApiMutationResult<PostAdminFeatureFlagsBulkPatchArgs, PostAdminFeatureFlagsBulkPatchRes> =>
   useApiMutation<PostAdminFeatureFlagsBulkPatchArgs, PostAdminFeatureFlagsBulkPatchRes>(
     postAdminFeatureFlagsBulkPatchRequest,
+    {invalidatesTags: ["admin"], ...options}
+  );
+
+export type PostAdminGptSkillsArgs = {
+  description?: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions?: string;
+  name?: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id?: string;
+  updated?: string;
+  created?: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export type PostAdminGptSkillsRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const postAdminGptSkillsRequest = (arg: PostAdminGptSkillsArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/admin/gpt/skills/`,
+});
+
+export const usePostAdminGptSkillsMutation = (
+  options: UseApiMutationOptions<PostAdminGptSkillsArgs, PostAdminGptSkillsRes> = {}
+): UseApiMutationResult<PostAdminGptSkillsArgs, PostAdminGptSkillsRes> =>
+  useApiMutation<PostAdminGptSkillsArgs, PostAdminGptSkillsRes>(postAdminGptSkillsRequest, {
+    invalidatesTags: ["gptskills"],
+    ...options,
+  });
+
+export type PostAdminGptSkillsBulkPatchArgs = {
+  ids: string[];
+  patch: Record<string, unknown>;
+};
+
+export type PostAdminGptSkillsBulkPatchRes = {
+  failures?: unknown[];
+  updated?: number;
+};
+
+export const postAdminGptSkillsBulkPatchRequest = (
+  arg: PostAdminGptSkillsBulkPatchArgs
+): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/admin/gpt/skills/bulk-patch`,
+});
+
+/** Bulk patch GptSkill documents */
+export const usePostAdminGptSkillsBulkPatchMutation = (
+  options: UseApiMutationOptions<
+    PostAdminGptSkillsBulkPatchArgs,
+    PostAdminGptSkillsBulkPatchRes
+  > = {}
+): UseApiMutationResult<PostAdminGptSkillsBulkPatchArgs, PostAdminGptSkillsBulkPatchRes> =>
+  useApiMutation<PostAdminGptSkillsBulkPatchArgs, PostAdminGptSkillsBulkPatchRes>(
+    postAdminGptSkillsBulkPatchRequest,
     {invalidatesTags: ["admin"], ...options}
   );
 
@@ -9608,6 +10444,78 @@ export const usePostGptRemixMutation = (
 ): UseApiMutationResult<PostGptRemixArgs, PostGptRemixRes> =>
   useApiMutation<PostGptRemixArgs, PostGptRemixRes>(postGptRemixRequest, {
     invalidatesTags: ["gpt"],
+    ...options,
+  });
+
+export type PostGptSkillsArgs = {
+  description?: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions?: string;
+  name?: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id?: string;
+  updated?: string;
+  created?: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export type PostGptSkillsRes = {
+  description: string;
+  enabled?: boolean;
+  files?: {
+    filename: string;
+    gcsKey: string;
+    mimeType:
+      | "image/jpeg"
+      | "image/png"
+      | "image/gif"
+      | "image/webp"
+      | "application/pdf"
+      | "text/plain"
+      | "text/csv"
+      | "application/json"
+      | "text/markdown";
+    size: number;
+  }[];
+  instructions: string;
+  name: string;
+  scope?: "user" | "global";
+  userId?: string;
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+  ownerId?: unknown;
+};
+
+export const postGptSkillsRequest = (arg: PostGptSkillsArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/gpt/skills/`,
+});
+
+export const usePostGptSkillsMutation = (
+  options: UseApiMutationOptions<PostGptSkillsArgs, PostGptSkillsRes> = {}
+): UseApiMutationResult<PostGptSkillsArgs, PostGptSkillsRes> =>
+  useApiMutation<PostGptSkillsArgs, PostGptSkillsRes>(postGptSkillsRequest, {
+    invalidatesTags: ["gptskills"],
     ...options,
   });
 

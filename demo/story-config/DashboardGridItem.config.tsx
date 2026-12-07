@@ -37,6 +37,12 @@ export const DashboardGridItemConfiguration: DemoConfiguration = {
   demo: DashboardGridItemDemo,
   demoOptions: {size: "lg"},
   stories: {
-    Default: {render: DashboardGridItemDefaultStory},
+    Default: {
+      interactions: [
+        {action: "expectText", value: "Spans two columns"},
+        {action: "expectText", value: "One column"},
+      ],
+      render: DashboardGridItemDefaultStory,
+    },
   },
 };

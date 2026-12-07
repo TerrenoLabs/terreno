@@ -1,0 +1,42 @@
+[
+  {
+    "path": "docs/explanation/roadmap-seed-issues.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Historical roadmap issue text, including the issue that removed @terreno/rtk in Terreno 58"
+  },
+  {
+    "path": "docs/README.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Legacy table marks @terreno/rtk as removed in 58 and replaced by @terreno/syncdb, and links the migration guide"
+  },
+  {
+    "path": "docs/how-to/README.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Index entry for the guide that upgrades from the removed @terreno/rtk to @terreno/syncdb"
+  },
+  {
+    "path": "docs/how-to/use-syncdb-correctly.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Links the guide that upgrades from the removed @terreno/rtk to @terreno/syncdb"
+  },
+  {
+    "path": "docs/how-to/configure-better-auth.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Links the guide that upgrades from the removed @terreno/rtk to @terreno/syncdb"
+  },
+  {
+    "path": "docs/explanation/authentication.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Says which @terreno/syncdb/auth pieces replace the removed @terreno/rtk auth slice, and that storage keys carry over"
+  },
+  {
+    "path": "docs/explanation/modular-api-design.md",
+    "names": ["setupServer"],
+    "reason": "Design history explaining why TerrenoApp replaced the removed setupServer"
+  },
+  {
+    "path": "docs/how-to/error-tracking.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Says the client error-tracking helper lives in @terreno/syncdb because @terreno/rtk was removed in Terreno 58"
+  }
+]

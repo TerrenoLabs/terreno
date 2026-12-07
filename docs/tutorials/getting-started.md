@@ -1,3 +1,7 @@
+---
+sidebar_position: 1
+---
+
 # Getting Started
 
 Create a new Terreno app with the scaffolding CLI, then run it locally.
@@ -78,6 +82,7 @@ The example backend needs `MONGO_URI` (replica set) and auth secrets — see the
 
 ## Next steps
 
+- [Build a todo app](build-a-todo-app.md) — Your first feature: a synced model, a screen, and an admin table
 - [Create a Terreno app](../how-to/create-a-terreno-app.md) — CLI flags, layout, deploy, MCP write path
 - [How to create a model](../how-to/create-a-model.md) — Model conventions including required field descriptions
 - [How-to guides](../how-to/) — Task-focused guides

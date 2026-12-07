@@ -18,6 +18,7 @@ import type {ObservabilityPlugin} from "../observability/types";
 import {AIService} from "../service/aiService";
 import type {FileStorageService} from "../service/fileStorage";
 import type {MCPService} from "../service/mcpService";
+import {createImageOnlyModel} from "../tests/chatHarness";
 import {
   authAsUser,
   ensureTestUsers,
@@ -75,7 +76,7 @@ const createMockModel = (modelId = "mock-model") => ({
 });
 
 // Create mock model that emits a file (image) event
-const createImageModel = () => ({
+const createImageModel = (modelId = "gemini-3-pro-image") => ({
   doGenerate: mock(async () => ({
     content: [{text: "done", type: "text" as const}],
     finishReason: "stop" as const,
@@ -101,37 +102,7 @@ const createImageModel = () => ({
       },
     }),
   })),
-  modelId: "gemini-3-pro-image",
-  provider: "mock-provider",
-  specificationVersion: "v2" as const,
-  supportedUrls: {},
-});
-
-// Mock model that emits one generated image and no text
-const createImageOnlyModel = () => ({
-  doGenerate: mock(async () => ({
-    content: [],
-    finishReason: "stop" as const,
-    usage: {inputTokens: 2, outputTokens: 2},
-  })),
-  doStream: mock(async () => ({
-    stream: new ReadableStream({
-      start(controller) {
-        controller.enqueue({
-          data: "aGVsbG8=",
-          mediaType: "image/png",
-          type: "file" as const,
-        });
-        controller.enqueue({
-          finishReason: "stop" as const,
-          type: "finish" as const,
-          usage: {inputTokens: 2, outputTokens: 2},
-        });
-        controller.close();
-      },
-    }),
-  })),
-  modelId: "gemini-3-pro-image",
+  modelId,
   provider: "mock-provider",
   specificationVersion: "v2" as const,
   supportedUrls: {},
@@ -1011,6 +982,39 @@ describe("AI Routes", () => {
         .buffer(true)
         .parse(sseCollect);
       expect(res.status).toBe(200);
+    });
+
+    it("sends a Nano Banana model no tools and asks it for image output", async () => {
+      const nanoBanana = createImageModel("gemini-nano-banana-2.1");
+      const imgApp = new TerrenoApp({
+        configureApp: (router, options) => {
+          addGptRoutes(router, {
+            aiService: new AIService({model: nanoBanana as unknown as LanguageModel}),
+            openApiOptions: options,
+            tools: {
+              dummy: {description: "ignored for image models"} as unknown as Tool,
+            },
+          });
+        },
+        skipListen: true,
+        userModel: terrenoUserModel,
+      }).build();
+      const agent = await authAsUser(imgApp, "notAdmin");
+      const res = await agent
+        .post("/gpt/prompt")
+        .send({prompt: "Draw a cat"})
+        .buffer(true)
+        .parse(sseCollect);
+      expect(res.status).toBe(200);
+      const [callOptions] = (
+        nanoBanana.doStream as unknown as {
+          mock: {calls: Array<[{providerOptions?: unknown; tools?: unknown[]}]>};
+        }
+      ).mock.calls[0];
+      expect(callOptions.tools ?? []).toHaveLength(0);
+      expect(callOptions.providerOptions).toMatchObject({
+        google: {responseModalities: ["TEXT", "IMAGE"]},
+      });
     });
 
     it("forwards model tool-call and tool-result stream events via SSE", async () => {
@@ -2147,6 +2151,117 @@ describe("AI Routes", () => {
         `/gpt/histories/${new mongoose.Types.ObjectId().toString()}/stream`
       );
       expect(missing.status).toBe(404);
+    });
+  });
+
+  describe("GPT resume stream of an interrupted reply", () => {
+    const buildApp = (extra: Partial<Parameters<typeof addGptRoutes>[1]> = {}) =>
+      new TerrenoApp({
+        configureApp: (router, options) => {
+          addGptRoutes(router, {aiService, openApiOptions: options, ...extra});
+        },
+        skipListen: true,
+        userModel: terrenoUserModel,
+      }).build();
+
+    const getNotAdminId = async (): Promise<mongoose.Types.ObjectId> => {
+      const notAdmin = (await UserModel.findOne({
+        email: "notAdmin@example.com",
+      })) as mongoose.Document & {_id: mongoose.Types.ObjectId};
+      return notAdmin._id;
+    };
+
+    const parseEvents = (res: supertest.Response): Record<string, unknown>[] =>
+      (res as SseResponse).body
+        .split("\n\n")
+        .filter(Boolean)
+        .map((e) => JSON.parse(e.slice(6)));
+
+    const seedInterrupted = async (): Promise<string> => {
+      const history = await GptHistory.create({
+        prompts: [
+          {text: "Q", type: "user"},
+          {status: "interrupted", streamId: "s1", text: "Hello wor", type: "assistant"},
+        ],
+        userId: await getNotAdminId(),
+      });
+      return history._id.toString();
+    };
+
+    it("sends the stored text, interrupted, then done for offset 0", async () => {
+      const id = await seedInterrupted();
+      const agent = await authAsUser(app, "notAdmin");
+      const res = await agent.get(`/gpt/histories/${id}/stream`).buffer(true).parse(sseCollect);
+      expect(res.status).toBe(200);
+      expect(parseEvents(res)).toEqual([
+        {historyId: id, resumed: true, streamId: "s1"},
+        {text: "Hello wor"},
+        {interrupted: true},
+        {done: true, historyId: id},
+      ]);
+    });
+
+    it("replaces the client text with the stored text, then interrupted, for offset > 0", async () => {
+      const id = await seedInterrupted();
+      const agent = await authAsUser(app, "notAdmin");
+      const res = await agent
+        .get(`/gpt/histories/${id}/stream?streamId=s1&offset=5`)
+        .buffer(true)
+        .parse(sseCollect);
+      const events = parseEvents(res);
+      expect(events.some((e) => "error" in e)).toBe(false);
+      expect(events.slice(-3)).toEqual([
+        {replace: true, text: "Hello wor"},
+        {interrupted: true},
+        {done: true, historyId: id},
+      ]);
+    });
+
+    it("ends a follower with interrupted then done when the streaming reply is interrupted", async () => {
+      const history = await GptHistory.create({
+        prompts: [
+          {text: "Q", type: "user"},
+          {status: "streaming", streamId: "s1", text: "Hello", type: "assistant"},
+        ],
+        userId: await getNotAdminId(),
+      });
+      const agent = await authAsUser(buildApp({streamResumePollIntervalMs: 20}), "notAdmin");
+      setTimeout(() => {
+        void GptHistory.updateOne(
+          {_id: history._id},
+          {$set: {"prompts.1.status": "interrupted", "prompts.1.text": "Hello wor"}}
+        ).exec();
+      }, 100);
+      const res = await agent
+        .get(`/gpt/histories/${history._id}/stream`)
+        .buffer(true)
+        .parse(sseCollect);
+      const events = parseEvents(res);
+      const id = history._id.toString();
+      expect(events[0]).toEqual({historyId: id, resumed: true, streamId: "s1"});
+      expect(events.some((e) => "error" in e)).toBe(false);
+      const text = events.filter((e) => typeof e.text === "string");
+      expect(text[0]).toEqual({text: "Hello"});
+      expect(text[text.length - 1]).toEqual({text: " wor"});
+      expect(events.slice(-2)).toEqual([{interrupted: true}, {done: true, historyId: id}]);
+    });
+
+    it("still sends an error event for a reply that ended in error", async () => {
+      const history = await GptHistory.create({
+        prompts: [
+          {text: "Q", type: "user"},
+          {status: "error", streamId: "s5", text: "Par", type: "assistant"},
+        ],
+        userId: await getNotAdminId(),
+      });
+      const agent = await authAsUser(app, "notAdmin");
+      const res = await agent
+        .get(`/gpt/histories/${history._id}/stream?streamId=s5`)
+        .buffer(true)
+        .parse(sseCollect);
+      const events = parseEvents(res);
+      expect(events.some((e) => typeof e.error === "string")).toBe(true);
+      expect(events.some((e) => "interrupted" in e && e.interrupted === true)).toBe(false);
     });
   });
 

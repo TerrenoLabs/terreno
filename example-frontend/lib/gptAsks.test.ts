@@ -12,6 +12,7 @@ import {
   createAskFilesResolver,
   createAskFileUploader,
   errorDetailFromBody,
+  withInterruptedReply,
   withoutEmptyAssistant,
   withResolvedAsk,
   withToolResult,
@@ -230,6 +231,44 @@ describe("withoutEmptyAssistant", () => {
       HELLO_MESSAGE,
       imageReply,
       fileReply,
+    ]);
+  });
+
+  it("keeps an empty reply the user stopped, so its Stopped caption stays", () => {
+    const stopped: GPTChatMessage = {content: "", isInterrupted: true, role: "assistant"};
+
+    expect(withoutEmptyAssistant([HELLO_MESSAGE, stopped])).toEqual([HELLO_MESSAGE, stopped]);
+  });
+});
+
+describe("withInterruptedReply", () => {
+  it("marks the reply that was streaming as stopped, keeping its text", () => {
+    const partial: GPTChatMessage = {content: "Here are three", role: "assistant"};
+
+    expect(withInterruptedReply([HELLO_MESSAGE, partial])).toEqual([
+      HELLO_MESSAGE,
+      {content: "Here are three", isInterrupted: true, role: "assistant"},
+    ]);
+  });
+
+  it("adds an empty stopped reply when no text had arrived yet", () => {
+    expect(withInterruptedReply([HELLO_MESSAGE])).toEqual([
+      HELLO_MESSAGE,
+      {content: "", isInterrupted: true, role: "assistant"},
+    ]);
+  });
+
+  it("adds a stopped reply after a tool call that has no reply row yet", () => {
+    const toolCall: GPTChatMessage = {
+      content: "Tool call: lookup",
+      role: "tool-call",
+      toolCall: {args: {}, toolCallId: "call_1", toolName: "lookup"},
+    };
+
+    expect(withInterruptedReply([HELLO_MESSAGE, toolCall])).toEqual([
+      HELLO_MESSAGE,
+      toolCall,
+      {content: "", isInterrupted: true, role: "assistant"},
     ]);
   });
 });

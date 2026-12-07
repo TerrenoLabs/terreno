@@ -259,6 +259,8 @@ export interface RevertGptHistoryMigrationResult {
  * that has a message past the migrated ones, or a later turn, is left and counted in `kept`,
  * because its transcript exists only on the harness.
  */
+class RevertFencedSignal extends Error {}
+
 export const revertGptHistoryMigration = async ({
   dryRun,
 }: {
@@ -279,19 +281,49 @@ export const revertGptHistoryMigration = async ({
       result.kept += 1;
       continue;
     }
-    result.reverted += 1;
     if (dryRun) {
+      result.reverted += 1;
       continue;
     }
-    await mongoose.connection.transaction(async (session) => {
-      await Message.deleteMany({conversationId: conversation._id}, {session});
-      await Conversation.deleteOne({_id: conversation._id}, {session});
-      await GptHistory.updateOne(
-        {_id: conversation.migratedFrom, conversationId: conversation._id},
-        {$unset: {conversationId: ""}},
-        {session}
-      );
-    });
+    // The checks above are advisory; the fence below runs in the transaction so a turn that
+    // commits in between keeps its conversation.
+    let fenced = false;
+    try {
+      await mongoose.connection.transaction(async (session) => {
+        fenced = false;
+        const deleted = await Conversation.deleteOne(
+          {_id: conversation._id, seq: conversation.migratedSeq},
+          {session}
+        );
+        if (deleted.deletedCount === 0) {
+          fenced = true;
+          return;
+        }
+        const later = await Message.exists({
+          conversationId: conversation._id,
+          seq: {$gt: conversation.migratedSeq ?? 0},
+        }).session(session);
+        if (later) {
+          throw new RevertFencedSignal();
+        }
+        await Message.deleteMany({conversationId: conversation._id}, {session});
+        await GptHistory.updateOne(
+          {_id: conversation.migratedFrom, conversationId: conversation._id},
+          {$unset: {conversationId: ""}},
+          {session}
+        );
+      });
+    } catch (error: unknown) {
+      if (!(error instanceof RevertFencedSignal)) {
+        throw error;
+      }
+      fenced = true;
+    }
+    if (fenced) {
+      result.kept += 1;
+    } else {
+      result.reverted += 1;
+    }
   }
   return result;
 };

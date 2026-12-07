@@ -694,6 +694,41 @@ describe("GptHistory to harness migration", () => {
       expect(String(await conversationIdOf(touched))).toBe(String(touchedConversation));
     });
 
+    it("revert keeps a conversation whose turn commits after the eligibility read", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateGptHistoriesToHarness({
+        db: mongoose.connection.db as never,
+        dryRun: false,
+      });
+      const conversationId = await conversationIdOf(historyId);
+      const realExists = MessageModel.exists.bind(MessageModel);
+      let raced = false;
+      const spy = spyOn(MessageModel, "exists").mockImplementation(((filter: never) => {
+        const query = realExists(filter);
+        if (!raced) {
+          raced = true;
+          return query.then(async (value) => {
+            await ConversationModel.updateOne({_id: conversationId}, {$inc: {seq: 1}});
+            await MessageModel.create({
+              conversationId,
+              parts: [{text: "racing", type: "text"}],
+              role: "user",
+              seq: 500,
+            });
+            return value;
+          }) as never;
+        }
+        return realExists(filter);
+      }) as never);
+
+      const result = await revertGptHistoryMigration({dryRun: false});
+      spy.mockRestore();
+
+      expect(result).toEqual({dryRun: false, kept: 1, reverted: 0});
+      expect(await MessageModel.countDocuments({conversationId})).toBeGreaterThan(1);
+      expect(String(await conversationIdOf(historyId))).toBe(String(conversationId));
+    });
+
     it("revert keeps a conversation whose seq moved past the migrated rows", async () => {
       const historyId = await createHistory(TEXT_PROMPTS);
       await migrateGptHistoriesToHarness({

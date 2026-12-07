@@ -170,6 +170,9 @@ const startTurnRecords = async ({
   const {models, turn} = context;
   const conversationId = conversation._id;
   const input: AgentTurnInput = {conversationId: String(conversationId)};
+  // A queued prompt that was waiting when the active turn paused on a client-side call
+  // settles that call first, so the model never sees a user message between a call and its result.
+  const settled = isQueued ? conversation.pendingToolCall : undefined;
   return createTaskRecords({
     definition: turn,
     input,
@@ -187,15 +190,17 @@ const startTurnRecords = async ({
           _id: conversationId,
           status: HARNESS_CONVERSATION_STATUSES.idle,
           ...(isQueued ? {"queued.0.requestId": requestId} : {"queued.0": {$exists: false}}),
+          ...(settled ? {"pendingToolCall.toolCallId": settled.toolCallId} : {}),
         },
         {
-          $inc: {seq: 1},
+          $inc: {seq: settled ? 2 : 1},
           $set: {
             activeTurnTaskId: task._id,
             status: HARNESS_CONVERSATION_STATUSES.busy,
             ...settingsSet(settings),
           },
           ...(isQueued ? {$pull: {queued: {requestId}}} : {}),
+          ...(settled ? {$unset: {pendingToolCall: 1}} : {}),
         },
         {returnDocument: "after", session}
       );
@@ -204,6 +209,31 @@ const startTurnRecords = async ({
       }
       await insertMessages({
         messages: [
+          ...(settled
+            ? [
+                {
+                  conversationId,
+                  parts: [
+                    {
+                      isError: false,
+                      output:
+                        settled.kind === "approval"
+                          ? {approved: false, reason: "user_sent_message"}
+                          : {action: "cancel", reason: "user_sent_message"},
+                      toolCallId: settled.toolCallId,
+                      toolName: settled.toolName,
+                      type: "tool-result" as const,
+                    },
+                  ],
+                  role: HARNESS_MESSAGE_ROLES.tool,
+                  seq: claimed.seq - 1,
+                  status: "ok" as const,
+                  toolCallId: settled.toolCallId,
+                  toolName: settled.toolName,
+                  turnTaskId: task._id,
+                },
+              ]
+            : []),
           {
             conversationId,
             parts: [{text: content, type: "text"}, ...attachments],

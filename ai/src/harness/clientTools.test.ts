@@ -69,6 +69,17 @@ const openHarness = async (
   return harness;
 };
 
+const waitForCondition = async (check: () => Promise<boolean>): Promise<void> => {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    if (await check()) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("condition not met in time");
+};
+
 const asJson = (value: unknown): string => JSON.stringify(value);
 
 describe("Client-side tools", () => {
@@ -199,5 +210,57 @@ describe("Client-side tools", () => {
     expect(prompt).toContain("call_lookup");
     expect(prompt).toContain('"plans":3');
     expect(prompt).toContain("call_pick");
+  });
+
+  it("a queued prompt settles the call the active turn paused on before its user message", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow = defineTool({
+      description: "Waits for the test",
+      execute: async () => {
+        await gate;
+        return {ok: true};
+      },
+      name: "slow",
+      parameters: z.object({}),
+    });
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep(PICK_CALL, {input: {}, toolCallId: "call_slow", toolName: "slow"}),
+        textStep("Moving on."),
+      ],
+    });
+    const agent = agentWith([buildPickPlan(), slow]);
+    const harness = await openHarness(model, agent);
+    const conversation = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const first = await conversation.submit({content: "Set me up", requestId: "r1"});
+    const queued = await conversation.send({
+      content: "Never mind",
+      requestId: "r2",
+      whenBusy: "queue",
+    });
+    expect(queued.disposition).toBe("queued");
+    release();
+    await harness.waitForTask(first._id, {timeout: {seconds: 10}});
+
+    await waitForCondition(
+      async () =>
+        (await MessageModel.countDocuments({conversationId: conversation.id, role: "user"})) === 2
+    );
+    const messages = await MessageModel.find({conversationId: conversation.id}).sort({seq: 1});
+    const roles = messages.map((message) => message.role);
+    const settledAt = messages.findIndex((message) => message.toolCallId === "call_pick");
+    expect(settledAt).toBeGreaterThan(-1);
+    expect(roles[settledAt]).toBe("tool");
+    expect(roles[settledAt + 1]).toBe("user");
+    expect(asJson(messages[settledAt].parts)).toContain("user_sent_message");
+    const doc = await ConversationModel.findOne({_id: conversation.id}).lean();
+    expect(doc?.pendingToolCall).toBeUndefined();
+    expect(new Set(messages.map((message) => message.seq)).size).toBe(messages.length);
   });
 });

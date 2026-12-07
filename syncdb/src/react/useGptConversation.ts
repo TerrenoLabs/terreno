@@ -18,6 +18,8 @@ export interface GptConversationMessage {
 
 export interface GptConversationToolCall {
   args?: unknown;
+  /** True for a result whose call an earlier turn streamed; the transcript gets no call row. */
+  isResultOnly?: boolean;
   result?: unknown;
   toolCallId: string;
   toolName: string;
@@ -111,12 +113,14 @@ const finalizeStreaming = (view: GptConversationView, status: string): GptConver
   }
   const rows: GptConversationMessage[] = [];
   for (const call of streaming.toolCalls) {
-    rows.push({
-      args: call.args,
-      toolCallId: call.toolCallId,
-      toolName: call.toolName,
-      type: "tool-call",
-    });
+    if (!call.isResultOnly) {
+      rows.push({
+        args: call.args,
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        type: "tool-call",
+      });
+    }
     if (call.result !== undefined) {
       rows.push({
         result: call.result,
@@ -140,6 +144,7 @@ const finalizeStreaming = (view: GptConversationView, status: string): GptConver
 interface AskFrame {
   input?: Record<string, unknown>;
   kind: string;
+  origin?: string;
   simple?: Record<string, unknown>;
   toolCallId: string;
 }
@@ -210,6 +215,37 @@ const applyAskResolvedFrame = ({
   };
 };
 
+/**
+ * The server view names a pending ask by id only, and marks only `ask_<kind>` rows, so a host
+ * tool that waits for approval has no ask on its row. The `{ask}` frame sent just before the
+ * view carries the full ask; put it on the row so the approval controls show.
+ */
+const withAskMarker = (view: GptConversationView, ask: AskFrame): GptConversationView => {
+  if (view.pendingAsk?.toolCallId !== ask.toolCallId) {
+    return view;
+  }
+  const row = view.messages.find((message) => message.toolCallId === ask.toolCallId);
+  if (row?.ask) {
+    return view;
+  }
+  if (!row) {
+    return applyAskFrame(view, ask);
+  }
+  return {
+    ...view,
+    messages: view.messages.map((message) =>
+      message === row
+        ? {...message, ask: {kind: ask.kind, origin: ask.origin, status: "pending"}}
+        : message
+    ),
+    pendingAsk: {
+      input: ask.input ?? {},
+      ...(ask.simple ? {simple: ask.simple} : {}),
+      toolCallId: ask.toolCallId,
+    },
+  };
+};
+
 /** Applies one non-`view` legacy frame to the view. */
 const applyLegacyFrame = (
   view: GptConversationView,
@@ -266,6 +302,7 @@ const applyLegacyFrame = (
           ...streaming.toolCalls,
           {
             args: {},
+            isResultOnly: true,
             result: outcome.result,
             toolCallId: outcome.toolCallId,
             toolName: outcome.toolName ?? "",
@@ -356,7 +393,7 @@ export const useGptConversation = (
     async (
       response: Response,
       signal: AbortSignal,
-      state: {lastEventId?: string; progressed: boolean; sawView: boolean}
+      state: {lastAsk?: AskFrame; lastEventId?: string; progressed: boolean; sawView: boolean}
     ): Promise<boolean> => {
       let isDone = false;
       if (!response.body) {
@@ -391,8 +428,17 @@ export const useGptConversation = (
             if (next.historyId) {
               historyIdRef.current = next.historyId;
             }
-            setView(next);
+            setView(state.lastAsk ? withAskMarker(next, state.lastAsk) : next);
             return;
+          }
+          if (frame.ask && typeof frame.ask === "object") {
+            // The view that follows names the ask by id only; keep the full ask for it.
+            state.lastAsk = frame.ask as AskFrame;
+            const ask = state.lastAsk;
+            if (state.sawView) {
+              setView((prev) => (prev ? withAskMarker(prev, ask) : prev));
+              return;
+            }
           }
           if (typeof frame.error === "string") {
             // An error frame ends the reply; nothing follows it to resume.
@@ -452,6 +498,7 @@ export const useGptConversation = (
       const runId = ++runRef.current;
       const isCurrent = (): boolean => runRef.current === runId && !controller.signal.aborted;
       const state = {
+        lastAsk: undefined as AskFrame | undefined,
         lastEventId: undefined as string | undefined,
         progressed: false,
         sawView: false,

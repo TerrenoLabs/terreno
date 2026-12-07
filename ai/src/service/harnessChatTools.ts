@@ -6,6 +6,7 @@ import {defineTool} from "../harness/defineTool";
 import type {Harness} from "../harness/harness";
 import type {GptRouteOptions} from "../types";
 import type {AnyHarnessToolDefinition, HarnessConversationToolScope} from "../types/harness";
+import {askFilesToolModelOutput} from "./askFiles";
 import {createAskTools, resolveAskKinds, withoutReservedToolNames} from "./asks";
 
 const HARNESS_REQUEST_TOOLS_UNSUPPORTED = "harness-request-tools-unsupported";
@@ -151,6 +152,9 @@ const askHarnessTools = (
         name,
         parameters: parametersOf(aiTool.inputSchema) as never,
         supersededResult: ONE_ASK_AT_A_TIME,
+        ...(name === "ask_files"
+          ? {toModelOutput: (result: unknown) => askFilesToolModelOutput({output: result as never})}
+          : {}),
       }) as unknown as AnyHarnessToolDefinition
   );
 

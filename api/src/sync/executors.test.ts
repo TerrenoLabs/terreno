@@ -493,6 +493,26 @@ describe("executeUpdate", () => {
     expect(seenIds).toEqual([doc._id.toString(), doc._id.toString()]);
   });
 
+  it("keeps an MCP request's empty params, so its hooks get the id another way", async () => {
+    const doc = await createDoc();
+    const seenParams: unknown[] = [];
+    const options = baseOptions({
+      preUpdate: (body, req) => {
+        seenParams.push(req.params);
+        return body as ExecStuff;
+      },
+    });
+    await executeUpdate<ExecStuff>({
+      body: {name: "via mcp"},
+      id: doc._id.toString(),
+      model: ExecStuffModel,
+      options,
+      req: {isMCPRequest: true, params: {}, user: owner} as unknown as express.Request,
+      user: owner,
+    });
+    expect(seenParams).toEqual([{}]);
+  });
+
   it("returns 403 when preUpdate returns null", async () => {
     const doc = await createDoc();
     const options = baseOptions({preUpdate: () => null});

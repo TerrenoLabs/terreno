@@ -511,6 +511,100 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
     expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_plan");
   });
 
+  describe("a files answer", () => {
+    const FILES_CALL = {
+      input: {accept: ["csv"], maxFiles: 1, prompt: "Send the export as a CSV file."},
+      toolCallId: "call_files",
+      toolName: "ask_files",
+    };
+    const CSV_TEXT = "name,count\nwidgets,7\n";
+    const csvFile = {
+      filename: "export.csv",
+      mimeType: "text/csv",
+      size: CSV_TEXT.length,
+      url: `data:text/csv;base64,${Buffer.from(CSV_TEXT).toString("base64")}`,
+    };
+
+    const pause = async (): Promise<{
+      agent: Agent;
+      historyId: string;
+      model: ScriptedModel;
+    }> => {
+      const model = createScriptedModel({steps: [toolCallStep(FILES_CALL), textStep("Read it.")]});
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+      const paused = await post(agent, {prompt: "Here is my export"});
+      return {agent, historyId: frameWith(paused, "started").historyId as string, model};
+    };
+
+    it("shows the model the checked file content", async () => {
+      const {agent, historyId, model} = await pause();
+
+      const answered = await post(agent, {
+        askResponse: {
+          action: "accept",
+          content: {files: [csvFile]},
+          toolCallId: "call_files",
+        },
+        historyId,
+      });
+
+      expect(answered.status).toBe(200);
+      expect(asJson(modelCall(model, 1).prompt)).toContain("widgets,7");
+    });
+
+    it("refuses an upload id the caller does not own and keeps the ask pending", async () => {
+      const {agent, historyId, model} = await pause();
+
+      const refused = await post(agent, {
+        askResponse: {
+          action: "accept",
+          content: {
+            files: [
+              {
+                fileId: "64b64b64b64b64b64b64b64b",
+                filename: "theirs.csv",
+                mimeType: "text/csv",
+                size: 10,
+              },
+            ],
+          },
+          toolCallId: "call_files",
+        },
+        historyId,
+      });
+
+      expect(refused.status).toBe(400);
+      expect(model.doStream).toHaveBeenCalledTimes(1);
+      expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_files");
+    });
+
+    it("refuses a file whose bytes do not match its declared type", async () => {
+      const {agent, historyId, model} = await pause();
+
+      const refused = await post(agent, {
+        askResponse: {
+          action: "accept",
+          content: {
+            files: [
+              {
+                filename: "fake.png",
+                mimeType: "image/png",
+                size: 9,
+                url: `data:image/png;base64,${Buffer.from("not a png").toString("base64")}`,
+              },
+            ],
+          },
+          toolCallId: "call_files",
+        },
+        historyId,
+      });
+
+      expect(refused.status).toBe(400);
+      expect(model.doStream).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("denies a pending approval with user_sent_message when the user sends a prompt", async () => {
     const execute = mock(async () => ({deleted: 2}));
     const model = createScriptedModel({

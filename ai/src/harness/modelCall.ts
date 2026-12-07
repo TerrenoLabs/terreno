@@ -140,7 +140,7 @@ export const callModelWithFallback = async <T>({
 }: {
   call: (model: LanguageModel) => Promise<T>;
   /** Passed to `resolveModel` with each reference. */
-  context?: {conversationId: string};
+  context?: {conversationId: string; requiresApiKey?: boolean};
   /** Primary first, then fallbacks. */
   models: ReadonlyArray<HarnessModelRef>;
   random?: () => number;

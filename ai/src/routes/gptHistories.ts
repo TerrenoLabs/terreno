@@ -40,10 +40,16 @@ const GPT_HISTORIES_PATH = "/gpt/histories";
  * Only the chat turn writes `pendingAsk`: it holds messages replayed verbatim to the model, so a
  * client must not be able to plant or edit one, including through dotted paths.
  */
+const SERVER_ONLY_FIELDS = ["pendingAsk", "conversationId"] as const;
+
+/**
+ * `conversationId` links a history to the durable conversation a chat runs on. A client that could
+ * write it could point its history at another user's conversation and read or end that chat.
+ */
 const withoutPendingAsk = (body: unknown): Partial<GptHistoryDocument> =>
   Object.fromEntries(
     Object.entries(body ?? {}).filter(
-      ([key]) => key !== "pendingAsk" && !key.startsWith("pendingAsk.")
+      ([key]) => !SERVER_ONLY_FIELDS.some((field) => key === field || key.startsWith(`${field}.`))
     )
   );
 
@@ -52,7 +58,11 @@ type OpenApiFragment = Record<string, unknown>;
 /** Generated SDKs leave `readOnly` properties out of request types, so clients never send it. */
 const READ_ONLY_PENDING_ASK: OpenApiFragment = {
   requestBody: {
-    content: {"application/json": {schema: {properties: {pendingAsk: {readOnly: true}}}}},
+    content: {
+      "application/json": {
+        schema: {properties: {conversationId: {readOnly: true}, pendingAsk: {readOnly: true}}},
+      },
+    },
   },
 };
 
@@ -258,7 +268,7 @@ const withCallerUserId = (
   const hostValidation = typeof validation === "object" ? validation : {};
   return {
     ...hostValidation,
-    excludeFromCreate: [...(hostValidation.excludeFromCreate ?? []), "userId"],
+    excludeFromCreate: [...(hostValidation.excludeFromCreate ?? []), "userId", "conversationId"],
   };
 };
 

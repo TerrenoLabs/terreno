@@ -6,6 +6,7 @@
 import {createCollectionHooks} from "@terreno/syncdb/react";
 
 export interface GptHistory {
+  conversationId?: string;
   pendingAsk?: {
     approvalId?: string;
     created: string;
@@ -56,6 +57,7 @@ export interface GptHistory {
 }
 
 export interface CreateGptHistoryBody {
+  conversationId?: string;
   pendingAsk?: {
     approvalId?: string;
     created: string;
@@ -106,6 +108,7 @@ export interface CreateGptHistoryBody {
 }
 
 export interface UpdateGptHistoryBody {
+  conversationId?: string;
   pendingAsk?: {
     approvalId?: string;
     created: string;

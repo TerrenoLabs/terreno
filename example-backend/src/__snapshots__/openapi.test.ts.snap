@@ -26103,6 +26103,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   "conversationId": {
                     "description": "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. \`prompts\` is a projection of its transcript",
                     "format": "objectid",
+                    "readOnly": true,
                     "type": "string",
                   },
                   "created": {
@@ -26371,6 +26372,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "conversationId": {
                       "description": "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. \`prompts\` is a projection of its transcript",
                       "format": "objectid",
+                      "readOnly": true,
                       "type": "string",
                     },
                     "created": {
@@ -27351,6 +27353,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   "conversationId": {
                     "description": "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. \`prompts\` is a projection of its transcript",
                     "format": "objectid",
+                    "readOnly": true,
                     "type": "string",
                   },
                   "created": {
@@ -27619,6 +27622,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "conversationId": {
                       "description": "Harness conversation that runs this chat on the durable engine; unset on a chat the legacy engine runs. \`prompts\` is a projection of its transcript",
                       "format": "objectid",
+                      "readOnly": true,
                       "type": "string",
                     },
                     "created": {

@@ -187,6 +187,38 @@ describe("/gpt/histories over sync", () => {
     expect(entity?.seq).toBeGreaterThan(renamed.body.ack.seq);
   });
 
+  it("never stores a conversationId a client pushes through sync", async () => {
+    const agent = await authAsUser(buildSyncApp(), "notAdmin");
+    const id = new mongoose.Types.ObjectId().toHexString();
+    const foreign = new mongoose.Types.ObjectId().toHexString();
+
+    const created = await agent
+      .post("/sync/mutate")
+      .send({
+        collection: "gpt/histories",
+        data: {conversationId: foreign, prompts: [], title: "Linked"},
+        id,
+        mutationId: `create-${id}`,
+        operation: "create",
+      })
+      .expect(200);
+    await agent
+      .post("/sync/mutate")
+      .send({
+        baseVersion: created.body.ack.seq,
+        collection: "gpt/histories",
+        data: {conversationId: foreign, title: "Linked again"},
+        id,
+        mutationId: `update-${id}`,
+        operation: "update",
+      })
+      .expect(200);
+
+    const stored = await GptHistory.findById(id);
+    expect(stored?.title).toBe("Linked again");
+    expect(stored?.get("conversationId")).toBeFalsy();
+  });
+
   it("nacks a UUID history id as invalid_id without writing anything", async () => {
     const agent = await authAsUser(buildSyncApp(), "notAdmin");
 

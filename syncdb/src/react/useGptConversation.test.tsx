@@ -223,8 +223,66 @@ describe("useGptConversation", () => {
       await result.current.send({prompt: "go"});
     });
     await waitFor(() => expect(result.current.isStreaming).toBe(false));
-    const tools = result.current.view?.messages.filter((m) => m.type.startsWith("tool-")) ?? [];
-    expect(tools.length).toBeGreaterThan(0);
+    // The call belongs to the paused turn, so only the result is added; a call row here would
+    // shift the transcript indexes the ratings use.
+    expect(result.current.view?.messages.map((m) => m.type)).toEqual(["user", "tool-result"]);
+    expect(result.current.view?.messages.at(-1)).toEqual({
+      result: {deleted: 2},
+      toolCallId: "c9",
+      toolName: "deleteTodos",
+      type: "tool-result",
+    });
+  });
+
+  it("shows the approval controls of a host tool that waits, after the server view arrives", async () => {
+    const stream = openStream();
+    responses.push(stream);
+    const {result} = renderConversation();
+    await act(async () => {
+      void result.current.send({prompt: "delete them"});
+    });
+
+    await act(async () => {
+      // The server sends the full ask, then a view that names it by id only.
+      stream.handle?.push(
+        frame(
+          {
+            ask: {
+              input: {prompt: "Delete 2 todos?"},
+              kind: "confirm",
+              origin: "approval",
+              toolCallId: "call_del",
+              toolName: "deleteTodos",
+            },
+            historyId: "h1",
+          },
+          5
+        )
+      );
+      stream.handle?.push(
+        frame(
+          {
+            view: {
+              historyId: "h1",
+              messages: [
+                {text: "delete them", type: "user"},
+                {args: {}, toolCallId: "call_del", toolName: "deleteTodos", type: "tool-call"},
+              ],
+              pendingAsk: {toolCallId: "call_del"},
+              queued: 0,
+              status: "busy",
+            },
+          },
+          5
+        )
+      );
+    });
+
+    await waitFor(() => {
+      const row = result.current.view?.messages.find((m) => m.toolCallId === "call_del");
+      expect(row?.ask).toMatchObject({kind: "confirm", status: "pending"});
+    });
+    expect(result.current.view?.pendingAsk?.input).toEqual({prompt: "Delete 2 todos?"});
   });
 
   it("builds the view from text and done frames when the server sends no view frames", async () => {

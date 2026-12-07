@@ -8,7 +8,13 @@ import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import {createViewTracker} from "./gptViewState";
-import {mediaFramesOf, recordPendingAsk, replyTextOf, type TurnEventPayload} from "./harnessChat";
+import {
+  finalizeStoredReply,
+  mediaFramesOf,
+  recordPendingAsk,
+  replyTextOf,
+  type TurnEventPayload,
+} from "./harnessChat";
 
 const EVENT_POLL_INTERVAL = Duration.fromObject({milliseconds: 40});
 const EVENT_PAGE_SIZE = 200;
@@ -171,8 +177,18 @@ export const streamHarnessResume = async ({
   let sentText: string;
   let requestKey: string | undefined;
   if (lastEventId !== undefined) {
-    const known = await scanText({conversationId, maxSeq: lastEventId, turnTaskId});
-    cursor = lastEventId;
+    // The terminal frames (ask, view, done) share the id of the turn's `turnFinished` event. A
+    // client cut after one of them but before `done` resumes at that id, so replay the event
+    // itself; resuming after it would wait for a finish that is already in the log.
+    const finishedAtCursor = await events
+      .findOne({seq: lastEventId, streamId: conversationId, type: HARNESS_EVENT_TYPES.turnFinished})
+      .select({payload: 1})
+      .lean();
+    const isCutInTerminalFrames =
+      ((finishedAtCursor?.payload ?? {}) as TurnEventPayload).turnTaskId === turnTaskId;
+    const resumeFrom = isCutInTerminalFrames ? lastEventId - 1 : lastEventId;
+    const known = await scanText({conversationId, maxSeq: resumeFrom, turnTaskId});
+    cursor = resumeFrom;
     sentText = known.text;
     requestKey = known.requestKey;
     if (tracker) {
@@ -289,9 +305,17 @@ export const streamHarnessResume = async ({
           res.end();
           return;
         }
-        const reply = isHoldingText
-          ? await storedReplyText(historyId)
-          : await replyTextOf({conversationId, turnTaskId});
+        const rawReply = await replyTextOf({conversationId, turnTaskId});
+        // A turn whose sender is gone is finished here, so blocks are validated and stored.
+        const finalized = isHoldingText
+          ? await finalizeStoredReply({
+              aiService: options.aiService,
+              historyId,
+              options,
+              reply: rawReply,
+            })
+          : undefined;
+        const reply = finalized ? finalized.stored : rawReply;
         if (reply !== sentText && (reply || sentText)) {
           // Deltas are best effort; the committed reply is what the history holds.
           const isAppend = !isHoldingText && reply.startsWith(sentText);

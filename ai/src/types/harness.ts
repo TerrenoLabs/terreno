@@ -1,5 +1,5 @@
 import type {FindExactlyOnePlugin, FindOneOrNonePlugin, PermissionMethod, z} from "@terreno/api";
-import type {LanguageModel, ModelMessage} from "ai";
+import type {LanguageModel, ModelMessage, ToolResultPart} from "ai";
 import type {Duration, DurationLike} from "luxon";
 import type mongoose from "mongoose";
 
@@ -596,7 +596,7 @@ export interface HarnessModelRef {
 /** Resolves a model reference to a Vercel AI SDK `LanguageModel`. */
 export type HarnessModelResolver = (
   ref: HarnessModelRef,
-  context?: {conversationId: string}
+  context?: {conversationId: string; requiresApiKey?: boolean}
 ) => LanguageModel;
 
 /** Defaults for an agent's model-call retries (per model, before fallbacks). */
@@ -656,6 +656,11 @@ export interface HarnessToolDefinitionInput<Args, Result> {
    * on the client; the model sees it instead of an answer. Default: an error string.
    */
   supersededResult?: unknown;
+  /**
+   * Turns a stored result into what the model sees when the transcript is replayed, for results
+   * the model should see as content (files, images) while the transcript keeps plain JSON.
+   */
+  toModelOutput?(result: unknown): ToolResultPart["output"];
 }
 
 export interface HarnessToolDefinition<Args = unknown, Result = unknown>
@@ -1020,6 +1025,8 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
   deleted: boolean;
   /** The `GptHistory` that projects this conversation; read by tools resolved on any instance. */
   historyId?: mongoose.Types.ObjectId;
+  /** True when the chat runs on a per-request API key that only one process holds. */
+  requiresApiKey?: boolean;
   /** The chat surface of the latest turn; the ask tools are built for it on any instance. */
   surface?: "compact" | "full";
   /** The `GptHistory` this conversation was migrated from, when it came from the legacy engine. */

@@ -255,7 +255,8 @@ const userMessageOf = (parts: ReadonlyArray<HarnessMessagePart>): ModelMessage =
 
 /** Convert the stored transcript to AI SDK messages. Aborted (partial) messages are skipped. */
 const toModelMessages = (
-  history: ReadonlyArray<Pick<HarnessMessageDocument, "aborted" | "parts" | "role">>
+  history: ReadonlyArray<Pick<HarnessMessageDocument, "aborted" | "parts" | "role">>,
+  tools?: ReadonlyMap<string, AnyHarnessToolDefinition>
 ): ModelMessage[] => {
   const messages: ModelMessage[] = [];
   for (const message of history) {
@@ -296,7 +297,10 @@ const toModelMessages = (
           (part): ToolResultPart => ({
             output: part.isError
               ? {type: "error-text", value: String(part.output)}
-              : {type: "json", value: (part.output ?? null) as JSONValue},
+              : (tools?.get(part.toolName)?.toModelOutput?.(part.output) ?? {
+                  type: "json",
+                  value: (part.output ?? null) as JSONValue,
+                }),
             toolCallId: part.toolCallId,
             toolName: part.toolName,
             type: "tool-result",
@@ -952,14 +956,15 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       .sort({seq: -1})
       .limit(1);
     const dynamicTools = await conversationToolsOf(conversation);
-    const tools = buildToolSet(resolveTools(agent, extensions, dynamicTools), [
+    const resolvedTools = resolveTools(agent, extensions, dynamicTools);
+    const tools = buildToolSet(resolvedTools, [
       ...conversation.agent.tools,
       ...dynamicTools.map((dynamic) => dynamic.name),
     ]);
     const steering = await pendingSteering({conversation, models});
     // Steering messages join this request after the stored transcript; the commit stores them.
     const transcript = [
-      ...toModelMessages(boundary ? [boundary, ...history] : history),
+      ...toModelMessages(boundary ? [boundary, ...history] : history, resolvedTools),
       ...steering.entries.map(
         (entry): ModelMessage => ({content: String(entry.content ?? ""), role: "user"})
       ),
@@ -1069,7 +1074,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
             };
           }
         },
-        context: {conversationId: String(conversationId)},
+        context: {
+          conversationId: String(conversationId),
+          ...(conversation.requiresApiKey ? {requiresApiKey: true} : {}),
+        },
         models: [conversation.agent.model, ...(conversation.agent.fallbackModels ?? [])],
         random: context.random,
         resolveModel,

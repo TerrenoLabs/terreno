@@ -308,6 +308,26 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
   });
 
+  it("ends with done when the client was cut after the last event of a finished turn", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 2, hold});
+    const harness = await openHarness({model});
+    const served = await serve(buildApp({harness, model}));
+    const agent = await authAsUser(served.url, "notAdmin");
+    const first = await read(startPrompt(agent, "hi"));
+    const historyId = historyIdOf(first.frames);
+
+    // The turn's terminal frames carry the id of its `turnFinished` event.
+    const resumed = await read(
+      agent.get(`/gpt/histories/${historyId}/stream`).set("Last-Event-ID", lastId(first.frames))
+    );
+
+    expect(resumed.status).toBe(200);
+    expect(Object.keys(resumed.frames.at(-1)?.data ?? {})).toContain("done");
+    expect(textOf(resumed.frames)).toBe("");
+  });
+
   it("resumes on a second app with Last-Event-ID and sends the rest of the reply exactly once", async () => {
     const hold = gate();
     hungGates.push(hold);
@@ -622,5 +642,28 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(fromStart.frames.filter((frame) => "text" in frame.data)).toHaveLength(1);
     expect(textOf(fromStart.frames)).toBe(stored.text as string);
     expect(textOf(noParams.frames)).toBe(stored.text as string);
+  });
+
+  it("finishes the blocks reply on resume when the sender disconnected before the turn ended", async () => {
+    const hold = gate();
+    hungGates.push(hold);
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model, uiBlocks: true});
+    const owner = await authAsUser(app, "notAdmin");
+    const first = await read(startPrompt(owner, "hi"), (frames) =>
+      frames.some((frame) => "started" in frame.data)
+    );
+    const historyId = historyIdOf(first.frames);
+    await pause(100);
+
+    const resumed = read(owner.get(`/gpt/histories/${historyId}/stream`));
+    await pause(100);
+    hold.release();
+    const rest = await resumed;
+
+    expect(Object.keys(rest.frames.at(-1)?.data ?? {})).toContain("done");
+    const [row] = await assistantRows(historyId);
+    expect(row.text).toContain("Block validation errors");
   });
 });

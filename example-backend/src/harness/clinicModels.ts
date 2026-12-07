@@ -56,6 +56,16 @@ export const resolveExampleModel: HarnessModelResolver = (ref, context): Languag
     if (heldKey) {
       return createModelFromKey(heldKey, ref.modelId);
     }
+    // A chat that was started with a key never falls back to server credentials or the demo
+    // agent: a runner that does not hold the key fails the turn so the client sends it again.
+    if (context?.requiresApiKey) {
+      throw new APIError({
+        code: "per-request-api-key-missing",
+        detail: "This chat was started with an API key that this server instance no longer holds",
+        status: 400,
+        title: "Send the API key again",
+      });
+    }
     const model = createServerModel(ref.modelId);
     if (model) {
       return model;

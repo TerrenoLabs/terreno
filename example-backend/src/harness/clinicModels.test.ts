@@ -60,4 +60,17 @@ describe("clinic summarizer models", () => {
       "demo/chat-demo"
     );
   });
+
+  it("fails a chat started with a per-request key when this process does not hold it", () => {
+    process.env.GEMINI_API_KEY = "server-key";
+    let thrown: unknown;
+    try {
+      resolveExampleModel(CLINIC_SERVER_MODEL, {conversationId: "c1", requiresApiKey: true});
+    } catch (error) {
+      thrown = error;
+    }
+    expect((thrown as {code?: string}).code).toBe("per-request-api-key-missing");
+    // Without the flag, the server model still answers.
+    expect(resolveExampleModel(CLINIC_SERVER_MODEL, {conversationId: "c1"})).toBeDefined();
+  });
 });

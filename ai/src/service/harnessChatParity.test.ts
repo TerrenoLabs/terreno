@@ -638,6 +638,21 @@ describe("/gpt/prompt per-request API key on the harness engine", () => {
     expect(createModelFn.mock.calls.map((call) => call[0])).toContain(API_KEY);
   });
 
+  it("marks the conversation as needing a key without storing the key", async () => {
+    const model = createScriptedModel({steps: [textStep("Keyed reply")]});
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(
+      keyOnlyApp({createModelFn: modelFactory(model), harness, model}),
+      "notAdmin"
+    );
+
+    await post(agent, {prompt: "Hi"}, {"x-ai-api-key": API_KEY});
+
+    const stored = await registerHarnessConversation().findOne({});
+    expect(stored?.requiresApiKey).toBe(true);
+    expect(JSON.stringify(stored)).not.toContain(API_KEY);
+  });
+
   it("never writes the key to Mongo, logs or spans", async () => {
     const model = createScriptedModel({
       steps: [toolCallStep(PLAN_ASK_CALL), textStep("Thanks.")],

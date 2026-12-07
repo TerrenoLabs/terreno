@@ -27,7 +27,8 @@ import {
   type HarnessTraceOptions,
 } from "../types/harness";
 import type {AIService} from "./aiService";
-import {resolveAskKinds} from "./asks";
+import {resolveAskFiles} from "./askFiles";
+import {resolveAskKinds, resolveMaxFileSizeBytes} from "./asks";
 import {
   type AskAnswer,
   type BlockCallbackNames,
@@ -161,6 +162,27 @@ const adoptRegistryAgent = async ({
 };
 
 /** Records the history on a conversation that predates `historyId`, once. */
+/**
+ * A history's `conversationId` is server-made, but a row written before that rule, or by a host
+ * script, could point at a conversation that is not the caller's. Refuse it as not found.
+ */
+const assertConversationBelongsTo = async ({
+  conversationId,
+  historyId,
+  userId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<void> => {
+  const record = await registerHarnessConversation().findOneOrNone({_id: conversationId});
+  const ownerMismatch = Boolean(userId && record?.userId && !record.userId.equals(userId));
+  const linkMismatch = Boolean(record?.historyId && !record.historyId.equals(historyId));
+  if (!record || ownerMismatch || linkMismatch) {
+    throw new APIError({status: 404, title: "Conversation not found"});
+  }
+};
+
 export const linkHistory = async ({
   conversationId,
   historyId,
@@ -248,6 +270,11 @@ const resolveChat = async ({
     | mongoose.Types.ObjectId
     | undefined;
   if (existing && existingConversationId) {
+    await assertConversationBelongsTo({
+      conversationId: existingConversationId,
+      historyId: existing._id,
+      userId,
+    });
     await adoptRegistryAgent({conversationId: existingConversationId, harness});
     await linkHistory({conversationId: existingConversationId, historyId: existing._id});
     return {
@@ -626,6 +653,34 @@ const storeReplyText = async ({
   await GptHistory.updateOne({_id: historyId}, {$set: {[`prompts.${index}.text`]: stored}});
 };
 
+/**
+ * Finishes a reply on any stream that sees its turn end: validates it as a blocks document and
+ * rewrites the stored row. It is idempotent (a stored row no longer matches the raw reply), so
+ * when the stream that started the turn is gone, the stream that resumes it does the work and
+ * the history never keeps unsanitized block text.
+ */
+export const finalizeStoredReply = async ({
+  aiService,
+  historyId,
+  options,
+  reply,
+}: {
+  aiService: AIService | undefined;
+  historyId: mongoose.Types.ObjectId;
+  options: GptRouteOptions;
+  reply: string;
+}): Promise<FinalizedReply> => {
+  const uiBlocks = resolveUiBlocks(options.uiBlocks);
+  const finalized = await finalizeReply({
+    aiService,
+    callbackNames: blockCallbackNames(uiBlocks),
+    reply,
+    uiBlocks,
+  });
+  await storeReplyText({historyId, reply, stored: finalized.stored});
+  return finalized;
+};
+
 /** What a turn adds to its harness start: the prompt versions and the trace fields. */
 type TurnSetupOptions = Pick<TurnSetup, "prompts" | "trace">;
 
@@ -634,6 +689,45 @@ interface ResumedTurn {
   frames: ChatTurnEvent[];
   turn: Awaited<ReturnType<HarnessConversationHandle["answerClientTool"]>>;
 }
+
+/**
+ * An accepted `files` answer goes through the same checks as on the legacy engine: every `fileId`
+ * must be an upload of the caller, and each file must fit the byte cap and match its type. The
+ * conversation then stores each file as a data URL of the checked bytes, which `ask_files`
+ * replays to the model; a `fileId` alone would reach the model as a name it cannot open.
+ */
+const checkedFilesAnswer = async ({
+  answer,
+  ask,
+  options,
+  userId,
+}: {
+  answer: AskResponse;
+  ask: HarnessAsk;
+  options: GptRouteOptions;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<AskResponse> => {
+  if (ask.kind !== "files" || answer.action !== "accept") {
+    return answer;
+  }
+  const files = await resolveAskFiles({
+    fileStorageService: options.fileStorageService,
+    files: (answer.content as {files: Parameters<typeof resolveAskFiles>[0]["files"]}).files,
+    maxFileSizeBytes: resolveMaxFileSizeBytes(options.asks),
+    userId,
+  });
+  return {
+    action: "accept",
+    content: {
+      files: files.map(({bytes, fileId, filename, mimeType}) => ({
+        ...(fileId === undefined ? {} : {fileId}),
+        filename,
+        mimeType,
+        url: `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`,
+      })),
+    },
+  };
+};
 
 /**
  * Resolves the client-side call the conversation waits on and starts the turn that follows:
@@ -649,6 +743,7 @@ const resumePendingCall = async ({
   prompt,
   requestId,
   turnOptions,
+  userId,
 }: {
   answer: AskAnswer | undefined;
   attachments: HarnessFilePart[];
@@ -658,6 +753,7 @@ const resumePendingCall = async ({
   prompt: string | undefined;
   requestId: string;
   turnOptions: TurnSetupOptions;
+  userId: mongoose.Types.ObjectId | undefined;
 }): Promise<ResumedTurn | undefined> => {
   const pending = await loadPendingCall(conversation.document._id);
   if (answer) {
@@ -668,7 +764,10 @@ const resumePendingCall = async ({
     }
     assertValidAnswer({ask, response: answer.response});
     const response = answer.response as AskResponse;
-    const result = toolResultOfAnswer({answer: response, pending});
+    const result = toolResultOfAnswer({
+      answer: await checkedFilesAnswer({answer: response, ask, options, userId}),
+      pending,
+    });
     const turn = await answerPendingCall({
       conversation,
       pending,
@@ -797,10 +896,16 @@ export const runHarnessChatTurn = async ({
   const requestId = req.header("x-request-id") || randomUUID();
   if (apiKey) {
     credentials.set({apiKey, conversationId: String(conversationId)});
+    // The key itself stays in this process; the flag lets a runner without it fail the turn.
+    await registerHarnessConversation().updateOne(
+      {_id: conversationId},
+      {$set: {requiresApiKey: true}}
+    );
   }
-  // Sync-enabled models are soft-deleted.
+  // Sync-enabled models are soft-deleted. A chat whose id the client minted is kept live and
+  // empty: the client retries or resumes with that id, and a soft-deleted id is a 404.
   const discardNewChat = async (): Promise<void> => {
-    if (isNew) {
+    if (isNew && !body.historyId) {
       await GptHistory.updateOne({_id: historyId}, {$set: {deleted: true}});
       await registerHarnessConversation().deleteOne({_id: conversationId});
     }
@@ -846,6 +951,7 @@ export const runHarnessChatTurn = async ({
     prompt,
     requestId,
     turnOptions,
+    userId,
   });
 
   // Headers go out before the submit, so a commit that fails ends the stream with `{error}`.

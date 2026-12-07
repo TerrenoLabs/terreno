@@ -146,6 +146,11 @@ const harnessConversationSchema = new mongoose.Schema<
         ),
       ],
     },
+    requiresApiKey: {
+      description:
+        "True when the chat was started with a per-request API key. The key is held in one process only, so a model resolver on another instance fails the turn instead of using server credentials",
+      type: Boolean,
+    },
     seq: {
       default: 0,
       description: "Highest message sequence number handed out; messages count up from 1",

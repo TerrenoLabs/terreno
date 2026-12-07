@@ -28,6 +28,7 @@ import {
 import {
   type AiTestUserDoc,
   authAsUser,
+  authAsUserWithCredentials,
   ensureTestUsers,
   historyRouterOptions,
   terrenoUserModel,
@@ -313,6 +314,58 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     expect(await ConversationModel.countDocuments({})).toBe(1);
   });
 
+  describe("conversationId is server-only", () => {
+    it("ignores a conversationId a client sets on create and update", async () => {
+      const model = createScriptedModel({steps: [textStep("victim reply")]});
+      const harness = await openHarness({model});
+      const app = buildApp({harness, model});
+      const victim = await authAsUserWithCredentials(app, OTHER_USER);
+      const victimChat = await post(victim, {prompt: "secret"});
+      const victimConversationId = String((await ConversationModel.findOne({}))?._id);
+      expect(victimChat.status).toBe(200);
+      const agent = await authAsUser(app, "notAdmin");
+
+      const created = await agent
+        .post("/gpt/histories")
+        .send({conversationId: victimConversationId, title: "Mine"});
+      const mine = await agent.post("/gpt/histories").send({title: "Mine too"});
+      await agent
+        .patch(`/gpt/histories/${mine.body.data._id}`)
+        .send({conversationId: victimConversationId, title: "Renamed"})
+        .expect(200);
+
+      expect(created.status).toBe(201);
+      expect((await GptHistory.findById(created.body.data._id))?.get("conversationId")).toBeFalsy();
+      const patched = await GptHistory.findById(mine.body.data._id);
+      expect(patched?.title).toBe("Renamed");
+      expect(patched?.get("conversationId")).toBeFalsy();
+    });
+
+    it("refuses to run a chat on a conversation that belongs to another user", async () => {
+      const model = createScriptedModel({steps: [textStep("victim reply"), textStep("never")]});
+      const harness = await openHarness({model});
+      const app = buildApp({harness, model});
+      const victim = await authAsUserWithCredentials(app, OTHER_USER);
+      await post(victim, {prompt: "secret"});
+      const victimConversation = await ConversationModel.findOne({});
+      const messagesBefore = await MessageModel.countDocuments({});
+      // A row written outside the API (or before the rule) that points at the victim's chat.
+      const planted = await GptHistory.create({
+        conversationId: victimConversation?._id,
+        prompts: [],
+        userId: ownerId,
+      });
+      const agent = await authAsUser(app, "notAdmin");
+
+      const res = await agent
+        .post("/gpt/prompt")
+        .send({historyId: planted._id.toString(), prompt: "read it"});
+
+      expectAPIError(res, {status: 404});
+      expect(await MessageModel.countDocuments({})).toBe(messagesBefore);
+    });
+  });
+
   it("writes the projection only with $push or $set on prompts.N, never a whole prompts array", async () => {
     const model = createScriptedModel({
       steps: [textStep("reply one"), textStep("reply two"), textStep("reply three")],
@@ -481,6 +534,35 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
       expect(String(history?.userId)).toBe(ownerId);
       expect(history?.get("conversationId")).toBeTruthy();
       expect(await rowsOf(historyId)).toHaveLength(2);
+    });
+
+    it("keeps the minted chat live when its first turn fails, so a retry with the same id answers", async () => {
+      const model = createScriptedModel({steps: [textStep("never saved"), textStep("retried")]});
+      let writes = 0;
+      const harness = await openHarness({
+        commitWriters: [
+          async (context: never) => {
+            writes += 1;
+            if (writes === 1) {
+              throw new Error("projection failed");
+            }
+            await projectGptHistory(context);
+          },
+        ],
+        model,
+      });
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+      const historyId = new mongoose.Types.ObjectId().toString();
+
+      const failed = await post(agent, {historyId, prompt: "hi"});
+      expect(failed.frames.at(-1)?.data).toHaveProperty("error");
+      expect((await GptHistory.findById(historyId))?.deleted).not.toBe(true);
+
+      const retried = await post(agent, {historyId, prompt: "hi again"});
+
+      expect(retried.status).toBe(200);
+      expect(retried.frames.some((frame) => "done" in frame.data)).toBe(true);
+      expect(await GptHistory.countDocuments({})).toBe(1);
     });
 
     it("starts a new chat under the id when the host builds models per request", async () => {

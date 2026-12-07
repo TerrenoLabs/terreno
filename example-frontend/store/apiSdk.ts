@@ -2420,6 +2420,7 @@ export type GetAdminMcpOauthClientsRes = {
     clientId: string;
     clientName?: string;
     clientSecretHash?: string;
+    dynamicallyRegistered?: boolean;
     grantTypes?: string[];
     redirectUris?: string[];
     responseTypes?: string[];
@@ -2483,6 +2484,7 @@ export type GetAdminMcpOauthClientsByIdRes = {
   clientId: string;
   clientName?: string;
   clientSecretHash?: string;
+  dynamicallyRegistered?: boolean;
   grantTypes?: string[];
   redirectUris?: string[];
   responseTypes?: string[];
@@ -5346,10 +5348,26 @@ export type GetHarnessConversationsRes = {
       outputSchema?: string;
       tools?: string[];
     };
+    compactionTaskId?: string;
+    historyId?: string;
+    requiresApiKey?: boolean;
+    migratedFrom?: string;
+    migratedSeq?: number;
     ownerKey?: string;
     ownership?: {
       id?: string;
       kind?: "root" | "task";
+    };
+    parent?: {
+      conversationId?: string;
+      seq?: number;
+    };
+    pendingToolCall?: {
+      input?: unknown;
+      kind?: "approval" | "client";
+      toolCallId?: string;
+      toolName?: string;
+      turnTaskId?: string;
     };
     queued?: {
       content?: unknown;
@@ -5359,6 +5377,7 @@ export type GetHarnessConversationsRes = {
     }[];
     seq?: number;
     status?: "busy" | "idle";
+    surface?: "compact" | "full";
     userId?: string;
     _id: string;
     updated: string;
@@ -5417,10 +5436,26 @@ export type GetHarnessConversationsByIdRes = {
     outputSchema?: string;
     tools?: string[];
   };
+  compactionTaskId?: string;
+  historyId?: string;
+  requiresApiKey?: boolean;
+  migratedFrom?: string;
+  migratedSeq?: number;
   ownerKey?: string;
   ownership?: {
     id?: string;
     kind?: "root" | "task";
+  };
+  parent?: {
+    conversationId?: string;
+    seq?: number;
+  };
+  pendingToolCall?: {
+    input?: unknown;
+    kind?: "approval" | "client";
+    toolCallId?: string;
+    toolName?: string;
+    turnTaskId?: string;
   };
   queued?: {
     content?: unknown;
@@ -5430,6 +5465,7 @@ export type GetHarnessConversationsByIdRes = {
   }[];
   seq?: number;
   status?: "busy" | "idle";
+  surface?: "compact" | "full";
   userId?: string;
   _id: string;
   updated: string;
@@ -5512,6 +5548,7 @@ export type GetHarnessTasksRes = {
     };
     phase: string;
     requestId?: string;
+    requestIdAliases?: string[];
     retry?: {
       backoffMs?: number;
       maxAttempts?: number;
@@ -5604,6 +5641,7 @@ export type GetHarnessTasksByIdRes = {
   };
   phase: string;
   requestId?: string;
+  requestIdAliases?: string[];
   retry?: {
     backoffMs?: number;
     maxAttempts?: number;
@@ -6307,6 +6345,36 @@ export const useLazyGetVersionCheckQuery = (
     ...options,
     providesTags: ["version"],
     toRequest: getVersionCheckRequest,
+  });
+
+export type GpthistoriesAbortArgs = {
+  id: string;
+  body: {
+    reason?: string;
+    scope?: "foreground" | "all";
+  };
+};
+
+export type GpthistoriesAbortRes = {
+  aborted: {
+    background: number;
+    foreground: boolean;
+  };
+};
+
+export const gpthistoriesAbortRequest = (arg: GpthistoriesAbortArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/gpt/histories/${encodeURIComponent(String(arg.id))}/abort`,
+});
+
+/** Abort the running turn */
+export const useGpthistoriesAbortMutation = (
+  options: UseApiMutationOptions<GpthistoriesAbortArgs, GpthistoriesAbortRes> = {}
+): UseApiMutationResult<GpthistoriesAbortArgs, GpthistoriesAbortRes> =>
+  useApiMutation<GpthistoriesAbortArgs, GpthistoriesAbortRes>(gpthistoriesAbortRequest, {
+    invalidatesTags: ["gpthistories"],
+    ...options,
   });
 
 export type GpthistoriesPendingAsksArgs = void;

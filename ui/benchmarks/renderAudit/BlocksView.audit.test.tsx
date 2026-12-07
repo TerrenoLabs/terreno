@@ -18,7 +18,10 @@ const DATASETS = {
 };
 
 const buildDocument = (): BlocksDocument =>
+  // biome-ignore assist/source/useSortedKeys: block documents require the key order v, datasets, blocks.
   ({
+    v: 1,
+    datasets: DATASETS,
     blocks: [
       {size: "md", text: "Morning plan", type: "heading"},
       {markdown: "Here is **today**.", type: "text"},
@@ -62,8 +65,6 @@ const buildDocument = (): BlocksDocument =>
         type: "actions",
       },
     ],
-    datasets: DATASETS,
-    v: 1,
   }) as unknown as BlocksDocument;
 
 const document = buildDocument();

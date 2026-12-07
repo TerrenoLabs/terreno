@@ -6,6 +6,7 @@ import {
   MarkdownEditor,
   MultiselectField,
   NumberField,
+  parseSemver,
   SelectField,
   Spinner,
   Text,
@@ -50,6 +51,7 @@ interface AnnouncementDocument {
   displayMode?: AnnouncementDisplayMode;
   audienceType?: AnnouncementAudienceType;
   acknowledgementPolicy?: AcknowledgementPolicy;
+  minAppVersion?: string | null;
   minBuildNumber?: number | null;
   requiresAcknowledgement?: boolean;
   audience?: unknown;
@@ -119,6 +121,18 @@ const parseAudienceJson = (raw: string): unknown => {
   return JSON.parse(trimmed) as unknown;
 };
 
+/** Empty clears the gate (null); anything else must be semver such as 2.4.0. */
+const parseMinAppVersion = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (!parseSemver(trimmed)) {
+    throw new Error("Minimum app version must be a semver version such as 2.4.0");
+  }
+  return trimmed;
+};
+
 const parseMinBuildNumber = (raw: string): number | null | undefined => {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -159,6 +173,7 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
   const [acknowledgementPolicy, setAcknowledgementPolicy] = useState<AcknowledgementPolicy>(
     DEFAULT_ACKNOWLEDGEMENT_POLICY
   );
+  const [minAppVersion, setMinAppVersion] = useState("");
   const [minBuildNumber, setMinBuildNumber] = useState("");
   const [audienceJson, setAudienceJson] = useState("{}");
   const [publishAt, setPublishAt] = useState("");
@@ -278,6 +293,7 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
       acknowledgementPolicyTouchedRef.current = true;
       setAcknowledgementPolicy("dismiss-only");
     }
+    setMinAppVersion(announcementData.minAppVersion ?? "");
     const loadedMinBuild = announcementData.minBuildNumber;
     setMinBuildNumber(
       typeof loadedMinBuild === "number" && loadedMinBuild > 0 ? String(loadedMinBuild) : ""
@@ -324,6 +340,7 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
     }
 
     const parsedMinBuild = parseMinBuildNumber(minBuildNumber);
+    const parsedMinAppVersion = parseMinAppVersion(minAppVersion);
 
     const payload: Record<string, unknown> = {
       acknowledgementPolicy,
@@ -338,6 +355,7 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
 
     if (isEditMode) {
       payload.expiresAt = expiresAt.trim() ? DateTime.fromISO(expiresAt).toUTC().toJSDate() : null;
+      payload.minAppVersion = parsedMinAppVersion;
       payload.minBuildNumber = parsedMinBuild;
       payload.primaryAction = primaryAction ?? null;
       payload.publishAt = publishAt.trim() ? DateTime.fromISO(publishAt).toUTC().toJSDate() : null;
@@ -345,6 +363,9 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
       payload.status = status;
       if (expiresAt.trim()) {
         payload.expiresAt = DateTime.fromISO(expiresAt).toUTC().toJSDate();
+      }
+      if (parsedMinAppVersion) {
+        payload.minAppVersion = parsedMinAppVersion;
       }
       if (parsedMinBuild != null) {
         payload.minBuildNumber = parsedMinBuild;
@@ -366,6 +387,7 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
     displayMode,
     expiresAt,
     isEditMode,
+    minAppVersion,
     minBuildNumber,
     platforms,
     primaryActionLabel,
@@ -585,6 +607,14 @@ export const AnnouncementEditor: React.FC<AnnouncementEditorProps> = ({
             testID="announcement-acknowledgement-policy-input"
             title="Acknowledgement policy"
             value={acknowledgementPolicy}
+          />
+          <TextField
+            helperText="Release notes stay hidden until the user's app reports this version or later (e.g. 2.4.0). Apps that report no version never see it."
+            onChange={setMinAppVersion}
+            placeholder="2.4.0"
+            testID="announcement-min-app-version-input"
+            title="Minimum app version (optional)"
+            value={minAppVersion}
           />
           <NumberField
             helperText="Optional minimum client build number for this announcement"

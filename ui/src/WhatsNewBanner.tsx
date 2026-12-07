@@ -8,6 +8,7 @@ import {DismissButton} from "./DismissButton";
 import {Heading} from "./Heading";
 import {MarkdownView} from "./MarkdownView";
 import {Modal} from "./Modal";
+import {compareSemver, parseSemver} from "./semverCompare";
 import {Text} from "./Text";
 import {useStoredState} from "./useStoredState";
 
@@ -40,6 +41,12 @@ export interface WhatsNewBannerProps {
   /** Releases ordered newest first. The first entry is the current release. */
   releases: WhatsNewRelease[];
   /**
+   * Semver of the running app, for example `Constants.expoConfig?.version`. When set, releases
+   * newer than it are hidden, so notes can ship before the release reaches this app. Releases
+   * whose version is not semver are always shown. Omit it to show every release.
+   */
+  currentVersion?: string;
+  /**
    * Storage key holding the last version the viewer saw. Change it to keep separate
    * what's new histories (for example per product) on one device.
    * @default "@TerrenoUI:whatsNew:lastSeenVersion"
@@ -54,6 +61,27 @@ export interface WhatsNewBannerProps {
   onOpen?: () => void;
   testID?: string;
 }
+
+/**
+ * Returns the releases that are live in `currentVersion`: at or below it by semver. Returns every
+ * release when `currentVersion` is omitted or not semver.
+ */
+export const getLiveWhatsNewReleases = ({
+  currentVersion,
+  releases,
+}: {
+  currentVersion?: string;
+  releases: WhatsNewRelease[];
+}): WhatsNewRelease[] => {
+  const current = parseSemver(currentVersion);
+  if (!current) {
+    return releases;
+  }
+  return releases.filter((release) => {
+    const releaseVersion = parseSemver(release.version);
+    return !releaseVersion || compareSemver(releaseVersion, current) <= 0;
+  });
+};
 
 /**
  * Returns the releases newer than `lastSeenVersion`, newest first. When the viewer has never
@@ -79,7 +107,8 @@ export const getUnseenWhatsNewReleases = ({
  * it lists the notes of every release the viewer has not seen yet.
  */
 export const WhatsNewBanner: React.FC<WhatsNewBannerProps> = ({
-  releases,
+  currentVersion,
+  releases: allReleases,
   storageKey = DEFAULT_STORAGE_KEY,
   title = "What's new",
   onOpen,
@@ -89,6 +118,11 @@ export const WhatsNewBanner: React.FC<WhatsNewBannerProps> = ({
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [modalReleases, setModalReleases] = useState<WhatsNewRelease[]>([]);
   const {height: windowHeight} = useWindowDimensions();
+
+  const releases = useMemo(
+    () => getLiveWhatsNewReleases({currentVersion, releases: allReleases}),
+    [allReleases, currentVersion]
+  );
 
   const unseenReleases = useMemo(
     () => getUnseenWhatsNewReleases({lastSeenVersion, releases}),

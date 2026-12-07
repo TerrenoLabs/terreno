@@ -405,11 +405,14 @@ Steps: [Show release notes with WhatsNewBanner](../how-to/whats-new-banner.md).
 | Prop | Type | Description |
 |---|---|---|
 | `releases` | `WhatsNewRelease[]` | `{version, body, date?}` entries, newest first. `body` is Markdown |
+| `currentVersion` | `string` | Semver of the running app (`Constants.expoConfig?.version`). Releases newer than it are hidden; an equal one shows. Non-semver release versions always show. Omit to show every release |
 | `storageKey` | `string` | Device storage key for the last seen version. Default `@TerrenoUI:whatsNew:lastSeenVersion` |
 | `title` | `string` | Modal title. Default `What's new` |
 | `onOpen` | `() => void` | Called when the viewer opens the notes |
 | `testID` | `string` | Default `whats-new-banner`. Children: `-text`, `-open-button`, `-dismiss`, `-modal`, `-release-<version>` |
 
+`getLiveWhatsNewReleases({releases, currentVersion})` returns the releases at or below
+`currentVersion` (all of them when it is omitted or not semver).
 `getUnseenWhatsNewReleases({releases, lastSeenVersion})` returns the releases newer than
 `lastSeenVersion`; an unknown or missing version counts as nothing seen.
 

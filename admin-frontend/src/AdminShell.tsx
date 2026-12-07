@@ -6,12 +6,13 @@ import {
   Spinner,
   Text,
   type TextColor,
+  useStableCallback,
   useStoredState,
   useTheme,
 } from "@terreno/ui";
 import type {Href} from "expo-router";
 import {router, usePathname} from "expo-router";
-import React, {useCallback, useEffect, useState} from "react";
+import React, {memo, useCallback, useEffect, useMemo, useState} from "react";
 import {Pressable, useWindowDimensions} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {type AdminBreadcrumbSegment, AdminBreadcrumbs} from "./AdminBreadcrumbs";
@@ -233,7 +234,54 @@ const joinRoute = (routeBase: string, path: string): string => {
   return `${prefix}${normalized}`;
 };
 
-const AdminShellSidebarNav: React.FC<AdminShellSidebarNavProps> = ({
+const DEFAULT_PLATFORM_TOOLS: NonNullable<AdminConfigResponse["platformTools"]> = {
+  configuration: true,
+  roles: true,
+  scripts: true,
+  version: true,
+};
+
+const NO_SCRIPTS: {name: string}[] = [];
+
+interface AdminShellNavData {
+  jobsScreen?: AdminCustomScreen;
+  platformTools: NonNullable<AdminConfigResponse["platformTools"]>;
+  scripts: {name: string}[];
+  sidebarGroups: AdminSidebarGroup[];
+  ungroupedScreens: AdminCustomScreen[];
+}
+
+/** Sidebar data derived from the admin config. */
+const buildAdminShellNavData = ({
+  config,
+  hostScreens,
+  propCustomScreens,
+}: {
+  config: AdminConfigResponse;
+  hostScreens: AdminCustomScreen[];
+  propCustomScreens?: AdminCustomScreen[];
+}): AdminShellNavData => {
+  const backendScreens = config.customScreens ?? [];
+  // Legacy `customScreens` prop entries only merge for pre-RBAC backends; frontend-only screens
+  // registered on `AdminProvider.screens` always merge, after the backend's own screens.
+  const allCustomScreens = mergeAdminCustomScreens(
+    config.platformTools ? backendScreens : [...backendScreens, ...(propCustomScreens ?? [])],
+    hostScreens
+  );
+  const {groups: sidebarGroups, ungroupedScreens} = buildAdminSidebarGroups({
+    customScreens: allCustomScreens.filter((screen) => !isJobsScreen(screen)),
+    models: config.models as AdminModelConfig[],
+  });
+  return {
+    jobsScreen: allCustomScreens.find(isJobsScreen),
+    platformTools: config.platformTools ?? DEFAULT_PLATFORM_TOOLS,
+    scripts: config.scripts ?? NO_SCRIPTS,
+    sidebarGroups,
+    ungroupedScreens,
+  };
+};
+
+const AdminShellSidebarNavComponent: React.FC<AdminShellSidebarNavProps> = ({
   collapsedSections,
   configurationPath,
   currentPath,
@@ -482,6 +530,11 @@ const AdminShellSidebarNav: React.FC<AdminShellSidebarNavProps> = ({
   );
 };
 
+// Memoized: the shell re-renders on every routed-screen and breadcrumb change, and the sidebar
+// depends only on the config, the current path, and the collapsed sections.
+const AdminShellSidebarNav = memo(AdminShellSidebarNavComponent);
+AdminShellSidebarNav.displayName = "AdminShellSidebarNav";
+
 /**
  * Admin UI v2 shell: grouped sidebar navigation, optional breadcrumbs, and main area.
  *
@@ -537,16 +590,15 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   const collapsedSections =
     toggledCollapsedSections ?? storedCollapsedSections ?? NO_COLLAPSED_SECTIONS;
 
-  const toggleSection = useCallback(
-    (sectionId: string): void => {
-      const next = collapsedSections.includes(sectionId)
-        ? collapsedSections.filter((id) => id !== sectionId)
-        : [...collapsedSections, sectionId];
-      setToggledCollapsedSections(next);
-      void setStoredCollapsedSections(next);
-    },
-    [collapsedSections, setStoredCollapsedSections]
-  );
+  // Stable so the memoized sidebar keeps its props: `useStoredState`'s setter is a new function
+  // on every render.
+  const toggleSection = useStableCallback((sectionId: string): void => {
+    const next = collapsedSections.includes(sectionId)
+      ? collapsedSections.filter((id) => id !== sectionId)
+      : [...collapsedSections, sectionId];
+    setToggledCollapsedSections(next);
+    void setStoredCollapsedSections(next);
+  });
 
   const navigate = useCallback(
     (path: string) => {
@@ -567,6 +619,13 @@ export const AdminShell: React.FC<AdminShellProps> = ({
   const openNav = useCallback((): void => {
     setIsNavOpen(true);
   }, []);
+
+  // Derived once per config so the memoized sidebar keeps its props across navigations.
+  const navData = useMemo(
+    (): AdminShellNavData | undefined =>
+      config ? buildAdminShellNavData({config, hostScreens, propCustomScreens}) : undefined,
+    [config, hostScreens, propCustomScreens]
+  );
 
   // Close the mobile drawer when the viewport returns to desktop width.
   useEffect(() => {
@@ -589,7 +648,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     );
   }
 
-  if (error || !config) {
+  if (error || !config || !navData) {
     if (isAdminPageForbiddenError(error)) {
       return (
         <Box padding={4} testID="admin-shell-forbidden">
@@ -606,25 +665,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
     );
   }
 
-  const backendScreens = config.customScreens ?? [];
-  // Legacy `customScreens` prop entries only merge for pre-RBAC backends; frontend-only screens
-  // registered on `AdminProvider.screens` always merge, after the backend's own screens.
-  const allCustomScreens = mergeAdminCustomScreens(
-    config.platformTools ? backendScreens : [...backendScreens, ...(propCustomScreens ?? [])],
-    hostScreens
-  );
-  const scripts = config.scripts ?? [];
-  const platformTools = config.platformTools ?? {
-    configuration: true,
-    roles: true,
-    scripts: true,
-    version: true,
-  };
-  const jobsScreen = allCustomScreens.find(isJobsScreen);
-  const {groups: sidebarGroups, ungroupedScreens} = buildAdminSidebarGroups({
-    customScreens: allCustomScreens.filter((screen) => !isJobsScreen(screen)),
-    models: config.models as AdminModelConfig[],
-  });
+  const {jobsScreen, platformTools, scripts, sidebarGroups, ungroupedScreens} = navData;
 
   const sidebarIsColorful = sidebarVariant === "colorful";
   const showTopBar = Boolean(headerActions) || Boolean(breadcrumbs && breadcrumbs.length > 0);

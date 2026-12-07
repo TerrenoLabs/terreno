@@ -98,6 +98,15 @@ demo/android-checks-output/
 # Vercel CLI link and build output (credential-bearing; never commit)
 .vercel
 
+# CircleCI Smarter Testing local selection state and impact data (docs/how-to/smarter-testing.md)
+.circleci/impact-*.json
+.circleci/state-*.json
+**/.circleci/impact-*.json
+**/.circleci/state-*.json
+
+# chunk local pool state
+.chunk/*-pool.json
+
 # Graphics from `bun run graphic` (example-backend)
 .graphics/
 

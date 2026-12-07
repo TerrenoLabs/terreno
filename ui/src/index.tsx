@@ -188,6 +188,7 @@ export type {
 export * from "./security/TwoFactorSettingsCard";
 export type {ParsedUserAgent, UserAgentDeviceType} from "./security/userAgent";
 export {describeUserAgent, parseUserAgent} from "./security/userAgent";
+export * from "./semverCompare";
 export {OAuthButtons} from "./signUp/OAuthButtons";
 export {PasswordRequirements} from "./signUp/PasswordRequirements";
 export {
@@ -240,6 +241,7 @@ export * from "./useAnnouncements";
 export * from "./useAppLaunchOrForeground";
 export * from "./useConsentForms";
 export * from "./useProvisionalConsent";
+export * from "./useStableCallback";
 export * from "./useStoredState";
 export * from "./useSubmitConsent";
 export * from "./WebAddressAutocomplete";

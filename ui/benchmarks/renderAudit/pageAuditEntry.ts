@@ -4,41 +4,22 @@
  */
 import {createRenderAudit, type RenderAudit} from "./renderAudit";
 
-interface SerializedRegExp {
-  flags: string;
-  source: string;
-}
-
 interface PageAuditOptions {
-  ignore?: SerializedRegExp;
+  ignore?: string;
   loadLabel?: string;
-  only?: SerializedRegExp;
+  only?: string;
 }
 
 interface AuditWindow {
   __RENDER_AUDIT__?: RenderAudit;
-  __RENDER_AUDIT_NAVIGATED__?: boolean;
   __RENDER_AUDIT_OPTIONS__?: PageAuditOptions;
 }
 
-// sessionStorage survives navigations in a tab, so a second run of this script in the same tab means the page navigated.
-const NAVIGATION_MARKER = "__renderAuditLoaded";
-
 const auditWindow = globalThis as unknown as AuditWindow;
 const options = auditWindow.__RENDER_AUDIT_OPTIONS__ ?? {};
-if (sessionStorage.getItem(NAVIGATION_MARKER) === "1") {
-  auditWindow.__RENDER_AUDIT_NAVIGATED__ = true;
-}
-sessionStorage.setItem(NAVIGATION_MARKER, "1");
-const toRegExp = (serialized?: SerializedRegExp): RegExp | undefined => {
-  if (!serialized) {
-    return undefined;
-  }
-  return new RegExp(serialized.source, serialized.flags);
-};
 const audit = createRenderAudit({
-  ignore: toRegExp(options.ignore),
-  only: toRegExp(options.only),
+  ignore: options.ignore ? new RegExp(options.ignore) : undefined,
+  only: options.only ? new RegExp(options.only) : undefined,
 });
 if (options.loadLabel) {
   audit.begin(options.loadLabel);

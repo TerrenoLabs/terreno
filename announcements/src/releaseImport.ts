@@ -2,6 +2,7 @@ import {timingSafeEqual} from "node:crypto";
 import {APIError, findOneOrNoneFor, z} from "@terreno/api";
 import type {Request} from "express";
 import {DateTime} from "luxon";
+import {isValidAppVersion} from "./appVersion";
 import {Announcement} from "./models/announcement";
 import {announcementPlatformSchema, parseAnnouncementBody} from "./requestBodies";
 import type {AnnouncementDocument, AnnouncementRelease} from "./types";
@@ -13,6 +14,10 @@ const announcementDefaultsSchema = z
     audienceType: z.enum(["staff", "patient", "all"]).optional(),
     displayMode: z.enum(["modal", "banner", "feed"]).optional(),
     expiresAt: z.string().datetime().optional(),
+    minAppVersion: z
+      .string()
+      .refine(isValidAppVersion, "minAppVersion must be a semver version such as 2.4.0")
+      .optional(),
     minBuildNumber: z.number().int().positive().optional(),
     platforms: z.array(announcementPlatformSchema).min(1).optional(),
     priority: z.number().optional(),
@@ -147,6 +152,9 @@ const applyImportedValues = ({
   announcement.body = item.body;
   announcement.displayMode = merged.displayMode ?? "feed";
   announcement.expiresAt = parseOptionalDate(merged.expiresAt);
+  // Release notes are tied to the release's semver, so they stay hidden until clients run it.
+  announcement.minAppVersion =
+    merged.minAppVersion ?? (isValidAppVersion(release.version) ? release.version : undefined);
   announcement.minBuildNumber = merged.minBuildNumber ?? release.buildNumber;
   announcement.platforms = merged.platforms ?? ["ios", "android", "web"];
   announcement.primaryAction = item.primaryAction;
@@ -173,6 +181,7 @@ const snapshotImportedValues = (announcement: AnnouncementDocument): string =>
     deleted: announcement.deleted,
     displayMode: announcement.displayMode,
     expiresAt: announcement.expiresAt,
+    minAppVersion: announcement.minAppVersion,
     minBuildNumber: announcement.minBuildNumber,
     platforms: announcement.platforms,
     primaryAction: announcement.primaryAction,

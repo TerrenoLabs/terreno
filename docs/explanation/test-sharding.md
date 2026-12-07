@@ -120,6 +120,14 @@ preload reaches only the first test file.
 While shards run, their output is held and printed one shard at a time. The runner prints a
 `[shards] still running` line once a minute so CI does not see a silent job.
 
+## Smarter Testing runs
+
+`circleci testsuite run` calls `scripts/ci/testsuite/bunAtoms.ts`, which splits the selected
+test files across `TERRENO_TEST_SHARDS` processes with Bun's `--shard` (the same count and split
+as above; a round-robin split made `api`'s `syncFrontier.test.ts` time out) and
+runs each isolated file in its own process. See
+[Smarter Testing and chunk](../how-to/smarter-testing.md).
+
 ## When a test fails only in a shard
 
 Sharding changes which files share a process. A test that passed only because an earlier

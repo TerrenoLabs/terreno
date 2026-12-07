@@ -1,6 +1,5 @@
 import {ImageManipulator, type ImageResult, SaveFormat} from "expo-image-manipulator";
 import {launchImageLibraryAsync} from "expo-image-picker";
-import {LinearGradient} from "expo-linear-gradient";
 import type React from "react";
 import {type FC, useState} from "react";
 import {Image, type ImageErrorEvent, Pressable, Text, View} from "react-native";
@@ -220,7 +219,7 @@ export const Avatar: FC<AvatarProps> = ({
             onError={handleImageError}
             source={{cache: "force-cache", uri: src}}
             style={{
-              borderColor: hasBorder ? "white" : "transparent",
+              borderColor: hasBorder ? theme.surface.base : "transparent",
               borderRadius: avatarRadius,
               borderWidth: hasBorder && status !== "imagePicker" ? avatarImageDiameter * 0.04 : 0,
               height: avatarImageDiameter,
@@ -233,7 +232,8 @@ export const Avatar: FC<AvatarProps> = ({
             style={{
               alignItems: "center",
               backgroundColor: theme.surface.secondaryDark,
-              borderColor: hasBorder && status !== "imagePicker" ? "white" : "transparent",
+              borderColor:
+                hasBorder && status !== "imagePicker" ? theme.surface.base : "transparent",
               borderRadius: avatarRadius,
               borderWidth: hasBorder && status !== "imagePicker" ? avatarImageDiameter * 0.04 : 0,
               display: "flex",
@@ -260,27 +260,21 @@ export const Avatar: FC<AvatarProps> = ({
   );
 
   if (hasBorder && status !== "imagePicker") {
-    const gradientDiameter = avatarImageDiameter * 1.1;
-    const gradientStartColor = "#FFC947";
-    const gradientEndColor = "#EA9095";
-    // Start the first color in the top left corner and end the second color in the bottom
-    // right corner.
+    const ringDiameter = avatarImageDiameter * 1.1;
 
     avatar = (
-      <LinearGradient
-        colors={[gradientStartColor, gradientEndColor]}
-        end={{x: 1, y: 1}}
-        start={{x: 0, y: 0}}
+      <View
         style={{
           alignItems: "center",
-          borderRadius: gradientDiameter / 2,
-          height: gradientDiameter,
+          backgroundColor: theme.surface.primary,
+          borderRadius: ringDiameter / 2,
+          height: ringDiameter,
           justifyContent: "center",
-          width: gradientDiameter,
+          width: ringDiameter,
         }}
       >
         {avatar}
-      </LinearGradient>
+      </View>
     );
   }
 

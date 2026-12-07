@@ -60,8 +60,8 @@ export const LoginScreenConfiguration: DemoConfiguration = {
   stories: {
     "Returning user": {
       interactions: [
-        {action: "expectText", value: "Welcome back"},
-        {action: "expectText", value: "Pick up where you left off."},
+        {action: "expectText", value: "Sign in"},
+        {action: "expectText", value: "Choose an account."},
         {action: "expectRole", name: "Continue as Ada Lovelace, GitHub", role: "button"},
       ],
       description: "Accounts on this device. Other methods stay behind Sign in another way.",
@@ -78,8 +78,8 @@ export const LoginScreenConfiguration: DemoConfiguration = {
     },
     "Sign in another way": {
       interactions: [
-        {action: "expectText", value: "Welcome back"},
-        {action: "expectText", value: "Pick up where you left off."},
+        {action: "expectText", value: "Sign in"},
+        {action: "expectText", value: "Choose an account."},
         {action: "expectRole", name: "Continue as Ada Lovelace, GitHub", role: "button"},
       ],
       description: "Returning user with the other methods expanded.",
@@ -87,8 +87,8 @@ export const LoginScreenConfiguration: DemoConfiguration = {
     },
     "Edit accounts": {
       interactions: [
-        {action: "expectText", value: "Welcome back"},
-        {action: "expectText", value: "Pick up where you left off."},
+        {action: "expectText", value: "Sign in"},
+        {action: "expectText", value: "Choose an account."},
         {
           action: "expectRole",
           name: "Remove Grace Hopper, Google, from this device",
@@ -164,8 +164,8 @@ export const LoginScreenConfiguration: DemoConfiguration = {
     },
     "Continue as": {
       interactions: [
-        {action: "expectText", value: "Welcome back"},
-        {action: "expectText", value: "Pick up where you left off."},
+        {action: "expectText", value: "Sign in"},
+        {action: "expectText", value: "Choose an account."},
         {action: "expectRole", name: "Continue as Ada Lovelace, GitHub", role: "button"},
       ],
       description: "A signed-in session and two remembered accounts, one without a remembered identity.",

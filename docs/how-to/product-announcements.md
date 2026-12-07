@@ -67,7 +67,7 @@ For release-driven batches, use an [announcement release pack](../reference/anno
 
 `AnnouncementOverview` calls `GET /announcements/overview` (through the `AdminProvider` fetch client) and shows:
 
-- Launch workflow guidance (draft → targeting → preview → publish) with a primary **Create announcement** action
+- A primary **Create announcement** action
 - Summary cards for published, drafts, impressions, acknowledgements, and CTA clicks
 - A paginated table with per-row metrics and an edit action
 - Optional quick links to the raw acknowledgement, impression, and click-event admin tables

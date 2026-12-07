@@ -582,6 +582,29 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       expect(next.frames.at(-1)).toMatchObject({done: true, historyId});
     });
 
+    it("refuses a history whose stored link points at another chat's conversation", async () => {
+      const {agent, arrived, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const running = await GptHistory.findById(historyId);
+      const other = await GptHistory.collection.insertOne({
+        conversationId: running?.get("conversationId"),
+        created: new Date(),
+        deleted: false,
+        prompts: [],
+        updated: new Date(),
+        userId: running?.get("userId"),
+      });
+
+      const refused = await agent.post(`/gpt/histories/${other.insertedId}/abort`).send({});
+      expect(refused.status).toBe(404);
+
+      // The unrelated chat's turn was not stopped.
+      release.resolve();
+      const firstResult = await first;
+      expect(firstResult.frames.at(-1)).toMatchObject({done: true});
+      expect(await assistantRows(historyId)).not.toEqual([{status: "interrupted", text: PARTIAL}]);
+    });
+
     it("defaults to the foreground scope and needs no body", async () => {
       const {agent, arrived, release} = await setup();
       const {first, historyId} = await startTurnA(agent, arrived);

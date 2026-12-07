@@ -3,6 +3,7 @@ import {logger, TerrenoApp} from "@terreno/api";
 import {askPromptSection, blocksPromptSection} from "@terreno/blocks";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import express from "express";
+import mongoose from "mongoose";
 
 import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
@@ -63,6 +64,7 @@ import {
   authAsUser,
   ensureTestUsers,
   historyRouterOptions,
+  STANDARD_AI_TEST_USERS,
   terrenoUserModel,
   UserModel,
 } from "../tests/helpers";
@@ -1724,6 +1726,66 @@ describe("/gpt/prompt asks", () => {
       expect(res.status).toBe(400);
       expect(res.body).toEqual({detail: title, requestId: expect.any(String), status: 400, title});
       expect(model.doStream).not.toHaveBeenCalled();
+    });
+
+    describe("a client-minted history id", () => {
+      const mint = (): string => new mongoose.Types.ObjectId().toString();
+
+      it("starts a new chat owned by the caller under that id", async () => {
+        const model = createScriptedModel({steps: [textStep("minted")]});
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const historyId = mint();
+
+        const res = await streamPrompt(agent, {historyId, prompt: "Hi"});
+
+        expect(res.status).toBe(200);
+        const history = await loadHistory(historyId);
+        expect(history.prompts).toHaveLength(2);
+        const owner = await UserModel.findOne({email: STANDARD_AI_TEST_USERS.notAdmin.email});
+        expect(String(history.userId)).toBe(String(owner?._id));
+      });
+
+      it("answers 403 for an id another user owns", async () => {
+        const model = createScriptedModel({steps: []});
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const admin = await UserModel.findOne({email: STANDARD_AI_TEST_USERS.admin.email});
+        const history = await GptHistory.create({prompts: [], userId: admin?._id});
+
+        const res = await agent
+          .post("/gpt/prompt")
+          .send({historyId: String(history._id), prompt: "Hi"});
+
+        expect(res.status).toBe(403);
+      });
+
+      it("answers 404 for a soft-deleted id", async () => {
+        const model = createScriptedModel({steps: []});
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const owner = await UserModel.findOne({email: STANDARD_AI_TEST_USERS.notAdmin.email});
+        const history = await GptHistory.create({deleted: true, prompts: [], userId: owner?._id});
+
+        const res = await agent
+          .post("/gpt/prompt")
+          .send({historyId: String(history._id), prompt: "Hi"});
+
+        expect(res.status).toBe(404);
+      });
+
+      it("keeps one history when two first sends race on the same id", async () => {
+        const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const historyId = mint();
+
+        const [first, second] = await Promise.all([
+          streamPrompt(agent, {historyId, prompt: "a"}),
+          streamPrompt(agent, {historyId, prompt: "b"}),
+        ]);
+
+        expect([first.status, second.status]).toEqual([200, 200]);
+        expect(
+          await GptHistory.collection.countDocuments({_id: new mongoose.Types.ObjectId(historyId)})
+        ).toBe(1);
+      });
     });
 
     it("returns 404 for an unknown history", async () => {

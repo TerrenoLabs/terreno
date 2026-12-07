@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 
 import {baseUrl as defaultBaseUrl} from "../config/baseUrl";
+import {generateObjectId} from "../mutations/entityIds";
 import type {AuthProvider} from "../types";
 import {readSseEvents} from "./sseReader";
 
@@ -459,8 +460,24 @@ export const useGptConversation = (
       setIsStreaming(true);
       let attempts = 0;
       let isDone = false;
+      // The POST failed without a response: the server may never have seen it.
+      let neverAnswered = false;
       try {
-        let response = await start(controller.signal);
+        let response: Response;
+        try {
+          response = await start(controller.signal);
+        } catch (startError) {
+          // A send cut before any response is resumed by its minted id, like a later drop.
+          if (!isCurrent()) {
+            return;
+          }
+          if (!startedWithPost || !historyIdRef.current) {
+            throw startError;
+          }
+          console.debug("Chat request failed before a response; resuming", startError);
+          neverAnswered = true;
+          response = new Response("", {status: 200});
+        }
         for (;;) {
           if (!response.ok) {
             if (response.status === 404 && !startedWithPost && attempts === 0) {
@@ -522,6 +539,15 @@ export const useGptConversation = (
                 method: "GET",
                 signal: controller.signal,
               });
+              if (response.status === 404 && neverAnswered) {
+                // The history does not exist, so the server never received the send: send it
+                // again with the same minted id.
+                neverAnswered = false;
+                response = await start(controller.signal);
+              }
+              if (response.ok) {
+                neverAnswered = false;
+              }
               break;
             } catch (fetchError) {
               if (!isCurrent()) {
@@ -561,6 +587,10 @@ export const useGptConversation = (
 
   const send = useCallback(
     async ({attachments, interrupt, prompt}: GptConversationSendInput): Promise<void> => {
+      // A new chat mints its id, so a send cut before any frame can still be resumed by it.
+      if (!historyIdRef.current) {
+        historyIdRef.current = generateObjectId();
+      }
       const body: Record<string, unknown> = {historyId: historyIdRef.current, prompt};
       if (attachments) {
         body.attachments = attachments;

@@ -237,7 +237,7 @@ Assistant replies from `/gpt/prompt` carry `streamId` and `status`: `streaming` 
 
 #### GptHistory ids
 
-`GptHistory` keeps Mongoose's default ObjectId `_id`, so 57.x histories need no migration. The server makes the id for histories created by `/gpt/prompt` and REST. A syncdb client that creates histories through `useMutate("gpt/histories")` must mint ObjectIds: pass `idFormats: {"gpt/histories": "objectId"}` to `createSyncDb` (see [syncdb client-minted ObjectIds](syncdb.md#client-minted-objectids)). A non-hex id is rejected with an `invalid_id` validation nack. History ids reach clients as 24-character hex strings; `/gpt/prompt` and `/gpt/actions` answer 400 `historyId is not valid` for anything else.
+`GptHistory` keeps Mongoose's default ObjectId `_id`, so 57.x histories need no migration. The server makes the id for histories created by `/gpt/prompt` and REST. A syncdb client that creates histories through `useMutate("gpt/histories")` must mint ObjectIds: pass `idFormats: {"gpt/histories": "objectId"}` to `createSyncDb` (see [syncdb client-minted ObjectIds](syncdb.md#client-minted-objectids)). A non-hex id is rejected with an `invalid_id` validation nack. History ids reach clients as 24-character hex strings; `/gpt/prompt` and `/gpt/actions` answer 400 `historyId is not valid` for anything else. `/gpt/prompt` accepts an unknown well-formed id as a new chat (see its `historyId` field).
 
 ### FileAttachment
 
@@ -350,7 +350,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 | Field | Type | Description |
 |-------|------|-------------|
 | `prompt` | string | The user's message. Required unless `askResponse` is sent. |
-| `historyId` | string? | Continue this conversation; omit to start one. Required with `askResponse`. |
+| `historyId` | string? | Continue this conversation; omit to start one. A well-formed 24-hex id that names no history starts a new chat under that id, owned by the caller (the client mints it, so a send cut before any frame can resume by id); two first sends with the same new id create one history. An id another user owns is 403, a soft-deleted id 404, a malformed id 400. Required with `askResponse`, which never creates a history (unknown id is 404). |
 | `askResponse` | object? | The answer to the pending ask: `{toolCallId, action, content?, reason?}`. Read only when `asks` is on. Send it instead of `prompt`, without `attachments`. See [Answer an ask](agent-ui-asks.md#answer-an-ask). |
 | `surface` | `"full"` \| `"compact"`? | Where the user reads and answers. Default `"full"`. `"compact"` is a watch or another small screen: the model gets only button-sized asks and is asked for replies of at most two short sentences. Any other value returns 400. See [Compact surface](agent-ui-asks.md#compact-surface). |
 | `systemPrompt` | string? | System prompt for this turn; project context and the registry `systemPromptName` prompt are prepended |

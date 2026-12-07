@@ -432,11 +432,18 @@ export const parseSurface = (surface: unknown): AskSurface => {
   return knownSurface;
 };
 
+/**
+ * The history a request runs in. `createIfMissing` is for `/gpt/prompt`: a well-formed id that
+ * names no history is a new chat the client minted, so it comes back as an unsaved history with
+ * that `_id` owned by the caller. A soft-deleted id stays a 404, another user's id a 403.
+ */
 export const loadHistory = async ({
+  createIfMissing = false,
   historyId,
   projectId,
   userId,
 }: {
+  createIfMissing?: boolean;
   historyId: unknown;
   projectId: unknown;
   userId: mongoose.Types.ObjectId | undefined;
@@ -451,13 +458,27 @@ export const loadHistory = async ({
   }
   const history = await GptHistory.findById(historyId);
   if (!history) {
-    throw new APIError({status: 404, title: "History not found"});
+    const isSoftDeleted =
+      createIfMissing && (await GptHistory.exists({_id: historyId, deleted: true}));
+    if (!createIfMissing || isSoftDeleted) {
+      throw new APIError({status: 404, title: "History not found"});
+    }
+    return new GptHistory({
+      _id: historyId,
+      prompts: [],
+      userId,
+      ...(projectId ? {projectId} : {}),
+    });
   }
   if (history.userId.toString() !== userId?.toString()) {
     throw new APIError({status: 403, title: "Not authorized to access this history"});
   }
   return history;
 };
+
+/** Whether a save failed because another request inserted the same `_id` first. */
+export const isDuplicateKeyError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && (error as {code?: unknown}).code === 11000;
 
 /** The 409 for an answer that names a tool call the conversation is not waiting on. */
 export const staleAskError = (toolCallId: string): APIError =>
@@ -720,8 +741,25 @@ const appendTurnRows = async ({
 }): Promise<{firstRowIndex: number; history: GptHistoryDocument}> => {
   if (isNewHistory) {
     history.prompts.push(...rows);
-    await history.save();
-    return {firstRowIndex: 0, history};
+    try {
+      await history.save();
+      return {firstRowIndex: 0, history};
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) {
+        throw error;
+      }
+    }
+    // A concurrent first send with the same client-minted id saved the history first, so this
+    // turn appends to it, but only when the caller owns it.
+    const appended = await GptHistory.findOneAndUpdate(
+      {_id: history._id, userId: history.userId},
+      {$push: {prompts: {$each: rows}}, $set: {updated: DateTime.now().toJSDate()}},
+      {returnDocument: "after"}
+    );
+    if (!appended) {
+      throw new APIError({status: 403, title: "Not authorized to access this history"});
+    }
+    return {firstRowIndex: appended.prompts.length - rows.length, history: appended};
   }
   if (projectId && !history.projectId) {
     await GptHistory.updateOne({_id: history._id, projectId: null}, {$set: {projectId}});
@@ -1044,7 +1082,7 @@ const startTurn = async ({
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<TurnStart> => {
   const {attachments, historyId, projectId, prompt} = body;
-  const loaded = await loadHistory({historyId, projectId, userId});
+  const loaded = await loadHistory({createIfMissing: !askAnswer, historyId, projectId, userId});
   if (loaded.conversationId) {
     throw new APIError({
       detail: "This chat runs on the durable engine; the legacy engine cannot answer it.",
@@ -1052,7 +1090,7 @@ const startTurn = async ({
       title: "history-on-durable-engine",
     });
   }
-  const isNewHistory = !historyId;
+  const isNewHistory = !historyId || loaded.isNew;
 
   if (askAnswer) {
     const history = loaded;

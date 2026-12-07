@@ -160,9 +160,11 @@ const openHarness = async ({
 
 const buildApp = ({
   harness,
+  hasCreateModelFn = false,
   model,
 }: {
   harness?: Harness;
+  hasCreateModelFn?: boolean;
   model: ScriptedModel;
 }): express.Application =>
   new TerrenoApp({
@@ -171,6 +173,7 @@ const buildApp = ({
         aiService: new AIService({model: model as unknown as LanguageModel}),
         harness,
         openApiOptions: options,
+        ...(hasCreateModelFn ? {createModelFn: () => model as unknown as LanguageModel} : {}),
       } as GptRouteOptions;
       addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
       addGptRoutes(router, chat);
@@ -289,7 +292,7 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     expect(seen).toContain("second question");
   });
 
-  it("keeps 404, 403 and 401 on the harness engine after a chat has run on it", async () => {
+  it("keeps 403 and 401 on the harness engine after a chat has run on it", async () => {
     const model = createScriptedModel({steps: [textStep("warm up")]});
     const harness = await openHarness({model});
     const app = buildApp({harness, model});
@@ -299,15 +302,11 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     const messagesBefore = await MessageModel.countDocuments({});
     const othersHistory = await GptHistory.create({prompts: [], userId: otherId});
 
-    const unknown = await agent
-      .post("/gpt/prompt")
-      .send({historyId: new mongoose.Types.ObjectId().toString(), prompt: "hi"});
     const forbidden = await agent
       .post("/gpt/prompt")
       .send({historyId: othersHistory._id.toString(), prompt: "hi"});
     const anonymous = await supertest(app).post("/gpt/prompt").send({prompt: "hi"});
 
-    expectAPIError(unknown, {status: 404});
     expectAPIError(forbidden, {status: 403});
     expectAPIError(anonymous, {status: 401});
     expect(await MessageModel.countDocuments({})).toBe(messagesBefore);
@@ -466,5 +465,93 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     expect(sequence.at(-1)).toBe("done");
     expect(sequence).toContain("error");
     expect(sequence.indexOf("error")).toBeLessThan(sequence.length - 1);
+  });
+  describe("a client-minted history id", () => {
+    it("starts a new chat owned by the caller under that id", async () => {
+      const model = createScriptedModel({steps: [textStep("minted")]});
+      const harness = await openHarness({model});
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+      const historyId = new mongoose.Types.ObjectId().toString();
+
+      const streamed = await post(agent, {historyId, prompt: "hi"});
+
+      expect(streamed.status).toBe(200);
+      expect(frameWith(streamed, "started").historyId).toBe(historyId);
+      const history = await GptHistory.findById(historyId);
+      expect(String(history?.userId)).toBe(ownerId);
+      expect(history?.get("conversationId")).toBeTruthy();
+      expect(await rowsOf(historyId)).toHaveLength(2);
+    });
+
+    it("starts a new chat under the id when the host builds models per request", async () => {
+      const model = createScriptedModel({steps: [textStep("per request")]});
+      const harness = await openHarness({model});
+      const agent = await authAsUser(
+        buildApp({harness, hasCreateModelFn: true, model}),
+        "notAdmin"
+      );
+      const historyId = new mongoose.Types.ObjectId().toString();
+
+      const streamed = await post(agent, {historyId, prompt: "hi"});
+
+      expect(streamed.status).toBe(200);
+      expect(await rowsOf(historyId)).toHaveLength(2);
+    });
+
+    it("answers 403 for an id another user owns", async () => {
+      const model = createScriptedModel({steps: []});
+      const harness = await openHarness({model});
+      const history = await GptHistory.create({prompts: [], userId: otherId});
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+      const res = await agent
+        .post("/gpt/prompt")
+        .send({historyId: String(history._id), prompt: "hi"});
+
+      expect(res.status).toBe(403);
+    });
+
+    it("answers 404 for a soft-deleted id", async () => {
+      const model = createScriptedModel({steps: []});
+      const harness = await openHarness({model});
+      const history = await GptHistory.create({deleted: true, prompts: [], userId: ownerId});
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+      const res = await agent
+        .post("/gpt/prompt")
+        .send({historyId: String(history._id), prompt: "hi"});
+
+      expect(res.status).toBe(404);
+      expect(res.body.title).toBe("History not found");
+    });
+
+    it("answers 400 for a malformed id", async () => {
+      const model = createScriptedModel({steps: []});
+      const harness = await openHarness({model});
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+      const res = await agent.post("/gpt/prompt").send({historyId: "not-hex", prompt: "hi"});
+
+      expect(res.status).toBe(400);
+      expect(res.body.title).toBe("historyId is not valid");
+    });
+
+    it("creates one history when two first sends race on the same id", async () => {
+      const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
+      const harness = await openHarness({model});
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+      const historyId = new mongoose.Types.ObjectId().toString();
+
+      const [first, second] = await Promise.all([
+        post(agent, {historyId, prompt: "a"}),
+        post(agent, {historyId, prompt: "b"}),
+      ]);
+
+      expect([first.status, second.status]).toEqual([200, 200]);
+      expect(
+        await GptHistory.collection.countDocuments({_id: new mongoose.Types.ObjectId(historyId)})
+      ).toBe(1);
+      expect(await ConversationModel.countDocuments({})).toBe(1);
+    });
   });
 });

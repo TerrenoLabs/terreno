@@ -40,6 +40,7 @@ import {
   checkBlockDocument,
   DEMO_RESPONSE,
   generateTitle,
+  isDuplicateKeyError,
   loadHistory,
   loadRegistrySystemPrompt,
   parseAskAnswer,
@@ -232,9 +233,17 @@ const resolveChat = async ({
   if (!harness) {
     throw new APIError({status: 500, title: "No harness is configured"});
   }
-  const existing = body.historyId
-    ? await loadHistory({historyId: body.historyId, projectId: body.projectId, userId})
+  const loaded = body.historyId
+    ? await loadHistory({
+        createIfMissing: true,
+        historyId: body.historyId,
+        projectId: body.projectId,
+        userId,
+      })
     : undefined;
+  // An unsaved history is a new chat whose id the client minted.
+  const mintedId = loaded?.isNew ? loaded._id : undefined;
+  const existing = loaded?.isNew ? undefined : loaded;
   const existingConversationId = existing?.get("conversationId") as
     | mongoose.Types.ObjectId
     | undefined;
@@ -268,7 +277,7 @@ const resolveChat = async ({
   }
   const modelId = typeof body.model === "string" && body.model ? body.model : undefined;
   // The conversation stores the history id, so tools resolve the chat without a lookup.
-  const newHistoryId = existing?._id ?? new mongoose.Types.ObjectId();
+  const newHistoryId = existing?._id ?? mintedId ?? new mongoose.Types.ObjectId();
   const conversation = await harness.createConversation({
     agent,
     historyId: newHistoryId,
@@ -279,14 +288,24 @@ const resolveChat = async ({
     await GptHistory.updateOne({_id: existing._id}, {$set: {conversationId: conversation.id}});
     return {conversation, historyId: existing._id, isNew: false};
   }
-  const created = await GptHistory.create({
-    _id: newHistoryId,
-    conversationId: conversation.id,
-    prompts: [],
-    userId,
-    ...(typeof body.projectId === "string" && body.projectId ? {projectId: body.projectId} : {}),
-  });
-  return {conversation, historyId: created._id, isNew: true};
+  try {
+    const created = await GptHistory.create({
+      _id: newHistoryId,
+      conversationId: conversation.id,
+      prompts: [],
+      userId,
+      ...(typeof body.projectId === "string" && body.projectId ? {projectId: body.projectId} : {}),
+    });
+    return {conversation, historyId: created._id, isNew: true};
+  } catch (error) {
+    if (!mintedId || !isDuplicateKeyError(error)) {
+      throw error;
+    }
+  }
+  // A concurrent first send with the same minted id created the history first: drop this
+  // request's conversation and join that one.
+  await registerHarnessConversation().deleteOne({_id: conversation.id});
+  return resolveChat({body, options, userId});
 };
 
 const hasAttachments = (body: Record<string, unknown>): boolean =>
@@ -444,7 +463,13 @@ const heldApiKey = async ({
   if (!options.createModelFn || !body.historyId) {
     return {hasConversation: false};
   }
-  const history = await loadHistory({historyId: body.historyId, projectId: undefined, userId});
+  // An unknown id is a chat the client minted; `resolveChat` creates it.
+  const history = await loadHistory({
+    createIfMissing: body.askResponse === undefined,
+    historyId: body.historyId,
+    projectId: undefined,
+    userId,
+  });
   const conversationId = history.get("conversationId") as mongoose.Types.ObjectId | undefined;
   if (!conversationId) {
     return {hasConversation: false};

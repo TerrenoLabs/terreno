@@ -594,12 +594,16 @@ describe("AI Routes", () => {
       expect(JSON.stringify(res.body)).toContain("authorized");
     });
 
-    it("returns an error body for unknown historyId", async () => {
+    it("starts a new chat under an unknown historyId the client minted", async () => {
       const agent = await authAsUser(app, "notAdmin");
-      const fakeId = new mongoose.Types.ObjectId().toString();
-      const res = await agent.post("/gpt/prompt").send({historyId: fakeId, prompt: "Hi"});
-      expect(res.status).toBeGreaterThanOrEqual(400);
-      expect(JSON.stringify(res.body)).toContain("not found".toLowerCase());
+      const mintedId = new mongoose.Types.ObjectId().toString();
+      const res = await agent
+        .post("/gpt/prompt")
+        .send({historyId: mintedId, prompt: "Hi"})
+        .buffer(true)
+        .parse(sseCollect);
+      expect(res.status).toBe(200);
+      expect(await GptHistory.findById(mintedId)).toBeTruthy();
     });
 
     it("continues an existing history", async () => {

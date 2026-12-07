@@ -65,7 +65,7 @@ export const historyRouterOptions = (
 ): Partial<ModelRouterOptions<GptHistoryDocument>> =>
   options as Partial<ModelRouterOptions<GptHistoryDocument>>;
 
-const STANDARD_AI_TEST_USERS = {
+export const STANDARD_AI_TEST_USERS = {
   admin: {admin: true, email: "admin@example.com", name: "Admin", password: "securePassword"},
   notAdmin: {admin: false, email: "notAdmin@example.com", name: "User", password: "password"},
 } as const;

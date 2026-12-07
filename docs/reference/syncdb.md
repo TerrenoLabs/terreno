@@ -507,7 +507,7 @@ One durable GPT chat over `POST /gpt/prompt` and `GET /gpt/histories/:id/stream`
 `x-terreno-chat-view: 1` and the session token from `authProvider`. Returns
 `{view, isStreaming, error, send, abort, answerAsk, reconnect}`.
 
-- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body.
+- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`; if that answers 404 (the server never saw the send) the hook sends the prompt again with the same id.
 - `abort({scope?})` posts to `/gpt/histories/:id/abort`; `answerAsk(response)` posts `askResponse`.
 - `view` comes from `{view}` frames. Against a server that sends none (the legacy engine), the
   hook builds it from `text`, `toolCall`, `toolResult`, `interrupted`, and `done` frames.

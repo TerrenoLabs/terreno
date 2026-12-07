@@ -108,8 +108,10 @@ const authProvider: AuthProvider = {
   onAuthChange: () => () => {},
 };
 
-const renderConversation = (historyId: string | undefined = "h1") =>
-  renderHook(() => useGptConversation({authProvider, baseUrl: BASE_URL, historyId}));
+const renderConversation = (...args: [historyId?: string | undefined]) => {
+  const historyId = args.length === 0 ? "h1" : args[0];
+  return renderHook(() => useGptConversation({authProvider, baseUrl: BASE_URL, historyId}));
+};
 
 describe("useGptConversation", () => {
   beforeEach(installFetch);
@@ -302,6 +304,56 @@ describe("useGptConversation", () => {
     expect(result.current.view?.messages.at(-1)?.text).toBe("Split");
     expect(result.current.error).toBeUndefined();
   });
+
+  it("mints the chat id for a new chat and resumes by it when the first send is cut", async () => {
+    const resumed = fixedStream([frame({text: "hi"}, 1), frame({done: true}, 2)]);
+    responses.push(
+      {
+        get response(): Response {
+          return Promise.reject(new TypeError("Network request failed")) as unknown as Response;
+        },
+      },
+      resumed
+    );
+    const {result} = renderConversation(undefined);
+
+    await act(async () => {
+      void result.current.send({prompt: "hello"});
+    });
+
+    await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+    const mintedId = calls[0].body?.historyId;
+    expect(String(mintedId)).toMatch(/^[0-9a-f]{24}$/);
+    expect(calls[1].method).toBe("GET");
+    expect(calls[1].url).toContain(`/gpt/histories/${mintedId}/stream`);
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(result.current.error).toBeUndefined();
+  }, 8000);
+
+  it("sends the first message again when the history does not exist yet on resume", async () => {
+    const answered = fixedStream([frame({done: true}, 1)]);
+    responses.push(
+      {
+        get response(): Response {
+          return Promise.reject(new TypeError("Network request failed")) as unknown as Response;
+        },
+      },
+      jsonResponse(404, {title: "History not found"}),
+      answered
+    );
+    const {result} = renderConversation(undefined);
+
+    await act(async () => {
+      void result.current.send({prompt: "hello"});
+    });
+
+    await waitFor(() => expect(calls).toHaveLength(3), {timeout: 4000});
+    expect(calls[1].method).toBe("GET");
+    expect(calls[2].method).toBe("POST");
+    expect(calls[2].body?.historyId).toBe(calls[0].body?.historyId);
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(result.current.error).toBeUndefined();
+  }, 8000);
 
   it("reconnects with Last-Event-ID after the stream drops before done", async () => {
     const first = openStream();

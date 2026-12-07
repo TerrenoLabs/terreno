@@ -2274,6 +2274,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "format": "date-time",
                             "type": "string",
                           },
+                          "minAppVersion": {
+                            "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
+                            "type": "string",
+                          },
                           "minBuildNumber": {
                             "description": "Optional minimum client build number. Hidden from pending, feed, and help when query version is a finite integer below this value",
                             "type": "number",
@@ -2513,6 +2517,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "format": "date-time",
                     "type": "string",
                   },
+                  "minAppVersion": {
+                    "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
+                    "type": "string",
+                  },
                   "minBuildNumber": {
                     "description": "Optional minimum client build number. Hidden from pending, feed, and help when query version is a finite integer below this value",
                     "type": "number",
@@ -2669,6 +2677,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "expiresAt": {
                       "description": "Optional expiry — hidden from pending/feed after this time",
                       "format": "date-time",
+                      "type": "string",
+                    },
+                    "minAppVersion": {
+                      "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
                       "type": "string",
                     },
                     "minBuildNumber": {
@@ -3061,6 +3073,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "format": "date-time",
                       "type": "string",
                     },
+                    "minAppVersion": {
+                      "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
+                      "type": "string",
+                    },
                     "minBuildNumber": {
                       "description": "Optional minimum client build number. Hidden from pending, feed, and help when query version is a finite integer below this value",
                       "type": "number",
@@ -3285,6 +3301,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "format": "date-time",
                     "type": "string",
                   },
+                  "minAppVersion": {
+                    "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
+                    "type": "string",
+                  },
                   "minBuildNumber": {
                     "description": "Optional minimum client build number. Hidden from pending, feed, and help when query version is a finite integer below this value",
                     "type": "number",
@@ -3441,6 +3461,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "expiresAt": {
                       "description": "Optional expiry — hidden from pending/feed after this time",
                       "format": "date-time",
+                      "type": "string",
+                    },
+                    "minAppVersion": {
+                      "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
                       "type": "string",
                     },
                     "minBuildNumber": {
@@ -19876,6 +19900,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "format": "date-time",
                             "type": "string",
                           },
+                          "minAppVersion": {
+                            "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
+                            "type": "string",
+                          },
                           "minBuildNumber": {
                             "description": "Optional minimum client build number. Hidden from pending, feed, and help when query version is a finite integer below this value",
                             "type": "number",
@@ -20115,6 +20143,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "format": "date-time",
                     "type": "string",
                   },
+                  "minAppVersion": {
+                    "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
+                    "type": "string",
+                  },
                   "minBuildNumber": {
                     "description": "Optional minimum client build number. Hidden from pending, feed, and help when query version is a finite integer below this value",
                     "type": "number",
@@ -20271,6 +20303,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "expiresAt": {
                       "description": "Optional expiry — hidden from pending/feed after this time",
                       "format": "date-time",
+                      "type": "string",
+                    },
+                    "minAppVersion": {
+                      "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
                       "type": "string",
                     },
                     "minBuildNumber": {
@@ -20528,6 +20564,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
             },
           },
           {
+            "description": "Client app version (semver). Announcements with a minAppVersion stay hidden until it is reached, and when it is omitted.",
+            "in": "query",
+            "name": "appVersion",
+            "required": false,
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
             "description": "Page size, 1 to 100 (default 20)",
             "in": "query",
             "name": "limit",
@@ -20738,6 +20783,9 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "format": "date-time",
                           "type": "string",
                         },
+                        "minAppVersion": {
+                          "type": "string",
+                        },
                         "minBuildNumber": {
                           "exclusiveMinimum": true,
                           "minimum": 0,
@@ -20831,6 +20879,9 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       },
                       "expiresAt": {
                         "format": "date-time",
+                        "type": "string",
+                      },
+                      "minAppVersion": {
                         "type": "string",
                       },
                       "minBuildNumber": {
@@ -21168,6 +21219,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "integer",
             },
           },
+          {
+            "description": "Client app version (semver). Announcements with a minAppVersion stay hidden until it is reached, and when it is omitted.",
+            "in": "query",
+            "name": "appVersion",
+            "required": false,
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -21445,6 +21505,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "format": "date-time",
                       "type": "string",
                     },
+                    "minAppVersion": {
+                      "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
+                      "type": "string",
+                    },
                     "minBuildNumber": {
                       "description": "Optional minimum client build number. Hidden from pending, feed, and help when query version is a finite integer below this value",
                       "type": "number",
@@ -21669,6 +21733,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "format": "date-time",
                     "type": "string",
                   },
+                  "minAppVersion": {
+                    "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
+                    "type": "string",
+                  },
                   "minBuildNumber": {
                     "description": "Optional minimum client build number. Hidden from pending, feed, and help when query version is a finite integer below this value",
                     "type": "number",
@@ -21825,6 +21893,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "expiresAt": {
                       "description": "Optional expiry — hidden from pending/feed after this time",
                       "format": "date-time",
+                      "type": "string",
+                    },
+                    "minAppVersion": {
+                      "description": "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
                       "type": "string",
                     },
                     "minBuildNumber": {
@@ -22016,6 +22088,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "type": "integer",
             },
           },
+          {
+            "description": "Client app version (semver). Announcements with a minAppVersion stay hidden until it is reached, and when it is omitted.",
+            "in": "query",
+            "name": "appVersion",
+            "required": false,
+            "schema": {
+              "type": "string",
+            },
+          },
         ],
         "responses": {
           "200": {
@@ -22127,6 +22208,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
             "required": false,
             "schema": {
               "type": "integer",
+            },
+          },
+          {
+            "description": "Client app version (semver). Announcements with a minAppVersion stay hidden until it is reached, and when it is omitted.",
+            "in": "query",
+            "name": "appVersion",
+            "required": false,
+            "schema": {
+              "type": "string",
             },
           },
         ],
@@ -22270,6 +22360,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
             "required": false,
             "schema": {
               "type": "integer",
+            },
+          },
+          {
+            "description": "Client app version (semver). Announcements with a minAppVersion stay hidden until it is reached, and when it is omitted.",
+            "in": "query",
+            "name": "appVersion",
+            "required": false,
+            "schema": {
+              "type": "string",
             },
           },
         ],

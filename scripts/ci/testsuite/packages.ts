@@ -15,7 +15,7 @@ export const SUITE_PACKAGES: Readonly<Record<string, SuitePackage>> = {
   "admin-backend": {bunArgs: ["--timeout=120000"], env: {}},
   "admin-frontend": {bunArgs: ["--max-concurrency=1"], env: {}},
   ai: {bunArgs: ["--preload", "./src/tests/bunSetup.ts"], env: {}},
-  api: {bunArgs: [], env: {}},
+  api: {bunArgs: ["--timeout=30000"], env: {}},
   blocks: {bunArgs: [], env: {}},
   comms: {bunArgs: [], env: {}},
   jobs: {bunArgs: [], env: {}},

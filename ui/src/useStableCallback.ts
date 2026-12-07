@@ -1,7 +1,4 @@
-import {useCallback, useEffect, useLayoutEffect, useRef} from "react";
-
-// Static and server renders have no DOM to commit to, and React warns when a layout effect runs there.
-const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+import {useCallback, useLayoutEffect, useRef} from "react";
 
 /**
  * Returns a function whose identity never changes but which always calls the newest
@@ -14,7 +11,7 @@ export const useStableCallback = <Args extends unknown[], Result>(
   const latestCallback = useRef(callback);
 
   // Point at the newest callback after every commit, before any event can fire.
-  useIsomorphicLayoutEffect(() => {
+  useLayoutEffect(() => {
     latestCallback.current = callback;
   });
 

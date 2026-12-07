@@ -241,6 +241,7 @@ export * from "./useAnnouncements";
 export * from "./useAppLaunchOrForeground";
 export * from "./useConsentForms";
 export * from "./useProvisionalConsent";
+export * from "./useStableCallback";
 export * from "./useStoredState";
 export * from "./useSubmitConsent";
 export * from "./WebAddressAutocomplete";

@@ -27,6 +27,11 @@ export const isSharedSuiteTestFile = (path: string): boolean => {
   if (path.startsWith("scripts/") || path.startsWith("test/src/cli/")) {
     return false;
   }
+  // Render audits sit outside each package's test root, and `performance:renders` runs every
+  // audit file in a `bun test` process of its own.
+  if (/(^|\/)benchmarks\/renderAudit\/[^/]+\.audit\.test\.tsx?$/.test(path)) {
+    return false;
+  }
   return !/(^|\/)isolated\//.test(path) && !path.includes("node_modules/");
 };
 

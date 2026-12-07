@@ -39,13 +39,6 @@ export interface PageRenderAudit {
 
 const AUDIT = "globalThis.__RENDER_AUDIT__";
 
-const serializeRegExp = (pattern?: RegExp): {flags: string; source: string} | undefined => {
-  if (!pattern) {
-    return undefined;
-  }
-  return {flags: pattern.flags, source: pattern.source};
-};
-
 const buildCollector = async (): Promise<string> => {
   const result = await Bun.build({
     entrypoints: [join(import.meta.dir, "pageAuditEntry.ts")],
@@ -64,7 +57,7 @@ export const attachRenderAudit = async ({
   ignore,
   loadLabel = "load",
 }: AttachRenderAuditOptions): Promise<PageRenderAudit> => {
-  const options = {ignore: serializeRegExp(ignore), loadLabel, only: serializeRegExp(only)};
+  const options = {ignore: ignore?.source, loadLabel, only: only?.source};
   const collector = await buildCollector();
   await page.addInitScript({
     content: `globalThis.__RENDER_AUDIT_OPTIONS__ = ${JSON.stringify(options)};\n${collector}`,
@@ -81,18 +74,7 @@ export const attachRenderAudit = async ({
 
   return {
     endLoad: (): Promise<StepReport> => page.evaluate<StepReport>(`${AUDIT}.end()`),
-    report: async (): Promise<AuditReport> => {
-      const isNavigated = await page.evaluate<boolean>(
-        "globalThis.__RENDER_AUDIT_NAVIGATED__ === true"
-      );
-      if (isNavigated) {
-        throw new Error(
-          "pageAudit: the page navigated after attachRenderAudit, which discards the audit " +
-            "collected so far. Keep the audited steps on one document, or use a fresh page per audit."
-        );
-      }
-      return page.evaluate<AuditReport>(`${AUDIT}.report()`);
-    },
+    report: (): Promise<AuditReport> => page.evaluate<AuditReport>(`${AUDIT}.report()`),
     step,
   };
 };

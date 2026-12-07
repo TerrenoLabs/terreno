@@ -529,6 +529,40 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(userRows.map((row) => row.text)).toEqual([FIRST_PROMPT, SECOND_PROMPT]);
   });
 
+  it("keeps a queued prompt's own settings and attachment until it starts, leaving the running turn alone", async () => {
+    const {agent, arrived, model, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const before = await ConversationModel.findExactlyOne({historyId});
+
+    const queued = postPrompt(agent, {
+      attachments: [{mimeType: "image/png", type: "image", url: "https://images.test/pic.png"}],
+      historyId,
+      prompt: SECOND_PROMPT,
+      surface: "compact",
+      systemPrompt: "QUEUED-ONLY-INSTRUCTIONS",
+    });
+    await pause(300);
+    const during = await ConversationModel.findExactlyOne({historyId});
+    expect(during.agent.instructions).toBe(before.agent.instructions);
+    expect(during.surface).toBe(before.surface);
+    expect(during.queued).toHaveLength(1);
+    expect(model.doStream.mock.calls).toHaveLength(1);
+
+    release.resolve();
+    const [, secondResult] = await Promise.all([first, queued]);
+
+    expect(secondResult.status).toBe(200);
+    expect(secondResult.frames.at(-1)).toMatchObject({done: true});
+    const after = await ConversationModel.findExactlyOne({historyId});
+    expect(after.surface).toBe("compact");
+    expect(after.agent.instructions).toContain("QUEUED-ONLY-INSTRUCTIONS");
+    const userMessages = await MessageModel.find({conversationId: after._id, role: "user"})
+      .sort({seq: 1})
+      .lean();
+    expect(JSON.stringify(userMessages[1]?.parts)).toContain("https://images.test/pic.png");
+    expect(JSON.stringify(userMessages[0]?.parts)).not.toContain("https://images.test/pic.png");
+  });
+
   describe("POST /gpt/histories/:id/abort", () => {
     it("aborts the foreground turn: {interrupted}, {done}, and the next prompt works", async () => {
       const {agent, arrived, release} = await setup();

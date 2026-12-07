@@ -132,6 +132,8 @@ export const createFindPhotosTool = (): Record<string, Tool> => ({
 interface TodoStatsResult {
   datasetId: string | null;
   rowCount: number;
+  /** Open plus done todos of the signed-in user. */
+  total?: number;
 }
 
 const columns = [
@@ -177,7 +179,7 @@ export const createTodoStatsTool = ({
         ],
         userId,
       });
-      return {datasetId: registered.datasetId, rowCount: registered.rowCount};
+      return {datasetId: registered.datasetId, rowCount: registered.rowCount, total: open + done};
     },
     inputSchema: zodSchema(z.object({}).strict()),
   }),

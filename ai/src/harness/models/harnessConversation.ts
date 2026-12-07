@@ -129,12 +129,29 @@ const harnessConversationSchema = new mongoose.Schema<
       type: [
         new mongoose.Schema(
           {
+            attachments: {
+              description: "Images and files that join the queued user message",
+              type: [mongoose.Schema.Types.Mixed],
+            },
             content: {
               description: "Submitted user content",
               type: mongoose.Schema.Types.Mixed,
             },
+            prompts: {
+              description: "Prompt versions the queued turn uses, applied when it starts",
+              type: [mongoose.Schema.Types.Mixed],
+            },
             requestId: {description: "Caller idempotency key of the submission", type: String},
+            settings: {
+              description:
+                "Per-turn instructions and chat surface, written to the conversation when the queued turn starts",
+              type: mongoose.Schema.Types.Mixed,
+            },
             submittedAt: {description: "When the submission arrived", type: Date},
+            trace: {
+              description: "Trace fields of the queued turn, applied when it starts",
+              type: mongoose.Schema.Types.Mixed,
+            },
             whenBusy: {
               description:
                 "queue: run as its own turn later; steer: join the active turn's next model request",

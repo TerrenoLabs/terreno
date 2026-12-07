@@ -999,9 +999,13 @@ export type HarnessWhenBusy = (typeof HARNESS_WHEN_BUSY)[keyof typeof HARNESS_WH
 
 /** A submission waiting on a conversation: queued for a later turn, or steering the active one. */
 export interface HarnessQueuedSubmission {
+  attachments?: unknown[];
   content?: unknown;
+  prompts?: unknown[];
   requestId?: string;
+  settings?: unknown;
   submittedAt?: Date;
+  trace?: unknown;
   whenBusy?: HarnessWhenBusy;
 }
 
@@ -1102,6 +1106,14 @@ export interface HarnessTurnResult {
   text: string;
 }
 
+/** Per-turn conversation settings, written when the turn claims the conversation. */
+export interface HarnessTurnSettings {
+  /** The agent instructions this turn runs with. */
+  instructions?: string;
+  /** Chat surface of the turn. */
+  surface?: string;
+}
+
 export interface HarnessSubmitOptions {
   /** Images and files that join the user message beside its text (`submit` only). */
   attachments?: HarnessFilePart[];
@@ -1110,6 +1122,8 @@ export interface HarnessSubmitOptions {
   prompts?: HarnessPromptRef[];
   /** Idempotency key: a repeated submit returns the turn task it started. */
   requestId: string;
+  /** Instructions and surface written to the conversation when this turn starts, never before. */
+  settings?: HarnessTurnSettings;
   /** Fields written onto the turn's `ObsTrace`. */
   trace?: HarnessTraceOptions;
 }
@@ -1123,6 +1137,8 @@ export interface HarnessAnswerClientToolOptions {
   prompts?: HarnessPromptRef[];
   /** Idempotency key: a repeated answer returns the turn task it started. */
   requestId: string;
+  /** Instructions and surface written to the conversation when the resumed turn starts. */
+  settings?: HarnessTurnSettings;
   /** Fields written onto the resumed turn's `ObsTrace`. */
   trace?: HarnessTraceOptions;
   /** The tool's result; for an approval tool `{approved: boolean, reason?: string}`. */

@@ -60,8 +60,9 @@ test.describe("AI chat on the durable engine", () => {
     await createTodoAs(SECOND_USER, "Someone else's todo");
 
     await send(page, "How many todos do I have?");
-    await expect(page.getByText("Your todo stats are ready.")).toBeVisible();
-    await expect(page.getByText("Someone else's todo")).toHaveCount(0);
+    // The tool counts only this user's todos: 2, not the 3 that exist across both users.
+    await expect(page.getByText("Your todo stats are ready. You have 2 todos.")).toBeVisible();
+    await expect(page.getByText("You have 3 todos.")).toHaveCount(0);
     await clearTodosAs(SECOND_USER);
   });
 
@@ -106,10 +107,17 @@ test.describe("AI chat on the durable engine", () => {
     await send(page, "Write something slow");
     await expectReplyInFlight(page);
 
+    // Cut the live stream and wait for the client's authenticated resume request, which is
+    // what proves it reconnected instead of the original stream simply finishing.
+    const resumed = page.waitForRequest(
+      (request) =>
+        /\/gpt\/histories\/[0-9a-f]{24}\/stream/.test(request.url()) && request.method() === "GET"
+    );
     await context.setOffline(true);
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
     await context.setOffline(false);
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+    await resumed;
 
     // The same reply finishes, once: no second copy of the text and no stopped or error row.
     await expect(page.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});

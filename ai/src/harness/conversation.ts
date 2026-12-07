@@ -17,6 +17,7 @@ import type {
   HarnessSubmitResult,
   HarnessTaskDefinition,
   HarnessTaskDocument,
+  HarnessTurnSettings,
   HarnessWhenBusy,
 } from "../types/harness";
 import {
@@ -133,6 +134,12 @@ const assertSubmission = ({content, requestId}: HarnessSubmitOptions): void => {
   }
 };
 
+/** The `$set` fields that write a turn's settings onto the conversation as it claims it. */
+const settingsSet = (settings?: HarnessTurnSettings): Record<string, string> => ({
+  ...(settings?.instructions === undefined ? {} : {"agent.instructions": settings.instructions}),
+  ...(settings?.surface === undefined ? {} : {surface: settings.surface}),
+});
+
 /**
  * Start a turn for one user message: create the turn task, claim the idle conversation,
  * and insert the message, in one transaction. A direct start is fenced on an empty queue
@@ -147,6 +154,7 @@ const startTurnRecords = async ({
   isQueued,
   prompts,
   requestId,
+  settings,
   trace,
 }: {
   attachments?: HarnessFilePart[];
@@ -156,6 +164,7 @@ const startTurnRecords = async ({
   isQueued: boolean;
   prompts?: HarnessCreateTaskOptions["prompts"];
   requestId: string;
+  settings?: HarnessTurnSettings;
   trace?: HarnessCreateTaskOptions["trace"];
 }): Promise<HarnessTaskDocument> => {
   const {models, turn} = context;
@@ -181,7 +190,11 @@ const startTurnRecords = async ({
         },
         {
           $inc: {seq: 1},
-          $set: {activeTurnTaskId: task._id, status: HARNESS_CONVERSATION_STATUSES.busy},
+          $set: {
+            activeTurnTaskId: task._id,
+            status: HARNESS_CONVERSATION_STATUSES.busy,
+            ...settingsSet(settings),
+          },
           ...(isQueued ? {$pull: {queued: {requestId}}} : {}),
         },
         {returnDocument: "after", session}
@@ -235,6 +248,7 @@ const startAnswerRecords = async ({
   prompts,
   requestId,
   result,
+  settings,
   trace,
 }: {
   attachments?: HarnessFilePart[];
@@ -245,6 +259,7 @@ const startAnswerRecords = async ({
   prompts?: HarnessCreateTaskOptions["prompts"];
   requestId: string;
   result: unknown;
+  settings?: HarnessTurnSettings;
   trace?: HarnessCreateTaskOptions["trace"];
 }): Promise<HarnessTaskDocument> => {
   const {models, turn} = context;
@@ -294,7 +309,11 @@ const startAnswerRecords = async ({
           status: HARNESS_CONVERSATION_STATUSES.idle,
         },
         {
-          $set: {activeTurnTaskId: task._id, status: HARNESS_CONVERSATION_STATUSES.busy},
+          $set: {
+            activeTurnTaskId: task._id,
+            status: HARNESS_CONVERSATION_STATUSES.busy,
+            ...settingsSet(settings),
+          },
           $unset: {pendingToolCall: 1},
         },
         {returnDocument: "after", session}
@@ -382,11 +401,17 @@ export const startNextQueuedTurn = async ({
     }
     try {
       const task = await startTurnRecords({
+        attachments: (entry.attachments ?? []) as HarnessFilePart[],
         content: String(entry.content ?? ""),
         context,
         conversation,
         isQueued: true,
+        prompts: entry.prompts?.length
+          ? (entry.prompts as HarnessCreateTaskOptions["prompts"])
+          : undefined,
         requestId,
+        settings: entry.settings as HarnessTurnSettings | undefined,
+        trace: entry.trace as HarnessCreateTaskOptions["trace"],
       });
       wake();
       return task;
@@ -615,7 +640,7 @@ export class HarnessConversationHandle {
    */
   async submit(options: HarnessSubmitOptions): Promise<HarnessTaskDocument> {
     assertSubmission(options);
-    const {attachments, content, prompts, requestId, trace} = options;
+    const {attachments, content, prompts, requestId, settings, trace} = options;
     const {models, wake} = this.context;
     const conversationId = this.document._id;
     const findRepeat = (): Promise<HarnessTaskDocument | null> =>
@@ -647,6 +672,7 @@ export class HarnessConversationHandle {
           isQueued: false,
           prompts,
           requestId,
+          settings,
           trace,
         });
         wake();
@@ -672,7 +698,7 @@ export class HarnessConversationHandle {
    * turn it started. Throws a 409 when the conversation is not waiting on `toolCallId`.
    */
   async answerClientTool(options: HarnessAnswerClientToolOptions): Promise<HarnessTaskDocument> {
-    const {attachments, content, prompts, requestId, result, toolCallId, trace} = options;
+    const {attachments, content, prompts, requestId, result, settings, toolCallId, trace} = options;
     if (typeof toolCallId !== "string" || !toolCallId || !requestId?.trim()) {
       throw harnessError({
         detail: "answerClientTool requires a toolCallId and a requestId",
@@ -708,6 +734,7 @@ export class HarnessConversationHandle {
         prompts,
         requestId,
         result,
+        settings,
         trace,
       });
       wake();
@@ -730,7 +757,7 @@ export class HarnessConversationHandle {
    */
   async send(options: HarnessSendOptions): Promise<HarnessSubmitResult> {
     assertSubmission(options);
-    const {content, requestId, whenBusy} = options;
+    const {attachments, content, prompts, requestId, settings, trace, whenBusy} = options;
     if (!Object.values(HARNESS_WHEN_BUSY).includes(whenBusy)) {
       throw harnessError({
         detail: `send whenBusy must be one of ${Object.values(HARNESS_WHEN_BUSY).join(", ")}`,
@@ -748,11 +775,15 @@ export class HarnessConversationHandle {
       if (isFree && conversation.queued.length === 0) {
         try {
           const task = await startTurnRecords({
+            attachments,
             content,
             context: this.context,
             conversation,
             isQueued: false,
+            prompts,
             requestId,
+            settings,
+            trace,
           });
           wake();
           return this.result(HARNESS_SUBMIT_DISPOSITIONS.started, requestId, task._id);
@@ -764,8 +795,12 @@ export class HarnessConversationHandle {
         }
       }
       await this.enqueue({
+        attachments,
         content,
+        prompts,
         requestId,
+        settings,
+        trace,
         // Behind a backlog on an idle conversation there is no turn to steer.
         whenBusy: isFree ? HARNESS_WHEN_BUSY.queue : whenBusy,
       });
@@ -822,12 +857,20 @@ export class HarnessConversationHandle {
 
   /** Add a submission to the queue and announce it, unless its requestId is already there. */
   private async enqueue({
+    attachments,
     content,
+    prompts,
     requestId,
+    settings,
+    trace,
     whenBusy,
   }: {
+    attachments?: HarnessFilePart[];
     content: string;
+    prompts?: HarnessSubmitOptions["prompts"];
     requestId: string;
+    settings?: HarnessTurnSettings;
+    trace?: HarnessSubmitOptions["trace"];
     whenBusy: HarnessWhenBusy;
   }): Promise<void> {
     const {models} = this.context;
@@ -840,7 +883,16 @@ export class HarnessConversationHandle {
         {_id: conversationId, "queued.requestId": {$ne: requestId}},
         {
           $push: {
-            queued: {content, requestId, submittedAt: DateTime.now().toJSDate(), whenBusy},
+            queued: {
+              ...(attachments?.length ? {attachments} : {}),
+              content,
+              ...(prompts?.length ? {prompts} : {}),
+              requestId,
+              ...(settings ? {settings} : {}),
+              submittedAt: DateTime.now().toJSDate(),
+              ...(trace ? {trace} : {}),
+              whenBusy,
+            },
           },
         },
         {session}

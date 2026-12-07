@@ -167,4 +167,17 @@ describe("chat demo model", () => {
     }
     expect((failure as Error).message).toBe("Demo model request aborted");
   });
+  it("includes the todo total the tool returned in its answer", async () => {
+    const countingTool = tool({
+      execute: async () => ({datasetId: null, rowCount: 0, total: 2}),
+      inputSchema: z.object({}),
+    });
+    const result = await generateText({
+      model: createChatDemoModel(),
+      prompt: "How many todos do I have?",
+      stopWhen: ({steps}) => steps.length >= 3,
+      tools: {todoStats: countingTool},
+    });
+    expect(result.text).toBe("Your todo stats are ready. You have 2 todos.");
+  });
 });

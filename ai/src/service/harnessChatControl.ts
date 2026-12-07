@@ -322,16 +322,13 @@ export const submitOrQueue = async ({
     return String((await conversation.submit(submit))._id);
   } catch (error: unknown) {
     const isBusy = isAPIError(error) && error.code === HARNESS_ERRORS.conversationBusy.code;
-    // Only text can queue: a queued submission holds no attachments.
-    if (!isBusy || (submit.attachments?.length ?? 0) > 0) {
+    if (!isBusy) {
       throw error;
     }
   }
-  const sent = await conversation.send({
-    content: submit.content,
-    requestId: submit.requestId,
-    whenBusy: "queue",
-  });
+  // The queued entry keeps the prompt's own attachments, prompts, trace and settings; they
+  // apply when it starts, so queueing never changes the running turn.
+  const sent = await conversation.send({...submit, whenBusy: "queue"});
   if (sent.turnTaskId) {
     return sent.turnTaskId;
   }

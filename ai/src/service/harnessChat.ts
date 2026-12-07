@@ -25,6 +25,7 @@ import {
   type HarnessFilePart,
   type HarnessPromptRef,
   type HarnessTraceOptions,
+  type HarnessTurnSettings,
 } from "../types/harness";
 import type {AIService} from "./aiService";
 import {resolveAskFiles} from "./askFiles";
@@ -507,19 +508,21 @@ const heldApiKey = async ({
 interface TurnSetup {
   /** Prompt versions the turn used, for its trace. */
   prompts: HarnessPromptRef[];
+  /** Instructions and surface the turn writes to the conversation when it starts. */
+  settings: HarnessTurnSettings;
   trace: HarnessTraceOptions;
   uiBlocks: UiBlocksOptions | undefined;
 }
 
 /**
  * Builds the turn's system prompt the way the legacy engine does (request prompt, project
- * context, registry prompt, asks, blocks, compact line) and stores it as the conversation's
- * instructions, with the surface, so the harness runs the turn with it on any instance.
+ * context, registry prompt, asks, blocks, compact line) and returns it as the turn's settings
+ * (instructions and surface). The turn writes them to the conversation when it starts, so
+ * a queued prompt never changes the running turn.
  */
 const setupTurn = async ({
   aiService,
   body,
-  conversationId,
   historyId,
   options,
   settings,
@@ -527,7 +530,6 @@ const setupTurn = async ({
 }: {
   aiService: AIService;
   body: Record<string, unknown>;
-  conversationId: mongoose.Types.ObjectId;
   historyId: mongoose.Types.ObjectId;
   options: GptRouteOptions;
   settings: TurnSettings;
@@ -568,12 +570,9 @@ const setupTurn = async ({
     }) ??
     agentInstructions ??
     "";
-  await registerHarnessConversation().updateOne(
-    {_id: conversationId},
-    {$set: {"agent.instructions": instructions, surface}}
-  );
   return {
     prompts: promptRef ? [promptRef] : [],
+    settings: {instructions, surface},
     trace: {...(isSensitive ? {sensitive: true} : {}), ...(sessionId ? {sessionId} : {})},
     uiBlocks,
   };
@@ -682,7 +681,7 @@ export const finalizeStoredReply = async ({
 };
 
 /** What a turn adds to its harness start: the prompt versions and the trace fields. */
-type TurnSetupOptions = Pick<TurnSetup, "prompts" | "trace">;
+type TurnSetupOptions = Pick<TurnSetup, "prompts" | "settings" | "trace">;
 
 interface ResumedTurn {
   /** Frames that open the stream: `{askResolved}` and an approval's denied `{toolResult}`. */
@@ -925,7 +924,6 @@ export const runHarnessChatTurn = async ({
     setup = await setupTurn({
       aiService,
       body,
-      conversationId,
       historyId,
       options,
       settings,
@@ -935,7 +933,11 @@ export const runHarnessChatTurn = async ({
     await discardNewChat();
     throw error;
   }
-  const turnOptions: TurnSetupOptions = {prompts: setup.prompts, trace: setup.trace};
+  const turnOptions: TurnSetupOptions = {
+    prompts: setup.prompts,
+    settings: setup.settings,
+    trace: setup.trace,
+  };
   const callbackNames = blockCallbackNames(setup.uiBlocks);
   // With uiBlocks the reply is one document, sent after validation, so no draft is painted.
   const isHoldingText = setup.uiBlocks !== undefined;

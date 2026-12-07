@@ -57,11 +57,40 @@ const hasToolResultAfterUser = (options: DemoCallOptions): boolean => {
   return options.prompt.slice(lastUser + 1).some((message) => message.role === "tool");
 };
 
+/** The `total` the todoStats tool returned for the latest user message, when it has one. */
+const todoTotalOf = (options: DemoCallOptions): number | undefined => {
+  const lastUser = options.prompt.map((message) => message.role).lastIndexOf("user");
+  for (const message of options.prompt.slice(lastUser + 1)) {
+    if (message.role !== "tool") {
+      continue;
+    }
+    for (const part of message.content) {
+      const output = (part as {output?: {type?: string; value?: unknown}}).output;
+      const value = output?.type === "json" ? (output.value as {total?: unknown}) : undefined;
+      if (typeof value?.total === "number") {
+        return value.total;
+      }
+    }
+  }
+  return undefined;
+};
+
 const planStep = (options: DemoCallOptions): DemoStep => {
   const text = lastUserText(options);
   const tools = offeredTools(options);
   if (hasToolResultAfterUser(options)) {
-    return {kind: "text", text: text.includes("todos") ? CHAT_DEMO_TODO_REPLY : CHAT_DEMO_HELLO};
+    const total = todoTotalOf(options);
+    if (text.includes("todos")) {
+      // The count is the signed-in user's own, so a chat can show whose todos the tool read.
+      return {
+        kind: "text",
+        text:
+          total === undefined
+            ? CHAT_DEMO_TODO_REPLY
+            : `${CHAT_DEMO_TODO_REPLY} You have ${total} todos.`,
+      };
+    }
+    return {kind: "text", text: CHAT_DEMO_HELLO};
   }
   if (text.includes("slow")) {
     return {kind: "slow"};

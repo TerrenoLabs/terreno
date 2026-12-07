@@ -30,6 +30,13 @@ are listed at the end with the command to run by hand. A test in
 `scripts/ci/prepush/plan.test.ts` fails when the mapping gains a parameter that
 `prepush` neither runs nor lists.
 
+## Only the tests your change affects
+
+`chunk validate test-<package>` runs a package's tests through CircleCI Smarter Testing, which
+selects only the test files your change affects. In CI, a package job triggered only by an
+upstream package runs `circleci testsuite run "<package>"` with no coverage gate. See
+[Smarter Testing and chunk](smarter-testing.md).
+
 ## Docs code and package lists
 
 ```bash

@@ -593,10 +593,14 @@ describe("DataTable", () => {
     });
     expect(onQueryChange).not.toHaveBeenCalled();
 
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    });
-    expect(onQueryChange).toHaveBeenCalledTimes(1);
+    // Wait for the debounce instead of sleeping a fixed time: a busy CI machine fires the
+    // 250ms timer well after 300ms.
+    await waitFor(
+      () => {
+        expect(onQueryChange).toHaveBeenCalledTimes(1);
+      },
+      {timeout: 2000}
+    );
     expect(onQueryChange).toHaveBeenCalledWith({
       $or: [{name: {$options: "i", $regex: "Ali\\.\\*"}}],
     });

@@ -285,6 +285,7 @@ None — no UI change. The chat screen keeps #1781's Queue and Send now controls
 | D4 | How does a per-request API key work on the durable engine? | Memory only (2026-12-02) | T6: no secret at rest; a crash resume elsewhere asks the client to resend |
 | D5 | Build order | 3 → 4 → 5 → 6 (2026-12-02) | This phase is built second, after Phase 3 merges |
 | D6 | PR #1781 (GPT chat Queue / Send now) overlaps this phase | "Adopt #1781, replan" (2026-12-04) | The facade keeps #1781's `interrupt: true` contract; T8 rewritten; the planned GPTChat Stop task removed; this phase builds after #1781 merges, branched off Phase 3 |
+| D7 | How does a new chat recover when its first send is cut before any response? | "Client mints the chat id first" (2026-12-07) | The client mints the GptHistory ObjectId before the first `/gpt/prompt` and sends it as `historyId`; `/gpt/prompt` (both engines) accepts an unknown, well-formed `historyId` as a new chat owned by the caller, so any dropped send can resume by id. An id owned by another user stays 403; a soft-deleted id stays 404 |
 
 ## Sign-off
 

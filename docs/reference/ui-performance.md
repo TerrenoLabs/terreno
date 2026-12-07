@@ -278,6 +278,19 @@ new identity), or `parent` (nothing it reads changed). The last two are wasted r
 `preload.ts` must be the first `--preload`: React reports commits only to a devtools hook
 that exists before the renderer loads. The audits are not part of `bun run test`.
 
+### `useStableCallback`
+
+`useStableCallback(callback)` from `@terreno/ui` returns a function whose identity never
+changes but which always calls the newest `callback`. Pass it to a memoized child, or to a
+context value, so an inline handler or a mutation trigger that is new on every render does not
+re-render the child. Use it instead of a hand-written ref that is updated during render.
+
+```tsx
+const handleRemove = useStableCallback((index: number): void => {
+  onChange(items.filter((_, i) => i !== index));
+});
+```
+
 The workflow for auditing and fixing another component is the `react-performance` skill in
 [TerrenoLabs/terreno-skills](https://github.com/TerrenoLabs/terreno-skills). The collector
 scripts are copied from that skill; change them there.

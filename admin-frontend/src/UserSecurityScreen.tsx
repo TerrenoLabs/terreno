@@ -140,9 +140,6 @@ export const UserSecurityScreen: React.FC<UserSecurityScreenProps> = ({
   return (
     <AdminScreenPage
       backHref={backHref ?? `${resolvedRouteBase}/${userModelName}/${encodeURIComponent(userId)}`}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
       testID={testID}
       title="User security"
     >

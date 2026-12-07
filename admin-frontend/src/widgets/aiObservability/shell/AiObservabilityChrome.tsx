@@ -57,7 +57,8 @@ export const AiObservabilityChrome: React.FC<AiObservabilityChromeProps> = ({
     <AdminScreenPage
       backButton={false}
       backHref={backHref ?? resolvedRouteBase}
-      maxWidth="100%"
+      color="base"
+      padding={2}
       scroll
     >
       <Box gap={5} maxWidth={1240} width="100%">

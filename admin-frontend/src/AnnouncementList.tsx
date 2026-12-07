@@ -7,12 +7,12 @@ import {
   type DataTableColumn,
   type DataTableCustomComponentMap,
   IconButton,
-  Page,
   Spinner,
   Text,
 } from "@terreno/ui";
 import {DateTime} from "luxon";
 import React, {useCallback, useMemo, useState} from "react";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {resolveAdminBases} from "./types";
 import {useAdminModelApi} from "./useAdminModelApi";
 
@@ -171,9 +171,8 @@ export const AnnouncementList: React.FC<AnnouncementListProps> = ({
   const totalPages = listData ? Math.ceil(listData.total / DEFAULT_LIMIT) : 1;
 
   return (
-    <Page color="transparent" maxWidth="100%" padding={0}>
-      <Box alignItems="center" direction="row" justifyContent="between" padding={3}>
-        <Text size="lg">Announcements</Text>
+    <AdminScreenPage title="Announcements">
+      <Box alignItems="center" direction="row" justifyContent="end" padding={3}>
         {onCreateNew && (
           <Button
             onClick={onCreateNew}
@@ -207,6 +206,6 @@ export const AnnouncementList: React.FC<AnnouncementListProps> = ({
           totalPages={totalPages}
         />
       )}
-    </Page>
+    </AdminScreenPage>
   );
 };

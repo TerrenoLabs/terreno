@@ -16,7 +16,7 @@ const stubModel = (name: string, displayName: string, group?: string): AdminMode
   }) as unknown as AdminModelConfig;
 
 describe("groupAdminModelsByGroup", () => {
-  it("groups by model.group and places General last", () => {
+  it("groups by model.group and places ungrouped Models last", () => {
     const groups = groupAdminModelsByGroup([
       stubModel("A", "A", "Zebra"),
       stubModel("B", "B"),
@@ -24,7 +24,7 @@ describe("groupAdminModelsByGroup", () => {
     ]);
     assert.deepEqual(
       groups.map((g) => g.group),
-      ["Alpha", "Zebra", "General"]
+      ["Alpha", "Zebra", "Models"]
     );
     assert.deepEqual(
       groups[0]?.models.map((m) => m.name),

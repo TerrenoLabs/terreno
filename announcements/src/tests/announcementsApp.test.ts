@@ -20,13 +20,9 @@ import {AnnouncementClickEvent} from "../models/announcementClickEvent";
 import {AnnouncementImpression} from "../models/announcementImpression";
 import {importAnnouncementRelease} from "../releaseImport";
 
-const buildApp = (options?: {
-  basePath?: string;
-  defaultAcknowledgementPolicy?: "required" | "dismiss-only";
-  isStaff?: (user: unknown) => boolean;
-  matchAudience?: (user: unknown, announcement: unknown) => boolean;
-  uploadToken?: string;
-}): express.Application => {
+const buildApp = (
+  options?: ConstructorParameters<typeof AnnouncementsApp>[0]
+): express.Application => {
   const app = getBaseServer();
   setupAuth(app, UserModel as unknown as UserModelType);
   addAuthRoutes(app, UserModel as unknown as UserModelType);

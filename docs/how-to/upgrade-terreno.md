@@ -69,6 +69,16 @@ If the range includes the release that removes Langfuse, move off it before or w
 
 See [authentication](../explanation/authentication.md#turning-legacy-auth-off-legacyauth-false).
 
+## 6. Release packs gate notes on `release.version`
+
+Imported release packs now set each note's `minAppVersion` from `release.version` when it is semver. Pending, feed, and the event routes hide a gated note from clients that send no `appVersion`, an invalid one, or a lower one. This happens on the next import, including a re-import of a pack that is already published.
+
+1. Upgrade the app's `@terreno/ui` first, so clients send `appVersion` (`expo.version`).
+2. If `expo.version` does not follow the same scheme as `release.version`, set `defaults.minAppVersion` in `pack.yaml` (for example `"1.0.0"`) before re-importing.
+3. After the import, open the feed on the current app build and confirm the notes still show.
+
+See [Release packs](../reference/announcement-release-packs.md) and [Query `appVersion`](../reference/announcements.md#query-appversion).
+
 ## 6. Manual steps
 
 1. Branch from a clean tree. Confirm tests pass on HEAD so later failures are from the upgrade.

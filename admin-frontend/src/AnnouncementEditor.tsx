@@ -7,6 +7,7 @@ import {
   MultiselectField,
   NumberField,
   Page,
+  parseSemver,
   SelectField,
   Spinner,
   Text,
@@ -120,16 +121,13 @@ const parseAudienceJson = (raw: string): unknown => {
   return JSON.parse(trimmed) as unknown;
 };
 
-const SEMVER_PATTERN =
-  /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-
 /** Empty clears the gate (null); anything else must be semver such as 2.4.0. */
 const parseMinAppVersion = (raw: string): string | null => {
   const trimmed = raw.trim();
   if (!trimmed) {
     return null;
   }
-  if (!SEMVER_PATTERN.test(trimmed)) {
+  if (!parseSemver(trimmed)) {
     throw new Error("Minimum app version must be a semver version such as 2.4.0");
   }
   return trimmed;

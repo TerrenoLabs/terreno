@@ -772,11 +772,13 @@ export const useGptConversation = (
   /**
    * Runs a request, then resumes the history stream until `done`. `start` must be safe to call
    * again: a send repeats its POST with the same `x-request-id`, which the server deduplicates.
+   * `isNewChat` marks the first send of a chat whose id this client just minted.
    */
   const run = useCallback(
     async (
       start: (signal: AbortSignal, onIssued: () => void) => Promise<Response>,
-      startedWithPost: boolean
+      startedWithPost: boolean,
+      isNewChat = false
     ): Promise<void> => {
       const previousIssued = pendingRef.current?.issued;
       releasePrevious();
@@ -826,7 +828,6 @@ export const useGptConversation = (
         try {
           response = await starting;
         } catch (startError) {
-          // A send cut before any response is resumed by its minted id, like a later drop.
           if (!isCurrent()) {
             return;
           }
@@ -835,6 +836,10 @@ export const useGptConversation = (
           }
           console.debug("Chat request failed before a response; resuming", startError);
           isUnconfirmed = true;
+          // A new chat's first send resumes by its minted id, which only this send knows. On a
+          // chat that already exists, the history stream may show an earlier reply or another
+          // tab's turn, so only the same request (same `x-request-id`) can prove delivery.
+          shouldResend = !isNewChat;
           response = new Response("", {status: 200});
         }
         // A newer run or a chat switch let this one go while its request was going out.
@@ -934,6 +939,10 @@ export const useGptConversation = (
                 shouldResend = false;
                 isResumeResponse = false;
                 response = await start(controller.signal, noop);
+                // The server answered this request itself, so it has the send.
+                if (response.ok) {
+                  isUnconfirmed = false;
+                }
               } else {
                 isResumeResponse = true;
                 const extra: Record<string, string> = {};
@@ -1007,6 +1016,7 @@ export const useGptConversation = (
   const send = useCallback(
     async ({attachments, interrupt, prompt}: GptConversationSendInput): Promise<void> => {
       // A new chat mints its id, so a send cut before any frame can still be resumed by it.
+      const isNewChat = !historyIdRef.current;
       if (!historyIdRef.current) {
         historyIdRef.current = generateObjectId();
       }
@@ -1039,7 +1049,7 @@ export const useGptConversation = (
           streaming: {text: "", toolCalls: []},
         };
       });
-      await run(postPrompt(body), true);
+      await run(postPrompt(body), true, isNewChat);
     },
     [postPrompt, run]
   );

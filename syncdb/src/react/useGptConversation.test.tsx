@@ -469,6 +469,74 @@ describe("useGptConversation", () => {
     ]);
   }, 8000);
 
+  const lostRequest = (): FakeResponse => ({
+    get response(): Response {
+      return Promise.reject(new TypeError("Network request failed")) as unknown as Response;
+    },
+  });
+
+  it.each([
+    ["an earlier reply", "Earlier reply"],
+    ["another tab's newer turn", "Other tab reply"],
+  ])(
+    "sends a lost prompt on an existing chat again instead of taking %s as its reply",
+    async (_label, otherReply) => {
+      responses.push(
+        lostRequest(),
+        fixedStream([
+          frame({historyId: "h1", started: true, streamId: "s2"}),
+          frame({text: "New reply"}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderConversation();
+      await act(async () => {
+        result.current.reset("h1", {
+          messages: [
+            {text: "first", type: "user"},
+            {status: "complete", text: otherReply, type: "assistant"},
+          ],
+        });
+      });
+
+      await act(async () => {
+        void result.current.send({prompt: "second"});
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      // A resume of the history stream could show any turn; only the same request proves delivery.
+      expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+      expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(calls[1].body).toEqual(calls[0].body);
+      expect(result.current.error).toBeUndefined();
+      expect(result.current.view?.messages.map((row) => [row.type, row.text])).toEqual([
+        ["user", "first"],
+        ["assistant", otherReply],
+        ["user", "second"],
+        ["assistant", "New reply"],
+      ]);
+    },
+    8000
+  );
+
+  it("sends a lost answer again with its request id", async () => {
+    responses.push(
+      lostRequest(),
+      fixedStream([frame({askResolved: {action: "accept", toolCallId: "t1"}}), frame({done: true})])
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.answerAsk({action: "accept", toolCallId: "t1"});
+    });
+
+    await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+    expect(calls[1].method).toBe("POST");
+    expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(result.current.error).toBeUndefined();
+  }, 8000);
+
   it("sends a lost first message again with its request id when the resume shows no reply", async () => {
     responses.push(
       {

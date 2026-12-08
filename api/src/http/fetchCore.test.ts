@@ -75,6 +75,12 @@ const todoRouter = modelRouter("/todos", TodoModel, {
   },
 });
 
+// Success bodies carry the request id, as they do under TerrenoApp's Express stack.
+const withoutRequestId = (body: Record<string, unknown>): Record<string, unknown> => {
+  const {requestId: _requestId, ...rest} = body;
+  return rest;
+};
+
 describe("fetch core: modelRouter action over toFetch", () => {
   let server: ReturnType<typeof Bun.serve>;
   let baseUrl: string;
@@ -119,7 +125,9 @@ describe("fetch core: modelRouter action over toFetch", () => {
   it("completes the owner's todos and returns {data: {matched, modified}}", async () => {
     const res = await post("/todos/bulkComplete", {ids}, ownerToken);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({data: {matched: 3, modified: 2}});
+    expect(withoutRequestId((await res.json()) as Record<string, unknown>)).toEqual({
+      data: {matched: 3, modified: 2},
+    });
     expect(await TodoModel.countDocuments({completed: true})).toBe(3);
   });
 
@@ -143,7 +151,9 @@ describe("fetch core: modelRouter action over toFetch", () => {
   it("returns matched 0 and modified 0 for another user's ids", async () => {
     const res = await post("/todos/bulkComplete", {ids}, otherToken);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({data: {matched: 0, modified: 0}});
+    expect(withoutRequestId((await res.json()) as Record<string, unknown>)).toEqual({
+      data: {matched: 0, modified: 0},
+    });
     expect(await TodoModel.countDocuments({completed: true})).toBe(1);
   });
 
@@ -289,7 +299,9 @@ describe("fetch core: Better Auth session", () => {
       method: "POST",
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({data: {matched: 0, modified: 0}});
+    expect(withoutRequestId((await res.json()) as Record<string, unknown>)).toEqual({
+      data: {matched: 0, modified: 0},
+    });
     expect(seenHeaders?.get("cookie")).toContain("better-auth.session_token=abc");
   });
 

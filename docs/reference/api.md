@@ -526,6 +526,13 @@ or unknown fields run the normal update transform and `preUpdate` hook first so 
 authorization remains authoritative, then return `400` with code
 `array-operation-field-not-array` if the hook allows the request.
 
+## modelRouter over `toFetch`
+
+`toFetch(registration)` serves every modelRouter route: create, list, read, patch, delete, the
+array routes, `POST /bulk`, and the actions. Responses match Express under `TerrenoApp`, including
+`requestId` on JSON object bodies. `PUT /:id` answers 405 `put-not-supported`. `endpoints(router)`
+is Express-only.
+
 ## modelRouter bulk writes
 
 Opt a router into `POST /<route>/bulk` with `bulk`. It runs many create, update, and delete

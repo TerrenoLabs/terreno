@@ -1,6 +1,5 @@
 import express, {type NextFunction, type Request, type Response} from "express";
 import cloneDeep from "lodash/cloneDeep";
-import type mongoose from "mongoose";
 import type {Document, Model} from "mongoose";
 import type {ZodTypeAny, z} from "zod";
 
@@ -18,35 +17,28 @@ import {
 } from "./actions";
 import {enrichModelRouterOptions, type ModelRouterBuildContext} from "./adminModelRouter";
 import type {AdminConfig} from "./adminTypes";
-import {
-  type ModelRouterAuditConfig,
-  maybeRecordModelRouterAudit,
-  snapshotAuditBefore,
-} from "./audit/record";
-import {authenticateMiddleware, omitUserRolesFromWriteBody} from "./auth";
+import type {ModelRouterAuditConfig} from "./audit/record";
+import {authenticateMiddleware} from "./auth";
 import {
   assertNoBulkCollision,
-  type BulkBodyValidator,
+  buildBulkRouteDef,
+  bulkOpenApiFor,
   type ModelRouterBulkOptions,
-  registerBulkRoute,
 } from "./bulk";
 import {registerCollection, replaceCollectionOptions} from "./collectionRegistry";
-import {
-  APIError,
-  apiErrorMiddleware,
-  BadRequestError,
-  errorDetail,
-  ForbiddenError,
-  NotFoundError,
-  passthroughOrWrap,
-  passthroughOrWrapWrite,
-} from "./errors";
-import {createContext, type HookContext} from "./http/context";
-import type {RouteTable} from "./http/defineRoutes";
+import {apiErrorMiddleware} from "./errors";
+import type {HookContext} from "./http/context";
+import type {RouteDef, RouteTable} from "./http/defineRoutes";
+import {routeToExpressHandler} from "./http/toExpress";
 import {logger} from "./logger";
 import {registerMCPActionModel, registerMCPModel, updateMCPRegistryOptions} from "./mcp/registry";
 import type {MCPConfig} from "./mcp/types";
-import {conflictResponseBody, timestampConcurrencyCheck} from "./modelRouterWrites";
+import {
+  buildModelRouteDefs,
+  type ModelRoute,
+  type ModelRouteKind,
+  type ModelRouteValidators,
+} from "./modelRouterRoutes";
 import {
   createOpenApiMiddleware,
   deleteOpenApiMiddleware,
@@ -60,11 +52,10 @@ import {
   validateModelRequestBody,
   validateQueryParams,
 } from "./openApiValidator";
-import {checkPermissions, permissionMiddleware, type RESTPermissions} from "./permissions";
+import {checkPermissions, type RESTPermissions} from "./permissions";
 import {addPopulateToQuery, type PopulatePath} from "./populate";
-import {resolveModelRouterAccess, validateAccessWriteBody} from "./rbac/modelRouterAccess";
+import {resolveModelRouterAccess} from "./rbac/modelRouterAccess";
 import type {AnyTerrenoAccess, ModelRouterAccessOptions} from "./rbac/types";
-import {assertCanWriteTargetUser, assertCanWriteUserIdentity} from "./rbac/userWriteGuards";
 import {
   executeCreate,
   executeDelete,
@@ -75,19 +66,9 @@ import {
   runPostDelete,
   runPostUpdate,
 } from "./sync/executors";
-import {
-  executeList,
-  type ListTotalMode,
-  listResultToBody,
-  validateListQuery,
-} from "./sync/listExecutor";
+import type {ListTotalMode} from "./sync/listExecutor";
 import type {SyncConfig} from "./sync/types";
-import {
-  defaultResponseHandler,
-  serialize,
-  type TerrenoTransformer,
-  transform,
-} from "./transformers";
+import {defaultResponseHandler, type TerrenoTransformer} from "./transformers";
 import type {RegisteredUser} from "./types/register";
 import {isValidObjectId} from "./utils";
 
@@ -669,6 +650,59 @@ export type TypedModelRouterOptions<
   };
 };
 
+const buildPathRegistration = <T>({
+  model,
+  options,
+  path,
+  shouldDeferBuild,
+}: {
+  model: ModelLike<T>;
+  options: ModelRouterOptions<T>;
+  path: string;
+  shouldDeferBuild: boolean;
+}): ModelRouterRegistration => {
+  // TerrenoApp mounts _buildWithContext's router, which has OpenAPI wired in. Build the
+  // standalone router only if something reads `.router` (a hand-mounted registration), so
+  // registering doesn't build every router twice and log "No options.openApi provided" for
+  // each model at import.
+  let standaloneRouter: express.Router | undefined;
+  let fetchTable: RouteTable | undefined;
+  return {
+    __type: "modelRouter",
+    _buildWithContext: (context: ModelRouterBuildContext) => {
+      const enrichedOptions = enrichModelRouterOptions(
+        model,
+        {...options, openApi: context.openApi},
+        context
+      );
+      const runtimeOptions = {
+        ...enrichedOptions,
+        accessControl: enrichedOptions.accessControl ?? context.accessControl,
+      };
+      replaceCollectionOptions(path, runtimeOptions as unknown as ModelRouterOptions<unknown>);
+      return _buildModelRouter(model, runtimeOptions, path);
+    },
+    actions: createDirectActions(model, options),
+    get fetchRoutes(): RouteTable {
+      // A router whose `access` waits for the app's accessControl cannot resolve its
+      // permissions yet, so only its actions are served until TerrenoApp builds it.
+      fetchTable ??= shouldDeferBuild
+        ? {routes: buildActionRouteDefs(path, model, options)}
+        : buildFetchRoutes({model, options, path});
+      return fetchTable;
+    },
+    model,
+    options,
+    path,
+    get router(): express.Router {
+      standaloneRouter ??= shouldDeferBuild
+        ? express.Router()
+        : _buildModelRouter(model, options, path);
+      return standaloneRouter;
+    },
+  };
+};
+
 export function modelRouter<
   T,
   CB extends SchemaMap = SchemaMap,
@@ -726,38 +760,7 @@ export function modelRouter<T>(
   }
 
   if (path !== undefined) {
-    // TerrenoApp mounts _buildWithContext's router, which has OpenAPI wired in. Build the
-    // standalone router only if something reads `.router` (a hand-mounted registration), so
-    // registering doesn't build every router twice and log "No options.openApi provided" for
-    // each model at import.
-    let standaloneRouter: express.Router | undefined;
-    return {
-      __type: "modelRouter",
-      _buildWithContext: (context: ModelRouterBuildContext) => {
-        const enrichedOptions = enrichModelRouterOptions(
-          model,
-          {...options, openApi: context.openApi},
-          context
-        );
-        const runtimeOptions = {
-          ...enrichedOptions,
-          accessControl: enrichedOptions.accessControl ?? context.accessControl,
-        };
-        replaceCollectionOptions(path, runtimeOptions as unknown as ModelRouterOptions<unknown>);
-        return _buildModelRouter(model, runtimeOptions, path);
-      },
-      actions: createDirectActions(model, options),
-      fetchRoutes: {routes: buildActionRouteDefs(path, model, options)},
-      model,
-      options,
-      path,
-      get router(): express.Router {
-        standaloneRouter ??= shouldDeferBuild
-          ? express.Router()
-          : _buildModelRouter(model, options, path);
-        return standaloneRouter;
-      },
-    };
+    return buildPathRegistration({model, options, path, shouldDeferBuild});
   }
 
   if (options.sync) {
@@ -770,12 +773,20 @@ export function modelRouter<T>(
   return _buildModelRouter(model, options, path);
 }
 
-const _buildModelRouter = <T>(
-  model: ModelLike<T>,
-  options: ModelRouterOptions<T>,
-  routePath?: string
-): express.Router => {
-  const router = express.Router();
+const BULK_DEPS = {
+  checkPermissions,
+  executeCreate,
+  executeDelete,
+  executeUpdate,
+  isExecutorConflictError,
+  loadDocOr404,
+  runPostCreate,
+  runPostDelete,
+  runPostUpdate,
+};
+
+// Applies `access` (RBAC) and the default response handler to the options a router runs with.
+const resolveRouterOptions = <T>(options: ModelRouterOptions<T>): ModelRouterOptions<T> => {
   const resolvedAccess = resolveModelRouterAccess({
     access: options.access,
     accessControl: options.accessControl,
@@ -784,7 +795,7 @@ const _buildModelRouter = <T>(
     responseHandler: options.responseHandler as never,
     scope: options.access?.scope,
   });
-  options = {
+  return {
     ...options,
     permissions: resolvedAccess.permissions,
     queryFilter: (resolvedAccess.queryFilter ??
@@ -793,6 +804,177 @@ const _buildModelRouter = <T>(
       options.responseHandler ??
       defaultResponseHandler) as ModelRouterOptions<T>["responseHandler"],
   };
+};
+
+// Runs a query validation middleware against one query outside the Express chain and returns the
+// coerced query. `req.query` is a read-only accessor on Express requests, so the copy is defined
+// on the stub instead of assigned.
+const runQueryValidator = (
+  middleware: BodyValidationMiddleware,
+  query: Record<string, unknown>,
+  req: Request
+): Record<string, unknown> => {
+  const stub = Object.create(req) as Request;
+  Object.defineProperty(stub, "query", {
+    enumerable: true,
+    value: {...query},
+    writable: true,
+  });
+  let nextError: unknown;
+  middleware(stub, {} as Response, (error?: unknown) => {
+    nextError = error;
+  });
+  if (nextError) {
+    throw nextError;
+  }
+  return stub.query as Record<string, unknown>;
+};
+
+// Always installed: the validators are no-ops until configureOpenApiValidator() is called.
+const buildRouteValidators = <T>(
+  model: ModelLike<T>,
+  options: ModelRouterOptions<T>
+): ModelRouteValidators => {
+  const createValidation = getBodyValidationMiddleware(model, options, "create");
+  const updateValidation = getBodyValidationMiddleware(model, options, "update");
+  const queryValidation = getQueryValidationMiddleware(model, options);
+  return {
+    body: ({body, method, req}) =>
+      runBodyValidator(method === "create" ? createValidation : updateValidation, body, req),
+    query: ({query, req}) => runQueryValidator(queryValidation, query, req),
+  };
+};
+
+interface CompiledModelRoutes {
+  bulk?: RouteDef;
+  crud: ModelRoute[];
+}
+
+// Compiles the bulk, CRUD, and array routes for options that `resolveRouterOptions` already ran.
+const compileModelRoutes = <T>({
+  model,
+  options,
+  path,
+}: {
+  model: ModelLike<T>;
+  options: ModelRouterOptions<T>;
+  path: string;
+}): CompiledModelRoutes => {
+  const responseHandler = (options.responseHandler ?? defaultResponseHandler) as NonNullable<
+    ModelRouterOptions<T>["responseHandler"]
+  >;
+  const validators = buildRouteValidators(model, options);
+  return {
+    bulk: buildBulkRouteDef({
+      deps: BULK_DEPS,
+      model,
+      options,
+      path,
+      responseHandler,
+      validateBody: ({body, method, req}) => validators.body({body, method, req}),
+    }),
+    crud: buildModelRouteDefs({model, options, path, responseHandler, validators}),
+  };
+};
+
+// The OpenAPI documentation middleware that precedes each operation's handler.
+const openApiMiddlewareFor = <T>({
+  kind,
+  model,
+  options,
+  routePath,
+}: {
+  kind: ModelRouteKind;
+  model: ModelLike<T>;
+  options: ModelRouterOptions<T>;
+  routePath?: string;
+}): express.RequestHandler[] => {
+  switch (kind) {
+    case "create":
+      return [createOpenApiMiddleware(model, options)];
+    case "list":
+      return [listOpenApiMiddleware(model, options, routePath)];
+    case "read":
+      return [getOpenApiMiddleware(model, options)];
+    case "patch":
+      return [patchOpenApiMiddleware(model, options)];
+    case "delete":
+      return [deleteOpenApiMiddleware(model, options)];
+    case "bulk":
+      return [bulkOpenApiFor({model, options})].filter(Boolean) as express.RequestHandler[];
+    case "array":
+      // Array routes are `/:id/:field`. A non-ObjectId id is another resource under the same
+      // prefix (for example POST /ai/observability/evaluators), so leave the router and let a
+      // later registration handle it.
+      return [
+        (req, _res, next): void => {
+          const id = req.params.id;
+          next(typeof id === "string" && isValidObjectId(id) ? undefined : "router");
+        },
+      ];
+    default:
+      return [];
+  }
+};
+
+const EXPRESS_VERBS = {
+  DELETE: "delete",
+  GET: "get",
+  PATCH: "patch",
+  POST: "post",
+  PUT: "put",
+} as const;
+
+// Mounts one compiled route: authentication, its OpenAPI documentation, then the shared handler.
+const mountModelRoute = <T>({
+  model,
+  options,
+  route,
+  routePath,
+  router,
+}: {
+  model: ModelLike<T>;
+  options: ModelRouterOptions<T>;
+  route: ModelRoute;
+  routePath?: string;
+  router: express.Router;
+}): void => {
+  router[EXPRESS_VERBS[route.def.method]](
+    route.def.path,
+    authenticateMiddleware(options.allowAnonymous),
+    ...openApiMiddlewareFor({kind: route.kind, model, options, routePath}),
+    routeToExpressHandler(route.def, {forwardErrors: true, trustRawUser: true})
+  );
+};
+
+// Every route of a modelRouter in match order: actions, bulk, then CRUD and array routes.
+const buildFetchRoutes = <T>({
+  model,
+  options,
+  path,
+}: {
+  model: ModelLike<T>;
+  options: ModelRouterOptions<T>;
+  path: string;
+}): RouteTable => {
+  const resolved = resolveRouterOptions(options);
+  const {bulk, crud} = compileModelRoutes({model, options: resolved, path});
+  return {
+    routes: [
+      ...buildActionRouteDefs(path, model, resolved),
+      ...(bulk ? [bulk] : []),
+      ...crud.map((route) => route.def),
+    ],
+  };
+};
+
+const _buildModelRouter = <T>(
+  model: ModelLike<T>,
+  rawOptions: ModelRouterOptions<T>,
+  routePath?: string
+): express.Router => {
+  const router = express.Router();
+  const options = resolveRouterOptions(rawOptions);
   if (routePath) {
     replaceCollectionOptions(routePath, options as unknown as ModelRouterOptions<unknown>);
   }
@@ -805,586 +987,17 @@ const _buildModelRouter = <T>(
   assertNoBulkCollision(options);
   registerActionRoutes(router, model, options);
 
-  const responseHandler = options.responseHandler ?? defaultResponseHandler;
-
-  // Always install validation middleware — they are no-ops until configureOpenApiValidator() is called
-  const createValidation = getBodyValidationMiddleware(model, options, "create");
-  const updateValidation = getBodyValidationMiddleware(model, options, "update");
-  const queryValidation = getQueryValidationMiddleware(model, options);
-
-  const validateBulkBody: BulkBodyValidator = ({method, body, req}) =>
-    runBodyValidator(method === "create" ? createValidation : updateValidation, body, req);
-  registerBulkRoute({
-    deps: {
-      authenticateMiddleware,
-      checkPermissions,
-      executeCreate,
-      executeDelete,
-      executeUpdate,
-      isExecutorConflictError,
-      loadDocOr404,
-      runPostCreate,
-      runPostDelete,
-      runPostUpdate,
-    },
-    model,
-    options,
-    responseHandler: responseHandler as NonNullable<ModelRouterOptions<T>["responseHandler"]>,
-    router,
-    validateBody: validateBulkBody,
-  });
-
+  // Paths are relative to where the router is mounted.
+  const {bulk, crud} = compileModelRoutes({model, options, path: ""});
+  if (bulk) {
+    mountModelRoute({model, options, route: {def: bulk, kind: "bulk"}, router});
+  }
   // User endpoints run after actions and bulk; those win on path conflicts.
   if (options.endpoints) {
     options.endpoints(router, options);
   }
-
-  router.post(
-    "/",
-    [
-      authenticateMiddleware(options.allowAnonymous),
-      createOpenApiMiddleware(model, options),
-      permissionMiddleware(model, options),
-      createValidation,
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      const {doc} = await executeCreate<T>({
-        body: req.body,
-        model,
-        options,
-        req,
-        user: req.user,
-      });
-      void maybeRecordModelRouterAudit({
-        after: doc,
-        audit: options.audit,
-        modelName: model.modelName,
-        operation: "create",
-        recordId: String(doc._id),
-        req,
-        verb: "created",
-      });
-      try {
-        const serialized = await responseHandler(doc, "create", createContext({req}), options);
-        return res.status(201).json({data: serialized});
-      } catch (error: unknown) {
-        throw passthroughOrWrap(error, {
-          code: "response-handler-error",
-          title: "responseHandler error",
-        });
-      }
-    })
-  );
-
-  router.get(
-    "/",
-    [
-      authenticateMiddleware(options.allowAnonymous),
-      permissionMiddleware(model, options),
-      listOpenApiMiddleware(model, options, routePath),
-      // Runs before query validation so a field missing from queryFields is always
-      // reported with this error, whatever the validator's settings.
-      (req: Request, _res: Response, next: NextFunction): void => {
-        validateListQuery(req.query, options, model.modelName);
-        next();
-      },
-      queryValidation,
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      const result = await executeList<T>({
-        ctx: createContext({req}),
-        model,
-        options,
-        query: req.query,
-      });
-      return res.json(listResultToBody(result));
-    })
-  );
-
-  router.get(
-    "/:id",
-    [
-      authenticateMiddleware(options.allowAnonymous),
-      getOpenApiMiddleware(model, options),
-      permissionMiddleware(model, options),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      const data: mongoose.Document & T = (req as Request & {obj: mongoose.Document & T}).obj;
-
-      try {
-        const serialized = await responseHandler(data, "read", createContext({req}), options);
-        return res.json({data: serialized});
-      } catch (error: unknown) {
-        throw passthroughOrWrap(error, {
-          code: "response-handler-error",
-          title: "responseHandler error",
-        });
-      }
-    })
-  );
-
-  router.put(
-    "/:id",
-    authenticateMiddleware(options.allowAnonymous),
-    asyncHandler(async (_req: Request, _res: Response) => {
-      // Patch is what we want 90% of the time
-      throw new APIError({
-        code: "put-not-supported",
-        detail: "Use PATCH to update a document.",
-        title: "PUT is not supported.",
-      });
-    })
-  );
-
-  router.patch(
-    "/:id",
-    [
-      authenticateMiddleware(options.allowAnonymous),
-      patchOpenApiMiddleware(model, options),
-      permissionMiddleware(model, options),
-      updateValidation,
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      const existingDoc: mongoose.Document & T = (req as Request & {obj: mongoose.Document & T})
-        .obj;
-
-      // Read `_updatedAt` before the executor strips it from the body; the executor's
-      // conflict detection still runs after preUpdate, matching the previous inline order.
-      const bodyUpdatedAt = req.body._updatedAt;
-      const preciseUnmodifiedSince = req.headers["x-unmodified-since-iso"];
-      const httpUnmodifiedSince = req.headers["if-unmodified-since"];
-      const timestampValue = Array.isArray(preciseUnmodifiedSince)
-        ? preciseUnmodifiedSince[0]
-        : preciseUnmodifiedSince;
-      const httpTimestampValue = Array.isArray(httpUnmodifiedSince)
-        ? httpUnmodifiedSince[0]
-        : httpUnmodifiedSince;
-
-      const concurrencyCheck = timestampConcurrencyCheck({
-        bodyUpdatedAt,
-        httpHeader: httpTimestampValue,
-        preciseHeader: timestampValue,
-      });
-
-      let doc: Document<unknown, unknown, unknown> & T;
-      const previous = snapshotAuditBefore({audit: options.audit, doc: existingDoc});
-      try {
-        ({doc} = await executeUpdate<T>({
-          body: req.body,
-          concurrencyCheck,
-          existingDoc,
-          id: req.params.id as string,
-          model,
-          options,
-          req,
-          user: req.user,
-        }));
-      } catch (error: unknown) {
-        // Duck-typed: `instanceof` breaks for Error subclasses in the compiled ES5 dist.
-        if (isExecutorConflictError(error)) {
-          const serialized = await responseHandler(
-            error.doc as Document<unknown, unknown, unknown> & T,
-            "update",
-            createContext({req}),
-            options
-          );
-          return res.status(409).json(conflictResponseBody(serialized));
-        }
-        throw error;
-      }
-
-      void maybeRecordModelRouterAudit({
-        after: doc,
-        audit: options.audit,
-        before: previous,
-        modelName: model.modelName,
-        operation: "update",
-        recordId: String(doc._id),
-        req,
-        verb: "updated",
-      });
-
-      try {
-        const serialized = await responseHandler(doc, "update", createContext({req}), options);
-        return res.json({data: serialized});
-      } catch (error: unknown) {
-        throw passthroughOrWrap(error, {
-          code: "response-handler-error",
-          title: "responseHandler error",
-        });
-      }
-    })
-  );
-
-  router.delete(
-    "/:id",
-    [
-      authenticateMiddleware(options.allowAnonymous),
-      deleteOpenApiMiddleware(model, options),
-      permissionMiddleware(model, options),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      const existingDoc: mongoose.Document & T & {deleted?: boolean} = (
-        req as Request & {obj: mongoose.Document & T & {deleted?: boolean}}
-      ).obj;
-
-      const previous = snapshotAuditBefore({audit: options.audit, doc: existingDoc});
-      await executeDelete<T>({
-        existingDoc,
-        id: req.params.id as string,
-        model,
-        options,
-        req,
-        user: req.user,
-      });
-
-      void maybeRecordModelRouterAudit({
-        audit: options.audit,
-        before: previous,
-        modelName: model.modelName,
-        operation: "delete",
-        recordId: String(existingDoc._id),
-        req,
-        verb: "deleted",
-      });
-
-      return res.status(204).json({});
-    })
-  );
-
-  /**
-   * Applies consumer update transforms and authorization hooks for array subroutes.
-   * Keeping this pipeline shared ensures invalid field requests cannot bypass consumer
-   * authorization before modelRouter returns its own validation error.
-   */
-  const applyArrayOperationUpdateHooks = async (
-    inputBody: Partial<T>,
-    req: Request
-  ): Promise<Partial<T>> => {
-    let body: Partial<T> | null = inputBody;
-
-    try {
-      body = transform<T>(options, body, "update", req.user) as Partial<T>;
-    } catch (error: unknown) {
-      throw passthroughOrWrap(error, {
-        code: "transform-error",
-        status: 403,
-        title: "Transform error",
-      });
-    }
-
-    if (options.preUpdate) {
-      try {
-        body = await options.preUpdate(
-          body,
-          createContext({req, source: `${model.modelName}.array`})
-        );
-      } catch (error: unknown) {
-        throw passthroughOrWrap(error, {
-          code: "pre-update-hook-error",
-          detail: `preUpdate hook error on ${req.params.id}: ${errorDetail(error)}`,
-          status: 400,
-          title: "preUpdate hook error",
-        });
-      }
-      if (body === undefined) {
-        throw new ForbiddenError({
-          code: "update-not-allowed",
-          detail: "A body must be returned from preUpdate",
-          title: "Update not allowed",
-        });
-      }
-      if (body === null) {
-        throw new ForbiddenError({
-          code: "update-not-allowed",
-          detail: `preUpdate hook on ${req.params.id} returned null`,
-          title: "Update not allowed",
-        });
-      }
-    }
-
-    return body;
-  };
-
-  const arrayOperation = async (
-    req: Request,
-    res: Response,
-    operation: "POST" | "PATCH" | "DELETE"
-  ) => {
-    // TODO Combine array operations and .patch(), as they are very similar.
-
-    if (!(await checkPermissions("update", options.permissions.update, req.user))) {
-      throw new APIError({
-        code: "array-update-not-allowed",
-        detail: `Access to PATCH on ${model.modelName} denied for ${req.user?.id}`,
-        meta: {method: "PATCH", model: model.modelName},
-        status: 405,
-        title: "Access denied",
-      });
-    }
-
-    const doc = await model.findById(req.params.id);
-    // Make a copy for passing pre-saved values to hooks.
-    const prevDoc = cloneDeep(doc);
-    if (!doc) {
-      throw new NotFoundError({
-        code: "document-not-found",
-        detail: `Could not find document to PATCH: ${req.params.id}`,
-        meta: {model: model.modelName},
-        title: "Document not found",
-      });
-    }
-
-    if (!(await checkPermissions("update", options.permissions.update, req.user, doc))) {
-      throw new ForbiddenError({
-        code: "update-not-allowed",
-        detail: `Patch not allowed for user ${req.user?.id} on doc ${doc._id}`,
-        meta: {model: model.modelName},
-        title: "Update not allowed",
-      });
-    }
-
-    await assertCanWriteTargetUser({
-      accessControl: options.accessControl,
-      actor: req.user,
-      modelName: model.modelName,
-      target: doc,
-    });
-
-    const field = req.params.field as string;
-    const itemId = req.params.itemId as string;
-
-    // We apply the operation *before* the hooks. As far as the callers are concerned, this should
-    // be like PATCHing the field and replacing the whole thing.
-    if (operation !== "DELETE" && req.body[field] === undefined) {
-      throw new BadRequestError({
-        code: "malformed-array-operation-body",
-        detail: `Malformed body, array operations should have a single, top level key, got: ${Object.keys(
-          req.body
-        ).join(",")}`,
-        meta: {field},
-        title: "Malformed array operation body",
-      });
-    }
-
-    const currentFieldValue = (doc as unknown as Record<string, unknown>)[field];
-    if (!Array.isArray(currentFieldValue)) {
-      await applyArrayOperationUpdateHooks(req.body as Partial<T>, req);
-      throw new BadRequestError({
-        code: "array-operation-field-not-array",
-        detail: `Cannot apply an array operation to non-array field ${field}`,
-        meta: {field},
-        title: "Array operation field is not an array",
-      });
-    }
-
-    const array = [...currentFieldValue];
-    if (operation === "POST") {
-      array.push(req.body[field]);
-    } else if (operation === "PATCH" || operation === "DELETE") {
-      // Check for subschema vs String array:
-      let index: number;
-      if (isValidObjectId(itemId)) {
-        index = array.findIndex((x) => (x as {id?: string})?.id === itemId);
-      } else {
-        index = array.indexOf(itemId);
-      }
-      if (index === -1) {
-        throw new NotFoundError({
-          code: "array-item-not-found",
-          detail: `Could not find ${field}/${itemId}`,
-          meta: {field, itemId},
-          title: "Array item not found",
-        });
-      }
-      // For PATCHing an item by ID, we need to merge the objects so we don't override the _id or
-      // other parts of the subdocument. Merge plain data from the detached copy: $clone() loses
-      // the subdocument's parent, so assigning a nested document array to it can throw in
-      // Mongoose's setters. The loaded document's live subdocuments must not change until only
-      // the body that survives the hooks below is applied.
-      if (operation === "PATCH" && isValidObjectId(itemId)) {
-        const current = array[index] as {toObject?: () => object} | object;
-        const detached =
-          typeof (current as {toObject?: unknown}).toObject === "function"
-            ? (current as {toObject: () => object}).toObject()
-            : {...current};
-        Object.assign(detached, req.body[field]);
-        array[index] = detached;
-      } else if (operation === "PATCH") {
-        // For PATCHing a string array, we can replace the whole object.
-        array[index] = req.body[field];
-      } else {
-        array.splice(index, 1);
-      }
-    } else {
-      throw new BadRequestError({
-        code: "invalid-array-operation",
-        detail: `Invalid array operation: ${operation}`,
-        meta: {operation},
-        title: "Invalid array operation",
-      });
-    }
-    let body = await applyArrayOperationUpdateHooks({[field]: array} as unknown as Partial<T>, req);
-
-    await assertCanWriteUserIdentity({
-      accessControl: options.accessControl,
-      actor: req.user,
-      body,
-      modelName: model.modelName,
-      target: doc,
-    });
-
-    body = omitUserRolesFromWriteBody(
-      model.modelName,
-      options.accessControl,
-      body,
-      (req as Request & {terrenoAllowUserAdminWrite?: boolean}).terrenoAllowUserAdminWrite === true
-    ) as typeof body;
-
-    if (options.access && options.accessControl && body && typeof body === "object") {
-      await validateAccessWriteBody({
-        access: options.access,
-        accessControl: options.accessControl,
-        body: body as Record<string, unknown>,
-        doc,
-        phase: "write",
-        user: req.user,
-      });
-    }
-
-    // Using .save here runs the risk of a versioning error if you try to make two simultaneous
-    // updates. We won't wind up with corrupted data, just an API error.
-    try {
-      const bodyRecord = body as Record<string, unknown>;
-      const finalArray = bodyRecord[field];
-      const liveArray = (doc as unknown as Record<string, unknown>)[field];
-      if (Array.isArray(finalArray) && Array.isArray(liveArray)) {
-        const mergedArray = finalArray.map((item) => {
-          if (!item || typeof item !== "object") {
-            return item;
-          }
-          const itemIdValue = (item as {id?: unknown}).id ?? (item as {_id?: unknown})._id;
-          if (itemIdValue == null) {
-            return item;
-          }
-          const liveItem = liveArray.find((live) => {
-            if (!live || typeof live !== "object") {
-              return false;
-            }
-            const liveId = (live as {id?: unknown}).id ?? (live as {_id?: unknown})._id;
-            return String(liveId) === String(itemIdValue);
-          });
-          if (liveItem && typeof liveItem === "object" && (liveItem as {$__?: unknown}).$__) {
-            Object.assign(liveItem, item);
-            return liveItem;
-          }
-          return item;
-        });
-        (doc as unknown as Record<string, unknown>)[field] = mergedArray;
-        const {[field]: _arrayField, ...restBody} = bodyRecord;
-        Object.assign(doc, restBody);
-      } else {
-        Object.assign(doc, body);
-      }
-      await doc.save();
-    } catch (error: unknown) {
-      throw passthroughOrWrapWrite(error, {
-        code: "update-save-error",
-        detail: `PATCH Pre Update error on ${req.params.id}: ${errorDetail(error)}`,
-        status: 400,
-        title: "PATCH Pre Update error",
-      });
-    }
-
-    if (options.postUpdate) {
-      try {
-        await options.postUpdate(
-          doc as unknown as Document<unknown, unknown, unknown> & T,
-          body,
-          createContext({req, source: `${model.modelName}.array`}),
-          prevDoc as unknown as T
-        );
-      } catch (error: unknown) {
-        throw passthroughOrWrap(error, {
-          code: "post-update-hook-error",
-          detail: `PATCH Post Update error on ${req.params.id}: ${errorDetail(error)}`,
-          status: 400,
-          title: "PATCH Post Update error",
-        });
-      }
-    }
-
-    const arrayAuditOperation =
-      operation === "POST" ? "arrayPush" : operation === "PATCH" ? "arrayUpdate" : "arrayRemove";
-    void maybeRecordModelRouterAudit({
-      after: doc,
-      audit: options.audit,
-      before: prevDoc,
-      modelName: model.modelName,
-      operation: arrayAuditOperation,
-      recordId: String(doc._id),
-      req,
-      verb: "updated",
-    });
-
-    return res.json({
-      data: serialize<T>(req, options, doc as unknown as Document<unknown, unknown, unknown> & T),
-    });
-  };
-
-  // Array routes are `/:id/:field`. A non-ObjectId id is another resource under the
-  // same prefix (for example POST /ai/observability/evaluators), so leave the router
-  // and let a later registration handle it.
-  const continueUnlessDocumentId = (req: Request, next: NextFunction): boolean => {
-    const id = req.params.id;
-    if (typeof id === "string" && isValidObjectId(id)) {
-      return false;
-    }
-    next("router");
-    return true;
-  };
-
-  const arrayPost = async (req: Request, res: Response, next: NextFunction) => {
-    if (continueUnlessDocumentId(req, next)) {
-      return;
-    }
-    return arrayOperation(req, res, "POST");
-  };
-
-  const arrayPatch = async (req: Request, res: Response, next: NextFunction) => {
-    if (continueUnlessDocumentId(req, next)) {
-      return;
-    }
-    return arrayOperation(req, res, "PATCH");
-  };
-
-  const arrayDelete = async (req: Request, res: Response, next: NextFunction) => {
-    if (continueUnlessDocumentId(req, next)) {
-      return;
-    }
-    return arrayOperation(req, res, "DELETE");
-  };
-  // Set up routes for managing array fields. Check if there any array fields to add this for.
-  if (
-    (Object.values(model.schema.paths) as mongoose.SchemaType[]).find(
-      (config) => config.instance === "Array"
-    )
-  ) {
-    router.post(
-      "/:id/:field",
-      authenticateMiddleware(options.allowAnonymous),
-      asyncHandler(arrayPost)
-    );
-    router.patch(
-      "/:id/:field/:itemId",
-      authenticateMiddleware(options.allowAnonymous),
-      asyncHandler(arrayPatch)
-    );
-    router.delete(
-      "/:id/:field/:itemId",
-      authenticateMiddleware(options.allowAnonymous),
-      asyncHandler(arrayDelete)
-    );
+  for (const route of crud) {
+    mountModelRoute({model, options, route, routePath, router});
   }
   router.use(apiErrorMiddleware);
 

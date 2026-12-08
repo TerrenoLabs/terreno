@@ -52,6 +52,12 @@ const todosTable = defineRoutes("/todos", {
   },
 });
 
+// Success bodies carry the request id, as they do under TerrenoApp's Express stack.
+const withoutRequestId = (body: Record<string, unknown>): Record<string, unknown> => {
+  const {requestId: _requestId, ...rest} = body;
+  return rest;
+};
+
 describe("createStack", () => {
   it("returns a list of stages, each a function of (ctx, next)", () => {
     const stages = createStack({});
@@ -155,7 +161,9 @@ describe("app middleware stack under toFetch", () => {
       headers: {authorization: `Bearer ${notAdminToken}`},
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({data: {id: notAdminId}});
+    expect(withoutRequestId((await res.json()) as Record<string, unknown>)).toEqual({
+      data: {id: notAdminId},
+    });
   });
 
   it("returns 401 for a disabled user's bearer token", async () => {
@@ -182,7 +190,9 @@ describe("app middleware stack under toFetch", () => {
       method: "POST",
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({data: {length: 1024}});
+    expect(withoutRequestId((await res.json()) as Record<string, unknown>)).toEqual({
+      data: {length: 1024},
+    });
   });
 
   it("parses a urlencoded body and still enforces the limit", async () => {
@@ -192,7 +202,9 @@ describe("app middleware stack under toFetch", () => {
       method: "POST",
     });
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({data: {length: 3}});
+    expect(withoutRequestId((await ok.json()) as Record<string, unknown>)).toEqual({
+      data: {length: 3},
+    });
     const big = await fetch(`${baseUrl}/api/echo`, {
       body: `blob=${"x".repeat(2 * 1024 * 1024)}`,
       headers: {"content-type": "application/x-www-form-urlencoded"},

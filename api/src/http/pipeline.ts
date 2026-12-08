@@ -295,6 +295,17 @@ export const resultPayload = ({result, route}: {result: unknown; route: RouteDef
   return route.unwrapResponse ? result : {data: result ?? null};
 };
 
+/**
+ * Plain-object bodies carry the `requestId`, as TerrenoApp's `res.json` wrapper adds it under
+ * Express. Arrays and primitives are left as they are.
+ */
+const withRequestId = ({body, requestId}: {body: unknown; requestId: string}): unknown => {
+  if (body !== null && typeof body === "object" && !Array.isArray(body)) {
+    return {...(body as Record<string, unknown>), requestId};
+  }
+  return body;
+};
+
 const renderResult = ({
   requestId,
   result,
@@ -305,9 +316,17 @@ const renderResult = ({
   route: RouteDef;
 }): Response => {
   if (isReply(result)) {
-    return replyToResponse(result, {[REQUEST_ID_HEADER]: requestId});
+    const sent =
+      result.kind === "json"
+        ? {...result, body: withRequestId({body: result.body, requestId})}
+        : result;
+    return replyToResponse(sent, {[REQUEST_ID_HEADER]: requestId});
   }
-  return jsonResponse({body: resultPayload({result, route}), requestId, status: route.status});
+  return jsonResponse({
+    body: withRequestId({body: resultPayload({result, route}), requestId}),
+    requestId,
+    status: route.status,
+  });
 };
 
 /**

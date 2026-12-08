@@ -67,8 +67,38 @@ export const createPlainRequest = (init: PlainRequestInit): Request => {
   } as unknown as Request;
 };
 
+/**
+ * A request-shaped object for a route served without Express (`toFetch`), so hooks and executors
+ * read the same members they read from an Express request.
+ */
+export const plainRouteRequest = ({
+  input,
+  method,
+}: {
+  input: {
+    body?: unknown;
+    headers: Record<string, string>;
+    params: Record<string, string>;
+    query?: unknown;
+    user?: unknown;
+  };
+  method: string;
+}): Request => {
+  return {
+    ...createPlainRequest({
+      body: input.body,
+      headers: input.headers,
+      method,
+      params: input.params,
+      query: input.query,
+      user: input.user as Request["user"],
+    }),
+    transport: "fetch",
+  } as unknown as Request;
+};
+
 /** The transport a hook runs under. `rest` is the Express route; `direct` is a plain call. */
-export type HookTransport = "direct" | "mcp" | "rest" | "sync";
+export type HookTransport = "direct" | "fetch" | "mcp" | "rest" | "sync";
 
 /** What `req.app` was used for in hooks: `locals` and `get` (auth options). */
 export type TerrenoAppHandle = Pick<import("express").Application, "get" | "locals">;

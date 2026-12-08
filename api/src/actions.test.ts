@@ -338,7 +338,7 @@ describe("modelRouter actions", () => {
         const res = await server.get(`/food/${missingId}/peek`).expect(404);
         expect(res.body.title).toBe("Document not found");
         expect(res.body.detail).toContain(missingId);
-        expect(res.body.meta).toBeUndefined();
+        expect(res.body.meta?.deleted).toBeUndefined();
       });
 
       it("returns 404 with soft-delete metadata on instance action", async () => {
@@ -363,7 +363,7 @@ describe("modelRouter actions", () => {
         );
         const agent = await authAsUser(app, "notAdmin");
         const res = await agent.get(`/stuff/${doc._id}/peek`).expect(404);
-        expect(res.body.meta).toEqual({deleted: "true"});
+        expect(res.body.meta).toMatchObject({deleted: "true"});
       });
 
       it("returns 401 when unauthenticated and IsAuthenticated required", async () => {

@@ -98,6 +98,12 @@ const routes = defineRoutes("/replies", {
 
 const readText = async (res: Response): Promise<string> => res.text();
 
+// Success bodies carry the request id, as they do under TerrenoApp's Express stack.
+const withoutRequestId = (body: Record<string, unknown>): Record<string, unknown> => {
+  const {requestId: _requestId, ...rest} = body;
+  return rest;
+};
+
 describe("replies over toFetch", () => {
   let server: ReturnType<typeof Bun.serve>;
   let baseUrl: string;
@@ -160,7 +166,7 @@ describe("replies over toFetch", () => {
     const res = await fetch(`${baseUrl}/replies/teapot`);
     expect(res.status).toBe(418);
     expect(res.headers.get("x-brew")).toBe("oolong");
-    expect(await res.json()).toEqual({tea: true});
+    expect(withoutRequestId((await res.json()) as Record<string, unknown>)).toEqual({tea: true});
   });
 
   it("gives the handler ctx.files for a multipart upload", async () => {
@@ -168,7 +174,9 @@ describe("replies over toFetch", () => {
     form.append("doc", new File(["hello"], "hello.txt", {type: "text/plain"}));
     const res = await fetch(`${baseUrl}/replies/upload`, {body: form, method: "POST"});
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({data: {name: "hello.txt", size: 5}});
+    expect(withoutRequestId((await res.json()) as Record<string, unknown>)).toEqual({
+      data: {name: "hello.txt", size: 5},
+    });
   });
 
   it("rejects an upload over maxBytes with 413", async () => {

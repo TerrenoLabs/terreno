@@ -519,7 +519,10 @@ export const executeUpdate = async <T>({
   user,
   id,
   body,
+  applyBody,
+  beforeWrite,
   concurrencyCheck,
+  errorTitles,
   existingDoc,
   req,
   skipPermissionChecks,
@@ -531,7 +534,19 @@ export const executeUpdate = async <T>({
   user?: User;
   id: string;
   body: unknown;
+  /**
+   * Puts the final body on the document before the save. Defaults to `doc.set(body)`. Array
+   * operations use it to keep live subdocuments, so their timestamps and validators still run.
+   */
+  applyBody?: (doc: ExecutorDoc<T>, cleanedBody: Partial<T>) => void;
+  /**
+   * Runs after the hooks and write guards accept the body and before the conflict check and the
+   * save. Throw to refuse a body that is only invalid once the hooks have seen it.
+   */
+  beforeWrite?: (cleanedBody: Partial<T>) => void | Promise<void>;
   concurrencyCheck?: ExecutorConcurrencyCheck;
+  /** Overrides the titles of the transform, save, and postUpdate failures. */
+  errorTitles?: {postUpdate?: string; save?: string; transform?: string};
   /**
    * Pre-loaded document, used by the REST handler where permissionMiddleware already loaded
    * and authorized it (avoids a second fetch). Permission checks still run either way.
@@ -595,7 +610,7 @@ export const executeUpdate = async <T>({
       code: "transform-error",
       detail: `PATCH failed on ${id} for user ${user?.id}: ${errorMessage(error)}`,
       status: 403,
-      title: "PATCH failed",
+      title: errorTitles?.transform ?? "PATCH failed",
     });
   }
 
@@ -660,6 +675,8 @@ export const executeUpdate = async <T>({
     user,
   });
 
+  await beforeWrite?.(cleanedBody as Partial<T>);
+
   // Conflict detection runs after preUpdate so that unauthorized mutations
   // are rejected before we leak document data in a conflict response.
   if (concurrencyCheck?.type === "timestamp") {
@@ -722,7 +739,11 @@ export const executeUpdate = async <T>({
   // Using .save here runs the risk of a versioning error if you try to make two simultaneous
   // updates. We won't wind up with corrupted data, just an API error.
   try {
-    doc.set(cleanedBody);
+    if (applyBody) {
+      applyBody(doc, cleanedBody as Partial<T>);
+    } else {
+      doc.set(cleanedBody);
+    }
     // The pre-write document passed the update checks; the written state must stay in scope too.
     if (!skipPermissionChecks) {
       await assertWriteStaysInScope({doc, method: "update", model, options, user});
@@ -752,7 +773,7 @@ export const executeUpdate = async <T>({
       code: "update-save-error",
       detail: `preUpdate hook save error on ${id}: ${errorMessage(error)}`,
       status: 400,
-      title: "preUpdate hook save error",
+      title: errorTitles?.save ?? "preUpdate hook save error",
     });
   }
 
@@ -772,7 +793,7 @@ export const executeUpdate = async <T>({
         code: "post-update-hook-error",
         detail: `postUpdate hook error on ${id}: ${errorMessage(error)}`,
         status: 400,
-        title: "postUpdate hook error",
+        title: errorTitles?.postUpdate ?? "postUpdate hook error",
       });
     }
   }

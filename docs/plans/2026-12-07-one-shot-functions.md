@@ -347,7 +347,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/explanation/function-handlers.md (executors)
   - Skills: terreno-backend-api
 
-- [ ] **T6** — Compile modelRouter CRUD, arrays, and bulk onto the fetch core
+- [x] **T6** — Compile modelRouter CRUD, arrays, and bulk onto the fetch core
   - Depends on: T2, T3, T5
   - Files: api/src/api.ts, api/src/bulk.ts, api/src/http/parity.test.ts
   - Criteria:

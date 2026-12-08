@@ -150,7 +150,7 @@ const readFrames = async ({
   onFrame,
   response,
 }: {
-  onFrame: (frame: SseFrame) => boolean | undefined;
+  onFrame: (frame: SseFrame, id: string | undefined) => boolean | undefined;
   response: Response;
 }): Promise<void> => {
   const reader = response.body?.getReader();
@@ -168,12 +168,16 @@ const readFrames = async ({
     const blocks = buffer.split("\n\n");
     buffer = blocks.pop() ?? "";
     for (const block of blocks) {
-      const data = block
-        .split("\n")
+      const lines = block.split("\n");
+      const data = lines
         .filter((line) => line.startsWith("data:"))
         .map((line) => line.slice(5).trim())
         .join("");
-      if (data && onFrame(JSON.parse(data) as SseFrame)) {
+      const id = lines
+        .find((line) => line.startsWith("id:"))
+        ?.slice(3)
+        .trim();
+      if (data && onFrame(JSON.parse(data) as SseFrame, id)) {
         await reader.cancel().catch(() => undefined);
         return;
       }
@@ -195,13 +199,15 @@ describe("durable chat crash and resume", () => {
     let first: Backend | undefined;
     let second: Backend | undefined;
     let passed = false;
+    let lastEventId: string | undefined;
     try {
       first = await startBackend({label: "first", mongoUri, port});
       const token = await signUp({port});
       const headers = {authorization: `Bearer ${token}`, "content-type": "application/json"};
 
-      // Start a slow reply (the demo model holds it open about 4 s), wait for the chat's
-      // history to exist, then kill the process while the reply is still in flight.
+      // Start a slow reply (the demo model streams its first words, then holds about 4 s), read
+      // the stream until a first `{text}` frame proves the reply is in flight, then kill the
+      // process while the turn is still running.
       const controller = new AbortController();
       const prompt = await fetch(`${base}/gpt/prompt`, {
         body: JSON.stringify({prompt: "Write something slow"}),
@@ -210,13 +216,40 @@ describe("durable chat crash and resume", () => {
         signal: controller.signal,
       });
       expect(prompt.status).toBe(200);
-      const created = await pollUntil(
-        async () => (await mongoose.connection.collection("gpthistories").findOne({})) ?? undefined,
-        {what: "the chat history"}
-      );
-      const historyId = String(created._id);
-      await Bun.sleep(1000);
+      let historyId = "";
+      let seenText = "";
+      await readFrames({
+        onFrame: (frame, id) => {
+          if (typeof frame.historyId === "string") {
+            historyId = frame.historyId;
+          }
+          if (typeof frame.text === "string" && frame.replace === undefined) {
+            seenText += frame.text;
+            lastEventId = id;
+            return true;
+          }
+          expect(frame.done).toBeUndefined();
+          return false;
+        },
+        response: prompt,
+      });
       controller.abort();
+      expect(historyId).not.toBe("");
+      expect(seenText.length).toBeGreaterThan(0);
+      expect(FULL_REPLY.startsWith(seenText)).toBe(true);
+      expect(seenText).not.toBe(FULL_REPLY);
+      expect(lastEventId).toBeDefined();
+      // The turn is mid-reply: it has started and has not finished.
+      const history = await mongoose.connection
+        .collection("gpthistories")
+        .findOne({_id: new mongoose.Types.ObjectId(historyId)});
+      const conversationId = history?.conversationId;
+      expect(conversationId).toBeDefined();
+      const events = mongoose.connection.collection("harnessevents");
+      expect(await events.countDocuments({streamId: conversationId, type: "turn.started"})).toBe(1);
+      expect(await events.countDocuments({streamId: conversationId, type: "turn.finished"})).toBe(
+        0
+      );
 
       await stopBackend(first, "SIGKILL");
       expect(first.child.signalCode).toBe("SIGKILL");
@@ -224,10 +257,12 @@ describe("durable chat crash and resume", () => {
       second = await startBackend({label: "second", mongoUri, port});
 
       // The restarted process recovers the turn after the dead lease expires; the stream
-      // endpoint then returns the rest of the reply and `done`.
-      const resumed = await fetch(`${base}/gpt/histories/${historyId}/stream`, {headers});
+      // endpoint resumes after the last event the client saw and sends the rest and `done`.
+      const resumed = await fetch(`${base}/gpt/histories/${historyId}/stream`, {
+        headers: {...headers, "last-event-id": String(lastEventId)},
+      });
       expect(resumed.status).toBe(200);
-      let text = "";
+      let text = seenText;
       let isDone = false;
       let error: unknown;
       await readFrames({
@@ -251,9 +286,12 @@ describe("durable chat crash and resume", () => {
       expect(error).toBeUndefined();
       expect(isDone).toBe(true);
       expect(text).toBe(FULL_REPLY);
+      expect(await events.countDocuments({streamId: conversationId, type: "turn.finished"})).toBe(
+        1
+      );
 
       // Saved once: exactly one assistant prompt, complete.
-      const history = await pollUntil(
+      const saved = await pollUntil(
         async () => {
           const doc = await mongoose.connection
             .collection("gpthistories")
@@ -268,7 +306,7 @@ describe("durable chat crash and resume", () => {
         },
         {timeoutMs: 30_000, what: "the assistant reply to be saved"}
       );
-      const replies = history.prompts.filter((row: {type: string}) => row.type === "assistant");
+      const replies = saved.prompts.filter((row: {type: string}) => row.type === "assistant");
       expect(replies).toHaveLength(1);
       expect(replies[0].text).toBe(FULL_REPLY);
       passed = true;

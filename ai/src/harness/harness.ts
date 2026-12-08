@@ -6,6 +6,7 @@ import type {ModelPrice} from "../observability/types";
 import type {
   HarnessAbortOptions,
   HarnessAgentDefinition,
+  HarnessApiKeySource,
   HarnessApprovalDocument,
   HarnessCommitWriter,
   HarnessConversationToolSource,
@@ -192,6 +193,7 @@ export type {
 } from "../types/harness";
 export {
   HARNESS_AGENT_DEFAULT_MAX_STEPS,
+  HARNESS_API_KEY_MISSING_ERROR,
   HARNESS_APPROVAL_STATUSES,
   HARNESS_CONVERSATION_STATUSES,
   HARNESS_EVENT_TYPES,
@@ -356,6 +358,7 @@ export class Harness {
   private isStarted = false;
   private nextQueueSweepAt = DateTime.fromMillis(0);
   private readonly docs: HarnessDocRegistry;
+  private readonly apiKeySources: HarnessApiKeySource[];
   private readonly modelInputLoaders: HarnessModelInputLoader[];
   private readonly models: HarnessModels;
   private readonly runner: HarnessRunner;
@@ -365,6 +368,7 @@ export class Harness {
   private constructor({
     agents,
     agentTasks,
+    apiKeySources,
     conversationTools,
     definitions,
     docs,
@@ -378,6 +382,7 @@ export class Harness {
   }: {
     agents: Map<string, HarnessAgentDefinition>;
     agentTasks: AgentTasks;
+    apiKeySources: HarnessApiKeySource[];
     conversationTools: HarnessConversationToolSource[];
     definitions: Map<string, HarnessTaskDefinition>;
     docs: HarnessDocRegistry;
@@ -391,6 +396,7 @@ export class Harness {
   }) {
     this.agents = agents;
     this.agentTasks = agentTasks;
+    this.apiKeySources = apiKeySources;
     this.conversationTools = conversationTools;
     this.definitions = definitions;
     this.docs = docs;
@@ -454,8 +460,10 @@ export class Harness {
     const conversationTools: HarnessConversationToolSource[] = [];
     const turnFinalizers: HarnessTurnFinalizer[] = [];
     const modelInputLoaders: HarnessModelInputLoader[] = [];
+    const apiKeySources: HarnessApiKeySource[] = [];
     const agentTasks = createAgentTasks({
       agents,
+      apiKeySources,
       conversationTools,
       docs,
       extensions,
@@ -480,6 +488,7 @@ export class Harness {
     return new Harness({
       agents,
       agentTasks,
+      apiKeySources,
       conversationTools,
       definitions,
       docs,
@@ -848,6 +857,18 @@ export class Harness {
   addTurnFinalizer(finalizer: HarnessTurnFinalizer): void {
     if (!this.turnFinalizers.includes(finalizer)) {
       this.turnFinalizers.push(finalizer);
+    }
+  }
+
+  /**
+   * Where a turn finds the caller's per-request key (held in memory, never stored). A turn on a
+   * conversation with `requiresApiKey` asks each source in order; when none has the key, the
+   * turn fails with `per-request-api-key-missing` and no model is resolved. The key reaches the
+   * model resolver as `context.apiKey`. Register on every instance; adding one twice is a no-op.
+   */
+  addApiKeySource(source: HarnessApiKeySource): void {
+    if (!this.apiKeySources.includes(source)) {
+      this.apiKeySources.push(source);
     }
   }
 

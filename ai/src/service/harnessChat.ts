@@ -728,15 +728,8 @@ const followUpAiService = ({
  * titles the chat. Each step is idempotent, so a crash while finalizing replays safely.
  */
 export const createChatTurnFinalizer =
-  ({
-    apiKeyOf,
-    options,
-  }: {
-    /** The per-request key the turn may use, when this process holds it. */
-    apiKeyOf: (context: {conversationId: string; turnTaskId: string}) => string | undefined;
-    options: GptRouteOptions;
-  }): HarnessTurnFinalizer =>
-  async ({conversation, finishReason, pendingToolCall, turnTaskId}) => {
+  ({options}: {options: GptRouteOptions}): HarnessTurnFinalizer =>
+  async ({apiKey, conversation, finishReason, pendingToolCall, turnTaskId}) => {
     if (conversation.agent?.name !== GPT_CHAT_AGENT_NAME) {
       return undefined;
     }
@@ -747,7 +740,6 @@ export const createChatTurnFinalizer =
       return undefined;
     }
     const turnId = String(turnTaskId);
-    const apiKey = apiKeyOf({conversationId: String(conversationId), turnTaskId: turnId});
     const aiService = followUpAiService({apiKey, conversation, options});
     const reply = await replyTextOf({conversationId, turnTaskId: turnId});
     const uiBlocks = resolveUiBlocks(options.uiBlocks);
@@ -1020,6 +1012,11 @@ export const runHarnessChatTurn = async ({
   const conversationId = conversation.document._id;
   const historyIdText = String(historyId);
   const requestId = req.header("x-request-id") || randomUUID();
+  // The turn this request starts (now or from the queue) keeps the key it came with.
+  const turnKey = apiKey ?? held.apiKey;
+  if (turnKey) {
+    credentials.bindRequest({apiKey: turnKey, conversationId: String(conversationId), requestId});
+  }
   if (apiKey) {
     credentials.set({apiKey, conversationId: String(conversationId)});
     // The key itself stays in this process; the flag lets a runner without it fail the turn.
@@ -1252,12 +1249,14 @@ export const registerChatTurnFinalizer = ({
   }
   finalizingHarnesses.add(harness);
   harness.addModelInputLoader(createChatModelInputLoader(options));
-  harness.addTurnFinalizer(
-    createChatTurnFinalizer({
-      apiKeyOf: ({conversationId}) => credentials.get(conversationId),
-      options,
-    })
+  // A turn uses the key its own request brought (or held), so a later request's key never
+  // changes a running turn; other work on the chat (compaction) uses the chat's latest key.
+  harness.addApiKeySource(({conversationId, requestId}) =>
+    requestId
+      ? credentials.getForRequest({conversationId, requestId})
+      : credentials.get(conversationId)
   );
+  harness.addTurnFinalizer(createChatTurnFinalizer({options}));
 };
 
 /** The chat's title, generating one after the first reply. */

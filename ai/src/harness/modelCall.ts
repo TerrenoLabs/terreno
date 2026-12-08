@@ -1,6 +1,11 @@
 import {APICallError, type LanguageModel} from "ai";
 
-import type {HarnessModelRef, HarnessModelResolver, HarnessRetryPolicy} from "../types/harness";
+import type {
+  HarnessModelRef,
+  HarnessModelResolver,
+  HarnessModelResolverContext,
+  HarnessRetryPolicy,
+} from "../types/harness";
 import {HARNESS_MODEL_RETRY_DEFAULTS} from "../types/harness";
 import {retryDelayMs} from "./retryBackoff";
 
@@ -140,7 +145,7 @@ export const callModelWithFallback = async <T>({
 }: {
   call: (model: LanguageModel) => Promise<T>;
   /** Passed to `resolveModel` with each reference. */
-  context?: {conversationId: string; requiresApiKey?: boolean};
+  context?: HarnessModelResolverContext;
   /** Primary first, then fallbacks. */
   models: ReadonlyArray<HarnessModelRef>;
   random?: () => number;

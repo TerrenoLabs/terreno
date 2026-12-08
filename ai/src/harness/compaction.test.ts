@@ -8,7 +8,14 @@ import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {withGenerateStreaming} from "../tests/generateStream";
 import type {HarnessAgentDefinition, HarnessAgentDefinitionInput} from "../types/harness";
 import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
-import {defineAgent, defineTool, Harness, type HarnessModelRef, InProcessRunner} from "./harness";
+import {
+  defineAgent,
+  defineTool,
+  HARNESS_API_KEY_MISSING_ERROR,
+  Harness,
+  type HarnessModelRef,
+  InProcessRunner,
+} from "./harness";
 import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessEvent} from "./models/harnessEvent";
 import {registerHarnessMessage} from "./models/harnessMessage";
@@ -597,6 +604,34 @@ describe("terreno.conversation.compact", () => {
     expect(done.status).toBe("failed");
     expect(JSON.stringify(done.toObject())).toContain("harness-compaction-overflow");
     expect(await boundaries(conversation.id)).toHaveLength(0);
+  });
+
+  it("fails a keyed conversation's compaction when no source holds the key, with no summarizer call", async () => {
+    const {conversation, harness, summarizer} = await setup();
+    await seedMessages({conversationId: conversation.id, count: 10});
+    await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
+
+    const task = await conversation.compact({});
+    const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+
+    expect(done.status).toBe("failed");
+    expect(done.outcome?.error).toBe(HARNESS_API_KEY_MISSING_ERROR);
+    expect(summarizer.calls).toHaveLength(0);
+  });
+
+  it("summarizes a keyed conversation with the key its source holds", async () => {
+    const {conversation, harness, summarizer} = await setup();
+    harness.addApiKeySource(({conversationId}) =>
+      conversationId === conversation.id ? "caller-key" : undefined
+    );
+    await seedMessages({conversationId: conversation.id, count: 10});
+    await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
+
+    const task = await conversation.compact({});
+    const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+
+    expect(done.status).toBe("completed");
+    expect(summarizer.calls).toHaveLength(1);
   });
 
   it("is idempotent on requestId, even after the task finished", async () => {

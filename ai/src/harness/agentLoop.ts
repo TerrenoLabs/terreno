@@ -25,6 +25,7 @@ import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
 import type {
   AnyHarnessToolDefinition,
   HarnessAgentDefinition,
+  HarnessApiKeySource,
   HarnessChildOutcome,
   HarnessConversationDocument,
   HarnessConversationToolSource,
@@ -47,7 +48,11 @@ import type {
   HarnessTurnFinalizer,
   HarnessTurnResult,
 } from "../types/harness";
-import {HARNESS_MESSAGE_ROLES, HARNESS_WHEN_BUSY} from "../types/harness";
+import {
+  HARNESS_API_KEY_MISSING_ERROR,
+  HARNESS_MESSAGE_ROLES,
+  HARNESS_WHEN_BUSY,
+} from "../types/harness";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
 import type {HarnessCommitWrites, HarnessModels} from "./commit";
 import {
@@ -58,7 +63,7 @@ import {
   startConversationCompaction,
 } from "./compaction";
 import {contextThresholds, estimateHistoryTokens} from "./contextBudget";
-import {dropTurnAttachments} from "./conversation";
+import {dropTurnAttachments, submittedRequestIdOf} from "./conversation";
 import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
 import {ToolControl} from "./defineTool";
@@ -91,6 +96,8 @@ import {isHarnessSuspendSignal} from "./suspend";
 
 /** Everything the built-in agent tasks need from their harness. */
 export interface AgentLoopContext {
+  /** Sources added with `harness.addApiKeySource`; a keyed conversation's turns read them. */
+  apiKeySources?: HarnessApiKeySource[];
   agents: Map<string, HarnessAgentDefinition>;
   /** Tool sources added with `harness.addConversationTools`; read at each step. */
   conversationTools?: HarnessConversationToolSource[];
@@ -735,6 +742,35 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
   const compaction = createCompactionTask(context);
   const hasFinalizers = (): boolean => (context.turnFinalizers ?? []).length > 0;
 
+  /**
+   * The caller's key for a task on a conversation that runs on one: the key bound to the id the
+   * turn was submitted with, else the conversation's. `isMissing` when the conversation needs a
+   * key and no source in this process has it.
+   */
+  const turnApiKey = async ({
+    conversation,
+    taskId,
+  }: {
+    conversation: HarnessConversationDocument;
+    taskId?: string;
+  }): Promise<{apiKey?: string; isMissing: boolean}> => {
+    if (!conversation.requiresApiKey) {
+      return {isMissing: false};
+    }
+    const conversationId = String(conversation._id);
+    const record = taskId
+      ? await models.task.findById(taskId).select({requestId: 1}).lean()
+      : undefined;
+    const requestId = submittedRequestIdOf({conversationId, taskRequestId: record?.requestId});
+    for (const source of context.apiKeySources ?? []) {
+      const apiKey = source({conversationId, ...(requestId ? {requestId} : {})});
+      if (apiKey) {
+        return {apiKey, isMissing: false};
+      }
+    }
+    return {isMissing: true};
+  };
+
   /** Tools the host's sources offer this conversation, resolved from the stored conversation. */
   const conversationToolsOf = async (
     conversation: HarnessConversationDocument
@@ -985,6 +1021,16 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const overflowRetried = task.state.overflowCompaction === true;
     const conversation = await loadConversation(models, conversationId);
     const agent = requireAgent(context, conversation.agent.name);
+    // A conversation on the caller's key never falls back to server credentials: without the
+    // key in this process, the turn ends here and no model is resolved.
+    const key = await turnApiKey({conversation, taskId: rt.taskId});
+    if (key.isMissing) {
+      await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
+        {terminal: {error: HARNESS_API_KEY_MISSING_ERROR, status: "failed"}},
+        releaseConversationIn
+      );
+      return;
+    }
     if (!context.resolveModel) {
       throw harnessError({
         detail: "Harness.open needs a models resolver to run agents",
@@ -1192,7 +1238,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         },
         context: {
           conversationId: String(conversationId),
-          ...(conversation.requiresApiKey ? {requiresApiKey: true} : {}),
+          ...(conversation.requiresApiKey ? {apiKey: key.apiKey, requiresApiKey: true} : {}),
         },
         models: [conversation.agent.model, ...(conversation.agent.fallbackModels ?? [])],
         random: context.random,
@@ -1602,10 +1648,12 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const {finish, step, text} = task.state;
     const finishReason = finish?.finishReason ?? "stop";
     const conversation = await loadConversation(models, conversationId);
+    const {apiKey} = await turnApiKey({conversation, taskId: task.id});
     let finalized: Record<string, unknown> | undefined;
     for (const finalizer of context.turnFinalizers ?? []) {
       try {
         const returned = await finalizer({
+          ...(apiKey ? {apiKey} : {}),
           conversation,
           finishReason,
           ...(finish?.pending ? {pendingToolCall: finish.pending} : {}),

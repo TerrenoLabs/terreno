@@ -341,7 +341,7 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
   });
 
   it("skips a conversation of another agent or with no history", async () => {
-    const finalizer = createChatTurnFinalizer({apiKeyOf: () => undefined, options: {}});
+    const finalizer = createChatTurnFinalizer({options: {}});
     const signal = new AbortController().signal;
     const base = {
       finishReason: "stop" as const,

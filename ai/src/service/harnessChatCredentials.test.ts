@@ -1,0 +1,310 @@
+import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {SyncApp, TerrenoApp} from "@terreno/api";
+import {jsonSchema, type LanguageModel, tool} from "ai";
+import type express from "express";
+import type supertest from "supertest";
+
+import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessEvent} from "../harness/models/harnessEvent";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
+import {GptHistory} from "../models/gptHistory";
+import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {registerObsSpan} from "../observability/local/models/obsSpan";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {addGptRoutes} from "../routes/gpt";
+import {addGptHistoryRoutes} from "../routes/gptHistories";
+import {
+  createScriptedModel,
+  type Deferred,
+  deferred,
+  type ScriptedModel,
+  textStep,
+  toolCallStep,
+} from "../tests/chatHarness";
+import {
+  authAsUser,
+  ensureTestUsers,
+  historyRouterOptions,
+  terrenoUserModel,
+} from "../tests/helpers";
+import type {GptRouteOptions} from "../types";
+import type {HarnessModelRef} from "../types/harness";
+import {AIService} from "./aiService";
+import {createConversationCredentials} from "./conversationCredentials";
+import {projectGptHistory} from "./gptProjection";
+
+setDefaultTimeout(60_000);
+
+const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
+const KEY_ONE = "key-one-secret";
+const KEY_TWO = "key-two-secret";
+
+const CHAT_AGENT = defineAgent({
+  context: {compactionModel: MODEL_REF},
+  instructions: "You are a helpful chat agent.",
+  model: MODEL_REF,
+  name: "terreno.gpt.chat",
+});
+
+interface Frame {
+  data: Record<string, unknown>;
+  id?: string;
+}
+
+const parseFrames = (body: string): Frame[] =>
+  body
+    .split("\n\n")
+    .filter((block) => block.includes("data: "))
+    .map((block) => {
+      const lines = block.split("\n");
+      const data = lines.find((line) => line.startsWith("data: "));
+      const id = lines.find((line) => line.startsWith("id: "));
+      return {
+        data: JSON.parse((data as string).slice("data: ".length)) as Record<string, unknown>,
+        id: id?.slice("id: ".length),
+      };
+    });
+
+/** Reads an SSE response, aborting it once `stopWhen` holds, as a client that went away. */
+const read = async (
+  request: supertest.Test,
+  stopWhen?: (frames: Frame[]) => boolean
+): Promise<Frame[]> => {
+  let body = "";
+  let aborted = false;
+  request
+    .buffer(true)
+    .parse((res: supertest.Response, cb: (error: Error | null, body: string) => void): void => {
+      res.on("data", (chunk: Buffer) => {
+        body += chunk.toString();
+        if (!aborted && stopWhen?.(parseFrames(body))) {
+          aborted = true;
+          request.abort();
+        }
+      });
+      res.on("end", () => cb(null, body));
+    });
+  try {
+    await request;
+  } catch (error) {
+    if (!aborted) {
+      throw error;
+    }
+  }
+  return parseFrames(body);
+};
+
+const historyIdOf = (frames: Frame[]): string =>
+  frames.find((frame) => typeof frame.data.historyId === "string")?.data.historyId as string;
+
+interface Process {
+  die: () => void;
+  harness: Harness;
+  /** The resolver context of every model the harness resolved, in order. */
+  resolved: Array<{apiKey?: string; requiresApiKey?: boolean}>;
+}
+
+const processes: Process[] = [];
+const gates: Deferred[] = [];
+
+const openProcess = async ({
+  model,
+  ownerId,
+}: {
+  model: ScriptedModel;
+  ownerId: string;
+}): Promise<Process> => {
+  let isDead = false;
+  const resolved: Process["resolved"] = [];
+  const harness = await Harness.open({
+    commitWriters: [projectGptHistory],
+    models: (_ref: HarnessModelRef, context?: {apiKey?: string; requiresApiKey?: boolean}) => {
+      resolved.push({apiKey: context?.apiKey, requiresApiKey: context?.requiresApiKey});
+      return model as unknown as LanguageModel;
+    },
+    registry: [CHAT_AGENT],
+    runner: new InProcessRunner({
+      heartbeatInterval: {milliseconds: 50},
+      leaseDuration: {milliseconds: 300},
+      ownerId,
+      pollInterval: {milliseconds: 20},
+    }),
+    testHooks: {isHeartbeatSuspended: () => isDead},
+  } as unknown as Parameters<typeof Harness.open>[0]);
+  const handle: Process = {
+    die: () => {
+      isDead = true;
+    },
+    harness,
+    resolved,
+  };
+  processes.push(handle);
+  await harness.start();
+  return handle;
+};
+
+/** An app whose route also has server credentials (`aiService`), which a keyed chat must never use. */
+const buildApp = ({
+  harness,
+  model,
+  tools,
+}: {
+  harness: Harness;
+  model: ScriptedModel;
+  tools?: GptRouteOptions["tools"];
+}): express.Application =>
+  new TerrenoApp({
+    configureApp: (router, options) => {
+      const chat = {
+        aiService: new AIService({model: model as unknown as LanguageModel}),
+        conversationCredentials: createConversationCredentials(),
+        createModelFn: () => model as unknown as LanguageModel,
+        harness,
+        openApiOptions: options,
+        ...(tools ? {tools} : {}),
+      } as GptRouteOptions;
+      addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
+      addGptRoutes(router, chat);
+    },
+    skipListen: true,
+    userModel: terrenoUserModel,
+  })
+    .register(new SyncApp())
+    .build();
+
+const waitFor = async (predicate: () => Promise<boolean> | boolean, label: string) => {
+  for (let i = 0; i < 1000; i++) {
+    if (await predicate()) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+};
+
+describe("per-request API keys on the durable engine", () => {
+  beforeAll(async () => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+    await ensureTestUsers();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      registerHarnessMessage().deleteMany({}),
+      registerHarnessConversation().deleteMany({}),
+      registerHarnessTask().deleteMany({}),
+      registerHarnessEvent().deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    for (const gate of gates.splice(0)) {
+      gate.resolve();
+    }
+    await Promise.all(processes.splice(0).map((process) => process.harness.stop()));
+  });
+
+  it("hands the turn's key to the model resolver", async () => {
+    const model = createScriptedModel({steps: [textStep("Hi.")]});
+    const process = await openProcess({model, ownerId: "keys-one"});
+    const agent = await authAsUser(buildApp({harness: process.harness, model}), "notAdmin");
+
+    const frames = await read(
+      agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "hi"})
+    );
+
+    expect(frames.at(-1)?.data.done).toBe(true);
+    expect(process.resolved).toEqual([{apiKey: KEY_ONE, requiresApiKey: true}]);
+  });
+
+  it("fails a turn recovered on a runner without the key, never using server credentials", async () => {
+    const hang = deferred();
+    gates.push(hang);
+    const modelA = createScriptedModel({steps: []});
+    modelA.doStream.mockImplementation((async () => {
+      await hang.promise;
+      throw new Error("abandoned");
+    }) as never);
+    const processA = await openProcess({model: modelA, ownerId: "keys-a"});
+    const agentA = await authAsUser(
+      buildApp({harness: processA.harness, model: modelA}),
+      "notAdmin"
+    );
+    const started = await read(
+      agentA.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "hi"}),
+      (frames) => frames.some((frame) => frame.data.started === true)
+    );
+    const historyId = historyIdOf(started);
+    await waitFor(() => modelA.doStream.mock.calls.length > 0, "the first runner's model call");
+    processA.die();
+
+    const modelB = createScriptedModel({steps: [textStep("Server reply")]});
+    const processB = await openProcess({model: modelB, ownerId: "keys-b"});
+    const agentB = await authAsUser(
+      buildApp({harness: processB.harness, model: modelB}),
+      "notAdmin"
+    );
+
+    const resumed = await read(agentB.get(`/gpt/histories/${historyId}/stream`));
+
+    const kinds = resumed.map((frame) => Object.keys(frame.data)[0]);
+    expect(resumed.find((frame) => "error" in frame.data)?.data.error).toBe(
+      "per-request-api-key-missing"
+    );
+    expect(kinds.at(-1)).toBe("done");
+    expect(processB.resolved).toEqual([]);
+    expect(modelB.doStream).not.toHaveBeenCalled();
+    expect(modelB.doGenerate).not.toHaveBeenCalled();
+  });
+
+  it("keeps a running turn on its own key when a queued request brings another", async () => {
+    const toolGate = deferred();
+    gates.push(toolGate);
+    const toolStarted = deferred();
+    const slowLookup = tool({
+      description: "Look up plans slowly",
+      execute: async () => {
+        toolStarted.resolve();
+        await toolGate.promise;
+        return {plans: 3};
+      },
+      inputSchema: jsonSchema<Record<string, never>>({properties: {}, type: "object"}),
+    });
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_slow", toolName: "slowLookup"}),
+        textStep("Three plans."),
+        textStep("Second answer."),
+      ],
+    });
+    const process = await openProcess({model, ownerId: "keys-queue"});
+    const agent = await authAsUser(
+      buildApp({harness: process.harness, model, tools: {slowLookup}}),
+      "notAdmin"
+    );
+    const first = read(
+      agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "plans?"})
+    );
+    await toolStarted.promise;
+    const historyId = (await GptHistory.collection.findOne({}))?._id;
+    const queued = read(
+      agent
+        .post("/gpt/prompt")
+        .set("x-ai-api-key", KEY_TWO)
+        .send({historyId: String(historyId), prompt: "and then?"})
+    );
+    await waitFor(async () => {
+      const conversation = await registerHarnessConversation().collection.findOne({});
+      return (conversation?.queued ?? []).length === 1;
+    }, "the second prompt to queue");
+    toolGate.resolve();
+    await Promise.all([first, queued]);
+
+    expect(process.resolved.map((context) => context.apiKey)).toEqual([KEY_ONE, KEY_ONE, KEY_TWO]);
+  });
+});

@@ -11,6 +11,7 @@ import type {
   HarnessTaskView,
 } from "../types/harness";
 import {
+  HARNESS_API_KEY_MISSING_ERROR,
   HARNESS_CONVERSATION_STATUSES,
   HARNESS_EVENT_TYPES,
   HARNESS_MESSAGE_ROLES,
@@ -390,6 +391,16 @@ export const createCompactionTask = (
     const fail = async (error: string): Promise<void> => {
       await internals.commitWithWrites({terminal: {error, status: "failed"}}, spanWrites(spans));
     };
+    // A conversation on the caller's key is summarized with that key or not at all.
+    const apiKey = conversation.requiresApiKey
+      ? (context.apiKeySources ?? [])
+          .map((source) => source({conversationId: String(conversationId)}))
+          .find(Boolean)
+      : undefined;
+    if (conversation.requiresApiKey && !apiKey) {
+      await fail(HARNESS_API_KEY_MISSING_ERROR);
+      return;
+    }
 
     let cursor = 0;
     while (cursor < eligible.length) {
@@ -454,6 +465,10 @@ export const createCompactionTask = (
                     system: COMPACTION_SYSTEM_PROMPT,
                   });
                   return {text: generated.text, usage: generated.usage};
+                },
+                context: {
+                  conversationId: String(conversationId),
+                  ...(apiKey ? {apiKey, requiresApiKey: true} : {}),
                 },
                 models: summarizerModels(agent),
                 random: context.random,

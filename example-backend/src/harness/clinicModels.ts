@@ -5,7 +5,6 @@ import type {LanguageModel} from "ai";
 import {CHAT_DEMO_MODEL, createChatDemoModel} from "../ai/chatDemoModel";
 import {createModelFromKey, createServerModel} from "../api/ai";
 import {createDemoAgentModel} from "../api/demoAgent";
-import {getChatCredentials} from "./chatCredentials";
 import {CLINIC_DEMO_MODEL, createClinicDemoModel} from "./clinicDemoModel";
 
 /** The configured-provider model the summarizer uses when Gemini or Vertex credentials exist. */
@@ -51,13 +50,12 @@ export const resolveExampleModel: HarnessModelResolver = (ref, context): Languag
     return createClinicDemoModel();
   }
   if (ref.provider === CLINIC_SERVER_MODEL.provider) {
-    // A key the chat screen pasted for this conversation wins; it lives in this process only.
-    const heldKey = context ? getChatCredentials().get(context.conversationId) : undefined;
-    if (heldKey) {
-      return createModelFromKey(heldKey, ref.modelId);
+    // The key the turn's own request brought (the harness finds it; it lives in this process
+    // only). A keyed chat whose key is gone never reaches here: its turn fails first.
+    if (context?.apiKey) {
+      return createModelFromKey(context.apiKey, ref.modelId);
     }
-    // A chat that was started with a key never falls back to server credentials or the demo
-    // agent: a runner that does not hold the key fails the turn so the client sends it again.
+    // Never fall back to server credentials or the demo agent for a chat started with a key.
     if (context?.requiresApiKey) {
       throw new APIError({
         code: "per-request-api-key-missing",

@@ -593,11 +593,40 @@ export interface HarnessModelRef {
   provider: string;
 }
 
+/** What a model resolver learns about the request it resolves for. */
+export interface HarnessModelResolverContext {
+  /**
+   * The caller's own key for this turn, from `harness.addApiKeySource`. Set whenever
+   * `requiresApiKey` is: a turn that needs a key the harness cannot find fails with
+   * `per-request-api-key-missing` before the resolver is called.
+   */
+  apiKey?: string;
+  conversationId: string;
+  /** The conversation runs on the caller's key; never fall back to server credentials. */
+  requiresApiKey?: boolean;
+}
+
 /** Resolves a model reference to a Vercel AI SDK `LanguageModel`. */
 export type HarnessModelResolver = (
   ref: HarnessModelRef,
-  context?: {conversationId: string; requiresApiKey?: boolean}
+  context?: HarnessModelResolverContext
 ) => LanguageModel;
+
+/** Where a turn's per-request key comes from, by conversation and the turn's request id. */
+export interface HarnessApiKeyContext {
+  conversationId: string;
+  /** The id the turn was submitted with (`send`, `submit` or `answerClientTool`). */
+  requestId?: string;
+}
+
+/**
+ * Returns the caller's key for a turn, held in memory only, or undefined when this process does
+ * not hold it. Added with `harness.addApiKeySource`.
+ */
+export type HarnessApiKeySource = (context: HarnessApiKeyContext) => string | undefined;
+
+/** The terminal error of a turn that needs the caller's key on a runner that does not hold it. */
+export const HARNESS_API_KEY_MISSING_ERROR = "per-request-api-key-missing";
 
 /** Defaults for an agent's model-call retries (per model, before fallbacks). */
 export const HARNESS_MODEL_RETRY_DEFAULTS = {
@@ -1115,6 +1144,8 @@ export interface HarnessTurnResult {
 
 /** What a turn finalizer sees: the finished turn, before its outcome is committed. */
 export interface HarnessTurnFinalizeContext {
+  /** The turn's per-request key, when the conversation needs one and this process holds it. */
+  apiKey?: string;
   conversation: HarnessConversationDocument;
   finishReason: HarnessTurnResult["finishReason"];
   /** The call the turn ends waiting on, when `finishReason` is `client-tool`. */

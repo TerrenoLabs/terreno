@@ -1378,7 +1378,7 @@ await harness.start();
 
 | Behavior | Detail |
 | --- | --- |
-| Request | Same body. `askResponse` answers a pending ask, `attachments` become file parts, and `interrupt: true` stops the active turn first. `model` replaces the agent's model id for a new chat. `x-request-id` is the turn's idempotency key. `x-ai-api-key` is held in memory for that conversation's turns and never stored. |
+| Request | Same body. `askResponse` answers a pending ask, `attachments` become file parts, and `interrupt: true` stops the active turn first. `model` replaces the agent's model id for a new chat. `x-request-id` is the turn's idempotency key. `x-ai-api-key` is held in memory, bound to the turn the request starts, and never stored; see [Per-request keys](#per-request-keys). |
 | New chat | Creates a `HarnessConversation` (owner `userId`, agent `terreno.gpt.chat`) and a `GptHistory` whose `conversationId` points at it, then submits the prompt. |
 | Frames | `{started, historyId, streamId}` (`streamId` is the turn task id), `{text}` per `delta`, `{replace: "text", text}` when the committed reply differs from the streamed text, `{error}` for a failed turn, then `{done, historyId, title}`. Every frame carries an `id:` line holding its event `seq`. A commit that fails ends the stream with `{error}` and no `done`. |
 | Files | An uploaded attachment keeps only `url` and `gcsKey`; each request loads it through the chat's model-input loader. An accepted `files` ask answer stores each file's metadata and `fileId`: a `data:` URL file is uploaded when `fileStorageService` can upload, and otherwise kept beside the tool result until the answering turn ends. The answering turn loads the bytes on whichever instance runs it, including after a handoff; later turns see only the stored answer. |
@@ -1440,6 +1440,18 @@ signs owned uploads and loads the files of an accepted `files` ask answer.
 A user message's file parts reach the model as AI SDK image parts when their type (or `data:`
 URL) is an image, and as file parts otherwise. A wildcard type such as `image/*` is never sent;
 an untyped file is `application/octet-stream`.
+
+### Per-request keys
+
+`harness.addApiKeySource(source)` tells turns where the caller's own provider key is. A source is
+`({conversationId, requestId?}) => string | undefined`, reads memory only, and is asked in order.
+On a conversation with `requiresApiKey`, each turn asks with the id it was submitted with
+(`send`, `submit` or `answerClientTool`), and compaction asks with the conversation alone. When
+no source has the key, the turn ends `failed` with `HARNESS_API_KEY_MISSING_ERROR`
+(`per-request-api-key-missing`) and compaction fails the same way, before any model is resolved.
+Otherwise the resolver receives `{conversationId, requiresApiKey: true, apiKey}` and the turn's
+finalizers receive `apiKey`. A resolver must build the model from `context.apiKey` and never
+fall back to server credentials when `requiresApiKey` is set.
 
 ### Turn finalizers
 

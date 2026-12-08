@@ -9,8 +9,15 @@ const CONVERSATION_API_KEY_TTL = Duration.fromObject({hours: 24});
  * to send it again.
  */
 export interface ConversationCredentials {
+  /**
+   * Binds the key a request brought to the turn it starts, so a later request's key never
+   * changes that turn. Expires like a conversation's key.
+   */
+  bindRequest: (args: {apiKey: string; conversationId: string; requestId: string}) => void;
   /** The key for a conversation, which counts as a use. Undefined once it expired. */
   get: (conversationId: string) => string | undefined;
+  /** The key bound to a request of a conversation, which counts as a use. */
+  getForRequest: (args: {conversationId: string; requestId: string}) => string | undefined;
   /** Forgets a conversation's key. */
   remove: (conversationId: string) => void;
   /** Stores the key, replacing an older one, and restarts its 24 hour clock. */
@@ -22,29 +29,54 @@ interface Entry {
   lastUsedAt: DateTime;
 }
 
+const requestKeyOf = ({
+  conversationId,
+  requestId,
+}: {
+  conversationId: string;
+  requestId: string;
+}): string => `${conversationId}\u0000${requestId}`;
+
 export const createConversationCredentials = (): ConversationCredentials => {
   const entries = new Map<string, Entry>();
+  const requestEntries = new Map<string, Entry>();
   const isExpired = (entry: Entry): boolean =>
     DateTime.now().diff(entry.lastUsedAt) > CONVERSATION_API_KEY_TTL;
   const sweep = (): void => {
-    for (const [conversationId, entry] of entries) {
-      if (isExpired(entry)) {
-        entries.delete(conversationId);
+    for (const map of [entries, requestEntries]) {
+      for (const [key, entry] of map) {
+        if (isExpired(entry)) {
+          map.delete(key);
+        }
       }
     }
   };
+  const use = (map: Map<string, Entry>, key: string): string | undefined => {
+    sweep();
+    const entry = map.get(key);
+    if (!entry) {
+      return undefined;
+    }
+    entry.lastUsedAt = DateTime.now();
+    return entry.apiKey;
+  };
   return {
-    get: (conversationId) => {
+    bindRequest: ({apiKey, conversationId, requestId}) => {
       sweep();
-      const entry = entries.get(conversationId);
-      if (!entry) {
-        return undefined;
-      }
-      entry.lastUsedAt = DateTime.now();
-      return entry.apiKey;
+      requestEntries.set(requestKeyOf({conversationId, requestId}), {
+        apiKey,
+        lastUsedAt: DateTime.now(),
+      });
     },
+    get: (conversationId) => use(entries, conversationId),
+    getForRequest: (args) => use(requestEntries, requestKeyOf(args)),
     remove: (conversationId) => {
       entries.delete(conversationId);
+      for (const key of requestEntries.keys()) {
+        if (key.startsWith(`${conversationId}\u0000`)) {
+          requestEntries.delete(key);
+        }
+      }
     },
     set: ({apiKey, conversationId}) => {
       sweep();

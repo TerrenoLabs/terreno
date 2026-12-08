@@ -73,4 +73,14 @@ describe("clinic summarizer models", () => {
     // Without the flag, the server model still answers.
     expect(resolveExampleModel(CLINIC_SERVER_MODEL, {conversationId: "c1"})).toBeDefined();
   });
+
+  it("builds the model from the turn's own key", () => {
+    Reflect.deleteProperty(process.env, "GEMINI_API_KEY");
+    const model = resolveExampleModel(CLINIC_SERVER_MODEL, {
+      apiKey: "caller-key",
+      conversationId: "c1",
+      requiresApiKey: true,
+    });
+    expect(modelLabel(model)).toContain("gemini-2.5-flash");
+  });
 });

@@ -60,11 +60,36 @@ describe("conversationCredentials", () => {
     expect(credentials.get("c2")).toBe("new");
   });
 
-  it("removes a key on request", () => {
+  it("removes a key, and the keys bound to its requests, on request", () => {
     const credentials = createConversationCredentials();
     credentials.set({apiKey: "k1", conversationId: "c1"});
+    credentials.bindRequest({apiKey: "k1", conversationId: "c1", requestId: "r1"});
+    credentials.bindRequest({apiKey: "k9", conversationId: "c9", requestId: "r1"});
     credentials.remove("c1");
 
     expect(credentials.get("c1")).toBeUndefined();
+    expect(credentials.getForRequest({conversationId: "c1", requestId: "r1"})).toBeUndefined();
+    expect(credentials.getForRequest({conversationId: "c9", requestId: "r1"})).toBe("k9");
+  });
+
+  it("keeps each request's key when a later request brings another", () => {
+    const credentials = createConversationCredentials();
+    credentials.bindRequest({apiKey: "k1", conversationId: "c1", requestId: "r1"});
+    credentials.set({apiKey: "k2", conversationId: "c1"});
+    credentials.bindRequest({apiKey: "k2", conversationId: "c1", requestId: "r2"});
+
+    expect(credentials.getForRequest({conversationId: "c1", requestId: "r1"})).toBe("k1");
+    expect(credentials.getForRequest({conversationId: "c1", requestId: "r2"})).toBe("k2");
+    expect(credentials.getForRequest({conversationId: "c1", requestId: "r3"})).toBeUndefined();
+  });
+
+  it("forgets a request's key 24 hours after its last use", () => {
+    const credentials = createConversationCredentials();
+    const start = Date.now();
+    credentials.bindRequest({apiKey: "k1", conversationId: "c1", requestId: "r1"});
+
+    setSystemTime(new Date(start + TTL_MS + 1000));
+
+    expect(credentials.getForRequest({conversationId: "c1", requestId: "r1"})).toBeUndefined();
   });
 });

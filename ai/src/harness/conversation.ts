@@ -100,6 +100,18 @@ export type TurnStartContext = Pick<ConversationContext, "models" | "turn" | "wa
 const turnRequestId = (conversationId: string, requestId: string): string =>
   `harness-conversation:${conversationId}:${requestId}`;
 
+/** The id a turn was submitted with, from its task's `requestId`, or undefined for other tasks. */
+export const submittedRequestIdOf = ({
+  conversationId,
+  taskRequestId,
+}: {
+  conversationId: string;
+  taskRequestId: string | undefined;
+}): string | undefined => {
+  const prefix = turnRequestId(conversationId, "");
+  return taskRequestId?.startsWith(prefix) ? taskRequestId.slice(prefix.length) : undefined;
+};
+
 /**
  * Snapshot an agent's serializable config onto a new conversation: its extension names
  * (the agent's, unless `extensionNames` replaces them) and every tool name they resolve to.

@@ -199,13 +199,22 @@ describe("GitHub Actions publish fallback", () => {
       const jobs = workflow
         .slice(workflow.indexOf("\njobs:\n"))
         .split(/\n(?= {2}[a-z0-9-]+:\n)/)
-        .filter((job) => /run: npm publish|npm publish --tag/.test(job));
+        .filter((job) => /^ +npm publish(?: |$)/m.test(job));
       assert.ok(jobs.length > 0, "expected publish jobs");
       for (const job of jobs) {
         assert.match(job, /permissions:\n {6}contents: read\n {6}id-token: write\n/);
         assert.match(job, /npm install -g npm@11\.\d+\.\d+/);
         assert.doesNotMatch(job, /missing\+=\("NPM_TOKEN"\)/, "NPM_TOKEN is only a fallback");
         assert.ok(job.indexOf("npm install -g npm@") < job.indexOf("npm publish"));
+        assert.match(
+          job,
+          /\n {4}environment: npm-publish\n/,
+          "trusted publishers pin this environment"
+        );
+        const publishStep = job.slice(job.indexOf("name: Publish to npm"));
+        const guard = publishStep.indexOf('export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"');
+        assert.ok(guard !== -1, "an empty NODE_AUTH_TOKEN must not reach npm");
+        assert.ok(guard < publishStep.indexOf("npm publish"));
       }
     });
   }

@@ -101,6 +101,8 @@ jobs:
   publish-api:
     needs: check-changes
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -171,7 +173,13 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -181,6 +189,8 @@ jobs:
   publish-test:
     needs: check-changes
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -236,7 +246,13 @@ jobs:
         run: bun run compile
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -246,6 +262,8 @@ jobs:
   publish-ui:
     needs: [check-changes, publish-blocks]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -389,7 +407,13 @@ jobs:
         run: bun run test:ci
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -399,6 +423,8 @@ jobs:
   publish-admin-backend:
     needs: [check-changes, publish-api, publish-test]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -466,7 +492,13 @@ jobs:
         run: bun run compile
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -476,6 +508,8 @@ jobs:
   publish-admin-frontend:
     needs: [check-changes, publish-ui]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -565,7 +599,13 @@ jobs:
         run: bun run compile
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -575,6 +615,8 @@ jobs:
   publish-admin-spa:
     needs: [check-changes, publish-ui, publish-admin-frontend]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -678,6 +720,11 @@ jobs:
           # Recheck right before publish so no later step can leave the tarball without dist/.
           test -f dist/server/_expo/routes.json
           test -d dist/client/_expo
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
           npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -688,6 +735,8 @@ jobs:
   publish-blocks:
     needs: [check-changes]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -754,7 +803,13 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -764,6 +819,8 @@ jobs:
   publish-ai:
     needs: [check-changes, publish-api, publish-test, publish-blocks, publish-jobs]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -840,7 +897,13 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -850,6 +913,8 @@ jobs:
   publish-api-health:
     needs: [check-changes, publish-api, publish-test]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -920,7 +985,13 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -930,6 +1001,8 @@ jobs:
   publish-comms:
     needs: [check-changes, publish-api, publish-test]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -1000,7 +1073,13 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1010,6 +1089,8 @@ jobs:
   publish-feature-flags:
     needs: [check-changes, publish-api, publish-test]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -1086,7 +1167,13 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1096,6 +1183,8 @@ jobs:
   publish-jobs:
     needs: [check-changes, publish-api, publish-test]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -1166,7 +1255,13 @@ jobs:
         run: bun run test:ci
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1176,6 +1271,8 @@ jobs:
   publish-announcements:
     needs: [check-changes, publish-api, publish-test]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -1246,7 +1343,13 @@ jobs:
         run: bun run test:ci
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1256,6 +1359,8 @@ jobs:
   publish-create-terreno-app:
     needs: check-changes
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -1314,7 +1419,13 @@ jobs:
         run: bun run test:ci
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1324,6 +1435,8 @@ jobs:
   publish-mcp:
     needs: [check-changes, publish-api, publish-test, publish-create-terreno-app]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -1394,7 +1507,13 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1404,6 +1523,8 @@ jobs:
   publish-syncdb:
     needs: [check-changes]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -1473,7 +1594,13 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1483,6 +1610,8 @@ jobs:
   publish-cli:
     needs: [check-changes]
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -1551,7 +1680,13 @@ jobs:
           VERSION: ${{ needs.check-changes.outputs.version }}
 
       - name: Publish to npm
-        run: npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

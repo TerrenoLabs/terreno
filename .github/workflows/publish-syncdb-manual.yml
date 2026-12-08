@@ -10,6 +10,8 @@ on:
 jobs:
   publish-syncdb:
     runs-on: ubuntu-latest
+    # Trusted publishers on npmjs.com are pinned to this environment.
+    environment: npm-publish
     permissions:
       contents: read
       id-token: write
@@ -86,7 +88,13 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: npm publish
+        run: |
+          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
+            : > "$NPM_CONFIG_USERCONFIG"
+          fi
+          npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

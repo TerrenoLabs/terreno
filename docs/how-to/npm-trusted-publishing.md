@@ -18,8 +18,10 @@ for a short-lived publish token. There is no long-lived `NPM_TOKEN` to rotate.
   GitHub Actions and GitLab.
 - The GitHub Actions fallback (`publish-on-tag.yml`, `publish-syncdb-manual.yml`,
   `publish-feature-flags-manual.yml`) also publishes through trusted publishing: each
-  publish job has `id-token: write` and installs npm 11. Those publishes do carry
-  provenance.
+  publish job has `id-token: write`, installs npm 11, and runs in the `npm-publish`
+  GitHub environment. When `NPM_TOKEN` is unset, the publish step swaps setup-node's
+  npmrc for an empty one, because an empty `_authToken` stops npm from trying OIDC.
+  Those publishes do carry provenance.
 
 ## Why the context ID is required
 
@@ -41,6 +43,11 @@ publish. Release tags run `publish-release`, and the manual publish runs from `m
 npm also rejects tokens from SSH reruns. Protect release tags with a GitHub tag ruleset,
 since anyone who can push a matching tag could start a publish.
 
+The GitHub Actions publisher needs the same kind of gate. Pin it to the `npm-publish`
+environment, then in GitHub (Settings → Environments → `npm-publish`) add required
+reviewers and limit deployment branches and tags to `master` and the release tags. A
+branch that edits or dispatches a publish workflow then cannot publish without approval.
+
 ## Add the trusted publisher on npmjs.com (once per package)
 
 Find the IDs in CircleCI first:
@@ -59,7 +66,7 @@ Publishing → CircleCI, enter the fields above, and enable the `npm publish` ac
 
 Add a second trusted publisher on the same package for the GitHub Actions fallback
 (npm allows up to 10 per package): GitHub Actions, organization `TerrenoLabs`, repository
-`terreno`, workflow filename `publish-on-tag.yml`. Add one more for
+`terreno`, workflow filename `publish-on-tag.yml`, environment `npm-publish`. Add one more for
 `publish-syncdb-manual.yml` on `@terreno/syncdb` and for
 `publish-feature-flags-manual.yml` on `@terreno/feature-flags`. Values are case-sensitive and npm does not check them until a publish.
 A new trusted publisher expires if it has no successful publish within 2 days.

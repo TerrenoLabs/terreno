@@ -241,7 +241,7 @@ new TerrenoApp({
 ```typescript
 new TerrenoApp({
   userModel: User,
-  mcpServer: {name: "wrist-workout", title: "WristWorkout"}, // title optional
+  mcpServer: {name: "notes", title: "Notes"}, // title optional
 });
 ```
 

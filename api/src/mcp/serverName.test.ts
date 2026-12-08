@@ -123,4 +123,10 @@ describe("mcpServer option", () => {
       "mcpServer.name must be a non-empty string"
     );
   });
+
+  it("throws at boot on an empty title", () => {
+    expect(() => buildApp({mcpServer: {name: "notes", title: " "}})).toThrow(
+      "mcpServer.title must be a non-empty string when set"
+    );
+  });
 });

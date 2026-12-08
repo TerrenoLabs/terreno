@@ -30,12 +30,12 @@ new TerrenoApp({
 
 ### Name the server
 
-Without a name, clients guess one from the domain (Claude.ai suggests "Nang MCP" for `https://wristworkout.nang.io/mcp`). Set `mcpServer` to name it:
+Without a name, clients guess one from the domain (for example "Example MCP" for `https://api.example.com/mcp`). Set `mcpServer` to name it:
 
 ```typescript
 new TerrenoApp({
   userModel: User,
-  mcpServer: {name: "wrist-workout", title: "WristWorkout"},
+  mcpServer: {name: "notes", title: "Notes"},
   mcpOAuth: {/* … */},
 });
 ```

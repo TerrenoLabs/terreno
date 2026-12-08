@@ -726,6 +726,8 @@ const followUpAiService = ({
  * instance runs it and whether or not a client is attached: it validates (and repairs) a blocks
  * reply and stores it on the turn's own history row, projects the ask the turn waits on, and
  * titles the chat. Each step is idempotent, so a crash while finalizing replays safely.
+ *
+ * @internal Test seam. Production registers it through `registerChatTurnFinalizer`.
  */
 export const createChatTurnFinalizer =
   ({options}: {options: GptRouteOptions}): HarnessTurnFinalizer =>

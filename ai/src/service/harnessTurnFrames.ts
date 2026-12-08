@@ -36,7 +36,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
     : undefined;
 
 /** The `{image}` and `{file}` frames a tool's output asks for, beside its `{toolResult}`. */
-export const mediaFramesOf = (value: unknown): ChatTurnEvent[] => {
+const mediaFramesOf = (value: unknown): ChatTurnEvent[] => {
   const output = asRecord(value);
   const frames: ChatTurnEvent[] = [];
   const image = asRecord(output?.image);

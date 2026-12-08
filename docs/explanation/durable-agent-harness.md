@@ -630,3 +630,16 @@ rest once. Every client reads the same log, so a second browser opened mid-reply
 streaming text. `{view}` frames (opt-in by header) let a client render from one reducer instead
 of rebuilding state from frames. Sending while a turn runs queues on the conversation, and
 `interrupt` aborts the active turn through `harness.abort`, which reaches another instance.
+
+### Why files and keys travel by reference
+
+Any runner may run, or recover, a turn, so a turn cannot depend on anything held in the memory
+of the process that accepted the request. Attachments and `files` ask answers are stored by
+durable reference (a storage key, or bytes kept beside the tool result until the turn ends), and
+a model-input loader turns them into model input inside the request phase on whichever runner
+runs it. A per-request API key works the other way round: it is never written to Mongo. It is
+bound to the turn's request id in process, and an API key source looks it up when the request
+phase starts. A runner that does not hold the key fails the turn with
+`per-request-api-key-missing` instead of quietly calling the model with server credentials. API:
+[Model-input loaders](../reference/ai-harness.md#model-input-loaders) and
+[Per-request keys](../reference/ai-harness.md#per-request-keys).

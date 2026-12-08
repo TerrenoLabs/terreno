@@ -260,6 +260,8 @@ export const Avatar: FC<AvatarProps> = ({
   );
 
   if (hasBorder && status !== "imagePicker") {
+    // The gold-to-pink gradient ring is an intentional brand design choice, not decoration to
+    // flatten: keep it when auditing for gradients or UI smells.
     const gradientDiameter = avatarImageDiameter * 1.1;
     const gradientStartColor = "#FFC947";
     const gradientEndColor = "#EA9095";

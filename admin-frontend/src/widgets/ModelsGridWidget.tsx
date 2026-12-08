@@ -7,13 +7,13 @@ import {useOptionalOrgContext} from "../orgs/useOrgContext";
 import type {AdminHomeWidgetProps, AdminModelConfig} from "../types";
 import {useAdminModelApi} from "../useAdminModelApi";
 
-interface ModelGridCardProps {
+interface ModelRowProps {
   model: AdminModelConfig;
   routeBase: string;
 }
 
-// Memoized so a home re-render does not re-render every model card.
-const ModelGridCard: React.FC<ModelGridCardProps> = memo(({model, routeBase}) => {
+// Memoized so a home re-render does not re-render every model row.
+const ModelRow: React.FC<ModelRowProps> = memo(({model, routeBase}) => {
   const organizationId = useOptionalOrgContext()?.organizationId;
   const skipOrgScopedQuery = shouldSkipOrgScopedAdminQuery({
     organizationId,
@@ -25,7 +25,6 @@ const ModelGridCard: React.FC<ModelGridCardProps> = memo(({model, routeBase}) =>
     {skip: !model.routePath || skipOrgScopedQuery}
   );
   const total = (data as {total?: number} | undefined)?.total;
-  const fieldCount = Object.keys(model.fields).length;
   const createEnabled = model.permissions?.create !== false;
 
   const onOpen = useCallback((): void => {
@@ -44,62 +43,58 @@ const ModelGridCard: React.FC<ModelGridCardProps> = memo(({model, routeBase}) =>
 
   return (
     <Box
-      accessibilityHint={`Open ${model.displayName} admin`}
-      accessibilityLabel={model.displayName}
-      border="default"
-      padding={3}
-      rounding="md"
-      width={220}
+      alignItems="center"
+      direction="row"
+      gap={2}
+      paddingY={2}
+      testID={`admin-home-models-row-${model.name}`}
     >
-      <Box alignItems="start" direction="row" gap={2} justifyContent="between">
-        <Box
-          accessibilityHint={`View ${model.displayName} list`}
-          accessibilityLabel={model.displayName}
-          flex="grow"
-          minWidth={0}
-          onClick={onOpen}
-          testID={`admin-home-models-grid-${model.name}`}
-        >
-          <Text bold>{model.displayName}</Text>
-          <Text color="secondaryDark" size="sm">
-            {`${fieldCount} fields`}
+      <Box
+        accessibilityHint={`View ${model.displayName} list`}
+        accessibilityLabel={model.displayName}
+        alignItems="center"
+        direction="row"
+        flex="grow"
+        gap={2}
+        justifyContent="between"
+        minWidth={0}
+        onClick={onOpen}
+        testID={`admin-home-models-grid-${model.name}`}
+      >
+        <Text bold>{model.displayName}</Text>
+        {isLoading ? (
+          <Spinner />
+        ) : (
+          <Text color="secondaryDark" size="sm" testID={`admin-home-model-count-${model.name}`}>
+            {`${total != null ? total : "—"} rows`}
           </Text>
-          <Box marginTop={1}>
-            {isLoading ? (
-              <Spinner />
-            ) : (
-              <Text
-                color="secondaryDark"
-                size="sm"
-                testID={`admin-home-model-count-${model.name}`}
-              >{`${total != null ? total : "—"} rows`}</Text>
-            )}
-          </Box>
-        </Box>
-        {createEnabled ? (
-          <IconButton
-            accessibilityHint={`Create new ${model.displayName}`}
-            accessibilityLabel={`Add ${model.displayName}`}
-            iconName="plus"
-            onClick={onCreate}
-            testID={`admin-home-model-add-${model.name}`}
-            tooltipText="Add new"
-            variant="secondary"
-          />
-        ) : null}
+        )}
       </Box>
+      {createEnabled ? (
+        <IconButton
+          accessibilityHint={`Create new ${model.displayName}`}
+          accessibilityLabel={`Add ${model.displayName}`}
+          iconName="plus"
+          onClick={onCreate}
+          testID={`admin-home-model-add-${model.name}`}
+          tooltipText="Add new"
+          variant="secondary"
+        />
+      ) : null}
     </Box>
   );
 });
-ModelGridCard.displayName = "ModelGridCard";
+ModelRow.displayName = "ModelRow";
 
 export const ModelsGridWidget: React.FC<AdminHomeWidgetProps> = ({models, routeBase}) => {
   return (
     <Card padding={4} testID="admin-home-widget-modelsGrid">
       <Heading size="sm">Models</Heading>
-      <Box direction="row" gap={3} marginTop={2} wrap>
-        {models.map((m) => (
-          <ModelGridCard key={m.name} model={m} routeBase={routeBase} />
+      <Box marginTop={2}>
+        {models.map((m, index) => (
+          <Box borderTop={index === 0 ? undefined : "default"} key={m.name}>
+            <ModelRow model={m} routeBase={routeBase} />
+          </Box>
         ))}
       </Box>
     </Card>

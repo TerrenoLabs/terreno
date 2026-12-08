@@ -17,8 +17,8 @@ tags:
       id: "demo-preview-root"
     path: "LoginScreen/returning-user"
 - assertVisible:
-    text: ".*Welcome back.*"
+    text: ".*Sign in.*"
 - assertVisible:
-    text: ".*Pick up where you left off\\..*"
+    text: ".*Choose an account\\..*"
 - assertVisible:
     text: "Continue as Ada Lovelace, GitHub"

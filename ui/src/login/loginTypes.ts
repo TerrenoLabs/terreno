@@ -76,12 +76,11 @@ export interface LoginScreenProps {
   /** Custom logo or banner to display above the form. */
   logo?: ReactNode;
   /**
-   * Title text for the login form. Defaults to "Welcome back" when accounts are offered and
-   * "Sign in" otherwise.
+   * Title text for the login form. Defaults to "Sign in".
    */
   title?: string;
   /**
-   * Line under the title. Defaults to "Pick up where you left off." when accounts are offered and
+   * Line under the title. Defaults to "Choose an account." when accounts are offered and
    * "Choose how you want to sign in." otherwise.
    */
   subtitle?: string;

@@ -87,7 +87,6 @@ export const OrgMembersScreen: React.FC<OrgMembersScreenProps> = ({
   const [attachMember, {isLoading: isAttaching}] = useMemberAttachMutation();
   const [updateMember, {isLoading: isUpdating}] = useMemberUpdateMutation();
   const [removeMember, {isLoading: isRemoving}] = useMemberRemoveMutation();
-  const handleInvite = useCallback((): void => {}, []);
 
   // The member mutation hooks hand back a new trigger on every render. The row handlers read
   // them through a ref so the actions cell keeps its component identity and the table rows do
@@ -261,14 +260,12 @@ export const OrgMembersScreen: React.FC<OrgMembersScreenProps> = ({
     <AdminScreenPage backHref={`${routeBase}/orgs/${organizationId}`} title="Organization members">
       <Box gap={4} padding={4}>
         <Box direction="row" gap={2} justifyContent="end">
-          <Button disabled onClick={handleInvite} text="Invite" variant="outline" />
           <Button
             onClick={() => setIsAddOpen(true)}
             testID="org-members-add"
             text="Add existing user"
           />
         </Box>
-        <Text color="secondaryDark">Invitations will be available in a future release.</Text>
         {actionError ? (
           <Text color="error" testID="org-members-action-error">
             {actionError}

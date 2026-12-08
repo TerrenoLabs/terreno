@@ -11,6 +11,5 @@ export * from "./apiHooks";
 export * from "./collectionHooks";
 export * from "./hooks";
 export * from "./provider";
-export * from "./sseReader";
 export * from "./useGptConversation";
 export * from "./useSocketEvent";

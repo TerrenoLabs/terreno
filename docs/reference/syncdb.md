@@ -501,18 +501,34 @@ useSocketEvent("announcementPublished", () => {
 });
 ```
 
-### `useGptConversation({historyId?, baseUrl?, authProvider?})`
+### `useGptConversation({historyId?, baseUrl?, authProvider?, body?, headers?})`
 
 One durable GPT chat over `POST /gpt/prompt` and `GET /gpt/histories/:id/stream`. Sends
 `x-terreno-chat-view: 1` and the session token from `authProvider`. Returns
-`{view, isStreaming, error, send, abort, answerAsk, reconnect}`.
+`{view, isStreaming, error, send, sendDetached, abort, answerAsk, reconnect, reset}`.
+Exported types: `UseGptConversationOptions`, `UseGptConversationResult`,
+`GptConversationView`, `GptConversationMessage`, `GptConversationToolCall`,
+`GptConversationSendInput`, `GptConversationDetachedSendInput`, `GptConversationAskResponse`,
+and the `GptConversationError` class.
 
-- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`. Each send (and each `answerAsk`) also carries one `x-request-id` on every attempt; the durable engine saves a repeated request id once. Until a frame shows the reply, the send is unconfirmed: a 404 (the server never saw the send) sends it again with the same id and request id, and a stream that ends with no reply loads `GET /gpt/histories/:id` and shows the saved reply, or sends again when there is none. Requests go out in the order they were sent: a send made while the previous request is still going out follows it. A request that a later send or `reset` supersedes is never aborted before the server answers it; it is then let go unread, so a prompt sent just before Send now or a chat switch still reaches the server.
-- `abort({scope?})` posts to `/gpt/histories/:id/abort`; `answerAsk(response)` posts `askResponse`.
-- `view` comes from `{view}` frames. Against a server that sends none (the legacy engine), the
+| `UseGptConversationOptions` | Description |
+|-----------------------------|-------------|
+| `historyId` | The chat to follow; omit for a new chat |
+| `baseUrl` | API origin (default `baseUrl` from `@terreno/syncdb/config`) |
+| `authProvider` | Adds `Authorization: Bearer` from `getToken` |
+| `body` | JSON fields merged into every `/gpt/prompt` body, such as `model` |
+| `headers` | Headers on every request, such as `x-ai-api-key` |
+
+- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`. Each send (and each `answerAsk`) also carries one `x-request-id` on every attempt; both engines save a repeated request id once. Until the server answers the request, the send is unconfirmed. On a chat that already existed, an unconfirmed send is sent again with the same body and request id, never resumed from the history stream, which could show an earlier reply or another tab's turn. On a new chat, a 404 (the server never saw the send) sends it again the same way, and a stream that ends with no reply loads `GET /gpt/histories/:id` and shows the saved reply, or sends again when there is none. Requests go out in the order they were sent: a send made while the previous request is still going out follows it. A request that a later send or `reset` supersedes is never aborted before the server answers it; it is then let go unread, so a prompt sent just before Send now or a chat switch still reaches the server.
+- `sendDetached({prompt, historyId?, attachments?})` sends a prompt to a chat other than the one on screen (for example the chat the user typed it in before switching chats). It uses the same request building as `send` (`body`, `headers`, one `x-request-id`), retries a POST cut before any response under that id, and rejects with a `GptConversationError` when the server refuses it. It never touches `view`, `isStreaming` or `error`, and stops reading the reply once the server accepts the prompt. Without `historyId` it starts a new chat.
+- `abort({scope?})` posts to `/gpt/histories/:id/abort`; `answerAsk(response)` posts `askResponse`. An `{askResolved}` frame shows the answer this client sent only on the ask it answered; any other ask (cancelled by a new prompt or answered on another device) shows its own resolution.
+- `reset(historyId?, initial?)` drops the view and any stream and points the hook at another chat; `initial` seeds the view with saved rows the screen already holds.
+- `view` (`GptConversationView`: `{historyId, messages, pendingAsk?, queued, status, streaming?}`) comes from `{view}` frames. Against a server that sends none (the legacy engine), the
   hook builds it from `text`, `toolCall`, `toolResult`, `interrupted`, and `done` frames.
+- `error` is a `GptConversationError` for a refused request (`status`, `message` from the body's `title`, parsed `body`) or an `{error}` frame (no `status`), else a plain `Error`.
 - A stream that drops before `done` resumes with `Last-Event-ID` (waits 1, 2, 4 s; at most 5
-  tries). Only a resume that shows something new (a new event id, longer text, a new tool call,
+  tries), and with `?streamId=` once the server's `{started}` frame named the reply, so the
+  resume follows that reply rather than the chat's latest turn. Only a resume that shows something new (a new event id, longer text, a new tool call,
   result, media or ask) resets the tries, so a stream that keeps dropping after the same opener
   or the same text ends in `error`. A 401 or other 4xx sets `error` and does not reconnect.
   Unmounting closes the reader.
@@ -520,7 +536,8 @@ One durable GPT chat over `POST /gpt/prompt` and `GET /gpt/histories/:id/stream`
   assistant row of that reply (same `streamId`, or the trailing `status: "streaming"` row) out of
   the transcript while it streams and writes it back at the same index, keeping its other
   fields, so message indexes keep matching the stored `prompts` rows that ratings use. Tool rows
-  the transcript already holds are not added again.
+  the transcript already holds are not added again. A legacy resume that streams no text (the
+  reply finished during the wait) loads `GET /gpt/histories/:id` and shows the saved reply.
 
 ### `createCollectionHooks`
 

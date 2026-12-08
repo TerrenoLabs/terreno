@@ -94,7 +94,7 @@ describe("demo Android CircleCI jobs", () => {
     const script = readFileSync(join(repoRoot, "scripts/ci/build-demo-android-apk.sh"), "utf8");
     const generate = script.indexOf("bun run generate-types");
     assert.isAbove(generate, -1);
-    assert.isBelow(generate, script.indexOf("expo prebuild"));
+    assert.isBelow(generate, script.indexOf("bunx expo prebuild"));
   });
 
   it("hides ANR dialogs so one System UI stall cannot cover a whole shard", () => {

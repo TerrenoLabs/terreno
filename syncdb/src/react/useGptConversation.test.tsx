@@ -459,6 +459,20 @@ describe("useGptConversation", () => {
     expect(result.current.isStreaming).toBe(false);
   }, 30000);
 
+  it("gives up when every drop follows only a legacy resumed opener", async () => {
+    const opener = frame({historyId: "h1", resumed: true});
+    responses.push(...Array.from({length: 7}, () => fixedStream([opener])));
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "long"});
+    });
+
+    await waitFor(() => expect(result.current.error).toBeDefined(), {timeout: 25000});
+    expect(calls.length).toBeLessThanOrEqual(7);
+    expect(result.current.isStreaming).toBe(false);
+  }, 30000);
+
   it("reconnects when the connection errors mid-stream, such as going offline", async () => {
     let failRead: ((reason: unknown) => void) | undefined;
     const body = new ReadableStream<Uint8Array>({

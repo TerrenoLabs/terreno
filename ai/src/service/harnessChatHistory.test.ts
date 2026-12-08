@@ -390,6 +390,17 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       expect(conversation?.deleted).toBe(true);
       await agent.post("/gpt/prompt").send({historyId, prompt: "still there?"}).expect(404);
     });
+
+    it("an admin deleting the owner's history also marks the linked conversation deleted", async () => {
+      const {conversationId, historyId} = await createMigrated();
+
+      await adminAgent.delete(`/gpt/histories/${historyId}`).expect(204);
+
+      const conversation = await ConversationModel.collection.findOne({
+        _id: new mongoose.Types.ObjectId(conversationId),
+      });
+      expect(conversation?.deleted).toBe(true);
+    });
   });
 
   describe("headless turn", () => {

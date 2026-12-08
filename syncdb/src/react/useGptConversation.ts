@@ -442,7 +442,10 @@ export const useGptConversation = (
           }
           // A resume that only repeats its opening view (same event id) made no progress, so the
           // reconnect budget keeps counting instead of retrying forever.
-          if (isNewEventId || frame.view === undefined) {
+          const isOpenerOnly = Object.keys(frame).every(
+            (key) => key === "resumed" || key === "historyId"
+          );
+          if (isNewEventId || (frame.view === undefined && !isOpenerOnly)) {
             state.progressed = true;
           }
           if (typeof frame.historyId === "string") {

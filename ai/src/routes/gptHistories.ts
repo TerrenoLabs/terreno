@@ -638,8 +638,10 @@ export const addGptHistoryRoutes = (
       if (!chat?.harness || !conversationId) {
         return;
       }
-      // Only a conversation that belongs to this history and its owner is deleted with it.
-      const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+      // Only a conversation that belongs to this history and its stored owner is deleted with it.
+      // The route already authorized the caller, so an admin deleting another user's history
+      // is checked against that history's owner, not the admin.
+      const userId = (history as {userId?: mongoose.Types.ObjectId}).userId;
       if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
         return;
       }

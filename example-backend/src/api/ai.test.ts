@@ -14,9 +14,14 @@ import mongoose from "mongoose";
 import supertest from "supertest";
 
 import {access} from "../access";
-import {startExampleHarness, stopExampleHarness} from "../harness/exampleHarness";
+import {
+  getExampleHarness,
+  startExampleHarness,
+  stopExampleHarness,
+} from "../harness/exampleHarness";
 import {User} from "../models/user";
 import {start} from "../server";
+import {useReplicaSetConnection} from "../tests/harnessTestHelpers";
 import {seedBetterAuthUserInProcess} from "../utils/betterAuthUserSeed";
 import {resetVertexProviderForTests, resolveImageModel} from "./ai";
 
@@ -107,6 +112,9 @@ describe("example-backend AI wiring (default prompt, skills, image generation)",
   let admin: ReturnType<typeof supertest.agent>;
   let user: ReturnType<typeof supertest.agent>;
 
+  // The harness opens only on a replica set; without one, chat would fall back to the legacy engine.
+  useReplicaSetConnection("terreno-example-ai-wiring-test");
+
   // Durable chat turns run on the harness runner, which the real server starts after it boots.
   let harnessSignalHooks: Array<(...args: unknown[]) => void> = [];
 
@@ -162,6 +170,10 @@ describe("example-backend AI wiring (default prompt, skills, image generation)",
 
     expect(geminiCalls.length).toBeGreaterThan(0);
     expect(geminiCalls[0].systemText.startsWith("Answer as Terreno Bot")).toBe(true);
+  });
+
+  it("runs chat on the durable engine", () => {
+    expect(getExampleHarness()).toBeDefined();
   });
 
   it("lets the seeded user list skills", async () => {

@@ -507,7 +507,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/ai.md
   - Skills: terreno-backend-api
 
-- [ ] **T11** — Convert ai chat, files, skills, MCP, and harness routes
+- [x] **T11** — Convert ai chat, files, skills, MCP, and harness routes
   - Depends on: T3, T6, T10
   - Files: ai/src/routes/{gpt,gptActions,gptDatasets,gptHistories,files,skills,mcp,projects,
     aiRequestsExplorer}.ts, ai/src/harness/routes/{events,approvals,conversations,tasks}.ts,

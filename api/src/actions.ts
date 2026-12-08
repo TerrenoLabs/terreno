@@ -299,7 +299,8 @@ export const wrapActionResponse = (
 
 let inlineOpenApiSchemaCounter = 0;
 
-const zodToJsonSchema = (zodSchema: ZodType): Record<string, unknown> => {
+/** A zod schema as an OpenAPI schema object, for routes documented outside `modelRouter`. */
+export const zodToJsonSchema = (zodSchema: ZodType): Record<string, unknown> => {
   const registry = new OpenAPIRegistry();
   const refId = `ActionInlineSchema${inlineOpenApiSchemaCounter++}`;
   registry.register(refId, zodSchema);

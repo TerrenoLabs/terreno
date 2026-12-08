@@ -305,7 +305,7 @@ Action handlers may return a reply helper instead of a value. Import from `@terr
 | `reply(status, body?, headers?)` | JSON body with explicit status and headers |
 | `redirect(url, status = 302)` | `Location` redirect |
 | `file({body, contentType, filename})` | Download with `Content-Disposition: attachment` |
-| `stream(iterable, {format})` | `"sse"`: `data: <json>\n\n` frames, `text/event-stream`. `"ndjson"`: one JSON line per value, `application/x-ndjson` |
+| `stream(iterable, {format})` | `"sse"`: `data: <json>\n\n` frames, `text/event-stream`. `"ndjson"`: one JSON line per value, `application/x-ndjson`. `"sse-raw"`: each yielded string is written as is, for a stream that owns its frame layout (`id:`, `event:`, comments). A failure while an Express stream runs is sent as a last `{error}` frame (not for `sse-raw`) |
 
 ```typescript
 body: multipart({maxBytes: 5_000_000}),

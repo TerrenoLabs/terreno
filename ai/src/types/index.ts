@@ -1,7 +1,13 @@
-import type {FindExactlyOnePlugin, FindOneOrNonePlugin} from "@terreno/api";
+import type {FindExactlyOnePlugin, FindOneOrNonePlugin, HookContext} from "@terreno/api";
 import type {Ask, AskKind, ConfirmAskInput, DatasetColumn, SimpleCard} from "@terreno/blocks";
 import type {LanguageModel, ModelMessage, StopCondition, ToolSet} from "ai";
 import type mongoose from "mongoose";
+
+/**
+ * A callback the app gives per request. Method-style so a callback typed with `express.Request`
+ * still compiles: the context is a superset of what an Express request offers the callback.
+ */
+type PerRequest<F extends (...args: never[]) => unknown> = {bivarianceHack: F}["bivarianceHack"];
 
 // ============================================================
 // AIRequest Types
@@ -430,12 +436,12 @@ export interface UiBlocksOptions {
  */
 export type DefaultSystemPrompt =
   | string
-  | ((args: {req: import("express").Request}) => string | undefined | Promise<string | undefined>);
+  | PerRequest<(args: {req: HookContext}) => string | undefined | Promise<string | undefined>>;
 
 /** The style text added before every generated image prompt, or a function of the request. */
 export type ImageStylePrompt =
   | string
-  | ((args: {req: import("express").Request}) => string | undefined | Promise<string | undefined>);
+  | PerRequest<(args: {req: HookContext}) => string | undefined | Promise<string | undefined>>;
 
 /** Settings for the built-in `generate_image` chat tool. */
 export interface ImageGenerationOptions {
@@ -443,10 +449,9 @@ export interface ImageGenerationOptions {
    * The image model for this request. Called once per tool-capable turn with the request and
    * `modelId`; returning `undefined` leaves the tool out of that turn.
    */
-  model: (args: {
-    modelId: string;
-    req: import("express").Request;
-  }) => import("ai").LanguageModel | undefined;
+  model: PerRequest<
+    (args: {modelId: string; req: HookContext}) => import("ai").LanguageModel | undefined
+  >;
   /** The image model's id, such as `gemini-3-pro-image`. */
   modelId: string;
   /**
@@ -472,7 +477,7 @@ export interface GptRouteOptions {
   /** Factory to create a LanguageModel on the server side without a per-request key (e.g. Vertex AI with ADC). Used for model switching when no x-ai-api-key header is present. Returns undefined if no provider is configured (falls through to demo mode). */
   createServerModelFn?: (modelId?: string) => import("ai").LanguageModel | undefined;
   /** Factory to create per-request tools (e.g. tools that need the request's API key). Merged with static tools. */
-  createRequestTools?: (req: import("express").Request) => Record<string, import("ai").Tool>;
+  createRequestTools?: PerRequest<(req: HookContext) => Record<string, import("ai").Tool>>;
   /** Not read: the routes send a canned demo reply whenever no AI service resolves. */
   demoMode?: boolean;
   /**

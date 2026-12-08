@@ -251,7 +251,7 @@ export const runBlocksSmoke = async ({
         tools: recordingFindPhotosTool(found) as never,
         uiBlocks,
       },
-      req: turnRequest(user, {historyId: history._id.toString(), prompt}),
+      ctx: turnRequest(user, {historyId: history._id.toString(), prompt}),
     });
     reply = turn.text;
     if (turn.error) {

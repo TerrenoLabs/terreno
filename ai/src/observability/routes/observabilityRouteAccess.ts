@@ -110,9 +110,14 @@ const compareSpecificity = (a: string[], b: string[]): number => {
  * path before any route.
  */
 export const mountObservabilityRoutes = (
-  router: express.Application,
+  router: express.IRouter,
   table: RouteTable,
-  bodyParsers: {handler: express.RequestHandler; path: string}[] = []
+  bodyParsers: {handler: express.RequestHandler; path: string}[] = [],
+  /**
+   * OpenAPI documentation middleware per route, keyed `"METHOD /full/path"`. It runs after
+   * authentication and before the handler, so the spec and request validation stay as they were.
+   */
+  docs: Record<string, express.RequestHandler> = {}
 ): void => {
   for (const {handler, path} of bodyParsers) {
     router.use(path, handler);
@@ -121,9 +126,11 @@ export const mountObservabilityRoutes = (
     .map((route) => ({key: specificityKey(route.path), route}))
     .sort((a, b) => compareSpecificity(a.key, b.key));
   for (const {route} of ordered) {
+    const doc = docs[`${route.method} ${route.path}`];
     router[METHODS[route.method]](
       route.path,
       authenticateMiddleware(),
+      ...(doc ? [doc] : []),
       toExpress({routes: [route]}, {forwardErrors: true})
     );
   }

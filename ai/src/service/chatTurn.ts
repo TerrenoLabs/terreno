@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 
-import {APIError, logger} from "@terreno/api";
+import {APIError, type HookContext, logger} from "@terreno/api";
 import {
   ASK_CANCEL_REASONS,
   ASK_SURFACES,
@@ -20,7 +20,6 @@ import {
 } from "@terreno/blocks";
 import type {ModelMessage, Tool, ToolResultPart} from "ai";
 import {stepCountIs, streamText} from "ai";
-import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
@@ -316,11 +315,11 @@ const cleanStepText = (text: string): string => {
  * 4. undefined (triggers demo mode response)
  */
 export const resolveAiService = (
-  req: express.Request,
+  ctx: HookContext,
   options: GptRouteOptions,
   modelId?: string
 ): AIService | undefined => {
-  const perRequestKey = req.headers["x-ai-api-key"] as string | undefined;
+  const perRequestKey = ctx.headers["x-ai-api-key"] as string | undefined;
   if (perRequestKey && options.createModelFn) {
     return new AIService({model: options.createModelFn(perRequestKey, modelId)});
   }
@@ -1028,14 +1027,14 @@ const startTurn = async ({
   askAnswer,
   body,
   options,
-  req,
+  ctx,
   userId,
 }: {
   aiService: AIService;
   askAnswer: AskAnswer | undefined;
   body: Record<string, unknown>;
   options: GptRouteOptions;
-  req: express.Request;
+  ctx: HookContext;
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<TurnStart> => {
   const {attachments, historyId, projectId, prompt} = body;
@@ -1109,7 +1108,7 @@ const startTurn = async ({
   }
 
   if (Array.isArray(attachments) && attachments.length > 0) {
-    await assertFileUploadsEnabled(req, options.fileUploadsEnabled);
+    await assertFileUploadsEnabled(ctx, options.fileUploadsEnabled);
   }
   const validAttachments = validateAttachments(attachments);
   const {history, resolvedAsk} = await cancelPendingAsk(loaded);
@@ -1175,10 +1174,10 @@ const lastUserText = (prompts: GptHistoryPrompt[]): string =>
  */
 const resolveDefaultSystemPrompt = async ({
   options,
-  req,
+  ctx,
 }: {
   options: GptRouteOptions;
-  req: express.Request;
+  ctx: HookContext;
 }): Promise<string | undefined> => {
   const {defaultSystemPrompt} = options;
   if (defaultSystemPrompt === undefined) {
@@ -1187,7 +1186,7 @@ const resolveDefaultSystemPrompt = async ({
   try {
     const value =
       typeof defaultSystemPrompt === "function"
-        ? await defaultSystemPrompt({req})
+        ? await defaultSystemPrompt({req: ctx})
         : defaultSystemPrompt;
     const trimmed = typeof value === "string" ? value.trim() : "";
     return trimmed || undefined;
@@ -1229,7 +1228,7 @@ const buildSystemPrompt = async ({
   history,
   options,
   projectId,
-  req,
+  ctx,
   registryPrompt,
   systemPrompt,
   userId,
@@ -1237,7 +1236,7 @@ const buildSystemPrompt = async ({
   history: GptHistoryDocument;
   options: GptRouteOptions;
   projectId: unknown;
-  req: express.Request;
+  ctx: HookContext;
   registryPrompt?: string;
   systemPrompt: unknown;
   userId: mongoose.Types.ObjectId | undefined;
@@ -1275,7 +1274,7 @@ const buildSystemPrompt = async ({
       : registryPrompt;
   }
 
-  const defaultSystemPrompt = await resolveDefaultSystemPrompt({options, req});
+  const defaultSystemPrompt = await resolveDefaultSystemPrompt({ctx, options});
   if (defaultSystemPrompt) {
     effectiveSystemPrompt = effectiveSystemPrompt
       ? `${defaultSystemPrompt}\n\n${effectiveSystemPrompt}`
@@ -1289,19 +1288,19 @@ const collectTools = async ({
   askKinds,
   builtInTools,
   options,
-  req,
+  ctx,
   supportsTools,
   surface,
 }: {
   askKinds: AskKind[];
   builtInTools?: Record<string, Tool>;
   options: GptRouteOptions;
-  req: express.Request;
+  ctx: HookContext;
   supportsTools: boolean;
   surface: AskSurface;
 }): Promise<Record<string, Tool> | undefined> => {
   const {createRequestTools, mcpService, tools: routeTools} = options;
-  const requestTools = createRequestTools ? createRequestTools(req) : undefined;
+  const requestTools = createRequestTools ? createRequestTools(ctx) : undefined;
   if (
     !supportsTools ||
     (!routeTools && !requestTools && !mcpService && !builtInTools && askKinds.length === 0)
@@ -1847,26 +1846,26 @@ const toolSpansFromRows = ({
 export const runChatTurn = async ({
   body,
   options,
-  req,
+  ctx,
   sink,
 }: {
   body: Record<string, unknown>;
   options: GptRouteOptions;
-  req: express.Request;
+  ctx: HookContext;
   sink: ChatTurnSink;
 }): Promise<void> => {
   const {toolChoice, maxSteps} = options;
   const {model: requestModel, projectId, systemPrompt} = body;
-  const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+  const userId = (ctx.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
   const promptName = typeof body.promptName === "string" ? body.promptName : undefined;
   const promptLabel = typeof body.promptLabel === "string" ? body.promptLabel : undefined;
-  const isAdmin = (req.user as {admin?: boolean} | undefined)?.admin === true;
+  const isAdmin = (ctx.user as {admin?: boolean} | undefined)?.admin === true;
   if ((promptName || promptLabel) && !isAdmin) {
     throw new APIError({status: 403, title: "Prompt registry selection requires admin access"});
   }
   const sessionId =
     (typeof body.sessionId === "string" ? body.sessionId : undefined) ??
-    req.header("x-ai-session-id") ??
+    ctx.header("x-ai-session-id") ??
     undefined;
   const askKinds = resolveAskKinds(options.asks);
   const askAnswer = parseTurnBody({askKinds, body});
@@ -1876,9 +1875,9 @@ export const runChatTurn = async ({
   logger.debug("Resolving AI service", {
     hasConfiguredService: !!options.aiService,
     hasCreateModelFn: !!options.createModelFn,
-    hasPerRequestKey: !!req.headers["x-ai-api-key"],
+    hasPerRequestKey: !!ctx.headers["x-ai-api-key"],
   });
-  const aiService = resolveAiService(req, options, requestModel as string | undefined);
+  const aiService = resolveAiService(ctx, options, requestModel as string | undefined);
   if (!aiService) {
     logger.debug("No AI service available, sending demo response");
     sink.open();
@@ -1898,18 +1897,18 @@ export const runChatTurn = async ({
     userId,
   });
 
-  const turn = await startTurn({aiService, askAnswer, body, options, req, userId});
+  const turn = await startTurn({aiService, askAnswer, body, ctx, options, userId});
   const {answer, isNewHistory, logPrompt, messages, replayedMessages, resolvedAsk, titlePrompt} =
     turn;
   let {history} = turn;
   // An admin-selected promptName replaces the system prompt, so the route default is skipped.
   const registryPrompt = promptName ? undefined : await loadRegistrySystemPrompt(options);
   let effectiveSystemPrompt = await buildSystemPrompt({
+    ctx,
     history,
     options,
     projectId,
     registryPrompt: registryPrompt?.body,
-    req,
     systemPrompt,
     userId,
   });
@@ -1963,7 +1962,7 @@ export const runChatTurn = async ({
           record.generatedImages.push(image);
           outputSink.emit({image: {mimeType: image.mimeType, url: displayUrl}});
         },
-        req,
+        req: ctx,
         userId,
       })
     : undefined;
@@ -1975,8 +1974,8 @@ export const runChatTurn = async ({
   const allTools = await collectTools({
     askKinds: offeredAskKinds,
     builtInTools,
+    ctx,
     options,
-    req,
     supportsTools,
     surface,
   });
@@ -2404,7 +2403,7 @@ export const runChatTurn = async ({
     // Generate a title for new conversations using a cheap model call
     let title = history.title;
     if (!title && fullResponse) {
-      const perRequestApiKey = req.headers["x-ai-api-key"] as string | undefined;
+      const perRequestApiKey = ctx.headers["x-ai-api-key"] as string | undefined;
       const generatedTitle = await generateTitle(
         titlePrompt,
         fullResponse,
@@ -2468,23 +2467,23 @@ interface BufferedTurn {
  * Runs a turn to completion and returns it as one JSON result, for clients that do not read
  * server-sent events. Nothing is written to the response while the turn runs, so a client that
  * disconnects does not stop it: the turn still finishes and saves. Scripts that need a real turn
- * without HTTP (such as a model smoke test) call it with the `req.user` and headers a route would
+ * without HTTP (such as a model smoke test) call it with the `ctx.user` and headers a route would
  * pass, so the system prompt, tools, and block checks are the ones chat uses.
  */
 export const runBufferedChatTurn = async ({
   body,
   options,
-  req,
+  ctx,
 }: {
   body: Record<string, unknown> & {historyId: string};
   options: GptRouteOptions;
-  req: express.Request;
+  ctx: HookContext;
 }): Promise<TurnResult> => {
   const turn: BufferedTurn = {errors: [], texts: []};
   await runChatTurn({
     body,
+    ctx,
     options,
-    req,
     sink: {
       emit: (event) => {
         if ("replace" in event && event.replace === "text") {

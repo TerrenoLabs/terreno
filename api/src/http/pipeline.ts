@@ -112,8 +112,9 @@ const compilePath = (path: string): {names: string[]; pattern: RegExp} => {
   const source = path
     .split("/")
     .map((segment) => {
-      if (segment === "*") {
-        names.push("wildcard");
+      // `*` or a named `*key` (Express 5 style) takes the rest of the path.
+      if (segment.startsWith("*")) {
+        names.push(segment.slice(1) || "wildcard");
         return "(.*)";
       }
       if (segment.startsWith(":")) {

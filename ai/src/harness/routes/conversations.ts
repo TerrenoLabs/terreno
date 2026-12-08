@@ -1,5 +1,6 @@
 import {
-  type ActionContext,
+  defineRoutes,
+  ForbiddenError,
   type ModelRouterOptions,
   modelRouter,
   type PermissionMethod,
@@ -8,12 +9,13 @@ import {
   z,
 } from "@terreno/api";
 import type express from "express";
-
+import {mountObservabilityRoutes} from "../../observability/routes/observabilityRouteAccess";
 import type {HarnessConversationDocument, HarnessSubmitResult} from "../../types/harness";
 import {HARNESS_WHEN_BUSY} from "../../types/harness";
 import type {Harness} from "../harness";
 import {registerHarnessConversation} from "../models/harnessConversation";
-import {isOwnerOrAdmin} from "./events";
+import {isOwnerOrAdmin, loadOr404} from "./events";
+import {instanceActionDocs} from "./routeDocs";
 
 const submitBody = z
   .object({
@@ -49,25 +51,52 @@ const ownerOnly: PermissionMethod<HarnessConversationDocument> = (_method, user,
  * `submit` instance action (owner only: messages are sent as the conversation's user).
  */
 export const addHarnessConversationRoutes = (
-  router: express.Application,
+  router: express.IRouter,
   {basePath, harness, openApi}: {basePath: string; harness: Harness; openApi?: unknown}
 ): void => {
   const model = registerHarnessConversation();
 
-  const submit = async ({
-    body,
-    doc,
-  }: ActionContext<
-    HarnessConversationDocument,
-    unknown,
-    unknown
-  >): Promise<HarnessSubmitResult> => {
-    // Validated by the action's zod body schema.
-    const {content, requestId, whenBusy} = body as z.infer<typeof submitBody>;
-    // HarnessConversationOwnedError is already a 409 APIError.
-    const conversation = await harness.conversation(doc._id);
-    return conversation.send({content, requestId, whenBusy});
-  };
+  // Before the CRUD router, whose read path would otherwise see `/:id/submit` first.
+  const table = defineRoutes(`${basePath}/conversations`, {
+    "POST /:id/submit": {
+      body: submitBody,
+      handler: async ({body, params, user}): Promise<HarnessSubmitResult> => {
+        const doc = await loadOr404(
+          (id) => model.findOneOrNone({_id: id}),
+          params.id,
+          "Conversation"
+        );
+        if (!ownerOnly("create", user, doc)) {
+          throw new ForbiddenError("Only the conversation's owner may send messages");
+        }
+        // Validated by the route's zod body schema.
+        const {content, requestId, whenBusy} = body;
+        // HarnessConversationOwnedError is already a 409 APIError.
+        const conversation = await harness.conversation(doc._id);
+        return conversation.send({content, requestId, whenBusy});
+      },
+      permissions: [Permissions.IsAuthenticated],
+    },
+  });
+  mountObservabilityRoutes(
+    router,
+    table,
+    [],
+    instanceActionDocs({
+      actions: [
+        {
+          body: submitBody,
+          description:
+            "Send a user message. Idle: starts a turn. Busy: queue runs it as a later turn; steer adds it to the active turn's next model request. Idempotent on requestId.",
+          name: "submit",
+          summary: "Submit a message to a harness conversation",
+        },
+      ],
+      basePath: `${basePath}/conversations`,
+      openApi,
+      tag: "harnessconversations",
+    })
+  );
 
   router.use(
     `${basePath}/conversations`,
@@ -75,18 +104,6 @@ export const addHarnessConversationRoutes = (
       ...(openApi
         ? {openApi: openApi as ModelRouterOptions<HarnessConversationDocument>["openApi"]}
         : {}),
-      instanceActions: {
-        submit: {
-          body: submitBody,
-          description:
-            "Send a user message. Idle: starts a turn. Busy: queue runs it as a later turn; steer adds it to the active turn's next model request. Idempotent on requestId.",
-          handler: submit,
-          method: "POST",
-          permissions: [Permissions.IsAuthenticated, ownerOnly as PermissionMethod<unknown>],
-          summary: "Submit a message to a harness conversation",
-          tag: "harnessconversations",
-        },
-      },
       permissions: {
         create: [],
         delete: [],

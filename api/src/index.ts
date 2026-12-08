@@ -89,6 +89,7 @@ export {
   type HookTransport,
   type HookUser,
   RAW_UNAVAILABLE_CODE,
+  type RawExpress,
   type TerrenoAppHandle,
 } from "./http/context";
 export {
@@ -112,6 +113,7 @@ export {
 } from "./http/reply";
 export {type ToExpressOptions, toExpress} from "./http/toExpress";
 export {type FetchSource, toFetch} from "./http/toFetch";
+export {flattenZodFieldErrors} from "./http/zodErrors";
 export * from "./httpClient";
 export * from "./logger";
 export {

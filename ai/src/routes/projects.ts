@@ -1,97 +1,86 @@
-import {
-  APIError,
-  asyncHandler,
-  authenticateMiddleware,
-  createOpenApiBuilder,
-  modelRouter,
-  Permissions,
-} from "@terreno/api";
+import {APIError, createOpenApiBuilder, defineRoutes, modelRouter, Permissions} from "@terreno/api";
 import type express from "express";
 import type mongoose from "mongoose";
 
 import {getProjectModel} from "../models/project";
+import {mountObservabilityRoutes} from "../observability/routes/observabilityRouteAccess";
 import type {ProjectDocument} from "../types";
 
 export const addProjectRoutes = (
   router: express.Router,
   options?: {openApiOptions?: Record<string, unknown>}
 ): void => {
-  // Add memory to a project (registered before modelRouter so it isn't shadowed)
-  router.post(
-    "/gpt/projects/:id/memories",
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(options?.openApiOptions ?? {})
-        .withTags(["gpt"])
-        .withSummary("Add a memory to a project")
-        .withPathParameter("id", {type: "string"})
-        .withRequestBody({
-          category: {type: "string"},
-          text: {type: "string"},
-        })
-        .withResponse(200, {data: {type: "object"}})
-        .build(),
-    ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
-      const {id} = req.params;
-      const {text, category} = req.body;
-      const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+  // Registered before modelRouter so `/:id` does not shadow them.
+  const table = defineRoutes("/gpt/projects", {
+    "DELETE /:id/memories/:memoryId": {
+      handler: async ({params, user}) => {
+        const {id, memoryId} = params;
+        const userId = (user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
 
-      if (!text || typeof text !== "string") {
-        throw new APIError({status: 400, title: "text is required"});
-      }
+        const project = await getProjectModel().findById(id);
+        if (!project) {
+          throw new APIError({status: 404, title: "Project not found"});
+        }
+        if (project.userId.toString() !== userId?.toString()) {
+          throw new APIError({status: 403, title: "Not authorized"});
+        }
 
-      const project = await getProjectModel().findById(id);
-      if (!project) {
-        throw new APIError({status: 404, title: "Project not found"});
-      }
-      if (project.userId.toString() !== userId?.toString()) {
-        throw new APIError({status: 403, title: "Not authorized"});
-      }
+        const memoryIndex = project.memories.findIndex((m) => m._id?.toString() === memoryId);
+        if (memoryIndex === -1) {
+          throw new APIError({status: 404, title: "Memory not found"});
+        }
 
-      project.memories.push({category, source: "user", text});
-      await project.save();
+        project.memories.splice(memoryIndex, 1);
+        await project.save();
 
-      return res.json({data: project.memories[project.memories.length - 1]});
-    })
-  );
+        return {deleted: true};
+      },
+      permissions: [Permissions.IsAuthenticated],
+    },
+    "POST /:id/memories": {
+      handler: async ({body, params, user}) => {
+        const {category, text} = (body ?? {}) as {category?: string; text?: unknown};
+        const userId = (user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
 
-  // Remove memory from a project
-  router.delete(
-    "/gpt/projects/:id/memories/:memoryId",
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(options?.openApiOptions ?? {})
-        .withTags(["gpt"])
-        .withSummary("Remove a memory from a project")
-        .withPathParameter("id", {type: "string"})
-        .withPathParameter("memoryId", {type: "string"})
-        .withResponse(200, {data: {type: "object"}})
-        .build(),
-    ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
-      const {id, memoryId} = req.params;
-      const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+        if (!text || typeof text !== "string") {
+          throw new APIError({status: 400, title: "text is required"});
+        }
 
-      const project = await getProjectModel().findById(id);
-      if (!project) {
-        throw new APIError({status: 404, title: "Project not found"});
-      }
-      if (project.userId.toString() !== userId?.toString()) {
-        throw new APIError({status: 403, title: "Not authorized"});
-      }
+        const project = await getProjectModel().findById(params.id);
+        if (!project) {
+          throw new APIError({status: 404, title: "Project not found"});
+        }
+        if (project.userId.toString() !== userId?.toString()) {
+          throw new APIError({status: 403, title: "Not authorized"});
+        }
 
-      const memoryIndex = project.memories.findIndex((m) => m._id?.toString() === memoryId);
-      if (memoryIndex === -1) {
-        throw new APIError({status: 404, title: "Memory not found"});
-      }
+        project.memories.push({category, source: "user", text});
+        await project.save();
 
-      project.memories.splice(memoryIndex, 1);
-      await project.save();
-
-      return res.json({data: {deleted: true}});
-    })
-  );
+        return project.memories[project.memories.length - 1];
+      },
+      permissions: [Permissions.IsAuthenticated],
+    },
+  });
+  const openApi = (): ReturnType<typeof createOpenApiBuilder> =>
+    createOpenApiBuilder(options?.openApiOptions ?? {}).withTags(["gpt"]);
+  mountObservabilityRoutes(router, table, [], {
+    "DELETE /gpt/projects/:id/memories/:memoryId": openApi()
+      .withSummary("Remove a memory from a project")
+      .withPathParameter("id", {type: "string"})
+      .withPathParameter("memoryId", {type: "string"})
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+    "POST /gpt/projects/:id/memories": openApi()
+      .withSummary("Add a memory to a project")
+      .withPathParameter("id", {type: "string"})
+      .withRequestBody({
+        category: {type: "string"},
+        text: {type: "string"},
+      })
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+  });
 
   router.use(
     "/gpt/projects",
@@ -104,10 +93,10 @@ export const addProjectRoutes = (
         read: [Permissions.IsOwner],
         update: [Permissions.IsOwner],
       },
-      preCreate: (body, req: express.Request) =>
+      preCreate: (body, ctx) =>
         ({
           ...body,
-          userId: (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id,
+          userId: (ctx.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id,
         }) as unknown as ProjectDocument,
       queryFields: ["userId"],
       queryFilter: (user?: {id?: string}) => ({userId: user?.id}),

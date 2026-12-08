@@ -1,7 +1,12 @@
 import type {Response as ExpressResponse} from "express";
 import {APIError} from "../errors";
+import {logger} from "../logger";
 
-export type StreamFormat = "sse" | "ndjson";
+/**
+ * `sse` and `ndjson` wrap each yielded value as JSON. `sse-raw` writes each yielded string as is,
+ * for a stream that owns its frame layout (`id:`, `event:`, comments).
+ */
+export type StreamFormat = "sse" | "ndjson" | "sse-raw";
 
 const REPLY_BRAND = Symbol.for("terreno.http.reply");
 const MULTIPART_BRAND = Symbol.for("terreno.http.multipart");
@@ -110,12 +115,26 @@ const payloadTooLarge = (maxBytes: number): APIError =>
   });
 
 const frame = (format: StreamFormat, value: unknown): string => {
+  if (format === "sse-raw") {
+    return String(value);
+  }
   const json = JSON.stringify(value);
   return format === "sse" ? `data: ${json}\n\n` : `${json}\n`;
 };
 
-const streamContentType = (format: StreamFormat): string =>
-  format === "sse" ? "text/event-stream" : "application/x-ndjson";
+const streamHeaders = (format: StreamFormat): Record<string, string> => {
+  if (format === "sse-raw") {
+    return {
+      "cache-control": "no-cache, no-transform",
+      "content-type": "text/event-stream; charset=utf-8",
+      "x-accel-buffering": "no",
+    };
+  }
+  return {
+    "cache-control": "no-cache",
+    "content-type": format === "sse" ? "text/event-stream" : "application/x-ndjson",
+  };
+};
 
 const contentDisposition = (filename: string): string => {
   const safe = filename.replace(/["\\\r\n]/g, "_");
@@ -174,11 +193,7 @@ export const replyToResponse = (
         },
       });
       return new Response(body, {
-        headers: {
-          ...baseHeaders,
-          "cache-control": "no-cache",
-          "content-type": streamContentType(value.format),
-        },
+        headers: {...baseHeaders, ...streamHeaders(value.format)},
         status: 200,
       });
     }
@@ -212,7 +227,12 @@ export const sendReplyToExpress = async (
       return;
     case "stream": {
       const iterator = value.iterable[Symbol.asyncIterator]();
-      let isClosed = false;
+      let isClosed = res.destroyed;
+      if (isClosed) {
+        // The client left before the stream began; `close` has already fired.
+        await iterator.return?.();
+        return;
+      }
       // A client disconnect before the stream ends tells the generator to stop.
       res.on("close", () => {
         if (!res.writableFinished) {
@@ -221,17 +241,30 @@ export const sendReplyToExpress = async (
         }
       });
       res.status(200);
-      res.set({
-        "cache-control": "no-cache",
-        "content-type": streamContentType(value.format),
-      });
+      res.set(streamHeaders(value.format));
       res.flushHeaders();
-      while (!isClosed) {
-        const next = await iterator.next();
-        if (next.done || isClosed) {
-          break;
+      try {
+        while (!isClosed) {
+          const next = await iterator.next();
+          if (next.done || isClosed) {
+            break;
+          }
+          res.write(frame(value.format, next.value));
         }
-        res.write(frame(value.format, next.value));
+      } catch (error) {
+        // Headers are out, so a failure can only be reported as a last frame.
+        logger.error("Stream reply failed", {
+          error: error instanceof Error ? error.message : error,
+        });
+        if (!isClosed && value.format !== "sse-raw") {
+          try {
+            res.write(
+              frame(value.format, {error: error instanceof Error ? error.message : String(error)})
+            );
+          } catch {
+            // The connection is already gone.
+          }
+        }
       }
       if (!isClosed) {
         res.end();
@@ -287,6 +320,11 @@ export const parseMultipartRequest = async ({
 }): Promise<ParsedMultipart> => {
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
+    // A request with no body at all is an upload with no file; the route says so itself.
+    const body = await readLimited({maxBytes, stream: request.body});
+    if (body.byteLength === 0) {
+      return {fields: {}, files: []};
+    }
     throw new APIError({
       code: "multipart-required",
       detail: "Send the body as multipart/form-data",

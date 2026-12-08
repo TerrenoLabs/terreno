@@ -2521,9 +2521,22 @@ jobs:
       EXPO_NO_TELEMETRY: "1"
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvm.options=-Xmx2g"
       TERRENO_METRO_FROM_SOURCE: "1"
+      # CMake reads these as the initial compiler launcher, so the NDK builds of Skia, Reanimated,
+      # Worklets and react-native's own C++ go through ccache without touching the generated
+      # android/ project (expo prebuild rewrites it every run).
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: /home/circleci/.ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPILERCHECK: content
     steps:
       - checkout
       - install_bun_and_deps
+      - run:
+          name: Install ccache
+          command: |
+            command -v ccache > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ccache; }
+            ccache --version | head -1
       - run:
           name: Unit test the generator and Android check logic
           command: bun test scripts/demo/maestroFlows.test.ts scripts/demo/androidReport.test.ts scripts/demo/demoSnapshots.test.ts
@@ -2538,10 +2551,17 @@ jobs:
             yes | sdkmanager --licenses > /dev/null || true
             sdkmanager "platforms;android-${compile_sdk}.0" "build-tools;${build_tools}" "ndk;${ndk}" \
               || sdkmanager "platforms;android-${compile_sdk}" "build-tools;${build_tools}" "ndk;${ndk}"
+      # Keyed on bun.lock only: the Gradle build cache and ccache are content-addressed, so a
+      # fallback restore from an older lockfile still serves every unchanged task and object file.
+      # (demo/app.json was in the key before; it only affects prebuild output, never these caches.)
       - restore_cache:
           keys:
-            - demo-android-gradle-v1-{{ checksum "bun.lock" }}-{{ checksum "demo/app.json" }}
-            - demo-android-gradle-v1-
+            - demo-android-gradle-v2-{{ checksum "bun.lock" }}
+            - demo-android-gradle-v2-
+      - restore_cache:
+          keys:
+            - demo-android-ccache-v1-{{ checksum "bun.lock" }}
+            - demo-android-ccache-v1-
       - run:
           name: Build the standalone demo APK
           no_output_timeout: 40m
@@ -2551,11 +2571,19 @@ jobs:
             bash scripts/ci/build-demo-android-apk.sh | tee /tmp/apk-build.log
             mkdir -p /tmp/demo-apk
             cp demo/android/app/build/outputs/apk/release/app-release.apk /tmp/demo-apk/
+            ccache --show-stats
       - save_cache:
-          key: demo-android-gradle-v1-{{ checksum "bun.lock" }}-{{ checksum "demo/app.json" }}
+          key: demo-android-gradle-v2-{{ checksum "bun.lock" }}
           paths:
             - ~/.gradle/caches
             - ~/.gradle/wrapper
+      - save_cache:
+          key: demo-android-ccache-v1-{{ checksum "bun.lock" }}
+          paths:
+            - ~/.ccache
+      - store_artifacts:
+          path: demo/android/build/reports/profile
+          destination: demo-android-gradle-profile
       - persist_to_workspace:
           root: /tmp/demo-apk
           paths:

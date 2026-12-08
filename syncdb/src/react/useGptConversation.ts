@@ -339,11 +339,17 @@ const withAskMarker = (view: GptConversationView, ask: AskFrame): GptConversatio
   };
 };
 
+/** The answer this client sent to one ask, so its `{askResolved}` shows what the user chose. */
+interface SubmittedAnswer {
+  answer: unknown;
+  toolCallId: string;
+}
+
 /** Applies one non-`view` legacy frame to the view. */
 const applyLegacyFrame = (
   view: GptConversationView,
   frame: Record<string, unknown>,
-  submitted?: unknown
+  submitted?: SubmittedAnswer
 ): GptConversationView => {
   const streaming = view.streaming ?? {text: "", toolCalls: []};
   if (frame.ask && typeof frame.ask === "object") {
@@ -351,7 +357,9 @@ const applyLegacyFrame = (
   }
   const resolved = frame.askResolved as {action: string; toolCallId: string} | undefined;
   if (resolved && typeof resolved === "object") {
-    return applyAskResolvedFrame({...resolved, submitted, view});
+    // Only the ask this client answered shows its answer; any other resolution is its own.
+    const answer = submitted?.toolCallId === resolved.toolCallId ? submitted.answer : undefined;
+    return applyAskResolvedFrame({...resolved, submitted: answer, view});
   }
   const media = (frame.image ?? frame.file) as
     | {filename?: string; mimeType?: string; url: string}
@@ -508,8 +516,8 @@ export const useGptConversation = (
   // Read at request time, so a changed key or model applies to the next request.
   const extraRef = useRef({body: options.body, headers: options.headers});
   extraRef.current = {body: options.body, headers: options.headers};
-  // The answer this client sent, so `{askResolved}` can show what the user chose.
-  const submittedRef = useRef<unknown>(undefined);
+  // The answer this client sent, so that ask's `{askResolved}` can show what the user chose.
+  const submittedRef = useRef<SubmittedAnswer | undefined>(undefined);
 
   // Follow the history id the caller passes in.
   useEffect(() => {
@@ -945,6 +953,8 @@ export const useGptConversation = (
       if (!historyIdRef.current) {
         historyIdRef.current = generateObjectId();
       }
+      // A prompt cancels any ask still pending; that ask shows the cancel, not an older answer.
+      submittedRef.current = undefined;
       const body: Record<string, unknown> = {historyId: historyIdRef.current, prompt};
       if (attachments) {
         body.attachments = attachments;
@@ -979,8 +989,8 @@ export const useGptConversation = (
 
   const answerAsk = useCallback(
     async (response: GptConversationAskResponse): Promise<void> => {
-      const {toolCallId: _toolCallId, ...submitted} = response;
-      submittedRef.current = submitted;
+      const {toolCallId, ...answer} = response;
+      submittedRef.current = {answer, toolCallId};
       await run(postPrompt({askResponse: response, historyId: historyIdRef.current}), true);
     },
     [postPrompt, run]

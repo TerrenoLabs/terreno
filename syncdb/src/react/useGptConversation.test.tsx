@@ -1014,6 +1014,83 @@ describe("useGptConversation", () => {
     expect(result.current.view?.pendingAsk).toBeUndefined();
   });
 
+  /** Answers ask t1, after which the reply asks t2. */
+  const answerFirstAskThenAskAgain = async (result: {
+    current: ReturnType<typeof useGptConversation>;
+  }): Promise<void> => {
+    responses.push(
+      fixedStream([
+        frame({ask: {input: {prompt: "Pick"}, kind: "choice", toolCallId: "t1"}, historyId: "h1"}),
+        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "t1"}}),
+      ]),
+      fixedStream([
+        frame({askResolved: {action: "accept", toolCallId: "t1"}}),
+        frame({ask: {input: {prompt: "Again"}, kind: "choice", toolCallId: "t2"}, historyId: "h1"}),
+        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "t2"}}),
+      ])
+    );
+    await act(async () => {
+      await result.current.send({prompt: "choose"});
+    });
+    await act(async () => {
+      await result.current.answerAsk({
+        action: "accept",
+        content: {selected: ["a"]},
+        toolCallId: "t1",
+      });
+    });
+  };
+
+  const askRowOf = (
+    result: {current: ReturnType<typeof useGptConversation>},
+    toolCallId: string
+  ): Record<string, unknown> | undefined =>
+    result.current.view?.messages.find(
+      (row) => row.toolCallId === toolCallId && row.type === "tool-call"
+    )?.ask as Record<string, unknown> | undefined;
+
+  it("does not show an earlier answer on an ask another device cancelled", async () => {
+    const {result} = renderConversation();
+    await answerFirstAskThenAskAgain(result);
+
+    responses.push(
+      fixedStream([frame({askResolved: {action: "cancel", toolCallId: "t2"}}), frame({done: true})])
+    );
+    await act(async () => {
+      await result.current.reconnect();
+    });
+
+    expect(askRowOf(result, "t1")).toMatchObject({
+      response: {action: "accept", content: {selected: ["a"]}},
+      status: "answered",
+    });
+    expect(askRowOf(result, "t2")).toMatchObject({
+      response: {action: "cancel", reason: "user_sent_message"},
+      status: "cancelled",
+    });
+  });
+
+  it("does not show an earlier answer on an ask a new prompt cancels", async () => {
+    const {result} = renderConversation();
+    await answerFirstAskThenAskAgain(result);
+
+    responses.push(
+      fixedStream([
+        frame({askResolved: {action: "cancel", toolCallId: "t2"}}),
+        frame({text: "Ok"}),
+        frame({done: true}),
+      ])
+    );
+    await act(async () => {
+      await result.current.send({prompt: "never mind"});
+    });
+
+    expect(askRowOf(result, "t2")).toMatchObject({
+      response: {action: "cancel", reason: "user_sent_message"},
+      status: "cancelled",
+    });
+  });
+
   it("keeps streamed images and an error frame ends the reply", async () => {
     responses.push(
       fixedStream([

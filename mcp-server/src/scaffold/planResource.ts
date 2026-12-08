@@ -56,6 +56,10 @@ export const planResource = ({project, spec}: PlanResourceArgs): ResourcePlan =>
     resource: toResourceInfo(spec.name),
     spec,
   };
+  const warnings: string[] = [];
+  if (spec.skip?.includes("sync") && !spec.skip.includes("screens")) {
+    warnings.push("Screens need a synced collection; skipped.");
+  }
   return {
     entries: [
       ...planModel(context),
@@ -65,6 +69,6 @@ export const planResource = ({project, spec}: PlanResourceArgs): ResourcePlan =>
     ],
     postSteps: ["bun run sdk"],
     resource: context.resource,
-    warnings: [],
+    warnings,
   };
 };

@@ -814,7 +814,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Delta (Q16, Q17): added case: the planned test also calls one CRUD route through `toFetch` and gets the same status as through supertest.
   - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
 
-- [ ] **T29** — Plan list, detail and form screens and the tab entry (generator IP T4)
+- [x] **T29** — Plan list, detail and form screens and the tab entry (generator IP T4)
   - Depends on: T26
   - Files: mcp-server/src/scaffold/parts/screens.ts, mcp-server/src/__tests__/scaffoldScreens.test.ts
   - Spec: `docs/plans/2026-11-13-resource-generator.md` task T4. Its Criteria, Seam, Interface,

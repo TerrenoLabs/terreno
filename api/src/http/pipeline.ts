@@ -1,4 +1,5 @@
 import {randomUUID} from "node:crypto";
+import * as Sentry from "@sentry/bun";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import {isUserDisabled, type TerrenoUserModel} from "../auth";
@@ -10,6 +11,7 @@ import type {RegisteredUser} from "../types/register";
 import type {RawExpress} from "./context";
 import type {RouteDef, RouteInput, RouteTable} from "./defineRoutes";
 import {isReply, parseMultipartRequest, replyToResponse} from "./reply";
+import {runStack, type StackContext, type StackStage} from "./stack";
 
 export interface FetchPipelineOptions {
   /** Better Auth instance. A session cookie or bearer on the request resolves to the app user. */
@@ -172,7 +174,16 @@ export const errorPayload = (
   return {body: {...apiError.toJSON(), requestId}, status: 500};
 };
 
+/** Reports a failure nobody handled, with the request id so the report joins the log lines. */
+const reportError = ({error, requestId}: {error: unknown; requestId: string}): void => {
+  if (isAPIError(error) && error.status < 500) {
+    return;
+  }
+  Sentry.captureException(error, {tags: {request_id: requestId}});
+};
+
 const errorResponse = (error: unknown, requestId: string): Response => {
+  reportError({error, requestId});
   return jsonResponse({...errorPayload(error, requestId), requestId});
 };
 
@@ -183,6 +194,19 @@ const readBody = async (request: Request): Promise<unknown> => {
   const text = await request.text();
   if (!text) {
     return {};
+  }
+  if ((request.headers.get("content-type") ?? "").toLowerCase().includes("urlencoded")) {
+    // Same shape Express's urlencoded parser gives: repeated keys become arrays.
+    const parsed: Record<string, string | string[]> = {};
+    for (const [key, value] of new URLSearchParams(text)) {
+      const existing = parsed[key];
+      if (existing === undefined) {
+        parsed[key] = value;
+      } else {
+        parsed[key] = Array.isArray(existing) ? [...existing, value] : [existing, value];
+      }
+    }
+    return parsed;
   }
   try {
     return JSON.parse(text);
@@ -221,6 +245,7 @@ export const executeRoute = async ({
   request,
   route,
   trustRawUser = false,
+  userPromise,
 }: {
   options: FetchPipelineOptions;
   params: Record<string, string>;
@@ -229,10 +254,12 @@ export const executeRoute = async ({
   route: RouteDef;
   /** The Express auth middleware already ran: `raw.req.user` is the caller, anonymous if unset. */
   trustRawUser?: boolean;
+  /** The caller, when a middleware stage already resolved it. Saves a second lookup. */
+  userPromise?: Promise<RegisteredUser | undefined>;
 }): Promise<unknown> => {
   const user =
     (raw?.req.user as RegisteredUser | undefined) ??
-    (trustRawUser ? undefined : await resolveUser({options, request}));
+    (trustRawUser ? undefined : await (userPromise ?? resolveUser({options, request})));
   if (!user && !route.allowAnonymous) {
     throw new UnauthorizedError({title: "Authentication required"});
   }
@@ -294,32 +321,72 @@ export const withRequestScope = <T>(requestId: string, callback: () => Promise<T
   return runWithRequestContext({requestId}, callback);
 };
 
-/** Runs one request through route matching, auth, validation, the handler, and `{data}` wrapping. */
+/** Copies the headers stages collected (CORS, rate limit) onto the response the request ends with. */
+const withStackHeaders = ({ctx, response}: {ctx: StackContext; response: Response}): Response => {
+  ctx.headers.forEach((value, key) => {
+    if (key === "vary") {
+      response.headers.append(key, value);
+      return;
+    }
+    response.headers.set(key, value);
+  });
+  return response;
+};
+
+/**
+ * Runs one request through the middleware stack, route matching, auth, validation, the handler,
+ * and `{data}` wrapping.
+ */
 export const handleFetchRequest = async ({
   options,
   request,
+  stack,
   table,
 }: {
   options: FetchPipelineOptions;
   request: Request;
+  stack: StackStage[];
   table: RouteTable;
 }): Promise<Response> => {
   const requestId = request.headers.get(REQUEST_ID_HEADER) ?? randomUUID();
   return runWithRequestContext({requestId}, async () => {
+    let userPromise: Promise<RegisteredUser | undefined> | undefined;
+    const ctx: StackContext = {
+      headers: new Headers(),
+      request,
+      requestId,
+      resolveUser: () => {
+        userPromise ??= resolveUser({options, request: ctx.request});
+        return userPromise;
+      },
+    };
     try {
-      const matched = matchRoute({
-        method: request.method.toUpperCase(),
-        pathname: new URL(request.url).pathname,
-        routes: table.routes,
+      const response = await runStack({
+        ctx,
+        final: async () => {
+          const matched = matchRoute({
+            method: ctx.request.method.toUpperCase(),
+            pathname: new URL(ctx.request.url).pathname,
+            routes: table.routes,
+          });
+          if (!matched) {
+            throw new APIError({code: "route-not-found", status: 404, title: "Not found"});
+          }
+          const {params, route} = matched;
+          const result = await executeRoute({
+            options,
+            params,
+            request: ctx.request,
+            route,
+            userPromise: route.allowAnonymous && !userPromise ? undefined : ctx.resolveUser(),
+          });
+          return renderResult({requestId, result, route});
+        },
+        stages: stack,
       });
-      if (!matched) {
-        throw new APIError({code: "route-not-found", status: 404, title: "Not found"});
-      }
-      const {params, route} = matched;
-      const result = await executeRoute({options, params, request, route});
-      return renderResult({requestId, result, route});
+      return withStackHeaders({ctx, response});
     } catch (error) {
-      return errorResponse(error, requestId);
+      return withStackHeaders({ctx, response: errorResponse(error, requestId)});
     }
   });
 };

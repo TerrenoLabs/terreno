@@ -422,7 +422,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/explanation/authentication.md, docs/reference/api.md
   - Skills: terreno-backend-api
 
-- [ ] **T25** — Run the app middleware stack inside the fetch pipeline
+- [x] **T25** — Run the app middleware stack inside the fetch pipeline
   - Depends on: T1, T2, T3
   - Files: api/src/http/pipeline.ts, api/src/http/stack.ts, api/src/http/stack.test.ts,
     api/src/http/toExpress.ts (marks the stages Express already ran),

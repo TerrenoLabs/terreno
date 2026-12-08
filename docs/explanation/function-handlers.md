@@ -97,3 +97,25 @@ plain `{data}` JSON. Both adapters render them.
   `maxBytes` fail with a 413 `payload-too-large` `APIError`.
 
 Not supported yet: replies and multipart on the MCP path.
+
+## The middleware stack (T25)
+
+`toFetch` runs the app middleware inside the fetch pipeline, so a function handler sees the
+same protections an Express route does. `createStack` (`api/src/http/stack.ts`) builds the
+stages once per server, and `runStack` runs them in order around route matching:
+
+1. **Logging**: request id, method, path, status, and duration through `logger`.
+2. **CORS and preflight**: `corsOrigin` (default `*`). An `OPTIONS` preflight is answered
+   here and never reaches a handler; CORS headers are added to every response, errors too.
+3. **Body limit**: `bodyLimit` (bytes or `"1mb"`, default 50mb like Express). An oversized
+   body gets a 413 before it is read.
+4. **Rate limit**: `rateLimit` (on unless `false`), with the same auth and api buckets and
+   stores as `TerrenoApp`.
+5. **User resolution**: `ctx.resolveUser()` resolves the caller at most once per request and
+   rejects on bad credentials.
+6. **Error reporting**: an unhandled handler error is captured to Sentry in the pipeline
+   (`reportError`), then rendered as a JSON:API error.
+
+`toExpress` does not use the stack, because Express has already run its own middleware, so
+nothing runs twice. `fetchStackWarnings(options)` returns stable codes for risky settings,
+such as `rate-limit-store-per-instance`.

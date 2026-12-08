@@ -18,12 +18,36 @@ export interface ToExpressOptions extends FetchPipelineOptions {
    * body. Use it inside a `TerrenoApp`, whose error middleware logs and reports the error.
    */
   forwardErrors?: boolean;
-}
-
-interface RouteHandlerOptions extends ToExpressOptions {
-  /** Auth middleware runs before the handler, so `req.user` alone decides who the caller is. */
+  /**
+   * Express middleware attached to each route, after Express matches it and before its handler.
+   * For Express-only concerns that need the route's path, such as OpenAPI documentation.
+   */
+  before?: express.RequestHandler[];
+  /**
+   * Express middleware for the whole mount: it runs for every request that reaches these
+   * routes, matched or not, so what it sets up (request fields, an async scope) also reaches
+   * the handlers mounted after this one. Mounted without a path, that is every request.
+   */
+  mountMiddleware?: express.RequestHandler[];
+  /**
+   * `req.user` alone decides who the caller is, and a request without one is anonymous. Set it
+   * when auth middleware runs before the mount, so the routes never read credentials again.
+   */
   trustRawUser?: boolean;
 }
+
+/** Express 5 hands a named wildcard back as an array of segments; the fetch core wants a path. */
+const flattenParams = (params: express.Request["params"]): Record<string, string> => {
+  return Object.fromEntries(
+    Object.entries(params).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? value.join("/") : (value ?? ""),
+    ])
+  );
+};
+
+/** The fetch core spells a rest-of-path segment `*`; Express 5 needs it named. */
+const expressPath = (path: string): string => path.replace(/\/\*$/, "/*wildcard");
 
 const BODYLESS_METHODS = new Set(["GET", "HEAD"]);
 
@@ -86,9 +110,15 @@ const expressToWebRequest = (req: express.Request): Request => {
  */
 export const routeToExpressHandler = (
   route: RouteDef,
-  options: RouteHandlerOptions = {}
+  options: ToExpressOptions = {}
 ): express.RequestHandler => {
-  const {forwardErrors = false, trustRawUser = false, ...pipelineOptions} = options;
+  const {
+    before: _before,
+    forwardErrors = false,
+    mountMiddleware: _mountMiddleware,
+    trustRawUser = false,
+    ...pipelineOptions
+  } = options;
   return (req, res, next): void => {
     const requestId = req.requestId ?? req.get(REQUEST_ID_HEADER) ?? randomUUID();
     if (!res.getHeader(REQUEST_ID_HEADER)) {
@@ -99,7 +129,7 @@ export const routeToExpressHandler = (
       try {
         result = await executeRoute({
           options: pipelineOptions,
-          params: req.params as Record<string, string>,
+          params: flattenParams(req.params),
           raw: {req, res},
           request: expressToWebRequest(req),
           route,
@@ -155,13 +185,21 @@ export const toExpress = (
   options: ToExpressOptions = {}
 ): express.Router => {
   const sources = Array.isArray(source) ? source : [source];
+  const {before = [], mountMiddleware = [], ...handlerOptions} = options;
   const router = express.Router();
+  for (const middleware of mountMiddleware) {
+    router.use(middleware);
+  }
   // Raw routes answer with a web `Response`, which only the fetch core serves.
   for (const route of sources.flatMap((entry) => toRouteTable(entry).routes)) {
     if (route.raw) {
       continue;
     }
-    router[EXPRESS_METHODS[route.method]](route.path, routeToExpressHandler(route, options));
+    router[EXPRESS_METHODS[route.method]](
+      expressPath(route.path),
+      ...before,
+      routeToExpressHandler(route, handlerOptions)
+    );
   }
   return router;
 };

@@ -754,7 +754,9 @@ const buildActionRouteDef = <T>({
         registered,
       }),
     method: config.method,
-    multipart: isMultipartBody(config.body) ? {maxBytes: config.body.maxBytes} : undefined,
+    multipart: isMultipartBody(config.body)
+      ? {maxBytes: config.body.maxBytes, optional: config.body.optional}
+      : undefined,
     path: scope === "instance" ? `${prefix}/:id/${name}` : `${prefix}/${name}`,
     status: config.status ?? 200,
     unwrapResponse: Boolean(config.unwrapResponse),

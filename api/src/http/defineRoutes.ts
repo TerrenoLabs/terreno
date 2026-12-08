@@ -39,6 +39,8 @@ export interface RouteInput {
   query?: unknown;
   /** The Express request and response, set by `toExpress` only. */
   raw?: RawExpress;
+  /** The request URL as received, for a route that decides on the exact path and query. */
+  url: string;
   user: RegisteredUser | undefined;
 }
 
@@ -54,7 +56,7 @@ export interface RouteDef {
    */
   raw?: (input: RawRouteInput) => Promise<Response>;
   /** Set when the route reads a multipart upload; the pipeline parses it into `files`. */
-  multipart?: {maxBytes: number};
+  multipart?: {maxBytes: number; optional?: boolean};
   /** Full path with `:param` segments. */
   path: string;
   status: number;
@@ -176,7 +178,9 @@ export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>
         });
       },
       method,
-      multipart: isMultipartBody(spec.body) ? {maxBytes: spec.body.maxBytes} : undefined,
+      multipart: isMultipartBody(spec.body)
+        ? {maxBytes: spec.body.maxBytes, optional: spec.body.optional}
+        : undefined,
       path: `${prefix.replace(/\/$/, "")}${match[2]}`,
       status: spec.status ?? 200,
       unwrapResponse: false,

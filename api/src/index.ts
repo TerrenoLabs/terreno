@@ -103,6 +103,7 @@ export {
 export {type MountRouteTableOptions, mountRouter, mountRouteTable} from "./http/mountRoutes";
 export {type FetchPipelineOptions, resolveUser} from "./http/pipeline";
 export {
+  type FileReply,
   file,
   type HandlerReply,
   type MultipartBody,

@@ -534,7 +534,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/ai.md, docs/explanation/ai-workflows.md
   - Skills: terreno-backend-api
 
-- [ ] **T12** — Convert admin-backend and admin-spa serve routes
+- [x] **T12** — Convert admin-backend and admin-spa serve routes
   - Depends on: T3, T6
   - Files: admin-backend/src/adminApp.ts, adminMigrations.ts, documentStorageApp.ts, and their
     hooks that take `req`; admin-spa/src/serve.ts

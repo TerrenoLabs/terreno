@@ -31,7 +31,6 @@
         "@terreno/jobs": "workspace:*",
         "express": "catalog:",
         "luxon": "catalog:",
-        "multer": "catalog:",
       },
       "devDependencies": {
         "@biomejs/biome": "catalog:",
@@ -39,7 +38,6 @@
         "@types/bun": "catalog:",
         "@types/express": "catalog:",
         "@types/luxon": "catalog:",
-        "@types/multer": "catalog:",
         "@types/supertest": "catalog:",
         "passport-local-mongoose": "catalog:",
         "supertest": "catalog:",

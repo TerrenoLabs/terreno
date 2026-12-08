@@ -72,6 +72,13 @@ What `toExpress` does:
   `{forwardErrors: true}` to hand errors to `next(error)` instead; do that inside a
   `TerrenoApp`, whose error middleware logs and reports them. An error thrown after the
   handler wrote to `raw.res` always goes to `next(error)`.
+- **Express middleware.** `before: [...]` attaches middleware to each route, after Express
+  matches it and before its handler; use it for Express-only concerns that need the route's
+  path, such as OpenAPI documentation or a per-route rate limit. `mountMiddleware: [...]` runs
+  for every request that reaches the mount, matched or not, so what it sets up (a request
+  field, an async scope) also reaches handlers mounted after it. Neither runs under `toFetch`.
+  `trustRawUser: true` makes `req.user` the only source of the caller: use it when auth
+  middleware runs before the mount, so a public route never rejects a stale token.
 - **Request id.** The adapter reuses the id the request-context middleware set, else the
   `X-Request-ID` header, else a new one, and echoes it in the `X-Request-ID` response header.
 

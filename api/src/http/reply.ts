@@ -31,16 +31,23 @@ export interface StreamReply extends ReplyBase {
 }
 
 export interface RedirectReply extends ReplyBase {
+  /** Headers sent with the redirect, such as `cache-control`. */
+  headers?: Record<string, string>;
   kind: "redirect";
   status: number;
   url: string;
 }
 
 export interface FileReply extends ReplyBase {
-  body: Uint8Array | string;
+  /** Bytes sent whole, or chunks sent as they arrive with no `content-length` of their own. */
+  body: Uint8Array | string | AsyncIterable<Uint8Array>;
   contentType: string;
   filename: string;
+  /** Headers that replace the defaults, such as a plain `content-disposition` or `content-length`. */
+  headers?: Record<string, string>;
   kind: "file";
+  /** Defaults to 200. A page or plain-text answer served with `file` can carry its own status. */
+  status?: number;
 }
 
 export type HandlerReply = JsonReply | StreamReply | RedirectReply | FileReply;
@@ -49,6 +56,8 @@ export type HandlerReply = JsonReply | StreamReply | RedirectReply | FileReply;
 export interface MultipartBody {
   [MULTIPART_BRAND]: true;
   maxBytes: number;
+  /** A request that is not multipart reaches the handler with no files instead of a 400. */
+  optional?: boolean;
 }
 
 export interface UploadedFile {
@@ -86,8 +95,13 @@ export const stream = (
   {format}: {format: StreamFormat}
 ): StreamReply => ({[REPLY_BRAND]: true, format, iterable, kind: "stream"});
 
-export const redirect = (url: string, status = 302): RedirectReply => ({
+export const redirect = (
+  url: string,
+  status = 302,
+  headers?: Record<string, string>
+): RedirectReply => ({
   [REPLY_BRAND]: true,
+  headers,
   kind: "redirect",
   status,
   url,
@@ -97,16 +111,60 @@ export const file = ({
   body,
   contentType,
   filename,
+  headers,
+  status,
 }: {
-  body: Uint8Array | string;
+  body: Uint8Array | string | AsyncIterable<Uint8Array>;
   contentType: string;
   filename: string;
-}): FileReply => ({[REPLY_BRAND]: true, body, contentType, filename, kind: "file"});
+  headers?: Record<string, string>;
+  status?: number;
+}): FileReply => ({
+  [REPLY_BRAND]: true,
+  body,
+  contentType,
+  filename,
+  headers,
+  kind: "file",
+  status,
+});
 
-export const multipart = ({maxBytes}: {maxBytes: number}): MultipartBody => ({
+export const multipart = ({
+  maxBytes,
+  optional,
+}: {
+  maxBytes: number;
+  optional?: boolean;
+}): MultipartBody => ({
   [MULTIPART_BRAND]: true,
   maxBytes,
+  optional,
 });
+
+const isChunked = (body: FileReply["body"]): body is AsyncIterable<Uint8Array> => {
+  return typeof body !== "string" && Symbol.asyncIterator in body;
+};
+
+const chunksToStream = (chunks: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> => {
+  const iterator = chunks[Symbol.asyncIterator]();
+  return new ReadableStream<Uint8Array>({
+    cancel: async () => {
+      await iterator.return?.();
+    },
+    pull: async (controller) => {
+      try {
+        const next = await iterator.next();
+        if (next.done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(next.value);
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+  });
+};
 
 export const isReply = (value: unknown): value is HandlerReply => {
   return typeof value === "object" && value !== null && REPLY_BRAND in value;
@@ -169,18 +227,22 @@ export const replyToResponse = (
     }
     case "redirect":
       return new Response(null, {
-        headers: {...baseHeaders, location: value.url},
+        headers: {...baseHeaders, ...value.headers, location: value.url},
         status: value.status,
       });
     case "file":
-      return new Response(value.body as unknown as ArrayBuffer, {
-        headers: {
-          ...baseHeaders,
-          "content-disposition": contentDisposition(value.filename),
-          "content-type": value.contentType,
-        },
-        status: 200,
-      });
+      return new Response(
+        isChunked(value.body) ? chunksToStream(value.body) : (value.body as unknown as ArrayBuffer),
+        {
+          headers: {
+            ...baseHeaders,
+            "content-disposition": contentDisposition(value.filename),
+            "content-type": value.contentType,
+            ...value.headers,
+          },
+          status: value.status ?? 200,
+        }
+      );
     case "stream": {
       const iterator = value.iterable[Symbol.asyncIterator]();
       const encoder = new TextEncoder();
@@ -225,15 +287,29 @@ export const sendReplyToExpress = async (
       res.status(value.status).json(value.body);
       return;
     case "redirect":
+      res.set(value.headers ?? {});
       res.redirect(value.status, value.url);
       return;
     case "file":
-      res.status(200);
+      res.status(value.status ?? 200);
       res.set({
         "content-disposition": contentDisposition(value.filename),
         "content-type": value.contentType,
+        ...value.headers,
       });
-      res.end(typeof value.body === "string" ? value.body : Buffer.from(value.body));
+      if (!isChunked(value.body)) {
+        res.end(typeof value.body === "string" ? value.body : Buffer.from(value.body));
+        return;
+      }
+      try {
+        for await (const chunk of value.body) {
+          res.write(chunk);
+        }
+        res.end();
+      } catch (error) {
+        // The headers are out, so the status cannot change: cut the response short.
+        res.destroy(error instanceof Error ? error : undefined);
+      }
       return;
     case "stream": {
       const iterator = value.iterable[Symbol.asyncIterator]();
@@ -318,18 +394,24 @@ const readLimited = async ({
 };
 
 /**
- * Reads a `multipart/form-data` request. Rejects a non-multipart content type with 400 and a
- * body over `maxBytes` with 413, before parsing the form.
+ * Reads a `multipart/form-data` request. Rejects a non-multipart content type with 400 (unless
+ * `optional`, which reads it as no fields and no files) and a body over `maxBytes` with 413,
+ * before parsing the form.
  */
 export const parseMultipartRequest = async ({
   maxBytes,
+  optional,
   request,
 }: {
   maxBytes: number;
+  optional?: boolean;
   request: Request;
 }): Promise<ParsedMultipart> => {
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
+    if (optional) {
+      return {fields: {}, files: []};
+    }
     // A request with no body at all is an upload with no file; the route says so itself.
     const body = await readLimited({maxBytes, stream: request.body});
     if (body.byteLength === 0) {

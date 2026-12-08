@@ -303,8 +303,8 @@ Action handlers may return a reply helper instead of a value. Import from `@terr
 | Helper | Result |
 | --- | --- |
 | `reply(status, body?, headers?)` | JSON body with explicit status and headers |
-| `redirect(url, status = 302)` | `Location` redirect |
-| `file({body, contentType, filename})` | Download with `Content-Disposition: attachment` |
+| `redirect(url, status = 302, headers?)` | `Location` redirect. `headers` are sent with it, for example `cache-control` |
+| `file({body, contentType, filename, headers?, status?})` | Download with `Content-Disposition: attachment`. `body` is bytes, a string, or an `AsyncIterable<Uint8Array>` sent chunk by chunk with no `Content-Length`. `headers` replace the defaults (`content-disposition: inline` shows a page or asset in place). `status` defaults to 200 |
 | `stream(iterable, {format})` | `"sse"`: `data: <json>\n\n` frames, `text/event-stream`. `"ndjson"`: one JSON line per value, `application/x-ndjson`. `"sse-raw"`: each yielded string is written as is, for a stream that owns its frame layout (`id:`, `event:`, comments). A failure while an Express stream runs is sent as a last `{error}` frame (not for `sse-raw`) |
 
 ```typescript
@@ -314,7 +314,8 @@ handler: async ({files, body}) => reply(201, {count: files.length}),
 
 `multipart({maxBytes})` as an action `body` parses `multipart/form-data`: text fields land in
 `body`, uploaded files in `ctx.files` as `{field, file, name, size, type}`. A larger upload
-returns 413 with code `payload-too-large`. See
+returns 413 with code `payload-too-large`. A request that is not multipart returns 400 with code
+`multipart-required`; pass `optional: true` to run the handler with no files instead. See
 [function handlers](../explanation/function-handlers.md).
 
 ## modelRouter actions

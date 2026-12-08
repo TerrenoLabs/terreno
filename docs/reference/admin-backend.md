@@ -103,6 +103,12 @@ For each model, creates standard modelRouter CRUD endpoints plus admin membershi
 - `PATCH {basePath}{routePath}/:id` — Update
 - `DELETE {basePath}{routePath}/:id` — Delete
 
+`AdminApp` mounts every route through the fetch core: its own routes are `defineRoutes` tables
+mounted with `toExpress`, and CRUD comes from `modelRouter`. Express middleware that these
+routes still need (auth, org context, sort validation, OpenAPI documentation) is passed to
+`toExpress` as `before` (per route) or `mountMiddleware` (whole mount). No route is registered
+on an Express router directly.
+
 ## Scripts
 
 `POST {basePath}/scripts/:name/run` creates a `BackgroundTask` and returns `{taskId}`. Poll
@@ -354,6 +360,8 @@ new DocumentStorageApp({
   uploadRateLimit: {max: 1, store: "mongo", windowMs: 60_000},
 });
 ```
+
+The routes are fetch-core routes (`fetchRoutes()`), so `toFetch(app)` serves them as well as Express. `uploadRateLimit` applies under Express only; over `toFetch` the app-level rate limit applies. Upload reads a `multipart` body and download answers with a `file` reply (same bytes, `Content-Disposition`, and `Content-Length`). A body that is not multipart is rejected with 400 "Expected a multipart upload". Download buffers the file in memory before sending it.
 
 Pair it with `DocumentStorageBrowser` from `@terreno/admin-frontend`. Pass `backButton={false}` when the browser is embedded outside admin. Upload failures (including 429) show inline.
 

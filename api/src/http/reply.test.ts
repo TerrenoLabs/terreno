@@ -1,4 +1,5 @@
 import {afterAll, beforeAll, beforeEach, describe, expect, it} from "bun:test";
+import express from "express";
 import mongoose, {model, Schema} from "mongoose";
 import supertest from "supertest";
 import {modelRouter} from "../api";
@@ -8,6 +9,7 @@ import {TerrenoApp} from "../terrenoApp";
 import {setupDb, UserModel} from "../tests";
 import {defineRoutes} from "./defineRoutes";
 import {file, multipart, redirect, reply, stream} from "./reply";
+import {toExpress} from "./toExpress";
 import {toFetch} from "./toFetch";
 
 interface ReplyDoc {
@@ -32,6 +34,11 @@ const threeEvents = async function* (): AsyncGenerator<{n: number}> {
   yield {n: 1};
   yield {n: 2};
   yield {n: 3};
+};
+
+const twoChunks = async function* (): AsyncGenerator<Uint8Array> {
+  yield new TextEncoder().encode("a,b\n");
+  yield new TextEncoder().encode("1,2\n");
 };
 
 // Yields forever and records when the consumer's disconnect calls return().
@@ -62,6 +69,10 @@ const routes = defineRoutes("/replies", {
       }),
     permissions: [Permissions.IsAny],
   },
+  "GET /download-chunked": {
+    handler: async () => file({body: twoChunks(), contentType: "text/csv", filename: "report.csv"}),
+    permissions: [Permissions.IsAny],
+  },
   "GET /endless": {
     handler: async () => stream(endlessEvents(), {format: "sse"}),
     permissions: [Permissions.IsAny],
@@ -84,6 +95,14 @@ const routes = defineRoutes("/replies", {
   },
   "GET /teapot": {
     handler: async () => reply(418, {tea: true}, {"x-brew": "oolong"}),
+    permissions: [Permissions.IsAny],
+  },
+  "POST /optional-upload": {
+    body: multipart({maxBytes: 1024, optional: true}),
+    handler: async (ctx) => {
+      const files = (ctx as unknown as {files: unknown[]}).files;
+      return {count: files.length};
+    },
     permissions: [Permissions.IsAny],
   },
   "POST /upload": {
@@ -160,6 +179,29 @@ describe("replies over toFetch", () => {
     expect(res.headers.get("content-type")).toContain("text/csv");
     expect(res.headers.get("content-disposition")).toContain("report.csv");
     expect(await res.text()).toBe("a,b\n1,2\n");
+  });
+
+  it("sends a file given as chunks", async () => {
+    const res = await toFetch(routes)(new Request("http://localhost/replies/download-chunked"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-length")).toBeNull();
+    expect(await res.text()).toBe("a,b\n1,2\n");
+  });
+
+  it("sends a chunked file over Express with no content-length", async () => {
+    const app = express();
+    app.use(toExpress(routes));
+    const res = await supertest(app).get("/replies/download-chunked").expect(200);
+    expect(res.headers["content-length"]).toBeUndefined();
+    expect(res.text).toBe("a,b\n1,2\n");
+  });
+
+  it("gives an optional multipart route no files for a non-multipart body", async () => {
+    const res = await fetch(`${baseUrl}/replies/optional-upload`, {method: "POST"});
+    expect(res.status).toBe(200);
+    expect(withoutRequestId((await res.json()) as Record<string, unknown>)).toEqual({
+      data: {count: 0},
+    });
   });
 
   it("reply() sets status, body, and headers", async () => {

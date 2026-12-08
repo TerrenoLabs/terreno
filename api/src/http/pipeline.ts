@@ -288,11 +288,17 @@ export const executeRoute = async ({
     body: await readParsedBody(),
     headers: headersToObject(request.headers),
     loadUpload: multipart
-      ? () => parseMultipartRequest({maxBytes: multipart.maxBytes, request})
+      ? () =>
+          parseMultipartRequest({
+            maxBytes: multipart.maxBytes,
+            optional: multipart.optional,
+            request,
+          })
       : undefined,
     params,
     query: raw ? raw.req.query : Object.fromEntries(new URL(request.url).searchParams),
     raw,
+    url: request.url,
     user,
   };
   return route.handle(input);

@@ -43,6 +43,7 @@ import {
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useSyncDbReady} from "@/hooks/useSyncDbReady";
 import {bearerAuthHeaders} from "@/lib/authHeaders";
+import {applyToOpenChat, type ChatSelection, promptTargetFor} from "@/lib/chatSelection";
 import {fileUploadsEnabledFromFlags} from "@/lib/fileUploads";
 import {
   askErrorsFromBody,
@@ -188,6 +189,8 @@ const AiScreen: React.FC = () => {
   // Bumped whenever the user opens another chat, starts a new one, or deletes the open one, so a
   // prompt still preparing its attachments knows the chat it was sent in is gone.
   const chatSessionRef = useRef(0);
+  // The open chat's id, read by async steps that must check which chat is open when they finish.
+  const openHistoryIdRef = useRef<string | undefined>(undefined);
   // Settles once the latest prompt has gone to the conversation (or was dropped), so a Send now
   // pressed while it still prepares attachments goes out after it, and stops it.
   const sendChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -214,6 +217,12 @@ const AiScreen: React.FC = () => {
     send: sendConversation,
     view: conversationView,
   } = conversation;
+  openHistoryIdRef.current = conversationView?.historyId ?? currentHistoryId;
+  /** The chat open right now, for async steps that started in another one. */
+  const currentSelection = useCallback(
+    (): ChatSelection => ({historyId: openHistoryIdRef.current, session: chatSessionRef.current}),
+    []
+  );
   // A failed turn holds the chat's queue. The error and the end of the stream can land in one
   // render, before the effect below records `lastTurnFailed`, so the hold reads the error itself.
   const isHardFailure =
@@ -322,6 +331,7 @@ const AiScreen: React.FC = () => {
   const switchConversation = useCallback(
     (historyId: string | undefined, saved?: GptHistory): void => {
       chatSessionRef.current += 1;
+      openHistoryIdRef.current = historyId;
       setPreparingCount(0);
       resetConversation(historyId, saved ? seedFromHistory(saved) : undefined);
       setRatingEdits({});
@@ -526,17 +536,24 @@ const AiScreen: React.FC = () => {
   const syncConversation = useCallback(
     async (historyId: string): Promise<void> => {
       try {
-        const history = await apiClient.request<GptHistory>({
-          method: "GET",
-          url: `/gpt/histories/${encodeURIComponent(historyId)}`,
+        // A refresh that lands after the user opened another chat must not reopen this one.
+        await applyToOpenChat({
+          apply: (history: GptHistory) => {
+            resetConversation(historyId, seedFromHistory(history));
+            setRatingEdits({});
+          },
+          getSelection: currentSelection,
+          load: () =>
+            apiClient.request<GptHistory>({
+              method: "GET",
+              url: `/gpt/histories/${encodeURIComponent(historyId)}`,
+            }),
         });
-        resetConversation(historyId, seedFromHistory(history));
-        setRatingEdits({});
       } catch (err) {
         console.warn("Could not reload the conversation:", err);
       }
     },
-    [apiClient, resetConversation]
+    [apiClient, currentSelection, resetConversation]
   );
 
   // Turns a failed request into what the chat shows: inline answer errors, the stale-ask notice,
@@ -662,8 +679,10 @@ const AiScreen: React.FC = () => {
    */
   const sendPrompt = useCallback(
     async (prompt: string, {interrupt}: {interrupt: boolean}): Promise<void> => {
-      const chatSession = chatSessionRef.current;
-      const historyId = conversationView?.historyId ?? currentHistoryId;
+      // The chat this prompt was typed in; the send goes there, whatever is open later.
+      const typedIn = currentSelection();
+      const chatSession = typedIn.session;
+      const historyId = typedIn.historyId;
       const previous = sendChainRef.current;
       let resolveHandedOff: () => void = () => {};
       sendChainRef.current = new Promise<void>((resolve) => {
@@ -702,10 +721,11 @@ const AiScreen: React.FC = () => {
         );
         await previous;
         const attachmentsBody = apiAttachments.length > 0 ? apiAttachments : undefined;
-        if (chatSessionRef.current !== chatSession) {
+        const target = promptTargetFor({current: currentSelection(), interrupt, typedIn});
+        if (target !== "conversation") {
           // The user opened another chat while this prompt was being prepared. A plain prompt
           // still goes to the chat it was typed in; a Send now would stop a reply nobody watches.
-          if (interrupt) {
+          if (target === "dropped") {
             console.info("Send now dropped: the chat it was pressed in is no longer open.");
             return;
           }
@@ -724,14 +744,7 @@ const AiScreen: React.FC = () => {
         markHandedOff();
       }
     },
-    [
-      attachments,
-      conversationView?.historyId,
-      currentHistoryId,
-      fileUploadsEnabled,
-      sendConversation,
-      sendDetachedPrompt,
-    ]
+    [attachments, currentSelection, fileUploadsEnabled, sendConversation, sendDetachedPrompt]
   );
 
   const handleSubmit = useCallback(

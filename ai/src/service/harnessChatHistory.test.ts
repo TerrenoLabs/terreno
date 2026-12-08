@@ -95,7 +95,8 @@ const buildApp = ({
   harness,
   model,
 }: {
-  harness: Harness;
+  /** Left out for an instance that serves chats on the legacy engine (a rollback or mixed fleet). */
+  harness?: Harness;
   model: ScriptedModel;
 }): express.Application =>
   new TerrenoApp({
@@ -103,7 +104,7 @@ const buildApp = ({
       const chat = {
         aiService: new AIService({model: model as unknown as LanguageModel}),
         asks: true,
-        harness,
+        ...(harness ? {harness} : {}),
         openApiOptions: options,
       } as GptRouteOptions;
       addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
@@ -395,6 +396,58 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       const {conversationId, historyId} = await createMigrated();
 
       await adminAgent.delete(`/gpt/histories/${historyId}`).expect(204);
+
+      const conversation = await ConversationModel.collection.findOne({
+        _id: new mongoose.Types.ObjectId(conversationId),
+      });
+      expect(conversation?.deleted).toBe(true);
+    });
+  });
+
+  describe("on an instance without a harness (rollback or mixed deployment)", () => {
+    let legacy: ServedApp;
+    let legacyAgent: Agent;
+
+    beforeEach(async () => {
+      legacy = await serveApp(buildApp({model}));
+      legacyAgent = await authAsUser(legacy.url, "notAdmin");
+    });
+
+    afterEach(async () => {
+      await legacy.close();
+    });
+
+    it("PATCH and a sync push leave a linked history's transcript unchanged", async () => {
+      const {historyId} = await createMigrated();
+
+      await legacyAgent
+        .patch(`/gpt/histories/${historyId}`)
+        .send({prompts: [{text: "rewritten", type: "user"}, TWO_PROMPTS[1]]})
+        .expect(200);
+      const userId = String((await GptHistory.findById(historyId))?.userId);
+      const snapshot = await legacyAgent
+        .get(`/sync/snapshot?stream=${encodeURIComponent(`gpt/histories|owner:${userId}`)}`)
+        .expect(200);
+      const baseSeq = (snapshot.body.entities as Array<{id: string; seq: number}>).find(
+        (entity) => entity.id === historyId
+      )?.seq as number;
+      const pushed = await legacyAgent.post("/sync/mutate").send({
+        baseVersion: baseSeq,
+        collection: "gpt/histories",
+        data: {prompts: [{text: "client edit", type: "user"}, TWO_PROMPTS[1]]},
+        id: historyId,
+        mutationId: `legacy-edit-${historyId}`,
+        operation: "update",
+      });
+
+      expect(pushed.status).toBe(200);
+      expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
+    });
+
+    it("DELETE marks the linked conversation deleted too", async () => {
+      const {conversationId, historyId} = await createMigrated();
+
+      await legacyAgent.delete(`/gpt/histories/${historyId}`).expect(204);
 
       const conversation = await ConversationModel.collection.findOne({
         _id: new mongoose.Types.ObjectId(conversationId),

@@ -635,8 +635,10 @@ export const addGptHistoryRoutes = (
     },
     postDelete: async (req, history): Promise<void> => {
       await routerOptions.postDelete?.(req, history);
+      // The stored link decides, not whether this instance runs a harness: during a rollback or a
+      // mixed deployment, an instance on the legacy engine still deletes the linked conversation.
       const conversationId = conversationIdOf(history);
-      if (!chat?.harness || !conversationId) {
+      if (!conversationId) {
         return;
       }
       // Only a conversation that belongs to this history and its stored owner is deleted with it.
@@ -659,7 +661,8 @@ export const addGptHistoryRoutes = (
         await withoutClientGcsKeys(withoutPendingAsk(body), req.params.id),
         req.params.id
       );
-      if (chat?.harness && (await isHarnessBacked(req.params.id))) {
+      // A linked transcript is the server's on every instance, with or without a harness.
+      if (await isHarnessBacked(req.params.id)) {
         const {dropped, kept} = withoutTranscriptWrites(update);
         if (dropped.length > 0) {
           logger.debug("Dropped transcript writes to a harness-backed history", {

@@ -533,6 +533,26 @@ array routes, `POST /bulk`, and the actions. Responses match Express under `Terr
 `requestId` on JSON object bodies. `PUT /:id` answers 405 `put-not-supported`. `endpoints(router)`
 is Express-only.
 
+## `toFetch(app)`: a whole TerrenoApp
+
+`toFetch(app)` serves a registered `TerrenoApp` as `(Request) => Response`, with the app's
+`corsOrigin`, `rateLimit`, and user model. It serves:
+
+- Better Auth's handler under its `basePath` (session cookie or bearer resolves to the app user).
+- `GET` and `PATCH /auth/me`, with the same bodies as Express (`{message}` on refusals).
+- `GET /openapi.json` with `ETag` and `If-None-Match` (304). The document comes from the Express
+  build, which runs once, on the first request, when the app has not been built.
+- The sync routes (`SyncApp`): `/sync/streams`, `/sync/snapshot`, `/sync/snapshot/batch`,
+  `/sync/entities`, `/sync/mutate`, `/sync/mutate/batch`, `/sync/key`.
+- `/mcp` over the SDK's web-standard streamable HTTP transport, with the same credential
+  checks and 401 challenges as the Express mount.
+- Every model router and every plugin that implements `fetchRoutes()`.
+
+The pipeline verifies legacy bearer JWTs with `TOKEN_SECRET` unless `legacyAuth: false`; the
+Passport login routes stay Express-only. Plugins without `fetchRoutes()`, the MCP OAuth
+endpoints, service-token routes, and the consent page are Express-only and the first is logged
+as a warning.
+
 ## modelRouter bulk writes
 
 Opt a router into `POST /<route>/bulk` with `bulk`. It runs many create, update, and delete

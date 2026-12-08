@@ -986,6 +986,126 @@ const buildMeOpenApi = ({
   };
 };
 
+/** The outcome of a `/auth/me` call: the profile, or the status (and message) to answer with. */
+export type MeResult =
+  | {data: Record<string, unknown>}
+  | {message?: string; status: 400 | 401 | 403 | 404};
+
+/** `GET /auth/me`, independent of the transport that carries it. */
+export const readMeProfile = async ({
+  accessControl,
+  userId,
+  userModel,
+}: {
+  accessControl?: import("./rbac/types").AnyTerrenoAccess;
+  userId: string | undefined;
+  userModel: TerrenoUserModel;
+}): Promise<MeResult> => {
+  if (!userId) {
+    logger.debug("Not user found for /me");
+    return {status: 401};
+  }
+  const data = await userModel.findById(userId);
+  if (!data) {
+    logger.debug("Not user data found for /me");
+    return {status: 404};
+  }
+  const dataObject = data.toObject() as unknown as Record<string, unknown>;
+  dataObject.id = data._id;
+  if (accessControl) {
+    const withRoles = data as unknown as {roles?: string[]};
+    dataObject.roles = withRoles.roles ?? [];
+    dataObject.permissions = await accessControl.getPermissions({
+      user: data as unknown as User,
+    });
+  }
+  return {data: dataObject};
+};
+
+/** `PATCH /auth/me`, independent of the transport that carries it. */
+export const updateMeProfile = async ({
+  authOptions,
+  body: rawBody,
+  userId,
+  userModel,
+}: {
+  authOptions?: AuthOptions;
+  body: unknown;
+  userId: string | undefined;
+  userModel: TerrenoUserModel;
+}): Promise<MeResult> => {
+  if (!userId) {
+    return {status: 401};
+  }
+  const doc = await userModel.findById(userId);
+  if (!doc) {
+    return {status: 404};
+  }
+  // TODO support limited updates for profile.
+  const body = (rawBody ?? {}) as Record<string, unknown>;
+  // `password` is not a schema path, so assigning it would save nothing and still answer 200.
+  if (PROFILE_PASSWORD_FIELDS.some((field) => field in body)) {
+    return {
+      message:
+        "PATCH /auth/me does not change passwords. Use the password reset flow or Better Auth change-password.",
+      status: 400,
+    };
+  }
+  const {[CURRENT_PASSWORD_FIELD]: currentPassword, ...profileBody} = body;
+  const previousEmail = doc.email;
+  try {
+    const update = stripPrivilegedUserFields(profileBody, "PATCH /auth/me");
+    const isMailboxChange = isEmailUpdateChangingMailbox(doc.email, update.email);
+    if (isMailboxChange) {
+      // A stolen session must not be able to move the recovery address, so changing the
+      // mailbox needs the current password.
+      if (typeof currentPassword !== "string" || currentPassword.length === 0) {
+        return {message: "Enter your current password to change your email.", status: 403};
+      }
+      const check = await checkCurrentPassword(doc, currentPassword, authOptions);
+      if (check.status === "no-password") {
+        return {
+          message:
+            "Set a password on your account before changing your email. Use the password reset flow to set one.",
+          status: 400,
+        };
+      }
+      if (check.status === "wrong") {
+        logger.warn(`[auth] Rejected email change for user ${String(doc._id)}: wrong password`);
+        return {message: check.message ?? "The current password is incorrect.", status: 403};
+      }
+    }
+    Object.assign(doc, update);
+    if (isMailboxChange) {
+      await AuthToken.invalidateUnusedFor({_id: String(doc._id)}, "passwordReset");
+      if (userModel.schema.path("emailVerified") !== undefined) {
+        doc.emailVerified = false;
+        await AuthToken.invalidateUnusedFor({_id: String(doc._id)}, "emailVerification");
+      }
+    }
+    await doc.save();
+    if (isMailboxChange && typeof previousEmail === "string" && typeof doc.email === "string") {
+      await sendEmailChangedNotice({authOptions, newEmail: doc.email, previousEmail});
+    }
+
+    const dataObject = doc.toObject() as unknown as Record<string, unknown>;
+    dataObject.id = doc._id;
+    return {data: dataObject};
+  } catch (error: unknown) {
+    return {message: errorMessage(error), status: 403};
+  }
+};
+
+const sendMeResult = (res: express.Response, result: MeResult): express.Response => {
+  if ("data" in result) {
+    return res.json(result);
+  }
+  if (result.message) {
+    return res.status(result.status).send({message: result.message});
+  }
+  return res.sendStatus(result.status);
+};
+
 export const addMeRoutes = (
   app: express.Application,
   userModel: TerrenoUserModel,
@@ -995,98 +1115,16 @@ export const addMeRoutes = (
 ): void => {
   const router = express.Router();
   const meOpenApi = buildMeOpenApi({accessControl, openApi, userModel});
-  router.get("/me", authenticateMiddleware(), meOpenApi.get, async (req, res) => {
-    if (!req.user?.id) {
-      logger.debug("Not user found for /me");
-      return res.sendStatus(401);
-    }
-    const data = await userModel.findById(req.user.id);
-    if (!data) {
-      logger.debug("Not user data found for /me");
-      return res.sendStatus(404);
-    }
-    const dataObject = data.toObject() as unknown as Record<string, unknown>;
-    dataObject.id = data._id;
-    if (accessControl) {
-      const withRoles = data as unknown as {roles?: string[]};
-      dataObject.roles = withRoles.roles ?? [];
-      dataObject.permissions = await accessControl.getPermissions({
-        user: data as unknown as User,
-      });
-    }
-    return res.json({data: dataObject});
-  });
+  router.get("/me", authenticateMiddleware(), meOpenApi.get, async (req, res) =>
+    sendMeResult(res, await readMeProfile({accessControl, userId: req.user?.id, userModel}))
+  );
 
-  router.patch("/me", authenticateMiddleware(), meOpenApi.patch, async (req, res) => {
-    if (!req.user?.id) {
-      return res.sendStatus(401);
-    }
-    const doc = await userModel.findById(req.user.id);
-    if (!doc) {
-      return res.sendStatus(404);
-    }
-    // TODO support limited updates for profile.
-    // try {
-    //   body = transform(req.body, "update", req.user);
-    // } catch (e) {
-    //   return res.status(403).send({message: (e as Error).message});
-    // }
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    // `password` is not a schema path, so assigning it would save nothing and still answer 200.
-    if (PROFILE_PASSWORD_FIELDS.some((field) => field in body)) {
-      return res.status(400).send({
-        message:
-          "PATCH /auth/me does not change passwords. Use the password reset flow or Better Auth change-password.",
-      });
-    }
-    const {[CURRENT_PASSWORD_FIELD]: currentPassword, ...profileBody} = body;
-    const previousEmail = doc.email;
-    try {
-      const update = stripPrivilegedUserFields(profileBody, "PATCH /auth/me");
-      const isMailboxChange = isEmailUpdateChangingMailbox(doc.email, update.email);
-      if (isMailboxChange) {
-        // A stolen session must not be able to move the recovery address, so changing the
-        // mailbox needs the current password.
-        if (typeof currentPassword !== "string" || currentPassword.length === 0) {
-          return res.status(403).send({
-            message: "Enter your current password to change your email.",
-          });
-        }
-        const check = await checkCurrentPassword(doc, currentPassword, authOptions);
-        if (check.status === "no-password") {
-          return res.status(400).send({
-            message:
-              "Set a password on your account before changing your email. Use the password reset flow to set one.",
-          });
-        }
-        if (check.status === "wrong") {
-          logger.warn(`[auth] Rejected email change for user ${String(doc._id)}: wrong password`);
-          return res.status(403).send({
-            message: check.message ?? "The current password is incorrect.",
-          });
-        }
-      }
-      Object.assign(doc, update);
-      if (isMailboxChange) {
-        await AuthToken.invalidateUnusedFor({_id: String(doc._id)}, "passwordReset");
-        if (userModel.schema.path("emailVerified") !== undefined) {
-          doc.emailVerified = false;
-          await AuthToken.invalidateUnusedFor({_id: String(doc._id)}, "emailVerification");
-        }
-      }
-      await doc.save();
-      if (isMailboxChange && typeof previousEmail === "string" && typeof doc.email === "string") {
-        await sendEmailChangedNotice({authOptions, newEmail: doc.email, previousEmail});
-      }
-
-      const dataObject = doc.toObject() as unknown as Record<string, unknown>;
-      dataObject.id = doc._id;
-      return res.json({data: dataObject});
-    } catch (error: unknown) {
-      const message = errorMessage(error);
-      return res.status(403).send({message});
-    }
-  });
+  router.patch("/me", authenticateMiddleware(), meOpenApi.patch, async (req, res) =>
+    sendMeResult(
+      res,
+      await updateMeProfile({authOptions, body: req.body, userId: req.user?.id, userModel})
+    )
+  );
 
   app.set("etag", false);
   app.use("/auth", router);

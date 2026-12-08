@@ -14,6 +14,18 @@ import {flattenZodFieldErrors} from "./zodErrors";
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
+/** `ALL` answers every method; a route table built by TerrenoApp uses it for protocol endpoints. */
+type RouteMethod = HttpMethod | "ALL";
+
+/** What a raw route sees: the web request itself, with the caller already resolved if possible. */
+interface RawRouteInput {
+  params: Record<string, string>;
+  request: Request;
+  requestId: string;
+  /** Undefined for an anonymous caller or credentials the pipeline could not verify. */
+  user: RegisteredUser | undefined;
+}
+
 /** What a route needs to run, independent of the transport that delivered it. */
 export interface RouteInput {
   body?: unknown;
@@ -34,7 +46,13 @@ export interface RouteDef {
   allowAnonymous: boolean;
   /** Runs permissions, validation, and the handler. Returns the unwrapped result. */
   handle: (input: RouteInput) => Promise<unknown>;
-  method: HttpMethod;
+  method: RouteMethod;
+  /**
+   * Answers with a web `Response` instead of a JSON result. For protocol endpoints that own
+   * their wire format (Better Auth, MCP, OpenAPI). `toFetch` serves them; `toExpress` does not.
+   * A trailing `*` path segment matches the rest of the path.
+   */
+  raw?: (input: RawRouteInput) => Promise<Response>;
   /** Set when the route reads a multipart upload; the pipeline parses it into `files`. */
   multipart?: {maxBytes: number};
   /** Full path with `:param` segments. */

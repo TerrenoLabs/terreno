@@ -16,6 +16,8 @@ import {runStack, type StackContext, type StackStage} from "./stack";
 export interface FetchPipelineOptions {
   /** Better Auth instance. A session cookie or bearer on the request resolves to the app user. */
   betterAuth?: Pick<BetterAuthInstance, "api">;
+  /** Legacy Passport/JWT auth. `false` stops the pipeline from verifying `TOKEN_SECRET` bearers. */
+  legacyAuth?: boolean;
   /** Model that holds app users. Defaults to the Mongoose model registered as `User`. */
   userModel?: TerrenoUserModel;
 }
@@ -83,7 +85,8 @@ export const resolveUser = async ({
   request: Request;
 }): Promise<RegisteredUser | undefined> => {
   const userModel = options.userModel ?? (mongoose.models.User as TerrenoUserModel | undefined);
-  const token = readBearer(request) ?? readJwtCookie(request);
+  const token =
+    options.legacyAuth === false ? undefined : (readBearer(request) ?? readJwtCookie(request));
   if (token) {
     const jwtResult = await resolveJwtUser(token, userModel);
     if (jwtResult.handled) {
@@ -109,6 +112,10 @@ const compilePath = (path: string): {names: string[]; pattern: RegExp} => {
   const source = path
     .split("/")
     .map((segment) => {
+      if (segment === "*") {
+        names.push("wildcard");
+        return "(.*)";
+      }
       if (segment.startsWith(":")) {
         names.push(segment.slice(1));
         return "([^/]+)";
@@ -129,7 +136,7 @@ const matchRoute = ({
   routes: RouteDef[];
 }): {params: Record<string, string>; route: RouteDef} | undefined => {
   for (const route of routes) {
-    if (route.method !== method) {
+    if (route.method !== method && route.method !== "ALL") {
       continue;
     }
     const {names, pattern} = compilePath(route.path);
@@ -392,6 +399,20 @@ export const handleFetchRequest = async ({
             throw new APIError({code: "route-not-found", status: 404, title: "Not found"});
           }
           const {params, route} = matched;
+          if (route.raw) {
+            // Protocol endpoints read their own credentials, so a bad token is theirs to judge.
+            const rawUser = await ctx.resolveUser().catch(() => undefined);
+            const rawResponse = await route.raw({
+              params,
+              request: ctx.request,
+              requestId,
+              user: rawUser,
+            });
+            if (!rawResponse.headers.has(REQUEST_ID_HEADER)) {
+              rawResponse.headers.set(REQUEST_ID_HEADER, requestId);
+            }
+            return rawResponse;
+          }
           const result = await executeRoute({
             options,
             params,

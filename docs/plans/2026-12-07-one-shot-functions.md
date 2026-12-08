@@ -393,7 +393,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/api.md
   - Skills: terreno-backend-api
 
-- [ ] **T8** — Serve auth, OpenAPI, sync, and MCP from the fetch core
+- [x] **T8** — Serve auth, OpenAPI, sync, and MCP from the fetch core
   - Depends on: T6
   - Files: api/src/betterAuthApp.ts, api/src/openApiBuilder.ts, api/src/openApiValidator.ts,
     api/src/sync/routes.ts, api/src/mcp/oauth.ts, api/src/mcp/serviceTokens.ts,

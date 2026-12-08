@@ -10,7 +10,7 @@ import {
   withRequestScope,
 } from "./pipeline";
 import {isReply, sendReplyToExpress} from "./reply";
-import {type FetchSource, toRouteTable} from "./toFetch";
+import {type RouteSource, toRouteTable} from "./toFetch";
 
 export interface ToExpressOptions extends FetchPipelineOptions {
   /**
@@ -136,6 +136,7 @@ export const routeToExpressHandler = (
 };
 
 const EXPRESS_METHODS = {
+  ALL: "all",
   DELETE: "delete",
   GET: "get",
   PATCH: "patch",
@@ -150,12 +151,16 @@ const EXPRESS_METHODS = {
  * the next Express handler.
  */
 export const toExpress = (
-  source: FetchSource | FetchSource[],
+  source: RouteSource | RouteSource[],
   options: ToExpressOptions = {}
 ): express.Router => {
   const sources = Array.isArray(source) ? source : [source];
   const router = express.Router();
+  // Raw routes answer with a web `Response`, which only the fetch core serves.
   for (const route of sources.flatMap((entry) => toRouteTable(entry).routes)) {
+    if (route.raw) {
+      continue;
+    }
     router[EXPRESS_METHODS[route.method]](route.path, routeToExpressHandler(route, options));
   }
   return router;

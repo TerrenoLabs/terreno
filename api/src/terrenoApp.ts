@@ -36,6 +36,10 @@ import {
 } from "./errors";
 import {type AddRoutes, type AuthOptions, logRequests} from "./expressServer";
 import {addGitHubAuthRoutes, type GitHubAuthOptions, setupGitHubAuth} from "./githubAuth";
+import {mcpFetchRoutes, meFetchRoutes, openApiFetchRoutes} from "./http/appRoutes";
+import type {RouteTable} from "./http/defineRoutes";
+import type {FetchPipelineOptions} from "./http/pipeline";
+import type {FetchStackOptions} from "./http/stack";
 import {type LoggingOptions, logger, setupLogging} from "./logger";
 import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adminTracking";
 import {addMcpOAuthRoutes, addOAuthCors} from "./mcp/oauth";
@@ -50,7 +54,7 @@ import {
 import {jsonResponseRequestIdMiddleware} from "./middleware";
 import {runStartupMigrations, type StartupMigrationsOption} from "./migrations/runner";
 import {checkMongoDeployment, describeStandaloneMongo} from "./mongoDiagnosis";
-import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
+import {openApiCompatMiddleware, patchAppRouterStack, patchAppUse} from "./openApiCompat";
 import {openApiEtagMiddleware} from "./openApiEtag";
 import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
@@ -69,6 +73,12 @@ import {SyncApp} from "./sync/syncApp";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import openapi from "./vendor/wesleytodd-openapi/index";
 import {jsonBodyParserOptions, urlencodedBodyParserOptions} from "./webhooks/rawBody";
+
+/** The slice of the vendored OpenAPI middleware that builds the document. */
+interface OpenApiInstance {
+  document: unknown;
+  generateDocument: (document: unknown, router: unknown, basePath?: string) => unknown;
+}
 
 type CorsOrigin =
   | string
@@ -279,6 +289,7 @@ export class TerrenoApp {
   private middlewareFns: (express.RequestHandler | ((app: express.Application) => void))[] = [];
   private configurationApp: ConfigurationApp | null = null;
   private readonly adminEvents = new EventEmitter();
+  private builtApp?: {app: express.Application; oapi: OpenApiInstance};
   private bootPromise: Promise<void> = Promise.resolve();
 
   /**
@@ -551,6 +562,7 @@ export class TerrenoApp {
       },
       openapi: "3.0.0",
     });
+    this.builtApp = {app, oapi};
     if (legacyAuth) {
       addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi);
     }
@@ -697,6 +709,85 @@ export class TerrenoApp {
     app.use(apiFallthroughErrorMiddleware);
 
     return app;
+  }
+
+  /**
+   * The OpenAPI document of the built app. It is generated from the route table the Express
+   * build walks, so a fetch-only server builds the app once, on the first request.
+   */
+  openApiDocument(): unknown {
+    if (!this.builtApp) {
+      this.build();
+    }
+    const {app, oapi} = this.builtApp as NonNullable<typeof this.builtApp>;
+    patchAppRouterStack(app);
+    const router = (app as unknown as {_router?: unknown; router?: unknown})._router ?? app.router;
+    oapi.document = oapi.generateDocument(oapi.document, router, undefined);
+    return oapi.document;
+  }
+
+  /**
+   * What `toFetch(app)` serves: the route table (Better Auth, `/auth/me`, `/openapi.json`, sync,
+   * MCP, and every registered model router and plugin that has fetch routes), plus the pipeline
+   * and middleware-stack options this app was configured with. Express-only plugins are left
+   * out and logged.
+   */
+  fetchSetup(): {pipeline: FetchPipelineOptions; stack: FetchStackOptions; table: RouteTable} {
+    const options = this.options;
+    const legacyAuth = options.legacyAuth !== false;
+    const betterAuthProvider = findBetterAuthProvider(this.registrations);
+    betterAuthProvider?.adoptUserModel?.(options.userModel);
+    const betterAuth = getProvidedBetterAuth(betterAuthProvider);
+    const mcpServiceTokens = resolveMcpServiceTokensOption(options.mcpServiceTokens);
+    const mcpOAuth = resolveMcpOAuthOption(options.mcpOAuth, {
+      betterAuthTwoFactor: Boolean(betterAuthProvider?.getBetterAuthConfig?.()?.twoFactor),
+    });
+    const routes: RouteTable["routes"] = [];
+    for (const registration of this.registrations) {
+      if (this.isModelRouterRegistration(registration)) {
+        routes.push(...registration.fetchRoutes.routes);
+        continue;
+      }
+      if (!registration.fetchRoutes) {
+        logger.warn(
+          `[fetch] ${registration.constructor.name} is Express-only and is not served by toFetch`
+        );
+        continue;
+      }
+      routes.push(...registration.fetchRoutes().routes);
+    }
+    routes.push(
+      ...meFetchRoutes({
+        accessControl: options.accessControl,
+        authOptions: options.authOptions,
+        userModel: options.userModel,
+      }).routes,
+      ...openApiFetchRoutes(() => this.openApiDocument()).routes,
+      ...mcpFetchRoutes({
+        betterAuth,
+        legacyAuth,
+        mcpOAuth,
+        mcpServiceTokens: mcpServiceTokens.enabled,
+        requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
+        requireAuth: options.mcpRequireAuth === true,
+        toolSettings: options.mcpToolSettings === true,
+        userModel: options.userModel,
+      }).routes
+    );
+    const rateLimit =
+      options.rateLimit === false
+        ? false
+        : {
+            ...(options.rateLimit ?? {}),
+            ...(betterAuthProvider?.getBetterAuthBasePath
+              ? {betterAuthBasePath: betterAuthProvider.getBetterAuthBasePath()}
+              : {}),
+          };
+    return {
+      pipeline: {betterAuth, legacyAuth, userModel: options.userModel},
+      stack: {corsOrigin: options.corsOrigin as FetchStackOptions["corsOrigin"], rateLimit},
+      table: {routes},
+    };
   }
 
   /**

@@ -672,20 +672,31 @@ export const buildAuthorizationServerMetadata = (
  * Answer an unauthenticated `/mcp` request with the RFC 9728 challenge that starts a client's
  * OAuth discovery. `invalidToken` marks a presented-but-rejected credential so clients refresh.
  */
-export const sendMcpOAuthChallenge = (
-  res: Response,
+export const mcpOAuthChallenge = (
   oauth: ResolvedMcpOAuthOptions,
   {invalidToken}: {invalidToken: boolean}
-): void => {
+): {body: Record<string, string>; wwwAuthenticate: string} => {
   const params = [`resource_metadata="${oauth.resourceMetadataUrl}"`];
   if (invalidToken) {
     params.push('error="invalid_token"');
   }
-  res.setHeader("WWW-Authenticate", `Bearer ${params.join(", ")}`);
-  sendProtocolJson(res, 401, {
-    error: invalidToken ? "invalid_token" : "unauthorized",
-    error_description: invalidToken
-      ? "The access token is invalid, expired, or revoked"
-      : "Authentication required",
-  });
+  return {
+    body: {
+      error: invalidToken ? "invalid_token" : "unauthorized",
+      error_description: invalidToken
+        ? "The access token is invalid, expired, or revoked"
+        : "Authentication required",
+    },
+    wwwAuthenticate: `Bearer ${params.join(", ")}`,
+  };
+};
+
+export const sendMcpOAuthChallenge = (
+  res: Response,
+  oauth: ResolvedMcpOAuthOptions,
+  options: {invalidToken: boolean}
+): void => {
+  const challenge = mcpOAuthChallenge(oauth, options);
+  res.setHeader("WWW-Authenticate", challenge.wwwAuthenticate);
+  sendProtocolJson(res, 401, challenge.body);
 };

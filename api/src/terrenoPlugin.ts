@@ -2,6 +2,7 @@ import type http from "node:http";
 import type express from "express";
 
 import type {AdminContribution} from "./adminTypes";
+import type {RouteTable} from "./http/defineRoutes";
 import type {TerrenoApp} from "./terrenoApp";
 
 /**
@@ -51,6 +52,12 @@ export interface TerrenoPlugin {
    * @param server - The Node.js HTTP server instance
    */
   onServerCreated?(server: http.Server): void;
+
+  /**
+   * Routes `toFetch(app)` serves for this plugin. A plugin without it is Express-only: its
+   * routes are reachable through `register` but not over the fetch core.
+   */
+  fetchRoutes?(): RouteTable;
 
   /**
    * Optional admin metadata for {@link AdminApp} aggregation.

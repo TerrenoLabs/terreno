@@ -1,4 +1,4 @@
-import type {Request as ExpressRequest, Response as ExpressResponse} from "express";
+import type {Response as ExpressResponse} from "express";
 import {APIError} from "../errors";
 
 export type StreamFormat = "sse" | "ndjson";
@@ -322,27 +322,4 @@ export const parseMultipartRequest = async ({
     files.push({field, file: entry, name: entry.name, size: entry.size, type: entry.type});
   });
   return {fields, files};
-};
-
-/** Adapts an Express request to a web `Request` so the multipart parser can read it. */
-export const expressToWebRequest = (req: ExpressRequest): Request => {
-  const headers = new Headers();
-  for (const [key, value] of Object.entries(req.headers)) {
-    if (typeof value === "string") {
-      headers.set(key, value);
-    }
-  }
-  const body = new ReadableStream<Uint8Array>({
-    start: (controller) => {
-      req.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
-      req.on("end", () => controller.close());
-      req.on("error", (error) => controller.error(error));
-    },
-  });
-  return new Request("http://localhost/", {
-    body,
-    duplex: "half",
-    headers,
-    method: "POST",
-  } as RequestInit);
 };

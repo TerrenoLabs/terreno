@@ -2,7 +2,7 @@
 
 Handlers are plain async functions. A transport adapter turns a standard `Request` into a
 handler call and the result into a `Response`, so the same handler runs under `Bun.serve`,
-a direct call in a test, or (later) Express and Workers.
+a direct call in a test, Express, or (later) Workers.
 
 ## What exists today (T1)
 
@@ -27,10 +27,63 @@ a direct call in a test, or (later) Express and Workers.
   and direct calls, `req` is a plain object and `res` throws `raw-unavailable` when touched.
   Return a value instead of writing to `res`.
 
+## Adapters (T2)
+
+One route table runs on two adapters. Both call the same pipeline, so a handler returns the
+same status and body on either.
+
+| Adapter | Returns | Use it for |
+| --- | --- | --- |
+| `toFetch(source, options?)` | `(Request) => Promise<Response>` | `Bun.serve`, tests, fetch runtimes |
+| `toExpress(source, options?)` | an Express router | an existing Express app or `TerrenoApp` |
+
+```typescript
+import {defineRoutes, Permissions, toExpress} from "@terreno/api";
+
+const routes = defineRoutes("/things", {
+  "GET /ip": {
+    handler: ({raw}) => ({ip: raw?.req.ip ?? null}),
+    permissions: [Permissions.IsAuthenticated],
+  },
+});
+
+app.use(toExpress(routes));
+```
+
+What `toExpress` does:
+
+- **Routing.** Each route is registered on the router with its full path. A request no route
+  matches falls through to the next Express handler.
+- **Request.** `req` is translated to a `Request` with the same URL, method, and headers. Its
+  body is `req.rawBody` when a body parser stashed it, else the unread stream. A body Express
+  already parsed (`req.body`) and `req.query` are reused, not read again. With no parsed body,
+  a JSON body is read and parsed; any other content type is left unread for the handler.
+- **Uploads.** A `multipart()` body is read after the route's permission checks, on both
+  adapters, so a denied caller's upload is never buffered.
+- **Auth.** `req.user` is used when auth middleware set it. Otherwise the pipeline resolves the
+  user the same way `toFetch` does.
+- **`ctx.raw`.** Handlers get `raw: {req, res}`, the escape hatch for Express-only fields such
+  as `raw.req.ip`. It is undefined under `toFetch`, direct calls, and MCP, so a handler that
+  needs it is not portable. A handler that answers through `raw.res` is left alone.
+- **Response.** JSON goes out through `res.json`, so Express's own headers still apply.
+  `reply`, `redirect`, `file`, and `stream` results are written to `res`, streams frame by
+  frame.
+- **Errors.** By default the adapter answers with the `APIError` body plus `requestId`. Pass
+  `{forwardErrors: true}` to hand errors to `next(error)` instead; do that inside a
+  `TerrenoApp`, whose error middleware logs and reports them. An error thrown after the
+  handler wrote to `raw.res` always goes to `next(error)`.
+- **Request id.** The adapter reuses the id the request-context middleware set, else the
+  `X-Request-ID` header, else a new one, and echoes it in the `X-Request-ID` response header.
+
+`modelRouter` mounts `collectionActions` and `instanceActions` through this adapter. Each
+action keeps its Express chain: auth middleware, then the OpenAPI middleware, then the
+fetch-core route. Headers, auth, rate limiting, error bodies, and the OpenAPI output are the
+same as before; action handlers also get `ctx.raw` next to `req` and `res`.
+
 ## Replies (T3)
 
 A handler returns a value, or a reply helper from `@terreno/api` for anything that is not
-plain `{data}` JSON. Both the fetch core and the Express action adapter render them.
+plain `{data}` JSON. Both adapters render them.
 
 - `reply(status, body?, headers?)` sends JSON with an explicit status and headers.
 - `redirect(url, status = 302)` sends a `Location` redirect.

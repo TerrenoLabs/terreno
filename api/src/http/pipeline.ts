@@ -5,8 +5,9 @@ import {isUserDisabled, type TerrenoUserModel} from "../auth";
 import {type BetterAuthInstance, resolveBetterAuthAppUser} from "../betterAuthSetup";
 import {APIError, isAPIError, UnauthorizedError} from "../errors";
 import {logger} from "../logger";
-import {runWithRequestContext} from "../requestContext";
+import {getCurrentRequestContext, runWithRequestContext} from "../requestContext";
 import type {RegisteredUser} from "../types/register";
+import type {RawExpress} from "./context";
 import type {RouteDef, RouteInput, RouteTable} from "./defineRoutes";
 import {isReply, parseMultipartRequest, replyToResponse} from "./reply";
 
@@ -17,7 +18,7 @@ export interface FetchPipelineOptions {
   userModel?: TerrenoUserModel;
 }
 
-const REQUEST_ID_HEADER = "x-request-id";
+export const REQUEST_ID_HEADER = "x-request-id";
 
 const readBearer = (request: Request): string | undefined => {
   const [scheme, value] = (request.headers.get("authorization") ?? "").split(" ");
@@ -158,17 +159,21 @@ const jsonResponse = ({
   });
 };
 
-const errorResponse = (error: unknown, requestId: string): Response => {
+/** The error every transport answers with: the APIError body plus the `requestId`. */
+export const errorPayload = (
+  error: unknown,
+  requestId: string
+): {body: Record<string, unknown>; status: number} => {
   if (isAPIError(error)) {
-    return jsonResponse({
-      body: {...error.toJSON(), requestId},
-      requestId,
-      status: error.status,
-    });
+    return {body: {...error.toJSON(), requestId}, status: error.status};
   }
   logger.error(`[fetch] Unhandled error: ${error}`);
   const apiError = new APIError({status: 500, title: "Internal server error"});
-  return jsonResponse({body: {...apiError.toJSON(), requestId}, requestId, status: 500});
+  return {body: {...apiError.toJSON(), requestId}, status: 500};
+};
+
+const errorResponse = (error: unknown, requestId: string): Response => {
+  return jsonResponse({...errorPayload(error, requestId), requestId});
 };
 
 const readBody = async (request: Request): Promise<unknown> => {
@@ -198,6 +203,97 @@ const headersToObject = (headers: Headers): Record<string, string> => {
   return result;
 };
 
+const isJsonRequest = (request: Request): boolean => {
+  return (request.headers.get("content-type") ?? "").toLowerCase().includes("json");
+};
+
+/**
+ * Runs a matched route: auth, body parsing, validation, and the handler. Returns the handler's
+ * result and throws its errors, so each adapter renders them its own way. Under Express (`raw`)
+ * the parsed `req.body` and `req.query` are reused instead of being read again, and a body that
+ * is not JSON is left unread for the handler. An upload is parsed only when the route asks for
+ * it, after its permission checks.
+ */
+export const executeRoute = async ({
+  options,
+  params,
+  raw,
+  request,
+  route,
+  trustRawUser = false,
+}: {
+  options: FetchPipelineOptions;
+  params: Record<string, string>;
+  raw?: RawExpress;
+  request: Request;
+  route: RouteDef;
+  /** The Express auth middleware already ran: `raw.req.user` is the caller, anonymous if unset. */
+  trustRawUser?: boolean;
+}): Promise<unknown> => {
+  const user =
+    (raw?.req.user as RegisteredUser | undefined) ??
+    (trustRawUser ? undefined : await resolveUser({options, request}));
+  if (!user && !route.allowAnonymous) {
+    throw new UnauthorizedError({title: "Authentication required"});
+  }
+  const {multipart} = route;
+  const readParsedBody = async (): Promise<unknown> => {
+    if (multipart) {
+      return undefined;
+    }
+    if (!raw) {
+      return readBody(request);
+    }
+    if (raw.req.body !== undefined) {
+      return raw.req.body;
+    }
+    return isJsonRequest(request) ? readBody(request) : undefined;
+  };
+  const input: RouteInput = {
+    body: await readParsedBody(),
+    headers: headersToObject(request.headers),
+    loadUpload: multipart
+      ? () => parseMultipartRequest({maxBytes: multipart.maxBytes, request})
+      : undefined,
+    params,
+    query: raw ? raw.req.query : Object.fromEntries(new URL(request.url).searchParams),
+    raw,
+    user,
+  };
+  return route.handle(input);
+};
+
+/** The JSON a handler result is sent as: `{data}` unless the route unwraps its response. */
+export const resultPayload = ({result, route}: {result: unknown; route: RouteDef}): unknown => {
+  return route.unwrapResponse ? result : {data: result ?? null};
+};
+
+const renderResult = ({
+  requestId,
+  result,
+  route,
+}: {
+  requestId: string;
+  result: unknown;
+  route: RouteDef;
+}): Response => {
+  if (isReply(result)) {
+    return replyToResponse(result, {[REQUEST_ID_HEADER]: requestId});
+  }
+  return jsonResponse({body: resultPayload({result, route}), requestId, status: route.status});
+};
+
+/**
+ * Runs `callback` in the active request scope, or opens one when the request has none (a plain
+ * Express app or a fetch handler, where no request-context middleware ran).
+ */
+export const withRequestScope = <T>(requestId: string, callback: () => Promise<T>): Promise<T> => {
+  if (getCurrentRequestContext()) {
+    return callback();
+  }
+  return runWithRequestContext({requestId}, callback);
+};
+
 /** Runs one request through route matching, auth, validation, the handler, and `{data}` wrapping. */
 export const handleFetchRequest = async ({
   options,
@@ -211,39 +307,17 @@ export const handleFetchRequest = async ({
   const requestId = request.headers.get(REQUEST_ID_HEADER) ?? randomUUID();
   return runWithRequestContext({requestId}, async () => {
     try {
-      const url = new URL(request.url);
       const matched = matchRoute({
         method: request.method.toUpperCase(),
-        pathname: url.pathname,
+        pathname: new URL(request.url).pathname,
         routes: table.routes,
       });
       if (!matched) {
         throw new APIError({code: "route-not-found", status: 404, title: "Not found"});
       }
       const {params, route} = matched;
-      const user = await resolveUser({options, request});
-      if (!user && !route.allowAnonymous) {
-        throw new UnauthorizedError({title: "Authentication required"});
-      }
-      const multipartBody = route.multipart
-        ? await parseMultipartRequest({maxBytes: route.multipart.maxBytes, request})
-        : undefined;
-      const input: RouteInput = {
-        body: multipartBody ? multipartBody.fields : await readBody(request),
-        files: multipartBody?.files,
-        headers: headersToObject(request.headers),
-        params,
-        query: Object.fromEntries(url.searchParams),
-        user,
-      };
-      const result = await route.handle(input);
-      if (isReply(result)) {
-        return replyToResponse(result, {"x-request-id": requestId});
-      }
-      if (route.unwrapResponse) {
-        return jsonResponse({body: result, requestId, status: route.status});
-      }
-      return jsonResponse({body: {data: result ?? null}, requestId, status: route.status});
+      const result = await executeRoute({options, params, request, route});
+      return renderResult({requestId, result, route});
     } catch (error) {
       return errorResponse(error, requestId);
     }

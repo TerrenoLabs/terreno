@@ -1,9 +1,9 @@
 import {OpenAPIRegistry, OpenApiGeneratorV3} from "@asteasolutions/zod-to-openapi";
 import type express from "express";
-import type {NextFunction, Request, Response} from "express";
+import type {Request, Response} from "express";
 import type {Model, SchemaType} from "mongoose";
 import type {ZodSchema, ZodType} from "zod";
-import {asyncHandler, type ModelRouterOptions, type RESTMethod} from "./api";
+import type {ModelRouterOptions, RESTMethod} from "./api";
 import {authenticateMiddleware} from "./auth";
 import {loadDocOr404} from "./docLoader";
 import {APIError, ForbiddenError, ValidationError} from "./errors";
@@ -11,17 +11,16 @@ import {
   createPlainRequest,
   createRawUnavailableResponse,
   type FetchTransport,
+  type RawExpress,
 } from "./http/context";
 import type {RouteDef, RouteInput} from "./http/defineRoutes";
 import {
-  expressToWebRequest,
   isMultipartBody,
-  isReply,
   type MultipartBody,
-  parseMultipartRequest,
-  sendReplyToExpress,
+  type ParsedMultipart,
   type UploadedFile,
 } from "./http/reply";
+import {routeToExpressHandler} from "./http/toExpress";
 import {flattenZodFieldErrors} from "./http/zodErrors";
 import {defaultOpenApiErrorResponses} from "./openApi";
 import {checkPermissions, type PermissionMethod} from "./permissions";
@@ -43,6 +42,11 @@ export interface ActionContext<TDoc, TBody, TQuery> {
   doc: TDoc;
   /** Uploaded files, for an action whose `body` is `multipart()`. */
   files?: UploadedFile[];
+  /**
+   * The Express request and response, set only when the action is called over Express.
+   * Undefined for MCP, direct, and `toFetch` calls.
+   */
+  raw?: RawExpress;
 }
 
 /** Exposes an action as an MCP tool on `/mcp`. */
@@ -531,123 +535,24 @@ export const assertNoActionCollisions = <T>(
   validateMap(options.collectionActions, "collection");
 };
 
+/**
+ * The Express chain for one action: auth and OpenAPI middleware, then the action's fetch-core
+ * route through `toExpress`'s handler. Errors go to the app's error middleware.
+ */
 const buildActionMiddleware = <T>(
   model: Model<T>,
   options: Partial<ModelRouterOptions<T>>,
   registered: RegisteredAction<T>
 ): express.RequestHandler[] => {
-  const action = registered.config;
-  const scope = registered.scope;
-  const actionName = registered.name;
-
-  const preDocPermissions = async (req: Request, _res: Response, next: NextFunction) => {
-    try {
-      await runActionPermissions(
-        action,
-        scope,
-        model,
-        req,
-        undefined,
-        options.accessControl,
-        options.access
-      );
-      return next();
-    } catch (error) {
-      return next(error);
-    }
-  };
-
-  const loadDocAndPostPermissions =
-    scope === "instance"
-      ? async (req: Request, _res: Response, next: NextFunction) => {
-          try {
-            const doc = await loadDocOr404<T>(
-              model,
-              req.params.id as string,
-              options.populatePaths
-            );
-            (req as Request & {obj?: T}).obj = doc;
-            await runActionPermissions(
-              action,
-              scope,
-              model,
-              req,
-              doc,
-              options.accessControl,
-              options.access
-            );
-            // A write action on a user record is a write to that user.
-            if (action.method !== "GET") {
-              await assertCanWriteTargetUser({
-                accessControl: options.accessControl,
-                actor: req.user,
-                modelName: model.modelName,
-                target: doc,
-              });
-              await assertCanWriteUserIdentity({
-                accessControl: options.accessControl,
-                actor: req.user,
-                body: req.body,
-                modelName: model.modelName,
-                target: doc,
-              });
-            }
-            return next();
-          } catch (error) {
-            return next(error);
-          }
-        }
-      : null;
-
-  const validateAndRun = asyncHandler(async (req: Request, res: Response) => {
-    const multipartBody = isMultipartBody(action.body)
-      ? await parseMultipartRequest({
-          maxBytes: action.body.maxBytes,
-          request: expressToWebRequest(req),
-        })
-      : undefined;
-    if (multipartBody) {
-      req.body = multipartBody.fields;
-    }
-    const {body, query} = validateActionRequest({action, req});
-    const doc = scope === "instance" ? (req as Request & {obj?: T}).obj : undefined;
-
-    const ctx = {
-      body,
-      doc,
-      files: multipartBody?.files ?? [],
-      query,
-      req,
-      res,
-      user: req.user,
-    };
-
-    const result =
-      scope === "instance"
-        ? await (action as InstanceActionConfig<T, unknown, unknown, unknown>).handler(
-            ctx as ActionContext<T, unknown, unknown>
-          )
-        : await (action as CollectionActionConfig<unknown, unknown, unknown>).handler(
-            ctx as Omit<ActionContext<never, unknown, unknown>, "doc">
-          );
-
-    if (isReply(result)) {
-      await sendReplyToExpress(result, res);
-      return;
-    }
-    wrapActionResponse(result, action, res);
-  });
-
-  const chain: express.RequestHandler[] = [
+  const {config: action, name: actionName, scope} = registered;
+  return [
     authenticateMiddleware(action.allowAnonymous ?? options.allowAnonymous),
     createActionOpenApiMiddleware({action, actionName, model, options, scope}),
-    preDocPermissions,
+    routeToExpressHandler(buildActionRouteDef({model, options, prefix: "", registered}), {
+      forwardErrors: true,
+      trustRawUser: true,
+    }),
   ];
-  if (loadDocAndPostPermissions) {
-    chain.push(loadDocAndPostPermissions);
-  }
-  chain.push(validateAndRun);
-  return chain;
 };
 
 /** True when any instance or collection action opts into MCP with `mcp`. */
@@ -665,23 +570,7 @@ export const registerActionRoutes = <T>(
   model: Model<T>,
   options: Partial<ModelRouterOptions<T>>
 ): void => {
-  const instanceActions = options.instanceActions ?? {};
-  const collectionActions = options.collectionActions ?? {};
-
-  const registeredActions: RegisteredAction<T>[] = [
-    ...Object.entries(instanceActions).map(([name, config]) => ({
-      config,
-      name,
-      scope: "instance" as const,
-    })),
-    ...Object.entries(collectionActions).map(([name, config]) => ({
-      config,
-      name,
-      scope: "collection" as const,
-    })),
-  ];
-
-  for (const registered of registeredActions) {
+  for (const registered of listRegisteredActions(options)) {
     const {config, name, scope} = registered;
     const middleware = buildActionMiddleware(model, options, registered);
     const routePath = scope === "instance" ? `/:id/${name}` : `/${name}`;
@@ -700,15 +589,19 @@ export interface DirectActionInput {
   /** Instance actions: the document to act on. Loaded from `id` when omitted. */
   doc?: unknown;
   id?: string;
+  /** Reads a multipart upload after the permission checks; its fields become the body. */
+  loadUpload?: () => Promise<ParsedMultipart>;
   query?: unknown;
+  /** The Express request and response when the action is served over Express. */
+  raw?: RawExpress;
   transport?: FetchTransport;
   user?: RegisteredUser;
 }
 
 /**
  * Runs one action without Express: authentication, permissions, validation, then the handler.
- * Returns the handler's raw result (no `{data}` wrapper). `req` is a plain object and `res`
- * throws `raw-unavailable` when touched.
+ * Returns the handler's raw result (no `{data}` wrapper). Without `input.raw`, `req` is a plain
+ * object and `res` throws `raw-unavailable` when touched; with it, they are the Express pair.
  */
 export const runActionDirect = async <T>({
   input,
@@ -725,12 +618,14 @@ export const runActionDirect = async <T>({
   if (!input.user && !(action.allowAnonymous ?? options.allowAnonymous)) {
     throw new APIError({status: 401, title: "Authentication required"});
   }
-  const req = createPlainRequest({
-    body: input.body,
-    params: input.id ? {id: input.id} : {},
-    query: input.query,
-    user: input.user as Request["user"],
-  });
+  const req =
+    input.raw?.req ??
+    createPlainRequest({
+      body: input.body,
+      params: input.id ? {id: input.id} : {},
+      query: input.query,
+      user: input.user as Request["user"],
+    });
   await runActionPermissions(
     action,
     scope,
@@ -745,6 +640,9 @@ export const runActionDirect = async <T>({
     doc =
       (input.doc as T | undefined) ??
       (await loadDocOr404<T>(model, input.id as string, options.populatePaths));
+    if (input.raw) {
+      (input.raw.req as Request & {obj?: T}).obj = doc;
+    }
     await runActionPermissions(
       action,
       scope,
@@ -770,14 +668,19 @@ export const runActionDirect = async <T>({
       });
     }
   }
+  const upload = await input.loadUpload?.();
+  if (upload) {
+    req.body = upload.fields;
+  }
   const {body, query} = validateActionInput({action, body: req.body, query: req.query});
   const ctx = {
     body,
     doc,
-    files: input.files ?? [],
+    files: upload?.files ?? input.files ?? [],
     query,
+    raw: input.raw,
     req,
-    res: createRawUnavailableResponse(),
+    res: input.raw?.res ?? createRawUnavailableResponse(),
     user: input.user,
   };
   if (scope === "instance") {
@@ -820,6 +723,43 @@ export const createDirectActions = <T>(
   return actions;
 };
 
+const buildActionRouteDef = <T>({
+  model,
+  options,
+  prefix,
+  registered,
+}: {
+  model: Model<T>;
+  options: Partial<ModelRouterOptions<T>>;
+  prefix: string;
+  registered: RegisteredAction<T>;
+}): RouteDef => {
+  const {config, name, scope} = registered;
+  return {
+    allowAnonymous: Boolean(config.allowAnonymous ?? options.allowAnonymous),
+    handle: (input: RouteInput) =>
+      runActionDirect({
+        input: {
+          body: input.body,
+          id: input.params.id,
+          loadUpload: input.loadUpload,
+          query: input.query,
+          raw: input.raw,
+          transport: input.raw ? "express" : "fetch",
+          user: input.user,
+        },
+        model,
+        options,
+        registered,
+      }),
+    method: config.method,
+    multipart: isMultipartBody(config.body) ? {maxBytes: config.body.maxBytes} : undefined,
+    path: scope === "instance" ? `${prefix}/:id/${name}` : `${prefix}/${name}`,
+    status: config.status ?? 200,
+    unwrapResponse: Boolean(config.unwrapResponse),
+  };
+};
+
 /** Compiles the router's actions into fetch-core routes under `path`. */
 export const buildActionRouteDefs = <T>(
   path: string,
@@ -827,29 +767,7 @@ export const buildActionRouteDefs = <T>(
   options: Partial<ModelRouterOptions<T>>
 ): RouteDef[] => {
   const prefix = path.replace(/\/$/, "");
-  return listRegisteredActions(options).map((registered) => {
-    const {config, name, scope} = registered;
-    return {
-      allowAnonymous: Boolean(config.allowAnonymous ?? options.allowAnonymous),
-      handle: (input: RouteInput) =>
-        runActionDirect({
-          input: {
-            body: input.body,
-            files: input.files,
-            id: input.params.id,
-            query: input.query,
-            transport: "fetch",
-            user: input.user,
-          },
-          model,
-          options,
-          registered,
-        }),
-      method: config.method,
-      multipart: isMultipartBody(config.body) ? {maxBytes: config.body.maxBytes} : undefined,
-      path: scope === "instance" ? `${prefix}/:id/${name}` : `${prefix}/${name}`,
-      status: config.status ?? 200,
-      unwrapResponse: Boolean(config.unwrapResponse),
-    };
-  });
+  return listRegisteredActions(options).map((registered) =>
+    buildActionRouteDef({model, options, prefix, registered})
+  );
 };

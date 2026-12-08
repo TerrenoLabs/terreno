@@ -3,7 +3,13 @@ import {APIError, ValidationError} from "../errors";
 import type {PermissionMethod} from "../permissions";
 import {checkPermissions, Permissions} from "../permissions";
 import type {RegisteredUser} from "../types/register";
-import {isMultipartBody, type MultipartBody, type UploadedFile} from "./reply";
+import type {RawExpress} from "./context";
+import {
+  isMultipartBody,
+  type MultipartBody,
+  type ParsedMultipart,
+  type UploadedFile,
+} from "./reply";
 import {flattenZodFieldErrors} from "./zodErrors";
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -11,11 +17,16 @@ type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 /** What a route needs to run, independent of the transport that delivered it. */
 export interface RouteInput {
   body?: unknown;
-  /** Uploaded files, set for a route whose body is `multipart()`. */
-  files?: UploadedFile[];
   headers: Record<string, string>;
+  /**
+   * Reads the multipart upload, set for a route whose body is `multipart()`. The route calls it
+   * after its permission checks, so a denied caller's upload is never buffered.
+   */
+  loadUpload?: () => Promise<ParsedMultipart>;
   params: Record<string, string>;
   query?: unknown;
+  /** The Express request and response, set by `toExpress` only. */
+  raw?: RawExpress;
   user: RegisteredUser | undefined;
 }
 
@@ -43,6 +54,11 @@ export interface RouteHandlerContext<TBody, TQuery> {
   headers: Record<string, string>;
   params: Record<string, string>;
   query: TQuery;
+  /**
+   * Escape hatch for Express-only fields such as `raw.req.ip`. Set when the route is mounted
+   * with `toExpress`; undefined under `toFetch`, so a handler that reads it is not portable.
+   */
+  raw?: RawExpress;
   user: RegisteredUser | undefined;
 }
 
@@ -91,7 +107,7 @@ const parseWithSchema = <T>({
 /**
  * Declares plain-function routes: `defineRoutes("/todos", {"POST /bulk": {permissions, body,
  * handler}})`. Handler `body` and `query` are typed from their zod schemas. The returned table
- * is served by `toFetch`.
+ * is served by `toFetch` or mounted on Express with `toExpress`.
  */
 export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>): RouteTable => {
   const routes: RouteDef[] = Object.entries(specs).map(([key, spec]) => {
@@ -118,11 +134,12 @@ export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>
             title: "Access denied",
           });
         }
+        const upload = await input.loadUpload?.();
         const body = parseWithSchema({
           code: "route-body-validation-failed",
           detail: "The request body did not match the route's schema",
           schema: isMultipartBody(spec.body) ? undefined : spec.body,
-          value: input.body,
+          value: upload ? upload.fields : input.body,
         });
         const query = parseWithSchema({
           code: "route-query-validation-failed",
@@ -132,10 +149,11 @@ export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>
         });
         return spec.handler({
           body,
-          files: input.files ?? [],
+          files: upload?.files ?? [],
           headers: input.headers,
           params: input.params,
           query,
+          raw: input.raw,
           user: input.user,
         });
       },

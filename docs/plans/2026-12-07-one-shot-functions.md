@@ -210,7 +210,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
     docs/reference/api.md
   - Skills: terreno-backend-api, model-router-actions, update-docs
 
-- [ ] **T2** — Mount fetch-core routes on Express with `toExpress`
+- [x] **T2** — Mount fetch-core routes on Express with `toExpress`
   - Depends on: T1
   - Files: api/src/http/toExpress.ts, api/src/http/toExpress.test.ts, api/src/terrenoApp.ts,
     api/src/actions.ts

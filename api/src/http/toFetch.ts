@@ -4,7 +4,7 @@ import {type FetchPipelineOptions, handleFetchRequest} from "./pipeline";
 
 export type FetchSource = RouteTable | ModelRouterRegistration;
 
-const toRouteTable = (source: FetchSource): RouteTable => {
+export const toRouteTable = (source: FetchSource): RouteTable => {
   if ("routes" in source) {
     return source;
   }

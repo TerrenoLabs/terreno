@@ -4,6 +4,15 @@ import {APIError} from "../errors";
 /** How a handler was reached. `express` is the legacy transport, `direct` skips HTTP entirely. */
 export type FetchTransport = "direct" | "express" | "fetch";
 
+/**
+ * The Express request and response behind a handler call. Set only when the route is served by
+ * `toExpress`; undefined under `toFetch` and direct calls.
+ */
+export interface RawExpress {
+  req: Request;
+  res: Response;
+}
+
 export const RAW_UNAVAILABLE_CODE = "raw-unavailable";
 
 const rawUnavailable = (property: string): APIError => {

@@ -105,6 +105,7 @@ export {
   stream,
   type UploadedFile,
 } from "./http/reply";
+export {type ToExpressOptions, toExpress} from "./http/toExpress";
 export {type FetchSource, toFetch} from "./http/toFetch";
 export * from "./httpClient";
 export * from "./logger";

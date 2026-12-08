@@ -1,5 +1,5 @@
 import isArray from "lodash/isArray";
-import type {Document, Model, Schema} from "mongoose";
+import type {Document, Model, Query, Schema} from "mongoose";
 import m2s from "mongoose-to-swagger";
 
 import {APIError} from "./errors";
@@ -313,4 +313,21 @@ export const unpopulate = <T>(doc: Document<T>, path: string): Document<T> => {
   };
 
   return recursiveUnpopulate(asRecord(doc), pathParts) as unknown as Document<T>;
+};
+
+export const addPopulateToQuery = (
+  // noExplicitAny: mongoose Query type parameters vary widely across populated/unpopulated documents — caller passes concrete types
+  // biome-ignore lint/suspicious/noExplicitAny: mongoose Query type parameters vary widely across populated/unpopulated documents — caller passes concrete types
+  builtQuery: Query<any[], any, Record<string, never>, any>,
+  populatePaths?: PopulatePath[]
+) => {
+  const paths = populatePaths ?? [];
+  let query = builtQuery;
+
+  for (const populatePath of paths) {
+    const path = populatePath.path;
+    const select = populatePath.fields;
+    query = builtQuery.populate({path, select});
+  }
+  return query;
 };

@@ -8,6 +8,7 @@ import {checkPermissions} from "../permissions";
 import type {PopulatePath} from "../populate";
 import {checkSortFields, getAllowedSortFields} from "../sortFields";
 import {executeCreate, executeDelete, executeUpdate} from "../sync/executors";
+import {executeList} from "../sync/listExecutor";
 import {defaultResponseHandler} from "../transformers";
 import {createMCPRequest} from "./createMCPRequest";
 import {buildListQuery} from "./query";
@@ -267,6 +268,37 @@ const serializeResponse = async (
   }
 };
 
+/** Carries an already-built MCP error result out of the list executor's serializer. */
+class MCPSerializeError extends Error {
+  result: MCPToolResult;
+  constructor(result: MCPToolResult) {
+    super("MCP serialize error");
+    this.result = result;
+  }
+}
+
+const checkMCPListSort = ({
+  config,
+  options,
+  sortArg,
+}: {
+  config: MCPRegistryEntry["config"];
+  options: MCPRegistryEntry["options"];
+  sortArg: string;
+}): string | undefined => {
+  const excludeFields = config.excludeFields ?? [];
+  const allowedSortFields = getAllowedSortFields(options).filter(
+    (field) => !isFieldExcluded(field, excludeFields)
+  );
+  const sortCheck = checkSortFields(sortArg, allowedSortFields);
+  if (sortCheck.allowed) {
+    return undefined;
+  }
+  const allowed = allowedSortFields.length > 0 ? allowedSortFields.join(", ") : "(none)";
+  const field = sortCheck.error === "sort-field-not-allowed" ? sortCheck.field : sortArg;
+  return `${field} is not an allowed sort field. Allowed: ${allowed}`;
+};
+
 export const handleList = async (
   entry: MCPRegistryEntry,
   args: MCPToolArgs,
@@ -285,60 +317,21 @@ export const handleList = async (
   }
 
   // Build query from args — only fields in queryFields, with an allowlist of operators
-  const {error: queryError, query: builtFilter} = buildListQuery({args, config, options});
-  if (queryError || !builtFilter) {
+  const {error: queryError, query: filter} = buildListQuery({args, config, options});
+  if (queryError || !filter) {
     return errorResult(queryError ?? "Could not build query");
-  }
-  let query: Record<string, unknown> = builtFilter;
-
-  // Apply query filter
-  if (options.queryFilter) {
-    try {
-      const filtered = await options.queryFilter(user, query);
-      if (filtered === null) {
-        return textResult(JSON.stringify({data: [], more: false, page: 1, total: 0}));
-      }
-      query = {...query, ...filtered};
-    } catch (error) {
-      if (isAPIError(error)) {
-        return errorResult(error.title, error);
-      }
-      return errorResult(`queryFilter failed: ${errorMessage(error)}`, error);
-    }
-  }
-
-  // Pagination
-  const limit = Math.max(1, Math.min(Number(args.limit) || maxLimit, maxLimit));
-  const page = Math.max(1, Number(args.page) || 1);
-
-  let builtQuery = model.find(query).limit(limit + 1);
-  const total = await model.countDocuments(query);
-
-  if (page > 1) {
-    builtQuery = builtQuery.skip((page - 1) * limit);
   }
 
   // Sort: client keys are limited to declared sortable fields minus excludeFields, because
   // the order of results reveals the order of the sorted field's hidden values.
   const sortArg = asOptionalString(args.sort);
   if (sortArg) {
-    const excludeFields = config.excludeFields ?? [];
-    const allowedSortFields = getAllowedSortFields(options).filter(
-      (field) => !isFieldExcluded(field, excludeFields)
-    );
-    const sortCheck = checkSortFields(sortArg, allowedSortFields);
-    if (!sortCheck.allowed) {
-      const allowed = allowedSortFields.length > 0 ? allowedSortFields.join(", ") : "(none)";
-      const field = sortCheck.error === "sort-field-not-allowed" ? sortCheck.field : sortArg;
-      return errorResult(`${field} is not an allowed sort field. Allowed: ${allowed}`);
+    const sortError = checkMCPListSort({config, options, sortArg});
+    if (sortError) {
+      return errorResult(sortError);
     }
   }
-  const sort = sortArg ?? options.sort;
-  if (sort) {
-    builtQuery = builtQuery.sort(sort);
-  }
 
-  // Populate
   const {error: populateError, paths: populatePaths} = resolvePopulatePaths(
     asOptionalString(args.populate),
     options.populatePaths
@@ -346,18 +339,42 @@ export const handleList = async (
   if (populateError || !populatePaths) {
     return errorResult(populateError ?? "Could not resolve populate paths");
   }
-  const populatedQuery = addPopulateToQuery(builtQuery, populatePaths);
 
-  const data = await populatedQuery.exec();
-  const more = data.length > limit;
-  const sliced = more ? data.slice(0, limit) : data;
-
-  const serialized = await serializeResponse(sliced, "list", entry, user);
-  if ("error" in serialized) {
-    return serialized.error;
+  const page = Math.max(1, Number(args.page) || 1);
+  const ctx = mcpContext({user});
+  try {
+    const result = await executeList({
+      ctx,
+      filter,
+      limits: {defaultLimit: maxLimit, maxLimit},
+      model,
+      options,
+      populatePaths,
+      query: {
+        limit: String(Math.max(1, Number(args.limit) || maxLimit)),
+        ...(page > 1 ? {page: String(page)} : {}),
+        ...(sortArg ? {sort: sortArg} : {}),
+      },
+      serialize: async (rows) => {
+        const serialized = await serializeResponse(rows, "list", entry, user, ctx);
+        if ("error" in serialized) {
+          throw new MCPSerializeError(serialized.error);
+        }
+        return serialized.value;
+      },
+    });
+    return textResult(
+      JSON.stringify({data: result.data, more: result.more, page, total: result.total ?? 0})
+    );
+  } catch (error) {
+    if (error instanceof MCPSerializeError) {
+      return error.result;
+    }
+    if (isAPIError(error)) {
+      return errorResult(error.title, error);
+    }
+    return errorResult(`List failed: ${errorMessage(error)}`, error);
   }
-
-  return textResult(JSON.stringify({data: serialized.value, more, page, total}));
 };
 
 export const handleRead = async (

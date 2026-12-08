@@ -1,13 +1,7 @@
-/**
- * This is the doc comment for api.ts
- *
- * @packageDocumentation
- */
-import * as Sentry from "@sentry/bun";
 import express, {type NextFunction, type Request, type Response} from "express";
 import cloneDeep from "lodash/cloneDeep";
-import {DateTime} from "luxon";
-import mongoose, {type Document, type Model} from "mongoose";
+import type mongoose from "mongoose";
+import type {Document, Model} from "mongoose";
 import type {ZodTypeAny, z} from "zod";
 
 import {
@@ -49,13 +43,6 @@ import {
 } from "./errors";
 import {createContext, type HookContext} from "./http/context";
 import type {RouteTable} from "./http/defineRoutes";
-import {
-  buildCursorFilter,
-  cursorSortValue,
-  decodeListCursor,
-  encodeListCursor,
-  parseCursorSort,
-} from "./listCursor";
 import {logger} from "./logger";
 import {registerMCPActionModel, registerMCPModel, updateMCPRegistryOptions} from "./mcp/registry";
 import type {MCPConfig} from "./mcp/types";
@@ -74,12 +61,10 @@ import {
   validateQueryParams,
 } from "./openApiValidator";
 import {checkPermissions, permissionMiddleware, type RESTPermissions} from "./permissions";
-import {findOneOrNoneFor} from "./plugins";
-import type {PopulatePath} from "./populate";
+import {addPopulateToQuery, type PopulatePath} from "./populate";
 import {resolveModelRouterAccess, validateAccessWriteBody} from "./rbac/modelRouterAccess";
 import type {AnyTerrenoAccess, ModelRouterAccessOptions} from "./rbac/types";
 import {assertCanWriteTargetUser, assertCanWriteUserIdentity} from "./rbac/userWriteGuards";
-import {checkSortFields, getAllowedSortFields} from "./sortFields";
 import {
   executeCreate,
   executeDelete,
@@ -90,6 +75,12 @@ import {
   runPostDelete,
   runPostUpdate,
 } from "./sync/executors";
+import {
+  executeList,
+  type ListTotalMode,
+  listResultToBody,
+  validateListQuery,
+} from "./sync/listExecutor";
 import type {SyncConfig} from "./sync/types";
 import {
   defaultResponseHandler,
@@ -111,117 +102,18 @@ export interface JSONObject {
 }
 export type JSONValue = JSONPrimitive | JSONObject | JSONArray;
 
-export const addPopulateToQuery = (
-  // noExplicitAny: mongoose Query type parameters vary widely across populated/unpopulated documents — caller passes concrete types
-  // biome-ignore lint/suspicious/noExplicitAny: mongoose Query type parameters vary widely across populated/unpopulated documents — caller passes concrete types
-  builtQuery: mongoose.Query<any[], any, Record<string, never>, any>,
-  populatePaths?: PopulatePath[]
-) => {
-  const paths = populatePaths ?? [];
-  let query = builtQuery;
-
-  for (const populatePath of paths) {
-    const path = populatePath.path;
-    const select = populatePath.fields;
-    query = builtQuery.populate({path, select});
-  }
-  return query;
-};
+export {addPopulateToQuery};
 
 // TODOS:
 // Support more complex query fields
 // Rate limiting
-
-// These are the query params that are reserved for pagination.
-const PAGINATION_QUERY_PARAMS = ["after", "limit", "page", "pagination", "sort", "totalMode"];
-
-/** Cursor mode is on with `pagination=cursor` or a non-empty `after`. */
-/**
- * Adds a clause to a list filter while keeping its top-level keys, so query plugins that read
- * them (`isDeletedPlugin` checks `deleted`) still see what the caller asked for.
- */
-const withAndClause = (
-  base: Record<string, unknown>,
-  clause: Record<string, unknown>
-): Record<string, unknown> => ({
-  ...base,
-  $and: [...(Array.isArray(base.$and) ? base.$and : []), clause],
-});
-
-const isListCursorRequest = (query: Request["query"]): boolean =>
-  query.pagination === "cursor" || (typeof query.after === "string" && query.after !== "");
-
-// Runs after the sort allowlist, so a disallowed field keeps that error.
-const checkListCursorParams = (query: Request["query"], routerSort: unknown): void => {
-  if (query.after !== undefined && typeof query.after !== "string") {
-    throw new BadRequestError({
-      code: "invalid-cursor",
-      detail: "Send after once, as a single cursor string.",
-      source: {parameter: "after"},
-      title: "Invalid cursor",
-    });
-  }
-  if (!isListCursorRequest(query)) {
-    return;
-  }
-  if (query.page !== undefined) {
-    throw new BadRequestError({
-      code: "cursor-with-page",
-      detail: "Send either page or a cursor (pagination=cursor / after), not both.",
-      source: {parameter: "page"},
-      title: "page cannot be combined with cursor pagination",
-    });
-  }
-  parseCursorSort(query.sort || routerSort);
-  if (typeof query.after === "string" && query.after !== "") {
-    decodeListCursor(query.after);
-  }
-};
-
-/** How a list response reports `total`: exact count, a count capped at `totalCap`, or none. */
-export type ListTotalMode = "exact" | "capped" | "none";
-
-/** Cost order of the total modes: a request may move down this list, never up. */
-const LIST_TOTAL_MODE_COST: Record<ListTotalMode, number> = {capped: 1, exact: 2, none: 0};
-
-const isListTotalMode = (value: unknown): value is ListTotalMode =>
-  typeof value === "string" && Object.hasOwn(LIST_TOTAL_MODE_COST, value);
-
-/** Default `totalCap` for `total: "capped"`. */
-const DEFAULT_LIST_TOTAL_CAP = 10_000;
-
-const checkListTotalModeParam = (value: unknown): void => {
-  if (value === undefined || isListTotalMode(value)) {
-    return;
-  }
-  throw new BadRequestError({
-    code: "invalid-total-mode",
-    detail: `Invalid totalMode: ${String(value)}. Use exact, capped or none.`,
-    source: {parameter: "totalMode"},
-    title: "Invalid totalMode",
-  });
-};
-
-/** The cheaper of the router's mode and the request's: a request can lower the cost only. */
-const effectiveListTotalMode = (
-  routerMode: ListTotalMode | undefined,
-  requestMode: unknown
-): ListTotalMode => {
-  const base = routerMode ?? "exact";
-  if (!isListTotalMode(requestMode)) {
-    return base;
-  }
-  return LIST_TOTAL_MODE_COST[requestMode] < LIST_TOTAL_MODE_COST[base] ? requestMode : base;
-};
-
-// Add support for more complex queries.
-const COMPLEX_QUERY_PARAMS = ["$and", "$or"];
 
 /**
  * @param a - the first number
  * @param b - the second number
  * @returns The sum of `a` and `b`
  */
+export type {ListTotalMode};
 export type RESTMethod = "list" | "create" | "read" | "update" | "delete";
 
 /**
@@ -546,147 +438,6 @@ export interface ModelRouterOptions<T> {
    */
   admin?: AdminConfig;
 }
-
-/**
- * Parses a date-range query bound from an ISO-8601 string using Luxon, throwing a 400
- * APIError when the value cannot be parsed. Centralizes date-string parsing so the repo's
- * Luxon convention is honored for admin changelist date-range filters.
- */
-const parseDateRangeBound = (rawValue: unknown, queryKey: string): Date => {
-  const parsed = DateTime.fromISO(String(rawValue), {zone: "utc"});
-  if (!parsed.isValid) {
-    throw new BadRequestError({
-      code: "invalid-date-query-parameter",
-      detail: `Invalid date for query parameter ${queryKey}`,
-      source: {parameter: queryKey},
-      title: "Invalid date query parameter",
-    });
-  }
-  return parsed.toJSDate();
-};
-
-/**
- * Collapses `field_gte` / `field_lte` query pairs into `{ field: { $gte, $lte } }` for Date paths,
- * so admin changelist date-range filters map to valid Mongoose range queries.
- */
-const mergeDateRangeQueryParams = <T>(
-  model: ModelLike<T>,
-  query: Record<string, unknown>
-): Record<string, unknown> => {
-  const schema = model.schema;
-  const result: Record<string, unknown> = {...query};
-  const dateRangeBases = new Set<string>();
-  for (const key of Object.keys(result)) {
-    const match = /^(.+)_(gte|lte)$/.exec(key);
-    if (!match) {
-      continue;
-    }
-    const baseField = match[1];
-    const path = schema.path(baseField);
-    if (path?.instance !== "Date") {
-      continue;
-    }
-    dateRangeBases.add(baseField);
-  }
-  for (const baseField of dateRangeBases) {
-    const gteKey = `${baseField}_gte`;
-    const lteKey = `${baseField}_lte`;
-    const gteRaw = result[gteKey];
-    const lteRaw = result[lteKey];
-    const bounds: {$gte?: Date; $lte?: Date} = {};
-    if (gteRaw !== undefined && gteRaw !== null && String(gteRaw).trim() !== "") {
-      bounds.$gte = parseDateRangeBound(gteRaw, gteKey);
-    }
-    if (lteRaw !== undefined && lteRaw !== null && String(lteRaw).trim() !== "") {
-      bounds.$lte = parseDateRangeBound(lteRaw, lteKey);
-    }
-    if (Object.keys(bounds).length === 0) {
-      continue;
-    }
-    delete result[gteKey];
-    delete result[lteKey];
-    const direct = result[baseField];
-    if (direct !== undefined && direct !== null && typeof direct !== "object") {
-      delete result[baseField];
-    }
-    if (typeof direct === "object" && direct !== null && !Array.isArray(direct)) {
-      result[baseField] = {...(direct as Record<string, unknown>), ...bounds};
-    } else {
-      result[baseField] = bounds;
-    }
-  }
-  return result;
-};
-
-// Ensures query params are allowed. Also checks nested query params when using $and/$or.
-// The error names the field, the model, and the allowed list so a missing `queryFields`
-// entry is obvious from the client (syncdb raises it as QueryFieldNotAllowedError).
-const checkQueryParamAllowed = (
-  queryParam: string,
-  queryParamValue: unknown,
-  queryFields: string[] = [],
-  modelName = "this model"
-) => {
-  // Cast for iteration through complex query values
-  const complexValue = queryParamValue as Array<Record<string, unknown>>;
-  // Check the values of each of the complex query params. We don't support recursive queries here,
-  // just one level of and/or
-  if (COMPLEX_QUERY_PARAMS.includes(queryParam)) {
-    // Complex query of the form `$and: [{key1: value1}, {key2: value2}]`
-    for (const subQuery of complexValue) {
-      for (const subKey of Object.keys(subQuery)) {
-        checkQueryParamAllowed(subKey, subQuery[subKey], queryFields, modelName);
-      }
-    }
-    return;
-  }
-  if (!queryFields.includes(queryParam)) {
-    const allowed = queryFields.length > 0 ? queryFields.join(", ") : "(none)";
-    throw new BadRequestError({
-      code: "query-param-not-allowed",
-      detail:
-        `${queryParam} is not allowed as a query param. ` +
-        `Add "${queryParam}" to queryFields on the ${modelName} modelRouter to filter on it. ` +
-        `Allowed: ${allowed}.`,
-      meta: {allowedQueryFields: [...queryFields], model: modelName, queryParam},
-      source: {parameter: queryParam},
-      title: "Query parameter not allowed",
-    });
-  }
-};
-
-// Sorting by a field discloses its order even when responses hide it, so list sorts are
-// limited to fields the router declares sortable (queryFields, options.sort, sortFields).
-const checkListSortAllowed = <T>(
-  sort: unknown,
-  options: ModelRouterOptions<T>,
-  modelName: string
-): void => {
-  const allowed = getAllowedSortFields(options);
-  const result = checkSortFields(sort, allowed);
-  if (result.allowed) {
-    return;
-  }
-  if (result.error === "invalid-sort") {
-    throw new BadRequestError({
-      code: "invalid-sort",
-      detail: "sort must be a space-separated list of fields, each optionally prefixed with -.",
-      source: {parameter: "sort"},
-      title: "Invalid sort",
-    });
-  }
-  const allowedList = allowed.length > 0 ? allowed.join(", ") : "(none)";
-  throw new BadRequestError({
-    code: "sort-field-not-allowed",
-    detail:
-      `${result.field} is not allowed as a sort field. ` +
-      `Add "${result.field}" to sortFields or queryFields on the ${modelName} modelRouter ` +
-      `to sort on it. Allowed: ${allowedList}.`,
-    meta: {allowedSortFields: allowed, model: modelName, sortField: result.field},
-    source: {parameter: "sort"},
-    title: "Sort field not allowed",
-  });
-};
 
 // Handles dot notation patches, creates a normal object to be used for updates.
 // function flattenDotNotationPatch(data: any) {
@@ -1134,291 +885,19 @@ const _buildModelRouter = <T>(
       // Runs before query validation so a field missing from queryFields is always
       // reported with this error, whatever the validator's settings.
       (req: Request, _res: Response, next: NextFunction): void => {
-        if (req.query.sort !== undefined) {
-          checkListSortAllowed(req.query.sort, options, model.modelName);
-        }
-        checkListTotalModeParam(req.query.totalMode);
-        checkListCursorParams(req.query, options.sort);
-        for (const queryParam of Object.keys(req.query)) {
-          if (PAGINATION_QUERY_PARAMS.includes(queryParam)) {
-            continue;
-          }
-          checkQueryParamAllowed(
-            queryParam,
-            req.query[queryParam],
-            options.queryFields,
-            model.modelName
-          );
-        }
+        validateListQuery(req.query, options, model.modelName);
         next();
       },
       queryValidation,
     ],
     asyncHandler(async (req: Request, res: Response) => {
-      let query: Record<string, unknown> = {};
-      for (const queryParam of Object.keys(options.defaultQueryParams ?? [])) {
-        query[queryParam] = options.defaultQueryParams?.[queryParam];
-      }
-
-      for (const queryParam of Object.keys(req.query)) {
-        if (PAGINATION_QUERY_PARAMS.includes(queryParam)) {
-          continue;
-        }
-        checkQueryParamAllowed(
-          queryParam,
-          req.query[queryParam],
-          options.queryFields,
-          model.modelName
-        );
-
-        // Not sure if this is necessary or if mongoose does the right thing.
-        if (req.query[queryParam] === "true") {
-          query[queryParam] = true;
-        } else if (req.query[queryParam] === "false") {
-          query[queryParam] = false;
-        } else {
-          query[queryParam] = req.query[queryParam];
-        }
-      }
-
-      query = mergeDateRangeQueryParams(model, query);
-
-      // Special operators. NOTE: these request Mongo Atlas.
-      if (req.query.$search) {
-        mongoose.connection.db?.collection(model.collection.collectionName);
-      }
-
-      if (req.query.$autocomplete) {
-        mongoose.connection.db?.collection(model.collection.collectionName);
-      }
-
-      let limit = options.defaultLimit ?? 100;
-      if (Number(req.query.limit)) {
-        limit = Math.min(Number(req.query.limit), options.maxLimit ?? 500);
-      }
-
-      const isCursorMode = isListCursorRequest(req.query);
-
-      // Check if any of the keys in the query are not allowed by options.queryFilter
-      if (options.queryFilter) {
-        let queryFilter: Record<string, unknown> | null | undefined;
-        try {
-          queryFilter = await options.queryFilter(req.user, query);
-        } catch (error: unknown) {
-          throw passthroughOrWrap(error, {
-            code: "query-filter-error",
-            status: 400,
-            title: "Query filter error",
-          });
-        }
-
-        // If the query filter returns null specifically, we know this is a query that shouldn't
-        // return any results.
-        if (queryFilter === null) {
-          // Cursor clients loop until nextCursor is null, so the empty page still carries it.
-          return res.json(
-            isCursorMode ? {data: [], limit, more: false, nextCursor: null} : {data: []}
-          );
-        }
-        query = {...query, ...queryFilter};
-        for (const [key, value] of Object.entries(queryFilter)) {
-          if (value === undefined) {
-            delete query[key];
-          }
-        }
-      }
-
-      if (query.period) {
-        // need to remove 'period' since it isn't part of any schemas but parsed and applied in
-        // queryFilter instead
-        query.period = undefined;
-      }
-
-      const cursorAfter =
-        typeof req.query.after === "string" && req.query.after !== "" ? req.query.after : undefined;
-      const cursorSort = isCursorMode ? parseCursorSort(req.query.sort || options.sort) : undefined;
-      let findQuery: Record<string, unknown> = query;
-      if (cursorSort && cursorAfter) {
-        const {id} = decodeListCursor(cursorAfter);
-        // The anchor is read under the request's own filter: a cursor from another user, or
-        // for a row since deleted, does not resolve.
-        let anchorId: unknown;
-        try {
-          anchorId = model.schema.path("_id").cast(id, null, false);
-        } catch {
-          anchorId = undefined;
-        }
-        const anchor =
-          anchorId === undefined
-            ? null
-            : ((await findOneOrNoneFor(
-                model,
-                withAndClause(query, {_id: anchorId}) as never
-              )) as Document | null);
-        if (!anchor) {
-          throw new BadRequestError({
-            code: "invalid-cursor",
-            detail: "The cursor does not name a row in this list.",
-            source: {parameter: "after"},
-            title: "Invalid cursor",
-          });
-        }
-        findQuery = withAndClause(
-          query,
-          buildCursorFilter({
-            anchorId: anchor._id,
-            anchorSortValue:
-              cursorSort.field === "_id"
-                ? anchor._id
-                : cursorSortValue(
-                    // The stored value, not a getter's transform of it, bounds the range.
-                    anchor.get(cursorSort.field, null, {getters: false}),
-                    cursorSort.field
-                  ),
-            direction: cursorSort.direction,
-            sortField: cursorSort.field,
-          })
-        );
-      }
-
-      let builtQuery = model.find(findQuery).limit(limit + 1);
-      if (req.query.page) {
-        if (Number(req.query.page) === 0 || Number.isNaN(Number(req.query.page))) {
-          throw new BadRequestError({
-            code: "invalid-page",
-            detail: `Invalid page: ${req.query.page}`,
-            source: {parameter: "page"},
-            title: "Invalid page",
-          });
-        }
-        builtQuery = builtQuery.skip((Number(req.query.page) - 1) * limit);
-      }
-
-      // Query param sort takes precedence over options.sort.
-      if (cursorSort) {
-        // _id breaks ties in the sort direction, so every row has one position.
-        // A string keeps the key order: an object literal's keys would be re-sorted by lint.
-        const prefix = cursorSort.direction === -1 ? "-" : "";
-        builtQuery = builtQuery.sort(
-          cursorSort.field === "_id" ? `${prefix}_id` : `${prefix}${cursorSort.field} ${prefix}_id`
-        );
-      } else if (req.query.sort) {
-        builtQuery = builtQuery.sort(req.query.sort as string);
-      } else if (options.sort) {
-        builtQuery = builtQuery.sort(options.sort);
-      }
-
-      const populatedQuery = addPopulateToQuery(builtQuery, options.populatePaths);
-
-      // Cursor mode is for lists too large to count cheaply, so it counts only when asked.
-      const totalMode =
-        isCursorMode && req.query.totalMode === undefined
-          ? "none"
-          : effectiveListTotalMode(options.total, req.query.totalMode);
-      const totalCap = options.totalCap ?? DEFAULT_LIST_TOTAL_CAP;
-      const isFirstPage = isCursorMode
-        ? !cursorAfter
-        : !req.query.page || Number(req.query.page) === 1;
-      // On later pages the count runs beside the find. On the first page it waits for the
-      // find, because a page that holds the whole result (the free path) needs no count.
-      const runCount = (): Promise<number> =>
-        // exec() gives a real promise: a mongoose Query re-runs on every then/catch.
-        totalMode === "capped"
-          ? model.countDocuments(query, {limit: totalCap + 1}).exec()
-          : model.countDocuments(query).exec();
-      let countPromise: Promise<number> | undefined;
-      if (totalMode !== "none" && !isFirstPage) {
-        countPromise = runCount();
-        // Settled below; this only keeps a failed find from leaving an unhandled rejection.
-        countPromise.catch(() => {});
-      }
-
-      let data: (Document<unknown, unknown, unknown> & T)[];
-      try {
-        data = (await populatedQuery.exec()) as (Document<unknown, unknown, unknown> & T)[];
-      } catch (error: unknown) {
-        throw passthroughOrWrap(error, {
-          code: "list-error",
-          title: "List error",
-        });
-      }
-
-      let total: number | undefined;
-      let totalCapped = false;
-      if (totalMode !== "none") {
-        if (isFirstPage && data.length <= limit) {
-          // The find asked for limit + 1 rows from the start and got at most limit: that is
-          // the whole result, so its length is the count.
-          total = data.length;
-        } else {
-          const counted = await (countPromise ?? runCount());
-          if (totalMode === "capped" && counted > totalCap) {
-            total = totalCap;
-            totalCapped = true;
-          } else {
-            total = counted;
-          }
-        }
-      }
-
-      let serialized: JSONValue | Partial<T> | (Partial<T> | undefined)[] | undefined;
-
-      try {
-        // Cursor mode serializes only this page's rows: nextCursor names the last of them, so a
-        // responseHandler that drops rows cannot pull the next page's first row forward.
-        serialized = await responseHandler(
-          isCursorMode ? data.slice(0, limit) : data,
-          "list",
-          createContext({req}),
-          options
-        );
-      } catch (error: unknown) {
-        throw passthroughOrWrap(error, {
-          code: "response-handler-error",
-          title: "responseHandler error",
-        });
-      }
-
-      let more: boolean | undefined;
-      try {
-        if (serialized && Array.isArray(serialized)) {
-          // In cursor mode a responseHandler that drops rows must not end the walk early.
-          more = isCursorMode
-            ? data.length > limit
-            : serialized.length === limit + 1 && serialized.length > 0;
-          if (more) {
-            // Slice off the extra document we fetched to determine if more is true or not.
-            serialized = serialized.slice(0, limit);
-
-            if (!req.query.page && !isCursorMode) {
-              const msg = `More than ${limit} results returned for ${model.collection.name} without pagination, data may be silently truncated. req.query: ${JSON.stringify(req.query)}`;
-              logger.warn(msg);
-              try {
-                Sentry.captureMessage(msg);
-              } catch (error) {
-                logger.error(`Error capturing message: ${error}`);
-              }
-            }
-          }
-          return res.json({
-            data: serialized,
-            limit,
-            more,
-            page: req.query.page,
-            ...(total !== undefined ? {total} : {}),
-            ...(totalCapped ? {totalCapped: true} : {}),
-            ...(isCursorMode
-              ? {nextCursor: more ? encodeListCursor({id: String(data[limit - 1]._id)}) : null}
-              : {}),
-          });
-        }
-        return res.json({data: serialized});
-      } catch (error: unknown) {
-        throw passthroughOrWrap(error, {
-          code: "serialization-error",
-          title: "Serialization error",
-        });
-      }
+      const result = await executeList<T>({
+        ctx: createContext({req}),
+        model,
+        options,
+        query: req.query,
+      });
+      return res.json(listResultToBody(result));
     })
   );
 

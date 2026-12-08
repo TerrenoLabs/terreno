@@ -322,7 +322,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/explanation/function-handlers.md (context), docs/reference/api.md (hooks)
   - Skills: terreno-backend-api
 
-- [ ] **T5** — Extract list into a pure executor shared with MCP
+- [x] **T5** — Extract list into a pure executor shared with MCP
   - Depends on: T4
   - Files: api/src/sync/listExecutor.ts, api/src/sync/listExecutor.test.ts, api/src/api.ts,
     api/src/mcp/handlers.ts

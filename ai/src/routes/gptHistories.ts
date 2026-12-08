@@ -1,5 +1,6 @@
 import {
   APIError,
+  defaultOpenApiErrorResponses,
   defaultResponseHandler,
   defineRoutes,
   ForbiddenError,
@@ -411,6 +412,7 @@ const headlessDocs = (
           content: {"application/json": {schema: dataEnvelope(pendingAskListSchema)}},
           description: "Successful response",
         },
+        ...defaultOpenApiErrorResponses,
       },
       summary: "List the caller's pending asks",
       tags: [HEADLESS_TAG],
@@ -429,6 +431,7 @@ const headlessDocs = (
           content: {"application/json": {schema: dataEnvelope(turnResultSchema)}},
           description: "Successful response",
         },
+        ...defaultOpenApiErrorResponses,
       },
       summary: "Run a chat turn and return the reply as JSON",
       tags: [HEADLESS_TAG],

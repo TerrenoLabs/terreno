@@ -15,6 +15,7 @@ import type {User} from "../auth";
 import type {CollectionRecord} from "../collectionRegistry";
 import {loadDocOr404} from "../docLoader";
 import {APIError, isAPIError} from "../errors";
+import {createAppStub} from "../http/context";
 import {createMCPRequest} from "./createMCPRequest";
 import {errorMessage, errorResult, textResult} from "./handlers";
 import {executeTool} from "./toolExecution";
@@ -139,6 +140,7 @@ const runActionTool = async (
     }
 
     const ctx = {
+      app: req.app ?? createAppStub(),
       body: req.body,
       doc,
       query: req.query,

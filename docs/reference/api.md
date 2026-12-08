@@ -37,7 +37,7 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 - Logging: `logger`, `createScopedLogger`, `createFeatureFlaggedLogger`, `setupLogging`, `formatLogContextSuffix`
 - Error tracking: `initErrorTracking`, `redactSensitiveEvent`, also on `@terreno/api/sentry` (see [Track errors with Sentry or GlitchTip](../how-to/error-tracking.md))
 - Correlation: `runWithRequestContext`, `getCurrentLogContext`, `requestContextMiddleware`, `REQUEST_CONTEXT_ATTRIBUTE_NAMES`
-- `createOpenApiBuilder`
+- `createOpenApiBuilder`, `defaultOpenApiErrorResponses` (the 400, 401, 403, 404, and 405 responses every generated route documents; spread into a hand-written operation's `responses`)
 - Seeds: `runSeeds`, `runSeedCli`, `seedBetterAuthUser`
 - Migrations: `assertMigrationsAllowed`, `runMigrations`, `runDownMigrations`, `checkMigrationFiles`, `resolveMigrationDir`, `exerciseReversibleMigrations`, `MIGRATIONS_COLLECTION` (`terreno-migrate` bin)
 - `githubUserPlugin`, `setupGitHubAuth`, `addGitHubAuthRoutes`
@@ -369,6 +369,11 @@ Action config supports `allowAnonymous: true` as a per-action override; it does 
 | `summary` / `description` / `tag` | OpenAPI metadata |
 | `mcp` | `{name, description?}` — also expose the action as an MCP tool named `name` |
 | `unwrapResponse` | REST only. Send the return value as the body instead of `{data: …}`; `undefined` sends an empty body |
+
+The handler context also carries `ctx.app`, the application the action runs on (`app.locals`,
+`app.get(...)`), the same handle `req.app` gave a hand-written route. Express passes the real
+Express app; `toFetch`, MCP, and direct calls (`registration.actions.<name>(...)`) pass a plain
+stub (`{get, locals: {}}`) with no Express behind it.
 
 An action with `mcp` runs the same permission chain (including RBAC `access`) over `/mcp`. Its input is `{id, ...body}` for an instance POST, `{id, ...query}` for an instance GET, and the body or query alone for a collection action, so `body` / `query` must be a `z.object()`, and an instance action's schema cannot define `id`. A collection action's `id` field passes through to its body or query. The handler receives `req.isMCPRequest === true` and a `res` that throws if touched. See [modelRouter actions → MCP tools](../explanation/model-router-actions.md#mcp-tools).
 

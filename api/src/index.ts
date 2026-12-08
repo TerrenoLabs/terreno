@@ -231,6 +231,7 @@ export * from "./notifiers/googleChatNotifier";
 export * from "./notifiers/slackNotifier";
 export * from "./notifiers/slackWebApi";
 export * from "./notifiers/zoomNotifier";
+export {defaultOpenApiErrorResponses} from "./openApi";
 export * from "./openApiBuilder";
 export * from "./openApiCompat";
 export * from "./openApiEtag";

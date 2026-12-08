@@ -1,4 +1,4 @@
-import {APIError, defineRoutes, reply, z} from "@terreno/api";
+import {APIError, createOpenApiBuilder, defineRoutes, reply, z} from "@terreno/api";
 import type express from "express";
 
 import {EXPERIMENT_LIST_DEFAULT_LIMIT, type LocalExperimentRunner} from "../local/experimentRunner";
@@ -60,6 +60,44 @@ export const addObservabilityExperimentRoutes = (
     observabilityPermission(options.accessControl, {action, resource: "aiExperiment"}),
   ];
 
+  const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
+  const builder = (): ReturnType<typeof createOpenApiBuilder> => {
+    return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
+  };
+  const docs: Record<string, express.RequestHandler> = {
+    [`GET ${BASE_PATH}/experiments`]: builder()
+      .withTags(["observability"])
+      .withSummary("List experiments")
+      .withQueryParameter("promptName", {type: "string"}, {required: false})
+      .withQueryParameter("kind", {enum: ["judge", "prompt"], type: "string"}, {required: false})
+      .withQueryParameter("page", {type: "number"}, {required: false})
+      .withQueryParameter("limit", {type: "number"}, {required: false})
+      .withResponse(200, {})
+      .build(),
+    [`GET ${BASE_PATH}/experiments/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Get experiment detail")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {})
+      .build(),
+    [`POST ${BASE_PATH}/experiments`]: builder()
+      .withTags(["observability"])
+      .withSummary("Create a prompt comparison or judge calibration experiment")
+      .withResponse(201, {})
+      .build(),
+    [`POST ${BASE_PATH}/experiments/:id/promote`]: builder()
+      .withTags(["observability"])
+      .withSummary("Promote a passing experiment version to production")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {})
+      .build(),
+    [`POST ${BASE_PATH}/experiments/estimate`]: builder()
+      .withTags(["observability"])
+      .withSummary("Estimate experiment cost and runtime")
+      .withResponse(200, {})
+      .build(),
+  };
+
   const table = defineRoutes(BASE_PATH, {
     "GET /experiments": {
       handler: async ({query}) => {
@@ -108,5 +146,5 @@ export const addObservabilityExperimentRoutes = (
       permissions: allow("create"),
     },
   });
-  mountObservabilityRoutes(router, table);
+  mountObservabilityRoutes(router, table, [], docs);
 };

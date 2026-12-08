@@ -1,4 +1,4 @@
-import {APIError, defineRoutes, reply, z} from "@terreno/api";
+import {APIError, createOpenApiBuilder, defineRoutes, reply, z} from "@terreno/api";
 import type express from "express";
 
 import {EVALUATOR_TEMPLATES} from "../evaluatorTemplates";
@@ -73,6 +73,52 @@ export const addObservabilityEvaluatorRoutes = (
     observabilityPermission(options.accessControl, {action, resource: "aiEvaluator"}),
   ];
 
+  const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
+  const builder = (): ReturnType<typeof createOpenApiBuilder> => {
+    return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
+  };
+  const docs: Record<string, express.RequestHandler> = {
+    [`DELETE ${BASE_PATH}/evaluators/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Delete an evaluator")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(204, {})
+      .build(),
+    [`GET ${BASE_PATH}/evaluators`]: builder()
+      .withTags(["observability"])
+      .withSummary("List evaluators")
+      .withResponse(200, {data: {type: "array"}})
+      .build(),
+    [`GET ${BASE_PATH}/evaluators/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Get an evaluator")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+    [`GET ${BASE_PATH}/evaluators/templates`]: builder()
+      .withTags(["observability"])
+      .withSummary("List seeded evaluator templates")
+      .withResponse(200, {data: {type: "array"}})
+      .build(),
+    [`PATCH ${BASE_PATH}/evaluators/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Update an evaluator")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/evaluators`]: builder()
+      .withTags(["observability"])
+      .withSummary("Create an evaluator")
+      .withResponse(201, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/evaluators/templates/:name`]: builder()
+      .withTags(["observability"])
+      .withSummary("Install a seeded evaluator template")
+      .withPathParameter("name", {type: "string"})
+      .withResponse(201, {data: {type: "object"}})
+      .build(),
+  };
+
   const table = defineRoutes(BASE_PATH, {
     "DELETE /evaluators/:id": {
       handler: async ({params}) => {
@@ -121,5 +167,5 @@ export const addObservabilityEvaluatorRoutes = (
       status: 201,
     },
   });
-  mountObservabilityRoutes(router, table);
+  mountObservabilityRoutes(router, table, [], docs);
 };

@@ -36,11 +36,7 @@ describe("showErrorToast", () => {
 
   const mountProvider = async (): Promise<void> => {
     await act(async () => {
-      renderer = TestRenderer.create(
-        <TerrenoProvider>
-          <></>
-        </TerrenoProvider>
-      );
+      renderer = TestRenderer.create(<TerrenoProvider>{null}</TerrenoProvider>);
     });
   };
 

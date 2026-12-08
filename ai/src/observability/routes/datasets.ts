@@ -1,4 +1,4 @@
-import {APIError, defineRoutes, reply, z} from "@terreno/api";
+import {APIError, createOpenApiBuilder, defineRoutes, reply, z} from "@terreno/api";
 import express from "express";
 
 import {type LocalDatasetStore, throwOnDatasetImportErrors} from "../local/datasetStore";
@@ -35,6 +35,78 @@ export const addObservabilityDatasetRoutes = (
   const allow = (action: string) => [
     observabilityPermission(options.accessControl, {action, resource: "aiDataset"}),
   ];
+
+  const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
+  const builder = (): ReturnType<typeof createOpenApiBuilder> => {
+    return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
+  };
+  const docs: Record<string, express.RequestHandler> = {
+    [`DELETE ${BASE_PATH}/datasets/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Delete a dataset")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(204, {})
+      .build(),
+    [`DELETE ${BASE_PATH}/datasets/:id/items/:itemId`]: builder()
+      .withTags(["observability"])
+      .withSummary("Delete a dataset item")
+      .withPathParameter("id", {type: "string"})
+      .withPathParameter("itemId", {type: "string"})
+      .withResponse(204, {})
+      .build(),
+    [`GET ${BASE_PATH}/datasets`]: builder()
+      .withTags(["observability"])
+      .withSummary("List datasets")
+      .withResponse(200, {})
+      .build(),
+    [`GET ${BASE_PATH}/datasets/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Get a dataset")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {})
+      .build(),
+    [`GET ${BASE_PATH}/datasets/:id/items`]: builder()
+      .withTags(["observability"])
+      .withSummary("List dataset items")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {})
+      .build(),
+    [`PATCH ${BASE_PATH}/datasets/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Update a dataset")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {})
+      .build(),
+    [`PATCH ${BASE_PATH}/datasets/:id/items/:itemId`]: builder()
+      .withTags(["observability"])
+      .withSummary("Update a dataset item")
+      .withPathParameter("id", {type: "string"})
+      .withPathParameter("itemId", {type: "string"})
+      .withResponse(200, {})
+      .build(),
+    [`POST ${BASE_PATH}/datasets`]: builder()
+      .withTags(["observability"])
+      .withSummary("Create a dataset")
+      .withResponse(201, {})
+      .build(),
+    [`POST ${BASE_PATH}/datasets/:id/import`]: builder()
+      .withTags(["observability"])
+      .withSummary("Import dataset items from JSON or CSV")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {})
+      .build(),
+    [`POST ${BASE_PATH}/datasets/:id/items`]: builder()
+      .withTags(["observability"])
+      .withSummary("Create a dataset item")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(201, {})
+      .build(),
+    [`POST ${BASE_PATH}/traces/add-to-dataset`]: builder()
+      .withTags(["observability"])
+      .withSummary("Copy one or many traces into a dataset")
+      .withResponse(201, {})
+      .build(),
+  };
 
   const table = defineRoutes(BASE_PATH, {
     "DELETE /datasets/:id": {
@@ -127,10 +199,15 @@ export const addObservabilityDatasetRoutes = (
     },
   });
   // CSV imports arrive as text, which the app's JSON parser leaves alone.
-  mountObservabilityRoutes(router, table, [
-    {
-      handler: express.text({type: ["text/csv", "text/plain"]}),
-      path: `${BASE_PATH}/datasets/:id/import`,
-    },
-  ]);
+  mountObservabilityRoutes(
+    router,
+    table,
+    [
+      {
+        handler: express.text({type: ["text/csv", "text/plain"]}),
+        path: `${BASE_PATH}/datasets/:id/import`,
+      },
+    ],
+    docs
+  );
 };

@@ -1,5 +1,6 @@
 import {
   APIError,
+  defaultOpenApiErrorResponses,
   defineRoutes,
   isAuditRecorderInstalled,
   type JSONValue,
@@ -233,10 +234,7 @@ export const addSkillRoutes = (router: express.Router, options?: SkillRouteOptio
             description:
               "Multipart `file` (a SKILL.md or .zip skill package, at most 10 MB) and optional `scope`.",
             operationId: "gptskills_upload",
-            requestBody: {
-              content: {"multipart/form-data": {schema: {type: "object"}}},
-              required: true,
-            },
+            parameters: [],
             responses: {
               "201": {
                 content: {
@@ -250,6 +248,7 @@ export const addSkillRoutes = (router: express.Router, options?: SkillRouteOptio
                 },
                 description: "Successful response",
               },
+              ...defaultOpenApiErrorResponses,
             },
             summary: "Create a skill from an uploaded SKILL.md or .zip package",
             tags: ["gptskills"],

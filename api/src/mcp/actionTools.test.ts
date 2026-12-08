@@ -55,6 +55,14 @@ const isWidgetOwner = (_method: string, user?: {_id?: unknown}, obj?: unknown): 
 const widgetRouter = (extra: Record<string, unknown> = {}) =>
   modelRouter("/widgets", WidgetModel, {
     collectionActions: {
+      appInfo: {
+        handler: async ({app}) => ({
+          hasApp: typeof app?.get === "function" && !!app.locals,
+        }),
+        mcp: {name: "widgets_app_info"},
+        method: "GET",
+        permissions: [Permissions.IsAuthenticated],
+      },
       bulkComplete: {
         body: z.object({ids: z.array(z.string()).min(1)}).strict(),
         handler: async ({body, user}) => {
@@ -187,6 +195,11 @@ describe("modelRouter actions as MCP tools", () => {
       .build();
     ownerAgent = await authAsUser(app, "notAdmin");
     adminAgent = await authAsUser(app, "admin");
+  });
+
+  it("gives an MCP action handler ctx.app (the plain stub)", async () => {
+    const result = await callTool(ownerAgent, "widgets_app_info", {});
+    expect(toolJson(result)).toEqual({hasApp: true});
   });
 
   it("lists an instance action with {id, ...body} as its input schema", async () => {

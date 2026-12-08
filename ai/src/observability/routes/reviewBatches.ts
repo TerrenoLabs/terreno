@@ -1,4 +1,4 @@
-import {APIError, defineRoutes, reply, z} from "@terreno/api";
+import {APIError, createOpenApiBuilder, defineRoutes, reply, z} from "@terreno/api";
 import type express from "express";
 
 import type {LocalReviewBatchStore} from "../local/reviewBatchStore";
@@ -28,6 +28,37 @@ export const addObservabilityReviewBatchRoutes = (
   const allow = (action: string) => [
     observabilityPermission(options.accessControl, {action, resource: "aiReview"}),
   ];
+
+  const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
+  const builder = (): ReturnType<typeof createOpenApiBuilder> => {
+    return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
+  };
+  const docs: Record<string, express.RequestHandler> = {
+    [`GET ${BASE_PATH}/review/batches`]: builder()
+      .withTags(["observability"])
+      .withSummary("List human review batches with judge agreement")
+      .withResponse(200, {data: {type: "array"}})
+      .build(),
+    [`GET ${BASE_PATH}/review/batches/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Get a review batch with human answers and judge agreement")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/review/batches`]: builder()
+      .withTags(["observability"])
+      .withSummary(
+        "Create a review batch from traces, the most recent traces, or a dataset's unanswered items"
+      )
+      .withResponse(201, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/review/batches/:id/judgeRuns`]: builder()
+      .withTags(["observability"])
+      .withSummary("Run an LLM judge over a review batch")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(201, {data: {type: "object"}})
+      .build(),
+  };
 
   const table = defineRoutes(BASE_PATH, {
     "GET /review/batches": {
@@ -90,5 +121,5 @@ export const addObservabilityReviewBatchRoutes = (
       status: 201,
     },
   });
-  mountObservabilityRoutes(router, table);
+  mountObservabilityRoutes(router, table, [], docs);
 };

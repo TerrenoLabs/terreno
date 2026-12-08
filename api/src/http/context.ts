@@ -103,6 +103,10 @@ export type HookTransport = "direct" | "fetch" | "mcp" | "rest" | "sync";
 /** What `req.app` was used for in hooks: `locals` and `get` (auth options). */
 export type TerrenoAppHandle = Pick<import("express").Application, "get" | "locals">;
 
+/** The app handle for a transport with no Express app behind it: empty `locals`, `get` is a no-op. */
+export const createAppStub = (): TerrenoAppHandle =>
+  ({get: () => undefined, locals: {}}) as unknown as TerrenoAppHandle;
+
 // Only members a plain `express.Request` has. Anything the api package adds by augmentation
 // (`requestId`, `sessionId`, ...) is declared below instead: the augmentation is not visible to a
 // package compiled against the built `@terreno/api`, and a `Pick` of a missing member there would

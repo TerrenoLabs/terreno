@@ -1,4 +1,4 @@
-import {APIError, defineRoutes, reply, z} from "@terreno/api";
+import {APIError, createOpenApiBuilder, defineRoutes, reply, z} from "@terreno/api";
 import type express from "express";
 
 import type {LocalReviewStore, ReviewStatus} from "../local/reviewStore";
@@ -26,6 +26,35 @@ export const addObservabilityReviewRoutes = (
   const allow = (action: string) => [
     observabilityPermission(options.accessControl, {action, resource: "aiReview"}),
   ];
+
+  const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
+  const builder = (): ReturnType<typeof createOpenApiBuilder> => {
+    return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
+  };
+  const docs: Record<string, express.RequestHandler> = {
+    [`GET ${BASE_PATH}/review`]: builder()
+      .withTags(["observability"])
+      .withSummary("List the review queue")
+      .withResponse(200, {data: {type: "array"}})
+      .build(),
+    [`GET ${BASE_PATH}/review/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Get a review item")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/review/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Submit, skip, or assign a review item")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/traces/review`]: builder()
+      .withTags(["observability"])
+      .withSummary("Enqueue traces for human review")
+      .withResponse(201, {data: {type: "array"}})
+      .build(),
+  };
 
   const table = defineRoutes(BASE_PATH, {
     "GET /review": {
@@ -98,5 +127,5 @@ export const addObservabilityReviewRoutes = (
       status: 201,
     },
   });
-  mountObservabilityRoutes(router, table);
+  mountObservabilityRoutes(router, table, [], docs);
 };

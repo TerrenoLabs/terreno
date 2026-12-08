@@ -8,6 +8,7 @@ import {authenticateMiddleware} from "./auth";
 import {loadDocOr404} from "./docLoader";
 import {APIError, ForbiddenError, ValidationError} from "./errors";
 import {
+  createAppStub,
   createPlainRequest,
   createRawUnavailableResponse,
   type FetchTransport,
@@ -34,6 +35,8 @@ import type {RegisteredUser} from "./types/register";
 export const ACTION_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]+$/;
 
 export interface ActionContext<TDoc, TBody, TQuery> {
+  /** The app the action runs on (`locals`, auth options): what `req.app` was used for. */
+  app: Request["app"];
   req: Request;
   res: Response;
   user: RegisteredUser | undefined;
@@ -675,6 +678,7 @@ export const runActionDirect = async <T>({
   }
   const {body, query} = validateActionInput({action, body: req.body, query: req.query});
   const ctx = {
+    app: req.app ?? createAppStub(),
     body,
     doc,
     files: upload?.files ?? input.files ?? [],

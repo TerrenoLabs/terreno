@@ -1,9 +1,11 @@
-import {APIError, defineRoutes, Permissions, reply, z} from "@terreno/api";
+import {APIError, createOpenApiBuilder, defineRoutes, Permissions, reply, z} from "@terreno/api";
 import type express from "express";
 import {FEEDBACK_SIGNALS, recordTraceFeedback, type TraceFeedbackInput} from "../feedback";
 import {
+  DEFAULT_TRACE_LIST_SORT,
   type LocalTraceStore,
   parseTraceListSort,
+  TRACE_LIST_SORT_KEYS,
   type TraceRangeFilters,
 } from "../local/traceStore";
 import {getObservabilityApp} from "../observabilityAppRegistry";
@@ -149,6 +151,96 @@ export const addObservabilityTraceRoutes = (
     observabilityPermission(options.accessControl, {action, resource}),
   ];
 
+  const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
+  const builder = (): ReturnType<typeof createOpenApiBuilder> => {
+    return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
+  };
+  const docs: Record<string, express.RequestHandler> = {
+    [`GET ${BASE_PATH}/traces`]: builder()
+      .withTags(["observability"])
+      .withSummary("List observability traces")
+      .withQueryParameter("prompt", {type: "string"}, {required: false})
+      .withQueryParameter("promptVersion", {type: "number"}, {required: false})
+      .withQueryParameter("scope", {type: "string"}, {required: false})
+      .withQueryParameter("tag", {type: "string"}, {required: false})
+      .withQueryParameter("thumbs", {enum: ["up", "down"], type: "string"}, {required: false})
+      .withQueryParameter(
+        "signal",
+        {enum: [...FEEDBACK_SIGNALS], type: "string"},
+        {required: false}
+      )
+      .withQueryParameter("hasComment", {type: "boolean"}, {required: false})
+      .withQueryParameter("costMin", {type: "number"}, {required: false})
+      .withQueryParameter("costMax", {type: "number"}, {required: false})
+      .withQueryParameter("latencyMsMin", {type: "number"}, {required: false})
+      .withQueryParameter("latencyMsMax", {type: "number"}, {required: false})
+      .withQueryParameter("inputTokensMin", {type: "number"}, {required: false})
+      .withQueryParameter("inputTokensMax", {type: "number"}, {required: false})
+      .withQueryParameter("outputTokensMin", {type: "number"}, {required: false})
+      .withQueryParameter("outputTokensMax", {type: "number"}, {required: false})
+      .withQueryParameter(
+        "sort",
+        {
+          enum: TRACE_LIST_SORT_KEYS.flatMap((key) => [key, `-${key}`]),
+          type: "string",
+        },
+        {
+          description: `Sort column, \`-\` prefix for descending. Defaults to \`${DEFAULT_TRACE_LIST_SORT}\`.`,
+          required: false,
+        }
+      )
+      .withResponse(200, {data: {type: "array"}})
+      .build(),
+    [`GET ${BASE_PATH}/traces/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Get an observability trace")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/traces/:id/feedback`]: builder()
+      .withTags(["observability"])
+      .withSummary("Record the trace owner's feedback on an AI output")
+      .withDescription(
+        "Thumbs (with an optional comment), outcome class, a passive signal, or flag-for-dataset. " +
+          "Only the trace's own user may call it."
+      )
+      .withPathParameter("id", {type: "string"})
+      .withRequestBody({
+        comment: {
+          description: "Free-text comment attached to the thumbs or outcome score (≤ 2000 chars)",
+          type: "string",
+        },
+        flagDataset: {description: "Flag the trace as a dataset candidate", type: "boolean"},
+        outcome: {enum: ["tp", "fp", "tn", "fn"], type: "string"},
+        signal: {enum: [...FEEDBACK_SIGNALS], type: "string"},
+        thumbs: {
+          // `null` clears the vote. The request validator checks enum membership even for a
+          // nullable field, so null must be listed (the builder's types only allow strings).
+          enum: ["up", "down", null] as unknown as string[],
+          nullable: true,
+          type: "string",
+        },
+      })
+      .withResponse(200, {
+        data: {
+          properties: {
+            flaggedForDataset: {type: "boolean"},
+            reviewItemId: {type: "string"},
+            scores: {items: {type: "object"}, type: "array"},
+            traceId: {type: "string"},
+          },
+          type: "object",
+        },
+      })
+      .build(),
+    [`POST ${BASE_PATH}/traces/:id/scores`]: builder()
+      .withTags(["observability"])
+      .withSummary("Add a score to a trace")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(201, {data: {type: "object"}})
+      .build(),
+  };
+
   const table = defineRoutes(BASE_PATH, {
     "GET /traces": {
       handler: async ({query}) => {
@@ -243,5 +335,5 @@ export const addObservabilityTraceRoutes = (
       status: 201,
     },
   });
-  mountObservabilityRoutes(router, table);
+  mountObservabilityRoutes(router, table, [], docs);
 };

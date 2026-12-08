@@ -1,4 +1,4 @@
-import {APIError, defineRoutes, z} from "@terreno/api";
+import {APIError, createOpenApiBuilder, defineRoutes, z} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
@@ -101,6 +101,60 @@ export const addObservabilityPromptRoutes = (
     observabilityPermission(options.accessControl, {action, resource: "aiPrompt"}),
   ];
 
+  const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
+  const builder = (): ReturnType<typeof createOpenApiBuilder> => {
+    return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
+  };
+  const docs: Record<string, express.RequestHandler> = {
+    [`GET ${BASE_PATH}/prompts`]: builder()
+      .withTags(["observability"])
+      .withSummary("List observability prompts")
+      .withQueryParameter("folder", {type: "string"}, {required: false})
+      .withQueryParameter("search", {type: "string"}, {required: false})
+      .withQueryParameter("include", {type: "string"}, {required: false})
+      .withResponse(200, {data: {type: "array"}})
+      .build(),
+    [`GET ${BASE_PATH}/prompts/:name`]: builder()
+      .withTags(["observability"])
+      .withSummary("Get an observability prompt")
+      .withPathParameter("name", {type: "string"})
+      .withQueryParameter("promptVersion", {type: "number"}, {required: false})
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/prompts`]: builder()
+      .withTags(["observability"])
+      .withSummary("Create an observability prompt")
+      .withRequestBody({
+        description: {required: false, type: "string"},
+        folder: {required: true, type: "string"},
+        name: {required: true, type: "string"},
+      })
+      .withResponse(201, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/prompts/:name/labels`]: builder()
+      .withTags(["observability"])
+      .withSummary("Move a prompt label")
+      .withPathParameter("name", {type: "string"})
+      .withRequestBody({
+        label: {required: true, type: "string"},
+        version: {required: true, type: "number"},
+      })
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/prompts/:name/playground`]: builder()
+      .withTags(["observability"])
+      .withSummary("Compile and run a prompt version once")
+      .withPathParameter("name", {type: "string"})
+      .withResponse(200, {data: {type: "object"}})
+      .build(),
+    [`POST ${BASE_PATH}/prompts/:name/versions`]: builder()
+      .withTags(["observability"])
+      .withSummary("Create the next immutable prompt version")
+      .withPathParameter("name", {type: "string"})
+      .withResponse(201, {data: {type: "object"}})
+      .build(),
+  };
+
   const table = defineRoutes(BASE_PATH, {
     "GET /prompts": {
       handler: async ({query}) => {
@@ -183,5 +237,5 @@ export const addObservabilityPromptRoutes = (
       status: 201,
     },
   });
-  mountObservabilityRoutes(router, table);
+  mountObservabilityRoutes(router, table, [], docs);
 };

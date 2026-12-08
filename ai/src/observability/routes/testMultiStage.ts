@@ -1,4 +1,4 @@
-import {defineRoutes, z} from "@terreno/api";
+import {createOpenApiBuilder, defineRoutes, z} from "@terreno/api";
 import type express from "express";
 import type mongoose from "mongoose";
 import {runTestMultiStageWorkflow} from "../testMultiStageWorkflow";
@@ -28,6 +28,48 @@ export const addObservabilityTestMultiStageRoutes = (
   router: express.Application,
   options: ObservabilityTestMultiStageRouteOptions
 ): void => {
+  const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
+  const builder = (): ReturnType<typeof createOpenApiBuilder> => {
+    return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
+  };
+  const docs: Record<string, express.RequestHandler> = {
+    [`POST ${BASE_PATH}/traces/test-multi-stage`]: builder()
+      .withTags(["observability"])
+      .withSummary("Run a multi-stage observability workflow and export one nested trace")
+      .withRequestBody({
+        input: {type: "string"},
+      })
+      .withResponse(200, {
+        data: {
+          properties: {
+            output: {
+              properties: {
+                keywords: {items: {type: "string"}, type: "array"},
+                metrics: {type: "object"},
+                phrase: {type: "string"},
+                sentence: {type: "string"},
+              },
+              type: "object",
+            },
+            stages: {
+              items: {
+                properties: {
+                  name: {type: "string"},
+                  status: {type: "string"},
+                },
+                type: "object",
+              },
+              type: "array",
+            },
+            traceId: {type: "string"},
+          },
+          type: "object",
+        },
+      })
+      .withResponse(503, {title: {type: "string"}})
+      .build(),
+  };
+
   const table = defineRoutes(BASE_PATH, {
     "POST /traces/test-multi-stage": {
       body: bodySchema,
@@ -54,5 +96,5 @@ export const addObservabilityTestMultiStageRoutes = (
       ],
     },
   });
-  mountObservabilityRoutes(router, table);
+  mountObservabilityRoutes(router, table, [], docs);
 };

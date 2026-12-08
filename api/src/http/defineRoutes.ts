@@ -1,8 +1,9 @@
 import type {ZodType} from "zod";
 import {APIError, ValidationError} from "../errors";
 import type {PermissionMethod} from "../permissions";
-import {checkPermissions} from "../permissions";
+import {checkPermissions, Permissions} from "../permissions";
 import type {RegisteredUser} from "../types/register";
+import {isMultipartBody, type MultipartBody, type UploadedFile} from "./reply";
 import {flattenZodFieldErrors} from "./zodErrors";
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -10,6 +11,8 @@ type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 /** What a route needs to run, independent of the transport that delivered it. */
 export interface RouteInput {
   body?: unknown;
+  /** Uploaded files, set for a route whose body is `multipart()`. */
+  files?: UploadedFile[];
   headers: Record<string, string>;
   params: Record<string, string>;
   query?: unknown;
@@ -21,6 +24,8 @@ export interface RouteDef {
   /** Runs permissions, validation, and the handler. Returns the unwrapped result. */
   handle: (input: RouteInput) => Promise<unknown>;
   method: HttpMethod;
+  /** Set when the route reads a multipart upload; the pipeline parses it into `files`. */
+  multipart?: {maxBytes: number};
   /** Full path with `:param` segments. */
   path: string;
   status: number;
@@ -33,6 +38,8 @@ export interface RouteTable {
 
 export interface RouteHandlerContext<TBody, TQuery> {
   body: TBody;
+  /** Uploaded files, for a route whose body is `multipart()`. */
+  files: UploadedFile[];
   headers: Record<string, string>;
   params: Record<string, string>;
   query: TQuery;
@@ -41,7 +48,7 @@ export interface RouteHandlerContext<TBody, TQuery> {
 
 export interface RouteSpec<TBody = unknown, TQuery = unknown, TResponse = unknown> {
   allowAnonymous?: boolean;
-  body?: ZodType<TBody>;
+  body?: ZodType<TBody> | MultipartBody;
   handler: (ctx: RouteHandlerContext<TBody, TQuery>) => TResponse | Promise<TResponse>;
   permissions: PermissionMethod<unknown>[];
   query?: ZodType<TQuery>;
@@ -97,7 +104,7 @@ export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>
     }
     const method = match[1] as HttpMethod;
     return {
-      allowAnonymous: spec.allowAnonymous ?? false,
+      allowAnonymous: spec.allowAnonymous ?? spec.permissions.includes(Permissions.IsAny),
       handle: async (input: RouteInput): Promise<unknown> => {
         const allowed = await checkPermissions(
           method === "GET" ? "list" : "create",
@@ -114,7 +121,7 @@ export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>
         const body = parseWithSchema({
           code: "route-body-validation-failed",
           detail: "The request body did not match the route's schema",
-          schema: spec.body,
+          schema: isMultipartBody(spec.body) ? undefined : spec.body,
           value: input.body,
         });
         const query = parseWithSchema({
@@ -125,6 +132,7 @@ export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>
         });
         return spec.handler({
           body,
+          files: input.files ?? [],
           headers: input.headers,
           params: input.params,
           query,
@@ -132,6 +140,7 @@ export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>
         });
       },
       method,
+      multipart: isMultipartBody(spec.body) ? {maxBytes: spec.body.maxBytes} : undefined,
       path: `${prefix.replace(/\/$/, "")}${match[2]}`,
       status: spec.status ?? 200,
       unwrapResponse: false,

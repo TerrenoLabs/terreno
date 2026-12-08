@@ -236,7 +236,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/explanation/function-handlers.md (adapters section)
   - Skills: terreno-backend-api
 
-- [ ] **T3** — Stream, redirect, file, and multipart replies
+- [x] **T3** — Stream, redirect, file, and multipart replies
   - Depends on: T1
   - Files: api/src/http/reply.ts, api/src/http/reply.test.ts, api/src/http/pipeline.ts
   - Criteria:

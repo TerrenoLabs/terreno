@@ -8,6 +8,7 @@ import {logger} from "../logger";
 import {runWithRequestContext} from "../requestContext";
 import type {RegisteredUser} from "../types/register";
 import type {RouteDef, RouteInput, RouteTable} from "./defineRoutes";
+import {isReply, parseMultipartRequest, replyToResponse} from "./reply";
 
 export interface FetchPipelineOptions {
   /** Better Auth instance. A session cookie or bearer on the request resolves to the app user. */
@@ -224,14 +225,21 @@ export const handleFetchRequest = async ({
       if (!user && !route.allowAnonymous) {
         throw new UnauthorizedError({title: "Authentication required"});
       }
+      const multipartBody = route.multipart
+        ? await parseMultipartRequest({maxBytes: route.multipart.maxBytes, request})
+        : undefined;
       const input: RouteInput = {
-        body: await readBody(request),
+        body: multipartBody ? multipartBody.fields : await readBody(request),
+        files: multipartBody?.files,
         headers: headersToObject(request.headers),
         params,
         query: Object.fromEntries(url.searchParams),
         user,
       };
       const result = await route.handle(input);
+      if (isReply(result)) {
+        return replyToResponse(result, {"x-request-id": requestId});
+      }
       if (route.unwrapResponse) {
         return jsonResponse({body: result, requestId, status: route.status});
       }

@@ -95,6 +95,16 @@ export {
   type RouteTable,
 } from "./http/defineRoutes";
 export {type FetchPipelineOptions, resolveUser} from "./http/pipeline";
+export {
+  file,
+  type HandlerReply,
+  type MultipartBody,
+  multipart,
+  redirect,
+  reply,
+  stream,
+  type UploadedFile,
+} from "./http/reply";
 export {type FetchSource, toFetch} from "./http/toFetch";
 export * from "./httpClient";
 export * from "./logger";

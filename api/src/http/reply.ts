@@ -1,0 +1,348 @@
+import type {Request as ExpressRequest, Response as ExpressResponse} from "express";
+import {APIError} from "../errors";
+
+export type StreamFormat = "sse" | "ndjson";
+
+const REPLY_BRAND = Symbol.for("terreno.http.reply");
+const MULTIPART_BRAND = Symbol.for("terreno.http.multipart");
+
+interface ReplyBase {
+  [REPLY_BRAND]: true;
+}
+
+export interface JsonReply extends ReplyBase {
+  body: unknown;
+  headers: Record<string, string>;
+  kind: "json";
+  status: number;
+}
+
+export interface StreamReply extends ReplyBase {
+  format: StreamFormat;
+  iterable: AsyncIterable<unknown>;
+  kind: "stream";
+}
+
+export interface RedirectReply extends ReplyBase {
+  kind: "redirect";
+  status: number;
+  url: string;
+}
+
+export interface FileReply extends ReplyBase {
+  body: Uint8Array | string;
+  contentType: string;
+  filename: string;
+  kind: "file";
+}
+
+export type HandlerReply = JsonReply | StreamReply | RedirectReply | FileReply;
+
+/** A body spec: the route reads a `multipart/form-data` request into `ctx.files`. */
+export interface MultipartBody {
+  [MULTIPART_BRAND]: true;
+  maxBytes: number;
+}
+
+export interface UploadedFile {
+  /** The form field name. */
+  field: string;
+  file: File;
+  name: string;
+  size: number;
+  type: string;
+}
+
+export interface ParsedMultipart {
+  fields: Record<string, string>;
+  files: UploadedFile[];
+}
+
+/** Sends `body` as JSON with an explicit status and headers. */
+export const reply = (
+  status: number,
+  body?: unknown,
+  headers: Record<string, string> = {}
+): JsonReply => ({[REPLY_BRAND]: true, body, headers, kind: "json", status});
+
+/** Streams each yielded value as a Server-Sent Events frame or an NDJSON line. */
+export const stream = (
+  iterable: AsyncIterable<unknown>,
+  {format}: {format: StreamFormat}
+): StreamReply => ({[REPLY_BRAND]: true, format, iterable, kind: "stream"});
+
+export const redirect = (url: string, status = 302): RedirectReply => ({
+  [REPLY_BRAND]: true,
+  kind: "redirect",
+  status,
+  url,
+});
+
+export const file = ({
+  body,
+  contentType,
+  filename,
+}: {
+  body: Uint8Array | string;
+  contentType: string;
+  filename: string;
+}): FileReply => ({[REPLY_BRAND]: true, body, contentType, filename, kind: "file"});
+
+export const multipart = ({maxBytes}: {maxBytes: number}): MultipartBody => ({
+  [MULTIPART_BRAND]: true,
+  maxBytes,
+});
+
+export const isReply = (value: unknown): value is HandlerReply => {
+  return typeof value === "object" && value !== null && REPLY_BRAND in value;
+};
+
+export const isMultipartBody = (value: unknown): value is MultipartBody => {
+  return typeof value === "object" && value !== null && MULTIPART_BRAND in value;
+};
+
+const payloadTooLarge = (maxBytes: number): APIError =>
+  new APIError({
+    code: "payload-too-large",
+    detail: `The upload is larger than ${maxBytes} bytes`,
+    status: 413,
+    title: "Upload too large",
+  });
+
+const frame = (format: StreamFormat, value: unknown): string => {
+  const json = JSON.stringify(value);
+  return format === "sse" ? `data: ${json}\n\n` : `${json}\n`;
+};
+
+const streamContentType = (format: StreamFormat): string =>
+  format === "sse" ? "text/event-stream" : "application/x-ndjson";
+
+const contentDisposition = (filename: string): string => {
+  const safe = filename.replace(/["\\\r\n]/g, "_");
+  return `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+};
+
+/** Renders a handler reply as a standard `Response`. */
+export const replyToResponse = (
+  value: HandlerReply,
+  baseHeaders: Record<string, string>
+): Response => {
+  switch (value.kind) {
+    case "json": {
+      const headers = {...baseHeaders, ...value.headers};
+      if (value.body === undefined) {
+        return new Response(null, {headers, status: value.status});
+      }
+      return new Response(JSON.stringify(value.body), {
+        headers: {"content-type": "application/json", ...headers},
+        status: value.status,
+      });
+    }
+    case "redirect":
+      return new Response(null, {
+        headers: {...baseHeaders, location: value.url},
+        status: value.status,
+      });
+    case "file":
+      return new Response(value.body as unknown as ArrayBuffer, {
+        headers: {
+          ...baseHeaders,
+          "content-disposition": contentDisposition(value.filename),
+          "content-type": value.contentType,
+        },
+        status: 200,
+      });
+    case "stream": {
+      const iterator = value.iterable[Symbol.asyncIterator]();
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        // A client disconnect cancels the stream; tell the generator to stop.
+        cancel: async () => {
+          await iterator.return?.();
+        },
+        pull: async (controller) => {
+          try {
+            const next = await iterator.next();
+            if (next.done) {
+              controller.close();
+              return;
+            }
+            controller.enqueue(encoder.encode(frame(value.format, next.value)));
+          } catch (error) {
+            controller.error(error);
+          }
+        },
+      });
+      return new Response(body, {
+        headers: {
+          ...baseHeaders,
+          "cache-control": "no-cache",
+          "content-type": streamContentType(value.format),
+        },
+        status: 200,
+      });
+    }
+  }
+};
+
+/** Writes a handler reply to an Express response. */
+export const sendReplyToExpress = async (
+  value: HandlerReply,
+  res: ExpressResponse
+): Promise<void> => {
+  switch (value.kind) {
+    case "json":
+      res.set(value.headers);
+      if (value.body === undefined) {
+        res.status(value.status).end();
+        return;
+      }
+      res.status(value.status).json(value.body);
+      return;
+    case "redirect":
+      res.redirect(value.status, value.url);
+      return;
+    case "file":
+      res.status(200);
+      res.set({
+        "content-disposition": contentDisposition(value.filename),
+        "content-type": value.contentType,
+      });
+      res.end(typeof value.body === "string" ? value.body : Buffer.from(value.body));
+      return;
+    case "stream": {
+      const iterator = value.iterable[Symbol.asyncIterator]();
+      let isClosed = false;
+      // A client disconnect before the stream ends tells the generator to stop.
+      res.on("close", () => {
+        if (!res.writableFinished) {
+          isClosed = true;
+          void iterator.return?.();
+        }
+      });
+      res.status(200);
+      res.set({
+        "cache-control": "no-cache",
+        "content-type": streamContentType(value.format),
+      });
+      res.flushHeaders();
+      while (!isClosed) {
+        const next = await iterator.next();
+        if (next.done || isClosed) {
+          break;
+        }
+        res.write(frame(value.format, next.value));
+      }
+      if (!isClosed) {
+        res.end();
+      }
+    }
+  }
+};
+
+const readLimited = async ({
+  maxBytes,
+  stream: source,
+}: {
+  maxBytes: number;
+  stream: ReadableStream<Uint8Array> | null;
+}): Promise<Uint8Array> => {
+  if (!source) {
+    return new Uint8Array();
+  }
+  const reader = source.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) {
+      break;
+    }
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw payloadTooLarge(maxBytes);
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+};
+
+/**
+ * Reads a `multipart/form-data` request. Rejects a non-multipart content type with 400 and a
+ * body over `maxBytes` with 413, before parsing the form.
+ */
+export const parseMultipartRequest = async ({
+  maxBytes,
+  request,
+}: {
+  maxBytes: number;
+  request: Request;
+}): Promise<ParsedMultipart> => {
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().startsWith("multipart/form-data")) {
+    throw new APIError({
+      code: "multipart-required",
+      detail: "Send the body as multipart/form-data",
+      status: 400,
+      title: "Expected a multipart upload",
+    });
+  }
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw payloadTooLarge(maxBytes);
+  }
+  const bytes = await readLimited({maxBytes, stream: request.body});
+  let form: Awaited<ReturnType<Response["formData"]>>;
+  try {
+    form = await new Response(bytes as unknown as ArrayBuffer, {
+      headers: {"content-type": contentType},
+    }).formData();
+  } catch (error) {
+    throw new APIError({
+      cause: error,
+      code: "multipart-invalid",
+      status: 400,
+      title: "Malformed multipart body",
+    });
+  }
+  const fields: Record<string, string> = {};
+  const files: UploadedFile[] = [];
+  form.forEach((entry, field) => {
+    if (typeof entry === "string") {
+      fields[field] = entry;
+      return;
+    }
+    files.push({field, file: entry, name: entry.name, size: entry.size, type: entry.type});
+  });
+  return {fields, files};
+};
+
+/** Adapts an Express request to a web `Request` so the multipart parser can read it. */
+export const expressToWebRequest = (req: ExpressRequest): Request => {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (typeof value === "string") {
+      headers.set(key, value);
+    }
+  }
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      req.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
+      req.on("end", () => controller.close());
+      req.on("error", (error) => controller.error(error));
+    },
+  });
+  return new Request("http://localhost/", {
+    body,
+    duplex: "half",
+    headers,
+    method: "POST",
+  } as RequestInit);
+};

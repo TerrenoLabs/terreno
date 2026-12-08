@@ -13,6 +13,15 @@ import {
   type FetchTransport,
 } from "./http/context";
 import type {RouteDef, RouteInput} from "./http/defineRoutes";
+import {
+  expressToWebRequest,
+  isMultipartBody,
+  isReply,
+  type MultipartBody,
+  parseMultipartRequest,
+  sendReplyToExpress,
+  type UploadedFile,
+} from "./http/reply";
 import {flattenZodFieldErrors} from "./http/zodErrors";
 import {defaultOpenApiErrorResponses} from "./openApi";
 import {checkPermissions, type PermissionMethod} from "./permissions";
@@ -32,6 +41,8 @@ export interface ActionContext<TDoc, TBody, TQuery> {
   body: TBody;
   query: TQuery;
   doc: TDoc;
+  /** Uploaded files, for an action whose `body` is `multipart()`. */
+  files?: UploadedFile[];
 }
 
 /** Exposes an action as an MCP tool on `/mcp`. */
@@ -56,7 +67,7 @@ export interface BaseActionConfig<TBody, TQuery, TResponse> {
   allowAnonymous?: boolean;
   permissions?: PermissionMethod<unknown>[];
   access?: {resource: string; action: string};
-  body?: ZodSchema<TBody>;
+  body?: ZodSchema<TBody> | MultipartBody;
   query?: ZodSchema<TQuery>;
   response?: ZodSchema<TResponse>;
   summary?: string;
@@ -218,7 +229,7 @@ export const validateActionInput = <TBody, TQuery>({
   query: unknown;
 }): {body: TBody | undefined; query: TQuery | undefined} => {
   let body: TBody | undefined;
-  if (action.body) {
+  if (action.body && !isMultipartBody(action.body)) {
     const parsedBody = action.body.safeParse(rawBody);
     if (!parsedBody.success) {
       throw new ValidationError({
@@ -381,7 +392,14 @@ export const createActionOpenApiMiddleware = <T>({
     tags: [tag],
   };
 
-  if (action.body) {
+  if (isMultipartBody(action.body)) {
+    operation.requestBody = {
+      content: {
+        "multipart/form-data": {schema: {type: "object"}},
+      },
+      required: true,
+    };
+  } else if (action.body) {
     operation.requestBody = {
       content: {
         "application/json": {
@@ -464,7 +482,7 @@ const validateActionMCPConfig = (
   }
   const inputField = config.method === "GET" ? "query" : "body";
   const inputSchema = config.method === "GET" ? config.query : config.body;
-  if (!inputSchema) {
+  if (!inputSchema || isMultipartBody(inputSchema)) {
     return;
   }
   const shape = zodObjectShape(inputSchema);
@@ -582,12 +600,22 @@ const buildActionMiddleware = <T>(
       : null;
 
   const validateAndRun = asyncHandler(async (req: Request, res: Response) => {
+    const multipartBody = isMultipartBody(action.body)
+      ? await parseMultipartRequest({
+          maxBytes: action.body.maxBytes,
+          request: expressToWebRequest(req),
+        })
+      : undefined;
+    if (multipartBody) {
+      req.body = multipartBody.fields;
+    }
     const {body, query} = validateActionRequest({action, req});
     const doc = scope === "instance" ? (req as Request & {obj?: T}).obj : undefined;
 
     const ctx = {
       body,
       doc,
+      files: multipartBody?.files ?? [],
       query,
       req,
       res,
@@ -603,6 +631,10 @@ const buildActionMiddleware = <T>(
             ctx as Omit<ActionContext<never, unknown, unknown>, "doc">
           );
 
+    if (isReply(result)) {
+      await sendReplyToExpress(result, res);
+      return;
+    }
     wrapActionResponse(result, action, res);
   });
 
@@ -663,6 +695,8 @@ export const registerActionRoutes = <T>(
 
 export interface DirectActionInput {
   body?: unknown;
+  /** Uploaded files for a multipart action, already parsed by the transport. */
+  files?: UploadedFile[];
   /** Instance actions: the document to act on. Loaded from `id` when omitted. */
   doc?: unknown;
   id?: string;
@@ -737,7 +771,15 @@ export const runActionDirect = async <T>({
     }
   }
   const {body, query} = validateActionInput({action, body: req.body, query: req.query});
-  const ctx = {body, doc, query, req, res: createRawUnavailableResponse(), user: input.user};
+  const ctx = {
+    body,
+    doc,
+    files: input.files ?? [],
+    query,
+    req,
+    res: createRawUnavailableResponse(),
+    user: input.user,
+  };
   if (scope === "instance") {
     return (action as InstanceActionConfig<T, unknown, unknown, unknown>).handler(
       ctx as ActionContext<T, unknown, unknown>
@@ -793,6 +835,7 @@ export const buildActionRouteDefs = <T>(
         runActionDirect({
           input: {
             body: input.body,
+            files: input.files,
             id: input.params.id,
             query: input.query,
             transport: "fetch",
@@ -803,6 +846,7 @@ export const buildActionRouteDefs = <T>(
           registered,
         }),
       method: config.method,
+      multipart: isMultipartBody(config.body) ? {maxBytes: config.body.maxBytes} : undefined,
       path: scope === "instance" ? `${prefix}/:id/${name}` : `${prefix}/${name}`,
       status: config.status ?? 200,
       unwrapResponse: Boolean(config.unwrapResponse),

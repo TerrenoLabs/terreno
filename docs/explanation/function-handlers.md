@@ -26,3 +26,21 @@ a direct call in a test, or (later) Express and Workers.
 - **`res`.** Handlers that destructure `{req, res}` keep working on Express. Under `toFetch`
   and direct calls, `req` is a plain object and `res` throws `raw-unavailable` when touched.
   Return a value instead of writing to `res`.
+
+## Replies (T3)
+
+A handler returns a value, or a reply helper from `@terreno/api` for anything that is not
+plain `{data}` JSON. Both the fetch core and the Express action adapter render them.
+
+- `reply(status, body?, headers?)` sends JSON with an explicit status and headers.
+- `redirect(url, status = 302)` sends a `Location` redirect.
+- `file({body, contentType, filename})` sends a download with `Content-Disposition`.
+- `stream(asyncIterable, {format: "sse" | "ndjson"})` writes one frame per yielded value.
+  SSE frames are `data: <json>\n\n` (`text/event-stream`); NDJSON lines are `<json>\n`
+  (`application/x-ndjson`). A client disconnect calls `return()` on the iterator so the
+  generator can clean up.
+- `multipart({maxBytes})` as an action's `body` reads `multipart/form-data` into
+  `ctx.files` (`{field, file, name, size, type}`) and text fields into `body`. Uploads over
+  `maxBytes` fail with a 413 `payload-too-large` `APIError`.
+
+Not supported yet: replies and multipart on the MCP path.

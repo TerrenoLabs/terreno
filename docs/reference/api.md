@@ -296,6 +296,27 @@ When `GCP_TASKS_AUDIT_QUEUE`, `AUDIT_TASKS_URL`, `GCP_PROJECT`, `GCP_LOCATION`, 
 
 `modelRouter("/path", Model, options)` writes one catalog record per route path. MCP and sync surfaces read that record; TerrenoApp calls `replaceCollectionOptions` once when access control is injected. Test helpers `clearMCPRegistry` and `clearSyncRegistry` clear the entire catalog.
 
+## Handler replies
+
+Action handlers may return a reply helper instead of a value. Import from `@terreno/api`.
+
+| Helper | Result |
+| --- | --- |
+| `reply(status, body?, headers?)` | JSON body with explicit status and headers |
+| `redirect(url, status = 302)` | `Location` redirect |
+| `file({body, contentType, filename})` | Download with `Content-Disposition: attachment` |
+| `stream(iterable, {format})` | `"sse"`: `data: <json>\n\n` frames, `text/event-stream`. `"ndjson"`: one JSON line per value, `application/x-ndjson` |
+
+```typescript
+body: multipart({maxBytes: 5_000_000}),
+handler: async ({files, body}) => reply(201, {count: files.length}),
+```
+
+`multipart({maxBytes})` as an action `body` parses `multipart/form-data`: text fields land in
+`body`, uploaded files in `ctx.files` as `{field, file, name, size, type}`. A larger upload
+returns 413 with code `payload-too-large`. See
+[function handlers](../explanation/function-handlers.md).
+
 ## modelRouter actions
 
 Named GET/POST operations on a collection or document. Use these instead of `app.get` /

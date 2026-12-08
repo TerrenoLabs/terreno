@@ -236,6 +236,17 @@ new TerrenoApp({
 
 `mcpServiceTokens: true` is `{enabled: true}`. When enabled, TerrenoApp mounts the self-serve routes (passing its OpenAPI bundle) and sets `mcpServiceTokens` on MCP auth. Operator steps: [Connect an MCP client with a service token](../how-to/connect-mcp-service-token.md).
 
+### MCP server name
+
+```typescript
+new TerrenoApp({
+  userModel: User,
+  mcpServer: {name: "notes", title: "Notes"}, // title optional
+});
+```
+
+`mcpServer.name` and `mcpServer.title` are sent as `serverInfo` in the MCP `initialize` result. With `mcpOAuth` on, `title ?? name` is also served as RFC 9728 `resource_name` in the protected-resource metadata, so clients such as Claude.ai show it instead of a name guessed from the domain. Unset, `serverInfo.name` is `terreno-api-mcp` (`DEFAULT_MCP_SERVER_NAME`), there is no `title`, and the metadata has no `resource_name`. An empty `name` or `title` throws at boot.
+
 ### MCP request log and tool settings
 
 Both are opt-in and off by default.
@@ -692,7 +703,7 @@ Misconfiguration throws at boot: an issuer with a path, a non-URL `consentUrl`, 
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| GET | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | none | RFC 9728 metadata: `resource`, `authorization_servers`, `bearer_methods_supported`, `scopes_supported` |
+| GET | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | none | RFC 9728 metadata: `resource`, `authorization_servers`, `bearer_methods_supported`, `scopes_supported`, and `resource_name` when [`mcpServer`](#mcp-server-name) is set |
 | GET | `/.well-known/oauth-authorization-server` | none | RFC 8414 metadata: `issuer`, endpoints, `response_types_supported: ["code"]`, `grant_types_supported` (`authorization_code`, `refresh_token`, `client_credentials`), `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported` (`none`, `client_secret_basic`, `client_secret_post`) |
 | POST | `/oauth/register` | none | Unless `dynamicClientRegistration` is `false`. RFC 7591 dynamic client registration. Public clients only. 201 with `client_id`; `invalid_redirect_uri` for a redirect outside `allowedRedirectHosts`, plain http (except loopback), a blocked scheme, credentials or a fragment; 429 past the registration caps |
 | GET | `/oauth/authorize` | none | Validates `client_id`, `redirect_uri`, `response_type=code`, PKCE (`S256` only), `scope`, and `resource`, stores a pending request, and redirects to `consentUrl?request=<id>` (in builtin mode, to `${issuer}/oauth/consent/<id>`). An unknown or revoked client, or an unregistered redirect, is a 400 in place; other errors redirect with `error` and `state`. An allowlisted metadata-document `client_id` is fetched (no redirects, 5 s timeout, 16 KiB cap, cached 10 minutes after a success) and upserted as a public client (`tokenEndpointAuthMethod: "none"`, `McpOAuthClient.upsertFromMetadataDocument`); a document that can't be fetched or fails validation is a 400 in place, and a revoked one stays revoked. A loopback redirect (`localhost`, `127.0.0.1`, `[::1]`) matches a registered URI with the same scheme, host, path, and query on any port (RFC 8252 §7.3). PKCE `S256` is what stops another process on that host from exchanging a code delivered to a different port. The pending request stores the redirect the client sent, so the code returns to that port. Those three hosts do not match each other. Every other redirect must match the registered string exactly |

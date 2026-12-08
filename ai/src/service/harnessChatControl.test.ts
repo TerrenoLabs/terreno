@@ -349,6 +349,63 @@ const endsInterrupted = (frames: Frame[], historyId: string): void => {
   expect(frames.at(-1)).toMatchObject({done: true, historyId});
 };
 
+/**
+ * A mock model for Send now retries: each of its first two calls streams `PARTIAL` and holds
+ * until its gate opens (finishing with "ld") or the call is aborted (erroring like a provider).
+ */
+const createGatedModel = () => {
+  // Every model call streams a partial reply and holds until its gate opens or it is aborted.
+  const gates = [deferred(), deferred()];
+  const streaming = [deferred(), deferred()];
+  for (const gate of gates) {
+    releases.push(gate);
+  }
+  const model = createScriptedModel({steps: []});
+  let calls = 0;
+  model.doStream.mockImplementation((async (options: ModelCallOptions) => {
+    const index = calls;
+    calls += 1;
+    const gate = gates[index];
+    const signal = (options as {abortSignal?: AbortSignal}).abortSignal;
+    return {
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({type: "stream-start", warnings: []});
+          controller.enqueue({id: "text-1", type: "text-start"});
+          controller.enqueue({delta: PARTIAL, id: "text-1", type: "text-delta"});
+          streaming[index]?.resolve();
+          let isSettled = false;
+          const finish = (): void => {
+            if (isSettled) {
+              return;
+            }
+            isSettled = true;
+            controller.enqueue({delta: "ld", id: "text-1", type: "text-delta"});
+            controller.enqueue({id: "text-1", type: "text-end"});
+            controller.enqueue({finishReason: "stop", type: "finish", usage: USAGE});
+            controller.close();
+          };
+          signal?.addEventListener("abort", () => {
+            if (isSettled) {
+              return;
+            }
+            isSettled = true;
+            const error = new Error("The operation was aborted");
+            error.name = "AbortError";
+            controller.error(error);
+          });
+          if (!gate) {
+            finish();
+            return;
+          }
+          void gate.promise.then(finish);
+        },
+      }),
+    };
+  }) as never);
+  return {gates, model, streaming};
+};
+
 const promptText = (call: ModelCallOptions): string => JSON.stringify(call.prompt);
 
 describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () => {
@@ -417,55 +474,7 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
   });
 
   it("lets a repeated Send now with the same request id join the turn it started instead of aborting it", async () => {
-    // Every model call streams a partial reply and holds until its gate opens or it is aborted.
-    const gates = [deferred(), deferred()];
-    const streaming = [deferred(), deferred()];
-    for (const gate of gates) {
-      releases.push(gate);
-    }
-    const model = createScriptedModel({steps: []});
-    let calls = 0;
-    model.doStream.mockImplementation((async (options: ModelCallOptions) => {
-      const index = calls;
-      calls += 1;
-      const gate = gates[index];
-      const signal = (options as {abortSignal?: AbortSignal}).abortSignal;
-      return {
-        stream: new ReadableStream({
-          start(controller) {
-            controller.enqueue({type: "stream-start", warnings: []});
-            controller.enqueue({id: "text-1", type: "text-start"});
-            controller.enqueue({delta: PARTIAL, id: "text-1", type: "text-delta"});
-            streaming[index]?.resolve();
-            let isSettled = false;
-            const finish = (): void => {
-              if (isSettled) {
-                return;
-              }
-              isSettled = true;
-              controller.enqueue({delta: "ld", id: "text-1", type: "text-delta"});
-              controller.enqueue({id: "text-1", type: "text-end"});
-              controller.enqueue({finishReason: "stop", type: "finish", usage: USAGE});
-              controller.close();
-            };
-            signal?.addEventListener("abort", () => {
-              if (isSettled) {
-                return;
-              }
-              isSettled = true;
-              const error = new Error("The operation was aborted");
-              error.name = "AbortError";
-              controller.error(error);
-            });
-            if (!gate) {
-              finish();
-              return;
-            }
-            void gate.promise.then(finish);
-          },
-        }),
-      };
-    }) as never);
+    const {gates, model, streaming} = createGatedModel();
     const harness = await openHarness(model);
     const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
     const first = readLive(agent.post("/gpt/prompt").send({prompt: FIRST_PROMPT}));
@@ -495,6 +504,52 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       {status: "complete", text: `${PARTIAL}ld`},
     ]);
     expect(model.doStream.mock.calls).toHaveLength(2);
+  });
+
+  it("lets the hook resend a Send now whose response it lost and finish the turn that Send now started", async () => {
+    const {gates, model, streaming} = createGatedModel();
+    const harness = await openHarness(model);
+    const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+    const first = readLive(agent.post("/gpt/prompt").send({prompt: FIRST_PROMPT}));
+    await streaming[0].promise;
+    const historyId = await waitUntil(() => first.historyId ?? false, "turn A started");
+
+    // The request the conversation hook sends for Send now: the view header, its own request id
+    // and interrupt: true.
+    const sendNow = (): supertest.Test =>
+      agent
+        .post("/gpt/prompt")
+        .set("x-terreno-chat-view", "1")
+        .set("x-request-id", "send-now-lost")
+        .send({historyId, interrupt: true, prompt: SECOND_PROMPT});
+    const lostRequest = sendNow();
+    const lost = readLive(lostRequest);
+    const lostResult = lost.result.catch(() => undefined);
+    await streaming[1].promise;
+    // The connection drops before the client reads a frame, so the hook sends the same request
+    // again.
+    lostRequest.abort();
+    await lostResult;
+    const resent = readLive(sendNow());
+    await waitUntil(() => resent.frames.length > 0, "the resent request answered");
+    gates[1].resolve();
+    const resentResult = await resent.result;
+
+    expect(resentResult.status).toBe(200);
+    expect(resentResult.frames.at(-1)).toMatchObject({done: true, historyId});
+    expect(keysOf(resentResult.frames)).not.toContain("interrupted");
+    expect(keysOf(resentResult.frames)).not.toContain("error");
+    // Turn A was stopped once, by the first Send now; the turn it started ran to its end.
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: `${PARTIAL}ld`},
+    ]);
+    expect(model.doStream.mock.calls).toHaveLength(2);
+    const turns = await registerHarnessTask()
+      .find({requestId: {$regex: "send-now-lost"}})
+      .lean();
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.status).toBe("completed");
   });
 
   it("gives an open tool call of the interrupted turn a cancelled result", async () => {

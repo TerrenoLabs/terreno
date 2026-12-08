@@ -569,7 +569,7 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   and its stream attaches to its own turn when that turn starts. A prompt with attachments
   cannot queue and answers `409` instead; a queued prompt also carries no prompt-registry
   versions or trace fields.
-- `POST /gpt/histories/:id/abort` (owner only; body `{reason?, scope?: "foreground" | "all"}`,
+- `POST /gpt/histories/:id/abort` (owner or admin; body `{reason?, scope?: "foreground" | "all"}`,
   default `foreground`) stops the active turn. `all` also aborts every background task the
   conversation owns. The turn's stream ends `{interrupted: true}`, `{done}`; the response is
   `{aborted: {foreground, background}}`. A conversation with nothing running answers `409`

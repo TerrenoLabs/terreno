@@ -548,11 +548,12 @@ const abortActions = ({
         }
         const {reason, scope} = body as z.infer<typeof abortRequestSchema>;
         // An inconsistent link must never stop, or project onto this history, another chat's turn.
+        // The conversation is compared with the history's owner, so an admin may stop it too.
         if (
           !(await conversationBelongsTo({
             conversationId,
             historyId: doc._id,
-            userId: userIdOf(req),
+            userId: doc.get("userId") as mongoose.Types.ObjectId | undefined,
           }))
         ) {
           throw new APIError({status: 404, title: "Conversation not found"});

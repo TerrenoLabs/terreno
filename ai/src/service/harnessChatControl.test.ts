@@ -696,6 +696,20 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       endsInterrupted(firstResult.frames, historyId);
     });
 
+    it("lets an admin abort another user's running turn", async () => {
+      const {app, agent, arrived, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const admin = await authAsUser(app, "admin");
+
+      const aborted = await admin.post(`/gpt/histories/${historyId}/abort`).send({});
+      release.resolve();
+      const firstResult = await first;
+
+      expect(aborted.status).toBe(200);
+      endsInterrupted(firstResult.frames, historyId);
+      expect(await assistantRows(historyId)).toEqual([{status: "interrupted", text: PARTIAL}]);
+    });
+
     it("rejects an unknown scope with 400", async () => {
       const {agent, arrived, release} = await setup();
       const {first, historyId} = await startTurnA(agent, arrived);

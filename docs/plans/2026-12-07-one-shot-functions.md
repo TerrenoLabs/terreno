@@ -590,7 +590,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: none beyond the example code
   - Skills: terreno-backend-api, model-router-actions
 
-- [ ] **T15** — Error code catalog with hints and docs links
+- [x] **T15** — Error code catalog with hints and docs links
   - Depends on: T1
   - Files: api/src/errorCatalog.ts, api/src/errorCatalog.test.ts, api/src/errors.ts,
     api/src/errors.test.ts, scripts/generateErrorDocs.ts, docs/reference/errors.md,

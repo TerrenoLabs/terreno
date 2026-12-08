@@ -1979,6 +1979,12 @@ See [Schema metadata explanation](../explanation/schema-metadata.md).
 
 ## Middleware
 
+### Error codes
+
+A `code` that is a key of the error catalog (`api/src/errorCatalog.ts`) fills the default `status` and `title`, adds `links.about` (the entry in [errors.md](errors.md)), and sets `meta.hint`. An explicit `status`, `title`, or `hint` wins. Any other `code` serializes unchanged. `catalogCode()` autocompletes the keys.
+
+`meta.hint` is sent when `NODE_ENV !== "production"` or `TerrenoApp({exposeErrorHints: true})`. `code` and `links.about` are always sent, and the server log line always carries the hint. Regenerate the reference with `bun run docs:errors`; `bun run check:error-catalog` fails when it is stale.
+
 ### Error middleware
 
 `TerrenoApp` ends the app with `apiUnauthorizedMiddleware`, `apiErrorMiddleware`,

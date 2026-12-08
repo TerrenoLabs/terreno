@@ -32,6 +32,7 @@ import {
   apiErrorMiddleware,
   apiFallthroughErrorMiddleware,
   apiUnauthorizedMiddleware,
+  setExposeErrorHints,
 } from "./errors";
 import {type AddRoutes, type AuthOptions, logRequests} from "./expressServer";
 import {addGitHubAuthRoutes, type GitHubAuthOptions, setupGitHubAuth} from "./githubAuth";
@@ -165,6 +166,11 @@ export interface TerrenoAppOptions {
    * traffic keys by client IP. See [Rate limiting](../how-to/rate-limiting.md).
    */
   rateLimit?: RateLimitOptions | false;
+  /**
+   * Include `meta.hint` in error response bodies in production. Outside production hints are
+   * always sent. `code`, `links.about`, and `requestId` are always sent.
+   */
+  exposeErrorHints?: boolean;
   /**
    * Opt-in personal MCP service tokens. `true` is `{enabled: true}`. When enabled,
    * mounts `/mcp/service-tokens` and accepts `Authorization: Bearer mcp_…` on `/mcp`.
@@ -685,6 +691,7 @@ export class TerrenoApp {
 
     // Error middleware
     app.use(apiUnauthorizedMiddleware);
+    setExposeErrorHints(this.options.exposeErrorHints === true);
     app.use(apiErrorMiddleware);
 
     app.use(apiFallthroughErrorMiddleware);

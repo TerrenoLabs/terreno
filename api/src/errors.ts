@@ -3,6 +3,7 @@ import * as Sentry from "@sentry/bun";
 import type {NextFunction, Request, Response} from "express";
 import mongoose, {Schema} from "mongoose";
 
+import {catalogDocsUrl, getCatalogEntry} from "./errorCatalog";
 import {logger} from "./logger";
 
 // Maps common HTTP statuses to a standard Error name so external tools (Sentry, log explorers)
@@ -68,6 +69,10 @@ export interface APIErrorOptions {
   // An application-specific error code, expressed as a string value (kebab-case recommended).
   // Also drives the standard `Error.name` (e.g. "update-admin-error" -> "UpdateAdminError").
   code?: string;
+
+  // What to change to fix this error. Overrides the catalog hint for a catalog `code`. Sent in
+  // `meta.hint` outside production (or with `exposeErrorHints`); always in the server log line.
+  hint?: string;
 
   // A human-readable explanation specific to this occurrence of the problem. Like title,
   // this field’s value can be localized. Unlike title, it is NOT folded into `Error.message`.
@@ -150,6 +155,8 @@ export class APIError extends Error {
 
   code: string | undefined;
 
+  hint: string | undefined;
+
   detail: string | undefined;
 
   source:
@@ -167,14 +174,19 @@ export class APIError extends Error {
   constructor(options: APIErrorOptions) {
     const cause = options.cause ?? options.error;
     // message is exactly the stable title; detail and cause stacks are separate fields.
-    super(options.title, cause === undefined ? undefined : {cause});
+    super(
+      options.title ?? getCatalogEntry(options.code)?.title ?? "",
+      cause === undefined ? undefined : {cause}
+    );
     // The package compiles to ES5, where extending built-ins loses the prototype chain (the
     // original reason isAPIError checked `name` instead of using `instanceof`). Repair it so
     // getters, methods, and instanceof work on compiled output too.
     Object.setPrototypeOf(this, new.target.prototype);
 
-    this.status = normalizeStatus(options.status);
+    const catalogEntry = getCatalogEntry(options.code);
+    this.status = normalizeStatus(options.status ?? catalogEntry?.status);
     this.code = options.code;
+    this.hint = options.hint ?? catalogEntry?.hint;
     // name precedence: subclass name (from new.target) > code > status-derived > "APIError".
     const subclassName =
       new.target !== APIError && new.target.name && new.target.name !== "APIError"
@@ -187,7 +199,9 @@ export class APIError extends Error {
       "APIError";
 
     this.id = options.id;
-    this.links = options.links;
+    this.links =
+      options.links ??
+      (catalogEntry && options.code ? {about: catalogDocsUrl(options.code)} : undefined);
     this.detail = options.detail;
     this.source = options.source;
     this.meta = options.meta ?? {};
@@ -380,7 +394,22 @@ export const getDisableExternalErrorTracking = (error: unknown): boolean | undef
 
 // Builds the client-facing JSONAPI body from any APIError-shaped error, including instances from
 // older/duplicate copies of @terreno/api that may not have toJSON.
-export const serializeAPIError = (error: APIError): APIErrorBody => {
+let exposeErrorHintsDefault = false;
+
+/** Set by `TerrenoApp({exposeErrorHints})` so production responses can carry `meta.hint`. */
+export const setExposeErrorHints = (value: boolean): void => {
+  exposeErrorHintsDefault = value;
+};
+
+export interface SerializeAPIErrorOptions {
+  // Include `meta.hint` even when NODE_ENV is production.
+  exposeErrorHints?: boolean;
+}
+
+export const serializeAPIError = (
+  error: APIError,
+  options?: SerializeAPIErrorOptions
+): APIErrorBody => {
   const indexable = error as unknown as Record<string, unknown>;
   // Prefer an explicit title property for legacy/duplicate-package instances whose message was
   // polluted with detail/cause stacks but still carry a clean title field.
@@ -405,6 +434,11 @@ export const serializeAPIError = (error: APIError): APIErrorBody => {
     if (value) {
       body[key] = value;
     }
+  }
+  const showHint =
+    options?.exposeErrorHints ?? (exposeErrorHintsDefault || process.env.NODE_ENV !== "production");
+  if (typeof indexable.hint === "string" && indexable.hint && showHint) {
+    body.meta = {...(body.meta as object | undefined), hint: indexable.hint};
   }
   if (indexable.disableExternalErrorTracking === true) {
     body.disableExternalErrorTracking = true;
@@ -569,7 +603,7 @@ export const logAndCaptureAPIError = (err: APIError): void => {
   const causeStack = cause instanceof Error && cause.stack ? `\n${cause.stack}` : "";
   const logMessage = `${err.name}(${err.status}): ${err.message}${
     err.detail ? ` — ${err.detail}` : ""
-  }${causeStack}`;
+  }${err.hint ? ` (hint: ${err.hint})` : ""}${causeStack}`;
   const logFn = err.status >= 500 ? logger.error.bind(logger) : logger.warn.bind(logger);
   if (err.disableExternalErrorTracking) {
     logFn(logMessage);

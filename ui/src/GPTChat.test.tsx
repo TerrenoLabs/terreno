@@ -1864,6 +1864,34 @@ blocks:
     });
   });
 
+  it("shows a plain-text reply as it streams, not a spinner", async () => {
+    const {findByText, queryByTestId} = renderChat({
+      currentMessages: [
+        {content: "Hi", role: "user"},
+        {content: "Thinking", id: "m1", role: "assistant"},
+      ],
+      isStreaming: true,
+      uiBlocks: true,
+    });
+    assert.isOk(await findByText("Thinking"));
+    assert.isNull(queryByTestId("gpt-blocks-pending"));
+  });
+
+  it("waits with a spinner while a reply could still become a block document", () => {
+    for (const content of ["v", "v: 1\nbl", "``", "```yaml\nv: 1"]) {
+      const {getByTestId, unmount} = renderChat({
+        currentMessages: [
+          {content: "Hi", role: "user"},
+          {content, id: "m1", role: "assistant"},
+        ],
+        isStreaming: true,
+        uiBlocks: true,
+      });
+      assert.isOk(getByTestId("gpt-blocks-pending"), content);
+      unmount();
+    }
+  });
+
   it("keeps a finished reply intact while the next turn is still sending", () => {
     const finished = `v: 1
 blocks:

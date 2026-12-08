@@ -851,6 +851,21 @@ const documentFromPartial = (partial: ReturnType<typeof parseBlocksPartial>): Bl
   return doc;
 };
 
+/** Starts a block document can have: its `v` key, a markdown fence, or a YAML marker. */
+const DOCUMENT_STARTS = ["v:", "```", "---"];
+
+/**
+ * Whether a reply still streaming can turn out to be a block document. One that cannot (a
+ * plain-text reply) is shown as text while it streams, as it is once it finishes.
+ */
+const canBecomeDocument = (content: string): boolean => {
+  const start = content.trimStart();
+  return (
+    start === "" ||
+    DOCUMENT_STARTS.some((prefix) => prefix.startsWith(start) || start.startsWith(prefix))
+  );
+};
+
 const AssistantBlocks = ({
   allowHtml,
   content,
@@ -876,6 +891,14 @@ const AssistantBlocks = ({
   resolveDataset?: BlocksViewProps["resolveDataset"];
   resolveImage?: BlocksViewProps["resolveImage"];
 }): React.ReactElement => {
+  if (isPartial && !canBecomeDocument(content)) {
+    // The same markdown a finished plain-text reply falls back to.
+    return (
+      <Box testID={`gpt-blocks-${messageId}`}>
+        <MarkdownView>{content}</MarkdownView>
+      </Box>
+    );
+  }
   if (isPartial) {
     const partial = parseBlocksPartial(content);
     return (

@@ -28,10 +28,69 @@ test.describe("AI chat on the durable engine", () => {
     await page.getByTestId("gpt-input").waitFor({state: "visible"});
   });
 
-  // The example chat renders replies as blocks, which shows a spinner (not the partial text)
-  // until the reply is whole, so a reply in flight is told by the Send button turning to Queue.
+  // A reply in flight turns the Send button to Queue.
   const expectReplyInFlight = async (page: Page): Promise<void> => {
     await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Queue");
+  };
+
+  // The slow reply's partial text, shown while the reply is still streaming: "Thinking" is on
+  // screen, its ending is not, and the reply is still in flight.
+  const expectPartialSlowReply = async (page: Page): Promise<void> => {
+    const reply = page.locator('[data-testid^="gpt-blocks-"]').last();
+    await expect(reply).toContainText("Thinking");
+    await expect(reply).not.toContainText("done thinking");
+    await expectReplyInFlight(page);
+  };
+
+  /**
+   * Lets the test cut the live chat stream mid-reply. Going offline does not end a response
+   * Chromium is already reading, so the page wraps `/gpt/prompt` responses and fails the open one
+   * with a network error on `window.__cutChatStream()`, as a dropped connection does.
+   */
+  const installStreamCutter = async (page: Page): Promise<void> => {
+    await page.addInitScript(() => {
+      const holder = window as unknown as {__cutChatStream?: () => void};
+      const originalFetch = window.fetch.bind(window);
+      const cuttableFetch = async (
+        input: Parameters<typeof fetch>[0],
+        init?: Parameters<typeof fetch>[1]
+      ): Promise<Response> => {
+        const response = await originalFetch(input, init);
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (!url.includes("/gpt/prompt") || !response.body) {
+          return response;
+        }
+        const reader = response.body.getReader();
+        const body = new ReadableStream<Uint8Array>({
+          cancel: () => reader.cancel(),
+          pull: async (controller) => {
+            try {
+              const {done, value} = await reader.read();
+              if (done) {
+                controller.close();
+              } else {
+                controller.enqueue(value);
+              }
+            } catch {
+              // The stream was cut below.
+            }
+          },
+          start: (controller) => {
+            holder.__cutChatStream = (): void => {
+              controller.error(new TypeError("network error"));
+              void reader.cancel();
+            };
+          },
+        });
+        return new Response(body, {
+          headers: response.headers,
+          status: response.status,
+          statusText: response.statusText,
+        });
+      };
+      window.fetch = cuttableFetch as typeof fetch;
+    });
   };
 
   const send = async (page: Page, text: string): Promise<void> => {
@@ -104,8 +163,11 @@ test.describe("AI chat on the durable engine", () => {
   });
 
   test("reply continues after a dropped connection", async ({context, page}) => {
+    await installStreamCutter(page);
+    await page.reload();
+    await page.getByTestId("gpt-input").waitFor({state: "visible"});
     await send(page, "Write something slow");
-    await expectReplyInFlight(page);
+    await expectPartialSlowReply(page);
 
     // Cut the live stream and wait for the client's authenticated resume request, which is
     // what proves it reconnected instead of the original stream simply finishing.
@@ -115,6 +177,9 @@ test.describe("AI chat on the durable engine", () => {
     );
     await context.setOffline(true);
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+    await page.evaluate(() =>
+      (window as unknown as {__cutChatStream: () => void}).__cutChatStream()
+    );
     await context.setOffline(false);
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
     await resumed;
@@ -137,7 +202,7 @@ test.describe("AI chat on the durable engine", () => {
       await second.getByTestId("gpt-input").waitFor({state: "visible"});
 
       await send(page, "Write something slow");
-      await expectReplyInFlight(page);
+      await expectPartialSlowReply(page);
       const chatTestId = await page
         .getByTestId(/^gpt-history-[0-9a-f]{24}-clickable$/)
         .first()
@@ -145,7 +210,9 @@ test.describe("AI chat on the durable engine", () => {
       expect(chatTestId).toBeTruthy();
 
       await second.getByTestId(chatTestId as string).click();
-      await expectReplyInFlight(second);
+      // The second browser joins mid-reply and shows the same streaming text.
+      await expectPartialSlowReply(second);
+      await second.screenshot({path: test.info().outputPath("second-browser-mid-stream.png")});
 
       await expect(second.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});
       await expect(page.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});

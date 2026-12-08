@@ -20,7 +20,7 @@ import {
   type TerrenoVertexProvider,
   verifyVertexModelsEnabled,
 } from "@terreno/ai";
-import type {ModelRouterOptions, User} from "@terreno/api";
+import type {HookContext, ModelRouterOptions, User} from "@terreno/api";
 import {
   APIError,
   asyncHandler,
@@ -568,7 +568,7 @@ export const resolveImageModel = ({
   req,
 }: {
   modelId: string;
-  req: express.Request;
+  req: HookContext;
 }): LanguageModel | undefined => {
   const requestApiKey = req.header("x-ai-api-key");
   if (requestApiKey) {
@@ -585,7 +585,7 @@ export const resolveImageModel = ({
 const GENERATE_PDF_DESCRIPTION =
   "Generate a PDF document. ONLY use this tool when the user explicitly asks to create or generate a PDF file. Do NOT use for regular text questions. Use markdown-style formatting in content: # for main headings, ## for subheadings, - for bullet points, and blank lines between paragraphs.";
 
-const createPerRequestTools = (req: express.Request): Record<string, Tool> => {
+const createPerRequestTools = (req: HookContext): Record<string, Tool> => {
   const user = req.user as UserDocument | undefined;
   const tools: Record<string, Tool> = {
     ...getMCPTools(req.user as User | undefined),
@@ -800,7 +800,7 @@ export const addAiRoutes = (
     aiService: aiService ?? createDemoAgentService(),
     asks: {approvals: todoToolApprovals},
     createModelFn: createModelFromKey,
-    createRequestTools: createPerRequestTools as unknown as GptRouteOptions["createRequestTools"],
+    createRequestTools: createPerRequestTools,
     createServerModelFn: createServerModel,
     defaultSystemPrompt: configurationPromptGetter(AppConfiguration, "ai.systemPrompt"),
     ...(fileStorageService ? {fileStorageService} : {}),

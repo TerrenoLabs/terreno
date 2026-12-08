@@ -244,6 +244,7 @@ export const runBlocksSmoke = async ({
   try {
     const turn = await runBufferedChatTurn({
       body: {historyId: history._id.toString(), prompt},
+      ctx: turnRequest(user, {historyId: history._id.toString(), prompt}),
       options: {
         aiService,
         maxSteps: SMOKE_MAX_STEPS,
@@ -251,7 +252,6 @@ export const runBlocksSmoke = async ({
         tools: recordingFindPhotosTool(found) as never,
         uiBlocks,
       },
-      ctx: turnRequest(user, {historyId: history._id.toString(), prompt}),
     });
     reply = turn.text;
     if (turn.error) {

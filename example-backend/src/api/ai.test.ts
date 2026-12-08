@@ -1,14 +1,27 @@
-import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it} from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 import {createAuditEventModel} from "@terreno/api";
 import type express from "express";
 import mongoose from "mongoose";
 import supertest from "supertest";
 
 import {access} from "../access";
+import {startExampleHarness, stopExampleHarness} from "../harness/exampleHarness";
 import {User} from "../models/user";
 import {start} from "../server";
 import {seedBetterAuthUserInProcess} from "../utils/betterAuthUserSeed";
 import {resetVertexProviderForTests, resolveImageModel} from "./ai";
+
+// Each test seeds and signs in two users while the harness runner polls, which can pass 5s.
+setDefaultTimeout(30_000);
 
 const auditEvents = () => createAuditEventModel(mongoose.connection);
 
@@ -94,8 +107,17 @@ describe("example-backend AI wiring (default prompt, skills, image generation)",
   let admin: ReturnType<typeof supertest.agent>;
   let user: ReturnType<typeof supertest.agent>;
 
+  // Durable chat turns run on the harness runner, which the real server starts after it boots.
+  let harnessSignalHooks: Array<(...args: unknown[]) => void> = [];
+
   beforeAll(async () => {
     app = await start(true);
+    const before = new Set([...process.listeners("SIGTERM"), ...process.listeners("SIGINT")]);
+    await startExampleHarness();
+    // Only the hooks startExampleHarness added, so other suites' signal listeners stay.
+    harnessSignalHooks = [...process.listeners("SIGTERM"), ...process.listeners("SIGINT")].filter(
+      (listener) => !before.has(listener)
+    ) as Array<(...args: unknown[]) => void>;
   });
 
   beforeEach(async () => {
@@ -122,8 +144,13 @@ describe("example-backend AI wiring (default prompt, skills, image generation)",
     resetVertexProviderForTests();
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     globalThis.fetch = originalFetch;
+    for (const hook of harnessSignalHooks) {
+      process.removeListener("SIGTERM", hook);
+      process.removeListener("SIGINT", hook);
+    }
+    await stopExampleHarness();
   });
 
   it("puts the admin's default system prompt first in the next chat turn", async () => {

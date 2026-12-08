@@ -120,7 +120,13 @@ export {
   updateMCPRegistryOptions,
 } from "./mcp/registry";
 export {generateInputSchema, generateToolDescription} from "./mcp/schemaGenerator";
-export {type MCPServerOptions, mountMCPServer} from "./mcp/server";
+export {
+  DEFAULT_MCP_SERVER_NAME,
+  type MCPServerOptions,
+  type McpServerAppOption,
+  mountMCPServer,
+  resolveMcpServerOption,
+} from "./mcp/server";
 export {
   addMcpServiceTokenRoutes,
   createMcpServiceTokenRouter,

@@ -645,6 +645,138 @@ describe("useGptConversation", () => {
     });
   }, 8000);
 
+  it("replaces the reply so far with the whole reply an offset resume sends", async () => {
+    const first = openStream();
+    responses.push(
+      first,
+      fixedStream([
+        frame({replace: true, text: "Partial and the"}, 8),
+        frame({text: " rest"}, 9),
+        frame({done: true, historyId: "h1"}, 10),
+      ])
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "long"});
+    });
+    await act(async () => {
+      first.handle?.push(frame({historyId: "h1", started: true, streamId: "s1"}, 6));
+      first.handle?.push(frame({text: "Partial"}, 7));
+      first.handle?.close();
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+    // The whole reply replaces the text shown, so its opening is neither repeated nor lost.
+    expect(result.current.view?.messages.map((row) => row.text)).toEqual([
+      "long",
+      "Partial and the rest",
+    ]);
+    expect(result.current.error).toBeUndefined();
+  }, 8000);
+
+  it("replaces a stale view's reply with the whole reply an offset resume sends", async () => {
+    const stream = openStream();
+    responses.push(stream);
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "long"});
+    });
+    await act(async () => {
+      stream.handle?.push(
+        frame(
+          {
+            view: {
+              historyId: "h1",
+              messages: [{text: "long", type: "user"}],
+              queued: 0,
+              status: "busy",
+              streaming: {text: "Part", toolCalls: []},
+            },
+          },
+          1
+        )
+      );
+      stream.handle?.push(frame({replace: true, text: "Partial reply"}, 2));
+    });
+
+    await waitFor(() => expect(result.current.view?.streaming?.text).toBe("Partial reply"));
+  });
+
+  it("appends a turn's closing text frame to the text streamed before it", async () => {
+    responses.push(
+      fixedStream([
+        frame({historyId: "h1", started: true, streamId: "s1"}, 1),
+        frame({text: "Hel"}, 2),
+        // The closing frame carries only the rest of the finalized reply.
+        frame({text: "lo there"}, 3),
+        frame({done: true, historyId: "h1"}, 3),
+      ])
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      await result.current.send({prompt: "hi"});
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(result.current.view?.messages.map((row) => row.text)).toEqual(["hi", "Hello there"]);
+  });
+
+  it("appends a closing text frame after a view, then keeps the final view's reply once", async () => {
+    const stream = openStream();
+    responses.push(stream);
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "hi"});
+    });
+    await act(async () => {
+      stream.handle?.push(
+        frame(
+          {
+            view: {
+              historyId: "h1",
+              messages: [{text: "hi", type: "user"}],
+              queued: 0,
+              status: "busy",
+            },
+          },
+          1
+        )
+      );
+      stream.handle?.push(frame({text: "Hel"}, 2));
+      stream.handle?.push(frame({text: "lo there"}, 3));
+    });
+    await waitFor(() => expect(result.current.view?.streaming?.text).toBe("Hello there"));
+
+    await act(async () => {
+      stream.handle?.push(
+        frame(
+          {
+            view: {
+              historyId: "h1",
+              messages: [
+                {text: "hi", type: "user"},
+                {status: "complete", text: "Hello there", type: "assistant"},
+              ],
+              queued: 0,
+              status: "idle",
+            },
+          },
+          3
+        )
+      );
+      stream.handle?.push(frame({done: true, historyId: "h1"}, 3));
+      stream.handle?.close();
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(result.current.view?.streaming).toBeUndefined();
+    expect(result.current.view?.messages.map((row) => row.text)).toEqual(["hi", "Hello there"]);
+  });
+
   it("shows the saved reply when a legacy resume finds the reply already finished", async () => {
     const first = openStream();
     responses.push(

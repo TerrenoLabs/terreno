@@ -563,18 +563,21 @@ const generatePdfBytes = async ({
 };
 
 /**
- * The Nano Banana model for one chat turn: the request's `x-ai-api-key` (bring-your-own-key users
+ * The Nano Banana model for one chat turn: the chat's `x-ai-api-key` (bring-your-own-key users
  * keep image generation), else Vertex when the image model is allow-listed, else
  * `GEMINI_API_KEY`. `undefined` leaves `generate_image` out of the turn.
  */
 export const resolveImageModel = ({
+  apiKey,
   modelId,
   req,
 }: {
+  apiKey?: string;
   modelId: string;
-  req: express.Request;
+  req?: express.Request;
 }): LanguageModel | undefined => {
-  const requestApiKey = req.header("x-ai-api-key");
+  // A durable chat turn has no request; it passes the chat's held key instead.
+  const requestApiKey = apiKey ?? req?.header("x-ai-api-key");
   if (requestApiKey) {
     return createModelFromKey(requestApiKey, modelId);
   }

@@ -241,5 +241,14 @@ describe("example-backend AI wiring (default prompt, skills, image generation)",
       });
       expect(typeof model === "object" ? model.modelId : model).toBe("gemini-3-pro-image");
     });
+
+    it("uses the chat's held key on a durable turn, which has no request", () => {
+      process.env.GOOGLE_VERTEX_PROJECT = "test-project";
+      process.env.GOOGLE_VERTEX_ALLOWED_MODELS = "gemini-3.8-flash";
+      resetVertexProviderForTests();
+
+      const model = resolveImageModel({apiKey: "test-key", modelId: "gemini-3-pro-image"});
+      expect(typeof model === "object" ? model.modelId : model).toBe("gemini-3-pro-image");
+    });
   });
 });

@@ -4,14 +4,16 @@ import type mongoose from "mongoose";
 
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions} from "../types";
-import type {
-  HarnessFilePart,
-  HarnessModelInputLoader,
-  HarnessToolResultPart,
+import {
+  GPT_CHAT_AGENT_NAME,
+  type HarnessFilePart,
+  type HarnessModelInputLoader,
+  type HarnessToolResultPart,
 } from "../types/harness";
 import {askFilesModelOutput, decodeDataUrl, loadUpload, type ResolvedAskFile} from "./askFiles";
 import {askToolName} from "./asks";
 import {ownedUploadKeys} from "./chatTurn";
+import {IMAGE_OUTPUT_PROVIDER_OPTIONS, isImageOutputModel} from "./generateImageTool";
 import {unloadedAskUploadsNote} from "./prompts";
 
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
@@ -161,7 +163,8 @@ const loadAnsweredFiles = async ({
 /**
  * Loads what a chat turn's model request needs but the transcript only references: a stored
  * attachment by `gcsKey` (checked against the conversation's owner), and the files of a `files`
- * answer the running turn recorded. It runs on whichever instance runs the turn.
+ * answer the running turn recorded. It runs on whichever instance runs the turn. A chat request
+ * to an image-output model asks for image output, as on the in-request engine.
  */
 export const createChatModelInputLoader = (options: GptRouteOptions): HarnessModelInputLoader => ({
   loadFile: async ({conversation, part}) =>
@@ -178,4 +181,8 @@ export const createChatModelInputLoader = (options: GptRouteOptions): HarnessMod
       ownerId: conversation.userId,
       part,
     }),
+  providerOptions: ({conversation, modelId}) =>
+    conversation.agent?.name === GPT_CHAT_AGENT_NAME && isImageOutputModel(modelId)
+      ? IMAGE_OUTPUT_PROVIDER_OPTIONS
+      : undefined,
 });

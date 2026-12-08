@@ -15,6 +15,7 @@ import {
   framesOfEvent,
   type ReplayedFrame,
   replayTurn,
+  signFrames,
   type TurnEventPayload,
   type TurnFrameState,
 } from "./harnessTurnFrames";
@@ -284,7 +285,11 @@ export const streamHarnessResume = async ({
       // A client joining mid-turn gets the turn so far: its text, tool calls, results and media,
       // with each run of text in one frame.
       for (const {frame, seq} of coalesceText(known.frames)) {
-        writeFrame(res, frame, seq);
+        const [signed] = await signFrames({
+          fileStorageService: options.fileStorageService,
+          frames: [frame],
+        });
+        writeFrame(res, signed, seq);
       }
     }
   }
@@ -308,7 +313,11 @@ export const streamHarnessResume = async ({
         if (payload.turnTaskId !== turnTaskId) {
           continue;
         }
-        for (const frame of framesOfEvent({event, state})) {
+        const frames = await signFrames({
+          fileStorageService: options.fileStorageService,
+          frames: framesOfEvent({event, state}),
+        });
+        for (const frame of frames) {
           emit(frame, event.seq);
         }
         if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {

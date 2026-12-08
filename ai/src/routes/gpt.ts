@@ -97,7 +97,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
   const askKinds = resolveAskKinds(options.asks);
   const credentials = options.conversationCredentials ?? createConversationCredentials();
   if (options.harness) {
-    registerHarnessChatTools({harness: options.harness, options});
+    registerHarnessChatTools({credentials, harness: options.harness, options});
     registerChatTurnFinalizer({credentials, harness: options.harness, options});
   }
   if (options.uiBlocks) {

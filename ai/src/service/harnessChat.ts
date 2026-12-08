@@ -17,7 +17,7 @@ import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
 import {GptHistory} from "../models/gptHistory";
-import type {GptRouteOptions, UiBlocksOptions} from "../types";
+import type {GptRouteOptions, MessageContentPart, UiBlocksOptions} from "../types";
 import {
   GPT_CHAT_AGENT_NAME,
   HARNESS_EVENT_TYPES,
@@ -60,6 +60,7 @@ import {
 import type {ConversationCredentials} from "./conversationCredentials";
 import {assertFileUploadsEnabled} from "./fileUploadsGate";
 import {fillMissingActionIds} from "./fillActionIds";
+import {isImageOutputModel, storedImageOf} from "./generateImageTool";
 import {CHAT_VIEW_HEADER, createViewTracker} from "./gptViewState";
 import {
   askOfPendingCall,
@@ -76,10 +77,12 @@ import {createChatModelInputLoader, storeAnswerFiles} from "./harnessChatInputs"
 import {
   createEventWaiter,
   framesOfEvent,
+  signFrames,
   type TurnEventPayload,
   type TurnFrameState,
 } from "./harnessTurnFrames";
 import {sanitizeBlocksText} from "./sanitizeHtml";
+import {resolveTurnSkills} from "./skills";
 
 export {GPT_CHAT_AGENT_NAME};
 
@@ -516,6 +519,7 @@ const setupTurn = async ({
   aiService,
   body,
   historyId,
+  modelId,
   options,
   req,
   settings,
@@ -524,17 +528,27 @@ const setupTurn = async ({
   aiService: AIService;
   body: Record<string, unknown>;
   historyId: mongoose.Types.ObjectId;
+  /** The model the conversation's turns run on. */
+  modelId: string | undefined;
   options: GptRouteOptions;
   req: express.Request;
   settings: TurnSettings;
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<TurnSetup> => {
   const {promptLabel, promptName, sessionId, surface} = settings;
+  // An image-output model takes no tools, so it gets no skills and no ask prompt either.
+  const supportsTools = !isImageOutputModel(modelId);
+  const turnSkills = await resolveTurnSkills({
+    isEnabled: options.skills === true,
+    prompt: body.prompt,
+    supportsTools,
+    userId,
+  });
   const agentInstructions = options.harness?.agent(GPT_CHAT_AGENT_NAME)?.instructions;
   const stored = await GptHistory.findById(historyId).select({projectId: 1}).lean();
   // An admin-selected promptName replaces the system prompt, so the route default is skipped.
   const registryPrompt = promptName ? undefined : await loadRegistrySystemPrompt(options);
-  const effective = await buildSystemPrompt({
+  const built = await buildSystemPrompt({
     history: {projectId: stored?.projectId},
     options,
     projectId: body.projectId,
@@ -543,6 +557,11 @@ const setupTurn = async ({
     systemPrompt: body.systemPrompt ?? agentInstructions,
     userId,
   });
+  // Skill sections follow the request's system prompt, as on the legacy engine.
+  const effective =
+    built && turnSkills.systemPrompt
+      ? `${built}\n\n${turnSkills.systemPrompt}`
+      : (built ?? turnSkills.systemPrompt);
   const observability = await aiService.resolveGenerateObservability({
     promptLabel,
     promptName,
@@ -553,10 +572,9 @@ const setupTurn = async ({
   const promptRef = observability.promptRef ?? registryPrompt;
   const isSensitive = observability.sensitive || Boolean(registryPrompt?.sensitive);
   const uiBlocks = resolveUiBlocks(options.uiBlocks);
-  const offeredKinds: AskKind[] = askKindsForSurface({
-    kinds: resolveAskKinds(options.asks),
-    surface,
-  });
+  const offeredKinds: AskKind[] = supportsTools
+    ? askKindsForSurface({kinds: resolveAskKinds(options.asks), surface})
+    : [];
   const instructions =
     withTurnSystemPrompt({
       askKinds: offeredKinds,
@@ -657,6 +675,68 @@ const storeReplyText = async ({
   );
 };
 
+/**
+ * Puts the images the turn's `generate_image` calls made on the turn's reply row, as the legacy
+ * engine saves them (`content` image parts with the stored URL and `gcsKey`), adding an empty
+ * reply row when the turn wrote no text. A row that already has them is left alone, so running it
+ * again changes nothing.
+ */
+const storeReplyImages = async ({
+  conversationId,
+  historyId,
+  model,
+  turnTaskId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+  model: string | undefined;
+  turnTaskId: string;
+}): Promise<void> => {
+  const results = await registerHarnessMessage()
+    .find({conversationId, role: "tool", turnTaskId})
+    .sort({seq: 1})
+    .select({parts: 1})
+    .lean();
+  const content: MessageContentPart[] = results.flatMap((message) =>
+    message.parts.flatMap((part) => {
+      const image = part.type === "tool-result" ? storedImageOf(part.output) : undefined;
+      return image ? [{...image, type: "image" as const}] : [];
+    })
+  );
+  if (content.length === 0) {
+    return;
+  }
+  const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
+  const index = (history?.prompts ?? []).findLastIndex(
+    (row) => row.type === "assistant" && row.streamId === turnTaskId
+  );
+  if (index < 0) {
+    await GptHistory.updateOne(
+      {_id: historyId, prompts: {$not: {$elemMatch: {streamId: turnTaskId, type: "assistant"}}}},
+      {
+        $push: {
+          prompts: {
+            content,
+            ...(model ? {model} : {}),
+            status: "complete",
+            streamId: turnTaskId,
+            text: "",
+            type: "assistant",
+          },
+        },
+      }
+    );
+    return;
+  }
+  if ((history?.prompts[index]?.content ?? []).length > 0) {
+    return;
+  }
+  await GptHistory.updateOne(
+    {_id: historyId, [`prompts.${index}.streamId`]: turnTaskId},
+    {$set: {[`prompts.${index}.content`]: content}}
+  );
+};
+
 /** What the chat finalizer leaves on a finished turn's result, for every stream to send. */
 export interface ChatTurnFinalized {
   /** The ask the turn ends waiting on. */
@@ -752,6 +832,12 @@ export const createChatTurnFinalizer =
       uiBlocks,
     });
     await storeReplyText({historyId, reply, stored: finalized.stored, turnTaskId: turnId});
+    await storeReplyImages({
+      conversationId,
+      historyId,
+      model: conversation.agent?.model?.modelId,
+      turnTaskId: turnId,
+    });
     const ask =
       finishReason === "client-tool" && pendingToolCall
         ? askOfPendingCall({options, pending: pendingToolCall})
@@ -1009,6 +1095,17 @@ export const runHarnessChatTurn = async ({
     sink.emit({done: true});
     return;
   }
+  // An unknown `/name` skill is a 400 before anything is saved or uploaded. The conversation's
+  // own model decides the turn's skills later; a new chat runs on the requested or agent model.
+  await resolveTurnSkills({
+    isEnabled: options.skills === true,
+    prompt,
+    supportsTools: !isImageOutputModel(
+      (typeof body.model === "string" && body.model) ||
+        options.harness?.agent(GPT_CHAT_AGENT_NAME)?.model.modelId
+    ),
+    userId,
+  });
   const attachments = await prepareAttachments({body, options, req, userId});
   const {conversation, historyId, isNew} = await resolveChat({body, options, userId});
   const conversationId = conversation.document._id;
@@ -1051,6 +1148,7 @@ export const runHarnessChatTurn = async ({
       aiService,
       body,
       historyId,
+      modelId: conversation.document.agent?.model?.modelId,
       options,
       req,
       settings,
@@ -1153,7 +1251,11 @@ export const runHarnessChatTurn = async ({
         if (payload.turnTaskId !== turnTaskId) {
           continue;
         }
-        for (const frame of framesOfEvent({event, state})) {
+        const frames = await signFrames({
+          fileStorageService: options.fileStorageService,
+          frames: framesOfEvent({event, state}),
+        });
+        for (const frame of frames) {
           emit(frame, {id: event.seq});
         }
         if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {

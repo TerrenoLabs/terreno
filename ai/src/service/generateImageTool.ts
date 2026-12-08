@@ -31,6 +31,54 @@ export const isImageOutputModel = (modelId: string | undefined): boolean => {
   }
   return modelId.includes("image") || modelId.includes("nano-banana");
 };
+
+/**
+ * An image a durable `generate_image` call made, kept in its recorded result beside what the model
+ * sees: the URL the history stores (a storage URL or a `data:` URL, never a signed one) and the
+ * storage key. Streams sign `gcsKey` when they send it; the model and history results never get it.
+ */
+export interface StoredGeneratedImage {
+  gcsKey?: string;
+  mimeType: string;
+  url: string;
+}
+
+const STORED_IMAGE_KEY = "storedImage";
+
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+/** The stored image a durable `generate_image` result carries, if any. */
+export const storedImageOf = (result: unknown): StoredGeneratedImage | undefined => {
+  const image = asRecord(asRecord(result)?.[STORED_IMAGE_KEY]);
+  if (typeof image?.url !== "string" || typeof image.mimeType !== "string") {
+    return undefined;
+  }
+  return {
+    ...(typeof image.gcsKey === "string" ? {gcsKey: image.gcsKey} : {}),
+    mimeType: image.mimeType,
+    url: image.url,
+  };
+};
+
+/** A tool result as the model and the chat see it: without a stored image's URL or bytes. */
+export const withoutStoredImage = (result: unknown): unknown => {
+  const record = asRecord(result);
+  if (!record || !(STORED_IMAGE_KEY in record)) {
+    return result;
+  }
+  const {[STORED_IMAGE_KEY]: _stored, ...visible} = record;
+  return visible;
+};
+
+/** A result with the image its call made kept beside it, for the durable engine to record. */
+export const withStoredImage = (result: unknown, image: StoredGeneratedImage): unknown => ({
+  ...asRecord(result),
+  [STORED_IMAGE_KEY]: image,
+});
+
 const MAX_PROMPT_LENGTH = 4000;
 const MAX_REFERENCES = 4;
 const SKILL_REF_PATTERN = /^skill:([a-z0-9-]{1,64})\/(.+)$/;
@@ -127,12 +175,15 @@ const resolveReference = async ({
 const resolveStylePrompt = async ({
   req,
   stylePrompt,
+  userId,
 }: {
-  req: express.Request;
+  req: express.Request | undefined;
   stylePrompt: ImageGenerationOptions["stylePrompt"];
+  userId: mongoose.Types.ObjectId;
 }): Promise<string> => {
   try {
-    const value = typeof stylePrompt === "function" ? await stylePrompt({req}) : stylePrompt;
+    const value =
+      typeof stylePrompt === "function" ? await stylePrompt({req, userId}) : stylePrompt;
     return value?.trim() ?? "";
   } catch (error) {
     logger.warn("Image style prompt lookup failed; generating without it", {
@@ -178,26 +229,35 @@ const saveImage = async ({
 /**
  * The built-in `generate_image` tool for one turn, or undefined when image generation is off or
  * the host has no image model for this request. Every call counts toward `maxCallsPerTurn`; `onImage` emits and records every image made.
+ * `req` is the HTTP request on the in-request engine; a durable turn has none and passes the
+ * chat's per-request `apiKey` instead, with `callNumber`, which numbers each call within its turn
+ * from what the turn has stored, so the limit holds however often the tool is rebuilt.
  */
 export const createGenerateImageTool = ({
+  apiKey,
+  callNumber,
   fileStorageService,
   imageGeneration,
   onImage,
   req,
   userId,
 }: {
+  apiKey?: string;
+  callNumber?: (toolCallId: string) => Promise<number>;
   fileStorageService: FileStorage;
   imageGeneration: ImageGenerationOptions | undefined;
   onImage: (image: ToolGeneratedImage) => void;
-  req: express.Request;
+  req?: express.Request;
   userId: mongoose.Types.ObjectId | undefined;
 }): Tool | undefined => {
   if (!imageGeneration || !userId) {
     return undefined;
   }
   const model: LanguageModel | undefined = imageGeneration.model({
+    ...(apiKey ? {apiKey} : {}),
     modelId: imageGeneration.modelId,
     req,
+    userId,
   });
   if (!model) {
     return undefined;
@@ -207,15 +267,16 @@ export const createGenerateImageTool = ({
 
   return tool({
     description: GENERATE_IMAGE_TOOL_DESCRIPTION,
-    execute: async ({
-      prompt,
-      references = [],
-    }: GenerateImageInput): Promise<GenerateImageResult> => {
-      if (callCount >= maxCalls) {
+    execute: async (
+      {prompt, references = []}: GenerateImageInput,
+      {toolCallId}
+    ): Promise<GenerateImageResult> => {
+      // Counted before any other await, so parallel calls in one step cannot all pass the limit.
+      callCount += 1;
+      const number = callNumber ? await callNumber(toolCallId) : callCount;
+      if (number > maxCalls) {
         return {error: IMAGE_ERRORS.limitReached};
       }
-      // Counted before any await, so parallel calls in one step cannot all pass the limit.
-      callCount += 1;
       try {
         const referenceImages: ReferenceImage[] = [];
         for (const ref of references) {
@@ -226,7 +287,11 @@ export const createGenerateImageTool = ({
           referenceImages.push(image);
         }
 
-        const style = await resolveStylePrompt({req, stylePrompt: imageGeneration.stylePrompt});
+        const style = await resolveStylePrompt({
+          req,
+          stylePrompt: imageGeneration.stylePrompt,
+          userId,
+        });
         const result = await generateText({
           messages: [
             {

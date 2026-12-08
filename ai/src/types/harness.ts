@@ -1,5 +1,5 @@
 import type {FindExactlyOnePlugin, FindOneOrNonePlugin, PermissionMethod, z} from "@terreno/api";
-import type {LanguageModel, ModelMessage, ToolResultPart} from "ai";
+import type {LanguageModel, ModelMessage, ProviderMetadata, ToolResultPart} from "ai";
 import type {Duration, DurationLike} from "luxon";
 import type mongoose from "mongoose";
 
@@ -712,6 +712,8 @@ export interface AnyHarnessToolDefinition
 export interface HarnessConversationToolScope {
   conversationId: string;
   historyId?: string;
+  /** The model the conversation's turns run on (its agent snapshot's primary model). */
+  modelId?: string;
   /** The chat surface the conversation's turns run on; compact trims the ask tools. */
   surface?: "compact" | "full";
   userId?: string;
@@ -1176,6 +1178,14 @@ export interface HarnessModelInputContext {
  * are never stored in the transcript. Each hook returns undefined to keep the default.
  */
 export interface HarnessModelInputLoader {
+  /**
+   * Provider options for one model request, such as the output modalities an image model needs.
+   * Called with the model the request goes to (fallbacks included); several loaders' options merge.
+   */
+  providerOptions?: (context: {
+    conversation: HarnessConversationDocument;
+    modelId: string;
+  }) => ProviderMetadata | undefined;
   /** The source a stored file part is sent from on this request: a URL or the bytes. */
   loadFile?: (
     context: HarnessModelInputContext & {part: HarnessFilePart}

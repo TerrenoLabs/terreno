@@ -439,17 +439,26 @@ export type DefaultSystemPrompt =
 /** The style text added before every generated image prompt, or a function of the request. */
 export type ImageStylePrompt =
   | string
-  | ((args: {req: import("express").Request}) => string | undefined | Promise<string | undefined>);
+  | ((args: {
+      /** The HTTP request on the in-request engine; a durable chat turn has none. */
+      req?: import("express").Request;
+      userId?: import("mongoose").Types.ObjectId;
+    }) => string | undefined | Promise<string | undefined>);
 
 /** Settings for the built-in `generate_image` chat tool. */
 export interface ImageGenerationOptions {
   /**
-   * The image model for this request. Called once per tool-capable turn with the request and
-   * `modelId`; returning `undefined` leaves the tool out of that turn.
+   * The image model for this turn. Called on each tool-capable turn with `modelId` and the chat's
+   * user; returning `undefined` leaves the tool out of that turn. The in-request engine also
+   * passes the HTTP request. A durable (harness) turn may run on another instance after a crash,
+   * so it passes no request: it passes the chat's per-request `x-ai-api-key` as `apiKey` when
+   * this process holds it.
    */
   model: (args: {
+    apiKey?: string;
     modelId: string;
-    req: import("express").Request;
+    req?: import("express").Request;
+    userId?: import("mongoose").Types.ObjectId;
   }) => import("ai").LanguageModel | undefined;
   /** The image model's id, such as `gemini-3-pro-image`. */
   modelId: string;

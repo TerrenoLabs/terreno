@@ -108,7 +108,11 @@ interface ChatTurnFileEvent {
 }
 
 interface ChatTurnImageEvent {
-  image: {mimeType: string; url: string};
+  /**
+   * `gcsKey` is set only inside the durable engine, on an image whose `url` must be signed before
+   * it is sent (`signFrames`); a frame a client receives never carries it.
+   */
+  image: {gcsKey?: string; mimeType: string; url: string};
 }
 
 interface ChatTurnBlocksEvent {

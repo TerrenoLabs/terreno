@@ -1,13 +1,27 @@
 import {APIError, logger} from "@terreno/api";
 import {ASK_CANCEL_REASONS, type AskKind, type AskSurface} from "@terreno/blocks";
-import {asSchema, jsonSchema, type Tool} from "ai";
+import {asSchema, type JSONValue, jsonSchema, type Tool, tool} from "ai";
+import mongoose from "mongoose";
 
 import {defineTool} from "../harness/defineTool";
 import type {Harness} from "../harness/harness";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
 import type {GptRouteOptions} from "../types";
 import type {AnyHarnessToolDefinition, HarnessConversationToolScope} from "../types/harness";
 import {askFilesToolModelOutput} from "./askFiles";
 import {createAskTools, resolveAskKinds, withoutReservedToolNames} from "./asks";
+import type {ConversationCredentials} from "./conversationCredentials";
+import {
+  createGenerateImageTool,
+  GENERATE_IMAGE_TOOL_NAME,
+  isImageOutputModel,
+  type StoredGeneratedImage,
+  withoutStoredImage,
+  withStoredImage,
+} from "./generateImageTool";
+import {resolveTurnSkills} from "./skills";
 
 const HARNESS_REQUEST_TOOLS_UNSUPPORTED = "harness-request-tools-unsupported";
 
@@ -180,16 +194,140 @@ const assertHarnessToolOptions = (options: GptRouteOptions): void => {
   );
 };
 
-/** Route tools, MCP tools, and `createConversationTools`, for one chat. */
-const chatTools = async ({
+/**
+ * The number of a `generate_image` call within its turn, counted from the calls the turn's model
+ * made so far in the order it made them. It holds across steps, restarts and instances, where an
+ * in-memory count would restart each time the tool is rebuilt.
+ */
+const imageCallNumber = async ({
+  conversationId,
+  taskId,
+}: {
+  conversationId: string;
+  taskId: string;
+}): Promise<number> => {
+  const task = await registerHarnessTask().findById(taskId).select({input: 1, ownership: 1}).lean();
+  const toolCallId = (task?.input as {toolCallId?: string} | undefined)?.toolCallId;
+  const messages = await registerHarnessMessage()
+    .find({conversationId, role: "assistant", turnTaskId: task?.ownership?.id})
+    .sort({seq: 1})
+    .select({parts: 1})
+    .lean();
+  const callIds = messages.flatMap((message) =>
+    message.parts.flatMap((part) =>
+      part.type === "tool-call" && part.toolName === GENERATE_IMAGE_TOOL_NAME
+        ? [part.toolCallId]
+        : []
+    )
+  );
+  const index = toolCallId ? callIds.indexOf(toolCallId) : -1;
+  return index >= 0 ? index + 1 : callIds.length + 1;
+};
+
+/**
+ * The built-in `generate_image` tool for a chat, built from the stored conversation as every
+ * durable tool is. A chat started with a per-request key uses the key this process holds, and has
+ * no image tool without it, so it never falls back to server credentials. The image a call makes
+ * is recorded beside its result for the stream and the history; the model sees only the result.
+ */
+const generateImageHarnessTool = async ({
+  credentials,
   options,
   scope,
 }: {
+  credentials: ConversationCredentials | undefined;
+  options: GptRouteOptions;
+  scope: HarnessConversationToolScope;
+}): Promise<AnyHarnessToolDefinition | undefined> => {
+  const {imageGeneration} = options;
+  if (!imageGeneration || !scope.userId) {
+    return undefined;
+  }
+  const apiKey = credentials?.get(scope.conversationId);
+  if (!apiKey) {
+    const conversation = await registerHarnessConversation()
+      .findById(scope.conversationId)
+      .select({requiresApiKey: 1})
+      .lean();
+    if (conversation?.requiresApiKey) {
+      return undefined;
+    }
+  }
+  const userId = new mongoose.Types.ObjectId(scope.userId);
+  const build = (onImage: (image: StoredGeneratedImage) => void): Tool | undefined =>
+    createGenerateImageTool({
+      ...(apiKey ? {apiKey} : {}),
+      callNumber: (taskId) => imageCallNumber({conversationId: scope.conversationId, taskId}),
+      fileStorageService: options.fileStorageService,
+      imageGeneration,
+      onImage: ({gcsKey, mimeType, url}) => onImage({...(gcsKey ? {gcsKey} : {}), mimeType, url}),
+      userId,
+    });
+  const offered = build(() => {});
+  if (!offered) {
+    return undefined;
+  }
+  const recording = tool({
+    ...(offered as Tool<unknown, unknown>),
+    execute: async (input: unknown, callOptions) => {
+      let stored: StoredGeneratedImage | undefined;
+      const run = build((image) => {
+        stored = image;
+      });
+      const result = await run?.execute?.(input, callOptions);
+      return stored ? withStoredImage(result, stored) : result;
+    },
+  } as Tool<unknown, unknown>);
+  const [converted] = toHarnessTools({[GENERATE_IMAGE_TOOL_NAME]: recording as Tool});
+  if (!converted) {
+    return undefined;
+  }
+  return {
+    ...converted,
+    toModelOutput: (result: unknown) => ({
+      type: "json" as const,
+      value: (withoutStoredImage(result) ?? null) as JSONValue,
+    }),
+  } as AnyHarnessToolDefinition;
+};
+
+/**
+ * The chat's built-in tools: `load_skill` when skills are on and one is visible, and
+ * `generate_image` when image generation is set.
+ */
+const builtInChatTools = async ({
+  credentials,
+  options,
+  scope,
+}: {
+  credentials: ConversationCredentials | undefined;
+  options: GptRouteOptions;
+  scope: HarnessConversationToolScope;
+}): Promise<AnyHarnessToolDefinition[]> => {
+  const userId = scope.userId ? new mongoose.Types.ObjectId(scope.userId) : undefined;
+  const skills = await resolveTurnSkills({
+    isEnabled: options.skills === true,
+    prompt: undefined,
+    supportsTools: true,
+    userId,
+  });
+  const image = await generateImageHarnessTool({credentials, options, scope});
+  return [...toHarnessTools(skills.tools ?? {}), ...(image ? [image] : [])];
+};
+
+/** Route, MCP, `createConversationTools` and built-in tools, for one chat. */
+const chatTools = async ({
+  credentials,
+  options,
+  scope,
+}: {
+  credentials?: ConversationCredentials;
   options: GptRouteOptions;
   scope: HarnessConversationToolScope;
 }): Promise<ReadonlyArray<AnyHarnessToolDefinition>> => {
-  // Conversations that no chat history projects (other agents on this harness) get none.
-  if (!scope.historyId) {
+  // Conversations that no chat history projects (other agents on this harness) get none, and an
+  // image-output model takes no tools at all.
+  if (!scope.historyId || isImageOutputModel(scope.modelId)) {
     return [];
   }
   const byName = new Map<string, AnyHarnessToolDefinition>();
@@ -230,6 +368,18 @@ const chatTools = async ({
       byName.set(tool.name, tool);
     }
   }
+  // Built-in tools are part of a feature's contract, so a host tool of the same name gives way.
+  for (const builtIn of await builtInChatTools({credentials, options, scope})) {
+    if (byName.has(builtIn.name)) {
+      logger.warn(
+        `Replacing the host tool ${builtIn.name} with the built-in ${builtIn.name} tool`,
+        {
+          tool: builtIn.name,
+        }
+      );
+    }
+    byName.set(builtIn.name, builtIn);
+  }
   return [...byName.values()];
 };
 
@@ -238,12 +388,14 @@ const chatTools = async ({
  * every step, so a turn resumed on another instance gets the same tools for the same user.
  */
 export const registerHarnessChatTools = ({
+  credentials,
   harness,
   options,
 }: {
+  credentials?: ConversationCredentials;
   harness: Harness;
   options: GptRouteOptions;
 }): void => {
   assertHarnessToolOptions(options);
-  harness.addConversationTools((scope) => chatTools({options, scope}));
+  harness.addConversationTools((scope) => chatTools({credentials, options, scope}));
 };

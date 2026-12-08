@@ -4,8 +4,10 @@ import type mongoose from "mongoose";
 
 import {HarnessEventHub} from "../harness/eventHub";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
+import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import type {ChatTurnEvent} from "./chatTurn";
+import {storedImageOf, withoutStoredImage} from "./generateImageTool";
 
 /** The payload fields of the `delta`, `tool.*` and `turn.*` events a chat stream reads. */
 export interface TurnEventPayload {
@@ -97,10 +99,14 @@ export const framesOfEvent = ({
   }
   if (event.type === HARNESS_EVENT_TYPES.toolFinished) {
     const isOk = payload.outcome?.status === "completed";
+    const recorded = isOk ? (payload.outcome?.result?.value ?? null) : undefined;
     const result = isOk
-      ? (payload.outcome?.result?.value ?? null)
+      ? withoutStoredImage(recorded)
       : (payload.outcome?.error ?? `Tool call ${payload.outcome?.status ?? "ended"}`);
+    // A generated image is sent as the tool makes it, before its result, as on the legacy engine.
+    const generated = storedImageOf(recorded);
     return [
+      ...(generated ? [{image: generated}] : []),
       {
         toolResult: {
           result,
@@ -113,6 +119,35 @@ export const framesOfEvent = ({
   }
   return [];
 };
+
+/**
+ * Frames ready to send: a stored image's `url` replaced by a signed URL for its `gcsKey`, which is
+ * never persisted. Without storage, the stored URL is sent. Other frames pass through unchanged.
+ */
+export const signFrames = async ({
+  fileStorageService,
+  frames,
+}: {
+  fileStorageService: GptRouteOptions["fileStorageService"];
+  frames: ChatTurnEvent[];
+}): Promise<ChatTurnEvent[]> =>
+  Promise.all(
+    frames.map(async (frame) => {
+      if (!("image" in frame) || frame.image.gcsKey === undefined) {
+        return frame;
+      }
+      const {gcsKey, mimeType, url} = frame.image;
+      return {
+        image: {
+          mimeType,
+          url:
+            fileStorageService && "getSignedUrl" in fileStorageService
+              ? await fileStorageService.getSignedUrl(gcsKey)
+              : url,
+        },
+      };
+    })
+  );
 
 /** A replayed frame with the seq of the event that made it. */
 export interface ReplayedFrame {

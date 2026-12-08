@@ -10,6 +10,7 @@ import {
   NoObjectGeneratedError,
   NoOutputGeneratedError,
   Output,
+  type ProviderMetadata,
   streamText,
   type TextPart,
   type ToolCallPart,
@@ -665,6 +666,27 @@ const pendingSteering = async ({
   };
 };
 
+/** The provider options the model-input loaders give one model request, merged; undefined for none. */
+const providerOptionsFor = ({
+  conversation,
+  loaders,
+  model,
+}: {
+  conversation: HarnessConversationDocument;
+  loaders: HarnessModelInputLoader[];
+  model: LanguageModel;
+}): ProviderMetadata | undefined => {
+  const modelId = typeof model === "string" ? model : model.modelId;
+  let merged: ProviderMetadata | undefined;
+  for (const loader of loaders) {
+    const options = loader.providerOptions?.({conversation, modelId});
+    if (options) {
+      merged = {...merged, ...options};
+    }
+  }
+  return merged;
+};
+
 /**
  * Stream one model request, writing its text as coalesced `delta` events on the
  * conversation stream while it arrives. Each attempt streams under a fresh `requestKey`,
@@ -676,6 +698,7 @@ const streamModelRequest = async ({
   conversationId,
   messages,
   model,
+  providerOptions,
   rt,
   step,
   system,
@@ -685,6 +708,7 @@ const streamModelRequest = async ({
   conversationId: string;
   messages: ModelMessage[];
   model: LanguageModel;
+  providerOptions: ProviderMetadata | undefined;
   rt: HarnessTaskRuntime<AgentTurnState, HarnessTurnResult>;
   step: number;
   system: string | undefined;
@@ -704,6 +728,7 @@ const streamModelRequest = async ({
       model,
       // Errors are rethrown below, where the harness classifies and retries them.
       onError: () => {},
+      ...(providerOptions ? {providerOptions} : {}),
       system,
       tools,
     });
@@ -782,6 +807,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const scope = {
       conversationId: String(conversation._id),
       historyId: conversation.historyId ? String(conversation.historyId) : undefined,
+      modelId: conversation.agent?.model?.modelId,
       surface: conversation.surface,
       userId: conversation.userId ? String(conversation.userId) : undefined,
     };
@@ -1190,12 +1216,18 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const requestModel = () =>
       callModelWithFallback({
         call: async (model): Promise<ModelResponse> => {
+          const providerOptions = providerOptionsFor({
+            conversation,
+            loaders: context.modelInputLoaders ?? [],
+            model,
+          });
           if (!output) {
             return streamModelRequest({
               context,
               conversationId,
               messages,
               model,
+              providerOptions,
               rt,
               step,
               system,
@@ -1211,6 +1243,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               // Same fence and preamble cleanup AIService applies before `Output` parsing.
               model: output ? withStrippedJsonFencesModel(model) : model,
               output,
+              ...(providerOptions ? {providerOptions} : {}),
               system,
               tools,
             });

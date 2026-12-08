@@ -12,6 +12,7 @@ import {
 } from "../types/harness";
 import type {ChatTurnEvent} from "./chatTurn";
 import {storedImageOf, withoutStoredImage} from "./generateImageTool";
+import {storedFileOf, withoutStoredFile} from "./toolFiles";
 
 /** The payload fields of the `delta`, `tool.*` and `turn.*` events a chat stream reads. */
 export interface TurnEventPayload {
@@ -139,12 +140,14 @@ export const framesOfEvent = ({
     const isOk = payload.outcome?.status === "completed";
     const recorded = isOk ? (payload.outcome?.result?.value ?? null) : undefined;
     const result = isOk
-      ? withoutStoredImage(recorded)
+      ? withoutStoredFile(withoutStoredImage(recorded))
       : (payload.outcome?.error ?? `Tool call ${payload.outcome?.status ?? "ended"}`);
-    // A generated image is sent as the tool makes it, before its result, as on the legacy engine.
+    // A generated image or a returned file is sent before its result, as on the legacy engine.
     const generated = storedImageOf(recorded);
+    const file = storedFileOf(recorded);
     return [
       ...(generated ? [{image: generated}] : []),
+      ...(file ? [{file}] : []),
       {
         toolResult: {
           result,
@@ -171,6 +174,18 @@ export const signFrames = async ({
 }): Promise<ChatTurnEvent[]> =>
   Promise.all(
     frames.map(async (frame) => {
+      if ("file" in frame && frame.file.gcsKey !== undefined) {
+        const {gcsKey, ...file} = frame.file;
+        return {
+          file: {
+            ...file,
+            url:
+              fileStorageService && "getSignedUrl" in fileStorageService
+                ? await fileStorageService.getSignedUrl(gcsKey)
+                : file.url,
+          },
+        };
+      }
       if (!("image" in frame) || frame.image.gcsKey === undefined) {
         return frame;
       }

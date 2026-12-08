@@ -5,7 +5,11 @@ import {jsonSchema, type Tool, tool} from "ai";
 import type {HarnessToolApi} from "../types/harness";
 import {toHarnessTools} from "./harnessChatTools";
 
-const api = {signal: new AbortController().signal, taskId: "task-1"} as unknown as HarnessToolApi;
+const api = {
+  signal: new AbortController().signal,
+  taskId: "task-1",
+  toolCallId: "call_1",
+} as unknown as HarnessToolApi;
 
 const run = async (tools: Record<string, Tool>, name: string, args: unknown): Promise<unknown> => {
   const found = toHarnessTools(tools).find((candidate) => candidate.name === name);
@@ -29,7 +33,7 @@ describe("toHarnessTools", () => {
     expect(converted.parameters.safeParse({a: "x"}).success).toBe(false);
   });
 
-  it("validates a JSON schema with its own validator and passes the call id", async () => {
+  it("validates a JSON schema with its own validator and passes the model's call id", async () => {
     const schema = jsonSchema<{n: number}>(
       {properties: {n: {type: "number"}}, required: ["n"], type: "object"},
       {
@@ -51,7 +55,7 @@ describe("toHarnessTools", () => {
     expect(converted.parameters.safeParse({n: 2}).success).toBe(true);
     const bad = converted.parameters.safeParse({n: "2"});
     expect(bad.success).toBe(false);
-    expect(await run(tools, "double", {n: 2})).toEqual({id: "task-1", n: 4});
+    expect(await run(tools, "double", {n: 2})).toEqual({id: "call_1", n: 4});
   });
 
   it("accepts any input for a JSON schema without a validator", () => {

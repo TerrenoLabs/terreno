@@ -23,6 +23,7 @@ import {
 } from "./generateImageTool";
 import {unloadedAskUploadsNote} from "./prompts";
 import {fileLogRef, safeErrorName} from "./safeLog";
+import {storedFileOf, withoutStoredFile} from "./toolFiles";
 
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
 
@@ -195,8 +196,11 @@ export const createChatModelInputLoader = (options: GptRouteOptions): HarnessMod
   // An image result is sent by its id even when generate_image is no longer offered, so the
   // stored image (a data URL when nothing could store it) never reaches the model.
   storedToolResult: ({part}) =>
-    storedImageOf(part.output)
-      ? {type: "json", value: (withoutStoredImage(part.output) ?? null) as JSONValue}
+    storedImageOf(part.output) || storedFileOf(part.output)
+      ? {
+          type: "json",
+          value: (withoutStoredFile(withoutStoredImage(part.output)) ?? null) as JSONValue,
+        }
       : undefined,
   // Images a chat model returns inline are kept as the legacy engine picks them, uploaded under
   // generated/ when storage can, so the transcript holds a key rather than the bytes.

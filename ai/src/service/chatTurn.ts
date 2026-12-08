@@ -105,7 +105,8 @@ interface ChatTurnErrorEvent {
 }
 
 interface ChatTurnFileEvent {
-  file: {filename: string; mimeType: string; url: string};
+  /** `gcsKey` is set only inside the durable engine, like an image's; clients never receive it. */
+  file: {filename: string; gcsKey?: string; mimeType: string; url: string};
 }
 
 interface ChatTurnImageEvent {

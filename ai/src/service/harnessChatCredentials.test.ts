@@ -1,6 +1,6 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
 import {SyncApp, TerrenoApp} from "@terreno/api";
-import {jsonSchema, type LanguageModel, tool} from "ai";
+import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
 import type supertest from "supertest";
 
@@ -16,6 +16,7 @@ import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {addGptRoutes} from "../routes/gpt";
 import {addGptHistoryRoutes} from "../routes/gptHistories";
 import {
+  createImageOnlyModel,
   createScriptedModel,
   type Deferred,
   deferred,
@@ -148,22 +149,28 @@ const openProcess = async ({
 /** An app whose route also has server credentials (`aiService`), which a keyed chat must never use. */
 const buildApp = ({
   harness,
+  imageGeneration,
   model,
+  routeOptions = {conversationCredentials: createConversationCredentials()},
   tools,
 }: {
   harness: Harness;
+  imageGeneration?: GptRouteOptions["imageGeneration"];
   model: ScriptedModel;
+  /** Defaults to one key store passed to both registrars, as `AiApp` does. */
+  routeOptions?: Partial<GptRouteOptions>;
   tools?: GptRouteOptions["tools"];
 }): express.Application =>
   new TerrenoApp({
     configureApp: (router, options) => {
       const chat = {
         aiService: new AIService({model: model as unknown as LanguageModel}),
-        conversationCredentials: createConversationCredentials(),
+        ...routeOptions,
         createModelFn: () => model as unknown as LanguageModel,
         harness,
         openApiOptions: options,
         ...(tools ? {tools} : {}),
+        ...(imageGeneration ? {imageGeneration} : {}),
       } as GptRouteOptions;
       addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
       addGptRoutes(router, chat);
@@ -306,5 +313,145 @@ describe("per-request API keys on the durable engine", () => {
     await Promise.all([first, queued]);
 
     expect(process.resolved.map((context) => context.apiKey)).toEqual([KEY_ONE, KEY_ONE, KEY_TWO]);
+  });
+
+  it("hands a headless turn's key to the runner when the registrars get no key store", async () => {
+    const model = createScriptedModel({steps: [textStep("Hi."), textStep("Again.")]});
+    const process = await openProcess({model, ownerId: "keys-headless"});
+    const agent = await authAsUser(
+      buildApp({harness: process.harness, model, routeOptions: {asks: true}}),
+      "notAdmin"
+    );
+    const historyId = historyIdOf(await read(agent.post("/gpt/prompt").send({prompt: "hi"})));
+
+    const turn = await agent
+      .post(`/gpt/histories/${historyId}/turn`)
+      .set("x-ai-api-key", KEY_ONE)
+      .send({prompt: "again"});
+
+    expect(turn.status).toBe(200);
+    expect(turn.body.data).toMatchObject({historyId, text: "Again."});
+    expect(process.resolved).toEqual([
+      {apiKey: undefined, requiresApiKey: undefined},
+      {apiKey: KEY_ONE, requiresApiKey: true},
+    ]);
+  });
+
+  /** A slow host tool the test releases, so a second request can queue while the turn runs. */
+  const gatedLookup = (): {
+    lookup: Tool;
+    release: () => void;
+    started: Promise<void>;
+  } => {
+    const gate = deferred();
+    gates.push(gate);
+    const started = deferred();
+    return {
+      lookup: tool({
+        description: "Look up plans slowly",
+        execute: async () => {
+          started.resolve();
+          await gate.promise;
+          return {plans: 3};
+        },
+        inputSchema: jsonSchema<Record<string, never>>({properties: {}, type: "object"}),
+      }),
+      release: () => gate.resolve(),
+      started: started.promise,
+    };
+  };
+
+  const queueBehind = async ({
+    agent,
+    apiKey,
+  }: {
+    agent: Awaited<ReturnType<typeof authAsUser>>;
+    apiKey: string;
+  }): Promise<{queued: Promise<Frame[]>}> => {
+    const historyId = (await GptHistory.collection.findOne({}))?._id;
+    const queued = read(
+      agent
+        .post("/gpt/prompt")
+        .set("x-ai-api-key", apiKey)
+        .send({historyId: String(historyId), prompt: "and then?"})
+    );
+    await waitFor(async () => {
+      const conversation = await registerHarnessConversation().collection.findOne({});
+      return (conversation?.queued ?? []).length === 1;
+    }, "the second prompt to queue");
+    // Wrapped: an async function would otherwise wait for the queued reply itself.
+    return {queued};
+  };
+
+  it("keeps a running keyless turn on server credentials when a queued request brings a key", async () => {
+    const {lookup, release, started} = gatedLookup();
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_slow", toolName: "slowLookup"}),
+        textStep("Three plans."),
+        textStep("Second answer."),
+      ],
+    });
+    const process = await openProcess({model, ownerId: "keys-keyless"});
+    const agent = await authAsUser(
+      buildApp({harness: process.harness, model, tools: {slowLookup: lookup}}),
+      "notAdmin"
+    );
+    const first = read(agent.post("/gpt/prompt").send({prompt: "plans?"}));
+    await started;
+    const {queued} = await queueBehind({agent, apiKey: KEY_TWO});
+    release();
+    const [firstFrames] = await Promise.all([first, queued]);
+
+    expect(firstFrames.some((frame) => "error" in frame.data)).toBe(false);
+    expect(firstFrames.some((frame) => frame.data.text === "Three plans.")).toBe(true);
+    expect(process.resolved).toEqual([
+      {apiKey: undefined, requiresApiKey: undefined},
+      {apiKey: undefined, requiresApiKey: undefined},
+      {apiKey: KEY_TWO, requiresApiKey: true},
+    ]);
+  });
+
+  it("generates a running turn's image with that turn's key when a queued request brings another", async () => {
+    const {lookup, release, started} = gatedLookup();
+    const imageKeys: Array<string | undefined> = [];
+    const imageGeneration: GptRouteOptions["imageGeneration"] = {
+      model: ({apiKey}) => {
+        const imageModel = createImageOnlyModel();
+        const generate = imageModel.doGenerate.getMockImplementation();
+        imageModel.doGenerate.mockImplementation(async (options) => {
+          imageKeys.push(apiKey);
+          return (generate as NonNullable<typeof generate>)(options);
+        });
+        return imageModel as unknown as LanguageModel;
+      },
+      modelId: "gemini-3-pro-image",
+    };
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_slow", toolName: "slowLookup"}),
+        toolCallStep({
+          input: {prompt: "a cat"},
+          toolCallId: "call_image",
+          toolName: "generate_image",
+        }),
+        textStep("Here is a cat."),
+        textStep("Second answer."),
+      ],
+    });
+    const process = await openProcess({model, ownerId: "keys-image"});
+    const agent = await authAsUser(
+      buildApp({harness: process.harness, imageGeneration, model, tools: {slowLookup: lookup}}),
+      "notAdmin"
+    );
+    const first = read(
+      agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "plans and a cat"})
+    );
+    await started;
+    const {queued} = await queueBehind({agent, apiKey: KEY_TWO});
+    release();
+    await Promise.all([first, queued]);
+
+    expect(imageKeys).toEqual([KEY_ONE]);
   });
 });

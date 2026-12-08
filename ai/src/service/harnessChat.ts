@@ -15,6 +15,8 @@ import type {HarnessConversationHandle} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
+import {turnRequestId} from "../harness/turnRequests";
 import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
 import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions, UiBlocksOptions} from "../types";
@@ -418,6 +420,43 @@ const prepareAttachments = async ({
       },
     ];
   });
+};
+
+/**
+ * Whether the chat already accepted a request with this id: it started a turn, queued, or steered
+ * a running turn. Read before the request has any effect, so a retry repeats none of them.
+ */
+const isAcceptedRequest = async ({
+  historyId,
+  requestId,
+  userId,
+}: {
+  historyId: unknown;
+  requestId: string;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<boolean> => {
+  if (typeof historyId !== "string" || !mongoose.isValidObjectId(historyId)) {
+    return false;
+  }
+  const history = await GptHistory.findById(historyId)
+    .select({conversationId: 1, userId: 1})
+    .lean();
+  if (userId && history?.userId && !history.userId.equals(userId)) {
+    return false;
+  }
+  const conversationId = history?.conversationId as mongoose.Types.ObjectId | undefined;
+  if (!conversationId) {
+    return false;
+  }
+  const [started, queued, message] = await Promise.all([
+    registerHarnessTask().exists({
+      deleted: {$in: [false, true]},
+      requestId: turnRequestId(String(conversationId), requestId),
+    }),
+    registerHarnessConversation().exists({_id: conversationId, "queued.requestId": requestId}),
+    registerHarnessMessage().exists({conversationId, requestId}),
+  ]);
+  return Boolean(started || queued || message);
 };
 
 /** The text of the turn's assistant messages, which is what the history's reply row holds. */
@@ -1039,23 +1078,25 @@ export const runHarnessChatTurn = async ({
     ),
     userId,
   });
-  const attachments = await prepareAttachments({body, options, req, userId});
+  const sentRequestId = req.header("x-request-id") || undefined;
+  const requestId = sentRequestId ?? randomUUID();
+  // A retry of a request the chat already accepted (the same `x-request-id`) joins the turn that
+  // request started. It repeats none of the request's effects: no upload, no key change, no
+  // interrupt (a repeated Send now would otherwise abort the turn it started) and no ask answer.
+  const isRepeat = sentRequestId
+    ? await isAcceptedRequest({historyId: body.historyId, requestId: sentRequestId, userId})
+    : false;
+  const attachments = isRepeat ? [] : await prepareAttachments({body, options, req, userId});
   const {conversation, historyId, isNew} = await resolveChat({body, options, userId});
   const conversationId = conversation.document._id;
   const historyIdText = String(historyId);
-  const requestId = req.header("x-request-id") || randomUUID();
   // The turn this request starts (now or from the queue) keeps the key it came with.
   const turnKey = apiKey ?? held.apiKey;
-  if (turnKey) {
+  if (turnKey && !isRepeat) {
     credentials.bindRequest({apiKey: turnKey, conversationId: String(conversationId), requestId});
   }
-  if (apiKey) {
+  if (apiKey && !isRepeat) {
     credentials.set({apiKey, conversationId: String(conversationId)});
-    // The key itself stays in this process; the flag lets a runner without it fail the turn.
-    await registerHarnessConversation().updateOne(
-      {_id: conversationId},
-      {$set: {requiresApiKey: true}}
-    );
   }
   // Sync-enabled models are soft-deleted. A chat whose id the client minted is kept live and
   // empty: the client retries or resumes with that id, and a soft-deleted id is a 404.
@@ -1066,7 +1107,7 @@ export const runHarnessChatTurn = async ({
     }
   };
   // Send now: stop the turn the conversation is running, keeping its partial reply, first.
-  if (body.interrupt === true && !isNew && options.harness) {
+  if (body.interrupt === true && !isNew && !isRepeat && options.harness) {
     await interruptConversation({
       conversationId,
       harness: options.harness,
@@ -1093,7 +1134,9 @@ export const runHarnessChatTurn = async ({
   }
   const turnOptions: TurnSetupOptions = {
     prompts: setup.prompts,
-    settings: setup.settings,
+    // The key itself stays in this process. The flag, written when this request's turn starts
+    // (never while an earlier turn still runs), lets a runner without the key fail the turn.
+    settings: {...setup.settings, ...(apiKey ? {requiresApiKey: true} : {})},
     trace: setup.trace,
   };
   // With uiBlocks the reply is one document, sent after validation, so no draft is painted.
@@ -1101,17 +1144,19 @@ export const runHarnessChatTurn = async ({
 
   // An answer or a prompt first resolves the call the conversation waits on. That starts the
   // turn before the headers go out, so a stale or invalid answer is a status code, not a frame.
-  const resumed = await resumePendingCall({
-    answer,
-    attachments,
-    conversation,
-    historyId,
-    options,
-    prompt,
-    requestId,
-    turnOptions,
-    userId,
-  });
+  const resumed = isRepeat
+    ? undefined
+    : await resumePendingCall({
+        answer,
+        attachments,
+        conversation,
+        historyId,
+        options,
+        prompt,
+        requestId,
+        turnOptions,
+        userId,
+      });
 
   // Headers go out before the submit, so a commit that fails ends the stream with `{error}`.
   sink.open();

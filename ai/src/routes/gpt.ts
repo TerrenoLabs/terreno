@@ -24,7 +24,7 @@ import {
   resolveAiService,
   runChatTurn,
 } from "../service/chatTurn";
-import {createConversationCredentials} from "../service/conversationCredentials";
+import {chatCredentialsOf} from "../service/conversationCredentials";
 import {streamHarnessResume} from "../service/gptResume";
 import {CHAT_VIEW_HEADER} from "../service/gptViewState";
 import {
@@ -95,7 +95,7 @@ const createSseSink = (res: express.Response): SseSink => {
 export const addGptRoutes = (router: express.Router, options: GptRouteOptions): void => {
   const {mcpService, tools: routeTools, createRequestTools} = options;
   const askKinds = resolveAskKinds(options.asks);
-  const credentials = options.conversationCredentials ?? createConversationCredentials();
+  const credentials = chatCredentialsOf(options);
   if (options.harness) {
     registerHarnessChatTools({credentials, harness: options.harness, options});
     registerChatTurnFinalizer({credentials, harness: options.harness, options});

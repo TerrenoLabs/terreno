@@ -10,6 +10,7 @@ import {addMcpRoutes} from "./routes/mcp";
 import {addProjectRoutes} from "./routes/projects";
 import {addSkillRoutes} from "./routes/skills";
 import type {AIService} from "./service/aiService";
+import {createConversationCredentials} from "./service/conversationCredentials";
 import type {FileStorageService} from "./service/fileStorage";
 import type {MCPService} from "./service/mcpService";
 import type {AsksOptions, DefaultSystemPrompt, ImageGenerationOptions} from "./types";
@@ -140,6 +141,8 @@ export class AiApp implements TerrenoPlugin {
     const chat = {
       aiService,
       asks,
+      // One key store for both registrars: a key a headless turn brings is the one its runner reads.
+      conversationCredentials: createConversationCredentials(),
       createModelFn,
       createServerModelFn,
       defaultSystemPrompt,

@@ -660,6 +660,8 @@ export interface HarnessToolApi {
   signal: AbortSignal;
   /** The tool call's own task id. */
   taskId: string;
+  /** The id the model gave this call, which its `tool-call` and `tool-result` parts carry. */
+  toolCallId: string;
 }
 
 export interface HarnessToolDefinitionInput<Args, Result> {
@@ -1232,6 +1234,11 @@ export type HarnessTurnFinalizer = (
 export interface HarnessTurnSettings {
   /** The agent instructions this turn runs with. */
   instructions?: string;
+  /**
+   * The turn runs on the caller's key: the conversation is marked `requiresApiKey` when this turn
+   * starts, so a request that queues with a key never changes the turn running before it.
+   */
+  requiresApiKey?: boolean;
   /** Chat surface of the turn. */
   surface?: string;
 }

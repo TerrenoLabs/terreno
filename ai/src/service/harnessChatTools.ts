@@ -8,8 +8,13 @@ import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {submittedRequestIdOf} from "../harness/turnRequests";
 import type {GptRouteOptions} from "../types";
-import type {AnyHarnessToolDefinition, HarnessConversationToolScope} from "../types/harness";
+import {
+  type AnyHarnessToolDefinition,
+  HARNESS_API_KEY_MISSING_ERROR,
+  type HarnessConversationToolScope,
+} from "../types/harness";
 import {askFilesToolModelOutput} from "./askFiles";
 import {createAskTools, resolveAskKinds, withoutReservedToolNames} from "./asks";
 import type {ConversationCredentials} from "./conversationCredentials";
@@ -22,6 +27,7 @@ import {
   withStoredImage,
 } from "./generateImageTool";
 import {resolveTurnSkills} from "./skills";
+import {storeToolFileData, withoutStoredFile} from "./toolFiles";
 
 const HARNESS_REQUEST_TOOLS_UNSUPPORTED = "harness-request-tools-unsupported";
 
@@ -114,7 +120,7 @@ const convertTool = ({
           await execute(args as never, {
             abortSignal: api.signal,
             messages: [],
-            toolCallId: api.taskId,
+            toolCallId: api.toolCallId,
           })
         ),
       name,
@@ -194,6 +200,23 @@ const assertHarnessToolOptions = (options: GptRouteOptions): void => {
   );
 };
 
+/** The turn whose model made a tool call, found by the call's id in the conversation. */
+const turnOfCall = async ({
+  conversationId,
+  toolCallId,
+}: {
+  conversationId: string;
+  toolCallId: string;
+}): Promise<mongoose.Types.ObjectId | undefined> => {
+  const [message] = await registerHarnessMessage()
+    .find({conversationId, "parts.toolCallId": toolCallId, role: "assistant"})
+    .sort({seq: -1})
+    .select({turnTaskId: 1})
+    .limit(1)
+    .lean();
+  return message?.turnTaskId ?? undefined;
+};
+
 /**
  * The number of a `generate_image` call within its turn, counted from the calls the turn's model
  * made so far in the order it made them. It holds across steps, restarts and instances, where an
@@ -201,18 +224,20 @@ const assertHarnessToolOptions = (options: GptRouteOptions): void => {
  */
 const imageCallNumber = async ({
   conversationId,
-  taskId,
+  toolCallId,
+  turnTaskId,
 }: {
   conversationId: string;
-  taskId: string;
+  toolCallId: string;
+  turnTaskId: mongoose.Types.ObjectId | undefined;
 }): Promise<number> => {
-  const task = await registerHarnessTask().findById(taskId).select({input: 1, ownership: 1}).lean();
-  const toolCallId = (task?.input as {toolCallId?: string} | undefined)?.toolCallId;
-  const messages = await registerHarnessMessage()
-    .find({conversationId, role: "assistant", turnTaskId: task?.ownership?.id})
-    .sort({seq: 1})
-    .select({parts: 1})
-    .lean();
+  const messages = turnTaskId
+    ? await registerHarnessMessage()
+        .find({conversationId, role: "assistant", turnTaskId})
+        .sort({seq: 1})
+        .select({parts: 1})
+        .lean()
+    : [];
   const callIds = messages.flatMap((message) =>
     message.parts.flatMap((part) =>
       part.type === "tool-call" && part.toolName === GENERATE_IMAGE_TOOL_NAME
@@ -220,15 +245,37 @@ const imageCallNumber = async ({
         : []
     )
   );
-  const index = toolCallId ? callIds.indexOf(toolCallId) : -1;
+  const index = callIds.indexOf(toolCallId);
   return index >= 0 ? index + 1 : callIds.length + 1;
 };
 
 /**
+ * The key a call's own turn runs on: the key bound to the request that started the turn. A later
+ * request's key (queued behind the turn) never reaches it. Undefined for a turn with no bound key.
+ */
+const turnKeyOf = async ({
+  conversationId,
+  credentials,
+  turnTaskId,
+}: {
+  conversationId: string;
+  credentials: ConversationCredentials | undefined;
+  turnTaskId: mongoose.Types.ObjectId | undefined;
+}): Promise<string | undefined> => {
+  if (!credentials || !turnTaskId) {
+    return undefined;
+  }
+  const turn = await registerHarnessTask().findById(turnTaskId).select({requestId: 1}).lean();
+  const requestId = submittedRequestIdOf({conversationId, taskRequestId: turn?.requestId});
+  return requestId ? credentials.getForRequest({conversationId, requestId}) : undefined;
+};
+
+/**
  * The built-in `generate_image` tool for a chat, built from the stored conversation as every
- * durable tool is. A chat started with a per-request key uses the key this process holds, and has
- * no image tool without it, so it never falls back to server credentials. The image a call makes
- * is recorded beside its result for the stream and the history; the model sees only the result.
+ * durable tool is. A chat started with a per-request key uses the key its running turn's request
+ * brought, and has no image tool without one, so it never falls back to server credentials. The
+ * image a call makes is recorded beside its result for the stream and the history; the model sees
+ * only the result.
  */
 const generateImageHarnessTool = async ({
   credentials,
@@ -243,36 +290,61 @@ const generateImageHarnessTool = async ({
   if (!imageGeneration || !scope.userId) {
     return undefined;
   }
-  const apiKey = credentials?.get(scope.conversationId);
-  if (!apiKey) {
-    const conversation = await registerHarnessConversation()
-      .findById(scope.conversationId)
-      .select({requiresApiKey: 1})
-      .lean();
-    if (conversation?.requiresApiKey) {
-      return undefined;
-    }
+  const conversation = await registerHarnessConversation()
+    .findById(scope.conversationId)
+    .select({requiresApiKey: 1})
+    .lean();
+  const requiresApiKey = Boolean(conversation?.requiresApiKey);
+  // The tool is offered when this process can run it at all; each call then uses its turn's key.
+  const heldKey = requiresApiKey ? credentials?.get(scope.conversationId) : undefined;
+  if (requiresApiKey && !heldKey) {
+    return undefined;
   }
   const userId = new mongoose.Types.ObjectId(scope.userId);
-  const build = (onImage: (image: StoredGeneratedImage) => void): Tool | undefined =>
+  const build = ({
+    apiKey,
+    onImage,
+    turnTaskId,
+  }: {
+    apiKey: string | undefined;
+    onImage: (image: StoredGeneratedImage) => void;
+    turnTaskId: mongoose.Types.ObjectId | undefined;
+  }): Tool | undefined =>
     createGenerateImageTool({
       ...(apiKey ? {apiKey} : {}),
-      callNumber: (taskId) => imageCallNumber({conversationId: scope.conversationId, taskId}),
+      callNumber: (toolCallId) =>
+        imageCallNumber({conversationId: scope.conversationId, toolCallId, turnTaskId}),
       fileStorageService: options.fileStorageService,
       imageGeneration,
       onImage: ({gcsKey, mimeType, url}) => onImage({...(gcsKey ? {gcsKey} : {}), mimeType, url}),
       userId,
     });
-  const offered = build(() => {});
+  const offered = build({apiKey: heldKey, onImage: () => {}, turnTaskId: undefined});
   if (!offered) {
     return undefined;
   }
   const recording = tool({
     ...(offered as Tool<unknown, unknown>),
     execute: async (input: unknown, callOptions) => {
+      const turnTaskId = await turnOfCall({
+        conversationId: scope.conversationId,
+        toolCallId: callOptions.toolCallId,
+      });
+      const apiKey = await turnKeyOf({
+        conversationId: scope.conversationId,
+        credentials,
+        turnTaskId,
+      });
+      if (requiresApiKey && !apiKey) {
+        return {error: HARNESS_API_KEY_MISSING_ERROR};
+      }
       let stored: StoredGeneratedImage | undefined;
-      const run = build((image) => {
-        stored = image;
+      const run = build({
+        apiKey,
+        onImage: (image) => {
+          stored = image;
+        },
+        turnTaskId,
       });
       const result = await run?.execute?.(input, callOptions);
       return stored ? withStoredImage(result, stored) : result;
@@ -315,6 +387,39 @@ const builtInChatTools = async ({
   return [...toHarnessTools(skills.tools ?? {}), ...(image ? [image] : [])];
 };
 
+/**
+ * A host or MCP tool whose result can carry `fileData`: the file is recorded beside the result
+ * (uploaded when storage can) and the model sees the result without it, as on the legacy engine.
+ */
+const withToolFiles = ({
+  options,
+  scope,
+  tool: harnessTool,
+}: {
+  options: GptRouteOptions;
+  scope: HarnessConversationToolScope;
+  tool: AnyHarnessToolDefinition;
+}): AnyHarnessToolDefinition => {
+  const execute = harnessTool.execute;
+  if (!execute) {
+    return harnessTool;
+  }
+  const userId = scope.userId ? new mongoose.Types.ObjectId(scope.userId) : undefined;
+  return {
+    ...harnessTool,
+    execute: async (args: never, api) =>
+      storeToolFileData({
+        fileStorageService: options.fileStorageService,
+        result: await execute(args, api),
+        userId,
+      }),
+    toModelOutput: (result: unknown) => ({
+      type: "json" as const,
+      value: (withoutStoredFile(result) ?? null) as JSONValue,
+    }),
+  } as AnyHarnessToolDefinition;
+};
+
 /** Route, MCP, `createConversationTools` and built-in tools, for one chat. */
 const chatTools = async ({
   credentials,
@@ -336,7 +441,7 @@ const chatTools = async ({
   for (const tool of toHarnessTools(withoutReservedToolNames(options.tools ?? {}), {
     isApprovalEnabled,
   })) {
-    byName.set(tool.name, tool);
+    byName.set(tool.name, withToolFiles({options, scope, tool}));
   }
   for (const tool of askHarnessTools(askKinds, scope.surface)) {
     byName.set(tool.name, tool);
@@ -351,7 +456,7 @@ const chatTools = async ({
           });
           continue;
         }
-        byName.set(tool.name, tool);
+        byName.set(tool.name, withToolFiles({options, scope, tool}));
       }
     } catch (error: unknown) {
       // MCP discovery failing must not stop the chat.

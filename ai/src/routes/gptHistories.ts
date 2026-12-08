@@ -31,7 +31,7 @@ import {
   runBufferedChatTurn,
   staleAskError,
 } from "../service/chatTurn";
-import {createConversationCredentials} from "../service/conversationCredentials";
+import {chatCredentialsOf} from "../service/conversationCredentials";
 import {
   conversationBelongsTo,
   linkHistory,
@@ -418,7 +418,7 @@ const runHarnessHeadlessTurn = async ({
     run: (sink) =>
       runHarnessChatTurn({
         body: turnBody,
-        credentials: chat.conversationCredentials ?? createConversationCredentials(),
+        credentials: chatCredentialsOf(chat),
         isClosed: () => false,
         options: chat,
         req,

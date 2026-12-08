@@ -43,6 +43,7 @@ import {
 import {queueResetContinue, writeResetBoundary} from "./reset";
 import {allocateSeqs} from "./seqs";
 import {inTransaction} from "./transaction";
+import {turnRequestId} from "./turnRequests";
 
 /** A turn is already running and the submission did not say what to do (`submit`). */
 export class HarnessConversationBusyError extends APIError {
@@ -96,22 +97,6 @@ export interface ConversationContext {
 /** What starting a turn needs; the engine has no use for the rest of a conversation handle's. */
 export type TurnStartContext = Pick<ConversationContext, "models" | "turn" | "wake">;
 
-/** Turn `requestId`s are namespaced so two conversations can reuse a caller's key. */
-const turnRequestId = (conversationId: string, requestId: string): string =>
-  `harness-conversation:${conversationId}:${requestId}`;
-
-/** The id a turn was submitted with, from its task's `requestId`, or undefined for other tasks. */
-export const submittedRequestIdOf = ({
-  conversationId,
-  taskRequestId,
-}: {
-  conversationId: string;
-  taskRequestId: string | undefined;
-}): string | undefined => {
-  const prefix = turnRequestId(conversationId, "");
-  return taskRequestId?.startsWith(prefix) ? taskRequestId.slice(prefix.length) : undefined;
-};
-
 /**
  * Snapshot an agent's serializable config onto a new conversation: its extension names
  * (the agent's, unless `extensionNames` replaces them) and every tool name they resolve to.
@@ -147,8 +132,9 @@ const assertSubmission = ({content, requestId}: HarnessSubmitOptions): void => {
 };
 
 /** The `$set` fields that write a turn's settings onto the conversation as it claims it. */
-const settingsSet = (settings?: HarnessTurnSettings): Record<string, string> => ({
+const settingsSet = (settings?: HarnessTurnSettings): Record<string, string | boolean> => ({
   ...(settings?.instructions === undefined ? {} : {"agent.instructions": settings.instructions}),
+  ...(settings?.requiresApiKey === true ? {requiresApiKey: true} : {}),
   ...(settings?.surface === undefined ? {} : {surface: settings.surface}),
 });
 

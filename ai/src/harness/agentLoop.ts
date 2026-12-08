@@ -66,7 +66,7 @@ import {
   startConversationCompaction,
 } from "./compaction";
 import {contextThresholds, estimateHistoryTokens} from "./contextBudget";
-import {dropTurnAttachments, submittedRequestIdOf} from "./conversation";
+import {dropTurnAttachments} from "./conversation";
 import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
 import {ToolControl} from "./defineTool";
@@ -96,6 +96,7 @@ import {callModelWithFallback, HarnessModelCallError, isContextOverflowError} fr
 import {queueResetContinue, writeResetBoundary} from "./reset";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
+import {submittedRequestIdOf} from "./turnRequests";
 
 /** Everything the built-in agent tasks need from their harness. */
 export interface AgentLoopContext {
@@ -1036,6 +1037,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           readDoc: api.readDoc,
           signal: rt.signal,
           taskId: rt.taskId,
+          toolCallId,
         });
       } catch (error: unknown) {
         throw new ToolExecuteError(toolName, error);

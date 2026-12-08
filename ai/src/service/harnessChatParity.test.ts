@@ -10,8 +10,8 @@ import {
   setSystemTime,
   spyOn,
 } from "bun:test";
-import {logger, SyncApp, TerrenoApp} from "@terreno/api";
-import type {LanguageModel} from "ai";
+import {logger, SyncApp, TerrenoApp, z} from "@terreno/api";
+import {type LanguageModel, tool} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
 
@@ -319,6 +319,62 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
     setSystemTime();
     resetObservabilityApp();
     await Promise.all(processes.splice(0).map(({harness}) => harness.stop()));
+  });
+
+  describe("host tools", () => {
+    const CSV_BASE64 = Buffer.from("name,count\nwidgets,7\n").toString("base64");
+    const exportTool = (seen: string[]): ReturnType<typeof tool> =>
+      tool({
+        description: "Export the report as a CSV file",
+        execute: async (_input: unknown, {toolCallId}: {toolCallId: string}) => {
+          seen.push(toolCallId);
+          return {
+            fileData: `data:text/csv;base64,${CSV_BASE64}`,
+            filename: "report.csv",
+            mimeType: "text/csv",
+            rows: 1,
+          };
+        },
+        inputSchema: z.object({}),
+      } as never);
+    const steps = (): Parameters<typeof createScriptedModel>[0]["steps"] => [
+      toolCallStep({input: {}, toolCallId: "call_export", toolName: "exportReport"}),
+      textStep("Here is the export."),
+    ];
+
+    it("sends a fileData result's {file} frame before its result, and keeps the bytes out of the result and the history", async () => {
+      const legacySeen: string[] = [];
+      const harnessSeen: string[] = [];
+      const legacyModel = createScriptedModel({steps: steps()});
+      const legacyAgent = await authAsUser(
+        buildLegacyApp({model: legacyModel, tools: {exportReport: exportTool(legacySeen)}}),
+        "notAdmin"
+      );
+      const harnessModel = createScriptedModel({steps: steps()});
+      const {harness} = await openProcess({model: harnessModel});
+      const harnessAgent = await authAsUser(
+        buildHarnessApp({
+          harness,
+          model: harnessModel,
+          tools: {exportReport: exportTool(harnessSeen)},
+        }),
+        "notAdmin"
+      );
+
+      const fromLegacy = await post(legacyAgent, {prompt: "Export"});
+      const fromHarness = await post(harnessAgent, {prompt: "Export"});
+
+      expect(kindsOf(fromHarness)).toEqual(kindsOf(fromLegacy));
+      expect(frameWith(fromHarness, "file")).toEqual(frameWith(fromLegacy, "file"));
+      expect(frameWith(fromHarness, "toolResult")).toEqual(frameWith(fromLegacy, "toolResult"));
+      expect(JSON.stringify(frameWith(fromHarness, "toolResult"))).not.toContain(CSV_BASE64);
+      const history = await GptHistory.findById(historyIdOf(fromHarness)).lean();
+      expect(JSON.stringify(history)).not.toContain(CSV_BASE64);
+      expect(JSON.stringify(history)).toContain("report.csv");
+      // A host tool gets the model's call id, as on the legacy engine.
+      expect(harnessSeen).toEqual(["call_export"]);
+      expect(harnessSeen).toEqual(legacySeen);
+    });
   });
 
   describe("uiBlocks", () => {

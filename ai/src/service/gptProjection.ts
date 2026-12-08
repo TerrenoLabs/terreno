@@ -7,6 +7,7 @@ import {GptHistory} from "../models/gptHistory";
 import type {HarnessCommitWriter, HarnessFilePart, HarnessMessageDocument} from "../types/harness";
 import type {GptHistoryPrompt, MessageContentPart} from "../types/index";
 import {storedImageOf, withoutStoredImage} from "./generateImageTool";
+import {withoutStoredFile} from "./toolFiles";
 
 /** The concatenated text parts of a message; other parts (tool calls, boundaries) add none. */
 const textOf = (message: HarnessMessageDocument): string =>
@@ -91,7 +92,7 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
       for (const part of message.parts) {
         if (part.type === "tool-result") {
           rows.push({
-            result: withoutStoredImage(part.output),
+            result: withoutStoredFile(withoutStoredImage(part.output)),
             text: `Tool result: ${part.toolName}`,
             toolCallId: part.toolCallId,
             toolName: part.toolName,

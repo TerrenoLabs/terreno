@@ -37,6 +37,36 @@ const requestKeyOf = ({
   requestId: string;
 }): string => `${conversationId}\u0000${requestId}`;
 
+/** One store per harness, shared by every route registrar the harness serves. */
+const storesByHarness = new WeakMap<object, ConversationCredentials>();
+
+/**
+ * The store a set of chat routes uses: `conversationCredentials` when the host passed one, else
+ * the one store of the harness, so `addGptRoutes` (SSE turns, the runner's key source) and
+ * `addGptHistoryRoutes` (headless turns) read and write the same keys. Without either, a new store.
+ */
+export const chatCredentialsOf = ({
+  conversationCredentials,
+  harness,
+}: {
+  conversationCredentials?: ConversationCredentials;
+  harness?: object;
+}): ConversationCredentials => {
+  if (conversationCredentials) {
+    return conversationCredentials;
+  }
+  if (!harness) {
+    return createConversationCredentials();
+  }
+  const existing = storesByHarness.get(harness);
+  if (existing) {
+    return existing;
+  }
+  const created = createConversationCredentials();
+  storesByHarness.set(harness, created);
+  return created;
+};
+
 export const createConversationCredentials = (): ConversationCredentials => {
   const entries = new Map<string, Entry>();
   const requestEntries = new Map<string, Entry>();

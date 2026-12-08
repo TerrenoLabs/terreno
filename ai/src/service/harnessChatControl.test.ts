@@ -416,6 +416,87 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(promptText(model.doStream.mock.calls[1][0])).toContain(SECOND_PROMPT);
   });
 
+  it("lets a repeated Send now with the same request id join the turn it started instead of aborting it", async () => {
+    // Every model call streams a partial reply and holds until its gate opens or it is aborted.
+    const gates = [deferred(), deferred()];
+    const streaming = [deferred(), deferred()];
+    for (const gate of gates) {
+      releases.push(gate);
+    }
+    const model = createScriptedModel({steps: []});
+    let calls = 0;
+    model.doStream.mockImplementation((async (options: ModelCallOptions) => {
+      const index = calls;
+      calls += 1;
+      const gate = gates[index];
+      const signal = (options as {abortSignal?: AbortSignal}).abortSignal;
+      return {
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({type: "stream-start", warnings: []});
+            controller.enqueue({id: "text-1", type: "text-start"});
+            controller.enqueue({delta: PARTIAL, id: "text-1", type: "text-delta"});
+            streaming[index]?.resolve();
+            let isSettled = false;
+            const finish = (): void => {
+              if (isSettled) {
+                return;
+              }
+              isSettled = true;
+              controller.enqueue({delta: "ld", id: "text-1", type: "text-delta"});
+              controller.enqueue({id: "text-1", type: "text-end"});
+              controller.enqueue({finishReason: "stop", type: "finish", usage: USAGE});
+              controller.close();
+            };
+            signal?.addEventListener("abort", () => {
+              if (isSettled) {
+                return;
+              }
+              isSettled = true;
+              const error = new Error("The operation was aborted");
+              error.name = "AbortError";
+              controller.error(error);
+            });
+            if (!gate) {
+              finish();
+              return;
+            }
+            void gate.promise.then(finish);
+          },
+        }),
+      };
+    }) as never);
+    const harness = await openHarness(model);
+    const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+    const first = readLive(agent.post("/gpt/prompt").send({prompt: FIRST_PROMPT}));
+    await streaming[0].promise;
+    const historyId = await waitUntil(() => first.historyId ?? false, "turn A started");
+
+    const sendNow = (): LiveRead =>
+      readLive(
+        agent
+          .post("/gpt/prompt")
+          .set("x-request-id", "send-now-1")
+          .send({historyId, interrupt: true, prompt: SECOND_PROMPT})
+      );
+    const original = sendNow();
+    await streaming[1].promise;
+    const repeated = sendNow();
+    // The repeat has attached (or, before the fix, aborted the turn) once its first frame arrives.
+    await waitUntil(() => repeated.historyId ?? false, "the repeated request answered");
+    gates[1].resolve();
+    const [originalResult, repeatedResult] = await Promise.all([original.result, repeated.result]);
+
+    expect(originalResult.frames.at(-1)).toMatchObject({done: true, historyId});
+    expect(keysOf(originalResult.frames)).not.toContain("interrupted");
+    expect(keysOf(repeatedResult.frames)).not.toContain("interrupted");
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: `${PARTIAL}ld`},
+    ]);
+    expect(model.doStream.mock.calls).toHaveLength(2);
+  });
+
   it("gives an open tool call of the interrupted turn a cancelled result", async () => {
     const {release: releaseTool, slowTool, started} = createSlowTool();
     releases.push(releaseTool);

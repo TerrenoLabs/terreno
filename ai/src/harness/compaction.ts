@@ -34,6 +34,7 @@ import {
 } from "./modelCall";
 import {allocateSeqs} from "./seqs";
 import {inTransaction} from "./transaction";
+import {turnSubmittedRequestIdOf} from "./turnRequests";
 
 /** Window assumed for an agent that sets no `context.contextWindow`. */
 const DEFAULT_CONTEXT_WINDOW = 128_000;
@@ -391,10 +392,20 @@ export const createCompactionTask = (
     const fail = async (error: string): Promise<void> => {
       await internals.commitWithWrites({terminal: {error, status: "failed"}}, spanWrites(spans));
     };
-    // A conversation on the caller's key is summarized with that key or not at all.
+    // A conversation on the caller's key is summarized with that key or not at all. A compaction a
+    // turn started uses that turn's key, so a request queued with another key never changes it.
+    const requestId = conversation.requiresApiKey
+      ? await turnSubmittedRequestIdOf({
+          conversationId: String(conversationId),
+          models,
+          taskId: rt.taskId,
+        })
+      : undefined;
     const apiKey = conversation.requiresApiKey
       ? (context.apiKeySources ?? [])
-          .map((source) => source({conversationId: String(conversationId)}))
+          .map((source) =>
+            source({conversationId: String(conversationId), ...(requestId ? {requestId} : {})})
+          )
           .find(Boolean)
       : undefined;
     if (conversation.requiresApiKey && !apiKey) {

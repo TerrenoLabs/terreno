@@ -1163,7 +1163,8 @@ describe("createSyncDb", () => {
 
       harness.auth.setUserId("u2");
       harness.auth.emitAuthChange();
-      await flush();
+      // The wipe and reconnect run asynchronously; wait for the resubscribe, not a fixed delay.
+      await waitUntil(() => observable.events.includes("subscribe"), 200);
 
       expect(observable.events).toEqual(["disconnect", "connect", "subscribe"]);
       expect(client.getSyncStatus().isOnline).toBe(true);

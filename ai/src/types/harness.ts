@@ -1098,6 +1098,8 @@ export interface HarnessTurnResult {
    * turn ended on a call that waits for `answerClientTool`.
    */
   finishReason: "client-tool" | "handoff" | "max-steps" | "stop";
+  /** What the turn finalizers returned, merged in registration order. */
+  finalized?: Record<string, unknown>;
   /** Parsed structured output, when the agent declares `output`. */
   output?: unknown;
   /** Model requests made in the turn. */
@@ -1105,6 +1107,30 @@ export interface HarnessTurnResult {
   /** Text of the last assistant message. */
   text: string;
 }
+
+/** What a turn finalizer sees: the finished turn, before its outcome is committed. */
+export interface HarnessTurnFinalizeContext {
+  conversation: HarnessConversationDocument;
+  finishReason: HarnessTurnResult["finishReason"];
+  /** The call the turn ends waiting on, when `finishReason` is `client-tool`. */
+  pendingToolCall?: HarnessPendingToolCall;
+  /** Aborts when the turn is aborted while finalizing. */
+  signal: AbortSignal;
+  /** Text of the last assistant message. */
+  text: string;
+  turnTaskId: mongoose.Types.ObjectId;
+}
+
+/**
+ * Runs once a turn's last message is committed and before its outcome (and `turn.finished`)
+ * is, on whichever instance runs the turn, with or without a client attached. A crash while
+ * finalizing replays it, so a finalizer must be idempotent. A throw is logged and the turn
+ * still completes. What it returns is merged into the turn result's `finalized`, which the
+ * `turn.finished` event carries to every reader.
+ */
+export type HarnessTurnFinalizer = (
+  context: HarnessTurnFinalizeContext
+) => Promise<Record<string, unknown> | undefined>;
 
 /** Per-turn conversation settings, written when the turn claims the conversation. */
 export interface HarnessTurnSettings {

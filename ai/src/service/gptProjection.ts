@@ -224,4 +224,15 @@ export const projectGptHistory: HarnessCommitWriter = async ({
     }
   }
   await GptHistory.updateOne({_id: history._id}, {$push: {prompts: {$each: rows}}}, {session});
+  // A result for the call the history's pending ask names settles that ask with the commit.
+  const answeredIds = messages.flatMap((message) =>
+    message.parts.flatMap((part) => (part.type === "tool-result" ? [part.toolCallId] : []))
+  );
+  if (answeredIds.length > 0) {
+    await GptHistory.updateOne(
+      {_id: history._id, "pendingAsk.toolCallId": {$in: answeredIds}},
+      {$unset: {pendingAsk: 1}},
+      {session}
+    );
+  }
 };

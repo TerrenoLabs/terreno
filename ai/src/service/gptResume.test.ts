@@ -20,10 +20,14 @@ import {addGptHistoryRoutes} from "../routes/gptHistories";
 import {
   type Agent,
   createScriptedModel,
+  deferred,
+  LOOKUP_CALL,
+  lookupPlans,
   type ScriptedModel,
   type ServedApp,
   serveApp,
   textStep,
+  toolCallStep,
 } from "../tests/chatHarness";
 import {
   authAsUser,
@@ -222,10 +226,12 @@ const openHarness = async ({
 const buildApp = ({
   harness,
   model,
+  tools,
   uiBlocks,
 }: {
   harness: Harness;
   model: ScriptedModel;
+  tools?: GptRouteOptions["tools"];
   uiBlocks?: boolean;
 }): express.Application =>
   new TerrenoApp({
@@ -236,6 +242,7 @@ const buildApp = ({
         openApiOptions: options,
         streamResumeFirstTurnWaitMs: 300,
         streamResumePollIntervalMs: 20,
+        ...(tools ? {tools} : {}),
         ...(uiBlocks ? {uiBlocks: true} : {}),
       } as GptRouteOptions;
       addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
@@ -731,5 +738,86 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(Object.keys(rest.frames.at(-1)?.data ?? {})).toContain("done");
     const [row] = await assistantRows(historyId);
     expect(row.text).toContain("Block validation errors");
+  });
+  it("follows the turn of a cursor whose event expired, never a newer turn", async () => {
+    const model = createScriptedModel({steps: [textStep("first reply"), textStep("second reply")]});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const first = await read(startPrompt(owner, "one"));
+    const historyId = historyIdOf(first.frames);
+    const conversationId = (await GptHistory.findById(historyId))?.conversationId;
+    const cursor = first.frames.find((frame) => frame.data.text === "first reply")?.id as string;
+    await read(owner.post("/gpt/prompt").send({historyId, prompt: "two"}));
+    // The delta the client last saw has expired from the log.
+    await registerHarnessEvent().deleteOne({seq: Number(cursor), streamId: conversationId});
+
+    const resumed = await read(
+      owner.get(`/gpt/histories/${historyId}/stream`).set("Last-Event-ID", cursor)
+    );
+
+    expect(Object.keys(resumed.frames.at(-1)?.data ?? {})).toContain("done");
+    expect(textOf(resumed.frames)).not.toContain("second reply");
+  });
+
+  it("gives a client that joins mid-turn the turn's tool call and result, not only its text", async () => {
+    const release = deferred();
+    hungGates.push({promise: release.promise, release: release.resolve});
+    const model = createScriptedModel({
+      holds: {1: {arrived: deferred(), release: release.promise}},
+      steps: [toolCallStep(LOOKUP_CALL), textStep("Three plans")],
+    });
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model, tools: {lookupPlans}});
+    const owner = await authAsUser(app, "notAdmin");
+    const first = await read(startPrompt(owner, "plans?"), (frames) =>
+      hasKey(frames, "toolResult")
+    );
+    const historyId = historyIdOf(first.frames);
+
+    const joined = await read(owner.get(`/gpt/histories/${historyId}/stream`), (frames) => {
+      if (hasKey(frames, "toolResult")) {
+        release.resolve();
+      }
+      return false;
+    });
+
+    const kinds = joined.frames.map((frame) => Object.keys(frame.data)[0]);
+    expect(kinds.indexOf("toolCall")).toBeGreaterThan(0);
+    expect(kinds.indexOf("toolResult")).toBeGreaterThan(kinds.indexOf("toolCall"));
+    expect(textOf(joined.frames)).toBe("Three plans");
+  });
+
+  it("seeds a view client that joins mid-turn with the turn's tool calls", async () => {
+    const release = deferred();
+    hungGates.push({promise: release.promise, release: release.resolve});
+    const model = createScriptedModel({
+      holds: {1: {arrived: deferred(), release: release.promise}},
+      steps: [toolCallStep(LOOKUP_CALL), textStep("Three plans")],
+    });
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model, tools: {lookupPlans}});
+    const owner = await authAsUser(app, "notAdmin");
+    const first = await read(startPrompt(owner, "plans?"), (frames) =>
+      hasKey(frames, "toolResult")
+    );
+    const historyId = historyIdOf(first.frames);
+
+    const joined = await read(
+      owner.get(`/gpt/histories/${historyId}/stream`).set("x-terreno-chat-view", "1"),
+      (frames) => {
+        if (hasKey(frames, "view")) {
+          release.resolve();
+        }
+        return false;
+      }
+    );
+
+    const firstView = joined.frames[0].data.view as {
+      streaming?: {toolCalls: Array<{toolCallId: string}>};
+    };
+    expect(firstView.streaming?.toolCalls.map((call) => call.toolCallId)).toEqual([
+      LOOKUP_CALL.toolCallId,
+    ]);
   });
 });

@@ -18,7 +18,7 @@ import {
   type ToolSet,
 } from "ai";
 import {DateTime} from "luxon";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 import type {ModelPrice} from "../observability/types";
 import {withStrippedJsonFencesModel} from "../service/jsonFenceModel";
 import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
@@ -43,6 +43,7 @@ import type {
   HarnessTaskView,
   HarnessToolCallPart,
   HarnessToolResultPart,
+  HarnessTurnFinalizer,
   HarnessTurnResult,
 } from "../types/harness";
 import {HARNESS_MESSAGE_ROLES, HARNESS_WHEN_BUSY} from "../types/harness";
@@ -99,6 +100,8 @@ export interface AgentLoopContext {
   random?: () => number;
   resolveModel?: HarnessModelResolver;
   streaming: ResolvedStreamingOptions;
+  /** Finalizers added with `harness.addTurnFinalizer`; run in a turn's `finalize` phase. */
+  turnFinalizers?: HarnessTurnFinalizer[];
 }
 
 export interface AgentTurnInput {
@@ -113,7 +116,16 @@ export interface PendingToolCall {
   toolName: string;
 }
 
+/** How a turn that is finalizing ends, kept until its outcome commits. */
+interface AgentTurnFinish {
+  finishReason: "client-tool" | "max-steps" | "stop";
+  output?: unknown;
+  pending?: HarnessPendingToolCall;
+}
+
 interface AgentTurnState {
+  /** Set by the commit that enters the `finalize` phase. */
+  finish?: AgentTurnFinish;
   /** Set once a context-overflow error asked for a compaction; the retry after it is the last. */
   overflowCompaction?: boolean;
   /** Model requests made so far in this turn. */
@@ -627,6 +639,7 @@ const streamModelRequest = async ({
 export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
   const {models} = context;
   const compaction = createCompactionTask(context);
+  const hasFinalizers = (): boolean => (context.turnFinalizers ?? []).length > 0;
 
   /** Tools the host's sources offer this conversation, resolved from the stored conversation. */
   const conversationToolsOf = async (
@@ -1225,6 +1238,23 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       await commit({terminal: {error: structured.error, status: "failed"}}, finalWrites);
       return;
     }
+    if (hasFinalizers()) {
+      await commit(
+        {
+          phase: "finalize",
+          state: {
+            finish: {
+              finishReason: "stop",
+              ...(structured.output !== undefined ? {output: structured.output} : {}),
+            },
+            step,
+            text,
+          },
+        },
+        writes
+      );
+      return;
+    }
     const done: HarnessTurnResult = {finishReason: "stop", steps: step, text};
     if (structured.output !== undefined) {
       done.output = structured.output;
@@ -1373,12 +1403,20 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
 
     const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;
     if (waitingCall && waitingTool) {
-      const release = releaseWithPending({
+      const pending: HarnessPendingToolCall = {
         input: waitingCall.input,
         kind: waitingKind(waitingCall) ?? "client",
         toolCallId: waitingCall.toolCallId,
         toolName: waitingCall.toolName,
-      });
+      };
+      if (hasFinalizers()) {
+        await commit(
+          {phase: "finalize", state: {finish: {finishReason: "client-tool", pending}, step, text}},
+          writes
+        );
+        return;
+      }
+      const release = releaseWithPending(pending);
       await commit(
         {terminal: {result: {finishReason: "client-tool", steps: step, text}, status: "completed"}},
         async (writeContext) => {
@@ -1405,6 +1443,13 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           session: writeContext.session,
         });
       });
+      return;
+    }
+    if (step >= conversation.agent.maxSteps && hasFinalizers()) {
+      await commit(
+        {phase: "finalize", state: {finish: {finishReason: "max-steps"}, step, text}},
+        writes
+      );
       return;
     }
     if (step >= conversation.agent.maxSteps) {
@@ -1442,6 +1487,57 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     );
   };
 
+  /**
+   * Last phase of a turn whose transcript is committed: the host's finalizers run (on any
+   * instance, replayed after a crash), then the outcome commits and frees the conversation.
+   */
+  const finalize = async (
+    task: HarnessTaskView<AgentTurnInput, AgentTurnState>,
+    rt: HarnessTaskRuntime<AgentTurnState, HarnessTurnResult>
+  ): Promise<void> => {
+    const {conversationId} = task.input;
+    const {finish, step, text} = task.state;
+    const finishReason = finish?.finishReason ?? "stop";
+    const conversation = await loadConversation(models, conversationId);
+    let finalized: Record<string, unknown> | undefined;
+    for (const finalizer of context.turnFinalizers ?? []) {
+      try {
+        const returned = await finalizer({
+          conversation,
+          finishReason,
+          ...(finish?.pending ? {pendingToolCall: finish.pending} : {}),
+          signal: rt.signal,
+          text,
+          turnTaskId: new mongoose.Types.ObjectId(String(task.id)),
+        });
+        if (returned) {
+          finalized = {...finalized, ...returned};
+        }
+      } catch (error: unknown) {
+        if (rt.signal.aborted) {
+          throw rt.signal.reason ?? error;
+        }
+        logger.warn("A turn finalizer failed; the turn completes without it", {
+          conversationId,
+          error: errorMessage(error),
+          turnTaskId: task.id,
+        });
+      }
+    }
+    const result: HarnessTurnResult = {finishReason, steps: step, text};
+    if (finish?.output !== undefined) {
+      result.output = finish.output;
+    }
+    if (finalized) {
+      result.finalized = finalized;
+    }
+    const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;
+    await commit(
+      {terminal: {result, status: "completed"}},
+      finish?.pending ? releaseWithPending(finish.pending) : releaseConversationIn
+    );
+  };
+
   const turn = defineTask<AgentTurnInput, AgentTurnState, HarnessTurnResult>({
     abort: async (task) => {
       await markUnansweredToolCallsAborted({
@@ -1456,6 +1552,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         : {phase: "request", state: {step: 0, text: ""}},
     name: AGENT_TURN_TASK_NAME,
     phases: {
+      // Finalizers are idempotent, so a crash while finalizing runs them again.
+      finalize: {replay: "safe", run: finalize},
       // A model request has no side effect, so an interrupted one is simply re-requested.
       handoff: {replay: "safe", run: handoff},
       request: {replay: "safe", run: request},

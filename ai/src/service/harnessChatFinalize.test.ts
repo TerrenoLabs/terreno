@@ -1,0 +1,369 @@
+import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {z} from "@terreno/api";
+import type {LanguageModel} from "ai";
+import type express from "express";
+import {DateTime} from "luxon";
+import mongoose from "mongoose";
+
+import {defineAgent, defineTool, Harness, InProcessRunner} from "../harness/harness";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessEvent} from "../harness/models/harnessEvent";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
+import {GptHistory} from "../models/gptHistory";
+import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {registerObsSpan} from "../observability/local/models/obsSpan";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {
+  buildApp,
+  createScriptedModel,
+  type Deferred,
+  deferred,
+  PLAN_ASK_CALL,
+  type ScriptedModel,
+  textStep,
+  toolCallStep,
+} from "../tests/chatHarness";
+import {ensureTestUsers} from "../tests/helpers";
+import type {GptRouteOptions} from "../types";
+import {HARNESS_EVENT_TYPES, type HarnessTurnFinalizer} from "../types/harness";
+import {projectGptHistory} from "./gptProjection";
+import {chatFinalizedOf, createChatTurnFinalizer} from "./harnessChat";
+import type {TurnEventPayload} from "./harnessTurnFrames";
+
+setDefaultTimeout(30_000);
+
+const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
+const INVALID_BLOCKS = "Hello durable world";
+
+const CHAT_AGENT = defineAgent({
+  context: {compactionModel: MODEL_REF},
+  instructions: "You are a helpful chat agent.",
+  model: MODEL_REF,
+  name: "terreno.gpt.chat",
+});
+
+const ONE_STEP_AGENT = defineAgent({
+  instructions: "Look things up.",
+  maxSteps: 1,
+  model: MODEL_REF,
+  name: "test.oneStep",
+  tools: [
+    defineTool({
+      description: "Look something up",
+      execute: async () => ({found: true}),
+      name: "lookup",
+      parameters: z.object({}),
+    }),
+  ],
+});
+
+const openHarnesses: Harness[] = [];
+const hung: Deferred[] = [];
+
+const openHarness = async ({
+  isDead,
+  model,
+  ownerId,
+}: {
+  isDead?: () => boolean;
+  model: ScriptedModel;
+  ownerId?: string;
+}): Promise<Harness> => {
+  const harness = await Harness.open({
+    commitWriters: [projectGptHistory],
+    models: () => model as unknown as LanguageModel,
+    registry: [CHAT_AGENT, ONE_STEP_AGENT],
+    runner: new InProcessRunner({
+      heartbeatInterval: {milliseconds: 50},
+      leaseDuration: {milliseconds: 300},
+      pollInterval: {milliseconds: 20},
+      ...(ownerId ? {ownerId} : {}),
+    }),
+    ...(isDead ? {testHooks: {isHeartbeatSuspended: isDead}} : {}),
+  } as unknown as Parameters<typeof Harness.open>[0]);
+  openHarnesses.push(harness);
+  await harness.start();
+  return harness;
+};
+
+/** Registers the chat routes (and with them the turn finalizer) without serving any request. */
+const registerRoutes = ({
+  harness,
+  model,
+  ...options
+}: {harness: Harness; model: ScriptedModel} & Partial<GptRouteOptions>): express.Application =>
+  buildApp({harness, model, ...options});
+
+/** A chat the way `/gpt/prompt` makes one: a conversation and the history that projects it. */
+const createChat = async (
+  harness: Harness
+): Promise<{conversationId: mongoose.Types.ObjectId; historyId: mongoose.Types.ObjectId}> => {
+  const historyId = new mongoose.Types.ObjectId();
+  const userId = new mongoose.Types.ObjectId();
+  const conversation = await harness.createConversation({agent: CHAT_AGENT, historyId, userId});
+  await GptHistory.create({
+    _id: historyId,
+    conversationId: conversation.id,
+    prompts: [],
+    userId,
+  });
+  return {conversationId: conversation.document._id, historyId};
+};
+
+/** Submits a prompt straight to the harness, with no HTTP client reading the turn. */
+const submitUnread = async ({
+  conversationId,
+  harness,
+  prompt,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  harness: Harness;
+  prompt: string;
+}): Promise<string> => {
+  const conversation = await harness.conversation(conversationId);
+  const task = await conversation.submit({content: prompt, requestId: `req-${prompt}`});
+  return String(task._id);
+};
+
+const waitFor = async <T>(
+  read: () => Promise<T | undefined>,
+  label: string,
+  timeoutMs = 15_000
+): Promise<T> => {
+  const deadline = DateTime.now().plus({milliseconds: timeoutMs});
+  for (;;) {
+    const value = await read();
+    if (value !== undefined) {
+      return value;
+    }
+    if (DateTime.now() > deadline) {
+      throw new Error(`Timed out waiting for ${label}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+};
+
+describe("a chat turn finalizes itself inside the durable turn", () => {
+  beforeAll(async () => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+    await ensureTestUsers();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      registerHarnessMessage().deleteMany({}),
+      registerHarnessConversation().deleteMany({}),
+      registerHarnessTask().deleteMany({}),
+      registerHarnessEvent().deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    for (const gate of hung.splice(0)) {
+      gate.resolve();
+    }
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  it("stores the validated blocks reply and a title with no client attached", async () => {
+    const model = createScriptedModel({steps: [textStep(INVALID_BLOCKS)]});
+    const harness = await openHarness({model});
+    registerRoutes({harness, model, uiBlocks: true});
+    const {conversationId, historyId} = await createChat(harness);
+
+    const turnTaskId = await submitUnread({conversationId, harness, prompt: "hi"});
+    const task = await harness.waitForTask(turnTaskId);
+
+    expect(task.status).toBe("completed");
+    const history = await GptHistory.findById(historyId).lean();
+    const reply = history?.prompts.find((row) => row.type === "assistant");
+    expect(reply?.text).toContain("Block validation errors");
+    expect(reply?.streamId).toBe(turnTaskId);
+    expect(history?.title).toBe("Workspace setup");
+    // The finished event carries what every stream sends.
+    const [finished] = await registerHarnessEvent()
+      .find({"payload.turnTaskId": turnTaskId, type: HARNESS_EVENT_TYPES.turnFinished})
+      .lean();
+    const chat = chatFinalizedOf((finished?.payload ?? {}) as TurnEventPayload);
+    expect(chat?.blocks?.ok).toBe(false);
+    expect(chat?.shown).toBe(INVALID_BLOCKS);
+    expect(chat?.title).toBe("Workspace setup");
+  });
+
+  it("projects the pending ask of a turn that ends on an ask with no client attached", async () => {
+    const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL)]});
+    const harness = await openHarness({model});
+    registerRoutes({asks: true, harness, model});
+    const {conversationId, historyId} = await createChat(harness);
+
+    const turnTaskId = await submitUnread({conversationId, harness, prompt: "plan"});
+    await harness.waitForTask(turnTaskId);
+
+    const history = await GptHistory.findById(historyId).lean();
+    expect(history?.pendingAsk?.toolCallId).toBe(PLAN_ASK_CALL.toolCallId);
+    expect(history?.pendingAsk?.kind).toBe("choice");
+  });
+
+  it("rewrites only its own turn's row when two turns give the same reply", async () => {
+    const model = createScriptedModel({
+      steps: [textStep(INVALID_BLOCKS), textStep(INVALID_BLOCKS)],
+    });
+    const harness = await openHarness({model});
+    registerRoutes({harness, model, uiBlocks: true});
+    const {conversationId, historyId} = await createChat(harness);
+    const first = await submitUnread({conversationId, harness, prompt: "one"});
+    await harness.waitForTask(first);
+    // A stray raw copy of the reply on the first turn's row must stay untouched by the second.
+    const before = await GptHistory.findById(historyId).lean();
+    const firstIndex = (before?.prompts ?? []).findIndex((row) => row.streamId === first);
+    await GptHistory.updateOne(
+      {_id: historyId},
+      {$set: {[`prompts.${firstIndex}.text`]: INVALID_BLOCKS}}
+    );
+
+    const second = await submitUnread({conversationId, harness, prompt: "two"});
+    await harness.waitForTask(second);
+
+    const rows = (await GptHistory.findById(historyId).lean())?.prompts ?? [];
+    expect(rows.find((row) => row.streamId === first)?.text).toBe(INVALID_BLOCKS);
+    expect(rows.find((row) => row.streamId === second)?.text).toContain("Block validation errors");
+  });
+
+  it("finalizes a turn that another runner recovered, with no client attached", async () => {
+    const hang = deferred();
+    hung.push(hang);
+    const modelA = createScriptedModel({steps: []});
+    modelA.doStream.mockImplementation((async () => {
+      await hang.promise;
+      throw new Error("abandoned");
+    }) as never);
+    let isDead = false;
+    const harnessA = await openHarness({
+      isDead: () => isDead,
+      model: modelA,
+      ownerId: "finalize-owner-a",
+    });
+    registerRoutes({harness: harnessA, model: modelA, uiBlocks: true});
+    const {conversationId, historyId} = await createChat(harnessA);
+    const turnTaskId = await submitUnread({conversationId, harness: harnessA, prompt: "hi"});
+    await waitFor(
+      async () => (modelA.doStream.mock.calls.length > 0 ? true : undefined),
+      "the first runner to call the model"
+    );
+    isDead = true;
+
+    const modelB = createScriptedModel({steps: [textStep(INVALID_BLOCKS)]});
+    const harnessB = await openHarness({model: modelB, ownerId: "finalize-owner-b"});
+    registerRoutes({harness: harnessB, model: modelB, uiBlocks: true});
+
+    const task = await harnessB.waitForTask(turnTaskId);
+    expect(task.status).toBe("completed");
+    const history = await GptHistory.findById(historyId).lean();
+    expect(history?.title).toBe("Workspace setup");
+    expect(history?.prompts.find((row) => row.type === "assistant")?.text).toContain(
+      "Block validation errors"
+    );
+  });
+
+  it("clears the history's pending ask when a queued prompt settles it, with no reader", async () => {
+    const release = deferred();
+    hung.push(release);
+    const model = createScriptedModel({
+      holds: {0: {arrived: deferred(), release: release.promise}},
+      steps: [toolCallStep(PLAN_ASK_CALL), textStep("Queued reply")],
+    });
+    const harness = await openHarness({model});
+    registerRoutes({asks: true, harness, model});
+    const {conversationId, historyId} = await createChat(harness);
+    const first = await submitUnread({conversationId, harness, prompt: "plan"});
+    const conversation = await harness.conversation(conversationId);
+    await conversation.send({content: "never mind", requestId: "req-queued", whenBusy: "queue"});
+    release.resolve();
+    await harness.waitForTask(first);
+
+    const settled = await waitFor(async () => {
+      const history = await GptHistory.findById(historyId).lean();
+      const cancelled = history?.prompts.find(
+        (row) => row.toolCallId === PLAN_ASK_CALL.toolCallId && row.type === "tool-call"
+      );
+      return cancelled?.ask?.status === "cancelled" ? history : undefined;
+    }, "the queued turn to settle the ask");
+    expect(settled?.pendingAsk).toBeUndefined();
+  });
+
+  it("completes the turn when a finalizer throws, and merges what finalizers return", async () => {
+    const model = createScriptedModel({steps: [textStep("plain")]});
+    const harness = await openHarness({model});
+    const failing: HarnessTurnFinalizer = async () => {
+      throw new Error("finalizer broke");
+    };
+    const marking: HarnessTurnFinalizer = async ({finishReason, text}) => ({
+      marker: `${finishReason}:${text}`,
+    });
+    harness.addTurnFinalizer(failing);
+    harness.addTurnFinalizer(marking);
+    harness.addTurnFinalizer(marking);
+    const conversation = await harness.createConversation({agent: CHAT_AGENT});
+
+    const task = await conversation.submit({content: "hi", requestId: "req-plain"});
+    const done = await harness.waitForTask(task._id);
+
+    expect(done.status).toBe("completed");
+    expect((done.outcome?.result as {finalized?: unknown} | undefined)?.finalized).toEqual({
+      marker: "stop:plain",
+    });
+  });
+
+  it("finalizes a turn that stops at its step limit before freeing the conversation", async () => {
+    const model = createScriptedModel({
+      steps: [toolCallStep({input: {}, toolCallId: "call-lookup", toolName: "lookup"})],
+    });
+    const harness = await openHarness({model});
+    const seen: string[] = [];
+    harness.addTurnFinalizer(async ({conversation, finishReason}) => {
+      seen.push(`${finishReason}:${conversation.status}`);
+      return undefined;
+    });
+    const conversation = await harness.createConversation({agent: ONE_STEP_AGENT});
+
+    const task = await conversation.submit({content: "look", requestId: "req-steps"});
+    const done = await harness.waitForTask(task._id);
+
+    expect((done.outcome?.result as {finishReason?: string} | undefined)?.finishReason).toBe(
+      "max-steps"
+    );
+    expect(seen).toEqual(["max-steps:busy"]);
+    expect((await harness.conversation(conversation.id)).document.status).toBe("idle");
+  });
+
+  it("skips a conversation of another agent or with no history", async () => {
+    const finalizer = createChatTurnFinalizer({apiKeyOf: () => undefined, options: {}});
+    const signal = new AbortController().signal;
+    const base = {
+      finishReason: "stop" as const,
+      signal,
+      text: "",
+      turnTaskId: new mongoose.Types.ObjectId(),
+    };
+
+    expect(
+      await finalizer({
+        ...base,
+        conversation: {_id: new mongoose.Types.ObjectId(), agent: {name: "other"}} as never,
+      })
+    ).toBeUndefined();
+    expect(
+      await finalizer({
+        ...base,
+        conversation: {
+          _id: new mongoose.Types.ObjectId(),
+          agent: {name: "terreno.gpt.chat"},
+        } as never,
+      })
+    ).toBeUndefined();
+  });
+});

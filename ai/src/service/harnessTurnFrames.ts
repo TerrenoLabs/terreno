@@ -1,0 +1,245 @@
+import {logger} from "@terreno/api";
+import {Duration} from "luxon";
+import type mongoose from "mongoose";
+
+import {HarnessEventHub} from "../harness/eventHub";
+import {registerHarnessEvent} from "../harness/models/harnessEvent";
+import {HARNESS_EVENT_TYPES} from "../types/harness";
+import type {ChatTurnEvent} from "./chatTurn";
+
+/** The payload fields of the `delta`, `tool.*` and `turn.*` events a chat stream reads. */
+export interface TurnEventPayload {
+  args?: unknown;
+  outcome?: {
+    error?: string;
+    result?: {finalized?: unknown; finishReason?: string; value?: unknown};
+    status?: string;
+  };
+  requestKey?: string;
+  status?: string;
+  text?: string;
+  toolCallId?: string;
+  toolName?: string;
+  turnTaskId?: string;
+}
+
+/** An event as a chat stream reads it from the log. */
+export interface TurnEvent {
+  payload?: unknown;
+  seq: number;
+  type: string;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+/** The `{image}` and `{file}` frames a tool's output asks for, beside its `{toolResult}`. */
+export const mediaFramesOf = (value: unknown): ChatTurnEvent[] => {
+  const output = asRecord(value);
+  const frames: ChatTurnEvent[] = [];
+  const image = asRecord(output?.image);
+  if (typeof image?.url === "string" && typeof image.mimeType === "string") {
+    frames.push({image: {mimeType: image.mimeType, url: image.url}});
+  }
+  const file = asRecord(output?.file);
+  if (
+    typeof file?.url === "string" &&
+    typeof file.mimeType === "string" &&
+    typeof file.filename === "string"
+  ) {
+    frames.push({file: {filename: file.filename, mimeType: file.mimeType, url: file.url}});
+  }
+  return frames;
+};
+
+/** What a stream has sent of a turn's reply so far. */
+export interface TurnFrameState {
+  /** uiBlocks replies are one document sent at the end, so no draft text is sent. */
+  isHoldingText: boolean;
+  requestKey?: string;
+  sentText: string;
+}
+
+/**
+ * The frames one event of the followed turn adds to a stream: text for a `delta` (a retried model
+ * request restarts the reply with `{replace: "text"}`), `{toolCall}` for `tool.started`, and
+ * `{toolResult}` plus its media for `tool.finished`. Other events add none.
+ */
+export const framesOfEvent = ({
+  event,
+  state,
+}: {
+  event: TurnEvent;
+  state: TurnFrameState;
+}): ChatTurnEvent[] => {
+  const payload = (event.payload ?? {}) as TurnEventPayload;
+  if (event.type === HARNESS_EVENT_TYPES.delta && payload.text) {
+    const isNewRequest = state.requestKey !== undefined && payload.requestKey !== state.requestKey;
+    state.requestKey = payload.requestKey;
+    if (state.isHoldingText) {
+      return [];
+    }
+    state.sentText = isNewRequest ? payload.text : state.sentText + payload.text;
+    return [isNewRequest ? {replace: "text", text: state.sentText} : {text: payload.text}];
+  }
+  if (event.type === HARNESS_EVENT_TYPES.toolStarted) {
+    return [
+      {
+        toolCall: {
+          args: payload.args ?? {},
+          toolCallId: payload.toolCallId ?? "",
+          toolName: payload.toolName ?? "",
+        },
+      },
+    ];
+  }
+  if (event.type === HARNESS_EVENT_TYPES.toolFinished) {
+    const isOk = payload.outcome?.status === "completed";
+    const result = isOk
+      ? (payload.outcome?.result?.value ?? null)
+      : (payload.outcome?.error ?? `Tool call ${payload.outcome?.status ?? "ended"}`);
+    return [
+      {
+        toolResult: {
+          result,
+          toolCallId: payload.toolCallId ?? "",
+          toolName: payload.toolName ?? "",
+        },
+      },
+      ...(isOk ? mediaFramesOf(result) : []),
+    ];
+  }
+  return [];
+};
+
+/** A replayed frame with the seq of the event that made it. */
+export interface ReplayedFrame {
+  frame: ChatTurnEvent;
+  seq: number;
+}
+
+/**
+ * Replays a turn's events up to `maxSeq` (all when omitted): the frames they make, in order, and
+ * the state a stream that sent them is in. Used to seed a stream that joins a turn mid-way, so it
+ * keeps the turn's tool calls, results and media, not only its text.
+ */
+export const replayTurn = async ({
+  conversationId,
+  isHoldingText,
+  maxSeq,
+  turnTaskId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  isHoldingText: boolean;
+  maxSeq?: number;
+  turnTaskId: string;
+}): Promise<{frames: ReplayedFrame[]; seq: number; state: TurnFrameState}> => {
+  const events = await registerHarnessEvent()
+    .find({
+      "payload.turnTaskId": turnTaskId,
+      streamId: conversationId,
+      type: {
+        $in: [
+          HARNESS_EVENT_TYPES.delta,
+          HARNESS_EVENT_TYPES.toolStarted,
+          HARNESS_EVENT_TYPES.toolFinished,
+          HARNESS_EVENT_TYPES.turnStarted,
+          HARNESS_EVENT_TYPES.turnFinished,
+        ],
+      },
+      ...(maxSeq === undefined ? {} : {seq: {$lte: maxSeq}}),
+    })
+    .sort({seq: 1})
+    .lean();
+  const state: TurnFrameState = {isHoldingText, sentText: ""};
+  const frames: ReplayedFrame[] = [];
+  let seq = 0;
+  for (const event of events) {
+    seq = event.seq;
+    for (const frame of framesOfEvent({event, state})) {
+      frames.push({frame, seq: event.seq});
+    }
+  }
+  return {frames, seq, state};
+};
+
+/** The longest a stream waits for the next event while the shared tail is open. */
+const TAIL_WAIT = Duration.fromObject({seconds: 1});
+/** Without the tail, a stream polls from this interval, doubling up to `POLL_MAX`. */
+const POLL_MIN = Duration.fromObject({milliseconds: 50});
+const POLL_MAX = Duration.fromObject({milliseconds: 500});
+
+/** One change stream on the event log, shared by every chat stream in this process. */
+const chatEventHub = new HarnessEventHub();
+
+export interface EventWaiter {
+  close: () => void;
+  /** Resolves when the conversation may have a new event, or after a bounded wait. */
+  wait: () => Promise<void>;
+}
+
+/**
+ * Wakes a chat stream when its conversation logs an event. It rides the process's shared change
+ * stream on the event log; a stream still reads the log itself, so a wake is only a hint, and
+ * each wait is bounded. When the tail cannot open, it polls with backoff instead.
+ */
+export const createEventWaiter = async (
+  conversationId: mongoose.Types.ObjectId
+): Promise<EventWaiter> => {
+  let hasNews = false;
+  let wake: (() => void) | undefined;
+  let unsubscribe: (() => void) | undefined;
+  let pollDelay = POLL_MIN;
+  const notify = (): void => {
+    hasNews = true;
+    wake?.();
+  };
+  try {
+    unsubscribe = await chatEventHub.subscribe({
+      deliver: notify,
+      fail: () => {
+        unsubscribe = undefined;
+        notify();
+      },
+      streamId: String(conversationId),
+    });
+  } catch (error: unknown) {
+    logger.debug("Chat stream polls the event log: the event tail is unavailable", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return {
+    close: () => {
+      unsubscribe?.();
+      unsubscribe = undefined;
+    },
+    wait: async () => {
+      if (hasNews) {
+        hasNews = false;
+        pollDelay = POLL_MIN;
+        return;
+      }
+      const delay = unsubscribe ? TAIL_WAIT : pollDelay;
+      if (!unsubscribe) {
+        pollDelay = Duration.fromMillis(Math.min(pollDelay.toMillis() * 2, POLL_MAX.toMillis()));
+      }
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          wake = undefined;
+          resolve();
+        }, delay.toMillis());
+        wake = (): void => {
+          clearTimeout(timer);
+          wake = undefined;
+          resolve();
+        };
+      });
+      if (hasNews) {
+        pollDelay = POLL_MIN;
+      }
+      hasNews = false;
+    },
+  };
+};

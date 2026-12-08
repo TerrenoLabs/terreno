@@ -24,6 +24,7 @@ import type {
   HarnessTaskDefinition,
   HarnessTaskDocument,
   HarnessTestHooks,
+  HarnessTurnFinalizer,
 } from "../types/harness";
 import {
   HARNESS_RESOLVE_ACTIONS,
@@ -174,6 +175,8 @@ export type {
   HarnessToolHookApi,
   HarnessToolResultPart,
   HarnessToolWrap,
+  HarnessTurnFinalizeContext,
+  HarnessTurnFinalizer,
   HarnessTurnResult,
   HarnessWaitCall,
   HarnessWaitForOptions,
@@ -353,6 +356,7 @@ export class Harness {
   private readonly models: HarnessModels;
   private readonly runner: HarnessRunner;
   private readonly testHooks: HarnessTestHooks | undefined;
+  private readonly turnFinalizers: HarnessTurnFinalizer[];
 
   private constructor({
     agents,
@@ -365,6 +369,7 @@ export class Harness {
     models,
     runner,
     testHooks,
+    turnFinalizers,
   }: {
     agents: Map<string, HarnessAgentDefinition>;
     agentTasks: AgentTasks;
@@ -376,6 +381,7 @@ export class Harness {
     models: HarnessModels;
     runner: HarnessRunner;
     testHooks?: HarnessTestHooks;
+    turnFinalizers: HarnessTurnFinalizer[];
   }) {
     this.agents = agents;
     this.agentTasks = agentTasks;
@@ -386,6 +392,7 @@ export class Harness {
     this.models = models;
     this.runner = runner;
     this.testHooks = testHooks;
+    this.turnFinalizers = turnFinalizers;
     this.engine = {
       agents,
       controllers: new Map(),
@@ -438,6 +445,7 @@ export class Harness {
       trace,
     };
     const conversationTools: HarnessConversationToolSource[] = [];
+    const turnFinalizers: HarnessTurnFinalizer[] = [];
     const agentTasks = createAgentTasks({
       agents,
       conversationTools,
@@ -448,6 +456,7 @@ export class Harness {
       random: options.testHooks?.random,
       resolveModel: options.models,
       streaming: resolveStreamingOptions(options.streaming),
+      turnFinalizers,
     });
     // The built-in agent tasks are always registered, so in-flight turns resume anywhere.
     const definitions = buildTaskRegistry([
@@ -470,6 +479,7 @@ export class Harness {
       models,
       runner: options.runner ?? new InProcessRunner(),
       testHooks: options.testHooks,
+      turnFinalizers,
     });
   }
 
@@ -818,6 +828,17 @@ export class Harness {
    */
   addConversationTools(source: HarnessConversationToolSource): void {
     this.conversationTools.push(source);
+  }
+
+  /**
+   * Finish every agent turn with `finalizer` before its outcome commits: it runs on whichever
+   * instance runs the turn, with no client attached, and again after a crash while finalizing.
+   * Register before `start`, on every instance; adding the same function twice is a no-op.
+   */
+  addTurnFinalizer(finalizer: HarnessTurnFinalizer): void {
+    if (!this.turnFinalizers.includes(finalizer)) {
+      this.turnFinalizers.push(finalizer);
+    }
   }
 
   /**

@@ -1379,6 +1379,8 @@ await harness.start();
 | Request | Same body. `askResponse` answers a pending ask, `attachments` become file parts, and `interrupt: true` stops the active turn first. `model` replaces the agent's model id for a new chat. `x-request-id` is the turn's idempotency key. `x-ai-api-key` is held in memory for that conversation's turns and never stored. |
 | New chat | Creates a `HarnessConversation` (owner `userId`, agent `terreno.gpt.chat`) and a `GptHistory` whose `conversationId` points at it, then submits the prompt. |
 | Frames | `{started, historyId, streamId}` (`streamId` is the turn task id), `{text}` per `delta`, `{replace: "text", text}` when the committed reply differs from the streamed text, `{error}` for a failed turn, then `{done, historyId, title}`. Every frame carries an `id:` line holding its event `seq`. A commit that fails ends the stream with `{error}` and no `done`. |
+| Finalization | The turn finishes itself: `addGptRoutes` registers a turn finalizer (`harness.addTurnFinalizer`) that runs in the turn's `finalize` phase, on whichever instance runs the turn and with or without a client attached. It validates (and with `uiBlocks.repair`, repairs) a blocks reply and stores it on the turn's own history row (found by `streamId`), projects the ask the turn waits on to `GptHistory.pendingAsk`, and titles the chat from the turn's user message. The repair and title calls use the chat's per-request key when the chat needs one, and skip when this process does not hold it. What it decided rides on the `turn.finished` event (`outcome.result.finalized.chat`), so every stream sends the same `{blocks}`, `{ask}` and title and writes nothing. |
+| Settled asks | A tool result for the call `GptHistory.pendingAsk` names clears the pending ask in the same commit (`projectGptHistory`), so a queued prompt that cancels an ask clears it with no client attached. |
 | Errors before the stream | 400 bad body, 404 unknown history, 403 another user's history. |
 | View header | `x-terreno-chat-view: 1` adds `{view}` frames (messages, streaming reply, queued count, pending ask, status) rebuilt from the projection and the turn's events, so two clients on one chat show the same view at a turn boundary. Without the header, no `{view}` frame is sent. |
 | Tools | Route tools, MCP tools and `createConversationTools` resolve from the stored conversation at every step, so a turn resumed on another instance gets the same tools. `createRequestTools` is built from the HTTP request, which a crashed turn cannot rebuild: it is ignored with a warning when `createConversationTools` is set, and otherwise the route fails with 500 `harness-request-tools-unsupported`. |
@@ -1416,8 +1418,20 @@ recorded system prompts are never projected. Tool calls and results are shown th
 | --- | --- | --- | --- |
 | `request` | `safe` | Load the transcript; call the model with retries and fallbacks | Assistant message (text and tool-call parts) + `LLM` span + next checkpoint: `tools` when there are tool calls, otherwise `completed` |
 | `tools` | `safe` | One `terreno.agent.tool@1` child per tool call (`rt.createTask`), then `rt.waitForTasks` (`all`) | One tool message per call, in call order + `request`, or `completed` with `finishReason: "max-steps"` once `maxSteps` requests were made |
+| `finalize` | `safe` | Only when the harness has turn finalizers: each runs in order, outside any transaction, with the conversation still busy | `completed`, which frees the conversation (and records the pending client call) |
 
-Result (`HarnessTurnResult`): `{finishReason: "stop" | "max-steps", steps, text, output?}`.
+Result (`HarnessTurnResult`): `{finishReason: "stop" | "max-steps" | "client-tool" | "handoff", steps, text, output?, finalized?}`.
+
+### Turn finalizers
+
+`harness.addTurnFinalizer(finalizer)` adds work every agent turn does after its last message
+commits and before its outcome (and `turn.finished`) does. A turn that ends with `stop`,
+`client-tool` or `max-steps` then commits its messages with phase `finalize` instead of its
+outcome. The finalizer receives `{conversation, finishReason, pendingToolCall?, signal, text,
+turnTaskId}` and runs on whichever instance runs the turn, also after a crash recovery, so it
+must be idempotent. A finalizer that throws is logged and the turn still completes; one that
+returns an object has it merged into the result's `finalized`. Register finalizers before
+`start`, on every instance; adding the same function twice is a no-op.
 At `maxSteps` the last tool calls still get results, so the transcript never ends on an
 unanswered call. Aborting the turn after those tool calls are stored and before their
 results are stored marks that assistant message `aborted`. The next request skips it, so

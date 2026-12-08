@@ -1,35 +1,26 @@
 import {logger} from "@terreno/api";
 import type express from "express";
-import {Duration} from "luxon";
+import {DateTime, Duration} from "luxon";
 import type mongoose from "mongoose";
 
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
+import type {ChatTurnEvent} from "./chatTurn";
 import {createViewTracker} from "./gptViewState";
+import {chatFinalizedOf, pendingAskOf, replyTextOf} from "./harnessChat";
 import {
-  finalizeStoredReply,
-  mediaFramesOf,
-  recordPendingAsk,
-  replyTextOf,
+  createEventWaiter,
+  framesOfEvent,
+  type ReplayedFrame,
+  replayTurn,
   type TurnEventPayload,
-} from "./harnessChat";
+  type TurnFrameState,
+} from "./harnessTurnFrames";
 
 const FIRST_TURN_WAIT = Duration.fromObject({seconds: 10});
-const EVENT_POLL_INTERVAL = Duration.fromObject({milliseconds: 40});
 const EVENT_PAGE_SIZE = 200;
-
-const sleep = (duration: Duration): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, duration.toMillis());
-  });
-
-interface ScannedText {
-  requestKey?: string;
-  seq: number;
-  text: string;
-}
 
 interface ResumeParams {
   conversationId: mongoose.Types.ObjectId;
@@ -51,44 +42,12 @@ const writeFrame = (res: express.Response, payload: object, id?: number): void =
   res.write(`${id === undefined ? "" : `id: ${id}\n`}data: ${JSON.stringify(payload)}\n\n`);
 };
 
-/** The reply text the turn's delta events spell out, up to `maxSeq` when given. */
-const scanText = async ({
-  conversationId,
-  maxSeq,
-  turnTaskId,
-}: {
-  conversationId: mongoose.Types.ObjectId;
-  maxSeq?: number;
-  turnTaskId: string;
-}): Promise<ScannedText> => {
-  const docs = await registerHarnessEvent()
-    .find({
-      streamId: conversationId,
-      type: {$in: [HARNESS_EVENT_TYPES.delta, HARNESS_EVENT_TYPES.turnFinished]},
-      ...(maxSeq === undefined ? {} : {seq: {$lte: maxSeq}}),
-    })
-    .sort({seq: 1})
-    .lean();
-  const scanned: ScannedText = {seq: 0, text: ""};
-  for (const doc of docs) {
-    const payload = (doc.payload ?? {}) as TurnEventPayload;
-    if (payload.turnTaskId !== turnTaskId) {
-      continue;
-    }
-    scanned.seq = doc.seq;
-    if (doc.type !== HARNESS_EVENT_TYPES.delta || !payload.text) {
-      continue;
-    }
-    // A retried model request restarts the reply.
-    const isNewRequest =
-      scanned.requestKey !== undefined && payload.requestKey !== scanned.requestKey;
-    scanned.requestKey = payload.requestKey;
-    scanned.text = isNewRequest ? payload.text : scanned.text + payload.text;
-  }
-  return scanned;
-};
-
-/** The turn a resume follows: the requested one, the one the event belongs to, or the latest. */
+/**
+ * The turn a resume follows: the requested one, else the turn the client's last event belongs to.
+ * A client that names an event follows the turn running at that event (the latest turn started
+ * at or before it), even when that event has expired, and never a turn that started later. Only a
+ * client with no cursor follows the latest turn.
+ */
 const findTurn = async ({
   conversationId,
   lastEventId,
@@ -122,7 +81,11 @@ const findTurn = async ({
     }
   }
   const [latest] = await events
-    .find({streamId: conversationId, type: HARNESS_EVENT_TYPES.turnStarted})
+    .find({
+      streamId: conversationId,
+      type: HARNESS_EVENT_TYPES.turnStarted,
+      ...(lastEventId === undefined ? {} : {seq: {$lte: lastEventId}}),
+    })
     .sort({seq: -1})
     .select({taskId: 1})
     .limit(1)
@@ -130,17 +93,81 @@ const findTurn = async ({
   return latest?.taskId ? String(latest.taskId) : undefined;
 };
 
-/** The text a finished turn left in the history, for replies shown as one document. */
-const storedReplyText = async (historyId: mongoose.Types.ObjectId): Promise<string> => {
+/** The text a finished turn stored on its own history row, for replies shown as one document. */
+const storedReplyText = async ({
+  historyId,
+  turnTaskId,
+}: {
+  historyId: mongoose.Types.ObjectId;
+  turnTaskId: string;
+}): Promise<string | undefined> => {
   const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
-  return (history?.prompts ?? []).findLast((row) => row.type === "assistant")?.text ?? "";
+  return (history?.prompts ?? []).findLast(
+    (row) => row.type === "assistant" && row.streamId === turnTaskId
+  )?.text;
+};
+
+/** Joins each run of plain `{text}` frames into one, keeping the last frame's seq. */
+const coalesceText = (frames: ReplayedFrame[]): ReplayedFrame[] =>
+  frames.reduce<ReplayedFrame[]>((joined, current) => {
+    const previous = joined.at(-1);
+    const textOf = (frame: ChatTurnEvent): string | undefined => {
+      const fields = frame as {replace?: unknown; text?: unknown};
+      return typeof fields.text === "string" && fields.replace === undefined
+        ? fields.text
+        : undefined;
+    };
+    const before = previous ? textOf(previous.frame) : undefined;
+    const after = textOf(current.frame);
+    if (before !== undefined && after !== undefined) {
+      joined[joined.length - 1] = {frame: {text: before + after}, seq: current.seq};
+      return joined;
+    }
+    joined.push(current);
+    return joined;
+  }, []);
+
+/** Waits a bounded time for a brand-new chat's first turn to start. */
+const waitForFirstTurn = async ({
+  conversationId,
+  historyId,
+  isClosed,
+  options,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+  isClosed: () => boolean;
+  options: GptRouteOptions;
+}): Promise<string | undefined> => {
+  const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
+  if ((history?.prompts ?? []).length > 0) {
+    return undefined;
+  }
+  const deadline = DateTime.now().plus(
+    options.streamResumeFirstTurnWaitMs === undefined
+      ? FIRST_TURN_WAIT
+      : Duration.fromMillis(options.streamResumeFirstTurnWaitMs)
+  );
+  const waiter = await createEventWaiter(conversationId);
+  try {
+    while (!isClosed() && DateTime.now() < deadline) {
+      const turnTaskId = await findTurn({conversationId});
+      if (turnTaskId) {
+        return turnTaskId;
+      }
+      await waiter.wait();
+    }
+  } finally {
+    waiter.close();
+  }
+  return undefined;
 };
 
 /**
  * Re-attaches to a harness-backed conversation's turn from its event log, on any instance.
- * Replays what the client missed (after `lastEventId`, or the reply text from `offset`), then
- * tails live events until the turn finishes and sends `{done}`. The turn itself is run by
- * whichever harness holds its lease, so this only reads.
+ * Replays what the client missed (after `lastEventId`, or the turn so far, or the reply text from
+ * `offset`), then tails live events until the turn finishes and sends `{done}`. The turn is run
+ * and finalized by whichever harness holds its lease, so this only reads.
  */
 export const streamHarnessResume = async ({
   conversationId,
@@ -156,17 +183,10 @@ export const streamHarnessResume = async ({
   const historyIdText = String(historyId);
   const isHoldingText = options.uiBlocks !== undefined && options.uiBlocks !== false;
   let turnTaskId = await findTurn({conversationId, lastEventId, turnTaskId: requestedTurn});
-  if (!turnTaskId && !isClosed()) {
+  if (!turnTaskId && !isClosed() && lastEventId === undefined) {
     // A brand-new chat whose first POST is still being accepted has a history but no turn yet;
     // wait a bounded time for the turn to start instead of reporting an empty, finished chat.
-    const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
-    const isFirstTurnPending = (history?.prompts ?? []).length === 0;
-    const deadline =
-      Date.now() + (options.streamResumeFirstTurnWaitMs ?? FIRST_TURN_WAIT.toMillis());
-    while (isFirstTurnPending && !turnTaskId && !isClosed() && Date.now() < deadline) {
-      await sleep(EVENT_POLL_INTERVAL);
-      turnTaskId = await findTurn({conversationId, lastEventId, turnTaskId: requestedTurn});
-    }
+    turnTaskId = await waitForFirstTurn({conversationId, historyId, isClosed, options});
   }
 
   res.setHeader("Content-Type", "text/event-stream");
@@ -196,8 +216,7 @@ export const streamHarnessResume = async ({
 
   const events = registerHarnessEvent();
   let cursor: number;
-  let sentText: string;
-  let requestKey: string | undefined;
+  let state: TurnFrameState;
   if (lastEventId !== undefined) {
     // The terminal frames (ask, view, done) share the id of the turn's `turnFinished` event. A
     // client cut after one of them but before `done` resumes at that id, so replay the event
@@ -210,19 +229,18 @@ export const streamHarnessResume = async ({
     const isCutInTerminalFrames =
       ((finishedAtCursor?.payload ?? {}) as TurnEventPayload).turnTaskId === turnTaskId;
     const resumeFrom = isCutInTerminalFrames ? lastEventId - 1 : lastEventId;
-    const known = await scanText({conversationId, maxSeq: resumeFrom, turnTaskId});
+    // The client has every frame up to its cursor; a view client gets them folded into its view.
+    const known = await replayTurn({conversationId, isHoldingText, maxSeq: resumeFrom, turnTaskId});
     cursor = resumeFrom;
-    sentText = known.text;
-    requestKey = known.requestKey;
+    state = known.state;
     if (tracker) {
       tracker.markBusy();
-      if (!isHoldingText) {
-        tracker.seedStreaming(known.text);
+      for (const {frame} of known.frames) {
+        tracker.apply(frame);
       }
       await tracker.send();
     }
   } else {
-    const scanned = await scanText({conversationId, turnTaskId});
     const [finished] = await events
       .find({
         "payload.turnTaskId": turnTaskId,
@@ -232,29 +250,42 @@ export const streamHarnessResume = async ({
       .sort({seq: -1})
       .limit(1)
       .lean();
+    const known = await replayTurn({
+      conversationId,
+      isHoldingText,
+      maxSeq: finished ? finished.seq - 1 : undefined,
+      turnTaskId,
+    });
     // A finished turn's committed reply is the text; its deltas can have expired.
     const text = finished
       ? isHoldingText
-        ? await storedReplyText(historyId)
+        ? ""
         : await replyTextOf({conversationId, turnTaskId})
-      : scanned.text;
-    cursor = finished ? finished.seq - 1 : scanned.seq;
-    sentText = isHoldingText ? "" : text;
-    requestKey = scanned.requestKey;
+      : known.state.sentText;
+    cursor = finished ? finished.seq - 1 : known.seq;
+    state = {...known.state, sentText: text};
     if (tracker) {
-      // The first view carries the reply so far, so no text frame replays it.
+      // The first view carries the turn so far (text, tool calls, results), so nothing replays it.
       if (!finished) {
         tracker.markBusy();
-      }
-      if (!finished && !isHoldingText) {
-        tracker.seedStreaming(text);
+        for (const {frame} of known.frames) {
+          tracker.apply(frame);
+        }
       }
       await tracker.send();
     } else if (!isHoldingText && offset > 0) {
       // The client can have loaded a stale placeholder before reconnecting.
       writeFrame(res, {replace: true, text: text.slice(offset)});
-    } else if (!isHoldingText && text) {
-      writeFrame(res, {text});
+    } else if (finished) {
+      if (text) {
+        writeFrame(res, {text});
+      }
+    } else {
+      // A client joining mid-turn gets the turn so far: its text, tool calls, results and media,
+      // with each run of text in one frame.
+      for (const {frame, seq} of coalesceText(known.frames)) {
+        writeFrame(res, frame, seq);
+      }
     }
   }
 
@@ -263,6 +294,7 @@ export const streamHarnessResume = async ({
     tracker?.apply(frame);
     writeFrame(res, frame, id);
   };
+  const waiter = await createEventWaiter(conversationId);
   try {
     while (!isClosed()) {
       const page = await events
@@ -276,48 +308,8 @@ export const streamHarnessResume = async ({
         if (payload.turnTaskId !== turnTaskId) {
           continue;
         }
-        if (event.type === HARNESS_EVENT_TYPES.delta && payload.text) {
-          const isNewRequest = requestKey !== undefined && payload.requestKey !== requestKey;
-          requestKey = payload.requestKey;
-          if (isHoldingText) {
-            continue;
-          }
-          sentText = isNewRequest ? payload.text : sentText + payload.text;
-          emit(isNewRequest ? {replace: "text", text: sentText} : {text: payload.text}, event.seq);
-          continue;
-        }
-        if (event.type === HARNESS_EVENT_TYPES.toolStarted) {
-          emit(
-            {
-              toolCall: {
-                args: payload.args ?? {},
-                toolCallId: payload.toolCallId ?? "",
-                toolName: payload.toolName ?? "",
-              },
-            },
-            event.seq
-          );
-          continue;
-        }
-        if (event.type === HARNESS_EVENT_TYPES.toolFinished) {
-          const isOk = payload.outcome?.status === "completed";
-          const result = isOk
-            ? (payload.outcome?.result?.value ?? null)
-            : (payload.outcome?.error ?? `Tool call ${payload.outcome?.status ?? "ended"}`);
-          emit(
-            {
-              toolResult: {
-                result,
-                toolCallId: payload.toolCallId ?? "",
-                toolName: payload.toolName ?? "",
-              },
-            },
-            event.seq
-          );
-          for (const frame of isOk ? mediaFramesOf(result) : []) {
-            emit(frame, event.seq);
-          }
-          continue;
+        for (const frame of framesOfEvent({event, state})) {
+          emit(frame, event.seq);
         }
         if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {
           continue;
@@ -329,23 +321,19 @@ export const streamHarnessResume = async ({
           res.end();
           return;
         }
-        const rawReply = await replyTextOf({conversationId, turnTaskId});
-        // A turn whose sender is gone is finished here, so blocks are validated and stored.
-        const finalized = isHoldingText
-          ? await finalizeStoredReply({
-              aiService: options.aiService,
-              historyId,
-              options,
-              reply: rawReply,
-            })
-          : undefined;
-        const reply = finalized ? finalized.stored : rawReply;
-        if (reply !== sentText && (reply || sentText)) {
+        // The turn finalized itself before it finished; this stream only sends what it stored.
+        const chat = chatFinalizedOf(payload);
+        const reply = chat
+          ? isHoldingText
+            ? ((await storedReplyText({historyId, turnTaskId})) ?? chat.shown)
+            : chat.shown
+          : await replyTextOf({conversationId, turnTaskId});
+        if (reply !== state.sentText && (reply || state.sentText)) {
           // Deltas are best effort; the committed reply is what the history holds.
-          const isAppend = !isHoldingText && reply.startsWith(sentText);
+          const isAppend = !isHoldingText && reply.startsWith(state.sentText);
           emit(
             isAppend
-              ? {text: reply.slice(sentText.length)}
+              ? {text: reply.slice(state.sentText.length)}
               : isHoldingText
                 ? {text: reply}
                 : {replace: "text", text: reply},
@@ -356,9 +344,10 @@ export const streamHarnessResume = async ({
           emit({error: payload.outcome?.error ?? "The reply failed"}, event.seq);
         }
         const pendingAsk =
-          payload.outcome?.result?.finishReason === "client-tool"
-            ? await recordPendingAsk({conversationId, historyId, options})
-            : undefined;
+          chat?.ask ??
+          (payload.outcome?.result?.finishReason === "client-tool"
+            ? await pendingAskOf({conversationId, options})
+            : undefined);
         if (pendingAsk) {
           emit({ask: pendingAsk, historyId: historyIdText}, event.seq);
         }
@@ -366,13 +355,16 @@ export const streamHarnessResume = async ({
           id: event.seq,
           pendingAsk: pendingAsk ? {toolCallId: pendingAsk.toolCallId} : undefined,
         });
-        const history = await GptHistory.findById(historyId).select({title: 1}).lean();
+        const title =
+          chat?.title ??
+          (await GptHistory.findById(historyId).select({title: 1}).lean())?.title ??
+          undefined;
         emit(
           {
             done: true,
             historyId: historyIdText,
             ...(pendingAsk ? {pendingAsk: {toolCallId: pendingAsk.toolCallId}} : {}),
-            ...(history?.title ? {title: history.title} : {}),
+            ...(title ? {title} : {}),
           },
           event.seq
         );
@@ -380,7 +372,7 @@ export const streamHarnessResume = async ({
         return;
       }
       if (page.length === 0) {
-        await sleep(EVENT_POLL_INTERVAL);
+        await waiter.wait();
       }
     }
   } catch (error: unknown) {
@@ -388,6 +380,8 @@ export const streamHarnessResume = async ({
       error: error instanceof Error ? error.message : String(error),
     });
     writeFrame(res, {error: error instanceof Error ? error.message : "Unknown error"});
+  } finally {
+    waiter.close();
   }
   res.end();
 };

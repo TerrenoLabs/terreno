@@ -21,7 +21,11 @@ import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from ".
 import {createConversationCredentials} from "../service/conversationCredentials";
 import {streamHarnessResume} from "../service/gptResume";
 import {CHAT_VIEW_HEADER} from "../service/gptViewState";
-import {conversationBelongsTo, runHarnessChatTurn} from "../service/harnessChat";
+import {
+  conversationBelongsTo,
+  registerChatTurnFinalizer,
+  runHarnessChatTurn,
+} from "../service/harnessChat";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
 import type {GptRouteOptions} from "../types";
 import {addGptActionRoutes} from "./gptActions";
@@ -85,6 +89,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
   const credentials = options.conversationCredentials ?? createConversationCredentials();
   if (options.harness) {
     registerHarnessChatTools({harness: options.harness, options});
+    registerChatTurnFinalizer({credentials, harness: options.harness, options});
   }
   if (options.uiBlocks) {
     const uiBlocks = options.uiBlocks === true ? {} : options.uiBlocks;

@@ -615,6 +615,13 @@ indexes (ratings, scroll positions) stay stable when the model's history is comp
 streams from the conversation's event log, so a turn does not depend on the HTTP connection that
 started it. API: [Chat on the harness](../reference/ai-harness.md#chat-on-the-harness).
 
+The work that ends a reply (validating a blocks document, recording the ask the turn waits on,
+titling the chat) is part of the turn too: a turn finalizer runs in the turn's last phase, before
+its outcome commits. Doing it in the HTTP handler would leave raw block text, no pending ask and
+no title whenever the sender closed the tab or the turn finished on another instance. Because the
+`turn.finished` event carries what the finalizer decided, every stream that is watching sends the
+same frames and none of them writes.
+
 ### Why a chat survives a restart or a second device
 
 The turn is a harness task and its frames come from the conversation's event log, so a crash

@@ -2012,7 +2012,7 @@ export interface AvatarProps extends WithTestID {
    */
   name: string;
   /**
-   * Adds a ring in the theme's primary color around Avatar so it stays visible on images.
+   * Adds a white border around Avatar so it's visible when displayed on other images.
    */
   hasBorder?: boolean;
   /**

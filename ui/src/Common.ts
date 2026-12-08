@@ -3550,6 +3550,8 @@ export interface ToastProps {
   persistent?: boolean;
   // TODO enforce these should only show if size is "lg" with type discrinimation
   subtitle?: string;
+  /** testID of the toast's outer container, so tests can find a specific toast. */
+  testID?: string;
   /**
    * Optional action button label. Renders only when `buttonOnClick` is also provided.
    */

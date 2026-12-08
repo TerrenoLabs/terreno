@@ -693,7 +693,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/how-to/debug-with-mcp.md, docs/reference/cli.md, docs/reference/syncdb.md
   - Skills: debug-with-mcp, terreno-data-fetching
 
-- [ ] **T18** — Show error code, hint, and request id in the example app
+- [x] **T18** — Show error code, hint, and request id in the example app
   - Depends on: T17
   - Files: example-frontend/store/errorToast.ts, example-frontend/store/errorToast.test.ts,
     example-frontend/store/apiClient.ts (`onError` calls `reportApiError`, then `showErrorToast`),

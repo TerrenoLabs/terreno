@@ -166,6 +166,23 @@ test.describe("AI chat on the durable engine", () => {
     );
     await expect(page.getByText(HELLO)).toBeVisible();
     await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+
+    // The client marks the reply stopped at once, so only the saved chat proves the server
+    // stopped it: after a reload, the history still holds that reply as stopped, cut before its
+    // last chunk, followed by the new turn's reply.
+    const chatTestId = await page
+      .getByTestId(/^gpt-history-[0-9a-f]{24}-clickable$/)
+      .first()
+      .getAttribute("data-testid");
+    expect(chatTestId).toBeTruthy();
+    await page.reload();
+    await page.getByTestId("gpt-input").waitFor({state: "visible"});
+    await page.getByTestId(chatTestId as string).click();
+    await expect(page.getByText(HELLO)).toBeVisible();
+    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(1);
+    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveText("Stopped");
+    await expect(replyOf(page)).not.toContainText(SLOW_REPLY_END);
+    await expect(page.getByText(SLOW_REPLY_END)).toHaveCount(0);
   });
 
   test("reply continues after a dropped connection", async ({context, page}) => {

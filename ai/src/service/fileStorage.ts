@@ -3,6 +3,7 @@ import {logger} from "@terreno/api";
 import {DateTime} from "luxon";
 
 import {FileAttachment} from "../models/fileAttachment";
+import {fileLogRef, safeErrorName} from "./safeLog";
 
 export interface UploadFileParams {
   buffer: Buffer;
@@ -91,8 +92,8 @@ export class FileStorageService {
       // The caller never learns this key, so remove the object here or it is orphaned.
       await file.delete({ignoreNotFound: true}).catch((deleteError: unknown) => {
         logger.warn("Failed to delete stored object after attachment create failed", {
-          error: deleteError instanceof Error ? deleteError.message : String(deleteError),
-          gcsKey,
+          error: safeErrorName(deleteError),
+          fileRef: fileLogRef(gcsKey),
         });
       });
       throw error;

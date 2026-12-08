@@ -8,6 +8,7 @@ import type mongoose from "mongoose";
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions, ImageGenerationOptions} from "../types";
 import {GENERATE_IMAGE_TOOL_DESCRIPTION} from "./prompts";
+import {safeErrorName} from "./safeLog";
 import {findVisibleSkill} from "./skills";
 
 export const GENERATE_IMAGE_TOOL_NAME = "generate_image";
@@ -323,7 +324,7 @@ export const createGenerateImageTool = ({
         return {images: [{id, mimeType: image.mimeType}]};
       } catch (error) {
         logger.error("generate_image failed; returning an error result so the turn can finish", {
-          error,
+          error: safeErrorName(error),
         });
         return {error: IMAGE_ERRORS.generationFailed};
       }

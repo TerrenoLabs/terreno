@@ -22,11 +22,9 @@ import {
   withoutStoredImage,
 } from "./generateImageTool";
 import {unloadedAskUploadsNote} from "./prompts";
+import {fileLogRef, safeErrorName} from "./safeLog";
 
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
-
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 const toDataUrl = ({bytes, mimeType}: ResolvedAskFile): string =>
   `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
@@ -106,7 +104,9 @@ const loadStoredFile = async ({
     return undefined;
   }
   if (!(await ownedUploadKeys([gcsKey], ownerId)).has(gcsKey)) {
-    logger.warn("Not loading a stored attachment the conversation owner did not upload", {gcsKey});
+    logger.warn("Not loading a stored attachment the conversation owner did not upload", {
+      fileRef: fileLogRef(gcsKey),
+    });
     return undefined;
   }
   try {
@@ -116,8 +116,8 @@ const loadStoredFile = async ({
     return new Uint8Array(await fileStorageService.download(gcsKey));
   } catch (error: unknown) {
     logger.warn("Could not load a stored attachment for the model", {
-      error: errorText(error),
-      gcsKey,
+      error: safeErrorName(error),
+      fileRef: fileLogRef(gcsKey),
     });
     return undefined;
   }

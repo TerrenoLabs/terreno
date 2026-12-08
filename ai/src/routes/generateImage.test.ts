@@ -506,7 +506,7 @@ describe("generate_image tool", () => {
       const error = spyOn(logger, "error").mockImplementation((() => {}) as never);
       try {
         imageModel.doGenerate.mockImplementationOnce(async () => {
-          throw new Error("Vertex unavailable");
+          throw new Error("Vertex unavailable for generated/user-1/panic-attacks.png");
         });
         const {events, model, status} = await runTurn();
         expect(status).toBe(200);
@@ -516,6 +516,9 @@ describe("generate_image tool", () => {
         expect(error.mock.calls.some((call) => String(call[0]).includes("generate_image"))).toBe(
           true
         );
+        // A provider error can echo a storage key or the prompt, so only its kind is logged.
+        const logged = error.mock.calls.find((call) => String(call[0]).includes("generate_image"));
+        expect(logged?.[1]).toEqual({error: "Error"});
       } finally {
         error.mockRestore();
       }

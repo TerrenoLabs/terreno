@@ -1,5 +1,14 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
-import {SyncApp, TerrenoApp} from "@terreno/api";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
+import {logger, SyncApp, TerrenoApp} from "@terreno/api";
 import type {LanguageModel} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
@@ -447,6 +456,55 @@ describe("/gpt/prompt on the harness engine (attachments)", () => {
     const sent = asJson(conversationOf(modelCall(model, 0)));
     expect(sent).not.toContain("https://storage.test/signed/");
     expect(sent).toContain("https://storage.test/pic.png");
+  });
+
+  it("logs neither the storage key nor the filename when a stored file is refused or fails to load", async () => {
+    const warn = spyOn(logger, "warn");
+    try {
+      const model = createScriptedModel({steps: [textStep("ok"), textStep("ok")]});
+      const {harness} = await openProcess({model});
+      const storage = buildStorage();
+      const service = storage.service as unknown as Record<string, unknown>;
+      service.getSignedUrl = async (gcsKey: string): Promise<string> => {
+        throw new Error(`No such object: ${gcsKey}`);
+      };
+      const agent = await authAsUser(
+        buildApp({fileStorageService: storage.service, harness, model}),
+        "notAdmin"
+      );
+      const first = await post(agent, {
+        attachments: [
+          {
+            filename: "panic-attacks.pdf",
+            mimeType: "application/pdf",
+            type: "file",
+            url: PDF_DATA_URL,
+          },
+        ],
+        prompt: "summarize",
+      });
+      const historyId = frameWith(first, "started").historyId as string;
+      // Refused on the next turn: the upload record no longer names the owner.
+      await FileAttachment.collection.updateMany(
+        {},
+        {$set: {userId: new mongoose.Types.ObjectId()}}
+      );
+      await post(agent, {historyId, prompt: "again"});
+
+      const logged = warn.mock.calls.filter(([message]) =>
+        String(message).includes("stored attachment")
+      );
+      expect(logged.map(([message]) => message)).toEqual([
+        "Could not load a stored attachment for the model",
+        "Not loading a stored attachment the conversation owner did not upload",
+      ]);
+      const text = JSON.stringify(logged);
+      expect(text).not.toContain("panic-attacks");
+      expect(text).not.toContain("uploads/");
+      expect(text).toContain("fileRef");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("rejects a blob: attachment with 400 before any model call or upload", async () => {

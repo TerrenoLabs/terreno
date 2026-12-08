@@ -75,6 +75,7 @@ import {
   UI_BLOCKS_REPAIR_SYSTEM_PROMPT,
   uiBlocksSystemPrompt,
 } from "./prompts";
+import {fileLogRef, safeErrorName} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 import {INTERRUPTED_TOOL_RESULT, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
@@ -1046,7 +1047,7 @@ export const resolveStoredAttachmentUrls = async (
           }
           if (!ownedKeys.has(part.gcsKey)) {
             logger.warn("Not signing a stored attachment the conversation owner did not upload", {
-              gcsKey: part.gcsKey,
+              fileRef: fileLogRef(part.gcsKey),
             });
             return part;
           }
@@ -1054,8 +1055,8 @@ export const resolveStoredAttachmentUrls = async (
             return {...part, url: await fileStorageService.getSignedUrl(part.gcsKey)};
           } catch (error) {
             logger.warn("Could not sign stored attachment URL", {
-              error: error instanceof Error ? error.message : String(error),
-              gcsKey: part.gcsKey,
+              error: safeErrorName(error),
+              fileRef: fileLogRef(part.gcsKey),
             });
             return part;
           }
@@ -1791,10 +1792,7 @@ const consumeStream = async ({
             url: toolResult.fileData,
           },
         });
-        logger.debug("Sent generated file from tool result", {
-          filename: toolResult.filename,
-          mimeType: toolResult.mimeType,
-        });
+        logger.debug("Sent generated file from tool result", {mimeType: toolResult.mimeType});
       }
 
       // Strip fileData from result before sending/storing to avoid bloating the SSE and DB

@@ -228,7 +228,7 @@ describe("/gpt/histories over sync", () => {
         collection: "gpt/histories",
         data: {prompts: [], title: "UUID"},
         id: crypto.randomUUID(),
-        mutationId: "create-uuid-history",
+        mutationId: `create-uuid-history-${crypto.randomUUID()}`,
         operation: "create",
       })
       .expect(422);
@@ -248,7 +248,9 @@ describe("/gpt/histories over sync", () => {
         collection: "gpt/histories",
         data: {prompts: [], title: "Mine"},
         id: String(theirs._id),
-        mutationId: "create-colliding-history",
+        // The ledger keeps a mutationId for its first submitter, and test users are re-made each
+        // run, so a fixed id left in a reused database would be nacked as another user's.
+        mutationId: `create-colliding-history-${crypto.randomUUID()}`,
         operation: "create",
       })
       .expect(422);

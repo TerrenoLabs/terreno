@@ -6,6 +6,7 @@ import type {AuthProvider} from "../types";
 import {readSseEvents} from "./sseReader";
 
 const VIEW_HEADER = "x-terreno-chat-view";
+const REQUEST_ID_HEADER = "x-request-id";
 const MAX_RECONNECTS = 5;
 const BACKOFF_SECONDS = [1, 2, 4, 4, 4];
 
@@ -37,6 +38,11 @@ export interface GptConversationView {
   streaming?: {
     /** Image and file parts a legacy server streamed with the reply. */
     parts?: Array<Record<string, unknown>>;
+    /**
+     * The saved reply row a legacy resume continues, and its index in `messages`. Finishing the
+     * reply writes it back at that index, so message indexes keep matching the stored rows.
+     */
+    seed?: {index: number; row: GptConversationMessage};
     text: string;
     toolCalls: GptConversationToolCall[];
   };
@@ -110,12 +116,17 @@ const finalizeStreaming = (view: GptConversationView, status: string): GptConver
   const {streaming, ...rest} = view;
   const hasParts = (streaming?.parts?.length ?? 0) > 0;
   const isEmpty = !streaming?.text && !streaming?.toolCalls.length && !hasParts;
-  if (!streaming || (isEmpty && status !== "interrupted")) {
+  const seed = streaming?.seed;
+  if (!streaming || (isEmpty && status !== "interrupted" && !seed)) {
     return {...rest, status: "idle"};
   }
+  // A call or result the transcript already holds (a resumed reply replays them) stays once.
+  const known = new Set(
+    view.messages.map((message) => `${message.type}:${String(message.toolCallId ?? "")}`)
+  );
   const rows: GptConversationMessage[] = [];
   for (const call of streaming.toolCalls) {
-    if (!call.isResultOnly) {
+    if (!call.isResultOnly && !known.has(`tool-call:${call.toolCallId}`)) {
       rows.push({
         args: call.args,
         toolCallId: call.toolCallId,
@@ -123,7 +134,7 @@ const finalizeStreaming = (view: GptConversationView, status: string): GptConver
         type: "tool-call",
       });
     }
-    if (call.result !== undefined) {
+    if (call.result !== undefined && !known.has(`tool-result:${call.toolCallId}`)) {
       rows.push({
         result: call.result,
         toolCallId: call.toolCallId,
@@ -131,6 +142,23 @@ const finalizeStreaming = (view: GptConversationView, status: string): GptConver
         type: "tool-result",
       });
     }
+  }
+  if (seed) {
+    // The saved row keeps its place and its other fields (stream id, rating, trace).
+    const keepsStopped = seed.row.status === "interrupted";
+    const reply: GptConversationMessage = {
+      ...seed.row,
+      ...(hasParts ? {content: streaming.parts} : {}),
+      status: keepsStopped ? "interrupted" : status,
+      text: streaming.text || seed.row.text,
+    };
+    const messages = [
+      ...view.messages.slice(0, seed.index),
+      ...rows,
+      reply,
+      ...view.messages.slice(seed.index),
+    ];
+    return {...rest, messages, status: "idle"};
   }
   if (streaming.text || hasParts || status === "interrupted") {
     rows.push({
@@ -141,6 +169,69 @@ const finalizeStreaming = (view: GptConversationView, status: string): GptConver
     });
   }
   return {...rest, messages: [...view.messages, ...rows], status: "idle"};
+};
+
+/** The index of the latest user message, or -1. */
+const lastUserIndex = (messages: GptConversationMessage[]): number => {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.type === "user") {
+      return index;
+    }
+  }
+  return -1;
+};
+
+/**
+ * A legacy resume streams the saved reply again from its start. Takes that reply's row out of
+ * the transcript into the reply in flight, so it is shown once and finished in place.
+ */
+const adoptSavedReply = (view: GptConversationView, streamId?: string): GptConversationView => {
+  if (view.streaming?.seed) {
+    return view;
+  }
+  const lastUser = lastUserIndex(view.messages);
+  const index = view.messages.findIndex(
+    (message, i) =>
+      i > lastUser &&
+      message.type === "assistant" &&
+      (streamId !== undefined && message.streamId !== undefined
+        ? message.streamId === streamId
+        : message.status === "streaming")
+  );
+  const row = view.messages[index];
+  if (!row) {
+    return view;
+  }
+  const streaming = view.streaming ?? {text: "", toolCalls: []};
+  return {
+    ...view,
+    messages: [...view.messages.slice(0, index), ...view.messages.slice(index + 1)],
+    status: "busy",
+    streaming: {...streaming, seed: {index, row}, text: streaming.text || (row.text ?? "")},
+  };
+};
+
+/** The saved rows of a history as the view shows them, from `GET /gpt/histories/:id`. */
+const savedView = (historyId: string, body: unknown): GptConversationView | undefined => {
+  const envelope = body as {data?: unknown} | null;
+  const history = (
+    envelope && typeof envelope === "object" && "data" in envelope ? envelope.data : body
+  ) as {pendingAsk?: GptConversationView["pendingAsk"]; prompts?: unknown} | null;
+  if (!history || !Array.isArray(history.prompts)) {
+    return undefined;
+  }
+  const messages = history.prompts as GptConversationMessage[];
+  const lastUser = lastUserIndex(messages);
+  if (lastUser === -1 || lastUser === messages.length - 1) {
+    return undefined;
+  }
+  return {
+    historyId,
+    messages,
+    ...(history.pendingAsk ? {pendingAsk: history.pendingAsk} : {}),
+    queued: 0,
+    status: "idle",
+  };
 };
 
 interface AskFrame {
@@ -326,6 +417,59 @@ const applyLegacyFrame = (
   return view;
 };
 
+/** What one run has read so far, across the responses it resumes. */
+interface StreamState {
+  lastAsk?: AskFrame;
+  lastEventId?: string;
+  /** True when the latest response added something the run had not shown yet. */
+  progressed: boolean;
+  /** True once a frame showed the reply: the server has the prompt and is answering it. */
+  sawReply: boolean;
+  sawView: boolean;
+  /** Ids of tool calls, results and media the run has shown, so a replay is not progress. */
+  seenItems: Set<string>;
+  /** Set by a legacy resume opener: the next text frame holds the whole reply so far. */
+  replaceNextText?: boolean;
+  textLength: number;
+}
+
+/** Whether a tool, media, or ask frame adds an item this run has not shown. */
+const isNewReplyItem = (frame: Record<string, unknown>, state: StreamState): boolean => {
+  const call = frame.toolCall as {toolCallId?: string} | undefined;
+  const outcome = frame.toolResult as {toolCallId?: string} | undefined;
+  const media = (frame.image ?? frame.file) as {url?: string} | undefined;
+  const ask = frame.ask as {toolCallId?: string} | undefined;
+  const resolved = frame.askResolved as {toolCallId?: string} | undefined;
+  const key = call
+    ? `call:${call.toolCallId}`
+    : outcome
+      ? `result:${outcome.toolCallId}`
+      : media
+        ? `media:${media.url}`
+        : ask
+          ? `ask:${ask.toolCallId}`
+          : resolved
+            ? `resolved:${resolved.toolCallId}`
+            : undefined;
+  if (key === undefined) {
+    return true;
+  }
+  if (state.seenItems.has(key)) {
+    return false;
+  }
+  state.seenItems.add(key);
+  return true;
+};
+
+/** Whether a server view shows a reply (or one in flight) after the latest user message. */
+const viewShowsReply = (view: GptConversationView): boolean => {
+  if (view.status === "busy" || view.streaming) {
+    return true;
+  }
+  const last = view.messages.at(-1);
+  return last !== undefined && last.type !== "user";
+};
+
 const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -415,11 +559,7 @@ export const useGptConversation = (
 
   /** Reads one response to its end; returns whether `done` arrived. */
   const consume = useCallback(
-    async (
-      response: Response,
-      signal: AbortSignal,
-      state: {lastAsk?: AskFrame; lastEventId?: string; progressed: boolean; sawView: boolean}
-    ): Promise<boolean> => {
+    async (response: Response, signal: AbortSignal, state: StreamState): Promise<boolean> => {
       let isDone = false;
       if (!response.body) {
         return false;
@@ -431,22 +571,58 @@ export const useGptConversation = (
           if (event.id !== undefined) {
             state.lastEventId = event.id;
           }
-          let frame: Record<string, unknown>;
+          let parsed: Record<string, unknown>;
           try {
-            frame = JSON.parse(event.data) as Record<string, unknown>;
+            parsed = JSON.parse(event.data) as Record<string, unknown>;
           } catch {
             return;
           }
-          if (!frame || typeof frame !== "object") {
+          if (!parsed || typeof parsed !== "object") {
             return;
           }
-          // A resume that only repeats its opening view (same event id) made no progress, so the
-          // reconnect budget keeps counting instead of retrying forever.
-          const isOpenerOnly = Object.keys(frame).every(
-            (key) => key === "resumed" || key === "historyId"
-          );
-          if (isNewEventId || (frame.view === undefined && !isOpenerOnly)) {
+          let frame = parsed;
+          if (isNewEventId) {
             state.progressed = true;
+          }
+          if (frame.resumed === true && !state.sawView) {
+            // A legacy resume streams the reply from its start: the next text replaces the
+            // reply so far, and a saved row of that reply is finished in place.
+            state.replaceNextText = true;
+            const streamId = typeof frame.streamId === "string" ? frame.streamId : undefined;
+            setView((prev) => (prev ? adoptSavedReply(prev, streamId) : prev));
+          }
+          if (typeof frame.text === "string") {
+            const isReplace = frame.replace !== undefined || state.replaceNextText === true;
+            state.replaceNextText = false;
+            if (isReplace && frame.replace === undefined) {
+              frame = {...frame, replace: true};
+            }
+            const textLength = (frame.text as string).length;
+            const nextLength = isReplace ? textLength : state.textLength + textLength;
+            // A resume that only repeats the reply so far made no progress.
+            if (nextLength > state.textLength) {
+              state.progressed = true;
+              state.sawReply = true;
+            }
+            state.textLength = nextLength;
+          }
+          const isReplyFrame =
+            frame.toolCall !== undefined ||
+            frame.toolResult !== undefined ||
+            frame.image !== undefined ||
+            frame.file !== undefined ||
+            frame.ask !== undefined ||
+            frame.askResolved !== undefined ||
+            frame.interrupted === true ||
+            typeof frame.error === "string";
+          if (isReplyFrame) {
+            state.sawReply = true;
+            if (!isNewEventId) {
+              state.progressed = isNewReplyItem(frame, state) || state.progressed;
+            }
+          }
+          if (frame.ask !== undefined || frame.interrupted === true) {
+            state.textLength = 0;
           }
           if (typeof frame.historyId === "string") {
             const nextId = frame.historyId;
@@ -461,6 +637,10 @@ export const useGptConversation = (
             if (next.historyId) {
               historyIdRef.current = next.historyId;
             }
+            if (viewShowsReply(next)) {
+              state.sawReply = true;
+            }
+            state.textLength = next.streaming?.text.length ?? 0;
             setView(state.lastAsk ? withAskMarker(next, state.lastAsk) : next);
             return;
           }
@@ -498,18 +678,20 @@ export const useGptConversation = (
               frame.image !== undefined ||
               frame.file !== undefined;
             if (isLive) {
+              const live = frame;
               setView((prev) =>
                 applyLegacyFrame(
                   prev ?? emptyView(historyIdRef.current),
-                  frame,
+                  live,
                   submittedRef.current
                 )
               );
             }
             return;
           }
+          const legacy = frame;
           setView((prev) =>
-            applyLegacyFrame(prev ?? emptyView(historyIdRef.current), frame, submittedRef.current)
+            applyLegacyFrame(prev ?? emptyView(historyIdRef.current), legacy, submittedRef.current)
           );
         },
         signal,
@@ -519,7 +701,39 @@ export const useGptConversation = (
     []
   );
 
-  /** Runs a request, then resumes the history stream until `done`. */
+  /**
+   * Shows the saved reply of a history whose stream ended without one, such as a first send
+   * whose response was lost after the server already answered it. Returns whether it did.
+   */
+  const showSavedReply = useCallback(
+    async (historyId: string, signal: AbortSignal): Promise<boolean> => {
+      try {
+        const response = await fetch(`${baseUrl}/gpt/histories/${historyId}`, {
+          headers: await buildHeaders(),
+          method: "GET",
+          signal,
+        });
+        if (!response.ok) {
+          return false;
+        }
+        const saved = savedView(historyId, await response.json());
+        if (!saved) {
+          return false;
+        }
+        setView(saved);
+        return true;
+      } catch (loadError) {
+        console.debug("Could not load the saved chat", loadError);
+        return false;
+      }
+    },
+    [baseUrl, buildHeaders]
+  );
+
+  /**
+   * Runs a request, then resumes the history stream until `done`. `start` must be safe to call
+   * again: a send repeats its POST with the same `x-request-id`, which the server deduplicates.
+   */
   const run = useCallback(
     async (
       start: (signal: AbortSignal, onIssued: () => void) => Promise<Response>,
@@ -531,18 +745,22 @@ export const useGptConversation = (
       controllerRef.current = controller;
       const runId = ++runRef.current;
       const isCurrent = (): boolean => runRef.current === runId && !controller.signal.aborted;
-      const state = {
-        lastAsk: undefined as AskFrame | undefined,
-        lastEventId: undefined as string | undefined,
+      const state: StreamState = {
         progressed: false,
+        sawReply: false,
         sawView: false,
+        seenItems: new Set(),
+        textLength: 0,
       };
       setError(undefined);
       setIsStreaming(true);
       let attempts = 0;
       let isDone = false;
-      // The POST failed without a response: the server may never have seen it.
-      let neverAnswered = false;
+      // The POST failed without a response: the server may never have seen it, so the run
+      // stays unconfirmed until a frame shows the reply.
+      let isUnconfirmed = false;
+      // The next attempt sends the request again instead of resuming the history stream.
+      let shouldResend = false;
       try {
         let response: Response;
         let markIssued: () => void = () => {};
@@ -574,7 +792,7 @@ export const useGptConversation = (
             throw startError;
           }
           console.debug("Chat request failed before a response; resuming", startError);
-          neverAnswered = true;
+          isUnconfirmed = true;
           response = new Response("", {status: 200});
         }
         // A newer run or a chat switch let this one go while its request was going out.
@@ -613,7 +831,27 @@ export const useGptConversation = (
             }
             console.debug("Chat stream read failed; resuming", readError);
           }
-          if (isDone || !isCurrent()) {
+          if (!isCurrent()) {
+            return;
+          }
+          if (state.sawReply) {
+            isUnconfirmed = false;
+          }
+          if (isDone && isUnconfirmed) {
+            // The stream ended without showing the reply of a send whose response was lost: the
+            // server may have answered it already, or not have started it yet.
+            isDone = false;
+            const id = historyIdRef.current;
+            if (id && (await showSavedReply(id, controller.signal))) {
+              isDone = true;
+              return;
+            }
+            if (!isCurrent()) {
+              return;
+            }
+            shouldResend = true;
+          }
+          if (isDone) {
             return;
           }
           if (state.progressed) {
@@ -634,23 +872,25 @@ export const useGptConversation = (
               throw new NoRetryError({message: "Lost connection to the chat stream"});
             }
             try {
-              const extra: Record<string, string> = {};
-              if (state.lastEventId !== undefined) {
-                extra["Last-Event-ID"] = state.lastEventId;
-              }
-              response = await fetch(`${baseUrl}/gpt/histories/${id}/stream`, {
-                headers: await buildHeaders(extra),
-                method: "GET",
-                signal: controller.signal,
-              });
-              if (response.status === 404 && neverAnswered) {
-                // The history does not exist, so the server never received the send: send it
-                // again with the same minted id.
-                neverAnswered = false;
+              if (shouldResend) {
+                shouldResend = false;
                 response = await start(controller.signal, noop);
-              }
-              if (response.ok) {
-                neverAnswered = false;
+              } else {
+                const extra: Record<string, string> = {};
+                if (state.lastEventId !== undefined) {
+                  extra["Last-Event-ID"] = state.lastEventId;
+                }
+                response = await fetch(`${baseUrl}/gpt/histories/${id}/stream`, {
+                  headers: await buildHeaders(extra),
+                  method: "GET",
+                  signal: controller.signal,
+                });
+                if (response.status === 404 && isUnconfirmed) {
+                  // The history does not exist, so the server never received the send: send it
+                  // again. It carries the same request id, so a send still on its way is not
+                  // saved twice.
+                  response = await start(controller.signal, noop);
+                }
               }
               break;
             } catch (fetchError) {
@@ -674,13 +914,18 @@ export const useGptConversation = (
         }
       }
     },
-    [baseUrl, buildHeaders, consume, releasePrevious]
+    [baseUrl, buildHeaders, consume, releasePrevious, showSavedReply]
   );
 
+  /** A POST to `/gpt/prompt`; each call sends the same body under the same request id. */
   const postPrompt = useCallback(
-    (body: Record<string, unknown>) =>
-      async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
-        const headers = await buildHeaders({"Content-Type": "application/json"});
+    (body: Record<string, unknown>) => {
+      const requestId = generateObjectId();
+      return async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
+        const headers = await buildHeaders({
+          "Content-Type": "application/json",
+          [REQUEST_ID_HEADER]: requestId,
+        });
         const sent = fetch(`${baseUrl}/gpt/prompt`, {
           body: JSON.stringify({...extraRef.current.body, ...body}),
           headers,
@@ -689,7 +934,8 @@ export const useGptConversation = (
         });
         onIssued();
         return sent;
-      },
+      };
+    },
     [baseUrl, buildHeaders]
   );
 

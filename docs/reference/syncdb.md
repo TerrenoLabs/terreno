@@ -507,12 +507,20 @@ One durable GPT chat over `POST /gpt/prompt` and `GET /gpt/histories/:id/stream`
 `x-terreno-chat-view: 1` and the session token from `authProvider`. Returns
 `{view, isStreaming, error, send, abort, answerAsk, reconnect}`.
 
-- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`; if that answers 404 (the server never saw the send) the hook sends the prompt again with the same id. Requests go out in the order they were sent: a send made while the previous request is still going out follows it. A request that a later send or `reset` supersedes is never aborted before the server answers it; it is then let go unread, so a prompt sent just before Send now or a chat switch still reaches the server.
+- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`. Each send (and each `answerAsk`) also carries one `x-request-id` on every attempt; the durable engine saves a repeated request id once. Until a frame shows the reply, the send is unconfirmed: a 404 (the server never saw the send) sends it again with the same id and request id, and a stream that ends with no reply loads `GET /gpt/histories/:id` and shows the saved reply, or sends again when there is none. Requests go out in the order they were sent: a send made while the previous request is still going out follows it. A request that a later send or `reset` supersedes is never aborted before the server answers it; it is then let go unread, so a prompt sent just before Send now or a chat switch still reaches the server.
 - `abort({scope?})` posts to `/gpt/histories/:id/abort`; `answerAsk(response)` posts `askResponse`.
 - `view` comes from `{view}` frames. Against a server that sends none (the legacy engine), the
   hook builds it from `text`, `toolCall`, `toolResult`, `interrupted`, and `done` frames.
 - A stream that drops before `done` resumes with `Last-Event-ID` (waits 1, 2, 4 s; at most 5
-  tries). A 401 or other 4xx sets `error` and does not reconnect. Unmounting closes the reader.
+  tries). Only a resume that shows something new (a new event id, longer text, a new tool call,
+  result, media or ask) resets the tries, so a stream that keeps dropping after the same opener
+  or the same text ends in `error`. A 401 or other 4xx sets `error` and does not reconnect.
+  Unmounting closes the reader.
+- A legacy resume (`{resumed: true}`) streams its reply from the start. The hook takes the saved
+  assistant row of that reply (same `streamId`, or the trailing `status: "streaming"` row) out of
+  the transcript while it streams and writes it back at the same index, keeping its other
+  fields, so message indexes keep matching the stored `prompts` rows that ratings use. Tool rows
+  the transcript already holds are not added again.
 
 ### `createCollectionHooks`
 

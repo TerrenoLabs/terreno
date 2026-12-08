@@ -195,6 +195,20 @@ executors:
     resource_class: medium
     environment:
       TERRENO_TEST_SHARDS: "1"
+  # npm trusted publishing (OIDC) needs Node 22.14+ and npm 11.5.1+.
+  node22_publish:
+    docker:
+      - image: cimg/node:22.14
+    resource_class: medium
+    environment:
+      TERRENO_TEST_SHARDS: "1"
+  node22_publish_mongo:
+    docker:
+      - image: cimg/node:22.14
+      - image: mongo:6.0
+    resource_class: medium
+    environment:
+      TERRENO_TEST_SHARDS: "1"
   node22_mongo:
     docker:
       - image: cimg/node:22.11
@@ -305,6 +319,15 @@ commands:
       - node/install-packages:
           pkg-manager: bun
           with-cache: false
+
+  install_npm_for_trusted_publishing:
+    description: Install an npm that exchanges CircleCI OIDC tokens for publish tokens
+    steps:
+      - run:
+          name: Install npm 11 for trusted publishing
+          command: |
+            sudo npm install -g npm@11.21.0
+            npm --version
 
   resolve_preview_pr_number:
     description: Export PR_NUMBER for preview deploys; halt on forks or non-PR builds
@@ -3193,10 +3216,11 @@ jobs:
           command: scripts/ci/eas-dispatch.sh "<< pipeline.parameters.eas-dev-target >>"
 
   publish-package-manual:
-    executor: node22_mongo
+    executor: node22_publish_mongo
     steps:
       - checkout
       - install_bun_and_deps
+      - install_npm_for_trusted_publishing
       - wait_for_mongo
       - run:
           name: Publish selected package
@@ -3212,11 +3236,12 @@ jobs:
   # Tagged commits already passed CI on master, so release only compiles once
   # and publishes; no per-package tests, so no Mongo sidecar.
   publish-release:
-    executor: node22
+    executor: node22_publish
     resource_class: large
     steps:
       - checkout
       - install_bun_and_deps
+      - install_npm_for_trusted_publishing
       - run:
           name: Validate release tag and upgrade notes
           command: |

@@ -266,7 +266,7 @@ restrict `terreno-release` and `terreno-npm` to tag/manual release pipelines.
 
 | Context | Maps from GHA | Used by (planned / current) |
 |---------|---------------|------------------------------|
-| `terreno-npm` | `NPM_TOKEN` | tag + manual package publishing |
+| `terreno-npm` | optional `NPM_TOKEN` fallback; publishing uses OIDC trusted publishing ([npm-trusted-publishing.md](npm-trusted-publishing.md)) | tag + manual package publishing |
 | `terreno-netlify` | `NETLIFY_AUTH_TOKEN`, three `NETLIFY_*_SITE_ID` values | Netlify deploys |
 | `terreno-expo` | `EXPO_TOKEN` | manual EAS workflows |
 | `terreno-gcp` | `GCP_WIF_PROVIDER_PROD`, `GCP_TF_ADMIN_SA_PROD`, `GCP_CD_DEPLOYER_SA_PROD`, optional `GCP_INFRA_MANAGER_LOCATION`, `MCP_SENTRY_DSN` | GCP CD + cleanup |

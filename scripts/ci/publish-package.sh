@@ -13,7 +13,21 @@ dependency_mode="${4:-release}"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
 
-scripts/ci/validate-env.sh NPM_TOKEN
+# CircleCI publishes through npm trusted publishing: npm trades this OIDC token for a
+# short-lived publish token, so no long-lived NPM_TOKEN has to be rotated. NPM_TOKEN
+# stays as a fallback for packages without a trusted publisher on npmjs.com yet; npm
+# uses it only when the OIDC exchange fails. See docs/how-to/npm-trusted-publishing.md.
+if [ -z "${NPM_ID_TOKEN:-}" ] && [ "${CIRCLECI:-}" = "true" ]; then
+  if ! NPM_ID_TOKEN="$(circleci run oidc get --claims '{"aud": "npm:registry.npmjs.org"}')"; then
+    echo "Could not get a CircleCI OIDC token for npm; falling back to NPM_TOKEN" >&2
+    NPM_ID_TOKEN=""
+  fi
+  export NPM_ID_TOKEN
+fi
+if [ -z "${NPM_ID_TOKEN:-}" ] && [ -z "${NPM_TOKEN:-}" ]; then
+  echo "Missing npm credentials: run on CircleCI (OIDC trusted publishing) or set NPM_TOKEN" >&2
+  exit 1
+fi
 if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
   echo "Invalid package version: $version" >&2
   exit 2
@@ -93,5 +107,7 @@ fi
 # Per-invocation npmrc so parallel publishes cannot delete each other's token.
 npmrc="$(mktemp)"
 trap 'rm -f "$npmrc"' EXIT
-printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$npmrc"
+if [ -n "${NPM_TOKEN:-}" ]; then
+  printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$npmrc"
+fi
 (cd "$package_directory" && NPM_CONFIG_USERCONFIG="$npmrc" npm publish --tag "$npm_tag")

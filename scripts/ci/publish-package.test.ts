@@ -79,12 +79,18 @@ describe("publish-package.sh", () => {
 
   it("publishes the GitHub cli job with workspace links for the build and pins them just before npm publish", () => {
     const start = publishOnTag.indexOf("  publish-cli:");
-    const job = publishOnTag.slice(start, publishOnTag.indexOf("\n  publish-", start + 5) || undefined);
+    const job = publishOnTag.slice(
+      start,
+      publishOnTag.indexOf("\n  publish-", start + 5) || undefined
+    );
     const compile = job.indexOf("run: bun run compile");
     const replace = job.indexOf("Replace catalog and workspace references");
     const publish = job.indexOf("npm publish");
     assert.ok(compile !== -1 && replace > compile && publish > replace);
-    assert.ok(!job.slice(replace, publish).includes("bun install"), "no reinstall after the rewrite");
+    assert.ok(
+      !job.slice(replace, publish).includes("bun install"),
+      "no reinstall after the rewrite"
+    );
   });
 
   it("refuses to publish a build:web package without its server export", () => {
@@ -116,6 +122,33 @@ describe("publish-package.sh", () => {
     assert.ok(build < check && check < publish);
   });
 
+  it("asks CircleCI for an npm OIDC token before publishing", () => {
+    const oidc = script.indexOf(
+      `circleci run oidc get --claims '{"aud": "npm:registry.npmjs.org"}'`
+    );
+    assert.notEqual(oidc, -1, "trusted publishing needs the npm:registry.npmjs.org audience");
+    assert.match(script, /export NPM_ID_TOKEN/);
+    assert.ok(oidc < script.indexOf("npm publish --tag"));
+  });
+
+  it("only writes NPM_TOKEN to the npmrc when it is set", () => {
+    assert.doesNotMatch(script, /validate-env\.sh NPM_TOKEN/, "NPM_TOKEN is optional under OIDC");
+    assert.match(script, /if \[ -n "\$\{NPM_TOKEN:-\}" \]; then\n  printf/);
+  });
+
+  it("installs an OIDC-capable npm on Node 22.14 in both publish jobs", () => {
+    const manualJob = circleConfig.slice(
+      circleConfig.indexOf("\n  publish-package-manual:\n    executor:"),
+      circleConfig.indexOf("\n  publish-release:\n")
+    );
+    for (const job of [manualJob, publishReleaseJob]) {
+      assert.match(job, /executor: node22_publish/);
+      assert.match(job, /- install_npm_for_trusted_publishing\n/);
+    }
+    assert.match(circleConfig, /node22_publish:\n    docker:\n      - image: cimg\/node:22\.14\n/);
+    assert.match(circleConfig, /sudo npm install -g npm@11\.\d+\.\d+/);
+  });
+
   it("writes a per-invocation npmrc so parallel publishes keep their token", () => {
     assert.doesNotMatch(script, /\$HOME\/\.npmrc/);
     assert.match(script, /NPM_CONFIG_USERCONFIG="\$npmrc" npm publish/);
@@ -139,7 +172,7 @@ describe("publish-package.sh", () => {
   });
 
   it("compiles once and publishes in parallel without a Mongo sidecar in publish-release", () => {
-    assert.match(publishReleaseJob, /executor: node22\n/);
+    assert.match(publishReleaseJob, /executor: node22_publish\n/);
     assert.ok(!publishReleaseJob.includes("wait_for_mongo"), "release no longer runs tests");
     assert.match(
       publishReleaseJob,

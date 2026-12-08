@@ -2,15 +2,21 @@ import {
   ADMIN_PAGE_ACTION,
   type AnyTerrenoAccess,
   APIError,
-  asyncHandler,
-  authenticateMiddleware,
   createOpenApiBuilder,
+  defineRoutes,
   ForbiddenError,
+  mountRouteTable,
   NotFoundError,
   type OpenApiMiddleware,
+  type PermissionMethod,
+  Permissions,
+  type RouteTable,
+  reply,
   UnauthorizedError,
+  z,
 } from "@terreno/api";
-import type {Application, Request, Response} from "express";
+import type express from "express";
+import type {Application} from "express";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
@@ -68,13 +74,6 @@ const SCHEDULE_ADMIN_ITEM_SCHEMA = {
   nextRunAt: {format: "date-time", type: "string"},
   timezone: {type: "string"},
 } as const;
-
-const pathParam = (value: string | string[] | undefined): string | undefined => {
-  if (Array.isArray(value)) {
-    return value[0];
-  }
-  return value;
-};
 
 const readString = (value: unknown): string | undefined => {
   if (typeof value !== "string") {
@@ -267,9 +266,8 @@ const serializeSchedule = (schedule: JobScheduleDocument): Record<string, unknow
 };
 
 const createRequireJobsAdmin =
-  (accessControl?: AnyTerrenoAccess) =>
-  async (req: Request): Promise<void> => {
-    const user = req.user;
+  (accessControl?: AnyTerrenoAccess): PermissionMethod<unknown> =>
+  async (_method, user): Promise<boolean> => {
     if (!user) {
       throw new UnauthorizedError("Authentication required");
     }
@@ -287,12 +285,13 @@ const createRequireJobsAdmin =
         });
       }
 
-      return;
+      return true;
     }
 
     if (!(user as {admin?: boolean}).admin) {
       throw new ForbiddenError("Admin access required");
     }
+    return true;
   };
 
 const listQueryParameters = (
@@ -308,6 +307,159 @@ const listQueryParameters = (
     .withQueryParameter("end", {type: "string"}, {required: false})
     .withQueryParameter("q", {type: "string"}, {required: false});
 
+const readJobId = (params: Record<string, string>): string => {
+  const id = params.id;
+  if (!id || !mongoose.isValidObjectId(id)) {
+    throw new NotFoundError("Job not found");
+  }
+  return id;
+};
+
+const readScheduleName = (params: Record<string, string>): string => {
+  const name = params.name;
+  if (!name) {
+    throw new NotFoundError("Schedule not found");
+  }
+  return name;
+};
+
+/** The jobs admin API as a route table: handlers read only ctx, so either adapter can serve it. */
+export const jobsAdminRoutes = (options: RegisterJobsAdminRouteOptions): RouteTable => {
+  const permissions = [Permissions.IsAuthenticated, createRequireJobsAdmin(options.accessControl)];
+  const {basePath, jobsService, redactPayload} = options;
+  const listQuery = z.record(z.string(), z.unknown());
+
+  return defineRoutes("", {
+    [`GET ${basePath}`]: {
+      handler: async (ctx) => {
+        const filters = parseListFilters(ctx.query);
+        const page = readPositiveInt(ctx.query.page, 1, Number.MAX_SAFE_INTEGER);
+        const limit = readPositiveInt(ctx.query.limit, DEFAULT_LIMIT, MAX_LIMIT);
+        const skip = (page - 1) * limit;
+        const match = buildListMatch(filters);
+        const [jobs, total] = await Promise.all([
+          Job.find(match).sort("-created").skip(skip).limit(limit),
+          Job.countDocuments(match),
+        ]);
+
+        return reply(200, {
+          data: jobs.map((job) => serializeJob(job, redactPayload)),
+          limit,
+          more: skip + limit < total,
+          page,
+          total,
+        });
+      },
+      permissions,
+      query: listQuery,
+    },
+    [`GET ${basePath}/:id`]: {
+      handler: async (ctx) => {
+        const job = await Job.findOneOrNone({_id: readJobId(ctx.params)});
+        if (!job) {
+          throw new NotFoundError("Job not found");
+        }
+        return serializeJob(job, redactPayload);
+      },
+      permissions,
+    },
+    [`GET ${basePath}/schedules`]: {
+      handler: async () => {
+        const schedules = await JobSchedule.find({}).sort("name");
+        return schedules.map((schedule) => serializeSchedule(schedule));
+      },
+      permissions,
+    },
+    [`GET ${basePath}/stats`]: {
+      handler: async () => {
+        const grouped = await Job.aggregate<{_id: JobStatus; count: number}>([
+          {$group: {_id: "$status", count: {$sum: 1}}},
+        ]);
+        return buildStatusCounts(grouped);
+      },
+      permissions,
+    },
+    [`POST ${basePath}/:id/cancel`]: {
+      handler: async (ctx) =>
+        serializeJob(await jobsService.adminCancelJob(readJobId(ctx.params)), redactPayload),
+      permissions,
+    },
+    [`POST ${basePath}/:id/requeue`]: {
+      handler: async (ctx) =>
+        serializeJob(await jobsService.adminRequeueJob(readJobId(ctx.params)), redactPayload),
+      permissions,
+    },
+    [`POST ${basePath}/:id/retry`]: {
+      handler: async (ctx) => {
+        const {retry} = await jobsService.adminRetryJob(readJobId(ctx.params));
+        return serializeJob(retry, redactPayload);
+      },
+      permissions,
+    },
+    [`POST ${basePath}/schedules/:name/pause`]: {
+      handler: async (ctx) =>
+        serializeSchedule(await jobsService.pauseSchedule(readScheduleName(ctx.params))),
+      permissions,
+    },
+    [`POST ${basePath}/schedules/:name/resume`]: {
+      handler: async (ctx) =>
+        serializeSchedule(await jobsService.resumeSchedule(readScheduleName(ctx.params))),
+      permissions,
+    },
+  });
+};
+
+const adminDocs = (
+  options: RegisterJobsAdminRouteOptions
+): Record<string, express.RequestHandler> => {
+  const routeOpenApi = options.openApi ? {openApi: options.openApi as OpenApiMiddleware} : {};
+  const base = options.basePath;
+  const builder = (summary: string): ReturnType<typeof createOpenApiBuilder> =>
+    createOpenApiBuilder(routeOpenApi).withTags(["admin", "jobs"]).withSummary(summary);
+  const objectResponse = {data: {type: "object"}} as const;
+  const byId = (summary: string): express.RequestHandler =>
+    builder(summary)
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, objectResponse)
+      .build();
+  const byName = (summary: string): express.RequestHandler =>
+    builder(summary)
+      .withPathParameter("name", {type: "string"})
+      .withResponse(200, objectResponse)
+      .build();
+
+  return {
+    [`GET ${base}`]: listQueryParameters(builder("List background jobs"))
+      .withResponse(200, {
+        data: {items: {properties: JOB_ADMIN_ITEM_SCHEMA, type: "object"}, type: "array"},
+        limit: {type: "number"},
+        more: {type: "boolean"},
+        page: {type: "number"},
+        total: {type: "number"},
+      })
+      .build(),
+    [`GET ${base}/:id`]: byId("Read one background job"),
+    [`GET ${base}/schedules`]: builder("List configured job schedules")
+      .withResponse(200, {
+        data: {items: {properties: SCHEDULE_ADMIN_ITEM_SCHEMA, type: "object"}, type: "array"},
+      })
+      .build(),
+    [`GET ${base}/stats`]: builder("Aggregate background job counts by status")
+      .withResponse(200, {
+        data: {
+          properties: {byStatus: {type: "object"}, total: {type: "number"}},
+          type: "object",
+        },
+      })
+      .build(),
+    [`POST ${base}/:id/cancel`]: byId("Cancel a pending, scheduled, or running job"),
+    [`POST ${base}/:id/requeue`]: byId("Requeue a dead, failed, or cancelled job"),
+    [`POST ${base}/:id/retry`]: byId("Retry a background job by creating a linked row"),
+    [`POST ${base}/schedules/:name/pause`]: byName("Pause a job schedule"),
+    [`POST ${base}/schedules/:name/resume`]: byName("Resume a job schedule"),
+  };
+};
+
 export const registerJobsAdminRoutes = ({
   app,
   options,
@@ -315,248 +467,5 @@ export const registerJobsAdminRoutes = ({
   app: Application;
   options: RegisterJobsAdminRouteOptions;
 }): void => {
-  const routeOpenApi = options.openApi ? {openApi: options.openApi as OpenApiMiddleware} : {};
-  const requireJobsAdmin = createRequireJobsAdmin(options.accessControl);
-  const basePath = options.basePath;
-  const {jobsService, redactPayload} = options;
-
-  app.get(
-    `${basePath}/schedules`,
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(routeOpenApi)
-        .withTags(["admin", "jobs"])
-        .withSummary("List configured job schedules")
-        .withResponse(200, {
-          data: {
-            items: {
-              properties: SCHEDULE_ADMIN_ITEM_SCHEMA,
-              type: "object",
-            },
-            type: "array",
-          },
-        })
-        .build(),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      await requireJobsAdmin(req);
-      const schedules = await JobSchedule.find({}).sort("name");
-      return res.json({data: schedules.map((schedule) => serializeSchedule(schedule))});
-    })
-  );
-
-  app.post(
-    `${basePath}/schedules/:name/pause`,
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(routeOpenApi)
-        .withTags(["admin", "jobs"])
-        .withSummary("Pause a job schedule")
-        .withPathParameter("name", {type: "string"})
-        .withResponse(200, {data: {type: "object"}})
-        .build(),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      await requireJobsAdmin(req);
-      const name = pathParam(req.params.name);
-      if (!name) {
-        throw new NotFoundError("Schedule not found");
-      }
-
-      const schedule = await jobsService.pauseSchedule(name);
-      return res.json({data: serializeSchedule(schedule)});
-    })
-  );
-
-  app.post(
-    `${basePath}/schedules/:name/resume`,
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(routeOpenApi)
-        .withTags(["admin", "jobs"])
-        .withSummary("Resume a job schedule")
-        .withPathParameter("name", {type: "string"})
-        .withResponse(200, {data: {type: "object"}})
-        .build(),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      await requireJobsAdmin(req);
-      const name = pathParam(req.params.name);
-      if (!name) {
-        throw new NotFoundError("Schedule not found");
-      }
-
-      const schedule = await jobsService.resumeSchedule(name);
-      return res.json({data: serializeSchedule(schedule)});
-    })
-  );
-
-  app.get(
-    basePath,
-    [
-      authenticateMiddleware(),
-      listQueryParameters(
-        createOpenApiBuilder(routeOpenApi)
-          .withTags(["admin", "jobs"])
-          .withSummary("List background jobs")
-      )
-        .withResponse(200, {
-          data: {
-            items: {
-              properties: JOB_ADMIN_ITEM_SCHEMA,
-              type: "object",
-            },
-            type: "array",
-          },
-          limit: {type: "number"},
-          more: {type: "boolean"},
-          page: {type: "number"},
-          total: {type: "number"},
-        })
-        .build(),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      await requireJobsAdmin(req);
-      const filters = parseListFilters(req.query as Record<string, unknown>);
-      const page = readPositiveInt(req.query.page, 1, Number.MAX_SAFE_INTEGER);
-      const limit = readPositiveInt(req.query.limit, DEFAULT_LIMIT, MAX_LIMIT);
-      const skip = (page - 1) * limit;
-      const match = buildListMatch(filters);
-      const [jobs, total] = await Promise.all([
-        Job.find(match).sort("-created").skip(skip).limit(limit),
-        Job.countDocuments(match),
-      ]);
-
-      return res.json({
-        data: jobs.map((job) => serializeJob(job, redactPayload)),
-        limit,
-        more: skip + limit < total,
-        page,
-        total,
-      });
-    })
-  );
-
-  app.get(
-    `${basePath}/stats`,
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(routeOpenApi)
-        .withTags(["admin", "jobs"])
-        .withSummary("Aggregate background job counts by status")
-        .withResponse(200, {
-          data: {
-            properties: {
-              byStatus: {type: "object"},
-              total: {type: "number"},
-            },
-            type: "object",
-          },
-        })
-        .build(),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      await requireJobsAdmin(req);
-      const grouped = await Job.aggregate<{_id: JobStatus; count: number}>([
-        {$group: {_id: "$status", count: {$sum: 1}}},
-      ]);
-      return res.json({data: buildStatusCounts(grouped)});
-    })
-  );
-
-  app.get(
-    `${basePath}/:id`,
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(routeOpenApi)
-        .withTags(["admin", "jobs"])
-        .withSummary("Read one background job")
-        .withPathParameter("id", {type: "string"})
-        .withResponse(200, {data: {type: "object"}})
-        .build(),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      await requireJobsAdmin(req);
-      const id = pathParam(req.params.id);
-      if (!id || !mongoose.isValidObjectId(id)) {
-        throw new NotFoundError("Job not found");
-      }
-
-      const job = await Job.findOneOrNone({_id: id});
-      if (!job) {
-        throw new NotFoundError("Job not found");
-      }
-
-      return res.json({data: serializeJob(job, redactPayload)});
-    })
-  );
-
-  app.post(
-    `${basePath}/:id/retry`,
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(routeOpenApi)
-        .withTags(["admin", "jobs"])
-        .withSummary("Retry a background job by creating a linked row")
-        .withPathParameter("id", {type: "string"})
-        .withResponse(200, {data: {type: "object"}})
-        .build(),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      await requireJobsAdmin(req);
-      const id = pathParam(req.params.id);
-      if (!id || !mongoose.isValidObjectId(id)) {
-        throw new NotFoundError("Job not found");
-      }
-
-      const {retry} = await jobsService.adminRetryJob(id);
-      return res.json({data: serializeJob(retry, redactPayload)});
-    })
-  );
-
-  app.post(
-    `${basePath}/:id/requeue`,
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(routeOpenApi)
-        .withTags(["admin", "jobs"])
-        .withSummary("Requeue a dead, failed, or cancelled job")
-        .withPathParameter("id", {type: "string"})
-        .withResponse(200, {data: {type: "object"}})
-        .build(),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      await requireJobsAdmin(req);
-      const id = pathParam(req.params.id);
-      if (!id || !mongoose.isValidObjectId(id)) {
-        throw new NotFoundError("Job not found");
-      }
-
-      const job = await jobsService.adminRequeueJob(id);
-      return res.json({data: serializeJob(job, redactPayload)});
-    })
-  );
-
-  app.post(
-    `${basePath}/:id/cancel`,
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(routeOpenApi)
-        .withTags(["admin", "jobs"])
-        .withSummary("Cancel a pending, scheduled, or running job")
-        .withPathParameter("id", {type: "string"})
-        .withResponse(200, {data: {type: "object"}})
-        .build(),
-    ],
-    asyncHandler(async (req: Request, res: Response) => {
-      await requireJobsAdmin(req);
-      const id = pathParam(req.params.id);
-      if (!id || !mongoose.isValidObjectId(id)) {
-        throw new NotFoundError("Job not found");
-      }
-
-      const job = await jobsService.adminCancelJob(id);
-      return res.json({data: serializeJob(job, redactPayload)});
-    })
-  );
+  mountRouteTable(app, jobsAdminRoutes(options), {docs: adminDocs(options)});
 };

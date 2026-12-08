@@ -325,7 +325,7 @@ const renderResult = ({
 }): Response => {
   if (isReply(result)) {
     const sent =
-      result.kind === "json"
+      result.kind === "json" && !result.omitRequestId
         ? {...result, body: withRequestId({body: result.body, requestId})}
         : result;
     return replyToResponse(sent, {[REQUEST_ID_HEADER]: requestId});

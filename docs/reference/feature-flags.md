@@ -343,3 +343,10 @@ Segment names can be referenced in flag rules via the admin UI.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `FEATURE_FLAGS_DEBUG` | Set to `"true"` to write evaluation diagnostics at `debug` level: flag key, rule field, operator, and result. User attribute values are never logged | Disabled |
+
+## Serving through `toFetch`
+
+`FeatureFlagsApp` implements `fetchRoutes()`, so a `toFetch` host (Vercel Functions, Workers) serves the
+same feature-flag routes as Express with no raw Express handlers. Under Express, `register()` mounts the
+same route table through `mountRouteTable`. Plain-object responses keep their pre-fetch bodies
+(no `requestId` added). 

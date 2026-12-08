@@ -79,3 +79,10 @@ interface HealthCheckResult {
 - Return specific details for debugging: `{database: "connected", cache: "ok"}`
 - Use `/health` for liveness, custom paths for readiness checks
 - Don't expose sensitive information in health check responses
+
+## Serving through `toFetch`
+
+`HealthApp` implements `fetchRoutes()`, so a `toFetch` host (Vercel Functions, Workers) serves the
+same health routes as Express with no raw Express handlers. Under Express, `register()` mounts the
+same route table through `mountRouteTable`. Plain-object responses keep their pre-fetch bodies
+(no `requestId` added). `GET /health` returns the same 200/503 bodies.

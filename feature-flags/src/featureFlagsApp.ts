@@ -2,14 +2,18 @@ import {OpenFeature} from "@openfeature/server-sdk";
 import {
   type AdminContribution,
   APIError,
-  asyncHandler,
-  authenticateMiddleware,
   createOpenApiBuilder,
+  defineRoutes,
   logger,
   type ModelRouterOptions,
   modelRouter,
+  mountRouter,
+  mountRouteTable,
   type OpenApiMiddleware,
+  type PermissionMethod,
   Permissions,
+  type RouteTable,
+  reply,
   type TerrenoPlugin,
 } from "@terreno/api";
 import type express from "express";
@@ -23,7 +27,6 @@ import type {
   FeatureFlagDocument,
   FeatureFlagsLiveUpdatesOptions,
   FeatureFlagsOptions,
-  FlagConfigurationResponse,
   FlagDefinition,
   SegmentFunction,
 } from "./types";
@@ -87,6 +90,72 @@ export class FeatureFlagsApp implements TerrenoPlugin {
     };
   }
 
+  /** The user-facing flag routes (configuration, deprecated evaluate, segments) as fetch routes. */
+  fetchRoutes(): RouteTable {
+    const basePath = this.options.basePath ?? "/feature-flags";
+    const canViewSegments: PermissionMethod<unknown> = (_method, user) => {
+      const allowed = this.options.segmentsPermission
+        ? this.options.segmentsPermission(user)
+        : Boolean((user as {admin?: boolean} | undefined)?.admin);
+      if (!allowed) {
+        throw new APIError({status: 403, title: "Only admins can view segments"});
+      }
+      return true;
+    };
+
+    return defineRoutes("", {
+      [`GET ${basePath}/evaluate`]: {
+        handler: async (ctx) => {
+          if (!evaluateDeprecationWarned) {
+            evaluateDeprecationWarned = true;
+            logger.warn(
+              "[feature-flags] GET /evaluate is deprecated; migrate clients to GET /flagConfiguration or use useFeatureFlags / useTerrenoFeatureFlags from @terreno/syncdb/flags."
+            );
+          }
+
+          const user = ctx.user as {_id?: unknown; id?: string} | undefined;
+          if (!user) {
+            throw new APIError({status: 401, title: "Authentication required"});
+          }
+
+          const userId = String(user._id ?? user.id);
+          const results = await evaluateAllFlags(FeatureFlag, userId, user, this.segments);
+          const sunset = new Date(Date.now() + 90 * 86400000).toUTCString();
+          return reply(200, {data: results}, {Deprecation: "true", Sunset: sunset});
+        },
+        permissions: [Permissions.IsAuthenticated],
+      },
+      [`GET ${basePath}/flagConfiguration`]: {
+        handler: async (ctx) => {
+          const user = ctx.user as {_id?: unknown; id?: string} | undefined;
+          if (!user) {
+            throw new APIError({status: 401, title: "Authentication required"});
+          }
+
+          const targetingKey = String(user._id ?? user.id);
+          const flags = await FeatureFlag.find({archived: {$ne: true}});
+          const config: Record<string, FlagDefinition> = {};
+
+          for (const flag of flags) {
+            // Disabled boolean flags are sent as `off` so clients can tell a turned-off
+            // flag from one that was never created. Disabled variant flags stay omitted.
+            if (!flag.enabled && flag.type !== "boolean") {
+              continue;
+            }
+            config[flag.key] = buildFlagDefinition(flag, targetingKey, user, this.segments);
+          }
+
+          return config;
+        },
+        permissions: [Permissions.IsAuthenticated],
+      },
+      [`GET ${basePath}/segments`]: {
+        handler: () => Object.keys(this.segments),
+        permissions: [Permissions.IsAuthenticated, canViewSegments],
+      },
+    });
+  }
+
   register(app: express.Application, openApi?: unknown): void {
     const basePath = this.options.basePath ?? "/feature-flags";
     const openFeatureDomain = this.options.openFeatureDomain ?? "feature-flags";
@@ -109,114 +178,52 @@ export class FeatureFlagsApp implements TerrenoPlugin {
     });
     OpenFeature.setProvider(openFeatureDomain, this.mongoProvider);
 
-    app.use(
+    mountRouter(
+      app,
       `${basePath}/flags`,
       modelRouter(FeatureFlag as Model<FeatureFlagDocument>, routerOptions)
     );
 
-    app.get(
-      `${basePath}/flagConfiguration`,
-      authenticateMiddleware(),
-      // Documentation only: request validation stays off so the handler behaves as before.
-      createOpenApiBuilder(openApi ? {openApi: openApi as OpenApiMiddleware} : {})
-        .withTags(["feature-flags"])
-        .withSummary("Get every flag's configuration resolved for the current user")
-        .withDescription(
-          "Keyed by flag key. Disabled boolean flags are included with disabled: true; disabled variant flags are omitted."
+    mountRouteTable(app, this.fetchRoutes(), {
+      docs: {
+        // Documentation only: request validation stays off so the handler behaves as before.
+        [`GET ${basePath}/flagConfiguration`]: createOpenApiBuilder(
+          openApi ? {openApi: openApi as OpenApiMiddleware} : {}
         )
-        .withResponse(
-          200,
-          {
-            data: {
-              additionalProperties: {
-                properties: {
-                  defaultVariant: {
-                    description: "The variant to use for the current user",
-                    type: "string",
+          .withTags(["feature-flags"])
+          .withSummary("Get every flag's configuration resolved for the current user")
+          .withDescription(
+            "Keyed by flag key. Disabled boolean flags are included with disabled: true; disabled variant flags are omitted."
+          )
+          .withResponse(
+            200,
+            {
+              data: {
+                additionalProperties: {
+                  properties: {
+                    defaultVariant: {
+                      description: "The variant to use for the current user",
+                      type: "string",
+                    },
+                    disabled: {type: "boolean"},
+                    variants: {
+                      additionalProperties: {oneOf: [{type: "boolean"}, {type: "string"}]},
+                      description: "Variant name to its value",
+                      type: "object",
+                    },
                   },
-                  disabled: {type: "boolean"},
-                  variants: {
-                    additionalProperties: {oneOf: [{type: "boolean"}, {type: "string"}]},
-                    description: "Variant name to its value",
-                    type: "object",
-                  },
+                  required: ["defaultVariant", "disabled", "variants"],
+                  type: "object",
                 },
-                required: ["defaultVariant", "disabled", "variants"],
                 type: "object",
               },
-              type: "object",
             },
-          },
-          {required: ["data"]}
-        )
-        .withValidation({enabled: false})
-        .build(),
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        const user = req.user as {_id?: unknown; id?: string} | undefined;
-        if (!user) {
-          throw new APIError({status: 401, title: "Authentication required"});
-        }
-
-        const targetingKey = String(user._id ?? user.id);
-        const flags = await FeatureFlag.find({archived: {$ne: true}});
-        const config: Record<string, FlagDefinition> = {};
-
-        for (const flag of flags) {
-          // Disabled boolean flags are sent as `off` so clients can tell a turned-off
-          // flag from one that was never created. Disabled variant flags stay omitted.
-          if (!flag.enabled && flag.type !== "boolean") {
-            continue;
-          }
-          config[flag.key] = buildFlagDefinition(flag, targetingKey, user, this.segments);
-        }
-
-        const body: FlagConfigurationResponse = {data: config};
-        return res.json(body);
-      })
-    );
-
-    app.get(
-      `${basePath}/evaluate`,
-      authenticateMiddleware(),
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        if (!evaluateDeprecationWarned) {
-          evaluateDeprecationWarned = true;
-          logger.warn(
-            "[feature-flags] GET /evaluate is deprecated; migrate clients to GET /flagConfiguration or use useFeatureFlags / useTerrenoFeatureFlags from @terreno/syncdb/flags."
-          );
-        }
-
-        const sunset = new Date(Date.now() + 90 * 86400000).toUTCString();
-        res.setHeader("Deprecation", "true");
-        res.setHeader("Sunset", sunset);
-
-        const user = req.user as {_id?: unknown; id?: string} | undefined;
-        if (!user) {
-          throw new APIError({status: 401, title: "Authentication required"});
-        }
-
-        const userId = String(user._id ?? user.id);
-        const results = await evaluateAllFlags(FeatureFlag, userId, user, this.segments);
-
-        return res.json({data: results});
-      })
-    );
-
-    app.get(
-      `${basePath}/segments`,
-      authenticateMiddleware(),
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        const user = req.user;
-        const allowed = this.options.segmentsPermission
-          ? this.options.segmentsPermission(user)
-          : Boolean((user as {admin?: boolean} | undefined)?.admin);
-        if (!allowed) {
-          throw new APIError({status: 403, title: "Only admins can view segments"});
-        }
-
-        return res.json({data: Object.keys(this.segments)});
-      })
-    );
+            {required: ["data"]}
+          )
+          .withValidation({enabled: false})
+          .build(),
+      },
+    });
 
     const live = this.options.liveUpdates;
     if (live && this.mongoProvider) {

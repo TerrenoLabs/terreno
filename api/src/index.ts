@@ -100,6 +100,7 @@ export {
   type RouteSpec,
   type RouteTable,
 } from "./http/defineRoutes";
+export {type MountRouteTableOptions, mountRouter, mountRouteTable} from "./http/mountRoutes";
 export {type FetchPipelineOptions, resolveUser} from "./http/pipeline";
 export {
   file,

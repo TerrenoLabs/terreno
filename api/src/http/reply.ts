@@ -19,6 +19,8 @@ export interface JsonReply extends ReplyBase {
   body: unknown;
   headers: Record<string, string>;
   kind: "json";
+  /** Leave the body exactly as given: no `requestId` field (the header still carries it). */
+  omitRequestId?: boolean;
   status: number;
 }
 
@@ -67,8 +69,16 @@ export interface ParsedMultipart {
 export const reply = (
   status: number,
   body?: unknown,
-  headers: Record<string, string> = {}
-): JsonReply => ({[REPLY_BRAND]: true, body, headers, kind: "json", status});
+  headers: Record<string, string> = {},
+  {omitRequestId}: {omitRequestId?: boolean} = {}
+): JsonReply => ({
+  [REPLY_BRAND]: true,
+  body,
+  headers,
+  kind: "json",
+  ...(omitRequestId ? {omitRequestId} : {}),
+  status,
+});
 
 /** Streams each yielded value as a Server-Sent Events frame or an NDJSON line. */
 export const stream = (

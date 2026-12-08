@@ -552,7 +552,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/admin-backend.md
   - Skills: terreno-backend-api, terreno:building-admin-interfaces
 
-- [ ] **T13** — Convert jobs, feature-flags, announcements, and api-health routes
+- [x] **T13** — Convert jobs, feature-flags, announcements, and api-health routes
   - Depends on: T3, T6
   - Files: jobs/src/routes/{jobsAdmin,jobsExecute}.ts, feature-flags/src/featureFlagsApp.ts,
     announcements/src/{announcementsApp,helpRoutes,releaseImport}.ts,

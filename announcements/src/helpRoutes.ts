@@ -1,5 +1,13 @@
-import {APIError, asyncHandler, authenticateMiddleware} from "@terreno/api";
-import {type Request, type Response, Router} from "express";
+import {
+  APIError,
+  defineRoutes,
+  mountRouteTable,
+  Permissions,
+  type RouteTable,
+  reply,
+  z,
+} from "@terreno/api";
+import type express from "express";
 import {buildHelpStatusFilter, matchesHelpQueries, toHelpDetail, toHelpSummary} from "./help";
 import {Announcement} from "./models/announcement";
 import {
@@ -12,8 +20,10 @@ import type {AcknowledgementPolicy, AnnouncementDocument, MatchAudienceFunction}
 
 const defaultIsStaff = (user: unknown): boolean => (user as {admin?: boolean}).admin === true;
 
-const parseHelpQueries = (req: Request): string[] => {
-  const raw = req.query.q;
+type HelpQuery = Record<string, unknown>;
+
+const parseHelpQueries = (query: HelpQuery): string[] => {
+  const raw = query.q;
   if (typeof raw === "string" && raw.trim()) {
     return [raw.trim()];
   }
@@ -25,16 +35,16 @@ const parseHelpQueries = (req: Request): string[] => {
   return [];
 };
 
-const parseIncludeArchived = (req: Request): boolean => {
-  const raw = req.query.includeArchived;
+const parseIncludeArchived = (query: HelpQuery): boolean => {
+  const raw = query.includeArchived;
   if (raw === "true" || raw === "1") {
     return true;
   }
   return false;
 };
 
-const parseLimit = (req: Request): number => {
-  const parsed = Number(req.query.limit ?? 10);
+const parseLimit = (query: HelpQuery): number => {
+  const parsed = Number(query.limit ?? 10);
   return Math.min(Math.max(parsed, 1), 50);
 };
 
@@ -56,19 +66,20 @@ const sortHelpResults = (docs: AnnouncementDocument[]): AnnouncementDocument[] =
   });
 };
 
-export const registerAnnouncementHelpRoutes = ({
-  app,
-  basePath,
-  defaultAcknowledgementPolicy = "dismiss-only",
-  isStaff = defaultIsStaff,
-  matchAudience,
-}: {
-  app: import("express").Application;
+interface HelpRouteOptions {
   basePath: string;
   defaultAcknowledgementPolicy?: AcknowledgementPolicy;
   isStaff?: (user: unknown) => boolean;
   matchAudience?: MatchAudienceFunction;
-}): void => {
+}
+
+/** The staff help routes (`/help/search`, `/help/:id`) as a route table. */
+export const announcementHelpRoutes = ({
+  basePath,
+  defaultAcknowledgementPolicy = "dismiss-only",
+  isStaff = defaultIsStaff,
+  matchAudience,
+}: HelpRouteOptions): RouteTable => {
   const audienceMatcher = matchAudience ?? (() => true);
 
   const matchesAnnouncementAudience = async (
@@ -80,81 +91,78 @@ export const registerAnnouncementHelpRoutes = ({
     }
     return audienceMatcher(user, announcement);
   };
-  const router = Router();
+  const query = z.record(z.string(), z.unknown());
+  const notFound = (): APIError => new APIError({status: 404, title: "Update note not found"});
 
-  router.get(
-    "/help/search",
-    authenticateMiddleware(),
-    asyncHandler(async (req: Request, res: Response) => {
-      const user = req.user;
-      if (!user) {
-        throw new APIError({status: 401, title: "Authentication required"});
-      }
-
-      const queries = parseHelpQueries(req);
-      const includeArchived = parseIncludeArchived(req);
-      const limit = parseLimit(req);
-      const queryVersion = parseQueryVersion(req.query.version);
-      const statuses = buildHelpStatusFilter(includeArchived);
-
-      const candidates = (await Announcement.find({status: {$in: statuses}}).lean()) as Array<
-        AnnouncementDocument & {requiresAcknowledgement?: boolean}
-      >;
-      const matched: AnnouncementDocument[] = [];
-      for (const doc of candidates) {
-        if (!isAnnouncementHelpVisible(doc)) {
-          continue;
+  return defineRoutes(basePath, {
+    "GET /help/:id": {
+      handler: async (ctx) => {
+        const includeArchived = parseIncludeArchived(ctx.query);
+        const queryVersion = parseQueryVersion(ctx.query.version);
+        const statuses = buildHelpStatusFilter(includeArchived);
+        const announcement = (await Announcement.findById(ctx.params.id).lean()) as
+          | (AnnouncementDocument & {requiresAcknowledgement?: boolean})
+          | null;
+        if (!announcement || !statuses.includes(announcement.status)) {
+          throw notFound();
         }
-        if (!passesMinBuildNumber({announcement: doc, queryVersion})) {
-          continue;
+        if (!isAnnouncementHelpVisible(announcement)) {
+          throw notFound();
         }
-        const matchesAudience = await matchesAnnouncementAudience(user, doc);
+        if (!passesMinBuildNumber({announcement, queryVersion})) {
+          throw notFound();
+        }
+        const matchesAudience = await matchesAnnouncementAudience(ctx.user, announcement);
         if (!matchesAudience) {
-          continue;
+          throw notFound();
         }
-        if (!matchesHelpQueries(doc, queries)) {
-          continue;
+        return toHelpDetail(announcement, defaultAcknowledgementPolicy);
+      },
+      permissions: [Permissions.IsAuthenticated],
+      query,
+    },
+    "GET /help/search": {
+      handler: async (ctx) => {
+        const queries = parseHelpQueries(ctx.query);
+        const includeArchived = parseIncludeArchived(ctx.query);
+        const limit = parseLimit(ctx.query);
+        const queryVersion = parseQueryVersion(ctx.query.version);
+        const statuses = buildHelpStatusFilter(includeArchived);
+
+        const candidates = (await Announcement.find({status: {$in: statuses}}).lean()) as Array<
+          AnnouncementDocument & {requiresAcknowledgement?: boolean}
+        >;
+        const matched: AnnouncementDocument[] = [];
+        for (const doc of candidates) {
+          if (!isAnnouncementHelpVisible(doc)) {
+            continue;
+          }
+          if (!passesMinBuildNumber({announcement: doc, queryVersion})) {
+            continue;
+          }
+          const matchesAudience = await matchesAnnouncementAudience(ctx.user, doc);
+          if (!matchesAudience) {
+            continue;
+          }
+          if (!matchesHelpQueries(doc, queries)) {
+            continue;
+          }
+          matched.push(doc);
         }
-        matched.push(doc);
-      }
 
-      const page = sortHelpResults(matched).slice(0, limit).map(toHelpSummary);
+        const page = sortHelpResults(matched).slice(0, limit).map(toHelpSummary);
 
-      return res.json({data: page, total: matched.length});
-    })
-  );
+        return reply(200, {data: page, total: matched.length});
+      },
+      permissions: [Permissions.IsAuthenticated],
+      query,
+    },
+  });
+};
 
-  router.get(
-    "/help/:id",
-    authenticateMiddleware(),
-    asyncHandler(async (req: Request, res: Response) => {
-      const user = req.user;
-      if (!user) {
-        throw new APIError({status: 401, title: "Authentication required"});
-      }
-
-      const includeArchived = parseIncludeArchived(req);
-      const queryVersion = parseQueryVersion(req.query.version);
-      const statuses = buildHelpStatusFilter(includeArchived);
-      const announcement = (await Announcement.findById(req.params.id).lean()) as
-        | (AnnouncementDocument & {requiresAcknowledgement?: boolean})
-        | null;
-      if (!announcement || !statuses.includes(announcement.status)) {
-        throw new APIError({status: 404, title: "Update note not found"});
-      }
-      if (!isAnnouncementHelpVisible(announcement)) {
-        throw new APIError({status: 404, title: "Update note not found"});
-      }
-      if (!passesMinBuildNumber({announcement, queryVersion})) {
-        throw new APIError({status: 404, title: "Update note not found"});
-      }
-      const matchesAudience = await matchesAnnouncementAudience(user, announcement);
-      if (!matchesAudience) {
-        throw new APIError({status: 404, title: "Update note not found"});
-      }
-      return res.json({data: toHelpDetail(announcement, defaultAcknowledgementPolicy)});
-    })
-  );
-
-  app.use(basePath, router);
+export const registerAnnouncementHelpRoutes = ({
+  app,
+  ...options
+}: HelpRouteOptions & {app: express.IRouter}): void => {
+  mountRouteTable(app, announcementHelpRoutes(options));
 };

@@ -181,3 +181,10 @@ Sends acknowledgement, impression, and primary-action click events through the `
 | `recordClick(id)` | `POST /announcements/:id/click` | Body `{ action: "primaryAction", platform }`; query includes `platform` and, when available, `version` (same visibility gate as pending/feed) |
 
 `AnnouncementNavigator` wires `onPrimaryAction` for modal and banner surfaces: it calls `recordClick` once per primary CTA press (only when `primaryAction` is present), then opens the URL with `Linking`. Click POST failures log `console.warn` and do not block navigation. Standalone `AnnouncementScreen` / `AnnouncementBanner` usage without `onPrimaryAction` still opens the URL directly.
+
+## Serving through `toFetch`
+
+`AnnouncementsApp` implements `fetchRoutes()`, so a `toFetch` host (Vercel Functions, Workers) serves the
+same announcement routes as Express with no raw Express handlers. Under Express, `register()` mounts the
+same route table through `mountRouteTable`. Plain-object responses keep their pre-fetch bodies
+(no `requestId` added). 

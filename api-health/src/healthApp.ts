@@ -1,4 +1,11 @@
-import type {TerrenoPlugin} from "@terreno/api";
+import {
+  defineRoutes,
+  mountRouteTable,
+  Permissions,
+  type RouteTable,
+  reply,
+  type TerrenoPlugin,
+} from "@terreno/api";
 import type express from "express";
 
 /**
@@ -71,36 +78,48 @@ export class HealthApp implements TerrenoPlugin {
   }
 
   /**
+   * The health check as a fetch route: GET at the configured path (default: `/health`) that
+   * returns 200 for healthy and 503 for unhealthy. Anonymous callers are allowed.
+   */
+  fetchRoutes(): RouteTable {
+    if (this.options.enabled === false) {
+      return {routes: []};
+    }
+    const path = this.options.path ?? "/health";
+    const checkFn = this.options.check;
+    const table = defineRoutes("", {
+      [`GET ${path}`]: {
+        handler: async () => {
+          if (!checkFn) {
+            return reply(200, {healthy: true}, {}, {omitRequestId: true});
+          }
+          try {
+            const result = await checkFn();
+            return reply(result.healthy ? 200 : 503, result, {}, {omitRequestId: true});
+          } catch (error) {
+            return reply(
+              503,
+              {
+                details: {error: error instanceof Error ? error.message : String(error)},
+                healthy: false,
+              },
+              {},
+              {omitRequestId: true}
+            );
+          }
+        },
+        permissions: [Permissions.IsAny],
+      },
+    });
+    return table;
+  }
+
+  /**
    * Register the health check endpoint with the Express application.
-   *
-   * Creates a GET endpoint at the configured path (default: `/health`)
-   * that returns a JSON response with health status. If a custom check
-   * function is provided, it will be called to determine health status.
-   * Returns 200 for healthy, 503 for unhealthy.
    *
    * @param app - The Express application instance to register with
    */
   register(app: express.Application): void {
-    if (this.options.enabled === false) {
-      return;
-    }
-    const path = this.options.path ?? "/health";
-    const checkFn = this.options.check;
-
-    app.get(path, async (_req, res) => {
-      if (checkFn) {
-        try {
-          const result = await checkFn();
-          const status = result.healthy ? 200 : 503;
-          return res.status(status).json(result);
-        } catch (error) {
-          return res.status(503).json({
-            details: {error: (error as Error).message},
-            healthy: false,
-          });
-        }
-      }
-      return res.json({healthy: true});
-    });
+    mountRouteTable(app, this.fetchRoutes(), {isPublic: () => true});
   }
 }

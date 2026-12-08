@@ -31,7 +31,11 @@ import {
   conversationOf,
   createScriptedModel,
   modelCall,
+  PLAN_ASK_INPUT,
+  PLAN_ASK_ROW,
+  PLAN_SIMPLE_CARD,
   type ScriptedModel,
+  TEAM_ANSWER,
   textStep,
 } from "../tests/chatHarness";
 import {
@@ -151,9 +155,11 @@ describe("GptHistory to harness migration", () => {
   };
 
   const buildApp = ({
+    asks,
     harness,
     model,
   }: {
+    asks?: boolean;
     harness?: Harness;
     model: ScriptedModel;
   }): express.Application =>
@@ -161,6 +167,7 @@ describe("GptHistory to harness migration", () => {
       configureApp: (router, options) => {
         const chat = {
           aiService: new AIService({model: model as unknown as LanguageModel}),
+          ...(asks ? {asks} : {}),
           harness,
           openApiOptions: options,
         } as GptRouteOptions;
@@ -596,6 +603,104 @@ describe("GptHistory to harness migration", () => {
 
       expect(res.status).toBe(200);
       expect(res.text).toContain("legacy reply");
+    });
+  });
+
+  describe("a history paused on an ask", () => {
+    const ASK_PROMPTS = [{text: "Set up my workspace", type: "user"}, PLAN_ASK_ROW];
+
+    const createPausedHistory = async (
+      pendingAsk: Record<string, unknown> = {}
+    ): Promise<string> => {
+      const inserted = await GptHistory.collection.insertOne({
+        created: new Date(),
+        deleted: false,
+        pendingAsk: {
+          created: new Date(),
+          input: PLAN_ASK_INPUT,
+          kind: "choice",
+          promptIndex: 1,
+          simple: PLAN_SIMPLE_CARD,
+          toolCallId: PLAN_ASK_ROW.toolCallId,
+          ...pendingAsk,
+        },
+        prompts: ASK_PROMPTS,
+        updated: new Date(),
+        userId: new mongoose.Types.ObjectId(ownerId),
+      });
+      return inserted.insertedId.toString();
+    };
+
+    const answerPlanAsk = async (
+      historyId: string
+    ): Promise<{model: ScriptedModel; status: number}> => {
+      const model = createScriptedModel({steps: [textStep("Team it is.")]});
+      const harness = await openHarness(model);
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+      const res = await agent
+        .post("/gpt/prompt")
+        .send({askResponse: {toolCallId: PLAN_ASK_ROW.toolCallId, ...TEAM_ANSWER}, historyId});
+      return {model, status: res.status};
+    };
+
+    it("a bulk-migrated history answers its pending ask on the harness", async () => {
+      const historyId = await createPausedHistory();
+      await migrateGptHistoriesToHarness({db: mongoose.connection.db as never, dryRun: false});
+
+      const conversation = await ConversationModel.findById(await conversationIdOf(historyId));
+      expect(plain<unknown>(conversation?.pendingToolCall)).toEqual({
+        input: PLAN_ASK_INPUT,
+        kind: "client",
+        toolCallId: PLAN_ASK_ROW.toolCallId,
+        toolName: PLAN_ASK_ROW.toolName,
+      });
+      const {model, status} = await answerPlanAsk(historyId);
+
+      expect(status).toBe(200);
+      const seen = JSON.stringify(conversationOf(modelCall(model, 0)));
+      expect(seen).toContain(PLAN_ASK_ROW.toolCallId);
+      expect(seen).toContain("team");
+      expect((await GptHistory.findById(historyId))?.pendingAsk?.toolCallId).toBeUndefined();
+    });
+
+    it("an on-demand migration answers the pending ask it finds", async () => {
+      const historyId = await createPausedHistory();
+
+      const {model, status} = await answerPlanAsk(historyId);
+
+      expect(status).toBe(200);
+      expect(await conversationIdOf(historyId)).toBeInstanceOf(mongoose.Types.ObjectId);
+      expect(JSON.stringify(conversationOf(modelCall(model, 0)))).toContain(
+        PLAN_ASK_ROW.toolCallId
+      );
+    });
+
+    it("clears an approval ask the harness cannot resume", async () => {
+      const historyId = await createPausedHistory({
+        approvalId: PLAN_ASK_ROW.toolCallId,
+        origin: "approval",
+        toolName: "deleteCompletedTodos",
+      });
+
+      await migrateInTransaction(historyId);
+
+      const history = await GptHistory.collection.findOne({
+        _id: new mongoose.Types.ObjectId(historyId),
+      });
+      expect(history?.pendingAsk).toBeUndefined();
+      const conversation = await ConversationModel.findById(await conversationIdOf(historyId));
+      expect(conversation?.pendingToolCall?.toolCallId).toBeUndefined();
+    });
+
+    it("clears an ask whose tool call is not in the transcript", async () => {
+      const historyId = await createPausedHistory({toolCallId: "call_missing"});
+
+      await migrateInTransaction(historyId);
+
+      const history = await GptHistory.collection.findOne({
+        _id: new mongoose.Types.ObjectId(historyId),
+      });
+      expect(history?.pendingAsk).toBeUndefined();
     });
   });
 

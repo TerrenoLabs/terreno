@@ -1399,7 +1399,7 @@ await harness.start();
 
 | Function | Behavior |
 | --- | --- |
-| `migrateGptHistory({historyId, session, agent?})` | Creates a `HarnessConversation` (owner `userId`, `migratedFrom: historyId`, `migratedSeq`, last model used) and its messages in `prompts` order, then sets `conversationId`. Run it inside the session's transaction. Idempotent. `prompts` is not changed, so ratings keep their index. A `streaming` assistant row becomes an `aborted` message. Tool-call rows become one assistant message of `tool-call` parts, tool-result rows `tool` messages, attachments `file` parts. |
+| `migrateGptHistory({historyId, session, agent?})` | Creates a `HarnessConversation` (owner `userId`, `migratedFrom: historyId`, `migratedSeq`, last model used) and its messages in `prompts` order, then sets `conversationId`. Run it inside the session's transaction. Idempotent. `prompts` is not changed, so ratings keep their index. A `streaming` assistant row becomes an `aborted` message. Tool-call rows become one assistant message of `tool-call` parts, tool-result rows `tool` messages, attachments `file` parts. A pending model ask whose call has no result becomes the conversation's `pendingToolCall` (`kind: "client"`), so the ask is answered on the harness; an approval ask, or one whose call is missing, is cleared from the history. |
 | `migrateGptHistoriesToHarness({db, dryRun, batchSize})` | Runs it for every history with `prompts` and no `conversationId`, one transaction each. `dryRun` writes nothing. Returns `{dryRun, failed, migrated}`. |
 | `revertGptHistoryMigration({dryRun})` | Deletes migrated conversations nothing has written to since, and unsets `conversationId`. Others are kept and counted. |
 

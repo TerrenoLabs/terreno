@@ -113,6 +113,33 @@ const messagesFor = (prompts: ReadonlyArray<GptHistoryPrompt>): MessageDraft[] =
   return drafts;
 };
 
+/**
+ * The client tool call the migrated conversation waits on, from the history's pending ask. Only
+ * a model ask whose call was copied and has no result yet can be answered on the harness; an
+ * approval ask, or one whose call is missing, has nothing to resume and is cleared instead.
+ */
+const pendingToolCallFor = ({
+  drafts,
+  pendingAsk,
+}: {
+  drafts: ReadonlyArray<MessageDraft>;
+  pendingAsk?: {origin?: string; toolCallId?: string} | null;
+}): {input: unknown; kind: "client"; toolCallId: string; toolName: string} | undefined => {
+  const toolCallId = pendingAsk?.toolCallId;
+  if (!toolCallId || pendingAsk?.origin === "approval") {
+    return undefined;
+  }
+  const parts = drafts.flatMap((draft) => draft.parts);
+  if (parts.some((part) => part.type === "tool-result" && part.toolCallId === toolCallId)) {
+    return undefined;
+  }
+  const call = parts.find((part) => part.type === "tool-call" && part.toolCallId === toolCallId);
+  if (call?.type !== "tool-call") {
+    return undefined;
+  }
+  return {input: call.input, kind: "client", toolCallId, toolName: call.toolName};
+};
+
 /** The model of the history's last assistant reply, which the conversation continues with. */
 const lastModelOf = (prompts: ReadonlyArray<GptHistoryPrompt>): string | undefined =>
   [...prompts].reverse().find((row) => row.type === "assistant" && row.model)?.model;
@@ -152,6 +179,7 @@ export const migrateGptHistory = async ({
     return {isMigrated: false};
   }
   const modelId = lastModelOf(history.prompts);
+  const pendingToolCall = pendingToolCallFor({drafts, pendingAsk: history.pendingAsk});
   const [conversation] = await registerHarnessConversation().create(
     [
       {
@@ -166,6 +194,7 @@ export const migrateGptHistory = async ({
         migratedFrom: history._id,
         migratedSeq: drafts.length,
         ownership: {kind: "root"},
+        ...(pendingToolCall ? {pendingToolCall} : {}),
         seq: drafts.length,
         userId: history.userId,
       },
@@ -179,7 +208,11 @@ export const migrateGptHistory = async ({
   // A concurrent migration of the same history wins; this one rolls back.
   const claimed = await GptHistory.updateOne(
     {_id: history._id, conversationId: {$exists: false}},
-    {$set: {conversationId: conversation._id}},
+    {
+      $set: {conversationId: conversation._id},
+      // An ask the conversation cannot resume would otherwise be answered with a 409 forever.
+      ...(history.pendingAsk && !pendingToolCall ? {$unset: {pendingAsk: ""}} : {}),
+    },
     {session}
   );
   if (claimed.modifiedCount !== 1) {

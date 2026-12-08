@@ -307,6 +307,9 @@ When `AuditApp` is registered, successful admin POST/PATCH/DELETE persist append
 not required for the framework log. Failures in either sink do not change the mutation HTTP
 status. `AuditEvent` itself is never audited.
 
+`onAdminAudit(event, ctx)` receives the hook context (`HookContext` from `@terreno/api`), not a
+bare Express request. A callback annotated `req: express.Request` still typechecks.
+
 Admin create, update, bulk-patch, and admin-window sync bodies drop `readonlyFields`,
 `hiddenFields`, `excludeFields`, and system fields, including dotted paths into them
 (`address.city` for a readonly `address`). With `accessControl`, writes to the user model (`"User"`, or the `userModel` passed to

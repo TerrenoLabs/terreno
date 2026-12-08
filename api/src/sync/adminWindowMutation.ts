@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import type {ModelRouterOptions} from "../api";
 import type {User} from "../auth";
 import {APIError} from "../errors";
+import type {HookContext} from "../http/context";
 import {checkPermissions, type PermissionMethod} from "../permissions";
 import {findOneOrNoneFor} from "../plugins";
 import type {AnyTerrenoAccess} from "../rbac/types";
@@ -48,7 +49,7 @@ export interface AdminWindowMutationScope extends AdminWindowMutationScopeHooks 
 }
 
 /** Coalesce `req.user.id` and `req.user._id` to match Admin REST audit actor ids. */
-export const auditActorIdFromRequest = (req: express.Request): string | undefined => {
+export const auditActorIdFromRequest = (req: Pick<HookContext, "user">): string | undefined => {
   const actor = req.user as {id?: unknown; _id?: unknown} | undefined;
   if (!actor) {
     return undefined;

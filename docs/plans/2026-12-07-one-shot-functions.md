@@ -260,7 +260,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/api.md (replies)
   - Skills: terreno-backend-api
 
-- [ ] **T4** — Hooks receive a plain context instead of `req`
+- [x] **T4** — Hooks receive a plain context instead of `req`
   - Depends on: T1
   - Files: api/src/http/context.ts, api/src/sync/executors.ts, api/src/api.ts (hook call
     sites only), api/src/mcp/handlers.ts, api/src/api.hooks.test.ts,

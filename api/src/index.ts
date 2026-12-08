@@ -81,10 +81,15 @@ export {
 } from "./frameworkModelNames";
 export * from "./githubAuth";
 export {
+  createContext,
   createPlainRequest,
   createRawUnavailableResponse,
   type FetchTransport,
+  type HookContext,
+  type HookTransport,
+  type HookUser,
   RAW_UNAVAILABLE_CODE,
+  type TerrenoAppHandle,
 } from "./http/context";
 export {
   defineRoutes,

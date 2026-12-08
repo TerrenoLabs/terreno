@@ -26,6 +26,11 @@
     "api/src/migrations/fixtures/**": ["files", "exports", "types"],
     // Consumer type fixtures are compiled by api/src/types/register.test.ts, imported by nothing.
     "api/typeFixtures/**": ["files", "exports", "types"],
+    // Hook compatibility fixture compiled by api/src/http/context.test.ts, imported by nothing.
+    "api/src/http/hookCompat.fixture.ts": ["files", "exports", "types"],
+    // getRawAccessRecords, clearRawAccessRecords and RawAccessRecord are for the doctor (T19).
+    // Remove this entry when T19 lands and consumes them.
+    "api/src/http/context.ts": ["exports", "types"],
     // In-memory flag server shared by the syncdb flags hook tests.
     "syncdb/src/flags/flagTestServer.ts": ["files"],
     // Render-audit harness copied from the react-performance skill: run by

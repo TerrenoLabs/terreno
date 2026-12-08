@@ -1,5 +1,5 @@
-import type {Request} from "express";
 import mongoose from "mongoose";
+import type {HookContext} from "../http/context";
 
 import {logger} from "../logger";
 import {getOrgContext, ORGANIZATION_ID_HEADER} from "../orgs/orgContext";
@@ -94,7 +94,7 @@ export const maybeRecordAdminAudit = async ({
   extraRedact?: string[];
   modelName: string;
   recordLabel?: string;
-  req: Request;
+  req: HookContext;
   verb: AuditEventVerb;
 }): Promise<void> => {
   try {
@@ -135,7 +135,7 @@ const resolveAuditRedact = (audit?: ModelRouterAuditConfig): string[] | undefine
   return audit.redact ?? [];
 };
 
-const actorIdFromRequest = (req: Request): string | undefined => {
+const actorIdFromRequest = (req: HookContext): string | undefined => {
   const user = req.user;
   if (!user) {
     return undefined;
@@ -169,11 +169,11 @@ const idString = (value: unknown): string | undefined => {
 };
 
 const organizationIdFromAuditContext = (
-  req: Request,
+  req: HookContext,
   after?: Record<string, unknown>,
   before?: Record<string, unknown>
 ): string | undefined => {
-  const organization = (req as Request & {organization?: unknown}).organization;
+  const organization = req.organization;
   const fromRequest = idString(organization);
   if (fromRequest) {
     return fromRequest;
@@ -308,7 +308,7 @@ export const maybeRecordModelRouterAudit = async ({
   modelName: string;
   operation: AuditEventOperation;
   recordId?: string;
-  req: Request;
+  req: HookContext;
   verb: AuditEventVerb;
 }): Promise<void> => {
   try {

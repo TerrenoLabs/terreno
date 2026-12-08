@@ -1,5 +1,8 @@
+import {randomUUID} from "node:crypto";
 import type {Request, Response} from "express";
 import {APIError} from "../errors";
+import {logger, type ScopedLogger} from "../logger";
+import {getCurrentRequestContext} from "../requestContext";
 
 /** How a handler was reached. `express` is the legacy transport, `direct` skips HTTP entirely. */
 export type FetchTransport = "direct" | "express" | "fetch";
@@ -62,4 +65,246 @@ export const createPlainRequest = (init: PlainRequestInit): Request => {
     query: init.query ?? {},
     user: init.user,
   } as unknown as Request;
+};
+
+/** The transport a hook runs under. `rest` is the Express route; `direct` is a plain call. */
+export type HookTransport = "direct" | "mcp" | "rest" | "sync";
+
+/** What `req.app` was used for in hooks: `locals` and `get` (auth options). */
+export type TerrenoAppHandle = Pick<import("express").Application, "get" | "locals">;
+
+// Only members a plain `express.Request` has. Anything the api package adds by augmentation
+// (`requestId`, `sessionId`, ...) is declared below instead: the augmentation is not visible to a
+// package compiled against the built `@terreno/api`, and a `Pick` of a missing member there would
+// make `express.Request` unassignable to `HookContext`.
+type ExpressFields =
+  | "body"
+  | "cookies"
+  | "get"
+  | "header"
+  | "headers"
+  | "hostname"
+  | "ip"
+  | "ips"
+  | "method"
+  | "originalUrl"
+  | "path"
+  | "protocol"
+  | "query"
+  | "url";
+
+/** `req.user` as the consuming app typed it (Passport or `@terreno/api/expressUser`). */
+export type HookUser = Request extends {user?: infer U} ? U : unknown;
+
+/**
+ * The argument hooks receive where they used to get `express.Request`. Every required member is
+ * one a plain `express.Request` has and the ctx-only fields are optional, so an `express.Request`
+ * is assignable to it and hooks annotated with the old type keep compiling.
+ */
+export type HookContext = Pick<Request, ExpressFields> & {
+  app: TerrenoAppHandle;
+  params: Request["params"];
+  user?: HookUser;
+  log?: ScopedLogger;
+  membership?: unknown;
+  organization?: unknown;
+  /** The real Express request. REST only. */
+  raw?: Request;
+  request?: unknown;
+  requestId?: string;
+  sessionId?: string;
+  transport?: HookTransport;
+};
+
+const CONTEXT_MARKER = Symbol.for("terreno.hookContext");
+
+const HOOK_CONTEXT_KEYS = new Set<string>([
+  "app",
+  "body",
+  "cookies",
+  "get",
+  "header",
+  "headers",
+  "hostname",
+  "ip",
+  "ips",
+  "log",
+  // The document the REST permission check loaded; undefined outside REST.
+  "obj",
+  "method",
+  "membership",
+  "organization",
+  "originalUrl",
+  "params",
+  "path",
+  "protocol",
+  "query",
+  "raw",
+  "request",
+  "requestId",
+  "sessionId",
+  "transport",
+  "url",
+  "user",
+]);
+
+// Members probed by promise resolution, serializers and inspectors; never a raw access.
+const INERT_KEYS = new Set<string>([
+  "then",
+  "toJSON",
+  "constructor",
+  "asymmetricMatch",
+  // Set by the framework itself (never by an app) to let admin writes touch user identity.
+  "terrenoAllowUserAdminWrite",
+]);
+
+// `terreno*` members are scratch values the framework hands from one hook to the next (never an
+// Express member), so reading one is never a raw access.
+const isFrameworkKey = (property: string): boolean => property.startsWith("terreno");
+
+export interface RawAccessRecord {
+  member: string;
+  /** The hook or route that read it, when the caller named one. */
+  source?: string;
+}
+
+const rawAccessRecords: RawAccessRecord[] = [];
+
+/** Express-only reads seen under `toExpress`, for the doctor's `express-only-member` warning. */
+export const getRawAccessRecords = (): RawAccessRecord[] => [...rawAccessRecords];
+
+export const clearRawAccessRecords = (): void => {
+  rawAccessRecords.length = 0;
+};
+
+const rawMemberUnavailable = (member: string): APIError => {
+  return new APIError({
+    code: RAW_UNAVAILABLE_CODE,
+    detail: `${member} needs an Express request`,
+    status: 500,
+    title: "Raw request unavailable",
+  });
+};
+
+export interface CreateContextInit {
+  app?: TerrenoAppHandle;
+  /** An Express request, a request-shaped object, or an existing context. */
+  req?: unknown;
+  /** Names the hook or route in raw-access records. */
+  source?: string;
+  transport?: HookTransport;
+  user?: object;
+}
+
+type Bag = Record<string | symbol, unknown>;
+
+const isExpressRequest = (value: Bag): boolean => {
+  return typeof value.get === "function" && "app" in value && "res" in value;
+};
+
+const headerFrom =
+  (headers: Record<string, unknown>) =>
+  (name: string): string | undefined => {
+    const value = headers[name.toLowerCase()];
+    return Array.isArray(value) ? String(value[0]) : (value as string | undefined);
+  };
+
+const createRestContext = (req: Request, source?: string): HookContext => {
+  const handler: ProxyHandler<Request> = {
+    get: (target, property) => {
+      if (property === CONTEXT_MARKER) {
+        return true;
+      }
+      if (typeof property === "symbol" || INERT_KEYS.has(property)) {
+        return Reflect.get(target, property, target);
+      }
+      if (property === "transport") {
+        return "rest";
+      }
+      if (property === "raw") {
+        rawAccessRecords.push({member: "raw", source});
+        return target;
+      }
+      if (property === "log") {
+        return logger;
+      }
+      if (property === "request") {
+        return undefined;
+      }
+      if (property === "requestId") {
+        return target.requestId ?? getCurrentRequestContext()?.requestId;
+      }
+      if (!HOOK_CONTEXT_KEYS.has(property) && !isFrameworkKey(property)) {
+        rawAccessRecords.push({member: property, source});
+      }
+      const value = Reflect.get(target, property, target);
+      // The Express app is itself a function; binding it would hide `locals` and `get`.
+      if (property === "app") {
+        return value;
+      }
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+    // Writes go to the real request so later hooks, responseHandler and middleware see them.
+    set: (target, property, value) => Reflect.set(target, property, value, target),
+  };
+  return new Proxy(req, handler) as unknown as HookContext;
+};
+
+const createPlainContext = (
+  transport: HookTransport,
+  source: Bag,
+  init: CreateContextInit
+): HookContext => {
+  const headers = (source.headers as Record<string, unknown> | undefined) ?? {};
+  const store: Bag = {
+    ...source,
+    app: init.app ?? source.app ?? {get: () => undefined, locals: {}},
+    body: source.body ?? {},
+    get: headerFrom(headers),
+    header: headerFrom(headers),
+    headers,
+    log: logger,
+    params: source.params ?? {},
+    query: source.query ?? {},
+    requestId: source.requestId ?? getCurrentRequestContext()?.requestId ?? randomUUID(),
+    transport,
+    user: (init.user ?? source.user) as Request["user"],
+  };
+  const handler: ProxyHandler<Bag> = {
+    get: (target, property) => {
+      if (property === CONTEXT_MARKER) {
+        return true;
+      }
+      if (typeof property === "symbol" || INERT_KEYS.has(property)) {
+        return Reflect.get(target, property);
+      }
+      if (property in target || HOOK_CONTEXT_KEYS.has(property) || isFrameworkKey(property)) {
+        return target[property];
+      }
+      throw rawMemberUnavailable(property);
+    },
+    // The one shared object carries writes from one hook to the next in the same operation.
+    set: (target, property, value) => Reflect.set(target, property, value),
+  };
+  return new Proxy(store, handler) as unknown as HookContext;
+};
+
+/**
+ * Build the context handed to every hook, for REST, MCP, sync mutations, bulk and direct calls.
+ * Pass an existing context and it is returned as is, so one operation shares one object.
+ */
+export const createContext = (init: CreateContextInit = {}): HookContext => {
+  const source = (init.req ?? {}) as Bag;
+  if (source[CONTEXT_MARKER] === true) {
+    return source as unknown as HookContext;
+  }
+  if (init.transport !== "mcp" && init.transport !== "sync" && isExpressRequest(source)) {
+    return createRestContext(source as unknown as Request, init.source);
+  }
+  const transport =
+    init.transport ??
+    (source.isMCPRequest === true
+      ? "mcp"
+      : ((source.transport as HookTransport | undefined) ?? "direct"));
+  return createPlainContext(transport, source, init);
 };

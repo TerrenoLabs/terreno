@@ -47,6 +47,7 @@ import {
   passthroughOrWrap,
   passthroughOrWrapWrite,
 } from "./errors";
+import {createContext, type HookContext} from "./http/context";
 import type {RouteTable} from "./http/defineRoutes";
 import {
   buildCursorFilter,
@@ -384,10 +385,10 @@ export interface ModelRouterOptions<T> {
    * Return null to return a generic 403 error. Throw an APIError to return a 400 with specific
    * error information.
    */
-  preCreate?: (
+  preCreate?(
     value: Partial<T> | (Partial<T> | undefined)[] | null | undefined,
-    request: express.Request
-  ) => T | null | Promise<T | null>;
+    request: HookContext
+  ): T | null | Promise<T | null>;
   /**
    * Hook that runs after `transformer.transform` but before changes are made for update operations.
    * Can update the body fields based on the request or the user.
@@ -397,7 +398,7 @@ export interface ModelRouterOptions<T> {
    * @param value - The request body relative to the model update (type: Partial<T>). Note: this does not contain the entire document to be updated, only the fields being updated.
    * @param request - The Express request object.
    */
-  preUpdate?: (value: Partial<T>, request: express.Request) => T | null | Promise<T | null>;
+  preUpdate?(value: Partial<T>, request: HookContext): T | null | Promise<T | null>;
   /**
    * Hook that runs after `transformer.transform` but before the object is deleted.
    * Return null to return a generic 403 error.
@@ -406,14 +407,14 @@ export interface ModelRouterOptions<T> {
    * @param value - The document to be deleted, before the soft update of deleted: true (type: T).
    * @param request - The Express request object.
    */
-  preDelete?: (value: T, request: express.Request) => T | null | Promise<T | null>;
+  preDelete?(value: T, request: HookContext): T | null | Promise<T | null>;
   /**
    * Hook that runs after the object is created but before the responseHandler serializes and
    * returned. This is a good spot to perform dependent changes to other models or performing async
    * tasks/side effects, such as sending a push notification.
    * Throw an APIError to return a 400 with an error message.
    */
-  postCreate?: (value: T, request: express.Request) => void | Promise<void>;
+  postCreate?(value: T, request: HookContext): void | Promise<void>;
   /**
    * Hook that runs after the object is updated but before the responseHandler serializes and
    * returned. This is a good spot to perform dependent changes to other models or perform async
@@ -425,12 +426,12 @@ export interface ModelRouterOptions<T> {
    * @param request - The Express request object.
    * @param prevValue - The entire document before it was updated (type: T).
    */
-  postUpdate?: (
+  postUpdate?(
     value: T,
     cleanedBody: Partial<T>,
-    request: express.Request,
+    request: HookContext,
     prevValue: T
-  ) => void | Promise<void>;
+  ): void | Promise<void>;
   /**
    * Hook that runs after the object is deleted. This is a good spot to perform dependent changes
    * to other models or performing async tasks/side effects, such as cascading object deletions.
@@ -439,7 +440,7 @@ export interface ModelRouterOptions<T> {
    * @param request - The Express request object.
    * @param value - The document that was deleted, after the soft update of deleted: true (type: T).
    */
-  postDelete?: (request: express.Request, value: T) => void | Promise<void>;
+  postDelete?(request: HookContext, value: T): void | Promise<void>;
   /**
    * When true or `{redact}`, persist an `AuditEvent` after successful HTTP
    * create/update/delete. Requires `AuditApp`. Extra `redact` names merge with
@@ -467,12 +468,12 @@ export interface ModelRouterOptions<T> {
    * This is a good spot to remove sensitive information from the object, such as passwords or API
    * keys. Throw an APIError to return a 400 with an error message.
    */
-  responseHandler?: (
+  responseHandler?(
     value: (Document<unknown, unknown, unknown> & T) | (Document<unknown, unknown, unknown> & T)[],
     method: "list" | "create" | "read" | "update" | "delete",
-    request: express.Request,
+    request: HookContext,
     options: ModelRouterOptions<T>
-  ) => Promise<JSONValue>;
+  ): Promise<JSONValue>;
   /**
    * The OpenAPI generator for this server. This is used to generate the OpenAPI documentation.
    */
@@ -1113,7 +1114,7 @@ const _buildModelRouter = <T>(
         verb: "created",
       });
       try {
-        const serialized = await responseHandler(doc, "create", req, options);
+        const serialized = await responseHandler(doc, "create", createContext({req}), options);
         return res.status(201).json({data: serialized});
       } catch (error: unknown) {
         throw passthroughOrWrap(error, {
@@ -1368,7 +1369,7 @@ const _buildModelRouter = <T>(
         serialized = await responseHandler(
           isCursorMode ? data.slice(0, limit) : data,
           "list",
-          req,
+          createContext({req}),
           options
         );
       } catch (error: unknown) {
@@ -1432,7 +1433,7 @@ const _buildModelRouter = <T>(
       const data: mongoose.Document & T = (req as Request & {obj: mongoose.Document & T}).obj;
 
       try {
-        const serialized = await responseHandler(data, "read", req, options);
+        const serialized = await responseHandler(data, "read", createContext({req}), options);
         return res.json({data: serialized});
       } catch (error: unknown) {
         throw passthroughOrWrap(error, {
@@ -1505,7 +1506,7 @@ const _buildModelRouter = <T>(
           const serialized = await responseHandler(
             error.doc as Document<unknown, unknown, unknown> & T,
             "update",
-            req,
+            createContext({req}),
             options
           );
           return res.status(409).json(conflictResponseBody(serialized));
@@ -1525,7 +1526,7 @@ const _buildModelRouter = <T>(
       });
 
       try {
-        const serialized = await responseHandler(doc, "update", req, options);
+        const serialized = await responseHandler(doc, "update", createContext({req}), options);
         return res.json({data: serialized});
       } catch (error: unknown) {
         throw passthroughOrWrap(error, {
@@ -1595,7 +1596,10 @@ const _buildModelRouter = <T>(
 
     if (options.preUpdate) {
       try {
-        body = await options.preUpdate(body, req);
+        body = await options.preUpdate(
+          body,
+          createContext({req, source: `${model.modelName}.array`})
+        );
       } catch (error: unknown) {
         throw passthroughOrWrap(error, {
           code: "pre-update-hook-error",
@@ -1818,7 +1822,7 @@ const _buildModelRouter = <T>(
         await options.postUpdate(
           doc as unknown as Document<unknown, unknown, unknown> & T,
           body,
-          req,
+          createContext({req, source: `${model.modelName}.array`}),
           prevDoc as unknown as T
         );
       } catch (error: unknown) {

@@ -12,7 +12,6 @@
 import type express from "express";
 import type {Request, Response} from "express";
 import type {Document, Model} from "mongoose";
-
 import type {JSONValue, ModelRouterOptions} from "./api";
 import {maybeRecordModelRouterAudit, snapshotAuditBefore} from "./audit/record";
 import type {authenticateMiddleware} from "./auth";
@@ -35,6 +34,7 @@ import {
   passthroughOrWrap,
   serializeAPIError,
 } from "./errors";
+import {createContext} from "./http/context";
 import {
   conflictResponseBody,
   methodPermissionDeniedError,
@@ -255,7 +255,7 @@ const serializeItem = async <T>(
   itemReq: Request
 ): Promise<JSONValue> => {
   try {
-    return await ctx.responseHandler(doc, method, itemReq, ctx.options);
+    return await ctx.responseHandler(doc, method, createContext({req: itemReq}), ctx.options);
   } catch (error: unknown) {
     throw passthroughOrWrap(error, {
       code: "response-handler-error",

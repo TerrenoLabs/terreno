@@ -1,3 +1,4 @@
+import type express from "express";
 import {DateTime} from "luxon";
 import type {Document, Model} from "mongoose";
 
@@ -90,7 +91,7 @@ export const enrichModelRouterOptions = <T>(
           admin,
           doc: value as Document<unknown, unknown, unknown> & T,
           model,
-          req: request,
+          req: request as unknown as express.Request,
           routePath,
           terrenoApp,
           type: "create",
@@ -106,7 +107,7 @@ export const enrichModelRouterOptions = <T>(
           admin,
           doc: value as Document<unknown, unknown, unknown> & T,
           model,
-          req: request,
+          req: request as unknown as express.Request,
           routePath,
           terrenoApp,
           type: "delete",
@@ -122,7 +123,7 @@ export const enrichModelRouterOptions = <T>(
           admin,
           doc: value as Document<unknown, unknown, unknown> & T,
           model,
-          req: request,
+          req: request as unknown as express.Request,
           routePath,
           terrenoApp,
           type: "update",

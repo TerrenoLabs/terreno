@@ -910,7 +910,10 @@ For any other server-side password change, such as an admin "set password" actio
 passport password, increments `tokenEpoch`, saves, and, when `BetterAuthApp` is registered (or
 `authOptions.syncPasswordResetToBetterAuth` is set), sets the Better Auth password and deletes
 that user's Better Auth sessions. `adminId` adds the audit log line. Pass `authOptions` instead
-of `app` outside a request. `setPasswordForUser` alone only sets the hash and revokes nothing.
+of `app` outside a request. `setPasswordForUser` alone only sets the hash and revokes nothing. In a
+modelRouter hook, pass `app: ctx.app`. Under REST that is the Express app. MCP and sync
+mutations are not handed the app, so `ctx.app.locals` is empty there and the Better Auth sync is
+skipped: pass `authOptions` in a hook that must change passwords over those transports.
 
 Add `tokenEpoch` (number, default 0) on the User schema so epoch bumps persist under
 `strict: "throw"`. See `example-backend` User. Opt in to `emailVerified` with

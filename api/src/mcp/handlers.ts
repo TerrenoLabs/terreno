@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import {addPopulateToQuery, type JSONValue} from "../api";
 import type {User} from "../auth";
 import {isAPIError} from "../errors";
+import {createContext, type HookContext} from "../http/context";
 import {checkPermissions} from "../permissions";
 import type {PopulatePath} from "../populate";
 import {checkSortFields, getAllowedSortFields} from "../sortFields";
@@ -227,11 +228,18 @@ const deniedWriteFields = (entry: MCPRegistryEntry, phase: "create" | "update"):
   return writeExcludeFields(entry.config, restWriteExcludeFields(phase, entry.options.validation));
 };
 
+/** One ctx per MCP operation, shared by its hooks and its response handler. */
+const mcpContext = (init: Parameters<typeof createMCPRequest>[0]): HookContext => {
+  return createContext({req: createMCPRequest(init), transport: "mcp"});
+};
+
 const serializeResponse = async (
   data: unknown,
   method: SerializableMCPMethod,
   entry: MCPRegistryEntry,
-  user?: User
+  user?: User,
+  // The ctx the hooks of this operation received, so the handler sees their writes.
+  ctx: HookContext = mcpContext({user})
 ): Promise<{error: MCPToolResult} | {value: JSONValue}> => {
   try {
     const excludeFields = entry.config.excludeFields ?? [];
@@ -247,7 +255,7 @@ const serializeResponse = async (
     const result = await responseHandler(
       data as NonNullable<Parameters<typeof responseHandler>[0]>,
       method,
-      createMCPRequest({user}),
+      ctx,
       entry.options
     );
     return {value: stripExcludedFields(result, excludeFields) as JSONValue};
@@ -409,7 +417,7 @@ export const handleCreate = async (
   }
 
   const body = omitDeniedWriteFields(args, deniedWriteFields(entry, "create")) as MCPToolArgs;
-  const req = createMCPRequest({body, user});
+  const req = mcpContext({body, user});
 
   let data: MCPDocument | null;
   try {
@@ -426,7 +434,7 @@ export const handleCreate = async (
     return fromExecutorError(error);
   }
 
-  const serialized = await serializeResponse(data, "create", entry, user);
+  const serialized = await serializeResponse(data, "create", entry, user, req);
   if ("error" in serialized) {
     return serialized.error;
   }
@@ -454,7 +462,7 @@ export const handleUpdate = async (
     updateFields,
     deniedWriteFields(entry, "update")
   ) as MCPToolArgs;
-  const req = createMCPRequest({body, user});
+  const req = mcpContext({body, user});
 
   let doc: MCPDocument | null;
   try {
@@ -472,7 +480,7 @@ export const handleUpdate = async (
     return fromExecutorError(error);
   }
 
-  const serialized = await serializeResponse(doc, "update", entry, user);
+  const serialized = await serializeResponse(doc, "update", entry, user, req);
   if ("error" in serialized) {
     return serialized.error;
   }

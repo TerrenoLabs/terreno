@@ -2,6 +2,7 @@ import {
   APIError,
   defaultResponseHandler,
   getOpenApiSpecForModel,
+  type HookContext,
   type JSONValue,
   type ModelRouterOptions,
   modelRouter,
@@ -233,7 +234,7 @@ const withResignedUrls = async ({
 }: {
   chat: GptRouteOptions | undefined;
   history: GptHistoryDocument;
-  req: express.Request;
+  req: HookContext;
   serialized: unknown;
 }): Promise<unknown> => {
   const prompts = (serialized as {prompts?: GptHistoryPrompt[]} | null)?.prompts;
@@ -288,7 +289,7 @@ const withCallerUserId = (
   };
 };
 
-const userIdOf = (req: express.Request): mongoose.Types.ObjectId | undefined =>
+const userIdOf = (req: HookContext): mongoose.Types.ObjectId | undefined =>
   (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
 
 /** The caller's pending asks, newest first, without the stored messages of the paused turns. */

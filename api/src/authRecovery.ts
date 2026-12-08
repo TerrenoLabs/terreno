@@ -233,14 +233,15 @@ const okResponse = {
 // Better Auth credential sync that TerrenoApp wires after the routes are added.
 const AUTH_OPTIONS_LOCAL_KEY = "terrenoAuthOptions";
 
-const authOptionsFromApp = (app: express.Application | undefined): AuthOptions | undefined =>
-  app?.locals?.[AUTH_OPTIONS_LOCAL_KEY] as AuthOptions | undefined;
+const authOptionsFromApp = (
+  app: Pick<express.Application, "locals"> | undefined
+): AuthOptions | undefined => app?.locals?.[AUTH_OPTIONS_LOCAL_KEY] as AuthOptions | undefined;
 
 export interface ChangeUserPasswordOptions {
   /** The admin making the change; recorded in the audit log line, never with the password. */
   adminId?: unknown;
-  /** The Express app (`req.app`) the auth routes were added to. */
-  app?: express.Application;
+  /** The app the auth routes were added to: `ctx.app` in a hook, or the Express app. */
+  app?: Pick<express.Application, "locals">;
   /** Auth options to use instead of the ones registered on `app`. */
   authOptions?: AuthOptions;
 }

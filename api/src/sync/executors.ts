@@ -36,6 +36,7 @@ import {
   passthroughOrWrap,
   passthroughOrWrapWrite,
 } from "../errors";
+import {createContext, type HookContext} from "../http/context";
 import {checkPermissions, type PermissionMethod, Permissions} from "../permissions";
 import {buildAccessPermissions, validateAccessWritePayload} from "../rbac/modelRouterAccess";
 import {assertCanWriteTargetUser, assertCanWriteUserIdentity} from "../rbac/userWriteGuards";
@@ -145,12 +146,6 @@ export const isExecutorConflictError = (error: unknown): error is ExecutorConfli
 };
 
 /**
- * Minimal stand-in for an Express request when executors run outside HTTP. Only `user` is
- * populated — see the module doc comment for the hook compatibility contract.
- */
-const stubRequest = (user?: User): express.Request => ({user}) as unknown as express.Request;
-
-/**
  * The request a hook sees for an update or delete of `id`. Over HTTP it is the real request. Over
  * sync it is a stub (or the socket's `{user}` object) with no `params`, so `params.id` is filled
  * in, as in the REST routes: hooks that read `req.params.id` must work over sync too.
@@ -158,15 +153,18 @@ const stubRequest = (user?: User): express.Request => ({user}) as unknown as exp
 const requestForId = ({
   id,
   req,
+  source,
   user,
 }: {
   id: string;
-  req?: express.Request;
+  req?: HookContext;
+  source?: string;
   user?: User;
-}): express.Request => {
-  const request = req ?? stubRequest(user);
-  if (request.params === undefined) {
-    request.params = {id};
+}): HookContext => {
+  const request = createContext({req, source, user});
+  // Only a request with no params at all (sync) gets the id; MCP's `{}` params stay as built.
+  if ((req as {params?: unknown} | undefined)?.params === undefined) {
+    request.params = {...request.params, id};
   }
   return request;
 };
@@ -349,7 +347,7 @@ export const executeCreate = async <T>({
   user?: User;
   body: unknown;
   /** The real Express request when called over HTTP; hooks receive a `{user}` stub otherwise. */
-  req?: express.Request;
+  req?: HookContext;
   /**
    * Name used for User-role stripping after hooks. Defaults to `model.modelName`.
    * MCP passes the registry `modelName` because compiled mongoose names can differ.
@@ -365,7 +363,7 @@ export const executeCreate = async <T>({
   /** When true, skip modelRouter permission checks (admin-window sync mutations). */
   skipPermissionChecks?: boolean;
 }): Promise<ExecutorResult<T>> => {
-  const request = req ?? stubRequest(user);
+  const request = createContext({req, source: `${model.modelName}.create`, user});
 
   if (
     !skipPermissionChecks &&
@@ -501,7 +499,7 @@ export const runPostCreate = async <T>({
 }: {
   doc: ExecutorDoc<T>;
   options: ModelRouterOptions<T>;
-  request: express.Request;
+  request: HookContext;
 }): Promise<void> => {
   if (options.postCreate) {
     await options.postCreate(doc, request);
@@ -540,7 +538,7 @@ export const executeUpdate = async <T>({
    */
   existingDoc?: ExecutorDoc<T>;
   /** The real Express request when called over HTTP; hooks receive a `{user}` stub otherwise. */
-  req?: express.Request;
+  req?: HookContext;
   /** C5 (FIX 6): see `executeCreate`'s `skipPostHooks` doc comment. */
   skipPostHooks?: boolean;
   /**
@@ -551,7 +549,7 @@ export const executeUpdate = async <T>({
   /** When true, skip modelRouter permission checks (admin-window sync mutations). */
   skipPermissionChecks?: boolean;
 }): Promise<ExecutorResult<T>> => {
-  const request = requestForId({id, req, user});
+  const request = requestForId({id, req, source: `${model.modelName}.update`, user});
 
   if (
     !skipPermissionChecks &&
@@ -794,7 +792,7 @@ export const runPostUpdate = async <T>({
   cleanedBody: Partial<T>;
   prevDoc: T;
   options: ModelRouterOptions<T>;
-  request: express.Request;
+  request: HookContext;
 }): Promise<void> => {
   if (options.postUpdate) {
     await options.postUpdate(doc, cleanedBody, request, prevDoc);
@@ -827,13 +825,13 @@ export const executeDelete = async <T>({
    */
   existingDoc?: ExecutorDoc<T> & {deleted?: boolean};
   /** The real Express request when called over HTTP; hooks receive a `{user}` stub otherwise. */
-  req?: express.Request;
+  req?: HookContext;
   /** C5 (FIX 6): see `executeCreate`'s `skipPostHooks` doc comment. */
   skipPostHooks?: boolean;
   /** When true, skip modelRouter permission checks (admin-window sync mutations). */
   skipPermissionChecks?: boolean;
 }): Promise<ExecutorResult<T>> => {
-  const request = requestForId({id, req, user});
+  const request = requestForId({id, req, source: `${model.modelName}.delete`, user});
 
   if (
     !skipPermissionChecks &&
@@ -975,7 +973,7 @@ export const runPostDelete = async <T>({
 }: {
   doc: ExecutorDoc<T>;
   options: ModelRouterOptions<T>;
-  request: express.Request;
+  request: HookContext;
 }): Promise<void> => {
   if (options.postDelete) {
     await options.postDelete(request, doc);

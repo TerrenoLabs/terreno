@@ -226,7 +226,7 @@ describe("executeCreate", () => {
 
   it("passes the real request through to hooks when provided", async () => {
     const fakeReq = {params: {marker: "real"}, user: owner} as unknown as express.Request;
-    let seenReq: express.Request | undefined;
+    let seenReq: {params?: Record<string, string | string[]>; user?: unknown} | undefined;
     const options = baseOptions({
       preCreate: (body, request) => {
         seenReq = request;
@@ -240,7 +240,9 @@ describe("executeCreate", () => {
       req: fakeReq,
       user: owner,
     });
-    expect(seenReq).toBe(fakeReq);
+    // Hooks get a context over the request, not the request itself.
+    expect(seenReq?.params?.marker).toBe("real");
+    expect(seenReq?.user).toBe(owner);
   });
 
   it("returns 403 when preCreate returns null", async () => {

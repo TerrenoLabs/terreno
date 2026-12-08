@@ -18,6 +18,7 @@ import {
   describeModel,
   findSyncEntryByModelName,
   getOrgContext,
+  type HookContext,
   isRbacUserModelName,
   isWriteKeyForField,
   type JSONValue,
@@ -239,7 +240,7 @@ export interface AdminOptions {
    * Extra audit sink after successful admin CRUD. When `AuditApp` is registered,
    * AdminApp also writes `AuditEvent` rows (`source: "admin"`) without this hook.
    */
-  onAdminAudit?: (event: AdminAuditEvent, req: express.Request) => void | Promise<void>;
+  onAdminAudit?(event: AdminAuditEvent, req: HookContext): void | Promise<void>;
   /** When set, admin shell entry requires `admin:access`; model CRUD also requires
    * resource/action permissions (for example `user:update`) from the same Access instance. */
   accessControl?: AnyTerrenoAccess;
@@ -859,7 +860,7 @@ export class AdminApp {
 
     /** Audit is best-effort: failures must not change HTTP outcomes after mutations succeed. */
     const safeOnAdminAudit = async (
-      request: express.Request,
+      request: HookContext,
       event: AdminAuditEvent
     ): Promise<void> => {
       if (!onAdminAudit) {
@@ -887,7 +888,7 @@ export class AdminApp {
       extraRedact?: string[];
       modelName: string;
       recordLabel?: string;
-      request: express.Request;
+      request: HookContext;
       verb: AdminAuditEvent["verb"];
     }): Promise<void> => {
       if (AUDIT_EVENT_MODEL_NAMES.has(modelName)) {
@@ -1514,27 +1515,23 @@ export class AdminApp {
         return value as string[];
       };
 
-      const takePendingUserRoles = (
-        body: Record<string, unknown>,
-        request: express.Request
-      ): void => {
+      const takePendingUserRoles = (body: Record<string, unknown>, request: HookContext): void => {
         if (!isRbacUserModel) {
           return;
         }
         if (!("roles" in body)) {
           return;
         }
-        (
-          request as express.Request & {terrenoPendingUserRoles?: string[]}
-        ).terrenoPendingUserRoles = parseRoleNames(body.roles);
+        (request as HookContext & {terrenoPendingUserRoles?: string[]}).terrenoPendingUserRoles =
+          parseRoleNames(body.roles);
       };
 
       const applyPendingUserRoles = async (
         value: unknown,
-        request: express.Request,
+        request: HookContext,
         rollbackOnFailure = false
       ): Promise<void> => {
-        const pending = (request as express.Request & {terrenoPendingUserRoles?: string[]})
+        const pending = (request as HookContext & {terrenoPendingUserRoles?: string[]})
           .terrenoPendingUserRoles;
         if (!pending) {
           return;
@@ -1642,7 +1639,7 @@ export class AdminApp {
 
       const skipOnAdminAuditHook = config.model.modelName === "AdminAuditLog";
       const auditHooks = {
-        postCreate: async (value: unknown, request: express.Request): Promise<void> => {
+        postCreate: async (value: unknown, request: HookContext): Promise<void> => {
           const doc = auditDocumentToPlain(value);
           const rid = doc._id;
           const recordLabel = auditLabelFromListFields(doc, config.listFields);
@@ -1665,7 +1662,7 @@ export class AdminApp {
             verb: "created",
           });
         },
-        postDelete: async (request: express.Request, value: unknown): Promise<void> => {
+        postDelete: async (request: HookContext, value: unknown): Promise<void> => {
           const doc = auditDocumentToPlain(value);
           const rid = doc._id;
           const recordLabel = auditLabelFromListFields(doc, config.listFields);
@@ -1691,7 +1688,7 @@ export class AdminApp {
         postUpdate: async (
           value: unknown,
           _cleanedBody: unknown,
-          request: express.Request,
+          request: HookContext,
           prev: unknown
         ): Promise<void> => {
           const doc = auditDocumentToPlain(value);
@@ -1721,7 +1718,7 @@ export class AdminApp {
 
       const assertCanWriteUserAdminFlag = async (
         body: Record<string, unknown>,
-        request: express.Request,
+        request: HookContext,
         currentAdmin = false,
         targetUserId?: string
       ): Promise<void> => {
@@ -1768,7 +1765,7 @@ export class AdminApp {
         }
       };
 
-      const currentUserAdminFlag = async (request: express.Request): Promise<boolean> => {
+      const currentUserAdminFlag = async (request: HookContext): Promise<boolean> => {
         const id = request.params?.id;
         if (!id) {
           return false;
@@ -1779,8 +1776,8 @@ export class AdminApp {
 
       // The document an update applies to: the one the REST permission check loaded, or (for
       // admin-window sync updates, which set req.params.id) the stored row.
-      const currentDocumentForUpdate = async (request: express.Request): Promise<unknown> => {
-        const loaded = (request as express.Request & {obj?: unknown}).obj;
+      const currentDocumentForUpdate = async (request: HookContext): Promise<unknown> => {
+        const loaded = (request as HookContext & {obj?: unknown}).obj;
         if (loaded) {
           return loaded;
         }
@@ -1797,19 +1794,19 @@ export class AdminApp {
 
       const markAuthorizedUserAdminWrite = (
         body: Record<string, unknown>,
-        request: express.Request
+        request: HookContext
       ): void => {
         if (!isRbacUserModel || !("admin" in body)) {
           return;
         }
         (
-          request as express.Request & {terrenoAllowUserAdminWrite?: boolean}
+          request as HookContext & {terrenoAllowUserAdminWrite?: boolean}
         ).terrenoAllowUserAdminWrite = true;
       };
 
       const addRecordCapabilities = async (
         value: unknown,
-        request: express.Request
+        request: HookContext
       ): Promise<JSONValue> => {
         const scrubbed = scrubAdminResponse(value, config, allModelAdmins);
         const sourceItems = Array.isArray(value) ? value : [value];

@@ -119,3 +119,29 @@ stages once per server, and `runStack` runs them in order around route matching:
 `toExpress` does not use the stack, because Express has already run its own middleware, so
 nothing runs twice. `fetchStackWarnings(options)` returns stable codes for risky settings,
 such as `rate-limit-store-per-instance`.
+
+## Hook context
+
+`preCreate`, `preUpdate`, `preDelete`, `postCreate`, `postUpdate` and `postDelete` keep their
+names and argument order. The argument that used to be `express.Request` is a `HookContext`
+built by `createContext` for REST, MCP, sync mutations, bulk and direct calls. It carries `user`,
+`body`, `query`, `params`, `headers`, `get()`, `ip`, `app`, `requestId`, `log`, `transport`
+(`rest`, `mcp`, `sync` or `direct`), and `raw` (the Express request, REST only). Hooks annotated
+with `express.Request` still typecheck: every required member of `HookContext` is one a plain
+`express.Request` has, and the context-only fields (`requestId`, `log`, `transport`, `request`,
+`raw`, `sessionId`, `organization`, `membership`) are optional, so read them as
+`ctx.log?.info(...)`. `HookContext` is exported from `@terreno/api`; type a helper that a hook
+calls with it instead of `express.Request`.
+
+`responseHandler(value, method, ctx, options)` receives the same context over REST and MCP, so
+it sees `ctx.transport`, `ctx.requestId` and anything a hook wrote.
+
+- Under REST the context writes through to the real request, so `req.foo = x` in one hook is
+  visible in later hooks, `responseHandler`, and downstream middleware. Members outside
+  `HookContext` (`req.accepts`) fall through to Express and are recorded for the doctor.
+- Under MCP and sync there is no Express request: reading such a member throws
+  `raw-unavailable`. Writes are shared by every hook of the same operation.
+- A call that hands the executors no request (a script, a job, a test) gets transport `direct`,
+  with the same rules as MCP and sync.
+- `ctx.app` is the Express app under REST and whatever `createContext({app})` was given
+  elsewhere. It exposes `locals` and `get()`, enough for `changeUserPassword({app: ctx.app})`.

@@ -5,6 +5,7 @@ import {DateTime} from "luxon";
 
 const MAX_BATCH_ENTRIES = 100;
 const MAX_LEVEL_LENGTH = 32;
+const MAX_REQUEST_ID_LENGTH = 128;
 const MAX_MESSAGE_LENGTH = 8000;
 const MAX_STACK_LENGTH = 16_000;
 const BROWSER_LOG_BODY_LIMIT_BYTES = 256 * 1024;
@@ -27,6 +28,7 @@ const shouldEnableBrowserLogs = (): boolean => {
 interface BrowserLogPayload {
   level?: string;
   message?: unknown;
+  requestId?: string;
   stack?: string;
   timestamp?: string;
 }
@@ -87,6 +89,10 @@ export const addTerrenoDevBrowserLogsRoute = (app: express.Application): void =>
         JSON.stringify({
           level,
           message: rawMessage.slice(0, MAX_MESSAGE_LENGTH),
+          requestId:
+            typeof r.requestId === "string"
+              ? r.requestId.slice(0, MAX_REQUEST_ID_LENGTH)
+              : undefined,
           source: "browser",
           stack: typeof r.stack === "string" ? r.stack.slice(0, MAX_STACK_LENGTH) : undefined,
           timestamp:

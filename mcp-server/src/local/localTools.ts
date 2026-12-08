@@ -87,6 +87,11 @@ export const localMcpTools: Tool[] = [
       properties: {
         entries: {type: "number"},
         level: {type: "string"},
+        requestId: {
+          description:
+            "Only lines tagged with this x-request-id (browser and backend), in time order.",
+          type: "string",
+        },
         since: {
           description:
             "ISO-8601 timestamp; omit entries strictly before this instant when timestamps exist.",
@@ -353,6 +358,7 @@ export const createLocalToolCallHandler = (
         const text = await readLogs({
           entries: typeof args.entries === "number" ? args.entries : undefined,
           level: typeof args.level === "string" ? args.level : undefined,
+          requestId: typeof args.requestId === "string" ? args.requestId : undefined,
           since: typeof args.since === "string" ? args.since : undefined,
           sources: Array.isArray(args.sources)
             ? args.sources.filter((s): s is string => typeof s === "string")

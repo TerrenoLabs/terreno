@@ -34,12 +34,40 @@ export const API_ERROR_CODES = {
 export class ApiError extends Error {
   data: ApiErrorData;
   status: number;
+  /** What to change to fix the error. Sent by the server outside production (`meta.hint`). */
+  hint?: string;
+  /** Docs page for `code` (`links.about`). */
+  aboutUrl?: string;
+  /** The id the request carried as `x-request-id`; joins browser and backend log lines. */
+  requestId?: string;
 
-  constructor({cause, data, status}: {cause?: unknown; data: ApiErrorData; status: number}) {
+  /** The error's catalog code (or a {@link API_ERROR_CODES} value), when there is one. */
+  get code(): string | undefined {
+    return this.data.code;
+  }
+
+  constructor({
+    aboutUrl,
+    cause,
+    data,
+    hint,
+    requestId,
+    status,
+  }: {
+    aboutUrl?: string;
+    cause?: unknown;
+    data: ApiErrorData;
+    hint?: string;
+    requestId?: string;
+    status: number;
+  }) {
     super(data.title, cause === undefined ? undefined : {cause});
     this.name = "ApiError";
     this.data = data;
     this.status = status;
+    this.hint = hint;
+    this.aboutUrl = aboutUrl;
+    this.requestId = requestId;
   }
 }
 

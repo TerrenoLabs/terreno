@@ -1,5 +1,5 @@
 import type {CliIo} from "../io";
-import {callLocalTool, compactArgs, printToolResult} from "../localTool";
+import {callLocalTool, compactArgs, printToolResult, toolResultText} from "../localTool";
 import {flagBoolean, flagList, flagString, type ParsedArgs} from "../parseArgs";
 import {parseJsonValue} from "../rest/flagValues";
 
@@ -13,6 +13,61 @@ const parseSources = (parsed: ParsedArgs): string[] => {
 export const runInfoCommand = async (io: CliIo, json: boolean): Promise<number> => {
   const result = await callLocalTool({args: {}, io, name: "application_info"});
   return printToolResult(io, json, result);
+};
+
+interface RequestLogEntry {
+  level?: string;
+  message?: unknown;
+  source?: string;
+  timestamp?: string;
+}
+
+/** Prints the browser and backend lines for one request id, oldest first. */
+const runRequestLogs = async ({
+  io,
+  json,
+  parsed,
+  requestId,
+}: {
+  io: CliIo;
+  json: boolean;
+  parsed: ParsedArgs;
+  requestId: string;
+}): Promise<number> => {
+  const entriesRaw = flagString(parsed.flags, "entries");
+  const result = await callLocalTool({
+    args: compactArgs({
+      entries: entriesRaw ? Number(entriesRaw) : undefined,
+      requestId,
+      sources: parseSources(parsed),
+    }),
+    io,
+    name: "read_logs",
+  });
+  let entries: RequestLogEntry[] = [];
+  try {
+    const parsedResult = JSON.parse(toolResultText(result)) as {entries?: RequestLogEntry[]};
+    entries = Array.isArray(parsedResult.entries) ? parsedResult.entries : [];
+  } catch {
+    return printToolResult(io, json, result);
+  }
+  entries.sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
+  if (json) {
+    io.stdout(JSON.stringify({entries, requestId}, null, 2));
+    return 0;
+  }
+  if (entries.length === 0) {
+    io.stdout(`no lines for request ${requestId}`);
+    return 0;
+  }
+  for (const entry of entries) {
+    const message =
+      typeof entry.message === "string" ? entry.message : JSON.stringify(entry.message ?? "");
+    io.stdout(
+      `${entry.timestamp ?? ""} [${entry.source ?? "log"}] ${(entry.level ?? "info").toUpperCase()} ${message}`
+    );
+  }
+  return 0;
 };
 
 export const runLogsCommand = async (
@@ -34,6 +89,10 @@ export const runLogsCommand = async (
   if (action && action !== "tail") {
     io.stderr("Usage: terreno logs [last-error]");
     return 1;
+  }
+  const requestId = flagString(parsed.flags, "request");
+  if (requestId) {
+    return runRequestLogs({io, json, parsed, requestId});
   }
   const entriesRaw = flagString(parsed.flags, "entries");
   const result = await callLocalTool({

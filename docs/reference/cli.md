@@ -46,7 +46,7 @@ terreno generate rest-cli --schema http://localhost:4000/openapi.json --out ./to
 | `login` | Sign in and save a token for `api` (`--email`, `--password`, `--base-url`, `--auth-path`, `--print-token`, `--no-save`) |
 | `logout` | Remove the saved token |
 | `info` | Local `@terreno/*` versions (via MCP local tools) |
-| `logs` | Merge backend/browser JSONL, Metro events, and app CDP console (`--entries`, `--level`, `--since`, `--sources`; `last-error`) |
+| `logs` | Merge backend/browser JSONL, Metro events, and app CDP console (`--entries`, `--level`, `--since`, `--sources`, `--request <id>`; `last-error`) |
 | `state` | Inspect the live SyncDB client (`get_syncdb_state`): status, entities, outbox, conflicts, cursors, streams, debug events (`--collection`, `--entity-id`, `--limit`, `--name`, `--no-events`). Needs `createSyncDb({debug: true})`. The Terreno 57 `--slice` / `--query` Redux flags were removed in 58 and now exit 1 |
 | `syncdb state` | Same as `state` |
 | `syncdb action <action>` | Change the live SyncDB client (`syncdb_action`): `mutate`, `setLocalEntity`, `deleteLocalEntity`, `flush`, `reconcile`, `forceResync`, `resolveConflict`, `retryFailed`, `goOffline`, `goOnline`, `clearDebug`, `mergeSnapshot`. Requires `TERRENO_MCP_EVAL=1` |

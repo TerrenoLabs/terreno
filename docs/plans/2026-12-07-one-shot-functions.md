@@ -666,7 +666,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/errors.md (regenerated)
   - Skills: terreno-backend-api
 
-- [ ] **T17** — Request id from browser to backend, with joined logs
+- [x] **T17** — Request id from browser to backend, with joined logs
   - Depends on: T15
   - Files: syncdb/src/api/apiFetch.ts, syncdb/src/api/apiError.ts, syncdb/src/api/*.test.ts,
     syncdb browser log reporter, cli/src/commands/project.ts,

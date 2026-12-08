@@ -19,8 +19,9 @@ for a short-lived publish token. There is no long-lived `NPM_TOKEN` to rotate.
 - The GitHub Actions fallback (`publish-on-tag.yml`, `publish-syncdb-manual.yml`,
   `publish-feature-flags-manual.yml`) also publishes through trusted publishing: each
   publish job has `id-token: write`, installs npm 11, and runs in the `npm-publish`
-  GitHub environment. When `NPM_TOKEN` is unset, the publish step swaps setup-node's
-  npmrc for an empty one, because an empty `_authToken` stops npm from trying OIDC.
+  GitHub environment. Each job publishes through `scripts/ci/npm-publish.sh`: when
+  `NPM_TOKEN` is unset it swaps setup-node's npmrc for an empty one, because an empty
+  `_authToken` stops npm from trying OIDC.
   Those publishes do carry provenance.
 
 ## Why the context ID is required
@@ -68,7 +69,9 @@ Add a second trusted publisher on the same package for the GitHub Actions fallba
 (npm allows up to 10 per package): GitHub Actions, organization `TerrenoLabs`, repository
 `terreno`, workflow filename `publish-on-tag.yml`, environment `npm-publish`. Add one more for
 `publish-syncdb-manual.yml` on `@terreno/syncdb` and for
-`publish-feature-flags-manual.yml` on `@terreno/feature-flags`. Values are case-sensitive and npm does not check them until a publish.
+`publish-feature-flags-manual.yml` on `@terreno/feature-flags`, each with environment
+`npm-publish` too. A publisher matched only by workflow filename can be bypassed by a
+branch that drops the `environment:` line and dispatches the workflow. Values are case-sensitive and npm does not check them until a publish.
 A new trusted publisher expires if it has no successful publish within 2 days.
 
 Packages: `@terreno/api`, `test`, `blocks`, `ui`, `admin-backend`, `admin-frontend`,

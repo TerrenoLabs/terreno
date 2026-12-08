@@ -173,13 +173,7 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -246,13 +240,7 @@ jobs:
         run: bun run compile
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -407,13 +395,7 @@ jobs:
         run: bun run test:ci
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -492,13 +474,7 @@ jobs:
         run: bun run compile
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -599,13 +575,7 @@ jobs:
         run: bun run compile
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -720,12 +690,7 @@ jobs:
           # Recheck right before publish so no later step can leave the tarball without dist/.
           test -f dist/server/_expo/routes.json
           test -d dist/client/_expo
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+          "$GITHUB_WORKSPACE/scripts/ci/npm-publish.sh" --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -803,13 +768,7 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -897,13 +856,7 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -985,13 +938,7 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1073,13 +1020,7 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1167,13 +1108,7 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1255,13 +1190,7 @@ jobs:
         run: bun run test:ci
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1343,13 +1272,7 @@ jobs:
         run: bun run test:ci
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1419,13 +1342,7 @@ jobs:
         run: bun run test:ci
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1507,13 +1424,7 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1594,13 +1505,7 @@ jobs:
         run: bun run test
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -1680,13 +1585,7 @@ jobs:
           VERSION: ${{ needs.check-changes.outputs.version }}
 
       - name: Publish to npm
-        run: |
-          # An empty _authToken from setup-node stops npm from trying OIDC trusted publishing.
-          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"
-            : > "$NPM_CONFIG_USERCONFIG"
-          fi
-          npm publish --tag "${{ needs.check-changes.outputs.npmTag }}"
+        run: $GITHUB_WORKSPACE/scripts/ci/npm-publish.sh --tag "${{ needs.check-changes.outputs.npmTag }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

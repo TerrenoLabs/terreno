@@ -1,6 +1,8 @@
 import {describe, it} from "bun:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const scriptPath = join(import.meta.dir, "publish-package.sh");
@@ -85,7 +87,7 @@ describe("publish-package.sh", () => {
     );
     const compile = job.indexOf("run: bun run compile");
     const replace = job.indexOf("Replace catalog and workspace references");
-    const publish = job.indexOf("npm publish");
+    const publish = job.indexOf("scripts/ci/npm-publish.sh");
     assert.ok(compile !== -1 && replace > compile && publish > replace);
     assert.ok(
       !job.slice(replace, publish).includes("bun install"),
@@ -117,7 +119,7 @@ describe("publish-package.sh", () => {
   it("checks the server export before npm publish in the GitHub admin-spa job", () => {
     const build = adminSpaGithubJob.indexOf("run: bun run build:web");
     const check = adminSpaGithubJob.indexOf("test -f dist/server/_expo/routes.json");
-    const publish = adminSpaGithubJob.indexOf("npm publish");
+    const publish = adminSpaGithubJob.indexOf("scripts/ci/npm-publish.sh");
     assert.ok(build !== -1 && check !== -1 && publish !== -1);
     assert.ok(build < check && check < publish);
   });
@@ -199,23 +201,58 @@ describe("GitHub Actions publish fallback", () => {
       const jobs = workflow
         .slice(workflow.indexOf("\njobs:\n"))
         .split(/\n(?= {2}[a-z0-9-]+:\n)/)
-        .filter((job) => /^ +npm publish(?: |$)/m.test(job));
+        .filter((job) => job.includes("name: Publish to npm"));
       assert.ok(jobs.length > 0, "expected publish jobs");
       for (const job of jobs) {
         assert.match(job, /permissions:\n {6}contents: read\n {6}id-token: write\n/);
         assert.match(job, /npm install -g npm@11\.\d+\.\d+/);
         assert.doesNotMatch(job, /missing\+=\("NPM_TOKEN"\)/, "NPM_TOKEN is only a fallback");
-        assert.ok(job.indexOf("npm install -g npm@") < job.indexOf("npm publish"));
+        assert.doesNotMatch(job, /^ +(?:run: )?npm publish/m, "publish through npm-publish.sh");
+        assert.ok(job.indexOf("npm install -g npm@") < job.indexOf("scripts/ci/npm-publish.sh"));
         assert.match(
           job,
           /\n {4}environment: npm-publish\n/,
           "trusted publishers pin this environment"
         );
-        const publishStep = job.slice(job.indexOf("name: Publish to npm"));
-        const guard = publishStep.indexOf('export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/oidc.npmrc"');
-        assert.ok(guard !== -1, "an empty NODE_AUTH_TOKEN must not reach npm");
-        assert.ok(guard < publishStep.indexOf("npm publish"));
+        assert.match(job, /\$GITHUB_WORKSPACE\/scripts\/ci\/npm-publish\.sh/);
       }
     });
   }
+});
+
+describe("npm-publish.sh", () => {
+  const publishScriptPath = join(import.meta.dir, "npm-publish.sh");
+  const scratch = mkdtempSync(join(tmpdir(), "npm-publish-"));
+  const fakeBin = join(scratch, "bin");
+  mkdirSync(fakeBin);
+  // A stand-in npm prints which npmrc and token the real one would have used.
+  writeFileSync(
+    join(fakeBin, "npm"),
+    '#!/bin/sh\necho "userconfig=$NPM_CONFIG_USERCONFIG token=${NODE_AUTH_TOKEN:-} args=$*"\n',
+    {mode: 0o755}
+  );
+  const run = (token: string): string =>
+    execFileSync(publishScriptPath, ["--tag", "beta"], {
+      encoding: "utf8",
+      env: {
+        NODE_AUTH_TOKEN: token,
+        NPM_CONFIG_USERCONFIG: join(scratch, "setup-node.npmrc"),
+        PATH: `${fakeBin}:${process.env.PATH}`,
+        RUNNER_TEMP: scratch,
+      },
+    });
+
+  it("swaps in an empty npmrc when NODE_AUTH_TOKEN is empty so npm uses OIDC", () => {
+    const output = run("");
+    assert.match(
+      output,
+      new RegExp(`userconfig=${join(scratch, "oidc.npmrc")} token= args=publish --tag beta`)
+    );
+    assert.equal(readFileSync(join(scratch, "oidc.npmrc"), "utf8"), "");
+  });
+
+  it("keeps setup-node's npmrc when NODE_AUTH_TOKEN is set", () => {
+    const output = run("abc");
+    assert.match(output, new RegExp(`userconfig=${join(scratch, "setup-node.npmrc")} token=abc`));
+  });
 });

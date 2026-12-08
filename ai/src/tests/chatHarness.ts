@@ -13,7 +13,7 @@ import {AIService} from "../service/aiService";
 import type {GptHistoryDocument, GptRouteOptions} from "../types";
 import {type authAsUser, historyRouterOptions, terrenoUserModel} from "./helpers";
 
-type ModelStreamPart = {type: string; [key: string]: unknown};
+export type ModelStreamPart = {type: string; [key: string]: unknown};
 
 export interface ModelPromptMessage {
   content: unknown;

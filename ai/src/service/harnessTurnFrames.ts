@@ -1,17 +1,23 @@
 import {logger} from "@terreno/api";
 import {Duration} from "luxon";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 
 import {HarnessEventHub} from "../harness/eventHub";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import type {GptRouteOptions} from "../types";
-import {HARNESS_EVENT_TYPES} from "../types/harness";
+import {
+  HARNESS_EVENT_TYPES,
+  HARNESS_MESSAGE_ROLES,
+  type HarnessMessagePart,
+} from "../types/harness";
 import type {ChatTurnEvent} from "./chatTurn";
 import {storedImageOf, withoutStoredImage} from "./generateImageTool";
 
 /** The payload fields of the `delta`, `tool.*` and `turn.*` events a chat stream reads. */
 export interface TurnEventPayload {
   args?: unknown;
+  /** The committed message of a `message.created` event. */
+  message?: {parts?: HarnessMessagePart[]; role?: string; turnTaskId?: unknown};
   outcome?: {
     error?: string;
     result?: {finalized?: unknown; finishReason?: string; value?: unknown};
@@ -56,6 +62,35 @@ const mediaFramesOf = (value: unknown): ChatTurnEvent[] => {
   return frames;
 };
 
+/** The turn an event belongs to: its own `turnTaskId`, or that of the message it created. */
+export const turnTaskIdOfEvent = (payload: TurnEventPayload): string | undefined => {
+  if (payload.turnTaskId) {
+    return payload.turnTaskId;
+  }
+  const messageTurn = payload.message?.turnTaskId;
+  return messageTurn ? String(messageTurn) : undefined;
+};
+
+/** The `{image}` frames of the images the model returned inline in a committed answer. */
+const answerImageFramesOf = (payload: TurnEventPayload): ChatTurnEvent[] => {
+  if (payload.message?.role !== HARNESS_MESSAGE_ROLES.assistant) {
+    return [];
+  }
+  return (payload.message.parts ?? []).flatMap((part): ChatTurnEvent[] =>
+    part.type === "file" && part.url && part.mediaType?.startsWith("image/")
+      ? [
+          {
+            image: {
+              ...(part.gcsKey ? {gcsKey: part.gcsKey} : {}),
+              mimeType: part.mediaType,
+              url: part.url,
+            },
+          },
+        ]
+      : []
+  );
+};
+
 /** What a stream has sent of a turn's reply so far. */
 export interface TurnFrameState {
   /** uiBlocks replies are one document sent at the end, so no draft text is sent. */
@@ -96,6 +131,9 @@ export const framesOfEvent = ({
         },
       },
     ];
+  }
+  if (event.type === HARNESS_EVENT_TYPES.messageCreated) {
+    return answerImageFramesOf(payload);
   }
   if (event.type === HARNESS_EVENT_TYPES.toolFinished) {
     const isOk = payload.outcome?.status === "completed";
@@ -173,11 +211,19 @@ export const replayTurn = async ({
 }): Promise<{frames: ReplayedFrame[]; seq: number; state: TurnFrameState}> => {
   const events = await registerHarnessEvent()
     .find({
-      "payload.turnTaskId": turnTaskId,
+      $or: [
+        {"payload.turnTaskId": turnTaskId},
+        {
+          "payload.message.turnTaskId": mongoose.isValidObjectId(turnTaskId)
+            ? new mongoose.Types.ObjectId(turnTaskId)
+            : turnTaskId,
+        },
+      ],
       streamId: conversationId,
       type: {
         $in: [
           HARNESS_EVENT_TYPES.delta,
+          HARNESS_EVENT_TYPES.messageCreated,
           HARNESS_EVENT_TYPES.toolStarted,
           HARNESS_EVENT_TYPES.toolFinished,
           HARNESS_EVENT_TYPES.turnStarted,

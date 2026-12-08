@@ -37,6 +37,7 @@ import {
   failingTextStep,
   type ImageOnlyModel,
   lookupPlans,
+  type ModelStreamPart,
   modelCall,
   type ScriptedModel,
   systemPromptOf,
@@ -203,6 +204,43 @@ const allDocumentsJson = async (): Promise<string> => {
 
 const imageCall = (prompt: string, id = "call_img") =>
   toolCallStep({input: {prompt}, toolCallId: id, toolName: "generate_image"});
+
+/** A storage service that records uploads as attachments and signs keys on a separate host. */
+const createStorage = (): {
+  service: GptRouteOptions["fileStorageService"];
+  upload: ReturnType<typeof mock>;
+} => {
+  const upload = mock(async (params: UploadFileParams) => {
+    const gcsKey = `${params.keyPrefix ?? "uploads"}/${params.userId.toString()}/1-${params.filename}`;
+    const attachment = await FileAttachment.create({
+      filename: params.filename,
+      gcsKey,
+      mimeType: params.mimeType,
+      size: params.buffer.length,
+      url: `https://storage.example/${gcsKey}`,
+      userId: params.userId,
+    });
+    return {
+      filename: params.filename,
+      gcsKey,
+      id: attachment._id.toString(),
+      mimeType: params.mimeType,
+      size: params.buffer.length,
+      url: `https://storage.example/${gcsKey}`,
+    };
+  });
+  const getSignedUrl = mock(async (gcsKey: string) => `https://signed.example/${gcsKey}`);
+  return {service: {download: mock(), getSignedUrl, upload} as never, upload};
+};
+
+/** A step that answers `text` with an image the model returns inline. */
+const inlineImageStep = (text: string, base64: string): ModelStreamPart[] => [
+  {id: "text-1", type: "text-start"},
+  {delta: text, id: "text-1", type: "text-delta"},
+  {id: "text-1", type: "text-end"},
+  {data: base64, mediaType: "image/png", type: "file"},
+  {finishReason: "stop", type: "finish", usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2}},
+];
 
 describe("durable /gpt/prompt: skills, generate_image and image models", () => {
   let userId: mongoose.Types.ObjectId;
@@ -494,6 +532,53 @@ describe("durable /gpt/prompt: skills, generate_image and image models", () => {
   });
 
   describe("image-output chat models", () => {
+    it("stores the images an image model returns inline and keeps their bytes out of the transcript", async () => {
+      const storage = createStorage();
+      const {agent} = await harnessChat({
+        modelId: "gemini-nano-banana-2.1",
+        options: {fileStorageService: storage.service},
+        steps: [inlineImageStep("Here", "aW5saW5lLWltYWdl")],
+      });
+      const streamed = await post(agent, {model: "gemini-nano-banana-2.1", prompt: "Draw a cat"});
+      expect(streamed.status).toBe(200);
+      const image = streamed.frames.find((frame) => "image" in frame.data)?.data.image as {
+        mimeType: string;
+        url: string;
+      };
+      expect(image.mimeType).toBe("image/png");
+      expect(image.url.startsWith(`https://signed.example/generated/${userId}/`)).toBe(true);
+      expect((storage.upload.mock.calls[0][0] as UploadFileParams).keyPrefix).toBe("generated");
+
+      const history = await GptHistory.findById(historyIdOf(streamed)).lean();
+      const reply = history?.prompts.find((row) => row.type === "assistant");
+      expect(reply?.text).toBe("Here");
+      const part = reply?.content?.[0] as {gcsKey?: string; mimeType?: string; url?: string};
+      expect(part.mimeType).toBe("image/png");
+      expect(part.gcsKey?.startsWith(`generated/${userId}/`)).toBe(true);
+      expect(part.url).toBe(`https://storage.example/${part.gcsKey}`);
+      expect(JSON.stringify(await registerHarnessMessage().find({}).lean())).not.toContain(
+        "aW5saW5lLWltYWdl"
+      );
+      expect(await allDocumentsJson()).not.toContain("aW5saW5lLWltYWdl");
+    });
+
+    it("keeps an inline image as a data URL when nothing can store it", async () => {
+      const {agent} = await harnessChat({
+        modelId: "gemini-nano-banana-2.1",
+        steps: [inlineImageStep("Here", "aGVsbG8=")],
+      });
+      const streamed = await post(agent, {model: "gemini-nano-banana-2.1", prompt: "Draw a cat"});
+      const image = streamed.frames.find((frame) => "image" in frame.data)?.data;
+      expect(image).toEqual({
+        image: {mimeType: "image/png", url: "data:image/png;base64,aGVsbG8="},
+      });
+      const history = await GptHistory.findById(historyIdOf(streamed)).lean();
+      const reply = history?.prompts.find((row) => row.type === "assistant");
+      expect(reply?.content).toEqual([
+        {mimeType: "image/png", type: "image", url: "data:image/png;base64,aGVsbG8="},
+      ]);
+    });
+
     it("sends a Nano Banana model no tools and asks it for image output", async () => {
       await seedSkill("brand-voice");
       const {agent, model} = await harnessChat({

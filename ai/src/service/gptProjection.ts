@@ -122,8 +122,11 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
     }
     const turnId = message.turnTaskId ? String(message.turnTaskId) : undefined;
     const traceId = turnId ? traceIds.get(turnId) : undefined;
-    if (text) {
+    // Images the model returned inline sit on its reply row, as the legacy engine saves them.
+    const files = message.parts.filter((part) => part.type === "file");
+    if (text || files.length > 0) {
       rows.push({
+        ...(files.length > 0 ? {content: files.map(contentPartOf)} : {}),
         ...(model ? {model} : {}),
         status: "complete",
         ...(turnId ? {streamId: turnId} : {}),

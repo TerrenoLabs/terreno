@@ -18,6 +18,7 @@ import {
   signFrames,
   type TurnEventPayload,
   type TurnFrameState,
+  turnTaskIdOfEvent,
 } from "./harnessTurnFrames";
 
 const FIRST_TURN_WAIT = Duration.fromObject({seconds: 10});
@@ -310,7 +311,7 @@ export const streamHarnessResume = async ({
       for (const event of page) {
         cursor = event.seq;
         const payload = (event.payload ?? {}) as TurnEventPayload;
-        if (payload.turnTaskId !== turnTaskId) {
+        if (turnTaskIdOfEvent(payload) !== turnTaskId) {
           continue;
         }
         const frames = await signFrames({

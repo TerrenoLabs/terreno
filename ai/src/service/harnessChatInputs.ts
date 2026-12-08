@@ -13,10 +13,11 @@ import {
 } from "../types/harness";
 import {askFilesModelOutput, decodeDataUrl, loadUpload, type ResolvedAskFile} from "./askFiles";
 import {askToolName} from "./asks";
-import {ownedUploadKeys} from "./chatTurn";
+import {ownedUploadKeys, replyImagesOf} from "./chatTurn";
 import {
   IMAGE_OUTPUT_PROVIDER_OPTIONS,
   isImageOutputModel,
+  saveImage,
   storedImageOf,
   withoutStoredImage,
 } from "./generateImageTool";
@@ -197,4 +198,36 @@ export const createChatModelInputLoader = (options: GptRouteOptions): HarnessMod
     storedImageOf(part.output)
       ? {type: "json", value: (withoutStoredImage(part.output) ?? null) as JSONValue}
       : undefined,
+  // Images a chat model returns inline are kept as the legacy engine picks them, uploaded under
+  // generated/ when storage can, so the transcript holds a key rather than the bytes.
+  storeOutputFiles: async ({conversation, files}) => {
+    if (conversation.agent?.name !== GPT_CHAT_AGENT_NAME) {
+      return undefined;
+    }
+    const images = replyImagesOf(
+      files.map(({base64, mediaType, providerMetadata}) => ({
+        file: {base64, mediaType},
+        providerMetadata,
+      }))
+    );
+    const ownerId = conversation.userId;
+    return Promise.all(
+      images.map(async ({base64, mediaType}): Promise<HarnessFilePart> => {
+        const saved = ownerId
+          ? await saveImage({
+              base64,
+              fileStorageService: options.fileStorageService,
+              mimeType: mediaType,
+              userId: ownerId,
+            })
+          : {mimeType: mediaType, url: `data:${mediaType};base64,${base64}`};
+        return {
+          ...("gcsKey" in saved && saved.gcsKey ? {gcsKey: saved.gcsKey} : {}),
+          mediaType,
+          type: "file",
+          url: saved.url,
+        };
+      })
+    );
+  },
 });

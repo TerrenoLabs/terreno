@@ -1173,11 +1173,27 @@ export interface HarnessModelInputContext {
   turnTaskId: mongoose.Types.ObjectId;
 }
 
+/** A file the model returned in its answer, such as an image from an image-output model. */
+export interface HarnessGeneratedFile {
+  base64: string;
+  mediaType: string;
+  /** The provider's metadata for the file, such as Gemini's `thought` flag on a draft image. */
+  providerMetadata?: ProviderMetadata;
+}
+
 /**
  * Resolves stored references when a turn builds each model request, so bytes and signed URLs
  * are never stored in the transcript. Each hook returns undefined to keep the default.
  */
 export interface HarnessModelInputLoader {
+  /**
+   * The file parts an answer's generated files are kept as on the assistant message, for example
+   * uploaded and referenced by `gcsKey`. The first loader that returns parts keeps them; with
+   * none, the files are dropped, so their bytes never reach the transcript.
+   */
+  storeOutputFiles?: (
+    context: HarnessModelInputContext & {files: HarnessGeneratedFile[]}
+  ) => Promise<HarnessFilePart[] | undefined>;
   /**
    * Provider options for one model request, such as the output modalities an image model needs.
    * Called with the model the request goes to (fallbacks included); several loaders' options merge.

@@ -194,7 +194,7 @@ const resolveStylePrompt = async ({
 };
 
 /** Stores the image when storage can upload, so the history keeps a key instead of the bytes. */
-const saveImage = async ({
+export const saveImage = async ({
   base64,
   fileStorageService,
   mimeType,

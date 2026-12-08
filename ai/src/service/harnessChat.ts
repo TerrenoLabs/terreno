@@ -80,6 +80,7 @@ import {
   signFrames,
   type TurnEventPayload,
   type TurnFrameState,
+  turnTaskIdOfEvent,
 } from "./harnessTurnFrames";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
@@ -1180,7 +1181,7 @@ export const runHarnessChatTurn = async ({
       for (const event of page) {
         cursor = event.seq;
         const payload = (event.payload ?? {}) as TurnEventPayload;
-        if (payload.turnTaskId !== turnTaskId) {
+        if (turnTaskIdOfEvent(payload) !== turnTaskId) {
           continue;
         }
         const frames = await signFrames({

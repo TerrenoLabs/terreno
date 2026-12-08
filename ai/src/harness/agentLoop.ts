@@ -32,9 +32,11 @@ import type {
   HarnessConversationToolSource,
   HarnessExtensionDefinition,
   HarnessFilePart,
+  HarnessGeneratedFile,
   HarnessHookApi,
   HarnessMessageDocument,
   HarnessMessagePart,
+  HarnessModelInputContext,
   HarnessModelInputLoader,
   HarnessModelResolver,
   HarnessPendingToolCall,
@@ -567,8 +569,54 @@ const promptRecord = ({
   };
 };
 
+/** The files in a response's content, with each one's provider metadata. */
+const generatedFilesOf = (content: ReadonlyArray<{type: string}>): HarnessGeneratedFile[] =>
+  content.flatMap((part) => {
+    if (part.type !== "file") {
+      return [];
+    }
+    const {file, providerMetadata} = part as unknown as {
+      file: {base64: string; mediaType: string};
+      providerMetadata?: ProviderMetadata;
+    };
+    return [
+      {
+        base64: file.base64,
+        mediaType: file.mediaType,
+        ...(providerMetadata ? {providerMetadata} : {}),
+      },
+    ];
+  });
+
+/**
+ * The file parts a response's generated files are kept as: what the first loader with
+ * `storeOutputFiles` returns, or none.
+ */
+const storeOutputFiles = async ({
+  context,
+  files,
+  loaders,
+}: {
+  context: HarnessModelInputContext;
+  files: HarnessGeneratedFile[];
+  loaders: HarnessModelInputLoader[];
+}): Promise<HarnessFilePart[]> => {
+  if (files.length === 0) {
+    return [];
+  }
+  for (const loader of loaders) {
+    const stored = await loader.storeOutputFiles?.({...context, files});
+    if (stored) {
+      return stored;
+    }
+  }
+  return [];
+};
+
 /** What the turn keeps from one model response. */
 interface ModelResponse {
+  /** Files the model returned in its answer. */
+  files: HarnessGeneratedFile[];
   finishReason: string;
   /** Why the answer failed the conversation's `outputSchema`, when it did. */
   invalidOutput?: string;
@@ -759,13 +807,14 @@ const streamModelRequest = async ({
         throw rt.signal.reason ?? new Error("Model request aborted");
       }
     }
-    const [text, toolCalls, finishReason, usage] = await Promise.all([
+    const [content, text, toolCalls, finishReason, usage] = await Promise.all([
+      streamed.content,
       streamed.text,
       streamed.toolCalls,
       streamed.finishReason,
       streamed.usage,
     ]);
-    return {finishReason, text, toolCalls, usage};
+    return {files: generatedFilesOf(content), finishReason, text, toolCalls, usage};
   } finally {
     await deltas.close();
   }
@@ -1266,6 +1315,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               tools,
             });
             return {
+              files: generatedFilesOf(generated.content),
               finishReason: generated.finishReason,
               output: output ? structuredOutputOf(generated) : undefined,
               text: generated.text,
@@ -1279,6 +1329,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               throw error;
             }
             return {
+              files: [],
               finishReason: error.finishReason ?? "stop",
               invalidOutput: describeInvalidOutput(conversation.agent.name, error),
               text: error.text ?? "",
@@ -1362,8 +1413,19 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       toolCallId: toolCall.toolCallId,
       toolName: toolCall.toolName,
     }));
+    // Stored before the commit: a replayed request stores its files again, as it calls again.
+    const fileParts = await storeOutputFiles({
+      context: {
+        conversation,
+        signal: rt.signal,
+        turnTaskId: new mongoose.Types.ObjectId(rt.taskId),
+      },
+      files: result.files,
+      loaders: context.modelInputLoaders ?? [],
+    });
     const parts: HarnessMessagePart[] = [
       ...(text ? [{text, type: "text" as const}] : []),
+      ...fileParts,
       ...toolCalls.map((toolCall): HarnessToolCallPart => ({...toolCall, type: "tool-call"})),
     ];
 

@@ -188,7 +188,7 @@ interface ChatAttachment {
   url?: string;
 }
 
-interface GeneratedImageFile {
+export interface GeneratedImageFile {
   base64: string;
   mediaType: string;
 }
@@ -296,6 +296,28 @@ const isThoughtFile = (providerMetadata: unknown): boolean =>
   Object.values(providerMetadata).some(
     (namespace) => isRecord(namespace) && namespace.thought === true
   );
+
+/**
+ * The images a reply keeps from the files a model returned, as the in-request stream picks them:
+ * final images once each, and the last draft (thought) image only when there is no final one.
+ */
+export const replyImagesOf = (
+  files: ReadonlyArray<{file: unknown; providerMetadata?: unknown}>
+): GeneratedImageFile[] => {
+  const images: GeneratedImageFile[] = [];
+  let lastThought: GeneratedImageFile | undefined;
+  for (const {file, providerMetadata} of files) {
+    if (!isGeneratedImageFile(file)) {
+      continue;
+    }
+    if (isThoughtFile(providerMetadata)) {
+      lastThought = file;
+    } else if (!images.some((image) => image.base64 === file.base64)) {
+      images.push(file);
+    }
+  }
+  return images.length === 0 && lastThought ? [lastThought] : images;
+};
 
 /** The tool name an ask's rows store: the host tool for an approval ask, else `ask_<kind>`. */
 const askRowToolName = (ask: {kind: AskKind; toolName?: string}): string =>

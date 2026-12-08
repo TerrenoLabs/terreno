@@ -600,7 +600,11 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       });
       await arrived.promise;
       processA.die();
-      const modelB = createScriptedModel({steps: [textStep("Read it."), textStep("Welcome.")]});
+      // A spare step: under load the 300ms lease can lapse mid-step, and the recovering runner
+      // re-runs that step, so the "Thanks" turn is found by its prompt rather than its index.
+      const modelB = createScriptedModel({
+        steps: [textStep("Read it."), textStep("Welcome."), textStep("Welcome.")],
+      });
       const processB = await openProcess({leaseMs: 300, model: modelB, ownerId: "process-2"});
       const agentB = await authAsUser(
         buildApp({asks: true, harness: processB.harness, model: modelB}),
@@ -611,7 +615,10 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       expect(asJson(modelCall(modelB, 0).prompt)).toContain("widgets,7");
 
       await post(agentB, {historyId, prompt: "Thanks"});
-      const later = asJson(modelCall(modelB, 1).prompt);
+      const later = modelB.doStream.mock.calls
+        .map(([call]) => asJson(call.prompt))
+        .find((prompt) => prompt.includes('"Thanks"'));
+      expect(later).toBeDefined();
       expect(later).toContain("export.csv");
       expect(later).not.toContain("widgets,7");
       const stored = asJson(await registerHarnessMessage().find({}).lean());

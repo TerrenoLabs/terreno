@@ -410,12 +410,16 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       });
       const fromLegacy = await post(legacy.agent, {prompt: "Weather?"});
       const fromHarness = await post(harness.agent, {prompt: "Weather?"});
-      return {
+      const result = {
         harness: fromHarness,
         harnessRows: await rowsOfHistory(historyIdOf(fromHarness)),
         legacy: fromLegacy,
         legacyRows: await rowsOfHistory(historyIdOf(fromLegacy)),
       };
+      // A test can run twice; a second process left running with the same owner id would race
+      // this one's runner for the next turn.
+      await Promise.all(processes.splice(0).map(({harness: process}) => process.stop()));
+      return result;
     };
 
     /** The reply text a client ends up showing: appended text, reset by each replace. */

@@ -2,6 +2,8 @@ import React, {useEffect, useMemo, useRef} from "react";
 import {AdminWidgetContext, useAdminContext} from "./adminContext";
 import {bindAdminRequest} from "./adminRequest";
 import type {
+  AdminCustomScreen,
+  AdminHostScreen,
   AdminProviderValue,
   AdminScreenProps,
   AdminSyncConflicts,
@@ -14,7 +16,7 @@ import type {
 import {resolveAdminBases} from "./types";
 import {BUILT_IN_WIDGET_REGISTRY, mergeWidgetRegistry} from "./widgets/builtInWidgets";
 
-export {useAdminContext} from "./adminContext";
+export {mergeAdminCustomScreens, useAdminContext, useAdminHostScreens} from "./adminContext";
 
 const warnedMissingWidgets = new Set<string>();
 
@@ -44,8 +46,15 @@ export interface AdminProviderProps extends AdminScreenProps {
   syncDb?: AdminSyncDb;
   /** Optional adapter from the host's `useConflicts()` result. */
   syncConflicts?: AdminSyncConflicts;
+  /**
+   * Frontend-only screens: each entry registers its component and its sidebar link in one place,
+   * with no backend `customScreens` entry and no product navigation change.
+   */
+  screens?: AdminHostScreen[];
   widgets?: Partial<AdminWidgetRegistry>;
 }
+
+const EMPTY_HOST_SCREENS: AdminHostScreen[] = [];
 
 export const AdminProvider: React.FC<AdminProviderProps> = ({
   children,
@@ -55,12 +64,30 @@ export const AdminProvider: React.FC<AdminProviderProps> = ({
   credentials,
   getAuthHeaders,
   routeBase,
+  screens = EMPTY_HOST_SCREENS,
   syncConflicts,
   syncDb,
   widgets: userWidgets,
 }) => {
   const bases = resolveAdminBases({apiBase, baseUrl, routeBase});
-  const mergedWidgets = useMemo(() => mergeWidgetRegistry(userWidgets), [userWidgets]);
+  const mergedWidgets = useMemo((): AdminWidgetRegistry => {
+    const registry = mergeWidgetRegistry(userWidgets);
+    if (screens.length === 0) {
+      return registry;
+    }
+    // Host components only fill names nothing else registered, matching the sidebar merge where
+    // the backend's entry wins: a clash never renders a component the sidebar did not describe.
+    const hostScreenWidgets = Object.fromEntries(
+      screens
+        .filter((screen) => !(screen.name in registry.screens))
+        .map((screen) => [screen.name, screen.component])
+    );
+    return {...registry, screens: {...hostScreenWidgets, ...registry.screens}};
+  }, [screens, userWidgets]);
+  const hostScreens = useMemo(
+    (): AdminCustomScreen[] => screens.map(({component: _component, ...screen}) => screen),
+    [screens]
+  );
   // Every admin request (model CRUD and RPC) goes through this host-bound fetch client.
   const adminRpc = useMemo(
     () => bindAdminRequest({credentials, getAuthHeaders, origin: apiOrigin}),
@@ -73,6 +100,7 @@ export const AdminProvider: React.FC<AdminProviderProps> = ({
       apiOrigin,
       credentials,
       getAuthHeaders,
+      hostScreens,
       routeBase: bases.routeBase,
       syncConflicts,
       syncDb,
@@ -85,6 +113,7 @@ export const AdminProvider: React.FC<AdminProviderProps> = ({
       bases.routeBase,
       credentials,
       getAuthHeaders,
+      hostScreens,
       mergedWidgets,
       syncConflicts,
       syncDb,

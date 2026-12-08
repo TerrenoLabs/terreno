@@ -9,6 +9,8 @@ const VIEW_HEADER = "x-terreno-chat-view";
 const MAX_RECONNECTS = 5;
 const BACKOFF_SECONDS = [1, 2, 4, 4, 4];
 
+const noop = (): void => {};
+
 export interface GptConversationMessage {
   [key: string]: unknown;
   status?: string;
@@ -354,6 +356,11 @@ export const useGptConversation = (
   const historyIdRef = useRef<string | undefined>(historyId);
   const controllerRef = useRef<AbortController | undefined>(undefined);
   const runRef = useRef(0);
+  // The request the latest run is sending: `issued` once it has gone out, `answered` once the
+  // server has answered it (or it failed).
+  const pendingRef = useRef<{answered: Promise<void>; issued: Promise<void>} | undefined>(
+    undefined
+  );
   // Read at request time, so a changed key or model applies to the next request.
   const extraRef = useRef({body: options.body, headers: options.headers});
   extraRef.current = {body: options.body, headers: options.headers};
@@ -387,6 +394,24 @@ export const useGptConversation = (
     },
     [authProvider]
   );
+
+  /**
+   * Lets the run before this one go. A request still on its way out is aborted only once the
+   * server has answered it, so a prompt sent just before Send now or a chat switch still reaches
+   * the server; the run is no longer current, so it never touches the view.
+   */
+  const releasePrevious = useCallback((): void => {
+    const previous = controllerRef.current;
+    const pending = pendingRef.current;
+    if (!previous) {
+      return;
+    }
+    if (!pending) {
+      previous.abort();
+      return;
+    }
+    void pending.answered.then(() => previous.abort());
+  }, []);
 
   /** Reads one response to its end; returns whether `done` arrived. */
   const consume = useCallback(
@@ -494,10 +519,11 @@ export const useGptConversation = (
   /** Runs a request, then resumes the history stream until `done`. */
   const run = useCallback(
     async (
-      start: (signal: AbortSignal) => Promise<Response>,
+      start: (signal: AbortSignal, onIssued: () => void) => Promise<Response>,
       startedWithPost: boolean
     ): Promise<void> => {
-      controllerRef.current?.abort();
+      const previousIssued = pendingRef.current?.issued;
+      releasePrevious();
       const controller = new AbortController();
       controllerRef.current = controller;
       const runId = ++runRef.current;
@@ -516,8 +542,26 @@ export const useGptConversation = (
       let neverAnswered = false;
       try {
         let response: Response;
+        let markIssued: () => void = () => {};
+        const issued = new Promise<void>((resolve) => {
+          markIssued = resolve;
+        });
+        const starting = (async (): Promise<Response> => {
+          // A request sent while the one before it is still going out follows it, so the server
+          // receives them in the order the user sent them.
+          await previousIssued;
+          return start(controller.signal, markIssued);
+        })();
+        const pending = {answered: starting.then(noop, noop), issued};
+        pendingRef.current = pending;
+        void pending.answered.then(() => {
+          markIssued();
+          if (pendingRef.current === pending) {
+            pendingRef.current = undefined;
+          }
+        });
         try {
-          response = await start(controller.signal);
+          response = await starting;
         } catch (startError) {
           // A send cut before any response is resumed by its minted id, like a later drop.
           if (!isCurrent()) {
@@ -529,6 +573,11 @@ export const useGptConversation = (
           console.debug("Chat request failed before a response; resuming", startError);
           neverAnswered = true;
           response = new Response("", {status: 200});
+        }
+        // A newer run or a chat switch let this one go while its request was going out.
+        if (!isCurrent()) {
+          void response.body?.cancel().catch(noop);
+          return;
         }
         for (;;) {
           if (!response.ok) {
@@ -595,7 +644,7 @@ export const useGptConversation = (
                 // The history does not exist, so the server never received the send: send it
                 // again with the same minted id.
                 neverAnswered = false;
-                response = await start(controller.signal);
+                response = await start(controller.signal, noop);
               }
               if (response.ok) {
                 neverAnswered = false;
@@ -622,18 +671,22 @@ export const useGptConversation = (
         }
       }
     },
-    [baseUrl, buildHeaders, consume]
+    [baseUrl, buildHeaders, consume, releasePrevious]
   );
 
   const postPrompt = useCallback(
     (body: Record<string, unknown>) =>
-      async (signal: AbortSignal): Promise<Response> =>
-        fetch(`${baseUrl}/gpt/prompt`, {
+      async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
+        const headers = await buildHeaders({"Content-Type": "application/json"});
+        const sent = fetch(`${baseUrl}/gpt/prompt`, {
           body: JSON.stringify({...extraRef.current.body, ...body}),
-          headers: await buildHeaders({"Content-Type": "application/json"}),
+          headers,
           method: "POST",
           signal,
-        }),
+        });
+        onIssued();
+        return sent;
+      },
     [baseUrl, buildHeaders]
   );
 
@@ -689,36 +742,41 @@ export const useGptConversation = (
     if (!id) {
       return;
     }
-    await run(
-      async (signal) =>
-        fetch(`${baseUrl}/gpt/histories/${id}/stream`, {
-          headers: await buildHeaders(),
-          method: "GET",
-          signal,
-        }),
-      false
-    );
+    await run(async (signal, onIssued) => {
+      const headers = await buildHeaders();
+      const sent = fetch(`${baseUrl}/gpt/histories/${id}/stream`, {
+        headers,
+        method: "GET",
+        signal,
+      });
+      onIssued();
+      return sent;
+    }, false);
   }, [baseUrl, buildHeaders, run]);
 
-  const reset = useCallback<UseGptConversationResult["reset"]>((nextHistoryId, initial) => {
-    controllerRef.current?.abort();
-    runRef.current += 1;
-    historyIdRef.current = nextHistoryId;
-    submittedRef.current = undefined;
-    setView(
-      initial
-        ? {
-            historyId: nextHistoryId,
-            messages: initial.messages,
-            ...(initial.pendingAsk ? {pendingAsk: initial.pendingAsk} : {}),
-            queued: 0,
-            status: "idle",
-          }
-        : undefined
-    );
-    setError(undefined);
-    setIsStreaming(false);
-  }, []);
+  const reset = useCallback<UseGptConversationResult["reset"]>(
+    (nextHistoryId, initial) => {
+      releasePrevious();
+      controllerRef.current = undefined;
+      runRef.current += 1;
+      historyIdRef.current = nextHistoryId;
+      submittedRef.current = undefined;
+      setView(
+        initial
+          ? {
+              historyId: nextHistoryId,
+              messages: initial.messages,
+              ...(initial.pendingAsk ? {pendingAsk: initial.pendingAsk} : {}),
+              queued: 0,
+              status: "idle",
+            }
+          : undefined
+      );
+      setError(undefined);
+      setIsStreaming(false);
+    },
+    [releasePrevious]
+  );
 
   const abort = useCallback(
     async ({scope}: {scope?: "all" | "foreground"} = {}): Promise<void> => {

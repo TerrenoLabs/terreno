@@ -22,6 +22,7 @@ export const ConfirmationIconButton = (props: Partial<IconButtonProps>) => {
         onClick={() => {
           console.info("Clicked!");
         }}
+        testID="icon-button-confirmation"
         withConfirmation
         {...props}
       />
@@ -39,6 +40,7 @@ export const ToolTipIconButton = (props: Partial<IconButtonProps>) => {
           onClick={() => {
             console.info("Click delete");
           }}
+          testID="icon-button-tooltip-delete"
           tooltipIdealPosition="bottom"
           tooltipText="Delete Demo"
           {...props}
@@ -101,6 +103,7 @@ export const IndicatorIconButton = (props: Partial<IconButtonProps>) => {
           indicator="primary"
           indicatorText="2"
           onClick={() => {}}
+          testID="icon-button-indicator-primary"
           {...props}
         />
       </Box>
@@ -127,6 +130,7 @@ export const NavigationIconButton = (props: Partial<IconButtonProps>) => {
           indicator="primary"
           indicatorText="2"
           onClick={() => {}}
+          testID="icon-button-navigation-home"
           variant="navigation"
           {...props}
         />

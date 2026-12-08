@@ -9,6 +9,7 @@ questions:
   - How do I rate an answer?
   - What happens to an answer if I refresh the page or lose my connection?
   - Can I open the same chat on two devices, or type while the assistant is answering?
+  - Can I stop an answer and send something new while the assistant is answering?
 screens: [example-frontend/app/(tabs)/ai.tsx]
 added: user-guide-backfill
 updated: durable-gpt-chat
@@ -53,7 +54,9 @@ ready. The queue is cleared when you open another chat or tap **New chat**.
 To change course right away, type your message and tap **Send now** (next to **Queue**). The
 answer stops, the assistant keeps what it had written with **Stopped** under it, and your
 message (plus anything queued) goes out at once as the next turn. The assistant sees the
-stopped answer, so you can say what to change.
+stopped answer, so you can say what to change. If the message before it is still attaching a
+file, **Send now** waits until that message has gone out. Opening another chat during that wait
+cancels the **Send now** message, so nothing lands in the chat you opened.
 
 ### Refreshing and other devices
 

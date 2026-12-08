@@ -91,13 +91,26 @@ export const E2E_SHARDS: ShardDefinition[] = [
   {
     blocksPullRequest: true,
     name: "app-ai",
-    routes: [`${APP}/(tabs)/ai.tsx`, `${APP}/settings/mcp/**`, `${APP}/oauth/**`],
-    specs: ["ai-chat", "ai-chat-harness", "ai-feedback", "mcp-tokens", "mcpOAuthConsent"],
+    routes: [
+      `${APP}/(tabs)/ai.tsx`,
+      `${APP}/settings/mcp/**`,
+      `${APP}/settings/skills.tsx`,
+      `${APP}/oauth/**`,
+    ],
+    specs: [
+      "ai-chat",
+      "ai-chat-harness",
+      "ai-feedback",
+      "mcp-tokens",
+      "mcpOAuthConsent",
+      "ai-image-generation",
+      "gpt-skills",
+    ],
   },
   {
     blocksPullRequest: true,
     name: "admin-core",
-    routes: [`${APP}/admin/**`, `${APP}/(tabs)/profile.tsx`],
+    routes: [`${APP}/admin/**`, `${APP}/(tabs)/profile.tsx`, `${APP}/settings/skills.tsx`],
     specs: [
       "admin",
       "admin-home",
@@ -106,6 +119,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "admin-title-update-depth",
       "org-admin-security",
       "admin-user-security",
+      "admin-ai-configuration",
     ],
   },
   {

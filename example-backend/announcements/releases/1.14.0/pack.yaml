@@ -10,6 +10,9 @@ defaults:
   displayMode: feed
   acknowledgementPolicy: dismiss-only
   priority: 0
+  # release.version (1.14.0) would hide these notes from the example app, which ships as
+  # expo.version 1.0.0. Real packs omit this so release.version gates them.
+  minAppVersion: "1.0.0"
 announcements:
   - staff-required.md
   - patient-banner.md

@@ -22,6 +22,10 @@ export const BLOCK_ERROR_CODES = {
     "A number is outside its allowed range, such as a stepper value outside min and max.",
   ROW_ARITY_MISMATCH: "A dataset row does not have one value per column.",
   SELECT_TARGET_INVALID: "A select action names a block that is not a chart or table.",
+  SVG_INVALID: "An svg block is not one <svg> element.",
+  SVG_TOO_LARGE: "An svg block is larger than 100,000 bytes.",
+  SVG_UNSAFE:
+    "An svg block has a script, event handler, outside reference, or element that is not drawing.",
   TABLE_TOO_WIDE: "A table lists more columns than allowed.",
   TOO_FEW: "A list has fewer items than allowed.",
   TOO_LONG: "A string is longer than allowed.",

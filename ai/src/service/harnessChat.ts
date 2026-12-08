@@ -533,16 +533,17 @@ interface TurnSetup {
 }
 
 /**
- * Builds the turn's system prompt the way the legacy engine does (request prompt, project
- * context, registry prompt, asks, blocks, compact line) and returns it as the turn's settings
- * (instructions and surface). The turn writes them to the conversation when it starts, so
- * a queued prompt never changes the running turn.
+ * Builds the turn's system prompt the way the legacy engine does (app default prompt, request
+ * prompt, project context, registry prompt, asks, blocks, compact line) and returns it as the
+ * turn's settings (instructions and surface). The turn writes them to the conversation when it
+ * starts, so a queued prompt never changes the running turn.
  */
 const setupTurn = async ({
   aiService,
   body,
   historyId,
   options,
+  req,
   settings,
   userId,
 }: {
@@ -550,6 +551,7 @@ const setupTurn = async ({
   body: Record<string, unknown>;
   historyId: mongoose.Types.ObjectId;
   options: GptRouteOptions;
+  req: express.Request;
   settings: TurnSettings;
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<TurnSetup> => {
@@ -560,8 +562,10 @@ const setupTurn = async ({
   const registryPrompt = promptName ? undefined : await loadRegistrySystemPrompt(options);
   const effective = await buildSystemPrompt({
     history: {projectId: stored?.projectId},
+    options,
     projectId: body.projectId,
     registryPrompt: registryPrompt?.body,
+    req,
     systemPrompt: body.systemPrompt ?? agentInstructions,
     userId,
   });
@@ -941,6 +945,7 @@ export const runHarnessChatTurn = async ({
       body,
       historyId,
       options,
+      req,
       settings,
       userId,
     });

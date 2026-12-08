@@ -21,6 +21,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "admin-title-update-depth",
     "org-admin-security",
     "admin-user-security",
+    "admin-ai-configuration",
   ],
   "admin-table": [
     "admin-table-search-filter",
@@ -31,7 +32,15 @@ const E2E_SHARDS: Record<string, string[]> = {
     "harness-intake",
     "harness-runs",
   ],
-  "app-ai": ["ai-chat", "ai-chat-harness", "ai-feedback", "mcp-tokens", "mcpOAuthConsent"],
+  "app-ai": [
+    "ai-chat",
+    "ai-chat-harness",
+    "ai-feedback",
+    "mcp-tokens",
+    "mcpOAuthConsent",
+    "ai-image-generation",
+    "gpt-skills",
+  ],
   "app-shell": ["profile", "realtime", "pdf", "notifications", "socket-flags"],
   "app-todos": ["todos", "todo-windows", "todo-browser"],
   auth: [

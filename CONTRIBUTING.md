@@ -18,7 +18,7 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 ### Prerequisites
 
 - [Bun](https://bun.sh/) 1.4.4 or newer — CI pins `bun-version: 1.4.4` (via `.github/actions/setup-bun-workspace` on the hot workflows). 1.4.4 patches the Brotli decoder (CVE-2026-111497). EAS build profiles keep their own Bun pin: `eas.json` feeds the Expo fingerprint, so bumping it changes the native runtime version and forces a rebuild.
-- **MongoDB replica set** — required to run `example-backend` locally (change streams power realtime and feature-flag sync). A single-node replica set is enough for development.
+- Nothing else: the dev command below starts a single-node MongoDB replica set for you (change streams power realtime and feature-flag sync).
 
 ### Bootstrap
 
@@ -32,22 +32,17 @@ This runs `bun install` and compiles all workspace packages.
 
 ### Example full stack
 
-Terminal 1 — backend (needs MongoDB + auth secrets):
+From the repository root, after `bootstrap` (dev runs the compiled CLI in `cli/dist`):
 
 ```bash
-MONGO_URI="mongodb://127.0.0.1:27017/terreno-example?replicaSet=rs0" \
-  TOKEN_SECRET=dev-token-secret TOKEN_ISSUER=terreno-dev \
-  REFRESH_TOKEN_SECRET=dev-refresh-secret SESSION_SECRET=dev-session-secret \
-  PORT=4000 bun run backend:dev
+bun run dev
 ```
 
-Terminal 2 — frontend:
+This starts MongoDB, the backend on port 4000 and the web app on port 8082 in one terminal.
+The tracked `example-backend/.env` supplies the secrets. Pass `terreno dev` flags after
+`--`, for example `bun run dev -- --no-web`.
 
-```bash
-EXPO_PUBLIC_API_URL=http://localhost:4000 bun run frontend:web
-```
-
-Seed test users (same env vars as the backend):
+Seed test users (in a second terminal):
 
 ```bash
 bun run backend:seed

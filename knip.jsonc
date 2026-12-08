@@ -83,6 +83,9 @@
     // Setting `entry` replaces Knip's default `{index,cli,main}` patterns for that
     // workspace, so those defaults are repeated wherever extra entries are added.
     ".": {
+      // scripts/ci/bootstrapAppCheck.test.ts parses the workflow with `yaml`, resolved from the
+      // catalog hoist rather than a root dependency.
+      "ignoreDependencies": ["yaml"],
       // Root `package.json` `test` is `bun run --filter '*' test:ci`, so the Bun plugin
       // never sees `scripts/**/*.test.ts` or `.github/scripts/**/*.test.ts`.
       "entry": [
@@ -93,6 +96,10 @@
         "scripts/ci/prepare-package-publish.mjs",
         "scripts/charts/compareRenderedSnapshots.ts",
         "scripts/captureListDetail.ts",
+        // Smarter Testing entries: `<package>/.circleci/test-suites.yml` and the package CI
+        // jobs run these by path (docs/how-to/smarter-testing.md).
+        "scripts/ci/testsuite/bunAtoms.ts",
+        "scripts/ci/testsuite/testMode.ts",
         // bootstrap-loop's cli.ts imports `commands/*.ts` by a runtime-built path and the
         // harness tests spawn `fixtures/` as subprocesses, so neither has a static importer.
         "scripts/bootstrapLoop/cli.ts",
@@ -157,7 +164,7 @@
       ]
     },
     "api": {
-      // The Redis adapter dynamically loads ioredis; legacy auth accepts models enhanced
+      // The Redis rate-limit store dynamically loads ioredis; legacy auth accepts models enhanced
       // by passport-local-mongoose. Apps opt into and supply both optional peers.
       "ignoreDependencies": ["ioredis", "passport-local-mongoose"],
       // auth.compile.test.ts compiles this fixture by absolute path; errorTracking.test.ts spawns
@@ -310,6 +317,8 @@
         "src/{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "**/*.test.ts",
         "collectRegisteredStoryRenders.ts",
+        // Catalog builder: run by the `demo:catalog` generator test, not imported by the app.
+        "demoCatalog.ts",
         "jspdf-native-stub.js",
         "fingerprint.config.js",
         "chartVisual/ChartVisualGallery.tsx",
@@ -408,7 +417,9 @@
       "bun": false,
       // Production-only (`!`) exceptions for dependencies statically imported from
       // src/index.ts. Default-mode Knip still detects genuinely unused dependencies.
+      // `mongodb-memory-server` is started by database.test.ts through the catalog hoist.
       "ignoreDependencies": [
+        "mongodb-memory-server",
         "@ai-sdk/google!",
         "@ai-sdk/google-vertex!",
         "@google-cloud/opentelemetry-cloud-trace-exporter!",
@@ -420,8 +431,6 @@
         "@opentelemetry/sdk-node!",
         "@opentelemetry/semantic-conventions!",
         "@sentry/bun!",
-        "@socket.io/mongo-adapter!",
-        "@socket.io/redis-adapter!",
         "@terreno/admin-backend!",
         "@terreno/admin-spa!",
         "@terreno/ai!",
@@ -431,18 +440,15 @@
         "@terreno/comms!",
         "@terreno/feature-flags!",
         "@terreno/jobs!",
-        "@thream/socketio-jwt!",
         "ai!",
         "better-auth!",
         "expo-server-sdk!",
         "express!",
         "google-auth-library!",
-        "ioredis!",
         "luxon!",
         "mongoose!",
         "passport-local-mongoose!",
         "pdf-lib!",
-        "socket.io!",
         "twilio!",
         "zod!"
       ],
@@ -457,6 +463,7 @@
         "src/scripts/runAdminScript.ts",
         "src/scripts/seed-test-data.ts",
         "src/scripts/generatePhotoLibrary.ts",
+        "src/scripts/generateGraphic.ts",
         "src/scripts/syncConsents.ts",
         "src/scripts/configuration-example.ts",
         "src/scripts/seed-admin-spa-admin.ts",
@@ -556,19 +563,69 @@
       "entry": [
         "{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "src/{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
-        "e2e/smoke.{ts,spec.ts}"
-      ]
+        "e2e/smoke.{ts,spec.ts}",
+        "e2e/devSmoke.ts"
+      ],
+      // Exercised by mongo.test.ts only; production code reaches it through ensureDevMongo.
+      "ignoreIssues": {"src/dev/mongo.ts": ["exports"]}
     },
     "create-terreno-app": {
       "entry": [
         "{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "src/{index,cli,main}.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
-        "e2e/smoke.{ts,spec.ts}"
+        "e2e/smoke.{ts,spec.ts}",
+        "e2e/template.ts",
+        "scripts/buildTemplate.ts"
       ],
       "project": [
         "**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         // Test-only helpers (docSnippets) are reached from tests, not production entries.
-        "!src/__tests__/**!"
+        "!src/__tests__/**!",
+        // Build and e2e helpers run from the repo, not from the published CLI.
+        "!e2e/**!",
+        "!scripts/**!"
+      ],
+      // e2e/template.ts spawns `terreno dev` from the workspace cli.
+      "ignoreBinaries": ["dev"]
+    },
+    // The scaffold's backend source, linted and typechecked here and bundled by buildTemplate.ts.
+    // It is generated into new apps, not imported, so every source file is an entry: the app's
+    // own imports resolve when it is generated, and only dependencies can still go unused.
+    "create-terreno-app/template/backend": {
+      "bun": false,
+      "entry": ["src/**/*.ts!"],
+      // Imported by the generated app's server, seed and build, which Knip does not follow.
+      "ignoreDependencies": ["@types/bun", "@types/luxon", "luxon", "mongodb"]
+    },
+    // Expo Router loads every file under app/ and the config files by name, not by import. Like
+    // the backend, the scaffold is generated into new apps, so every source file is an entry and
+    // only dependencies can still go unused.
+    "create-terreno-app/template/frontend": {
+      // The scaffold's theme keeps both `colors` and a default export, for whichever import style
+      // a new app's own code uses.
+      "ignoreIssues": {"constants/theme.ts": ["duplicates"]},
+      "entry": [
+        "app/**/*.tsx!",
+        "e2e/**/*.ts",
+        "tests/**/*.{ts,tsx}",
+        "constants/**/*.ts!",
+        "lib/**/*.ts!",
+        "minimal/**/*.{ts,tsx}!",
+        "store/**/*.ts!",
+        "utils/**/*.ts!",
+        "metro.config.js!"
+      ],
+      // Used by the app code a new project adds, or by Expo's own config plugins and bundler.
+      "ignoreDependencies": [
+        "@playwright/test",
+        "@types/lodash",
+        "@types/luxon",
+        "expo-system-ui",
+        "expo-updates",
+        "jspdf",
+        "lodash",
+        "luxon",
+        "react-test-renderer"
       ]
     },
     "website": {

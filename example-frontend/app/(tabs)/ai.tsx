@@ -26,6 +26,7 @@ import {
   type SelectedFile,
   selectedFileMimeType,
   Text,
+  type ToolLabelInput,
   useStoredState,
 } from "@terreno/ui";
 import type {Href} from "expo-router";
@@ -125,9 +126,11 @@ const uploadFormData = async (file: SelectedFile): Promise<FormData> => {
  */
 const FALLBACK_MODELS = [
   {label: "Gemini 3.8 Flash", value: "gemini-3.8-flash"},
+  {label: "Gemini 4 Neon", value: "gemini-4-neon"},
+  {label: "Gemini 4 Argon", value: "gemini-4-argon"},
   {label: "Gemini 3.5 Flash Lite", value: "gemini-3.5-flash-lite"},
   {label: "Gemini 3.1 Pro", value: "gemini-3.1-pro-preview"},
-  {label: "Gemini 3 Pro Image", value: "gemini-3-pro-image"},
+  {label: "Gemini Nano Banana 2.1", value: "gemini-nano-banana-2.1"},
 ];
 
 /** Default selection — a balanced model that matches the example backend's default. */
@@ -135,6 +138,25 @@ const DEFAULT_MODEL_VALUE = "gemini-3.8-flash";
 
 /** Newest conversation first in the sidebar, as the server's list sorts them. */
 const HISTORIES_SORT = "-updated";
+
+/** Row text for built-in AI tools; other tools keep GPTChat's default label. */
+const toolLabel = ({args, result, toolName}: ToolLabelInput): string | undefined => {
+  if (toolName === "load_skill") {
+    return typeof args.name === "string" ? `Used skill ${args.name}` : "Used skill";
+  }
+  if (toolName !== "generate_image") {
+    return undefined;
+  }
+  if (result === undefined) {
+    return "Generating image…";
+  }
+  const hasError =
+    typeof result === "object" &&
+    result !== null &&
+    "error" in result &&
+    typeof result.error === "string";
+  return hasError ? "Image not generated" : "Generated image";
+};
 
 const STALE_ASK_DETAIL = "This question is no longer waiting for an answer.";
 
@@ -160,7 +182,18 @@ const AiScreen: React.FC = () => {
   const [lastTurnFailed, setLastTurnFailed] = useState<boolean>(false);
   const [askErrors, setAskErrors] = useState<AskErrors>({});
   // What the last request was, so a failure reads as the right message.
-  const lastActionRef = useRef<{kind: "answer" | "prompt"; toolCallId?: string}>({kind: "prompt"});
+  const lastActionRef = useRef<{kind: "answer" | "prompt" | "resume"; toolCallId?: string}>({
+    kind: "prompt",
+  });
+  // Bumped whenever the user opens another chat, starts a new one, or deletes the open one, so a
+  // prompt still preparing its attachments knows the chat it was sent in is gone.
+  const chatSessionRef = useRef(0);
+  // Settles once the latest prompt has gone to the conversation (or was dropped), so a Send now
+  // pressed while it still prepares attachments goes out after it, and stops it.
+  const sendChainRef = useRef<Promise<void>>(Promise.resolve());
+  // Prompts still preparing their attachments; the chat counts them as a reply in flight, so
+  // Send now and the queue work from the moment a prompt is sent.
+  const [preparingCount, setPreparingCount] = useState<number>(0);
   const [geminiApiKey, setGeminiApiKey] = useStoredState<string>("geminiApiKey", "");
   const [attachments, setAttachments] = useState<SelectedFile[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_VALUE);
@@ -288,6 +321,8 @@ const AiScreen: React.FC = () => {
   /** Points the hook at another chat and clears what the screen layered on the last one. */
   const switchConversation = useCallback(
     (historyId: string | undefined, saved?: GptHistory): void => {
+      chatSessionRef.current += 1;
+      setPreparingCount(0);
       resetConversation(historyId, saved ? seedFromHistory(saved) : undefined);
       setRatingEdits({});
       setNotices([]);
@@ -308,6 +343,7 @@ const AiScreen: React.FC = () => {
       switchConversation(id, row);
       // A reply still being written (this device reloaded, or another device runs it) streams in.
       // The saved row can lag the turn, so ask the server; an idle chat answers with its view.
+      lastActionRef.current = {kind: "resume"};
       void reconnectConversation();
     },
     [historyRows, reconnectConversation, switchConversation]
@@ -541,6 +577,8 @@ const AiScreen: React.FC = () => {
       // An `{error}` frame the server streamed.
       console.error("SSE error:", failure.message);
       content = `Error: ${failure.message}`;
+    } else if (kind === "resume") {
+      console.error("Error resuming reply:", failure);
     } else if (kind === "answer") {
       console.error("Error answering the question:", failure);
       content = "Failed to send your answer. Please try again.";
@@ -593,33 +631,107 @@ const AiScreen: React.FC = () => {
     }
   }, [conversationView?.historyId, currentHistoryId]);
 
-  /** Sends a prompt turn. `interrupt` asks the server to stop the reply still streaming. */
+  /**
+   * Sends a prompt to a chat the user has left: the server saves and answers it in that chat, and
+   * nothing of it reaches the chat on screen.
+   */
+  const sendDetachedPrompt = useCallback(
+    async (body: Record<string, unknown>): Promise<void> => {
+      try {
+        const response = await fetch(`${baseUrl}/gpt/prompt`, {
+          body: JSON.stringify({model: selectedModel, ...body}),
+          headers: {
+            ...(await sessionAuthHeaders()),
+            ...(geminiApiKey ? {"x-ai-api-key": geminiApiKey} : {}),
+            "Content-Type": "application/json",
+          },
+          method: "POST",
+        });
+        await response.body?.cancel();
+      } catch (error) {
+        console.warn("Could not send the prompt to the chat it was typed in:", error);
+      }
+    },
+    [geminiApiKey, selectedModel]
+  );
+
+  /**
+   * Sends a prompt turn. `interrupt` asks the server to stop the reply still streaming. A prompt
+   * waits for the one before it to go out, so a Send now pressed while that one still prepares
+   * its attachments reaches the server after it and stops it.
+   */
   const sendPrompt = useCallback(
     async (prompt: string, {interrupt}: {interrupt: boolean}): Promise<void> => {
-      const currentAttachments = fileUploadsEnabled ? [...attachments] : [];
-      setAttachments([]);
-      setLastTurnFailed(false);
-      setNotices([]);
-      lastActionRef.current = {kind: "prompt"};
-      // Convert local file URIs to base64 data URLs for the API
-      const apiAttachments = await Promise.all(
-        currentAttachments.map(async (file) => {
-          const dataUrl = await readFileAsBase64DataUrl(file.uri, file.mimeType);
-          return {
-            filename: file.name,
-            mimeType: file.mimeType,
-            type: isImageMimeType(file.mimeType) ? "image" : "file",
-            url: dataUrl,
-          };
-        })
-      );
-      await sendConversation({
-        attachments: apiAttachments.length > 0 ? apiAttachments : undefined,
-        interrupt,
-        prompt,
+      const chatSession = chatSessionRef.current;
+      const historyId = conversationView?.historyId ?? currentHistoryId;
+      const previous = sendChainRef.current;
+      let resolveHandedOff: () => void = () => {};
+      sendChainRef.current = new Promise<void>((resolve) => {
+        resolveHandedOff = resolve;
       });
+      let isHandedOff = false;
+      const markHandedOff = (): void => {
+        if (isHandedOff) {
+          return;
+        }
+        isHandedOff = true;
+        // Opening another chat already cleared the count this prompt added.
+        if (chatSessionRef.current === chatSession) {
+          setPreparingCount((count) => Math.max(0, count - 1));
+        }
+        resolveHandedOff();
+      };
+      setPreparingCount((count) => count + 1);
+      try {
+        const currentAttachments = fileUploadsEnabled ? [...attachments] : [];
+        setAttachments([]);
+        setLastTurnFailed(false);
+        setNotices([]);
+        lastActionRef.current = {kind: "prompt"};
+        // Convert local file URIs to base64 data URLs for the API
+        const apiAttachments = await Promise.all(
+          currentAttachments.map(async (file) => {
+            const dataUrl = await readFileAsBase64DataUrl(file.uri, file.mimeType);
+            return {
+              filename: file.name,
+              mimeType: file.mimeType,
+              type: isImageMimeType(file.mimeType) ? "image" : "file",
+              url: dataUrl,
+            };
+          })
+        );
+        await previous;
+        const attachmentsBody = apiAttachments.length > 0 ? apiAttachments : undefined;
+        if (chatSessionRef.current !== chatSession) {
+          // The user opened another chat while this prompt was being prepared. A plain prompt
+          // still goes to the chat it was typed in; a Send now would stop a reply nobody watches.
+          if (interrupt) {
+            console.info("Send now dropped: the chat it was pressed in is no longer open.");
+            return;
+          }
+          await sendDetachedPrompt({
+            attachments: attachmentsBody,
+            ...(historyId ? {historyId} : {}),
+            prompt,
+          });
+          return;
+        }
+        const sending = sendConversation({attachments: attachmentsBody, interrupt, prompt});
+        // The conversation sends requests in order, so the next prompt may follow at once.
+        markHandedOff();
+        await sending;
+      } finally {
+        markHandedOff();
+      }
     },
-    [attachments, fileUploadsEnabled, sendConversation]
+    [
+      attachments,
+      conversationView?.historyId,
+      currentHistoryId,
+      fileUploadsEnabled,
+      sendConversation,
+      sendDetachedPrompt,
+    ]
   );
 
   const handleSubmit = useCallback(
@@ -708,55 +820,71 @@ const AiScreen: React.FC = () => {
     [fetchDataset]
   );
 
+  const handleOpenSkills = useCallback((): void => {
+    router.push("/settings/skills");
+  }, []);
+
   const chat = (
-    <GPTChat
-      allowHtml
-      askErrors={askErrors}
-      attachments={fileUploadsEnabled ? attachments : []}
-      availableModels={availableModels}
-      currentHistoryId={currentHistoryId}
-      currentMessages={currentMessages}
-      geminiApiKey={geminiApiKey}
-      histories={histories}
-      hostActions={["exportDataset", "export_csv", "scaleStepper", "toggleChecklist"]}
-      isStreaming={isStreaming}
-      lastTurnFailed={lastTurnFailed || isHardFailure}
-      mascot={mascot}
-      mcpTools={mcpTools}
-      onAskSubmit={handleAskSubmit}
-      onAttachFiles={fileUploadsEnabled ? handleAttachFiles : undefined}
-      onBlockAction={handleBlockAction}
-      onBlockCallback={handleBlockCallback}
-      onCreateHistory={handleCreateHistory}
-      onDeleteHistory={handleDeleteHistory}
-      onGeminiApiKeyChange={setGeminiApiKey}
-      onMessageSignal={handleMessageSignal}
-      onModelChange={setSelectedModel}
-      onRateComment={handleRateComment}
-      onRateFeedback={handleRateFeedback}
-      onRemoveAttachment={handleRemoveAttachment}
-      onSelectHistory={handleSelectHistory}
-      onSendNow={handleSendNow}
-      onSubmit={handleSubmit}
-      onUpdateTitle={handleUpdateTitle}
-      resolveAskFiles={resolveAskFiles}
-      resolveDataset={resolveDataset}
-      resolveImage={resolveImage}
-      selectedModel={selectedModel}
-      showHistory={isDesktopLayout}
-      suggestedPrompts={[
-        "Tell me a dad joke about TypeScript",
-        "Make a pun about React hooks",
-        "Tell me a witty joke about MongoDB",
-        "Help me pick a plan",
-        "Archive old chats",
-        "Draft an announcement",
-        "Fill in the invoice details",
-        "Upload a receipt",
-      ]}
-      testID="chat"
-      uiBlocks
-    />
+    <Box flex="grow">
+      <Box direction="row" justifyContent="end" paddingX={3} paddingY={1}>
+        <Button
+          iconName="wand-magic-sparkles"
+          onClick={handleOpenSkills}
+          testID="ai-skills-button"
+          text="Skills"
+          variant="muted"
+        />
+      </Box>
+      <GPTChat
+        allowHtml
+        askErrors={askErrors}
+        attachments={fileUploadsEnabled ? attachments : []}
+        availableModels={availableModels}
+        currentHistoryId={currentHistoryId}
+        currentMessages={currentMessages}
+        geminiApiKey={geminiApiKey}
+        histories={histories}
+        hostActions={["exportDataset", "export_csv", "scaleStepper", "toggleChecklist"]}
+        isStreaming={isStreaming || preparingCount > 0}
+        lastTurnFailed={lastTurnFailed || isHardFailure}
+        mascot={mascot}
+        mcpTools={mcpTools}
+        onAskSubmit={handleAskSubmit}
+        onAttachFiles={fileUploadsEnabled ? handleAttachFiles : undefined}
+        onBlockAction={handleBlockAction}
+        onBlockCallback={handleBlockCallback}
+        onCreateHistory={handleCreateHistory}
+        onDeleteHistory={handleDeleteHistory}
+        onGeminiApiKeyChange={setGeminiApiKey}
+        onMessageSignal={handleMessageSignal}
+        onModelChange={setSelectedModel}
+        onRateComment={handleRateComment}
+        onRateFeedback={handleRateFeedback}
+        onRemoveAttachment={handleRemoveAttachment}
+        onSelectHistory={handleSelectHistory}
+        onSendNow={handleSendNow}
+        onSubmit={handleSubmit}
+        onUpdateTitle={handleUpdateTitle}
+        resolveAskFiles={resolveAskFiles}
+        resolveDataset={resolveDataset}
+        resolveImage={resolveImage}
+        selectedModel={selectedModel}
+        showHistory={isDesktopLayout}
+        suggestedPrompts={[
+          "Tell me a dad joke about TypeScript",
+          "Make a pun about React hooks",
+          "Tell me a witty joke about MongoDB",
+          "Help me pick a plan",
+          "Archive old chats",
+          "Draft an announcement",
+          "Fill in the invoice details",
+          "Upload a receipt",
+        ]}
+        testID="chat"
+        toolLabel={toolLabel}
+        uiBlocks
+      />
+    </Box>
   );
 
   if (isDesktopLayout) {

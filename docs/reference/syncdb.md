@@ -442,7 +442,7 @@ Server-filtered list over a `queryCollections` collection. See [Query windows](#
 | `isFetching` | Any request for this window is in flight. |
 | `isError` / `error` | Last request failed (cached rows still render). |
 | `errorCode` | Server error code of the last failure; `"query-param-not-allowed"` means a `where` field is missing from `queryFields`. |
-| `hasMore` / `total` | From the list response's `more` / `total`. |
+| `hasMore` / `total` | From the list response's `more` / `total`. `total` is `undefined` (unknown) when the route omits it (`total: "none"` on the router, see [List totals](api.md#list-totals)); paging by `hasMore` still works. A capped total (`totalCapped: true`) reports the cap; the window does not say whether a total is capped. |
 | `fetchNextPage()` | Append the next server page. |
 | `refetch()` | Reload every loaded page in one request, replacing membership. |
 
@@ -507,7 +507,7 @@ One durable GPT chat over `POST /gpt/prompt` and `GET /gpt/histories/:id/stream`
 `x-terreno-chat-view: 1` and the session token from `authProvider`. Returns
 `{view, isStreaming, error, send, abort, answerAsk, reconnect}`.
 
-- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`; if that answers 404 (the server never saw the send) the hook sends the prompt again with the same id.
+- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`; if that answers 404 (the server never saw the send) the hook sends the prompt again with the same id. Requests go out in the order they were sent: a send made while the previous request is still going out follows it. A request that a later send or `reset` supersedes is never aborted before the server answers it; it is then let go unread, so a prompt sent just before Send now or a chat switch still reaches the server.
 - `abort({scope?})` posts to `/gpt/histories/:id/abort`; `answerAsk(response)` posts `askResponse`.
 - `view` comes from `{view}` frames. Against a server that sends none (the legacy engine), the
   hook builds it from `text`, `toolCall`, `toolResult`, `interrupted`, and `done` frames.

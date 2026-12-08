@@ -74,7 +74,11 @@ describe("AnnouncementsApp OpenAPI", () => {
   it("documents GET /announcements/pending", () => {
     const operation = paths["/announcements/pending"]?.get;
     expect(operation?.tags).toEqual(["announcements"]);
-    expect(parameterNames(operation)).toEqual(["query:platform", "query:version"]);
+    expect(parameterNames(operation)).toEqual([
+      "query:appVersion",
+      "query:platform",
+      "query:version",
+    ]);
     const body = response200(operation);
     expect(body?.required).toEqual(["data"]);
     const current = body?.properties?.data?.properties?.current;
@@ -86,6 +90,7 @@ describe("AnnouncementsApp OpenAPI", () => {
   it("documents GET /announcements/feed with its pagination fields", () => {
     const operation = paths["/announcements/feed"]?.get;
     expect(parameterNames(operation)).toEqual([
+      "query:appVersion",
       "query:limit",
       "query:page",
       "query:platform",
@@ -101,14 +106,24 @@ describe("AnnouncementsApp OpenAPI", () => {
 
   it("documents the acknowledge, impression, and click actions", () => {
     const acknowledge = paths["/announcements/{id}/acknowledge"]?.post;
-    expect(parameterNames(acknowledge)).toEqual(["path:id", "query:platform", "query:version"]);
+    expect(parameterNames(acknowledge)).toEqual([
+      "path:id",
+      "query:appVersion",
+      "query:platform",
+      "query:version",
+    ]);
     expect(acknowledge?.requestBody).toBeUndefined();
     expect(response200(acknowledge)?.properties?.data?.properties?.acknowledged?.type).toBe(
       "boolean"
     );
 
     const impression = paths["/announcements/{id}/impression"]?.post;
-    expect(parameterNames(impression)).toEqual(["path:id", "query:platform", "query:version"]);
+    expect(parameterNames(impression)).toEqual([
+      "path:id",
+      "query:appVersion",
+      "query:platform",
+      "query:version",
+    ]);
     expect(impression?.requestBody?.required).toBe(false);
     expect(
       impression?.requestBody?.content["application/json"]?.schema.properties?.platform?.enum

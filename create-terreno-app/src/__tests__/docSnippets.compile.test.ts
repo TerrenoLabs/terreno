@@ -39,6 +39,8 @@ const REQUIRED_DIST = [
   "ui/dist/index.d.ts",
 ];
 const COMPILE_TIMEOUT_MS = 240_000;
+// The Todo pages add Todo to an app made with `--minimal`; the default scaffold already ships it.
+const MINIMAL_APP = {appDisplayName: "Doc Snippets", appName: "doc-snippets", minimal: true};
 const CREATE_A_MODEL = "docs/how-to/create-a-model.md";
 const TODO_TUTORIAL = "docs/tutorials/build-a-todo-app.md";
 
@@ -87,7 +89,7 @@ const backendBlocksOf = (page: string): {path: string; code: string}[] =>
 /** A fresh generated app with the given blocks written over it. Only `backend/` blocks overlay. */
 const makeOverlaidApp = (blocks: {path: string; code: string}[]): string => {
   const appDir = makeTempDir("create-terreno-app-doc-snippets-");
-  for (const file of generateAllFiles({appDisplayName: "Doc Snippets", appName: "doc-snippets"})) {
+  for (const file of generateAllFiles(MINIMAL_APP)) {
     const target = join(appDir, file.path);
     mkdirSync(dirname(target), {recursive: true});
     writeFileSync(target, file.content);
@@ -217,19 +219,20 @@ describe("build-a-todo-app.md snippets", () => {
 /**
  * A doc's full `backend/src/server.ts` must stay the scaffold's file plus the lines that
  * register `todoRouter`; otherwise a scaffold change would leave a stale copy that still compiles.
+ * Runs of blank lines collapse: stripping the scaffold's example block can leave two in a row.
  */
 const comparableServer = (code: string): string =>
   code
     .split("\n")
     .filter((line) => !line.includes("todoRouter"))
     .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
     .replace(/Starting .*?server on port/, "Starting server on port");
 
 describe("doc server.ts copies match the scaffold", () => {
-  const scaffoldServer = generateAllFiles({
-    appDisplayName: "Doc Snippets",
-    appName: "doc-snippets",
-  }).find((file) => file.path === "backend/src/server.ts");
+  const scaffoldServer = generateAllFiles(MINIMAL_APP).find(
+    (file) => file.path === "backend/src/server.ts"
+  );
 
   test("the scaffold has a backend/src/server.ts", () => {
     expect(scaffoldServer).toBeDefined();

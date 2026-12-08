@@ -783,4 +783,42 @@ describe("useGptConversation", () => {
     });
     expect(calls.at(-1)?.body?.interrupt).toBe(true);
   });
+
+  it("sends a Send now pressed while the prompt before it is still going out after it", async () => {
+    const first = openStream();
+    responses.push(first);
+    responses.push(fixedStream([frame({text: "Only the total"}), frame({done: true})]));
+    const {result} = renderConversation();
+    await act(async () => {
+      // Both sends start in one tick, before the first request has gone out.
+      void result.current.send({prompt: "summarize"});
+      void result.current.send({interrupt: true, prompt: "now"});
+    });
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[0].body).toMatchObject({prompt: "summarize"});
+    expect(calls[0].signalAborted).toBe(false);
+    expect(calls[1].body).toMatchObject({interrupt: true, prompt: "now"});
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    // The stopped turn's stream is let go once it answers, unread.
+    expect(first.handle?.isCancelled()).toBe(true);
+    const texts = (result.current.view?.messages ?? []).map((row) => row.text);
+    expect(texts).toContain("Only the total");
+  });
+
+  it("still sends a prompt going out when the chat is reset, and keeps its reply off screen", async () => {
+    const first = openStream();
+    responses.push(first);
+    const {result} = renderConversation();
+    await act(async () => {
+      void result.current.send({prompt: "left chat"});
+      result.current.reset("h2");
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].signalAborted).toBe(false);
+    expect(calls[0].body).toMatchObject({historyId: "h1", prompt: "left chat"});
+    // The left chat's stream is let go once it answers, unread.
+    await waitFor(() => expect(first.handle?.isCancelled()).toBe(true));
+    expect(result.current.view).toBeUndefined();
+    expect(result.current.isStreaming).toBe(false);
+  });
 });

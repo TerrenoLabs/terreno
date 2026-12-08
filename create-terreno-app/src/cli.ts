@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 
+import {spawnSync} from "node:child_process";
 import {realpathSync} from "node:fs";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 
 import {formatExpoSteps, type SetupExpoArgs, setupExpo} from "./expoSetup.js";
-import {parseCliArgs, writeScaffold} from "./writeScaffold.js";
+import {quoteShellArgument} from "./shell.js";
+import {INSTALL_DIRECTORIES, parseCliArgs, writeScaffold} from "./writeScaffold.js";
 
 export interface RunCliOptions {
   argv?: string[];
   cwd?: string;
+  /** Runs `bun install` in a directory; tests inject one so nothing is installed. */
+  install?: (args: {cwd: string}) => {exitCode: number};
   /** Overrides for the `--expo` setup; tests use them to avoid running eas-cli. */
   expoOptions?: Pick<SetupExpoArgs, "hasToken" | "isInteractive" | "run">;
   write?: (line: string) => void;
@@ -23,6 +27,12 @@ export interface RunCliResult {
   targetPath?: string;
   error?: string;
 }
+
+/** `bun install` with its output streamed to the terminal. */
+const bunInstall = ({cwd}: {cwd: string}): {exitCode: number} => {
+  const result = spawnSync("bun", ["install"], {cwd, stdio: "inherit"});
+  return {exitCode: result.status ?? 1};
+};
 
 export const runCli = (options: RunCliOptions = {}): RunCliResult => {
   const argv = options.argv ?? process.argv.slice(2);
@@ -58,6 +68,8 @@ export const runCli = (options: RunCliOptions = {}): RunCliResult => {
     description: parsed.description,
     mcp: parsed.mcp,
     mcpServerUrl: parsed.mcpServerUrl,
+    minimal: parsed.minimal,
+    noInstall: parsed.noInstall || parsed.mcp,
     parentDir: cwd,
   });
 
@@ -76,6 +88,30 @@ export const runCli = (options: RunCliOptions = {}): RunCliResult => {
 
   write(`Created ${scaffoldResult.targetPath}`);
   write("");
+
+  // The MCP scaffold is one backend package with no root manifest, so only the full app installs.
+  if (!parsed.noInstall && !parsed.mcp) {
+    const install = options.install ?? bunInstall;
+    for (const directory of INSTALL_DIRECTORIES) {
+      const cwdPath =
+        directory === "." ? scaffoldResult.targetPath : join(scaffoldResult.targetPath, directory);
+      const appName = parsed.appName as string;
+      const label = directory === "." ? appName : `${appName}/${directory}`;
+      write(`Running bun install in ${label}`);
+      if (install({cwd: cwdPath}).exitCode !== 0) {
+        const retry = `bun install failed in ${label}. Fix the error above, then run: (cd ${quoteShellArgument(label)} && bun install)`;
+        writeError(retry);
+        return {
+          error: retry,
+          exitCode: 1,
+          nextSteps: [],
+          success: false,
+          targetPath: scaffoldResult.targetPath,
+        };
+      }
+    }
+    write("");
+  }
 
   let expoError: string | undefined;
   if (parsed.expo) {

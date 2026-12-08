@@ -209,13 +209,19 @@ export const ConfirmationButton: React.FC = () => {
   return (
     <Box>
       <Box paddingX={3} paddingY={3}>
-        <Button onClick={handleDemoClick} text="Default Confirmation Modal" withConfirmation />
+        <Button
+          onClick={handleDemoClick}
+          testID="button-confirmation-default"
+          text="Default Confirmation Modal"
+          withConfirmation
+        />
       </Box>
       <Box paddingX={3} paddingY={1}>
         <Button
           confirmationText="And some custom text body!"
           modalTitle="A Custom Title"
           onClick={handleDemoClick}
+          testID="button-confirmation-custom"
           text="With Custom Modal Props"
           withConfirmation
         />

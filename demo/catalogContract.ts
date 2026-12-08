@@ -4,7 +4,7 @@ export interface DemoControlDefault {
 }
 
 export interface DemoInteractionStep {
-  action: "press" | "type" | "expectText" | "expectRole";
+  action: "press" | "type" | "expectText" | "expectRole" | "expectVisible";
   name?: string;
   role?: string;
   targetTestID?: string;
@@ -48,7 +48,15 @@ export const catalogIssues = (
   configs: {
     name: string;
     related: string[];
-    stories: Record<string, {excludeReason?: string; stability?: string}>;
+    stories: Record<
+      string,
+      {
+        androidExcludeReason?: string;
+        excludeReason?: string;
+        interactions?: DemoInteractionStep[];
+        stability?: string;
+      }
+    >;
     usageExample?: string;
   }[]
 ): string[] => {
@@ -62,8 +70,17 @@ export const catalogIssues = (
       issues.push(`${config.name} related "${missing}" does not match a component`);
     }
     for (const [storyName, story] of Object.entries(config.stories)) {
-      if (story.stability === "exclude" && !story.excludeReason?.trim()) {
-        issues.push(`${config.name} / ${storyName} is excluded without a reason`);
+      if (story.androidExcludeReason !== undefined && !story.androidExcludeReason.trim()) {
+        issues.push(`${config.name} / ${storyName} has an empty androidExcludeReason`);
+      }
+      if (story.stability === "exclude") {
+        if (!story.excludeReason?.trim()) {
+          issues.push(`${config.name} / ${storyName} is excluded without a reason`);
+        }
+        continue;
+      }
+      if ((story.interactions?.length ?? 0) === 0) {
+        issues.push(`${config.name} / ${storyName} is stable but has no interaction steps`);
       }
     }
   }

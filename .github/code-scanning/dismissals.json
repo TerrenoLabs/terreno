@@ -601,6 +601,27 @@
       "path": "api/src/mcp/oauth.ts",
       "reason": "false positive",
       "comment": "TerrenoApp mounts createRateLimitMiddleware app-wide before every plugin route (api/src/terrenoApp.ts); CodeQL does not model custom limiters."
+    },
+    {
+      "alert": 353,
+      "rule": "js/sql-injection",
+      "path": "api/src/api.ts",
+      "reason": "won't fix",
+      "comment": "modelRouter list filters accept operator objects and $and/$or from the query string by design; field names are restricted to the router's queryFields allowlist (api/src/api.ts list middleware). Restricting values to scalars would break the public filter API."
+    },
+    {
+      "alert": 354,
+      "rule": "js/sql-injection",
+      "path": "api/src/api.ts",
+      "reason": "won't fix",
+      "comment": "modelRouter list filters accept operator objects and $and/$or from the query string by design; field names are restricted to the router's queryFields allowlist (api/src/api.ts list middleware). Restricting values to scalars would break the public filter API."
+    },
+    {
+      "alert": 355,
+      "rule": "js/sql-injection",
+      "path": "api/src/api.ts",
+      "reason": "won't fix",
+      "comment": "modelRouter list filters accept operator objects and $and/$or from the query string by design; field names are restricted to the router's queryFields allowlist (api/src/api.ts list middleware). Restricting values to scalars would break the public filter API."
     }
   ]
 }

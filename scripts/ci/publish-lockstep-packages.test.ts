@@ -138,4 +138,31 @@ describe("lockstep publish package lists", () => {
     assert.match(dogfoodSkill, /### Phase 2 — Scaffold[\s\S]*bunx create-terreno-app/);
     assert.notMatch(dogfoodSkill, /file dump as fallback/);
   });
+  it("lists every public workspace package in PUBLISHED_PACKAGES", () => {
+    assert.deepEqual([...PUBLISHED_PACKAGES].sort(), publicWorkspacePackages());
+  });
+
+  it("ships a LICENSE in every published package", () => {
+    for (const workspace of publicWorkspacePackages()) {
+      assert.isTrue(existsSync(join(repoRoot, workspace, "LICENSE")), `${workspace}/LICENSE`);
+    }
+  });
+
+  it("publishes the CLI at the lockstep version with a README", () => {
+    const manifest = (dir: string) =>
+      JSON.parse(readFileSync(join(repoRoot, dir, "package.json"), "utf8")) as {
+        files?: string[];
+        version: string;
+      };
+    assert.equal(manifest("cli").version, manifest("api").version);
+    assert.include(manifest("cli").files ?? [], "README.md");
+    assert.isTrue(existsSync(join(repoRoot, "cli/README.md")));
+  });
+
+  it("resolves create-terreno-app in the GitHub fallback publish-cli job", () => {
+    assert.match(
+      publishWorkflow,
+      /publish-cli:[\s\S]*?key\.startsWith\('@terreno\/'\) \|\| key === 'create-terreno-app'/
+    );
+  });
 });

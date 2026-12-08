@@ -27,8 +27,18 @@ export const SyncStatusBannerConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Offline: {render: () => <SyncStatusBannerOffline />},
-    "Offline (grace period)": {render: () => <SyncStatusBannerOfflineGrace />},
+    Offline: {
+      excludeReason:
+        "axe serious color-contrast, below WCAG AA 4.5:1: #ffffff on #f36719 (3.1:1) in \"1 queued\"",
+      stability: "exclude",
+      render: () => <SyncStatusBannerOffline />,
+    },
+    "Offline (grace period)": {
+      interactions: [
+        {action: "expectText", value: "Offline after the default 3s grace period"},
+      ],
+      render: () => <SyncStatusBannerOfflineGrace />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

@@ -47,10 +47,22 @@ export const FormContainerConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Sign in": {
+      interactions: [
+        {action: "type", targetTestID: "form-container-demo-email", value: "ada@example.com"},
+        {action: "type", targetTestID: "form-container-demo-password", value: "correct-horse"},
+        {action: "press", name: "Log In", role: "button"},
+        {action: "expectText", value: "Submitted 1 times"},
+      ],
       description:
         "Enter in Email moves to Password; Enter in Password submits once both are filled.",
       render: () => <FormContainerSignIn />,
     },
-    "Change password with a hidden username": {render: () => <FormContainerChangePassword />},
+    "Change password with a hidden username": {
+      interactions: [
+        {action: "expectText", value: "New password"},
+        {action: "expectRole", name: "Show password", role: "button"},
+      ],
+      render: () => <FormContainerChangePassword />,
+    },
   },
 };

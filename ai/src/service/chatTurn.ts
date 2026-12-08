@@ -62,6 +62,12 @@ import {
 } from "./asks";
 import {assertFileUploadsEnabled} from "./fileUploadsGate";
 import {fillMissingActionIds} from "./fillActionIds";
+import {
+  createGenerateImageTool,
+  GENERATE_IMAGE_TOOL_NAME,
+  IMAGE_OUTPUT_PROVIDER_OPTIONS,
+  isImageOutputModel,
+} from "./generateImageTool";
 import type {GptChatViewState} from "./gptViewState";
 import {
   COMPACT_SURFACE_SYSTEM_PROMPT,
@@ -70,6 +76,7 @@ import {
   uiBlocksSystemPrompt,
 } from "./prompts";
 import {sanitizeBlocksText} from "./sanitizeHtml";
+import {resolveTurnSkills} from "./skills";
 import {INTERRUPTED_TOOL_RESULT, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
 
 export const DEMO_RESPONSE =
@@ -183,6 +190,8 @@ interface GeneratedImageFile {
 }
 
 interface GeneratedImage {
+  /** Storage key of an image the `generate_image` tool stored. */
+  gcsKey?: string;
   mimeType: string;
   url: string;
 }
@@ -984,7 +993,7 @@ const ownedUploadKeys = async (
  * Only a key whose upload belongs to the conversation's owner is signed, as `GET /files/*gcsKey`
  * requires; any other part keeps its stored URL.
  */
-const resolveStoredAttachmentUrls = async (
+export const resolveStoredAttachmentUrls = async (
   prompts: GptHistoryPrompt[],
   ownerId: mongoose.Types.ObjectId | undefined,
   fileStorageService?: GptRouteOptions["fileStorageService"]
@@ -1219,6 +1228,36 @@ const startTurn = async ({
 const lastUserText = (prompts: GptHistoryPrompt[]): string =>
   prompts.findLast((prompt) => prompt.type === "user")?.text ?? "";
 
+/**
+ * The app-wide default system prompt for this request, trimmed. A failing function must not
+ * break the turn, so it is logged and treated as unset.
+ */
+const resolveDefaultSystemPrompt = async ({
+  options,
+  req,
+}: {
+  options: GptRouteOptions;
+  req: express.Request;
+}): Promise<string | undefined> => {
+  const {defaultSystemPrompt} = options;
+  if (defaultSystemPrompt === undefined) {
+    return undefined;
+  }
+  try {
+    const value =
+      typeof defaultSystemPrompt === "function"
+        ? await defaultSystemPrompt({req})
+        : defaultSystemPrompt;
+    const trimmed = typeof value === "string" ? value.trim() : "";
+    return trimmed || undefined;
+  } catch (error) {
+    logger.warn("Default system prompt skipped: resolving it failed", {
+      error: (error as Error).message,
+    });
+    return undefined;
+  }
+};
+
 /** The route's default registry system prompt, or undefined when it cannot be loaded. */
 export const loadRegistrySystemPrompt = async (
   options: GptRouteOptions
@@ -1241,16 +1280,23 @@ export const loadRegistrySystemPrompt = async (
   }
 };
 
-/** The request's system prompt with project context and the registry prompt prepended. */
+/**
+ * The request's system prompt with project context and the registry prompt prepended. The
+ * app-wide default goes first, so it leads the system prompt.
+ */
 export const buildSystemPrompt = async ({
   history,
+  options,
   projectId,
+  req,
   registryPrompt,
   systemPrompt,
   userId,
 }: {
   history: Pick<GptHistoryDocument, "projectId">;
+  options: GptRouteOptions;
   projectId: unknown;
+  req: express.Request;
   registryPrompt?: string;
   systemPrompt: unknown;
   userId: mongoose.Types.ObjectId | undefined;
@@ -1287,18 +1333,27 @@ export const buildSystemPrompt = async ({
       ? `${registryPrompt}\n\n${effectiveSystemPrompt}`
       : registryPrompt;
   }
+
+  const defaultSystemPrompt = await resolveDefaultSystemPrompt({options, req});
+  if (defaultSystemPrompt) {
+    effectiveSystemPrompt = effectiveSystemPrompt
+      ? `${defaultSystemPrompt}\n\n${effectiveSystemPrompt}`
+      : defaultSystemPrompt;
+  }
   return effectiveSystemPrompt;
 };
 
-/** Route, per-request, and MCP tools, plus the ask tools when asks are offered. */
+/** Route, per-request, MCP, and built-in tools, plus the ask tools when asks are offered. */
 const collectTools = async ({
   askKinds,
+  builtInTools,
   options,
   req,
   supportsTools,
   surface,
 }: {
   askKinds: AskKind[];
+  builtInTools?: Record<string, Tool>;
   options: GptRouteOptions;
   req: express.Request;
   supportsTools: boolean;
@@ -1306,7 +1361,10 @@ const collectTools = async ({
 }): Promise<Record<string, Tool> | undefined> => {
   const {createRequestTools, mcpService, tools: routeTools} = options;
   const requestTools = createRequestTools ? createRequestTools(req) : undefined;
-  if (!supportsTools || (!routeTools && !requestTools && !mcpService && askKinds.length === 0)) {
+  if (
+    !supportsTools ||
+    (!routeTools && !requestTools && !mcpService && !builtInTools && askKinds.length === 0)
+  ) {
     return undefined;
   }
   const allTools: Record<string, Tool> = {...(routeTools ?? {}), ...(requestTools ?? {})};
@@ -1325,6 +1383,13 @@ const collectTools = async ({
     } catch {
       // MCP tool discovery failure should not block the request
     }
+  }
+  // Built-in tools are part of a feature's contract, so a host tool of the same name gives way.
+  for (const [name, builtInTool] of Object.entries(builtInTools ?? {})) {
+    if (Object.hasOwn(allTools, name)) {
+      logger.warn(`Replacing the host tool ${name} with the built-in ${name} tool`, {tool: name});
+    }
+    allTools[name] = builtInTool;
   }
   if (askKinds.length === 0) {
     return allTools;
@@ -1389,6 +1454,7 @@ export const blocksPromptOf = (uiBlocks: UiBlocksOptions | undefined): string | 
     imageHosts: uiBlocks.imageHosts ?? [],
     richBlocks: uiBlocks.richBlocks !== false,
     stepperActions: callbackNames.stepperActions,
+    svg: uiBlocks.svg === true,
   });
 };
 
@@ -1786,6 +1852,7 @@ const assistantRows = ({
     mimeType: img.mimeType,
     type: "image" as const,
     url: img.url,
+    ...(img.gcsKey ? {gcsKey: img.gcsKey} : {}),
   }));
   return [
     {
@@ -1943,6 +2010,16 @@ const runRegisteredTurn = async ({
     return;
   }
 
+  // Image-output models (e.g. gemini-2.5-flash-image, Nano Banana) don't support tool calling
+  const modelId = aiService.modelId;
+  const supportsTools = !isImageOutputModel(modelId);
+  // Resolved before the turn starts so an unknown `/name` is a 400 that saves nothing.
+  const turnSkills = await resolveTurnSkills({
+    isEnabled: options.skills === true,
+    prompt: body.prompt,
+    supportsTools,
+    userId,
+  });
   // Send now: stop the reply this conversation is still streaming, and wait until it has saved
   // its partial text, so this turn's history includes it and its rows land after it.
   if (body.interrupt === true) {
@@ -1969,11 +2046,18 @@ const runRegisteredTurn = async ({
   const registryPrompt = promptName ? undefined : await loadRegistrySystemPrompt(options);
   let effectiveSystemPrompt = await buildSystemPrompt({
     history,
+    options,
     projectId,
     registryPrompt: registryPrompt?.body,
+    req,
     systemPrompt,
     userId,
   });
+  if (turnSkills.systemPrompt) {
+    effectiveSystemPrompt = effectiveSystemPrompt
+      ? `${effectiveSystemPrompt}\n\n${turnSkills.systemPrompt}`
+      : turnSkills.systemPrompt;
+  }
   // Minted up front so the assistant row carries it and feedback on the reply can find the trace.
   const traceId = getObservabilityApp() ? createTraceId() : undefined;
   const resolvedObservability = await aiService.resolveGenerateObservability({
@@ -1993,47 +2077,6 @@ const runRegisteredTurn = async ({
     : resolvedObservability;
   effectiveSystemPrompt = observability.systemPrompt;
 
-  // Some models (e.g. gemini-2.5-flash-image) don't support tool calling
-  const modelId = aiService.modelId;
-  const supportsTools = !modelId?.includes("image");
-  const offeredAskKinds = supportsTools ? askKindsForSurface({kinds: askKinds, surface}) : [];
-  const allTools = await collectTools({
-    askKinds: offeredAskKinds,
-    options,
-    req,
-    supportsTools,
-    surface,
-  });
-  const uiBlocks = resolveUiBlocks(options.uiBlocks);
-  const callbackNames = blockCallbackNames(uiBlocks);
-  const system = withTurnSystemPrompt({
-    askKinds: offeredAskKinds,
-    blocksPrompt: uiBlocks
-      ? uiBlocksSystemPrompt({
-          allowHtml: uiBlocks.html === true,
-          checklistActions: callbackNames.checklistActions,
-          hostActions: callbackNames.hostActions ?? [],
-          imageHosts: uiBlocks.imageHosts ?? [],
-          richBlocks: uiBlocks.richBlocks !== false,
-          stepperActions: callbackNames.stepperActions,
-        })
-      : undefined,
-    surface,
-    systemPrompt: effectiveSystemPrompt,
-  });
-
-  // Rows saved after the answer mean the turn moved on, so a failure keeps the answer.
-  let answeredRowCount = 0;
-  if (answer) {
-    const resolved = await resolvePendingAsk({history, ...answer});
-    if (!resolved) {
-      throw staleAskError(answer.toolCallId);
-    }
-    history = resolved;
-    answeredRowCount = resolved.prompts.length;
-  }
-
-  const startTime = DateTime.now().toMillis();
   const record: TurnRecord = {
     askCalls: [],
     fullResponse: "",
@@ -2052,6 +2095,62 @@ const runRegisteredTurn = async ({
     },
     open: sink.open,
   };
+  const generateImageTool = supportsTools
+    ? createGenerateImageTool({
+        fileStorageService: options.fileStorageService,
+        imageGeneration: options.imageGeneration,
+        onImage: ({displayUrl, ...image}) => {
+          record.generatedImages.push(image);
+          outputSink.emit({image: {mimeType: image.mimeType, url: displayUrl}});
+        },
+        req,
+        userId,
+      })
+    : undefined;
+  const builtInTools = generateImageTool
+    ? {...turnSkills.tools, [GENERATE_IMAGE_TOOL_NAME]: generateImageTool}
+    : turnSkills.tools;
+
+  const offeredAskKinds = supportsTools ? askKindsForSurface({kinds: askKinds, surface}) : [];
+  const allTools = await collectTools({
+    askKinds: offeredAskKinds,
+    builtInTools,
+    options,
+    req,
+    supportsTools,
+    surface,
+  });
+  const uiBlocks = resolveUiBlocks(options.uiBlocks);
+  const callbackNames = blockCallbackNames(uiBlocks);
+  const system = withTurnSystemPrompt({
+    askKinds: offeredAskKinds,
+    blocksPrompt: uiBlocks
+      ? uiBlocksSystemPrompt({
+          allowHtml: uiBlocks.html === true,
+          checklistActions: callbackNames.checklistActions,
+          hostActions: callbackNames.hostActions ?? [],
+          imageHosts: uiBlocks.imageHosts ?? [],
+          richBlocks: uiBlocks.richBlocks !== false,
+          stepperActions: callbackNames.stepperActions,
+          svg: uiBlocks.svg === true,
+        })
+      : undefined,
+    surface,
+    systemPrompt: effectiveSystemPrompt,
+  });
+
+  // Rows saved after the answer mean the turn moved on, so a failure keeps the answer.
+  let answeredRowCount = 0;
+  const startTime = DateTime.now().toMillis();
+  if (answer) {
+    const resolved = await resolvePendingAsk({history, ...answer});
+    if (!resolved) {
+      throw staleAskError(answer.toolCallId);
+    }
+    history = resolved;
+    answeredRowCount = resolved.prompts.length;
+  }
+
   let isSaved = false;
   let historyIsNew = isNewHistory;
   const saveRows = async (rows: GptHistoryPrompt[]): Promise<number> => {
@@ -2244,14 +2343,21 @@ const runRegisteredTurn = async ({
     try {
       if (isSaved) {
         const partial = record.streamingText;
+        // Images the tool already sent stay with the reply, as the client showed them.
+        const [imageRow] = assistantRows({
+          fullResponse: "",
+          generatedImages: record.generatedImages,
+          modelId: aiService.modelId,
+        });
         let isReplyOpen: boolean;
-        if (partial) {
+        if (partial || imageRow?.content) {
           const updated = await GptHistory.updateOne(
             {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
             {
               $set: {
                 "prompts.$.status": "error",
                 "prompts.$.text": partial,
+                ...(imageRow?.content ? {"prompts.$.content": imageRow.content} : {}),
                 updated: DateTime.now().toJSDate(),
               },
             }
@@ -2388,12 +2494,7 @@ const runRegisteredTurn = async ({
       abortSignal: abortController.signal,
       messages,
       model: aiService.model,
-      providerOptions: !supportsTools
-        ? {
-            google: {responseModalities: ["TEXT", "IMAGE"]},
-            vertex: {responseModalities: ["TEXT", "IMAGE"]},
-          }
-        : undefined,
+      providerOptions: supportsTools ? undefined : IMAGE_OUTPUT_PROVIDER_OPTIONS,
       stopWhen: allTools ? stepCountIs(maxSteps ?? 5) : stepCountIs(1),
       system: system ?? undefined,
       temperature: aiService.defaultTemperature,

@@ -202,6 +202,14 @@ export interface ImageBlock {
   type: "image";
 }
 
+/** An agent-drawn vector graphic: one `<svg>` element, rendered natively with no browser frame. */
+export interface SvgBlock {
+  alt: string;
+  id?: string;
+  svg: string;
+  type: "svg";
+}
+
 export interface DetailsBlock {
   id?: string;
   text: string;
@@ -343,6 +351,7 @@ export type LeafBlock =
   | HtmlBlock
   | CalloutBlock
   | ImageBlock
+  | SvgBlock
   | DetailsBlock
   | StepperBlock
   | ChecklistBlock
@@ -560,6 +569,15 @@ const imageSchema = z
   })
   .strict();
 
+const svgSchema = z
+  .object({
+    ...sharedBlockFields,
+    alt: imageAltSchema,
+    svg: z.string().min(1),
+    type: z.literal("svg"),
+  })
+  .strict();
+
 const galleryImageSchema = z
   .object({
     alt: visibleText(BLOCK_LIMITS.galleryAltMaxLength),
@@ -697,6 +715,7 @@ const blockSchema: z.ZodType<Block> = z.lazy(() =>
     htmlSchema,
     calloutSchema,
     imageSchema,
+    svgSchema,
     detailsSchema,
     stepperSchema,
     checklistSchema,

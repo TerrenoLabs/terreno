@@ -421,6 +421,45 @@ export interface UiBlocksOptions {
    * render them yet. Validation accepts the rich blocks either way.
    */
   richBlocks?: boolean;
+  /**
+   * Default `false`. `true` offers the `svg` block in the prompt. Turn it on once every client
+   * renders `svg` (`@terreno/ui` with `SvgFrame`); validation accepts `svg` either way.
+   */
+  svg?: boolean;
+}
+
+/**
+ * An app-wide default system prompt: a string, or a function of the request that returns one.
+ * The result is trimmed; empty or `undefined` adds nothing.
+ */
+export type DefaultSystemPrompt =
+  | string
+  | ((args: {req: import("express").Request}) => string | undefined | Promise<string | undefined>);
+
+/** The style text added before every generated image prompt, or a function of the request. */
+export type ImageStylePrompt =
+  | string
+  | ((args: {req: import("express").Request}) => string | undefined | Promise<string | undefined>);
+
+/** Settings for the built-in `generate_image` chat tool. */
+export interface ImageGenerationOptions {
+  /**
+   * The image model for this request. Called once per tool-capable turn with the request and
+   * `modelId`; returning `undefined` leaves the tool out of that turn.
+   */
+  model: (args: {
+    modelId: string;
+    req: import("express").Request;
+  }) => import("ai").LanguageModel | undefined;
+  /** The image model's id, such as `gemini-3-pro-image`. */
+  modelId: string;
+  /**
+   * Put before the prompt with a blank line between them. Empty adds nothing. A function that
+   * throws is logged and the image is generated from the prompt alone.
+   */
+  stylePrompt?: ImageStylePrompt;
+  /** How many `generate_image` calls one turn may make, failed ones included. Defaults to 4. */
+  maxCallsPerTurn?: number;
 }
 
 export interface GptRouteOptions {
@@ -483,9 +522,26 @@ export interface GptRouteOptions {
    */
   uiBlocks?: boolean | UiBlocksOptions;
   /**
-   * Observability prompt registry name used as the default system prompt (prepended to the
-   * request's system prompt). The trace records the version. Skipped when no registry is registered, the
-   * label has no version, or an admin request selects `promptName`.
+   * App-wide default system prompt, put first in every chat turn's system prompt (before the
+   * registry prompt, project context, and the request's `systemPrompt`). An admin `promptName`
+   * override replaces it. A function that throws is logged and the turn continues without it.
+   */
+  defaultSystemPrompt?: DefaultSystemPrompt;
+  /**
+   * Offers the user's enabled skills in tool-capable chat turns: a `## Skills` catalog in the
+   * system prompt (globals first, at most 50), the built-in `load_skill` tool, and leading `/name`
+   * tokens that add `## Active skill: <name>` sections. Off by default.
+   */
+  skills?: boolean;
+  /**
+   * Adds the built-in `generate_image` tool to tool-capable chat turns. Each call makes one image,
+   * emits an SSE `{image}` event, and saves it on the assistant reply. Off by default.
+   */
+  imageGeneration?: ImageGenerationOptions;
+  /**
+   * Observability prompt registry name used as a system prompt layer, prepended after
+   * `defaultSystemPrompt`. The trace records the version. Skipped when no registry is registered,
+   * the label has no version, or an admin request selects `promptName`.
    */
   systemPromptName?: string;
   /** Registry label read for `systemPromptName`. Defaults to `production`. */

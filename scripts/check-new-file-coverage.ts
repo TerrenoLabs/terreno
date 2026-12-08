@@ -26,8 +26,11 @@ const EXCLUDED_SOURCE_PATTERN =
  * Playwright e2e; submit logic lives in `lib/authRecoveryActions.ts`. Ordinary
  * modules under `app/` stay gated.
  */
-/** Scaffold templates are copied into generated apps as text, never executed here. */
-const TEMPLATE_FILE_PATTERN = /\.template\.(?:ts|tsx)$/;
+/**
+ * Scaffold templates are copied into generated apps as text, never executed here. Their
+ * tests run inside a generated app (scripts/ci/check-bootstrap-app.sh), not in package LCOV.
+ */
+const TEMPLATE_FILE_PATTERN = /\.template\.(?:ts|tsx)$|^create-terreno-app\/template\//;
 
 const EXPO_ROUTER_ENTRY_PATTERN =
   /(?:^|\/)app\/(?:.*\/)?(?:index|_layout|create|\+[^/]+|\[[^/]+\]|forgotPassword|resetPassword|verifyEmail)\.tsx$/;

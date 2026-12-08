@@ -17,10 +17,12 @@ const CHAT_DEMO_HELLO = "Hello from the demo model.";
 const CHAT_DEMO_TODO_REPLY = "Your todo stats are ready.";
 const TODO_STATS_TOOL = "todoStats";
 const ASK_CHOICE_TOOL = "ask_choice";
-/** How long a "slow" reply holds open after its first words. */
-const SLOW_HOLD_MS = 4000;
-const SLOW_FIRST_WORDS = "Thinking";
-const SLOW_TAIL = "... done thinking.";
+/** The pause between the chunks of a "slow" reply; six chunks take about 5 s. */
+const SLOW_CHUNK_GAP_MS = 1000;
+/** A "slow" reply streams these chunks one at a time, so a client can show it part-written. */
+const SLOW_CHUNKS = ["Writing slowly:", " one,", " two,", " three,", " four,", " done."];
+/** The whole text of a "slow" reply. */
+export const CHAT_DEMO_SLOW_REPLY = SLOW_CHUNKS.join("");
 
 const CHOICE_INPUT = {
   options: [
@@ -177,21 +179,22 @@ const stream = async (options: DemoCallOptions): Promise<DemoStreamResult> => {
       }),
     };
   }
-  const first = step.kind === "slow" ? SLOW_FIRST_WORDS : step.text;
+  const chunks = step.kind === "slow" ? SLOW_CHUNKS : [step.text];
   return {
     stream: new ReadableStream<DemoStreamPart>({
       async start(controller) {
         controller.enqueue({type: "stream-start", warnings: []});
         controller.enqueue({id: "demo-text", type: "text-start"});
-        controller.enqueue({delta: first, id: "demo-text", type: "text-delta"});
-        if (step.kind === "slow") {
-          try {
-            await wait(SLOW_HOLD_MS, options.abortSignal);
-          } catch (error: unknown) {
-            controller.error(error);
-            return;
+        for (const [index, delta] of chunks.entries()) {
+          if (index > 0) {
+            try {
+              await wait(SLOW_CHUNK_GAP_MS, options.abortSignal);
+            } catch (error: unknown) {
+              controller.error(error);
+              return;
+            }
           }
-          controller.enqueue({delta: SLOW_TAIL, id: "demo-text", type: "text-delta"});
+          controller.enqueue({delta, id: "demo-text", type: "text-delta"});
         }
         controller.enqueue({id: "demo-text", type: "text-end"});
         controller.enqueue({finishReason: "stop", type: "finish", usage});
@@ -203,7 +206,7 @@ const stream = async (options: DemoCallOptions): Promise<DemoStreamResult> => {
 
 /**
  * A deterministic, local chat `LanguageModel` for dev and e2e runs (`CHAT_DEMO_MODEL=true`).
- * By prompt: "slow" streams a few words and holds about 4 s (until aborted); "todos" calls the
+ * By prompt: "slow" streams `CHAT_DEMO_SLOW_REPLY` in six chunks about 1 s apart (until aborted); "todos" calls the
  * `todoStats` tool when offered, then answers; "choose" asks a choice question when `ask_choice`
  * is offered; anything else gets a fixed hello. Never calls a network.
  */

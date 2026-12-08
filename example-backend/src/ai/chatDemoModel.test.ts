@@ -2,7 +2,7 @@ import {describe, expect, it} from "bun:test";
 import {generateText, streamText, tool} from "ai";
 import {z} from "zod";
 
-import {CHAT_DEMO_MODEL, createChatDemoModel} from "./chatDemoModel";
+import {CHAT_DEMO_MODEL, CHAT_DEMO_SLOW_REPLY, createChatDemoModel} from "./chatDemoModel";
 
 const todoStats = tool({
   description: "Count todos",
@@ -52,7 +52,19 @@ describe("chat demo model", () => {
     expect(result.steps[0].toolCalls).toEqual([]);
   });
 
-  it("holds a slow reply open after its first words (about 4 s) until aborted", async () => {
+  it("streams a slow reply as visible text in several chunks over seconds", async () => {
+    const started = Date.now();
+    const streamed = streamText({model: createChatDemoModel(), prompt: "Write something slow"});
+    const chunks: string[] = [];
+    for await (const delta of streamed.textStream) {
+      chunks.push(delta);
+    }
+    expect(chunks.length).toBeGreaterThanOrEqual(5);
+    expect(chunks.join("")).toBe(CHAT_DEMO_SLOW_REPLY);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(4000);
+  }, 10_000);
+
+  it("holds a slow reply open after its first words until aborted", async () => {
     const controller = new AbortController();
     const streamed = streamText({
       abortSignal: controller.signal,

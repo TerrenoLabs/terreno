@@ -1334,13 +1334,15 @@ const ChatMessageRow = memo(
             Stopped
           </Text>
         ) : null}
-        <AssistantActions
-          handleCopyMessage={handleCopyMessage}
-          index={sourceIndex}
-          message={message}
-          onRateComment={onRateComment}
-          onRateFeedback={onRateFeedback}
-        />
+        {isLive ? null : (
+          <AssistantActions
+            handleCopyMessage={handleCopyMessage}
+            index={sourceIndex}
+            message={message}
+            onRateComment={onRateComment}
+            onRateFeedback={onRateFeedback}
+          />
+        )}
       </>
     );
     if (isUser) {
@@ -1434,9 +1436,10 @@ const MessageList = memo(
     });
 
     // The live reply stays partial after an ask is appended, so a draft document does not
-    // validate as a finished message while the turn is still streaming.
+    // validate as a finished message while the turn is still streaming, and its copy and
+    // rating controls wait until it finishes.
     const liveAssistantIndex = ((): number => {
-      if (!uiBlocks || !isStreaming) {
+      if (!isStreaming) {
         return -1;
       }
       for (let index = currentMessages.length - 1; index >= 0; index -= 1) {

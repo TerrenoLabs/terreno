@@ -9,13 +9,14 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
 import {pollUntil, useReplicaSetConnection} from "../tests/harnessTestHelpers";
+import {CHAT_DEMO_SLOW_REPLY} from "./chatDemoModel";
 
 setDefaultTimeout(240_000);
 
 const EXAMPLE_BACKEND_DIR = path.resolve(import.meta.dir, "../..");
 const LEASE_SECONDS = 3;
 const ORIGIN = "http://localhost:8082";
-const FULL_REPLY = "Thinking... done thinking.";
+const FULL_REPLY = CHAT_DEMO_SLOW_REPLY;
 
 interface Backend {
   child: Subprocess;

@@ -11,11 +11,15 @@ import {clearTodosAs, createTodoAs} from "./helpers/todosApi";
  * - any prompt: "Hello from the demo model."
  * - mentions "todos": calls the todoStats tool, then "Your todo stats are ready."
  * - mentions "choose": asks a choice question (buttons); after an answer, replies.
- * - mentions "slow": streams "Thinking" then holds about 4 s before replying, unless stopped.
+ * - mentions "slow": streams "Writing slowly: one, two, three, four, done." in six chunks about
+ *   1 s apart, unless stopped.
  */
 const HELLO = "Hello from the demo model.";
 // The markdown renderer turns the three dots into an ellipsis character.
-const SLOW_REPLY = /Thinking(\.\.\.|…) done thinking\./;
+const SLOW_REPLY = "Writing slowly: one, two, three, four, done.";
+const SLOW_REPLY_START = "Writing slowly:";
+// Only the finished slow reply holds its last chunk.
+const SLOW_REPLY_END = "done.";
 
 test.describe("AI chat on the durable engine", () => {
   test.beforeEach(async ({page, consoleGuard}) => {
@@ -33,12 +37,14 @@ test.describe("AI chat on the durable engine", () => {
     await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Queue");
   };
 
-  // The slow reply's partial text, shown while the reply is still streaming: "Thinking" is on
-  // screen, its ending is not, and the reply is still in flight.
+  // The live reply: the last assistant row, which renders as a block document.
+  const replyOf = (page: Page) => page.locator('[data-testid^="gpt-blocks-"]').last();
+
+  // The slow reply part-written: its start is on screen, its last chunk is not, and the reply is
+  // still in flight.
   const expectPartialSlowReply = async (page: Page): Promise<void> => {
-    const reply = page.locator('[data-testid^="gpt-blocks-"]').last();
-    await expect(reply).toContainText("Thinking");
-    await expect(reply).not.toContainText("done thinking");
+    await expect(replyOf(page)).toContainText(SLOW_REPLY_START);
+    await expect(replyOf(page)).not.toContainText(SLOW_REPLY_END);
     await expectReplyInFlight(page);
   };
 
@@ -185,15 +191,15 @@ test.describe("AI chat on the durable engine", () => {
     await resumed;
 
     // The same reply finishes, once: no second copy of the text and no stopped or error row.
-    await expect(page.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});
-    await expect(page.getByText(SLOW_REPLY)).toHaveCount(1);
+    await expect(page.getByText(SLOW_REPLY, {exact: true})).toBeVisible({timeout: 30_000});
+    await expect(page.getByText(SLOW_REPLY, {exact: true})).toHaveCount(1);
     await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(0);
     await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
   });
 
   test("two browsers see the same chat", async ({browser, page}) => {
     // A second browser, signed in as the same user, is open before the reply starts: logging
-    // in takes longer than the slow reply's hold.
+    // in takes longer than the slow reply takes to stream.
     const secondContext = await browser.newContext();
     try {
       const second = await secondContext.newPage();
@@ -210,14 +216,31 @@ test.describe("AI chat on the durable engine", () => {
       expect(chatTestId).toBeTruthy();
 
       await second.getByTestId(chatTestId as string).click();
-      // The second browser joins mid-reply and shows the same streaming text.
-      await expectPartialSlowReply(second);
+      // The second browser joins mid-reply: both browsers show the same part-written reply
+      // while it is still streaming (its last chunk not yet on either screen).
+      let sharedPartial = "";
+      await expect
+        .poll(async () => {
+          const [first, other] = await Promise.all([
+            replyOf(page).innerText(),
+            replyOf(second).innerText(),
+          ]);
+          const isShared =
+            first.trim() !== "" && first === other && !first.includes(SLOW_REPLY_END);
+          sharedPartial = isShared ? first.trim() : "";
+          return sharedPartial;
+        })
+        .toContain(SLOW_REPLY_START);
+      await expectReplyInFlight(second);
+      await expectReplyInFlight(page);
       await second.screenshot({path: test.info().outputPath("second-browser-mid-stream.png")});
+      expect(sharedPartial).not.toBe(SLOW_REPLY);
+      expect(SLOW_REPLY.startsWith(sharedPartial)).toBe(true);
 
-      await expect(second.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});
-      await expect(page.getByText(SLOW_REPLY)).toBeVisible({timeout: 30_000});
-      await expect(second.getByText(SLOW_REPLY)).toHaveCount(1);
-      await expect(page.getByText(SLOW_REPLY)).toHaveCount(1);
+      await expect(second.getByText(SLOW_REPLY, {exact: true})).toBeVisible({timeout: 30_000});
+      await expect(page.getByText(SLOW_REPLY, {exact: true})).toBeVisible({timeout: 30_000});
+      await expect(second.getByText(SLOW_REPLY, {exact: true})).toHaveCount(1);
+      await expect(page.getByText(SLOW_REPLY, {exact: true})).toHaveCount(1);
     } finally {
       await secondContext.close();
     }

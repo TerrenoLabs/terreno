@@ -1864,6 +1864,50 @@ blocks:
     });
   });
 
+  it("hides copy and rating controls under a reply until it finishes", () => {
+    const messages: GPTChatMessage[] = [
+      {content: "Hi", role: "user"},
+      {content: "Writing slowly: one,", id: "m1", role: "assistant"},
+    ];
+    for (const uiBlocks of [false, true]) {
+      const streaming = renderChat({
+        currentMessages: messages,
+        isStreaming: true,
+        onRateFeedback: () => {},
+        uiBlocks,
+      });
+      assert.isNull(streaming.queryByTestId("gpt-message-actions-1"), `uiBlocks=${uiBlocks}`);
+      assert.isNull(streaming.queryByTestId("gpt-copy-msg-1"));
+      assert.isNull(streaming.queryByTestId("gpt-rate-up-1"));
+      streaming.unmount();
+
+      const finished = renderChat({
+        currentMessages: messages,
+        onRateFeedback: () => {},
+        uiBlocks,
+      });
+      assert.isOk(finished.getByTestId("gpt-copy-msg-1"));
+      assert.isOk(finished.getByTestId("gpt-rate-up-1"));
+      assert.isOk(finished.getByTestId("gpt-rate-down-1"));
+      finished.unmount();
+    }
+  });
+
+  it("keeps the controls of earlier replies while a later reply streams", () => {
+    const {getByTestId, queryByTestId} = renderChat({
+      currentMessages: [
+        {content: "Hi", role: "user"},
+        {content: "Hello", role: "assistant"},
+        {content: "More", role: "user"},
+        {content: "Writing", role: "assistant"},
+      ],
+      isStreaming: true,
+      onRateFeedback: () => {},
+    });
+    assert.isOk(getByTestId("gpt-rate-up-1"));
+    assert.isNull(queryByTestId("gpt-rate-up-3"));
+  });
+
   it("shows a plain-text reply as it streams, not a spinner", async () => {
     const {findByText, queryByTestId} = renderChat({
       currentMessages: [

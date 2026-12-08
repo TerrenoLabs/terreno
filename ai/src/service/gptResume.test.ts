@@ -661,9 +661,10 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     const originalFind = events.find;
     const finishLogged = async (): Promise<boolean> =>
       Boolean(
-        await originalFind
-          .call(events, {streamId: conversationId, type: HARNESS_EVENT_TYPES.turnFinished})
-          .countDocuments()
+        await events.countDocuments({
+          streamId: conversationId,
+          type: HARNESS_EVENT_TYPES.turnFinished,
+        })
       );
     let replaysAfterFinish = 0;
     events.find = function (this: unknown, ...args: unknown[]) {

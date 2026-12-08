@@ -84,6 +84,12 @@ export interface GptConversationSendInput {
   prompt: string;
 }
 
+export interface GptConversationDetachedSendInput {
+  attachments?: Array<Record<string, unknown>>;
+  historyId?: string;
+  prompt: string;
+}
+
 export interface UseGptConversationResult {
   abort: (options?: {scope?: "all" | "foreground"}) => Promise<void>;
   answerAsk: (response: GptConversationAskResponse) => Promise<void>;
@@ -99,10 +105,32 @@ export interface UseGptConversationResult {
     initial?: {messages: GptConversationMessage[]; pendingAsk?: GptConversationView["pendingAsk"]}
   ) => void;
   send: (input: GptConversationSendInput) => Promise<void>;
+  /**
+   * Sends a prompt to a chat other than the one on screen, such as the chat the user typed it in
+   * before switching. Retries a send cut before any response under the same request id, rejects
+   * with a `GptConversationError` when the server refuses it, and leaves the view alone. Without
+   * `historyId` it starts a new chat.
+   */
+  sendDetached: (input: GptConversationDetachedSendInput) => Promise<void>;
   view: GptConversationView | undefined;
 }
 
 class NoRetryError extends GptConversationError {}
+
+/** The error a refused request carries: its status, and the title and body the server sent. */
+const failureOf = async (
+  response: Response
+): Promise<{body: unknown; message: string; status: number}> => {
+  let message = `Request failed (${response.status})`;
+  let body: unknown;
+  try {
+    body = await response.json();
+    message = (body as {title?: string}).title ?? message;
+  } catch {
+    // keep the status text
+  }
+  return {body, message, status: response.status};
+};
 
 const emptyView = (historyId?: string): GptConversationView => ({
   historyId,
@@ -853,15 +881,7 @@ export const useGptConversation = (
               // Nothing is in flight to resume.
               return;
             }
-            let title = `Request failed (${response.status})`;
-            let parsed: unknown;
-            try {
-              parsed = await response.json();
-              title = (parsed as {title?: string}).title ?? title;
-            } catch {
-              // keep the status text
-            }
-            const failure = {body: parsed, message: title, status: response.status};
+            const failure = await failureOf(response);
             if (response.status < 500) {
               throw new NoRetryError(failure);
             }
@@ -1054,6 +1074,42 @@ export const useGptConversation = (
     [postPrompt, run]
   );
 
+  const sendDetached = useCallback(
+    async ({
+      attachments,
+      historyId: target,
+      prompt,
+    }: GptConversationDetachedSendInput): Promise<void> => {
+      const request = postPrompt({
+        historyId: target ?? generateObjectId(),
+        prompt,
+        ...(attachments ? {attachments} : {}),
+      });
+      // Not tied to this chat's stream: a chat switch or Send now here does not cancel it.
+      const signal = new AbortController().signal;
+      for (let attempt = 0; ; attempt += 1) {
+        let response: Response;
+        try {
+          response = await request(signal, noop);
+        } catch (sendError) {
+          // Cut before any response: send it again; the request id keeps it to one prompt.
+          if (attempt + 1 >= MAX_RECONNECTS) {
+            throw sendError;
+          }
+          await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
+          continue;
+        }
+        if (!response.ok) {
+          throw new GptConversationError(await failureOf(response));
+        }
+        // The server owns the turn now; its reply belongs to the other chat.
+        await response.body?.cancel().catch(noop);
+        return;
+      }
+    },
+    [postPrompt]
+  );
+
   const answerAsk = useCallback(
     async (response: GptConversationAskResponse): Promise<void> => {
       const {toolCallId, ...answer} = response;
@@ -1126,5 +1182,5 @@ export const useGptConversation = (
     [baseUrl, buildHeaders]
   );
 
-  return {abort, answerAsk, error, isStreaming, reconnect, reset, send, view};
+  return {abort, answerAsk, error, isStreaming, reconnect, reset, send, sendDetached, view};
 };

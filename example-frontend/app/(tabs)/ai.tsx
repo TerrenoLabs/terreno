@@ -215,6 +215,7 @@ const AiScreen: React.FC = () => {
     reconnect: reconnectConversation,
     reset: resetConversation,
     send: sendConversation,
+    sendDetached: sendDetachedConversation,
     view: conversationView,
   } = conversation;
   openHistoryIdRef.current = conversationView?.historyId ?? currentHistoryId;
@@ -649,30 +650,6 @@ const AiScreen: React.FC = () => {
   }, [conversationView?.historyId, currentHistoryId]);
 
   /**
-   * Sends a prompt to a chat the user has left: the server saves and answers it in that chat, and
-   * nothing of it reaches the chat on screen.
-   */
-  const sendDetachedPrompt = useCallback(
-    async (body: Record<string, unknown>): Promise<void> => {
-      try {
-        const response = await fetch(`${baseUrl}/gpt/prompt`, {
-          body: JSON.stringify({model: selectedModel, ...body}),
-          headers: {
-            ...(await sessionAuthHeaders()),
-            ...(geminiApiKey ? {"x-ai-api-key": geminiApiKey} : {}),
-            "Content-Type": "application/json",
-          },
-          method: "POST",
-        });
-        await response.body?.cancel();
-      } catch (error) {
-        console.warn("Could not send the prompt to the chat it was typed in:", error);
-      }
-    },
-    [geminiApiKey, selectedModel]
-  );
-
-  /**
    * Sends a prompt turn. `interrupt` asks the server to stop the reply still streaming. A prompt
    * waits for the one before it to go out, so a Send now pressed while that one still prepares
    * its attachments reaches the server after it and stops it.
@@ -729,11 +706,12 @@ const AiScreen: React.FC = () => {
             console.info("Send now dropped: the chat it was pressed in is no longer open.");
             return;
           }
-          await sendDetachedPrompt({
-            attachments: attachmentsBody,
-            ...(historyId ? {historyId} : {}),
-            prompt,
-          });
+          // The server saves and answers it in that chat; nothing of it reaches this one.
+          try {
+            await sendDetachedConversation({attachments: attachmentsBody, historyId, prompt});
+          } catch (error) {
+            console.warn("Could not send the prompt to the chat it was typed in:", error);
+          }
           return;
         }
         const sending = sendConversation({attachments: attachmentsBody, interrupt, prompt});
@@ -744,7 +722,7 @@ const AiScreen: React.FC = () => {
         markHandedOff();
       }
     },
-    [attachments, currentSelection, fileUploadsEnabled, sendConversation, sendDetachedPrompt]
+    [attachments, currentSelection, fileUploadsEnabled, sendConversation, sendDetachedConversation]
   );
 
   const handleSubmit = useCallback(

@@ -1106,6 +1106,68 @@ describe("useGptConversation", () => {
     expect(failure.body).toMatchObject({fields: [{path: "a"}]});
   });
 
+  it("sendDetached sends to another chat with one request id across a retry, off screen", async () => {
+    const reply = fixedStream([frame({text: "Elsewhere"}), frame({done: true})]);
+    responses.push(lostRequest(), reply);
+    const {result} = renderHook(() =>
+      useGptConversation({
+        authProvider,
+        baseUrl: BASE_URL,
+        body: {model: "m1"},
+        headers: {"x-ai-api-key": "key-1"},
+        historyId: "h1",
+      })
+    );
+
+    await act(async () => {
+      await result.current.sendDetached({
+        attachments: [{type: "image", url: "data:image/png;base64,AA"}],
+        historyId: "h9",
+        prompt: "for the other chat",
+      });
+    });
+
+    expect(calls.map((call) => [call.method, call.url])).toEqual([
+      ["POST", `${BASE_URL}/gpt/prompt`],
+      ["POST", `${BASE_URL}/gpt/prompt`],
+    ]);
+    expect(calls[0].headers["x-request-id"]).toBeTruthy();
+    expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+    expect(calls[0].headers["x-ai-api-key"]).toBe("key-1");
+    expect(calls[0].headers.authorization).toBe("Bearer tok-1");
+    expect(calls[1].body).toEqual({
+      attachments: [{type: "image", url: "data:image/png;base64,AA"}],
+      historyId: "h9",
+      model: "m1",
+      prompt: "for the other chat",
+    });
+    // The reply is the other chat's: this chat's view and stream stay as they were.
+    expect(reply.handle?.isCancelled()).toBe(true);
+    expect(result.current.view).toBeUndefined();
+    expect(result.current.isStreaming).toBe(false);
+    expect(result.current.error).toBeUndefined();
+  }, 8000);
+
+  it("sendDetached rejects with the status and body of a refused send", async () => {
+    responses.push(jsonResponse(403, {title: "Not authorized to access this history"}));
+    const {result} = renderConversation();
+
+    let failure: unknown;
+    await act(async () => {
+      try {
+        await result.current.sendDetached({historyId: "h9", prompt: "hi"});
+      } catch (caught) {
+        failure = caught;
+      }
+    });
+
+    expect(failure).toBeInstanceOf(GptConversationError);
+    expect((failure as GptConversationError).status).toBe(403);
+    expect((failure as GptConversationError).message).toBe("Not authorized to access this history");
+    expect(calls).toHaveLength(1);
+    expect(result.current.error).toBeUndefined();
+  });
+
   it("builds an ask, then resolves it with the answer this client sent", async () => {
     responses.push(
       fixedStream([

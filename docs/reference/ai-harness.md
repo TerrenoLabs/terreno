@@ -1427,13 +1427,16 @@ Result (`HarnessTurnResult`): `{finishReason: "stop" | "max-steps" | "client-too
 
 ### Model-input loaders
 
-`harness.addModelInputLoader({loadFile?, loadToolResult?})` resolves what the transcript only
+`harness.addModelInputLoader({loadFile?, loadToolResult?, storedToolResult?, providerOptions?})` resolves what the transcript only
 references, each time a turn builds a model request, on whichever instance runs it. Nothing a
 loader returns is stored. `loadFile({conversation, part, signal, turnTaskId})` returns the
 source of a stored `file` part for this request (a URL or the bytes), for example a fresh signed
 URL for a `gcsKey`. `loadToolResult` returns the model output of a tool result the running turn
 itself recorded; results of earlier turns are never offered, so files loaded for one turn are
-not sent again. Either returns `undefined` to keep the default. Register loaders before `start`,
+not sent again. `storedToolResult({conversation, part})` returns the model output of any turn's
+successful tool result when the request offers no tool whose `toModelOutput` describes it (the
+tool went away since the result was recorded); without it the stored output is sent as JSON.
+Each returns `undefined` to keep the default. Register loaders before `start`,
 on every instance; adding the same loader twice is a no-op. `addGptRoutes` registers one that
 signs owned uploads and loads the files of an accepted `files` ask answer.
 

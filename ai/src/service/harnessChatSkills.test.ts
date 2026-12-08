@@ -439,6 +439,27 @@ describe("durable /gpt/prompt: skills, generate_image and image models", () => {
       }
     });
 
+    it("sends a later turn an earlier image result as a reference when the tool is not offered", async () => {
+      // The host stops offering an image model after the first turn, so the tool goes away.
+      let isImageModelOffered = true;
+      const {agent, model} = await harnessChat({
+        options: imageOptions({
+          model: () => (isImageModelOffered ? (imageModel as unknown as LanguageModel) : undefined),
+        }),
+        steps: [imageCall("A fox"), textStep("Here it is"), textStep("A cat now")],
+      });
+      const first = await post(agent, {prompt: "Draw a fox"});
+      isImageModelOffered = false;
+      await post(agent, {historyId: historyIdOf(first), prompt: "Now a cat"});
+
+      const later = modelCall(model, model.doStream.mock.calls.length - 1);
+      expect(toolNamesOf(later)).not.toContain("generate_image");
+      const seen = JSON.stringify(toolOutputsOf(model));
+      expect(seen).toContain("images");
+      expect(seen).not.toContain("aGVsbG8=");
+      expect(seen).not.toContain("storedImage");
+    });
+
     it("passes the image model function the model id and the chat's user, without a request", async () => {
       const modelFn = mock((_args: Record<string, unknown>) => undefined);
       const {agent, model} = await harnessChat({

@@ -1,5 +1,6 @@
 import {logger} from "@terreno/api";
 import type {AskFileRef, AskResponse} from "@terreno/blocks";
+import type {JSONValue} from "ai";
 import type mongoose from "mongoose";
 
 import {FileAttachment} from "../models/fileAttachment";
@@ -13,7 +14,12 @@ import {
 import {askFilesModelOutput, decodeDataUrl, loadUpload, type ResolvedAskFile} from "./askFiles";
 import {askToolName} from "./asks";
 import {ownedUploadKeys} from "./chatTurn";
-import {IMAGE_OUTPUT_PROVIDER_OPTIONS, isImageOutputModel} from "./generateImageTool";
+import {
+  IMAGE_OUTPUT_PROVIDER_OPTIONS,
+  isImageOutputModel,
+  storedImageOf,
+  withoutStoredImage,
+} from "./generateImageTool";
 import {unloadedAskUploadsNote} from "./prompts";
 
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
@@ -184,5 +190,11 @@ export const createChatModelInputLoader = (options: GptRouteOptions): HarnessMod
   providerOptions: ({conversation, modelId}) =>
     conversation.agent?.name === GPT_CHAT_AGENT_NAME && isImageOutputModel(modelId)
       ? IMAGE_OUTPUT_PROVIDER_OPTIONS
+      : undefined,
+  // An image result is sent by its id even when generate_image is no longer offered, so the
+  // stored image (a data URL when nothing could store it) never reaches the model.
+  storedToolResult: ({part}) =>
+    storedImageOf(part.output)
+      ? {type: "json", value: (withoutStoredImage(part.output) ?? null) as JSONValue}
       : undefined,
 });

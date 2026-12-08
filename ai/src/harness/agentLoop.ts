@@ -255,10 +255,16 @@ const markUnansweredToolCallsAborted = async ({
 /** What the model-input loaders resolved for one request, by the stored part they replace. */
 export interface LoadedModelInputs {
   files: Map<HarnessFilePart, string | Uint8Array | URL>;
+  /** What the model sees of a stored tool result whose tool does not describe it this request. */
+  storedToolResults: Map<HarnessToolResultPart, ToolResultPart["output"]>;
   toolResults: Map<HarnessToolResultPart, ToolResultPart["output"]>;
 }
 
-export const NO_LOADED_INPUTS: LoadedModelInputs = {files: new Map(), toolResults: new Map()};
+export const NO_LOADED_INPUTS: LoadedModelInputs = {
+  files: new Map(),
+  storedToolResults: new Map(),
+  toolResults: new Map(),
+};
 
 /** The concrete media type of a `data:` URL, or undefined. */
 const dataUrlMediaType = (source: string): string | undefined => {
@@ -337,7 +343,11 @@ const loadModelInputs = async ({
   if (loaders.length === 0) {
     return NO_LOADED_INPUTS;
   }
-  const loaded: LoadedModelInputs = {files: new Map(), toolResults: new Map()};
+  const loaded: LoadedModelInputs = {
+    files: new Map(),
+    storedToolResults: new Map(),
+    toolResults: new Map(),
+  };
   const context = {conversation, signal, turnTaskId};
   for (const message of history) {
     const isThisTurn = Boolean(message.turnTaskId?.equals(turnTaskId));
@@ -348,7 +358,14 @@ const loadModelInputs = async ({
           if (source !== undefined) {
             loaded.files.set(part, source);
           }
-        } else if (
+        }
+        if (part.type === "tool-result" && loader.storedToolResult && !part.isError) {
+          const stored = loader.storedToolResult({conversation, part});
+          if (stored !== undefined && !loaded.storedToolResults.has(part)) {
+            loaded.storedToolResults.set(part, stored);
+          }
+        }
+        if (
           part.type === "tool-result" &&
           isThisTurn &&
           loader.loadToolResult &&
@@ -411,7 +428,8 @@ const toModelMessages = (
             output: part.isError
               ? {type: "error-text", value: String(part.output)}
               : (loaded.toolResults.get(part) ??
-                tools?.get(part.toolName)?.toModelOutput?.(part.output) ?? {
+                tools?.get(part.toolName)?.toModelOutput?.(part.output) ??
+                loaded.storedToolResults.get(part) ?? {
                   type: "json",
                   value: (part.output ?? null) as JSONValue,
                 }),

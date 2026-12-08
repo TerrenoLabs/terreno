@@ -47,6 +47,7 @@ describe("userMessageOf", () => {
     const bytes = new Uint8Array([1, 2, 3]);
     const message = userMessageOf([{text: "look", type: "text"}, stored], {
       files: new Map([[stored, bytes]]),
+      storedToolResults: new Map(),
       toolResults: new Map(),
     });
     expect((message.content as Array<Record<string, unknown>>)[1]).toEqual({

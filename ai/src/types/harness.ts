@@ -1197,6 +1197,15 @@ export interface HarnessModelInputLoader {
   loadToolResult?: (
     context: HarnessModelInputContext & {part: HarnessToolResultPart}
   ) => Promise<ToolResultPart["output"] | undefined>;
+  /**
+   * The model output of a stored, successful tool result of any turn, used when the request does
+   * not offer a tool whose `toModelOutput` describes it (the tool went away since). Return
+   * undefined to send the stored output as JSON.
+   */
+  storedToolResult?: (context: {
+    conversation: HarnessConversationDocument;
+    part: HarnessToolResultPart;
+  }) => ToolResultPart["output"] | undefined;
 }
 
 export type HarnessTurnFinalizer = (

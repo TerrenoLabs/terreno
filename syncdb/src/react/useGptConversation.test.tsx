@@ -548,6 +548,71 @@ describe("useGptConversation", () => {
     expect(result.current.error).toBeUndefined();
   }, 8000);
 
+  it("resumes the reply the send started by its stream id", async () => {
+    const first = openStream();
+    responses.push(
+      first,
+      fixedStream([
+        frame({historyId: "h1", resumed: true, streamId: "s1"}),
+        frame({text: "Partial and the rest"}),
+        frame({done: true}),
+      ])
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "long"});
+    });
+    await act(async () => {
+      first.handle?.push(frame({historyId: "h1", started: true, streamId: "s1"}));
+      first.handle?.push(frame({text: "Partial"}));
+      first.handle?.close();
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+    expect(calls[1].url).toBe(`${BASE_URL}/gpt/histories/h1/stream?streamId=s1`);
+    expect(result.current.view?.messages.at(-1)).toMatchObject({
+      status: "complete",
+      text: "Partial and the rest",
+    });
+  }, 8000);
+
+  it("shows the saved reply when a legacy resume finds the reply already finished", async () => {
+    const first = openStream();
+    responses.push(
+      first,
+      // The reply finished during the backoff, so the resume has nothing to stream.
+      fixedStream([frame({historyId: "h1", resumed: true}), frame({done: true})]),
+      jsonResponse(200, {
+        data: {
+          prompts: [
+            {text: "long", type: "user"},
+            {status: "complete", text: "Partial and the rest", type: "assistant"},
+          ],
+        },
+      })
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "long"});
+    });
+    await act(async () => {
+      first.handle?.push(frame({text: "Partial"}));
+      first.handle?.close();
+    });
+
+    await waitFor(() => expect(calls).toHaveLength(3), {timeout: 4000});
+    expect(calls[2].url).toBe(`${BASE_URL}/gpt/histories/h1`);
+    await waitFor(() =>
+      expect(result.current.view?.messages.map((row) => [row.type, row.text, row.status])).toEqual([
+        ["user", "long", undefined],
+        ["assistant", "Partial and the rest", "complete"],
+      ])
+    );
+    expect(result.current.error).toBeUndefined();
+  }, 8000);
+
   it("gives up when every resume only repeats the same opening view", async () => {
     const view = frame({view: {historyId: "h1", messages: []}}, 5);
     responses.push(...Array.from({length: 7}, () => fixedStream([view])));

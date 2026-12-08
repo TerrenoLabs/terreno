@@ -212,7 +212,16 @@ const adoptSavedReply = (view: GptConversationView, streamId?: string): GptConve
 };
 
 /** The saved rows of a history as the view shows them, from `GET /gpt/histories/:id`. */
-const savedView = (historyId: string, body: unknown): GptConversationView | undefined => {
+const savedView = ({
+  body,
+  historyId,
+  streamId,
+}: {
+  body: unknown;
+  historyId: string;
+  /** When known, the reply must be this stream's, not another turn's. */
+  streamId?: string;
+}): GptConversationView | undefined => {
   const envelope = body as {data?: unknown} | null;
   const history = (
     envelope && typeof envelope === "object" && "data" in envelope ? envelope.data : body
@@ -223,6 +232,12 @@ const savedView = (historyId: string, body: unknown): GptConversationView | unde
   const messages = history.prompts as GptConversationMessage[];
   const lastUser = lastUserIndex(messages);
   if (lastUser === -1 || lastUser === messages.length - 1) {
+    return undefined;
+  }
+  if (
+    streamId !== undefined &&
+    !messages.some((row, index) => index > lastUser && row.streamId === streamId)
+  ) {
     return undefined;
   }
   return {
@@ -438,6 +453,12 @@ interface StreamState {
   seenItems: Set<string>;
   /** Set by a legacy resume opener: the next text frame holds the whole reply so far. */
   replaceNextText?: boolean;
+  /** True once an `{error}` frame ended the reply. */
+  sawError?: boolean;
+  /** True once the latest response sent any reply text. */
+  responseHadText: boolean;
+  /** The reply the run follows, from the server's `{started}` or `{resumed}` frame. */
+  streamId?: string;
   textLength: number;
 }
 
@@ -592,6 +613,12 @@ export const useGptConversation = (
           if (isNewEventId) {
             state.progressed = true;
           }
+          if (
+            (frame.started === true || frame.resumed === true) &&
+            typeof frame.streamId === "string"
+          ) {
+            state.streamId = frame.streamId;
+          }
           if (frame.resumed === true && !state.sawView) {
             // A legacy resume streams the reply from its start: the next text replaces the
             // reply so far, and a saved row of that reply is finished in place.
@@ -606,6 +633,9 @@ export const useGptConversation = (
               frame = {...frame, replace: true};
             }
             const textLength = (frame.text as string).length;
+            if (textLength > 0) {
+              state.responseHadText = true;
+            }
             const nextLength = isReplace ? textLength : state.textLength + textLength;
             // A resume that only repeats the reply so far made no progress.
             if (nextLength > state.textLength) {
@@ -664,6 +694,7 @@ export const useGptConversation = (
           if (typeof frame.error === "string") {
             // An error frame ends the reply; nothing follows it to resume.
             isDone = true;
+            state.sawError = true;
             setError(new GptConversationError({message: frame.error}));
             setView((prev) => (prev ? finalizeStreaming(prev, "complete") : prev));
             return;
@@ -714,7 +745,7 @@ export const useGptConversation = (
    * whose response was lost after the server already answered it. Returns whether it did.
    */
   const showSavedReply = useCallback(
-    async (historyId: string, signal: AbortSignal): Promise<boolean> => {
+    async (historyId: string, signal: AbortSignal, streamId?: string): Promise<boolean> => {
       try {
         const response = await fetch(`${baseUrl}/gpt/histories/${historyId}`, {
           headers: await buildHeaders(),
@@ -724,7 +755,7 @@ export const useGptConversation = (
         if (!response.ok) {
           return false;
         }
-        const saved = savedView(historyId, await response.json());
+        const saved = savedView({body: await response.json(), historyId, streamId});
         if (!saved) {
           return false;
         }
@@ -755,6 +786,7 @@ export const useGptConversation = (
       const isCurrent = (): boolean => runRef.current === runId && !controller.signal.aborted;
       const state: StreamState = {
         progressed: false,
+        responseHadText: false,
         sawReply: false,
         sawView: false,
         seenItems: new Set(),
@@ -769,6 +801,8 @@ export const useGptConversation = (
       let isUnconfirmed = false;
       // The next attempt sends the request again instead of resuming the history stream.
       let shouldResend = false;
+      // The response being read resumes the history stream (it is not the request's own).
+      let isResumeResponse = false;
       try {
         let response: Response;
         let markIssued: () => void = () => {};
@@ -829,6 +863,7 @@ export const useGptConversation = (
             throw new GptConversationError(failure);
           }
           state.progressed = false;
+          state.responseHadText = false;
           try {
             isDone = await consume(response, controller.signal, state);
           } catch (readError) {
@@ -859,6 +894,21 @@ export const useGptConversation = (
             }
             shouldResend = true;
           }
+          if (
+            isDone &&
+            isResumeResponse &&
+            !state.sawView &&
+            !state.responseHadText &&
+            !state.sawError
+          ) {
+            // A legacy resume of a reply that finished during the backoff streams no text: show
+            // the saved reply instead of the part this run had read.
+            const id = historyIdRef.current;
+            if (id) {
+              await showSavedReply(id, controller.signal, state.streamId);
+            }
+            return;
+          }
           if (isDone) {
             return;
           }
@@ -882,13 +932,19 @@ export const useGptConversation = (
             try {
               if (shouldResend) {
                 shouldResend = false;
+                isResumeResponse = false;
                 response = await start(controller.signal, noop);
               } else {
+                isResumeResponse = true;
                 const extra: Record<string, string> = {};
                 if (state.lastEventId !== undefined) {
                   extra["Last-Event-ID"] = state.lastEventId;
                 }
-                response = await fetch(`${baseUrl}/gpt/histories/${id}/stream`, {
+                // Follow the reply this run started, not whichever turn is latest.
+                const query = state.streamId
+                  ? `?streamId=${encodeURIComponent(state.streamId)}`
+                  : "";
+                response = await fetch(`${baseUrl}/gpt/histories/${id}/stream${query}`, {
                   headers: await buildHeaders(extra),
                   method: "GET",
                   signal: controller.signal,
@@ -897,6 +953,7 @@ export const useGptConversation = (
                   // The history does not exist, so the server never received the send: send it
                   // again. It carries the same request id, so a send still on its way is not
                   // saved twice.
+                  isResumeResponse = false;
                   response = await start(controller.signal, noop);
                 }
               }

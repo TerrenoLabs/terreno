@@ -377,6 +377,91 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
     });
   });
 
+  describe("text beside a tool call", () => {
+    const lookup = (): ReturnType<typeof tool> =>
+      tool({
+        description: "Look up the weather",
+        execute: async () => ({weather: "sunny"}),
+        inputSchema: z.object({}),
+      } as never);
+    const besideCall = (
+      text: string
+    ): Parameters<typeof createScriptedModel>[0]["steps"][number] => [
+      ...textStep(text).slice(0, -1),
+      ...toolCallStep({input: {}, toolCallId: "call_lookup", toolName: "lookup"}),
+    ];
+    const DOCUMENT = "v: 1\nblocks:\n  - type: heading\n    text: It is sunny.\n";
+
+    const run = async ({
+      options = {},
+      steps,
+    }: {
+      options?: Partial<GptRouteOptions>;
+      steps: () => Parameters<typeof createScriptedModel>[0]["steps"];
+    }): Promise<{
+      harness: Streamed;
+      harnessRows: ProjectedRow[];
+      legacy: Streamed;
+      legacyRows: ProjectedRow[];
+    }> => {
+      const {harness, legacy} = await engines({
+        options: {tools: {lookup: lookup()}, ...options},
+        steps,
+      });
+      const fromLegacy = await post(legacy.agent, {prompt: "Weather?"});
+      const fromHarness = await post(harness.agent, {prompt: "Weather?"});
+      return {
+        harness: fromHarness,
+        harnessRows: await rowsOfHistory(historyIdOf(fromHarness)),
+        legacy: fromLegacy,
+        legacyRows: await rowsOfHistory(historyIdOf(fromLegacy)),
+      };
+    };
+
+    /** The reply text a client ends up showing: appended text, reset by each replace. */
+    const shownText = (streamed: Streamed): string =>
+      streamed.frames.reduce((shown, {data}) => {
+        if (typeof data.text !== "string") {
+          return shown;
+        }
+        return data.replace === undefined ? shown + data.text : data.text;
+      }, "");
+
+    it("keeps a tool step's text out of the reply, as the legacy engine does", async () => {
+      const {harness, harnessRows, legacy, legacyRows} = await run({
+        steps: () => [besideCall("Let me check."), textStep("It's sunny.")],
+      });
+
+      expect(shownText(harness)).toBe("It's sunny.");
+      expect(shownText(harness)).toBe(shownText(legacy));
+      expect(comparableRows(harnessRows)).toEqual(comparableRows(legacyRows));
+      expect(harnessRows.map((row) => row.type)).toEqual([
+        "user",
+        "tool-call",
+        "tool-result",
+        "assistant",
+      ]);
+    });
+
+    it("validates only the reply document with uiBlocks, and falls back to a tool step's document", async () => {
+      const options = {uiBlocks: {}} as Partial<GptRouteOptions>;
+      const replied = await run({
+        options,
+        steps: () => [besideCall("Let me check."), textStep(DOCUMENT)],
+      });
+      expect(frameWith(replied.harness, "blocks")).toEqual(frameWith(replied.legacy, "blocks"));
+      expect((frameWith(replied.harness, "blocks").blocks as {ok: boolean}).ok).toBe(true);
+      expect(comparableRows(replied.harnessRows)).toEqual(comparableRows(replied.legacyRows));
+
+      const fallback = await run({
+        options,
+        steps: () => [besideCall(DOCUMENT), textStep("")],
+      });
+      expect(shownText(fallback.harness)).toBe(shownText(fallback.legacy));
+      expect(comparableRows(fallback.harnessRows)).toEqual(comparableRows(fallback.legacyRows));
+    });
+  });
+
   describe("uiBlocks", () => {
     it("adds the blocks prompt, a {blocks} frame before {done}, and stores the document", async () => {
       const {harness, legacy} = await engines({

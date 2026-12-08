@@ -1160,6 +1160,7 @@ const done = await harness.waitForTask(turn._id);
 | Member | Description |
 | --- | --- |
 | `taskId` | The tool call's own task id. |
+| `toolCallId` | The model's id for this call: the id the `tool.started` event, the `{toolCall}` frame and the history's tool rows carry. |
 | `conversationId` | The conversation the call belongs to. |
 | `signal` | Aborts when the turn is aborted or the run loses its lease. Pass it to cancellable calls. |
 | `output(text)` | Append progress text. Recorded on the TOOL span as `output.streamedOutput`. Live streaming to clients ships with the event stream. |
@@ -1381,16 +1382,18 @@ await harness.start();
 | Request | Same body. `askResponse` answers a pending ask, `attachments` become file parts, and `interrupt: true` stops the active turn first. `model` replaces the agent's model id for a new chat. `x-request-id` is the turn's idempotency key. `x-ai-api-key` is held in memory, bound to the turn the request starts, and never stored; see [Per-request keys](#per-request-keys). |
 | New chat | Creates a `HarnessConversation` (owner `userId`, agent `terreno.gpt.chat`) and a `GptHistory` whose `conversationId` points at it, then submits the prompt. |
 | Frames | `{started, historyId, streamId}` (`streamId` is the turn task id), `{text}` per `delta`, `{replace: "text", text}` when the committed reply differs from the streamed text, `{error}` for a failed turn, then `{done, historyId, title}`. Every frame carries an `id:` line holding its event `seq`. A commit that fails ends the stream with `{error}` and no `done`. |
+| Reply | As on the legacy engine, text the model writes in a step that calls a tool is not part of the reply: it streams as it arrives, then `{replace: "text"}` sets the reply without it, and the projection gives that step no reply row. When no other step says anything, the last such step's text that is a valid block document is the reply, stored on a reply row the finalizer adds. With `uiBlocks` only the reply is validated. A stopped turn whose committed text sat beside a tool call ends with an empty `interrupted` reply row after its tool rows, as on the legacy engine. |
+| Tool files | A host or MCP tool that returns `fileData` (`{data, filename?, mimeType?}`, a `data:` URL) gets the file uploaded under `generated/` and recorded beside its result (`storedFile`), as `generate_image` records its image. Streams send `{file}` (signed when stored) before `{toolResult}`; the model, the `{toolResult}` frame, the history's tool-result row and later turns see the result without `fileData` or `storedFile`. |
 | Files | An uploaded attachment keeps only `url` and `gcsKey`; each request loads it through the chat's model-input loader. An accepted `files` ask answer stores each file's metadata and `fileId`: a `data:` URL file is uploaded when `fileStorageService` can upload, and otherwise kept beside the tool result until the answering turn ends. The answering turn loads the bytes on whichever instance runs it, including after a handoff; later turns see only the stored answer. |
-| Finalization | The turn finishes itself: `addGptRoutes` registers a turn finalizer (`harness.addTurnFinalizer`) that runs in the turn's `finalize` phase, on whichever instance runs the turn and with or without a client attached. It validates (and with `uiBlocks.repair`, repairs) a blocks reply and stores it on the turn's own history row (found by `streamId`), projects the ask the turn waits on to `GptHistory.pendingAsk`, and titles the chat from the turn's user message. The repair and title calls use the chat's per-request key when the chat needs one, and skip when this process does not hold it. What it decided rides on the `turn.finished` event (`outcome.result.finalized.chat`), so every stream sends the same `{blocks}`, `{ask}` and title and writes nothing. |
+| Finalization | The turn finishes itself: `addGptRoutes` registers a turn finalizer (`harness.addTurnFinalizer`) that runs in the turn's `finalize` phase, on whichever instance runs the turn and with or without a client attached. It validates (and with `uiBlocks.repair`, repairs) a blocks reply and stores it on the turn's own history row (found by `streamId`), projects the ask the turn waits on to `GptHistory.pendingAsk`, and titles the chat from the turn's user message. The ask is written last, and not when the turn was aborted while finalizing; stopping a turn (`finalizeInterruptedTurn`) also clears a `pendingAsk` whose call the conversation does not wait on, so an interrupted finalizer never leaves an ask that cannot be answered. The repair and title calls use the chat's per-request key when the chat needs one, and skip when this process does not hold it. What it decided rides on the `turn.finished` event (`outcome.result.finalized.chat`), so every stream sends the same `{blocks}`, `{ask}` and title and writes nothing. |
 | Settled asks | A tool result for the call `GptHistory.pendingAsk` names clears the pending ask in the same commit (`projectGptHistory`), so a queued prompt that cancels an ask clears it with no client attached. |
 | Errors before the stream | 400 bad body, 404 unknown history, 403 another user's history. |
-| View header | `x-terreno-chat-view: 1` adds `{view}` frames (messages, streaming reply, queued count, pending ask, status) rebuilt from the projection and the turn's events, so two clients on one chat show the same view at a turn boundary. Without the header, no `{view}` frame is sent. |
+| View header | `x-terreno-chat-view: 1` adds `{view}` frames (messages, streaming reply, queued count, pending ask, status) rebuilt from the projection and the turn's events, so two clients on one chat show the same view at a turn boundary. The view's stored attachments are signed as `GET /gpt/histories/:id` signs them. Without the header, no `{view}` frame is sent. |
 | Tools | Route tools, MCP tools and `createConversationTools` resolve from the stored conversation at every step, so a turn resumed on another instance gets the same tools. `createRequestTools` is built from the HTTP request, which a crashed turn cannot rebuild: it is ignored with a warning when `createConversationTools` is set, and otherwise the route fails with 500 `harness-request-tools-unsupported`. |
 | Queueing | A prompt sent while a turn runs queues on the conversation. A prompt with attachments cannot queue and answers 409. See [Interrupting on the durable engine](ai.md#interrupting-on-the-durable-engine). |
 | Abort | `POST /gpt/histories/:id/abort` (owner only) stops the foreground turn, or with `scope: "all"` its background tasks too. Nothing running answers 409 `harness-conversation-idle`. |
 | Unmigrated history | A history with `prompts` and no `conversationId` is migrated on demand (`migrateGptHistory`, one transaction), then the turn runs on it. |
-| Legacy engine | `/gpt/prompt` without `harness` answers 409 `history-on-durable-engine` for a history that has a `conversationId`. |
+| Legacy engine | `/gpt/prompt` without `harness` answers 409 `history-on-durable-engine` for a history that has a `conversationId`. The history routes enforce the link with or without `harness`: a write to a linked history's transcript is dropped (the rest of the update applies), and deleting it deletes its conversation (messages, events, tasks). A rollback or a mixed deployment therefore keeps linked chats intact; deploy `harness` to every instance before turning it on for traffic so new chats do not start on an instance that cannot continue them. |
 | `GptHistory.conversationId` | ObjectId, sparse index. A history with it runs on the harness; the legacy engine ignores it. |
 
 ### Migrating legacy histories
@@ -1448,8 +1451,12 @@ an untyped file is `application/octet-stream`.
 
 `harness.addApiKeySource(source)` tells turns where the caller's own provider key is. A source is
 `({conversationId, requestId?}) => string | undefined`, reads memory only, and is asked in order.
-On a conversation with `requiresApiKey`, each turn asks with the id it was submitted with
-(`send`, `submit` or `answerClientTool`), and compaction asks with the conversation alone. When
+A request that brings a key submits its turn with `settings.requiresApiKey`; the turn sets
+`requiresApiKey` on the conversation when it claims it, so a request that queues with a key never
+changes what a running keyless turn needs. On a conversation with `requiresApiKey`, each turn
+asks with the id it was submitted with (`send`, `submit` or `answerClientTool`), and compaction
+asks with the id of the turn that started it, so both use the turn's own key even after another
+request brought a different one. When
 no source has the key, the turn ends `failed` with `HARNESS_API_KEY_MISSING_ERROR`
 (`per-request-api-key-missing`) and compaction fails the same way, before any model is resolved.
 Otherwise the resolver receives `{conversationId, requiresApiKey: true, apiKey}` and the turn's

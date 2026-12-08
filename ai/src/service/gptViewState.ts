@@ -2,7 +2,8 @@ import type mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {GptHistory} from "../models/gptHistory";
-import type {GptHistoryPrompt} from "../types";
+import type {GptHistoryPrompt, GptRouteOptions} from "../types";
+import {resolveStoredAttachmentUrls} from "./chatTurn";
 
 /** The request header that opts a chat stream into `{view}` frames. */
 export const CHAT_VIEW_HEADER = "x-terreno-chat-view";
@@ -136,12 +137,22 @@ export const viewEventOfFrame = (frame: Record<string, unknown>): GptChatViewEve
   return undefined;
 };
 
-/** The projected transcript rows of a history. */
-const loadViewMessages = async (
-  historyId: mongoose.Types.ObjectId
-): Promise<GptHistoryPrompt[]> => {
-  const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
-  return (history?.prompts ?? []) as GptHistoryPrompt[];
+/**
+ * The projected transcript rows of a history, with stored attachments signed as the history read
+ * path signs them: a view replaces what the client shows, so an unsigned storage URL would break
+ * an image in a private bucket. Only the owner streams a history, so the owner's uploads are
+ * signed.
+ */
+const loadViewMessages = async ({
+  fileStorageService,
+  historyId,
+}: {
+  fileStorageService?: GptRouteOptions["fileStorageService"];
+  historyId: mongoose.Types.ObjectId;
+}): Promise<GptHistoryPrompt[]> => {
+  const history = await GptHistory.findById(historyId).select({prompts: 1, userId: 1}).lean();
+  const prompts = (history?.prompts ?? []) as GptHistoryPrompt[];
+  return resolveStoredAttachmentUrls(prompts, history?.userId, fileStorageService);
 };
 
 /** How many submissions wait behind the running turn. */
@@ -173,17 +184,20 @@ export interface ViewTracker {
  */
 export const createViewTracker = ({
   conversationId,
+  fileStorageService,
   historyId,
   write,
 }: {
   conversationId: mongoose.Types.ObjectId;
+  /** Signs stored attachments in the view's transcript, when storage can sign. */
+  fileStorageService?: GptRouteOptions["fileStorageService"];
   historyId: mongoose.Types.ObjectId;
   write: (frame: {view: GptChatViewState}, meta?: {id?: number}) => void;
 }): ViewTracker => {
   let view = createGptChatView(String(historyId));
   const refresh = async (): Promise<void> => {
     const [messages, queued] = await Promise.all([
-      loadViewMessages(historyId),
+      loadViewMessages({fileStorageService, historyId}),
       loadQueuedCount(conversationId),
     ]);
     view = reduceGptChatView(view, {messages, type: "messages"});

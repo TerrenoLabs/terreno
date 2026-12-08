@@ -6,6 +6,7 @@ import {
   type AskSurface,
   askKindsForSurface,
   type BlockError,
+  parseBlocks,
 } from "@terreno/blocks";
 import type express from "express";
 import mongoose from "mongoose";
@@ -25,6 +26,7 @@ import {
   HARNESS_EVENT_TYPES,
   type HarnessConversationDocument,
   type HarnessFilePart,
+  type HarnessMessageDocument,
   type HarnessPromptRef,
   type HarnessTraceOptions,
   type HarnessTurnFinalizer,
@@ -43,6 +45,7 @@ import {
   type ChatTurnEvent,
   type ChatTurnSink,
   checkBlockDocument,
+  cleanStepText,
   DEMO_RESPONSE,
   generateTitle,
   isDuplicateKeyError,
@@ -459,7 +462,36 @@ const isAcceptedRequest = async ({
   return Boolean(started || queued || message);
 };
 
-/** The text of the turn's assistant messages, which is what the history's reply row holds. */
+/**
+ * The reply a turn's assistant messages make, by the legacy engine's rule: a message that calls a
+ * tool adds no text (its text is the model thinking aloud), and the others add their cleaned
+ * text. When nothing else is said, the last tool step's text that is a valid block document is
+ * the reply, since models often write the answer beside a tool call and then stop.
+ */
+const replyOfMessages = (
+  messages: ReadonlyArray<Pick<HarnessMessageDocument, "parts">>
+): string => {
+  let reply = "";
+  let toolStepDocument = "";
+  for (const message of messages) {
+    const cleaned = cleanStepText(
+      message.parts.map((part) => (part.type === "text" ? part.text : "")).join("")
+    );
+    if (message.parts.some((part) => part.type === "tool-call")) {
+      if (cleaned && parseBlocks(cleaned).ok) {
+        toolStepDocument = cleaned;
+      }
+      continue;
+    }
+    if (cleaned) {
+      toolStepDocument = "";
+      reply += cleaned;
+    }
+  }
+  return reply.trim() === "" && toolStepDocument ? toolStepDocument : reply;
+};
+
+/** The reply text of a turn, which is what the history's reply row holds. */
 export const replyTextOf = async ({
   conversationId,
   turnTaskId,
@@ -471,10 +503,7 @@ export const replyTextOf = async ({
     .find({conversationId, role: "assistant", turnTaskId})
     .sort({seq: 1})
     .lean();
-  return messages
-    .flatMap((message) => message.parts)
-    .map((part) => (part.type === "text" ? part.text : ""))
-    .join("");
+  return replyOfMessages(messages);
 };
 
 const API_KEY_MISSING_ERROR = "per-request-api-key-missing";
@@ -684,29 +713,47 @@ const finalizeReply = async ({
 };
 
 /**
- * Rewrites the turn's projected reply row when the stored text differs from what the model said.
- * The row is found by its turn (`streamId`), so a later turn with the same text is never touched,
- * and a row already rewritten no longer matches, so running it again changes nothing.
+ * Writes the stored reply on the turn's projected reply row: the turn's last assistant row (found
+ * by its `streamId`, so a later turn is never touched). The projection gives a tool step's text
+ * no row, so a reply that falls back to a tool step's document gets a new row. Writing the same
+ * text again changes nothing, so a replayed finalizer is safe.
  */
 const storeReplyText = async ({
   historyId,
-  reply,
+  model,
   stored,
   turnTaskId,
 }: {
   historyId: mongoose.Types.ObjectId;
-  reply: string;
+  model?: string;
   stored: string;
   turnTaskId: string;
 }): Promise<void> => {
-  if (stored === reply) {
-    return;
-  }
   const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
   const index = (history?.prompts ?? []).findLastIndex(
-    (row) => row.type === "assistant" && row.streamId === turnTaskId && row.text === reply
+    (row) => row.type === "assistant" && row.streamId === turnTaskId
   );
   if (index < 0) {
+    if (!stored) {
+      return;
+    }
+    await GptHistory.updateOne(
+      {_id: historyId, prompts: {$not: {$elemMatch: {streamId: turnTaskId, type: "assistant"}}}},
+      {
+        $push: {
+          prompts: {
+            ...(model ? {model} : {}),
+            status: "complete",
+            streamId: turnTaskId,
+            text: stored,
+            type: "assistant",
+          },
+        },
+      }
+    );
+    return;
+  }
+  if (history?.prompts?.[index]?.text === stored) {
     return;
   }
   await GptHistory.updateOne(
@@ -789,7 +836,7 @@ const followUpAiService = ({
  */
 export const createChatTurnFinalizer =
   ({options}: {options: GptRouteOptions}): HarnessTurnFinalizer =>
-  async ({apiKey, conversation, finishReason, pendingToolCall, turnTaskId}) => {
+  async ({apiKey, conversation, finishReason, pendingToolCall, signal, turnTaskId}) => {
     if (conversation.agent?.name !== GPT_CHAT_AGENT_NAME) {
       return undefined;
     }
@@ -809,14 +856,16 @@ export const createChatTurnFinalizer =
       reply,
       uiBlocks,
     });
-    await storeReplyText({historyId, reply, stored: finalized.stored, turnTaskId: turnId});
+    await storeReplyText({
+      historyId,
+      model: conversation.agent?.model?.modelId,
+      stored: finalized.stored,
+      turnTaskId: turnId,
+    });
     const ask =
       finishReason === "client-tool" && pendingToolCall
         ? askOfPendingCall({options, pending: pendingToolCall})
         : undefined;
-    if (ask) {
-      await writePendingAsk({ask, historyId});
-    }
     const title = await titleFor({
       aiService,
       apiKey,
@@ -825,6 +874,11 @@ export const createChatTurnFinalizer =
       prompt: await promptOfTurn({conversationId, turnTaskId: turnId}),
       reply,
     });
+    // The ask is written last, and not at all once the turn is aborted: an interrupted turn never
+    // records the call it would wait on, so its ask could not be answered.
+    if (ask && !signal.aborted) {
+      await writePendingAsk({ask, historyId});
+    }
     const chat: ChatTurnFinalized = {
       ...(ask ? {ask} : {}),
       ...(finalized.blocks ? {blocks: finalized.blocks} : {}),
@@ -1201,6 +1255,7 @@ export const runHarnessChatTurn = async ({
   const tracker = isView
     ? createViewTracker({
         conversationId,
+        fileStorageService: options.fileStorageService,
         historyId,
         write: (frame, meta) => sink.emit(frame, meta),
       })
@@ -1246,34 +1301,23 @@ export const runHarnessChatTurn = async ({
           emit({done: true, historyId: historyIdText}, {id: event.seq});
           return;
         }
-        // The turn finalized itself before it finished; the stream only sends what it stored.
-        const chat = chatFinalizedOf(payload);
-        const shown = chat?.shown ?? (await replyTextOf({conversationId, turnTaskId}));
-        if (shown && shown !== state.sentText) {
-          emit(isHoldingText ? {text: shown} : {replace: "text", text: shown}, {id: event.seq});
+        const finished = await finishedTurnFrames({
+          conversationId,
+          historyId,
+          isHoldingText,
+          options,
+          payload,
+          sentText: state.sentText,
+          turnTaskId,
+        });
+        for (const frame of finished.frames) {
+          emit(frame, {id: event.seq});
         }
-        if (payload.status === "failed") {
-          emit({error: payload.outcome?.error ?? "The reply failed"}, {id: event.seq});
-        }
-        const pendingAsk =
-          chat?.ask ??
-          (payload.outcome?.result?.finishReason === "client-tool"
-            ? await pendingAskOf({conversationId, options})
-            : undefined);
-        if (pendingAsk) {
-          emit({ask: pendingAsk, historyId: historyIdText}, {id: event.seq});
-        }
-        if (chat?.blocks) {
-          emit({blocks: chat.blocks}, {id: event.seq});
-        }
+        const {pendingAsk, title} = finished;
         await tracker?.sendTurnEnd({
           id: event.seq,
           pendingAsk: pendingAsk ? {toolCallId: pendingAsk.toolCallId} : undefined,
         });
-        const title =
-          chat?.title ??
-          (await GptHistory.findById(historyId).select({title: 1}).lean())?.title ??
-          undefined;
         emit(
           {
             done: true,
@@ -1294,11 +1338,81 @@ export const runHarnessChatTurn = async ({
   }
 };
 
+/** The frames that end a finished turn's stream, and what its `{done}` frame carries. */
+export interface FinishedTurnFrames {
+  frames: ChatTurnEvent[];
+  pendingAsk?: HarnessAsk;
+  title?: string;
+}
+
+/**
+ * How every stream of a turn ends, the same on the POST stream and on resume: the reply the turn
+ * finalized (the shown text, which a blocks reply's client renders), then `{error}`, `{ask}` and
+ * `{blocks}`. The turn finalized itself before it finished, so this only reads what it stored.
+ * `sentText` is the text the client already shows: the rest is appended when the reply extends
+ * it, and otherwise the reply replaces it.
+ */
+export const finishedTurnFrames = async ({
+  conversationId,
+  historyId,
+  isHoldingText,
+  options,
+  payload,
+  sentText,
+  turnTaskId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+  isHoldingText: boolean;
+  options: GptRouteOptions;
+  payload: TurnEventPayload;
+  sentText: string;
+  turnTaskId: string;
+}): Promise<FinishedTurnFrames> => {
+  const chat = chatFinalizedOf(payload);
+  const shown = chat?.shown ?? (await replyTextOf({conversationId, turnTaskId}));
+  const frames: ChatTurnEvent[] = [];
+  // A turn whose only text sat beside a tool call ends with an empty reply, which replaces the
+  // text it streamed.
+  if (shown !== sentText && (shown || !isHoldingText)) {
+    if (isHoldingText) {
+      frames.push({text: shown});
+    } else if (shown.startsWith(sentText)) {
+      frames.push({text: shown.slice(sentText.length)});
+    } else {
+      frames.push({replace: "text", text: shown});
+    }
+  }
+  if (payload.status === "failed") {
+    frames.push({error: payload.outcome?.error ?? "The reply failed"});
+  }
+  const pendingAsk =
+    chat?.ask ??
+    (payload.outcome?.result?.finishReason === "client-tool"
+      ? await pendingAskOf({conversationId, options})
+      : undefined);
+  if (pendingAsk) {
+    frames.push({ask: pendingAsk, historyId: String(historyId)});
+  }
+  if (chat?.blocks) {
+    frames.push({blocks: chat.blocks});
+  }
+  const title =
+    chat?.title ??
+    (await GptHistory.findById(historyId).select({title: 1}).lean())?.title ??
+    undefined;
+  return {
+    frames,
+    ...(pendingAsk ? {pendingAsk} : {}),
+    ...(title ? {title} : {}),
+  };
+};
+
 /**
  * The ask a finished turn waits on, for a turn the chat finalizer did not finish (it failed):
  * read from the conversation's pending call, without writing anything.
  */
-export const pendingAskOf = async ({
+const pendingAskOf = async ({
   conversationId,
   options,
 }: {

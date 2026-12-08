@@ -17,6 +17,7 @@ import {
   type HarnessMessagePart,
   type HarnessSubmitOptions,
 } from "../types/harness";
+import {clearPendingAsk, loadPendingCall} from "./harnessChatAsks";
 import {INTERRUPTED_TOOL_RESULT} from "./turnInterrupts";
 
 type Harness = NonNullable<GptRouteOptions["harness"]>;
@@ -89,6 +90,30 @@ const openToolCallsOf = (messages: ReadonlyArray<HarnessMessageDocument>): OpenT
 };
 
 /**
+ * Clears a pending ask the conversation does not wait on. A turn interrupted while it finalized
+ * can have written its ask before its outcome (which records the call) was fenced; answering
+ * that ask would always fail, so it must not stay pending.
+ */
+const clearUnanswerableAsk = async ({
+  conversationId,
+  historyId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+}): Promise<void> => {
+  const history = await GptHistory.findById(historyId).select({pendingAsk: 1}).lean();
+  const toolCallId = history?.pendingAsk?.toolCallId;
+  if (!toolCallId) {
+    return;
+  }
+  const pending = await loadPendingCall(conversationId);
+  if (pending?.toolCallId === toolCallId) {
+    return;
+  }
+  await clearPendingAsk({historyId, toolCallId});
+};
+
+/**
  * Saves what an aborted turn leaves on the history: the reply it was streaming as an
  * `interrupted` row (also added to the conversation, so the next turn's model request
  * sees it), and a cancelled result for every tool call it left unanswered.
@@ -102,6 +127,7 @@ export const finalizeInterruptedTurn = async ({
   historyId: mongoose.Types.ObjectId;
   turnTaskId: string;
 }): Promise<void> => {
+  await clearUnanswerableAsk({conversationId, historyId});
   const messageModel = registerHarnessMessage();
   const messages = await messageModel.find({conversationId, turnTaskId}).sort({seq: 1});
   const streamed = await streamedTextOf({conversationId, turnTaskId});
@@ -163,6 +189,12 @@ export const finalizeInterruptedTurn = async ({
           toolName: call.toolName,
           type: "tool-result",
         });
+      }
+      // Text beside a tool call is not part of the reply, so the projection gave it no row. As on
+      // the legacy engine, the stopped turn still ends with an interrupted reply, after its tool
+      // rows, holding no text.
+      if (isCommittedCutOff && committedRowIndex < 0) {
+        push.push({status: "interrupted", streamId: turnTaskId, text: "", type: "assistant"});
       }
       // One update cannot both set a row's field and push to the same array.
       if (Object.keys(set).length > 0) {

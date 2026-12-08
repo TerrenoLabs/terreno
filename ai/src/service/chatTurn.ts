@@ -334,9 +334,13 @@ const approvalFieldsOf = (ask: {
 
 const trailingActionBlob = /\{[\s\S]*?"action"[\s\S]*?\}\s*$/;
 
-// Drop a trailing JSON action blob the model leaked after its reply. A reply that is
-// itself the object, including a JSON block document, stays intact.
-const cleanStepText = (text: string): string => {
+/**
+ * Drop a trailing JSON action blob the model leaked after its reply. A reply that is itself the
+ * object, including a JSON block document, stays intact.
+ *
+ * @internal Shared with the harness chat, which builds the reply by the same rule.
+ */
+export const cleanStepText = (text: string): string => {
   const trimmed = text.trim();
   const match = trailingActionBlob.exec(trimmed);
   if (!match || match.index === undefined) {

@@ -340,6 +340,39 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     expect((await harness.conversation(conversation.id)).document.status).toBe("idle");
   });
 
+  it("writes the ask last, and not at all once the turn is aborted while finalizing", async () => {
+    const finalizer = createChatTurnFinalizer({options: {asks: true}});
+    const run = async (signal: AbortSignal): Promise<unknown> => {
+      const history = await GptHistory.create({
+        prompts: [{text: "go", type: "user"}],
+        userId: new mongoose.Types.ObjectId(),
+      });
+      await finalizer({
+        conversation: {
+          _id: new mongoose.Types.ObjectId(),
+          agent: {name: "terreno.gpt.chat"},
+          historyId: history._id,
+        } as never,
+        finishReason: "client-tool",
+        pendingToolCall: {
+          input: {prompt: "Delete it?"},
+          kind: "client",
+          toolCallId: "call_confirm",
+          toolName: "ask_confirm",
+        },
+        signal,
+        text: "",
+        turnTaskId: new mongoose.Types.ObjectId(),
+      });
+      return (await GptHistory.findById(history._id).lean())?.pendingAsk?.toolCallId;
+    };
+    const aborted = new AbortController();
+    aborted.abort();
+
+    expect(await run(new AbortController().signal)).toBe("call_confirm");
+    expect(await run(aborted.signal)).toBeUndefined();
+  });
+
   it("skips a conversation of another agent or with no history", async () => {
     const finalizer = createChatTurnFinalizer({options: {}});
     const signal = new AbortController().signal;

@@ -620,7 +620,18 @@ titling the chat) is part of the turn too: a turn finalizer runs in the turn's l
 its outcome commits. Doing it in the HTTP handler would leave raw block text, no pending ask and
 no title whenever the sender closed the tab or the turn finished on another instance. Because the
 `turn.finished` event carries what the finalizer decided, every stream that is watching sends the
-same frames and none of them writes.
+same frames and none of them writes. The POST stream and a resumed stream end through one shared
+step, so a client that reconnects sees the same reply and `{blocks}` report the sender saw.
+
+The reply follows the legacy engine's rule: text the model writes beside a tool call is the model
+thinking aloud, not the answer, so neither the reply row nor the blocks check sees it. Clients
+already handle that rule, and two engines that disagreed on what the answer is would make the
+same chat read differently depending on which one served it.
+
+The ask is the last thing a finalizer writes, and it is skipped once the turn is aborted. The
+ask only works while the conversation records the call it waits on, which happens in the turn's
+fenced terminal commit; an ask written before an abort fenced that commit could never be
+answered, so stopping a turn also clears any ask the conversation does not wait on.
 
 ### Why a chat survives a restart or a second device
 
@@ -639,7 +650,25 @@ durable reference (a storage key, or bytes kept beside the tool result until the
 a model-input loader turns them into model input inside the request phase on whichever runner
 runs it. A per-request API key works the other way round: it is never written to Mongo. It is
 bound to the turn's request id in process, and an API key source looks it up when the request
-phase starts. A runner that does not hold the key fails the turn with
+phase starts. Everything the turn starts (its tool calls, image generation, compaction) reads the
+key of that turn, and the turn marks its conversation as keyed only when it claims it, so a
+request that queues with a different key cannot change what a running turn uses. A runner that does not hold the key fails the turn with
 `per-request-api-key-missing` instead of quietly calling the model with server credentials. API:
 [Model-input loaders](../reference/ai-harness.md#model-input-loaders) and
 [Per-request keys](../reference/ai-harness.md#per-request-keys).
+
+Bytes stay out of the durable record for the same reason they stay out of logs: the event log and
+the transcript outlive the turn and are synced to clients. A file a tool returns is uploaded and
+kept beside the result by reference, and files kept beside a `files` answer are left out of the
+`message.created` event. Logs name a file by an opaque reference (a keyed hash of its storage key,
+unique to the process) and an error by its name, because storage keys embed the owner's id and the
+filename, and provider errors can echo both.
+
+### Why the link, not the engine, owns a linked chat
+
+A history linked to a conversation is the conversation's projection on every instance, including
+one deployed without `harness` during a rollback or a mixed deployment. The history routes check
+the stored link, not whether the serving instance runs the harness, so a transcript write is
+dropped and a delete removes the conversation too. An instance without the harness still cannot
+continue a linked chat (`history-on-durable-engine`), so turn the harness on for traffic only once
+every instance has it.

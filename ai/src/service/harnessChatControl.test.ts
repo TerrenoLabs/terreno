@@ -954,6 +954,51 @@ describe("harnessChatControl helpers", () => {
     expect(results.map((row) => row.toolCallId)).toEqual(["call_open"]);
   });
 
+  it("clears a pending ask the conversation does not wait on, and keeps the one it does", async () => {
+    const pendingAsk = (toolCallId: string): Record<string, unknown> => ({
+      created: new Date(),
+      input: {prompt: "Go?"},
+      kind: "confirm",
+      promptIndex: 0,
+      responseMessages: [],
+      simple: {},
+      toolCallId,
+    });
+    const fenced = new mongoose.Types.ObjectId();
+    const waiting = new mongoose.Types.ObjectId();
+    // A turn interrupted while finalizing wrote its ask; its fenced outcome never set the call.
+    await ConversationModel.collection.insertMany([
+      {_id: fenced},
+      {
+        _id: waiting,
+        pendingToolCall: {kind: "client", toolCallId: "call_kept", toolName: "ask_confirm"},
+      },
+    ]);
+    const [orphan, kept] = await Promise.all(
+      ["call_orphan", "call_kept"].map((toolCallId) =>
+        GptHistory.create({
+          pendingAsk: pendingAsk(toolCallId),
+          prompts: [{text: "go", type: "user"}],
+          userId: new mongoose.Types.ObjectId(),
+        })
+      )
+    );
+
+    await finalizeInterruptedTurn({
+      conversationId: fenced,
+      historyId: orphan._id,
+      turnTaskId: String(new mongoose.Types.ObjectId()),
+    });
+    await finalizeInterruptedTurn({
+      conversationId: waiting,
+      historyId: kept._id,
+      turnTaskId: String(new mongoose.Types.ObjectId()),
+    });
+
+    expect((await GptHistory.findById(orphan._id).lean())?.pendingAsk).toBeUndefined();
+    expect((await GptHistory.findById(kept._id).lean())?.pendingAsk?.toolCallId).toBe("call_kept");
+  });
+
   it("queues a prompt and returns the turn it started once the message is linked to a turn", async () => {
     const conversationId = new mongoose.Types.ObjectId();
     const requestId = "req-queued";

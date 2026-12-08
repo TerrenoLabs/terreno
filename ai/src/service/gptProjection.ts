@@ -125,13 +125,16 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
     const traceId = turnId ? traceIds.get(turnId) : undefined;
     // Images the model returned inline sit on its reply row, as the legacy engine saves them.
     const files = message.parts.filter((part) => part.type === "file");
-    if (text || files.length > 0) {
+    // Text beside a tool call is the model thinking aloud: the legacy engine keeps it out of the
+    // reply, and the finalizer stores a tool step's block document when it is the whole reply.
+    const replyText = message.parts.some((part) => part.type === "tool-call") ? "" : text;
+    if (replyText || files.length > 0) {
       rows.push({
         ...(files.length > 0 ? {content: files.map(contentPartOf)} : {}),
         ...(model ? {model} : {}),
         status: "complete",
         ...(turnId ? {streamId: turnId} : {}),
-        text,
+        text: replyText,
         ...(traceId ? {traceId} : {}),
         type: "assistant",
       });

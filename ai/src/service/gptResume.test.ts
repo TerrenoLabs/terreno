@@ -40,6 +40,7 @@ import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
+import {replayTurn} from "./harnessTurnFrames";
 
 setDefaultTimeout(30_000);
 
@@ -76,6 +77,15 @@ const parseFrames = (body: string): Frame[] =>
 
 const textOf = (frames: Frame[]): string =>
   frames.map((frame) => (typeof frame.data.text === "string" ? frame.data.text : "")).join("");
+
+/** The reply a client ends up showing: appended text, reset by each replace frame. */
+const shownOf = (frames: Frame[]): string =>
+  frames.reduce((shown, {data}) => {
+    if (typeof data.text !== "string") {
+      return shown;
+    }
+    return data.replace === undefined ? shown + data.text : data.text;
+  }, "");
 
 const hasKey = (frames: Frame[], key: string): boolean => frames.some((frame) => key in frame.data);
 
@@ -371,7 +381,7 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(await assistantRows(historyId)).toEqual([{status: "complete", text: FULL_TEXT}]);
   });
 
-  it("sends the reply text from ?offset as a replace frame, then live frames, each character once", async () => {
+  it("sends the whole reply so far for ?offset as a replace frame, then live frames, each character once", async () => {
     const hold = gate();
     hungGates.push(hold);
     const model = gatedModel({deltasBeforeHold: 3, hold});
@@ -398,10 +408,14 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       }
     );
 
-    const textFrames = resumed.frames.filter((frame) => "text" in frame.data);
-    expect(textFrames[0].data.replace).toBe(true);
-    expect(textFrames[0].data.text).toBe(DELTAS.slice(0, 3).join("").slice(12));
-    expect(textOf(resumed.frames)).toBe(FULL_TEXT.slice(12));
+    // `{replace: true, text}` is the whole reply so far, as on the legacy engine.
+    const replaceAt = resumed.frames.findIndex((frame) => "text" in frame.data);
+    expect(resumed.frames[replaceAt].data).toEqual({
+      replace: true,
+      text: DELTAS.slice(0, 3).join(""),
+    });
+    expect(textOf(resumed.frames.slice(replaceAt + 1))).toBe(DELTAS.slice(3).join(""));
+    expect(shownOf(resumed.frames)).toBe(FULL_TEXT);
     expect(Object.keys(resumed.frames.at(-1)?.data ?? {})).toContain("done");
   });
 
@@ -437,7 +451,11 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       FULL_TEXT.slice(String(firstTextFrame?.data.text).length)
     );
     expect(Object.keys(afterFirstText.frames.at(-1)?.data ?? {})).toContain("done");
-    expect(textOf(byOffset.frames)).toBe(FULL_TEXT.slice(12));
+    expect(byOffset.frames.find((frame) => "text" in frame.data)?.data).toEqual({
+      replace: true,
+      text: FULL_TEXT,
+    });
+    expect(shownOf(byOffset.frames)).toBe(FULL_TEXT);
     expect(Object.keys(byOffset.frames.at(-1)?.data ?? {})).toContain("done");
     expect(await assistantRows(historyId)).toEqual([{status: "complete", text: FULL_TEXT}]);
   });
@@ -502,7 +520,7 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expectAPIError(anonymous, {status: 401});
     expectAPIError(unknown, {status: 404});
     const ownerResume = await read(owner.get(`/gpt/histories/${historyId}/stream?offset=12`));
-    expect(textOf(ownerResume.frames)).toBe(FULL_TEXT.slice(12));
+    expect(shownOf(ownerResume.frames)).toBe(FULL_TEXT);
   });
   it("replays tool, media and failure events after Last-Event-ID, then ends with done", async () => {
     const hold = gate();
@@ -604,6 +622,47 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(textOf(resumed.frames)).toBe(FULL_TEXT);
   });
 
+  it("ignores a legacy UUID ?streamId and follows the latest turn", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const whole = await read(startPrompt(owner, "hi"));
+    const historyId = historyIdOf(whole.frames);
+
+    const resumed = await read(
+      owner.get(`/gpt/histories/${historyId}/stream?streamId=${crypto.randomUUID()}`)
+    );
+
+    expect(resumed.status).toBe(200);
+    expect(resumed.frames.some((frame) => frame.data.done === true)).toBe(true);
+    expect(shownOf(resumed.frames)).toBe(FULL_TEXT);
+  });
+
+  it("stops a replay before the turn's finish, so the stream's tail sends its terminal frames", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const whole = await read(startPrompt(owner, "hi"));
+    const history = await GptHistory.findById(historyIdOf(whole.frames)).lean();
+    const conversationId = history?.conversationId as mongoose.Types.ObjectId;
+    const [finished] = await registerHarnessEvent()
+      .find({streamId: conversationId, type: HARNESS_EVENT_TYPES.turnFinished})
+      .lean();
+    const turnTaskId = String((finished.payload as {turnTaskId: string}).turnTaskId);
+
+    // A join that found no finish replays with no bound, while the turn finishes meanwhile.
+    const replayed = await replayTurn({conversationId, isHoldingText: false, turnTaskId});
+
+    expect(replayed.seq).toBeLessThan(finished.seq);
+    expect(replayed.state.sentText).toBe(FULL_TEXT);
+  });
+
   it("answers 404 for a history linked to a conversation that is not its own", async () => {
     const hold = gate();
     hold.release();
@@ -695,7 +754,7 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(textOf(resumed.frames)).toBe(FULL_TEXT);
   });
 
-  it("holds deltas back and sends the stored reply once when uiBlocks is on", async () => {
+  it("holds deltas back and sends the reply the stream showed, with its blocks report, once when uiBlocks is on", async () => {
     const hold = gate();
     hold.release();
     const model = gatedModel({deltasBeforeHold: 0, hold});
@@ -712,9 +771,16 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     );
     const noParams = await read(owner.get(`/gpt/histories/${historyId}/stream`));
 
-    expect(fromStart.frames.filter((frame) => "text" in frame.data)).toHaveLength(1);
-    expect(textOf(fromStart.frames)).toBe(stored.text as string);
-    expect(textOf(noParams.frames)).toBe(stored.text as string);
+    // A resumed stream ends as the original did: the shown reply (not the stored text with its
+    // validation errors appended) and the same `{blocks}` report.
+    const sentBlocks = whole.frames.find((frame) => "blocks" in frame.data)?.data;
+    expect(stored.text).toContain("Block validation errors");
+    expect(sentBlocks).toBeDefined();
+    for (const resumed of [fromStart, noParams]) {
+      expect(resumed.frames.filter((frame) => "text" in frame.data)).toHaveLength(1);
+      expect(textOf(resumed.frames)).toBe(textOf(whole.frames));
+      expect(resumed.frames.find((frame) => "blocks" in frame.data)?.data).toEqual(sentBlocks);
+    }
   });
 
   it("finishes the blocks reply on resume when the sender disconnected before the turn ended", async () => {

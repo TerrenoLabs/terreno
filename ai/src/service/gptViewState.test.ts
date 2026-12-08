@@ -2,8 +2,9 @@ import {afterEach, describe, expect, it} from "bun:test";
 import mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
-import type {GptHistoryPrompt} from "../types";
+import type {GptHistoryPrompt, GptRouteOptions} from "../types";
 import {
   createGptChatView,
   createViewTracker,
@@ -226,6 +227,49 @@ describe("createViewTracker", () => {
     expect(view.streaming).toBeUndefined();
     expect(view.messages.map((row) => row.text)).toEqual(["hi", "Hello world"]);
     expect(view.pendingAsk).toEqual({toolCallId: "ask1"});
+  });
+
+  it("signs the owner's stored attachments in the view's transcript", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const gcsKey = `generated/${userId}/image.png`;
+    await FileAttachment.create({
+      filename: "image.png",
+      gcsKey,
+      mimeType: "image/png",
+      size: 1,
+      url: "https://storage.test/unsigned",
+      userId,
+    });
+    const history = await GptHistory.create({
+      prompts: [
+        USER_ROW,
+        {
+          content: [
+            {gcsKey, mimeType: "image/png", type: "image", url: "https://storage.test/unsigned"},
+          ],
+          status: "complete",
+          text: "",
+          type: "assistant",
+        },
+      ],
+      userId,
+    });
+    const fileStorageService = {
+      getSignedUrl: async (key: string): Promise<string> => `https://signed.test/${key}`,
+    } as unknown as NonNullable<GptRouteOptions["fileStorageService"]>;
+    const {frames, write} = capture();
+    const tracker = createViewTracker({
+      conversationId: new mongoose.Types.ObjectId(),
+      fileStorageService,
+      historyId: history._id as mongoose.Types.ObjectId,
+      write,
+    });
+
+    await tracker.sendTurnEnd({id: 1});
+
+    const [, reply] = frames[0].view.messages;
+    expect(reply.content?.[0]).toMatchObject({gcsKey, url: `https://signed.test/${gcsKey}`});
+    await FileAttachment.collection.deleteMany({gcsKey});
   });
 
   it("sends an empty idle view without an id when the history and conversation are gone", async () => {

@@ -253,6 +253,11 @@ export const replayTurn = async ({
   const frames: ReplayedFrame[] = [];
   let seq = 0;
   for (const event of events) {
+    // The stream's terminal handler sends a finished turn's last frames, so the replay stops
+    // before `turnFinished` and the tail reads it, even when it landed while this replayed.
+    if (event.type === HARNESS_EVENT_TYPES.turnFinished) {
+      break;
+    }
     seq = event.seq;
     for (const frame of framesOfEvent({event, state})) {
       frames.push({frame, seq: event.seq});

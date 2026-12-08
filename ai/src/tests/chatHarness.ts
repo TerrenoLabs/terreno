@@ -400,10 +400,12 @@ const parseSse = (body: string): SseEvent[] =>
 
 export const streamPrompt = async (
   agent: Agent,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {}
 ): Promise<{events: SseEvent[]; status: number}> => {
   const res = await agent
     .post("/gpt/prompt")
+    .set(headers)
     .send(body)
     .buffer(true)
     .parse(collectSse as never);

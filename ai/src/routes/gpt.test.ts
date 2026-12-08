@@ -1771,6 +1771,59 @@ describe("/gpt/prompt asks", () => {
         expect(res.status).toBe(404);
       });
 
+      it("streams the saved reply for a repeated x-request-id instead of saving the prompt again", async () => {
+        const model = createScriptedModel({steps: [textStep("once")]});
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const historyId = mint();
+        const headers = {"x-request-id": "send-1"};
+
+        await streamPrompt(agent, {historyId, prompt: "Hi"}, headers);
+        const repeat = await streamPrompt(agent, {historyId, prompt: "Hi"}, headers);
+
+        expect(repeat.status).toBe(200);
+        expect(repeat.events.map((event) => event.text).join("")).toBe("once");
+        expect(repeat.events.at(-1)?.done).toBe(true);
+        expect(model.doStream).toHaveBeenCalledTimes(1);
+        const history = await loadHistory(historyId);
+        expect(history.prompts.map((prompt) => prompt.type)).toEqual(["user", "assistant"]);
+        expect(history.prompts[1].streamId).toBe("send-1");
+      });
+
+      it("follows a repeated x-request-id that arrives while the first send still runs", async () => {
+        const release = deferred();
+        const arrived = deferred();
+        const model = createScriptedModel({
+          holds: {0: {arrived, release: release.promise}},
+          steps: [textStep("slow")],
+        });
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const historyId = mint();
+        const headers = {"x-request-id": "send-2"};
+
+        const first = streamPrompt(agent, {historyId, prompt: "Hi"}, headers);
+        await arrived.promise;
+        const repeat = streamPrompt(agent, {historyId, prompt: "Hi"}, headers);
+        release.resolve();
+        const [, repeated] = await Promise.all([first, repeat]);
+
+        expect(repeated.events.at(-1)?.done).toBe(true);
+        expect(model.doStream).toHaveBeenCalledTimes(1);
+        const history = await loadHistory(historyId);
+        expect(history.prompts.map((prompt) => prompt.type)).toEqual(["user", "assistant"]);
+      });
+
+      it("saves a new prompt for a new x-request-id on the same history", async () => {
+        const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const historyId = mint();
+
+        await streamPrompt(agent, {historyId, prompt: "a"}, {"x-request-id": "send-a"});
+        await streamPrompt(agent, {historyId, prompt: "b"}, {"x-request-id": "send-b"});
+
+        expect((await loadHistory(historyId)).prompts).toHaveLength(4);
+        expect(model.doStream).toHaveBeenCalledTimes(2);
+      });
+
       it("keeps one history when two first sends race on the same id", async () => {
         const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
         const agent = await authAsUser(buildApp({model}), "notAdmin");

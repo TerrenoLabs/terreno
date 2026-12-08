@@ -56,6 +56,15 @@ export const registerRunningTurn = ({
   };
 };
 
+/** Whether this instance is running the turn `streamId` of `historyId`. */
+export const isTurnRunning = ({
+  historyId,
+  streamId,
+}: {
+  historyId: string;
+  streamId: string;
+}): boolean => [...(runningTurns.get(historyId) ?? [])].some((turn) => turn.streamId === streamId);
+
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Whether the reply `streamId` of `historyId` is still streaming. */

@@ -17,7 +17,13 @@ import {FEEDBACK_COMMENT_MAX_LENGTH, recordTraceFeedback} from "../observability
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {configureAiDatasets} from "../service/aiDatasets";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
-import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from "../service/chatTurn";
+import {
+  type ChatTurnSink,
+  DEMO_RESPONSE,
+  legacyRequestIdOf,
+  resolveAiService,
+  runChatTurn,
+} from "../service/chatTurn";
 import {createConversationCredentials} from "../service/conversationCredentials";
 import {streamHarnessResume} from "../service/gptResume";
 import {CHAT_VIEW_HEADER} from "../service/gptViewState";
@@ -27,7 +33,8 @@ import {
   runHarnessChatTurn,
 } from "../service/harnessChat";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
-import type {GptRouteOptions} from "../types";
+import {isTurnRunning} from "../service/turnInterrupts";
+import type {GptHistoryDocument, GptRouteOptions} from "../types";
 import {addGptActionRoutes} from "./gptActions";
 import {addGptDatasetRoutes} from "./gptDatasets";
 
@@ -55,6 +62,8 @@ interface SseSink extends ChatTurnSink {
 
 const DEFAULT_STREAM_RESUME_POLL_INTERVAL_MS = 500;
 const DEFAULT_STREAM_STALE_AFTER_MS = 60_000;
+
+const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
 
 const sseEvent = (payload: Record<string, unknown>): string =>
   `data: ${JSON.stringify(payload)}\n\n`;
@@ -106,6 +115,147 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
   const resumePollIntervalMs =
     options.streamResumePollIntervalMs ?? DEFAULT_STREAM_RESUME_POLL_INTERVAL_MS;
   const staleAfterMs = options.streamStaleAfterMs ?? DEFAULT_STREAM_STALE_AFTER_MS;
+
+  /**
+   * The history a repeated legacy `/gpt/prompt` (same `x-request-id`, same history) already
+   * answered or is answering, so the repeat streams that reply instead of saving the prompt
+   * again. A repeat that arrives while the first is still preparing on this instance waits for
+   * its reply row.
+   */
+  const repeatedLegacyReply = async ({
+    body,
+    req,
+  }: {
+    body: Record<string, unknown>;
+    req: express.Request;
+  }): Promise<GptHistoryDocument | undefined> => {
+    const requestId = legacyRequestIdOf(req);
+    const historyId = typeof body.historyId === "string" ? body.historyId : undefined;
+    if (!requestId || !historyId || !OBJECT_ID_PATTERN.test(historyId)) {
+      return undefined;
+    }
+    const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+    const hasReply = (history: GptHistoryDocument | null): boolean =>
+      Boolean(history?.prompts.some((prompt) => prompt.streamId === requestId));
+    let history = await GptHistory.findById(historyId);
+    while (history && !hasReply(history) && isTurnRunning({historyId, streamId: requestId})) {
+      await sleep(resumePollIntervalMs);
+      history = await GptHistory.findById(historyId);
+    }
+    if (!history || history.userId.toString() !== userId?.toString() || !hasReply(history)) {
+      return undefined;
+    }
+    return history;
+  };
+
+  /**
+   * Streams a legacy reply from its persisted rows: the reply `requestedStreamId` names, else the
+   * one still streaming (or the latest, when the user stopped it). Polls until it is done.
+   */
+  const streamLegacyReply = async ({
+    history,
+    req,
+    requestedStreamId,
+    res,
+    startOffset,
+  }: {
+    history: GptHistoryDocument;
+    req: express.Request;
+    requestedStreamId: string | undefined;
+    res: express.Response;
+    startOffset: number;
+  }): Promise<void> => {
+    const id = String(history._id);
+    const offset = startOffset;
+    // Without a streamId, follow the reply still streaming, or the latest reply when the user
+    // stopped it and nothing replaced it (an interrupt whose new turn failed), so a reconnecting
+    // client still gets its final text.
+    const latestReply = history.prompts.findLast((p) => p.type === "assistant");
+    const reply = requestedStreamId
+      ? history.prompts.find((p) => p.streamId === requestedStreamId)
+      : (history.prompts.findLast((p) => p.status === "streaming") ??
+        (latestReply?.status === "interrupted" ? latestReply : undefined));
+    const streamId = reply?.streamId;
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.write(sseEvent({historyId: id, resumed: true, ...(streamId ? {streamId} : {})}));
+
+    let isClosed = false;
+    req.on("close", () => {
+      isClosed = true;
+    });
+
+    let isInitialPoll = true;
+    let sentText: string | undefined;
+    let sentLength = offset;
+    try {
+      while (!isClosed) {
+        const current = streamId ? await GptHistory.findById(id) : history;
+        if (!current) {
+          res.write(sseEvent({error: "History not found"}));
+          break;
+        }
+        const currentReply = streamId
+          ? current.prompts.find((p) => p.streamId === streamId)
+          : undefined;
+        const text = currentReply?.text ?? "";
+
+        if (isInitialPoll && offset > 0) {
+          // The client can have loaded a stale placeholder before reconnecting.
+          res.write(sseEvent({replace: true, text}));
+        } else if (sentText !== undefined && !text.startsWith(sentText)) {
+          // Text from a step that turned into a tool call was discarded; resend the reply
+          res.write(sseEvent({replace: true, text}));
+        } else if (text.length > sentLength) {
+          res.write(sseEvent({text: text.slice(sentLength)}));
+        }
+        isInitialPoll = false;
+        sentText = text;
+        sentLength = text.length;
+
+        if (currentReply?.status === "streaming") {
+          const sinceUpdateMs = DateTime.now()
+            .diff(DateTime.fromJSDate(current.updated))
+            .toMillis();
+          if (sinceUpdateMs > staleAfterMs) {
+            await GptHistory.updateOne(
+              {_id: current._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+              {$set: {"prompts.$.status": "error"}}
+            );
+            res.write(sseEvent({error: "The reply was interrupted before it finished"}));
+            res.write(sseEvent({done: true, historyId: id}));
+            break;
+          }
+          await sleep(resumePollIntervalMs);
+          continue;
+        }
+
+        for (const part of currentReply?.content ?? []) {
+          if (part.type === "image") {
+            res.write(sseEvent({image: {mimeType: part.mimeType, url: part.url}}));
+          }
+        }
+        if (currentReply?.status === "error") {
+          res.write(sseEvent({error: "The reply was interrupted before it finished"}));
+        }
+        if (currentReply?.status === "interrupted") {
+          res.write(sseEvent({interrupted: true}));
+        }
+        res.write(
+          sseEvent({done: true, historyId: id, ...(current.title ? {title: current.title} : {})})
+        );
+        break;
+      }
+    } catch (error) {
+      logger.error("Error resuming GPT stream", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      res.write(sseEvent({error: error instanceof Error ? error.message : "Unknown error"}));
+    }
+    res.end();
+  };
 
   router.post(
     "/gpt/prompt",
@@ -162,6 +312,17 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
             sink,
           });
         } else {
+          const repeated = await repeatedLegacyReply({body: req.body ?? {}, req});
+          if (repeated) {
+            await streamLegacyReply({
+              history: repeated,
+              req,
+              requestedStreamId: legacyRequestIdOf(req),
+              res,
+              startOffset: 0,
+            });
+            return;
+          }
           await runChatTurn({body: req.body ?? {}, options, req, sink});
         }
         res.end();
@@ -264,93 +425,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         return;
       }
 
-      // Without a streamId, follow the reply still streaming, or the latest reply when the user
-      // stopped it and nothing replaced it (an interrupt whose new turn failed), so a reconnecting
-      // client still gets its final text.
-      const latestReply = history.prompts.findLast((p) => p.type === "assistant");
-      const reply = requestedStreamId
-        ? history.prompts.find((p) => p.streamId === requestedStreamId)
-        : (history.prompts.findLast((p) => p.status === "streaming") ??
-          (latestReply?.status === "interrupted" ? latestReply : undefined));
-      const streamId = reply?.streamId;
-
-      res.setHeader("Content-Type", "text/event-stream");
-      res.setHeader("Cache-Control", "no-cache");
-      res.setHeader("Connection", "keep-alive");
-      res.write(sseEvent({historyId: id, resumed: true, ...(streamId ? {streamId} : {})}));
-
-      let isClosed = false;
-      req.on("close", () => {
-        isClosed = true;
-      });
-
-      let isInitialPoll = true;
-      let sentText: string | undefined;
-      let sentLength = offset;
-      try {
-        while (!isClosed) {
-          const current = streamId ? await GptHistory.findById(id) : history;
-          if (!current) {
-            res.write(sseEvent({error: "History not found"}));
-            break;
-          }
-          const currentReply = streamId
-            ? current.prompts.find((p) => p.streamId === streamId)
-            : undefined;
-          const text = currentReply?.text ?? "";
-
-          if (isInitialPoll && offset > 0) {
-            // The client can have loaded a stale placeholder before reconnecting.
-            res.write(sseEvent({replace: true, text}));
-          } else if (sentText !== undefined && !text.startsWith(sentText)) {
-            // Text from a step that turned into a tool call was discarded; resend the reply
-            res.write(sseEvent({replace: true, text}));
-          } else if (text.length > sentLength) {
-            res.write(sseEvent({text: text.slice(sentLength)}));
-          }
-          isInitialPoll = false;
-          sentText = text;
-          sentLength = text.length;
-
-          if (currentReply?.status === "streaming") {
-            const sinceUpdateMs = DateTime.now()
-              .diff(DateTime.fromJSDate(current.updated))
-              .toMillis();
-            if (sinceUpdateMs > staleAfterMs) {
-              await GptHistory.updateOne(
-                {_id: current._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
-                {$set: {"prompts.$.status": "error"}}
-              );
-              res.write(sseEvent({error: "The reply was interrupted before it finished"}));
-              res.write(sseEvent({done: true, historyId: id}));
-              break;
-            }
-            await sleep(resumePollIntervalMs);
-            continue;
-          }
-
-          for (const part of currentReply?.content ?? []) {
-            if (part.type === "image") {
-              res.write(sseEvent({image: {mimeType: part.mimeType, url: part.url}}));
-            }
-          }
-          if (currentReply?.status === "error") {
-            res.write(sseEvent({error: "The reply was interrupted before it finished"}));
-          }
-          if (currentReply?.status === "interrupted") {
-            res.write(sseEvent({interrupted: true}));
-          }
-          res.write(
-            sseEvent({done: true, historyId: id, ...(current.title ? {title: current.title} : {})})
-          );
-          break;
-        }
-      } catch (error) {
-        logger.error("Error resuming GPT stream", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        res.write(sseEvent({error: error instanceof Error ? error.message : "Unknown error"}));
-      }
+      await streamLegacyReply({history, req, requestedStreamId, res, startOffset: offset});
       res.end();
     })
   );

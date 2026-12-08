@@ -30137,6 +30137,132 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
         ],
       },
     },
+    "/gpt/histories/{id}/abort": {
+      "post": {
+        "description": "Stops the turn this conversation is running, keeping its partial reply as interrupted. With scope all it also stops every background task the conversation owns. The turn's stream ends with interrupted, then done. Answers 409 when nothing runs.",
+        "operationId": "gpthistories_abort",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                  },
+                  "scope": {
+                    "enum": [
+                      "foreground",
+                      "all",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "aborted": {
+                          "properties": {
+                            "background": {
+                              "type": "number",
+                            },
+                            "foreground": {
+                              "type": "boolean",
+                            },
+                          },
+                          "required": [
+                            "background",
+                            "foreground",
+                          ],
+                          "type": "object",
+                        },
+                      },
+                      "required": [
+                        "aborted",
+                      ],
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "data",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Abort the running turn",
+        "tags": [
+          "gpthistories",
+        ],
+      },
+    },
     "/gpt/histories/{id}/rating": {
       "patch": {
         "parameters": [
@@ -32300,6 +32426,2570 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
         "summary": "List available AI tools",
         "tags": [
           "gpt",
+        ],
+      },
+    },
+    "/harness/approvals/": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "_id",
+            "schema": {
+              "properties": {
+                "$in": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
+          },
+          {
+            "in": "query",
+            "name": "rootTaskId",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "Root task of the requesting task's ownership tree",
+                  "type": "schemaobjectid",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "schemaobjectid",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "taskId",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "Task that requested the approval and waits for the decision",
+                  "type": "schemaobjectid",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "schemaobjectid",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "callKey": {
+                            "description": "\`<step>:<call index>\` of the wait call that requested the approval",
+                            "type": "string",
+                          },
+                          "created": {
+                            "description": "When this document was created",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "decidedAt": {
+                            "description": "When the approval was approved or rejected",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "decidedBy": {
+                            "description": "User who approved or rejected the approval",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "definitionKey": {
+                            "description": "\`name@version:key\` of the requesting task definition and approval key",
+                            "type": "string",
+                          },
+                          "event": {
+                            "description": "Inbox event name the decision sends to the waiting task",
+                            "type": "string",
+                          },
+                          "expiresAt": {
+                            "description": "When the approval expires undecided; unset means it never expires",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "extension": {
+                            "description": "Extension whose approvals policy names the approvers (hook approvals only)",
+                            "type": "string",
+                          },
+                          "key": {
+                            "description": "Approval key; selects the approvers policy of the definition or extension",
+                            "type": "string",
+                          },
+                          "payload": {
+                            "description": "What the approver reviews (JSON)",
+                          },
+                          "reason": {
+                            "description": "Why the approver approved or rejected",
+                            "type": "string",
+                          },
+                          "rootTaskId": {
+                            "description": "Root task of the requesting task's ownership tree",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "status": {
+                            "description": "pending until approved, rejected, or expired",
+                            "enum": [
+                              "approved",
+                              "expired",
+                              "pending",
+                              "rejected",
+                            ],
+                            "type": "string",
+                          },
+                          "summary": {
+                            "description": "Short explanation shown under the title",
+                            "type": "string",
+                          },
+                          "taskId": {
+                            "description": "Task that requested the approval and waits for the decision",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "title": {
+                            "description": "What the approver is asked to approve",
+                            "type": "string",
+                          },
+                          "traceId": {
+                            "description": "ObsTrace of the requesting task; the decision span lands in it",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "updated": {
+                            "description": "When this document was last updated",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "callKey",
+                          "definitionKey",
+                          "event",
+                          "key",
+                          "rootTaskId",
+                          "status",
+                          "taskId",
+                          "title",
+                          "traceId",
+                          "_id",
+                          "created",
+                          "updated",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "limit": {
+                      "type": "number",
+                    },
+                    "more": {
+                      "type": "boolean",
+                    },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
+                    "page": {
+                      "type": "number",
+                    },
+                    "total": {
+                      "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful list",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "harnessapprovals",
+        ],
+      },
+    },
+    "/harness/approvals/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "callKey": {
+                      "description": "\`<step>:<call index>\` of the wait call that requested the approval",
+                      "type": "string",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "decidedAt": {
+                      "description": "When the approval was approved or rejected",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "decidedBy": {
+                      "description": "User who approved or rejected the approval",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "definitionKey": {
+                      "description": "\`name@version:key\` of the requesting task definition and approval key",
+                      "type": "string",
+                    },
+                    "event": {
+                      "description": "Inbox event name the decision sends to the waiting task",
+                      "type": "string",
+                    },
+                    "expiresAt": {
+                      "description": "When the approval expires undecided; unset means it never expires",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "extension": {
+                      "description": "Extension whose approvals policy names the approvers (hook approvals only)",
+                      "type": "string",
+                    },
+                    "key": {
+                      "description": "Approval key; selects the approvers policy of the definition or extension",
+                      "type": "string",
+                    },
+                    "payload": {
+                      "description": "What the approver reviews (JSON)",
+                    },
+                    "reason": {
+                      "description": "Why the approver approved or rejected",
+                      "type": "string",
+                    },
+                    "rootTaskId": {
+                      "description": "Root task of the requesting task's ownership tree",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "status": {
+                      "description": "pending until approved, rejected, or expired",
+                      "enum": [
+                        "approved",
+                        "expired",
+                        "pending",
+                        "rejected",
+                      ],
+                      "type": "string",
+                    },
+                    "summary": {
+                      "description": "Short explanation shown under the title",
+                      "type": "string",
+                    },
+                    "taskId": {
+                      "description": "Task that requested the approval and waits for the decision",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "title": {
+                      "description": "What the approver is asked to approve",
+                      "type": "string",
+                    },
+                    "traceId": {
+                      "description": "ObsTrace of the requesting task; the decision span lands in it",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "callKey",
+                    "definitionKey",
+                    "event",
+                    "key",
+                    "rootTaskId",
+                    "status",
+                    "taskId",
+                    "title",
+                    "traceId",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful read",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "harnessapprovals",
+        ],
+      },
+    },
+    "/harness/approvals/{id}/approve": {
+      "post": {
+        "description": "Approve a pending approval; wakes the task waiting on it.",
+        "operationId": "harnessapprovals_approve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "Optional reason recorded with the approval",
+                "properties": {
+                  "reason": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Approve a harness approval",
+        "tags": [
+          "harnessapprovals",
+        ],
+      },
+    },
+    "/harness/approvals/{id}/reject": {
+      "post": {
+        "description": "Reject a pending approval with a reason; wakes the task waiting on it.",
+        "operationId": "harnessapprovals_reject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "Why the approval is rejected; required",
+                "properties": {
+                  "reason": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "reason",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Reject a harness approval",
+        "tags": [
+          "harnessapprovals",
+        ],
+      },
+    },
+    "/harness/conversations/": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "_id",
+            "schema": {
+              "properties": {
+                "$in": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "activeTurnTaskId": {
+                            "description": "Turn task running on this conversation while it is busy",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "agent": {
+                            "properties": {
+                              "extensions": {
+                                "description": "Extension names applied to this conversation's requests",
+                                "items": {
+                                  "type": "string",
+                                },
+                                "type": "array",
+                              },
+                              "fallbackModels": {
+                                "description": "Models tried in order after the primary model's retries run out",
+                                "items": {
+                                  "properties": {
+                                    "modelId": {
+                                      "description": "Provider model id, for example claude-sonnet-5-5",
+                                      "type": "string",
+                                    },
+                                    "provider": {
+                                      "description": "Provider name the models resolver understands",
+                                      "type": "string",
+                                    },
+                                  },
+                                  "type": "object",
+                                },
+                                "type": "array",
+                              },
+                              "instructions": {
+                                "description": "System prompt sent with every model request",
+                                "type": "string",
+                              },
+                              "maxSteps": {
+                                "description": "Model requests one turn may make",
+                                "type": "number",
+                              },
+                              "model": {
+                                "properties": {
+                                  "modelId": {
+                                    "description": "Provider model id, for example claude-sonnet-5-5",
+                                    "type": "string",
+                                  },
+                                  "provider": {
+                                    "description": "Provider name the models resolver understands",
+                                    "type": "string",
+                                  },
+                                },
+                                "type": "object",
+                              },
+                              "name": {
+                                "description": "Registered agent definition name",
+                                "type": "string",
+                              },
+                              "outputSchema": {
+                                "description": "Serialized JSON Schema the final answer must match (subagent structured output)",
+                                "type": "string",
+                              },
+                              "tools": {
+                                "description": "Tool names the model may call in this conversation",
+                                "items": {
+                                  "type": "string",
+                                },
+                                "type": "array",
+                              },
+                            },
+                            "required": [
+                              "name",
+                            ],
+                            "type": "object",
+                          },
+                          "compactionTaskId": {
+                            "description": "Compaction task holding the conversation's single compaction slot; free once that task has ended",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "created": {
+                            "description": "When this document was created",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "deleted": {
+                            "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                            "type": "boolean",
+                          },
+                          "historyId": {
+                            "description": "GptHistory that projects this conversation; tools resolve the chat from it on any instance",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "migratedFrom": {
+                            "description": "GptHistory this conversation was migrated from; set only on a chat that started on the legacy engine",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "migratedSeq": {
+                            "description": "Highest message seq the GptHistory migration wrote; a message past it means the harness has run on the conversation",
+                            "type": "number",
+                          },
+                          "ownerKey": {
+                            "description": "Deterministic key of the rt.runAgent call (phase visit, attempt, call index) that created this subagent conversation",
+                            "type": "string",
+                          },
+                          "ownership": {
+                            "properties": {
+                              "id": {
+                                "description": "Owning task id for a subagent conversation; empty for root conversations",
+                                "format": "objectid",
+                                "type": "string",
+                              },
+                              "kind": {
+                                "description": "What owns this conversation: nothing (root) or a task (subagent)",
+                                "enum": [
+                                  "root",
+                                  "task",
+                                ],
+                                "type": "string",
+                              },
+                            },
+                            "type": "object",
+                          },
+                          "parent": {
+                            "properties": {
+                              "conversationId": {
+                                "description": "Conversation this one was forked from; its messages up to \`seq\` are read by reference",
+                                "format": "objectid",
+                                "type": "string",
+                              },
+                              "seq": {
+                                "description": "Last parent message seq the fork includes",
+                                "type": "number",
+                              },
+                            },
+                            "type": "object",
+                          },
+                          "pendingToolCall": {
+                            "properties": {
+                              "input": {
+                                "description": "Arguments the model sent to the pending tool call",
+                              },
+                              "kind": {
+                                "description": "client: the tool has no execute; approval: the tool runs once the client approves",
+                                "enum": [
+                                  "approval",
+                                  "client",
+                                ],
+                                "type": "string",
+                              },
+                              "toolCallId": {
+                                "description": "Model-assigned id of the pending tool call",
+                                "type": "string",
+                              },
+                              "toolName": {
+                                "description": "Tool the pending call names",
+                                "type": "string",
+                              },
+                              "turnTaskId": {
+                                "description": "Turn that made the pending call",
+                                "format": "objectid",
+                                "type": "string",
+                              },
+                            },
+                            "type": "object",
+                          },
+                          "queued": {
+                            "description": "Submissions waiting on the active turn, oldest first: queued for a later turn, or steering the active one",
+                            "items": {
+                              "properties": {
+                                "attachments": {
+                                  "description": "Images and files that join the queued user message",
+                                  "items": {},
+                                  "type": "array",
+                                },
+                                "content": {
+                                  "description": "Submitted user content",
+                                },
+                                "prompts": {
+                                  "description": "Prompt versions the queued turn uses, applied when it starts",
+                                  "items": {},
+                                  "type": "array",
+                                },
+                                "requestId": {
+                                  "description": "Caller idempotency key of the submission",
+                                  "type": "string",
+                                },
+                                "settings": {
+                                  "description": "Per-turn instructions and chat surface, written to the conversation when the queued turn starts",
+                                },
+                                "submittedAt": {
+                                  "description": "When the submission arrived",
+                                  "format": "date-time",
+                                  "type": "string",
+                                },
+                                "trace": {
+                                  "description": "Trace fields of the queued turn, applied when it starts",
+                                },
+                                "whenBusy": {
+                                  "description": "queue: run as its own turn later; steer: join the active turn's next model request",
+                                  "enum": [
+                                    "queue",
+                                    "steer",
+                                  ],
+                                  "type": "string",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "type": "array",
+                          },
+                          "requiresApiKey": {
+                            "description": "True when the chat was started with a per-request API key. The key is held in one process only, so a model resolver on another instance fails the turn instead of using server credentials",
+                            "type": "boolean",
+                          },
+                          "seq": {
+                            "description": "Highest message sequence number handed out; messages count up from 1",
+                            "type": "number",
+                          },
+                          "status": {
+                            "description": "idle, or busy while a turn task runs",
+                            "enum": [
+                              "busy",
+                              "idle",
+                            ],
+                            "type": "string",
+                          },
+                          "surface": {
+                            "description": "Chat surface of the latest turn (full or compact); the chat's ask tools are built for it on any instance",
+                            "enum": [
+                              "compact",
+                              "full",
+                            ],
+                            "type": "string",
+                          },
+                          "updated": {
+                            "description": "When this document was last updated",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "userId": {
+                            "description": "User the conversation belongs to; turn tasks run as this user",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "_id",
+                          "created",
+                          "updated",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "limit": {
+                      "type": "number",
+                    },
+                    "more": {
+                      "type": "boolean",
+                    },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
+                    "page": {
+                      "type": "number",
+                    },
+                    "total": {
+                      "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful list",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "harnessconversations",
+        ],
+      },
+    },
+    "/harness/conversations/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "activeTurnTaskId": {
+                      "description": "Turn task running on this conversation while it is busy",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "agent": {
+                      "properties": {
+                        "extensions": {
+                          "description": "Extension names applied to this conversation's requests",
+                          "items": {
+                            "type": "string",
+                          },
+                          "type": "array",
+                        },
+                        "fallbackModels": {
+                          "description": "Models tried in order after the primary model's retries run out",
+                          "items": {
+                            "properties": {
+                              "modelId": {
+                                "description": "Provider model id, for example claude-sonnet-5-5",
+                                "type": "string",
+                              },
+                              "provider": {
+                                "description": "Provider name the models resolver understands",
+                                "type": "string",
+                              },
+                            },
+                            "type": "object",
+                          },
+                          "type": "array",
+                        },
+                        "instructions": {
+                          "description": "System prompt sent with every model request",
+                          "type": "string",
+                        },
+                        "maxSteps": {
+                          "description": "Model requests one turn may make",
+                          "type": "number",
+                        },
+                        "model": {
+                          "properties": {
+                            "modelId": {
+                              "description": "Provider model id, for example claude-sonnet-5-5",
+                              "type": "string",
+                            },
+                            "provider": {
+                              "description": "Provider name the models resolver understands",
+                              "type": "string",
+                            },
+                          },
+                          "type": "object",
+                        },
+                        "name": {
+                          "description": "Registered agent definition name",
+                          "type": "string",
+                        },
+                        "outputSchema": {
+                          "description": "Serialized JSON Schema the final answer must match (subagent structured output)",
+                          "type": "string",
+                        },
+                        "tools": {
+                          "description": "Tool names the model may call in this conversation",
+                          "items": {
+                            "type": "string",
+                          },
+                          "type": "array",
+                        },
+                      },
+                      "required": [
+                        "name",
+                      ],
+                      "type": "object",
+                    },
+                    "compactionTaskId": {
+                      "description": "Compaction task holding the conversation's single compaction slot; free once that task has ended",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "historyId": {
+                      "description": "GptHistory that projects this conversation; tools resolve the chat from it on any instance",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "migratedFrom": {
+                      "description": "GptHistory this conversation was migrated from; set only on a chat that started on the legacy engine",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "migratedSeq": {
+                      "description": "Highest message seq the GptHistory migration wrote; a message past it means the harness has run on the conversation",
+                      "type": "number",
+                    },
+                    "ownerKey": {
+                      "description": "Deterministic key of the rt.runAgent call (phase visit, attempt, call index) that created this subagent conversation",
+                      "type": "string",
+                    },
+                    "ownership": {
+                      "properties": {
+                        "id": {
+                          "description": "Owning task id for a subagent conversation; empty for root conversations",
+                          "format": "objectid",
+                          "type": "string",
+                        },
+                        "kind": {
+                          "description": "What owns this conversation: nothing (root) or a task (subagent)",
+                          "enum": [
+                            "root",
+                            "task",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
+                    "parent": {
+                      "properties": {
+                        "conversationId": {
+                          "description": "Conversation this one was forked from; its messages up to \`seq\` are read by reference",
+                          "format": "objectid",
+                          "type": "string",
+                        },
+                        "seq": {
+                          "description": "Last parent message seq the fork includes",
+                          "type": "number",
+                        },
+                      },
+                      "type": "object",
+                    },
+                    "pendingToolCall": {
+                      "properties": {
+                        "input": {
+                          "description": "Arguments the model sent to the pending tool call",
+                        },
+                        "kind": {
+                          "description": "client: the tool has no execute; approval: the tool runs once the client approves",
+                          "enum": [
+                            "approval",
+                            "client",
+                          ],
+                          "type": "string",
+                        },
+                        "toolCallId": {
+                          "description": "Model-assigned id of the pending tool call",
+                          "type": "string",
+                        },
+                        "toolName": {
+                          "description": "Tool the pending call names",
+                          "type": "string",
+                        },
+                        "turnTaskId": {
+                          "description": "Turn that made the pending call",
+                          "format": "objectid",
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
+                    "queued": {
+                      "description": "Submissions waiting on the active turn, oldest first: queued for a later turn, or steering the active one",
+                      "items": {
+                        "properties": {
+                          "attachments": {
+                            "description": "Images and files that join the queued user message",
+                            "items": {},
+                            "type": "array",
+                          },
+                          "content": {
+                            "description": "Submitted user content",
+                          },
+                          "prompts": {
+                            "description": "Prompt versions the queued turn uses, applied when it starts",
+                            "items": {},
+                            "type": "array",
+                          },
+                          "requestId": {
+                            "description": "Caller idempotency key of the submission",
+                            "type": "string",
+                          },
+                          "settings": {
+                            "description": "Per-turn instructions and chat surface, written to the conversation when the queued turn starts",
+                          },
+                          "submittedAt": {
+                            "description": "When the submission arrived",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "trace": {
+                            "description": "Trace fields of the queued turn, applied when it starts",
+                          },
+                          "whenBusy": {
+                            "description": "queue: run as its own turn later; steer: join the active turn's next model request",
+                            "enum": [
+                              "queue",
+                              "steer",
+                            ],
+                            "type": "string",
+                          },
+                        },
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "requiresApiKey": {
+                      "description": "True when the chat was started with a per-request API key. The key is held in one process only, so a model resolver on another instance fails the turn instead of using server credentials",
+                      "type": "boolean",
+                    },
+                    "seq": {
+                      "description": "Highest message sequence number handed out; messages count up from 1",
+                      "type": "number",
+                    },
+                    "status": {
+                      "description": "idle, or busy while a turn task runs",
+                      "enum": [
+                        "busy",
+                        "idle",
+                      ],
+                      "type": "string",
+                    },
+                    "surface": {
+                      "description": "Chat surface of the latest turn (full or compact); the chat's ask tools are built for it on any instance",
+                      "enum": [
+                        "compact",
+                        "full",
+                      ],
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "userId": {
+                      "description": "User the conversation belongs to; turn tasks run as this user",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful read",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "harnessconversations",
+        ],
+      },
+    },
+    "/harness/conversations/{id}/submit": {
+      "post": {
+        "description": "Send a user message. Idle: starts a turn. Busy: queue runs it as a later turn; steer adds it to the active turn's next model request. Idempotent on requestId.",
+        "operationId": "harnessconversations_submit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "A user message. requestId makes the submit idempotent; whenBusy (default queue) says what happens while a turn runs",
+                "properties": {
+                  "content": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "requestId": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "whenBusy": {
+                    "default": "queue",
+                    "enum": [
+                      "queue",
+                      "steer",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "content",
+                  "requestId",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Submit a message to a harness conversation",
+        "tags": [
+          "harnessconversations",
+        ],
+      },
+    },
+    "/harness/tasks/": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "_id",
+            "schema": {
+              "properties": {
+                "$in": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "Registered task definition name",
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "rootTaskId",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "Top of the ownership tree; equals _id for root tasks",
+                  "type": "schemaobjectid",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "schemaobjectid",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "oneOf": [
+                {
+                  "default": "pending",
+                  "description": "Lifecycle status of the task",
+                  "enum": [
+                    "aborted",
+                    "completed",
+                    "failed",
+                    "interrupted",
+                    "pending",
+                    "running",
+                    "waiting",
+                  ],
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "abortRequested": {
+                            "properties": {
+                              "at": {
+                                "description": "When an abort of this task was requested",
+                                "format": "date-time",
+                                "type": "string",
+                              },
+                              "handlerClaimExpiresAt": {
+                                "description": "Until when one aborter holds the right to run the abort handler",
+                                "format": "date-time",
+                                "type": "string",
+                              },
+                              "reason": {
+                                "description": "Why the abort was requested",
+                                "type": "string",
+                              },
+                              "userId": {
+                                "description": "Who requested the abort",
+                                "format": "objectid",
+                                "type": "string",
+                              },
+                            },
+                            "type": "object",
+                          },
+                          "ancestorIds": {
+                            "description": "Owning tasks from the root down to the parent (empty for a root task); scopes task event streams to a subtree",
+                            "items": {
+                              "format": "objectid",
+                              "type": "string",
+                            },
+                            "type": "array",
+                          },
+                          "attempt": {
+                            "description": "Failed attempts consumed by the current phase",
+                            "type": "number",
+                          },
+                          "background": {
+                            "description": "When true, the task outlives its owning conversation turn",
+                            "type": "boolean",
+                          },
+                          "claims": {
+                            "description": "Times a runner claimed the task; numbers each runnable visit for job dispatch",
+                            "type": "number",
+                          },
+                          "created": {
+                            "description": "When this document was created",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "deleted": {
+                            "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                            "type": "boolean",
+                          },
+                          "eventSeq": {
+                            "description": "Events received by harness.sendEvent; numbers the task's inbox",
+                            "type": "number",
+                          },
+                          "input": {
+                            "description": "Immutable task input",
+                          },
+                          "name": {
+                            "description": "Registered task definition name",
+                            "type": "string",
+                          },
+                          "outcome": {
+                            "properties": {
+                              "error": {
+                                "description": "Failure cause for a failed task",
+                                "type": "string",
+                              },
+                              "result": {
+                                "description": "Result value for a completed task",
+                              },
+                              "status": {
+                                "description": "Terminal status recorded with the outcome",
+                                "enum": [
+                                  "aborted",
+                                  "completed",
+                                  "failed",
+                                ],
+                                "type": "string",
+                              },
+                            },
+                            "type": "object",
+                          },
+                          "ownership": {
+                            "properties": {
+                              "id": {
+                                "description": "Owning conversation or task id; empty for root tasks",
+                                "format": "objectid",
+                                "type": "string",
+                              },
+                              "kind": {
+                                "description": "What owns this task: a conversation, another task, or nothing (root)",
+                                "enum": [
+                                  "conversation",
+                                  "root",
+                                  "task",
+                                ],
+                                "type": "string",
+                              },
+                            },
+                            "type": "object",
+                          },
+                          "phase": {
+                            "description": "Current checkpointed phase name",
+                            "type": "string",
+                          },
+                          "requestId": {
+                            "description": "Caller idempotency key; a repeated create returns the existing task",
+                            "type": "string",
+                          },
+                          "requestIdAliases": {
+                            "description": "Further idempotency keys of callers whose request was coalesced onto this task",
+                            "items": {
+                              "type": "string",
+                            },
+                            "type": "array",
+                          },
+                          "retry": {
+                            "properties": {
+                              "backoffMs": {
+                                "description": "Base retry backoff in milliseconds",
+                                "type": "number",
+                              },
+                              "maxAttempts": {
+                                "description": "Attempts allowed per phase before the task fails",
+                                "type": "number",
+                              },
+                              "maxBackoffMs": {
+                                "description": "Upper bound for retry backoff in milliseconds",
+                                "type": "number",
+                              },
+                            },
+                            "type": "object",
+                          },
+                          "rootSpanId": {
+                            "description": "Root CHAIN span that parents every phase span",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "rootTaskId": {
+                            "description": "Top of the ownership tree; equals _id for root tasks",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "runAt": {
+                            "description": "Earliest time a runner may execute the task",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "state": {
+                            "description": "Checkpointed task state",
+                          },
+                          "status": {
+                            "description": "Lifecycle status of the task",
+                            "enum": [
+                              "aborted",
+                              "completed",
+                              "failed",
+                              "interrupted",
+                              "pending",
+                              "running",
+                              "waiting",
+                            ],
+                            "type": "string",
+                          },
+                          "step": {
+                            "description": "Phase commits so far; names the current phase visit for idempotent child creation",
+                            "type": "number",
+                          },
+                          "traceId": {
+                            "description": "ObsTrace that audits this task tree",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "updated": {
+                            "description": "When this document was last updated",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "userId": {
+                            "description": "User on whose behalf the task runs",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "version": {
+                            "description": "Pinned task definition version",
+                            "type": "number",
+                          },
+                          "waiting": {
+                            "properties": {
+                              "key": {
+                                "description": "Event key or sleep reason the task waits on",
+                                "type": "string",
+                              },
+                              "kind": {
+                                "description": "What the task waits for",
+                                "enum": [
+                                  "event",
+                                  "sleep",
+                                  "tasks",
+                                ],
+                                "type": "string",
+                              },
+                              "policy": {
+                                "description": "How child-task waits resolve",
+                                "enum": [
+                                  "all",
+                                  "failFast",
+                                ],
+                                "type": "string",
+                              },
+                              "taskIds": {
+                                "description": "Child tasks the task waits on",
+                                "items": {
+                                  "format": "objectid",
+                                  "type": "string",
+                                },
+                                "type": "array",
+                              },
+                              "timeoutAt": {
+                                "description": "When the wait times out",
+                                "format": "date-time",
+                                "type": "string",
+                              },
+                            },
+                            "type": "object",
+                          },
+                          "waits": {
+                            "description": "rt.waitFor / rt.sleep calls of the current phase visit by \`<step>:<call index>\`, so a re-run returns the same result",
+                          },
+                        },
+                        "required": [
+                          "name",
+                          "phase",
+                          "rootSpanId",
+                          "rootTaskId",
+                          "status",
+                          "traceId",
+                          "version",
+                          "_id",
+                          "created",
+                          "updated",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "limit": {
+                      "type": "number",
+                    },
+                    "more": {
+                      "type": "boolean",
+                    },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
+                    "page": {
+                      "type": "number",
+                    },
+                    "total": {
+                      "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful list",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "harnesstasks",
+        ],
+      },
+    },
+    "/harness/tasks/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "abortRequested": {
+                      "properties": {
+                        "at": {
+                          "description": "When an abort of this task was requested",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "handlerClaimExpiresAt": {
+                          "description": "Until when one aborter holds the right to run the abort handler",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "reason": {
+                          "description": "Why the abort was requested",
+                          "type": "string",
+                        },
+                        "userId": {
+                          "description": "Who requested the abort",
+                          "format": "objectid",
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
+                    "ancestorIds": {
+                      "description": "Owning tasks from the root down to the parent (empty for a root task); scopes task event streams to a subtree",
+                      "items": {
+                        "format": "objectid",
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                    "attempt": {
+                      "description": "Failed attempts consumed by the current phase",
+                      "type": "number",
+                    },
+                    "background": {
+                      "description": "When true, the task outlives its owning conversation turn",
+                      "type": "boolean",
+                    },
+                    "claims": {
+                      "description": "Times a runner claimed the task; numbers each runnable visit for job dispatch",
+                      "type": "number",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "eventSeq": {
+                      "description": "Events received by harness.sendEvent; numbers the task's inbox",
+                      "type": "number",
+                    },
+                    "input": {
+                      "description": "Immutable task input",
+                    },
+                    "name": {
+                      "description": "Registered task definition name",
+                      "type": "string",
+                    },
+                    "outcome": {
+                      "properties": {
+                        "error": {
+                          "description": "Failure cause for a failed task",
+                          "type": "string",
+                        },
+                        "result": {
+                          "description": "Result value for a completed task",
+                        },
+                        "status": {
+                          "description": "Terminal status recorded with the outcome",
+                          "enum": [
+                            "aborted",
+                            "completed",
+                            "failed",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
+                    "ownership": {
+                      "properties": {
+                        "id": {
+                          "description": "Owning conversation or task id; empty for root tasks",
+                          "format": "objectid",
+                          "type": "string",
+                        },
+                        "kind": {
+                          "description": "What owns this task: a conversation, another task, or nothing (root)",
+                          "enum": [
+                            "conversation",
+                            "root",
+                            "task",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
+                    "phase": {
+                      "description": "Current checkpointed phase name",
+                      "type": "string",
+                    },
+                    "requestId": {
+                      "description": "Caller idempotency key; a repeated create returns the existing task",
+                      "type": "string",
+                    },
+                    "requestIdAliases": {
+                      "description": "Further idempotency keys of callers whose request was coalesced onto this task",
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                    "retry": {
+                      "properties": {
+                        "backoffMs": {
+                          "description": "Base retry backoff in milliseconds",
+                          "type": "number",
+                        },
+                        "maxAttempts": {
+                          "description": "Attempts allowed per phase before the task fails",
+                          "type": "number",
+                        },
+                        "maxBackoffMs": {
+                          "description": "Upper bound for retry backoff in milliseconds",
+                          "type": "number",
+                        },
+                      },
+                      "type": "object",
+                    },
+                    "rootSpanId": {
+                      "description": "Root CHAIN span that parents every phase span",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "rootTaskId": {
+                      "description": "Top of the ownership tree; equals _id for root tasks",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "runAt": {
+                      "description": "Earliest time a runner may execute the task",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "state": {
+                      "description": "Checkpointed task state",
+                    },
+                    "status": {
+                      "description": "Lifecycle status of the task",
+                      "enum": [
+                        "aborted",
+                        "completed",
+                        "failed",
+                        "interrupted",
+                        "pending",
+                        "running",
+                        "waiting",
+                      ],
+                      "type": "string",
+                    },
+                    "step": {
+                      "description": "Phase commits so far; names the current phase visit for idempotent child creation",
+                      "type": "number",
+                    },
+                    "traceId": {
+                      "description": "ObsTrace that audits this task tree",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "userId": {
+                      "description": "User on whose behalf the task runs",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "version": {
+                      "description": "Pinned task definition version",
+                      "type": "number",
+                    },
+                    "waiting": {
+                      "properties": {
+                        "key": {
+                          "description": "Event key or sleep reason the task waits on",
+                          "type": "string",
+                        },
+                        "kind": {
+                          "description": "What the task waits for",
+                          "enum": [
+                            "event",
+                            "sleep",
+                            "tasks",
+                          ],
+                          "type": "string",
+                        },
+                        "policy": {
+                          "description": "How child-task waits resolve",
+                          "enum": [
+                            "all",
+                            "failFast",
+                          ],
+                          "type": "string",
+                        },
+                        "taskIds": {
+                          "description": "Child tasks the task waits on",
+                          "items": {
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "type": "array",
+                        },
+                        "timeoutAt": {
+                          "description": "When the wait times out",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
+                    "waits": {
+                      "description": "rt.waitFor / rt.sleep calls of the current phase visit by \`<step>:<call index>\`, so a re-run returns the same result",
+                    },
+                  },
+                  "required": [
+                    "name",
+                    "phase",
+                    "rootSpanId",
+                    "rootTaskId",
+                    "status",
+                    "traceId",
+                    "version",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful read",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "harnesstasks",
+        ],
+      },
+    },
+    "/harness/tasks/{id}/abort": {
+      "post": {
+        "description": "Abort the task and every task it owns, deepest first; each runs its abort handler.",
+        "operationId": "harnesstasks_abort",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "Why the task is aborted; required and audited",
+                "properties": {
+                  "reason": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "reason",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Abort a harness task",
+        "tags": [
+          "harnesstasks",
+        ],
+      },
+    },
+    "/harness/tasks/{id}/resolveInterrupted": {
+      "post": {
+        "description": "Decide an interrupted task: retry its phase, abort it, or complete it with a result.",
+        "operationId": "harnesstasks_resolveInterrupted",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "What to do with an interrupted task, why, and (for complete) its result",
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "abort",
+                      "complete",
+                      "retry",
+                    ],
+                    "type": "string",
+                  },
+                  "reason": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "result": {
+                    "nullable": true,
+                  },
+                },
+                "required": [
+                  "action",
+                  "reason",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Resolve an interrupted harness task",
+        "tags": [
+          "harnesstasks",
         ],
       },
     },

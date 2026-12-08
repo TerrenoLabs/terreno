@@ -2499,6 +2499,9 @@ export type GetAdminGptSkillsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminGptSkillsRes = {
@@ -2532,22 +2535,27 @@ export type GetAdminGptSkillsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminGptSkillsRequest = (arg: GetAdminGptSkillsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     description: arg.description,
     enabled: arg.enabled,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     scope: arg.scope,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     updated: arg.updated,
   },
   url: `/admin/gpt/skills/`,
@@ -4319,6 +4327,14 @@ export type GetAiObservabilityTracesArgs = {
   thumbs?: "up" | "down";
   signal?: "accepted" | "dismissed" | "copied" | "edited" | "regenerated";
   hasComment?: boolean;
+  costMin?: number;
+  costMax?: number;
+  latencyMsMin?: number;
+  latencyMsMax?: number;
+  inputTokensMin?: number;
+  inputTokensMax?: number;
+  outputTokensMin?: number;
+  outputTokensMax?: number;
   sort?:
     | "cost"
     | "-cost"
@@ -4349,7 +4365,15 @@ export const getAiObservabilityTracesRequest = (
 ): ApiRequestArgs => ({
   method: "GET",
   params: {
+    costMax: arg.costMax,
+    costMin: arg.costMin,
     hasComment: arg.hasComment,
+    inputTokensMax: arg.inputTokensMax,
+    inputTokensMin: arg.inputTokensMin,
+    latencyMsMax: arg.latencyMsMax,
+    latencyMsMin: arg.latencyMsMin,
+    outputTokensMax: arg.outputTokensMax,
+    outputTokensMin: arg.outputTokensMin,
     prompt: arg.prompt,
     promptVersion: arg.promptVersion,
     scope: arg.scope,
@@ -5548,6 +5572,9 @@ export type GetGptSkillsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetGptSkillsRes = {
@@ -5581,20 +5608,25 @@ export type GetGptSkillsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getGptSkillsRequest = (arg: GetGptSkillsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     enabled: arg.enabled,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     scope: arg.scope,
     sort: arg.sort,
+    totalMode: arg.totalMode,
   },
   url: `/gpt/skills/`,
 });
@@ -5873,7 +5905,6 @@ export type GetHarnessConversationsRes = {
     };
     compactionTaskId?: string;
     historyId?: string;
-    requiresApiKey?: boolean;
     migratedFrom?: string;
     migratedSeq?: number;
     ownerKey?: string;
@@ -5893,11 +5924,16 @@ export type GetHarnessConversationsRes = {
       turnTaskId?: string;
     };
     queued?: {
+      attachments?: unknown[];
       content?: unknown;
+      prompts?: unknown[];
       requestId?: string;
+      settings?: unknown;
       submittedAt?: string;
+      trace?: unknown;
       whenBusy?: "queue" | "steer";
     }[];
+    requiresApiKey?: boolean;
     seq?: number;
     status?: "busy" | "idle";
     surface?: "compact" | "full";
@@ -5971,7 +6007,6 @@ export type GetHarnessConversationsByIdRes = {
   };
   compactionTaskId?: string;
   historyId?: string;
-  requiresApiKey?: boolean;
   migratedFrom?: string;
   migratedSeq?: number;
   ownerKey?: string;
@@ -5991,11 +6026,16 @@ export type GetHarnessConversationsByIdRes = {
     turnTaskId?: string;
   };
   queued?: {
+    attachments?: unknown[];
     content?: unknown;
+    prompts?: unknown[];
     requestId?: string;
+    settings?: unknown;
     submittedAt?: string;
+    trace?: unknown;
     whenBusy?: "queue" | "steer";
   }[];
+  requiresApiKey?: boolean;
   seq?: number;
   status?: "busy" | "idle";
   surface?: "compact" | "full";

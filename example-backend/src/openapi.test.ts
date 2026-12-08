@@ -6,8 +6,12 @@ import type express from "express";
 import supertest from "supertest";
 
 import {start} from "./server";
+import {useReplicaSetConnection} from "./tests/harnessTestHelpers";
 
 describe("OpenAPI spec generation", () => {
+  // A real server runs on a replica set, which opens the harness and its routes (such as abort).
+  useReplicaSetConnection("terreno-example-openapi-test");
+
   let app: express.Application;
 
   it("generates a valid openapi.json", async () => {

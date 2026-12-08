@@ -175,7 +175,7 @@ The GitHub Action validates upgrade documentation, publishes packages in depende
 
 Version format: semantic versioning (`1.0.0`, `1.2.3`, `2.0.0-beta.1`). No `v` prefix.
 
-Required repository secrets: `NPM_TOKEN`, `REPO_ADMIN_TOKEN`, `ZOOM_WEBHOOK_URL`, `ZOOM_WEBHOOK_TOKEN`.
+Required repository secrets: `REPO_ADMIN_TOKEN`, `ZOOM_WEBHOOK_URL`, `ZOOM_WEBHOOK_TOKEN`. npm publishing uses trusted publishing; `NPM_TOKEN` is an optional fallback (see `docs/how-to/npm-trusted-publishing.md`).
 
 Terreno's own GCP infrastructure lives in [infra/flourish/README.md](infra/flourish/README.md). Reusable Terraform modules for Terreno apps live in [terraform/README.md](terraform/README.md).
 

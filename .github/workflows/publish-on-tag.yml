@@ -1,8 +1,8 @@
 name: Publish packages on tag
 
 # Tag push publishing moved to CircleCI (`publish-release`). Keep this workflow
-# dispatchable so a release can be published with GitHub Actions NPM_TOKEN when
-# CircleCI tag publishing fails.
+# dispatchable so a release can be published from GitHub Actions (npm trusted
+# publishing, NPM_TOKEN fallback) when CircleCI tag publishing fails.
 on:
   workflow_dispatch:
     inputs:
@@ -103,6 +103,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: api
@@ -120,14 +121,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Start MongoDB
         uses: supercharge/mongodb-github-action@1.12.1
@@ -187,6 +183,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: test
@@ -204,14 +201,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -256,6 +248,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: ui
@@ -273,14 +266,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -413,6 +401,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: admin-backend
@@ -430,14 +419,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -494,6 +478,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: admin-frontend
@@ -511,14 +496,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -597,6 +577,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: admin-spa
@@ -614,14 +595,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -714,6 +690,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: blocks
@@ -731,14 +708,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -794,6 +766,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: ai
@@ -811,14 +784,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Start MongoDB
         uses: supercharge/mongodb-github-action@1.12.1
@@ -884,6 +852,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: api-health
@@ -901,14 +870,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -968,6 +932,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: comms
@@ -985,14 +950,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -1052,6 +1012,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: feature-flags
@@ -1069,14 +1030,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Start MongoDB
         uses: supercharge/mongodb-github-action@1.12.1
@@ -1142,6 +1098,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: jobs
@@ -1159,14 +1116,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -1226,6 +1178,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: announcements
@@ -1243,14 +1196,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -1310,6 +1258,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: create-terreno-app
@@ -1327,14 +1276,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -1382,6 +1326,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: mcp-server
@@ -1399,14 +1344,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -1466,6 +1406,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: syncdb
@@ -1483,14 +1424,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -1549,6 +1485,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     defaults:
       run:
         working-directory: cli
@@ -1566,14 +1503,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Validate required secrets
-        run: |
-          missing=()
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then missing+=("NPM_TOKEN"); fi
-          if [ ${#missing[@]} -ne 0 ]; then
-            echo "::error::Missing required secrets: ${missing[*]}"
-            exit 1
-          fi
+      # npm trusted publishing (OIDC) needs npm 11.5.1+; NPM_TOKEN is only a fallback.
+      - name: Install npm for trusted publishing
+        run: npm install -g npm@11.21.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

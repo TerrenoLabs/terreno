@@ -16,6 +16,30 @@ for a short-lived publish token. There is no long-lived `NPM_TOKEN` to rotate.
   a trusted publisher keeps publishing during the switch.
 - CircleCI publishes carry no provenance attestation: npm supports provenance only for
   GitHub Actions and GitLab.
+- The GitHub Actions fallback (`publish-on-tag.yml`, `publish-syncdb-manual.yml`,
+  `publish-feature-flags-manual.yml`) also publishes through trusted publishing: each
+  publish job has `id-token: write` and installs npm 11. Those publishes do carry
+  provenance.
+
+## Why the context ID is required
+
+CircleCI mints an OIDC token for every job in this project's pipelines, including
+same-repo pull request jobs, and any job can ask for the `npm:registry.npmjs.org`
+audience. npm accepts the token only when its claims match the trusted publisher, so the
+publisher must be pinned to the `terreno-npm` context. A job only gets that context's ID
+in its token when it runs with `context: terreno-npm`, and the context itself must be
+restricted to release pipelines: Organization Settings → Contexts → `terreno-npm` → Add
+Expression Restriction:
+
+```
+(pipeline.git.tag matches /[0-9]+\.[0-9]+\.[0-9]+.*/ or pipeline.git.branch.is_default == true)
+  and not job.ssh.enabled
+```
+
+Without the context pin and this restriction, a branch that edits `.circleci/` could
+publish. Release tags run `publish-release`, and the manual publish runs from `master`.
+npm also rejects tokens from SSH reruns. Protect release tags with a GitHub tag ruleset,
+since anyone who can push a matching tag could start a publish.
 
 ## Add the trusted publisher on npmjs.com (once per package)
 
@@ -27,11 +51,17 @@ Find the IDs in CircleCI first:
 | Project ID | Project Settings → Overview |
 | Pipeline definition ID | Project Settings → Project Setup (the pipeline that runs `.circleci/config.yml`) |
 | VCS origin | `github.com/TerrenoLabs/terreno` |
-| Context IDs (optional) | Organization Settings → Contexts → `terreno-npm` |
+| Context IDs (required) | Organization Settings → Contexts → `terreno-npm` |
 
 Then, for each published package, open npmjs.com → package → Settings → Trusted
 Publishing → CircleCI, enter the fields above, and enable the `npm publish` action
-(it is opt-in). Values are case-sensitive and npm does not check them until a publish.
+(it is opt-in).
+
+Add a second trusted publisher on the same package for the GitHub Actions fallback
+(npm allows up to 10 per package): GitHub Actions, organization `TerrenoLabs`, repository
+`terreno`, workflow filename `publish-on-tag.yml`. Add one more for
+`publish-syncdb-manual.yml` on `@terreno/syncdb` and for
+`publish-feature-flags-manual.yml` on `@terreno/feature-flags`. Values are case-sensitive and npm does not check them until a publish.
 A new trusted publisher expires if it has no successful publish within 2 days.
 
 Packages: `@terreno/api`, `test`, `blocks`, `ui`, `admin-backend`, `admin-frontend`,
@@ -42,12 +72,11 @@ arrays in the `publish-release` job.
 ## Finish the switch
 
 1. Publish a release (or a prerelease tag) and confirm every package lands.
-2. Delete `NPM_TOKEN` from the `terreno-npm` CircleCI context.
+2. Delete `NPM_TOKEN` from the `terreno-npm` CircleCI context and the `NPM_TOKEN`
+   GitHub repository secret.
 3. On each package, set Settings → Publishing access to
-   "Require two-factor authentication and disallow tokens".
-
-The GitHub Actions fallback in `.github/workflows/publish-on-tag.yml` still uses the
-repository `NPM_TOKEN` secret; it stops working once tokens are disallowed.
+   "Require two-factor authentication and disallow tokens". Both CircleCI and the
+   GitHub Actions fallback keep publishing, through their trusted publishers.
 
 ## Troubleshooting
 

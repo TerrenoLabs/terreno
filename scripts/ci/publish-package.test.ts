@@ -182,3 +182,31 @@ describe("publish-package.sh", () => {
     assert.match(publishReleaseJob, /xargs -P \d+/);
   });
 });
+
+describe("GitHub Actions publish fallback", () => {
+  const workflowNames = [
+    "publish-on-tag.yml",
+    "publish-syncdb-manual.yml",
+    "publish-feature-flags-manual.yml",
+  ];
+
+  for (const workflowName of workflowNames) {
+    it(`${workflowName} publishes through npm trusted publishing`, () => {
+      const workflow = readFileSync(
+        join(import.meta.dir, "../../.github/workflows", workflowName),
+        "utf8"
+      );
+      const jobs = workflow
+        .slice(workflow.indexOf("\njobs:\n"))
+        .split(/\n(?= {2}[a-z0-9-]+:\n)/)
+        .filter((job) => /run: npm publish|npm publish --tag/.test(job));
+      assert.ok(jobs.length > 0, "expected publish jobs");
+      for (const job of jobs) {
+        assert.match(job, /permissions:\n {6}contents: read\n {6}id-token: write\n/);
+        assert.match(job, /npm install -g npm@11\.\d+\.\d+/);
+        assert.doesNotMatch(job, /missing\+=\("NPM_TOKEN"\)/, "NPM_TOKEN is only a fallback");
+        assert.ok(job.indexOf("npm install -g npm@") < job.indexOf("npm publish"));
+      }
+    });
+  }
+});

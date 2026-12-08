@@ -138,7 +138,9 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
     const hasReply = (history: GptHistoryDocument | null): boolean =>
       Boolean(history?.prompts.some((prompt) => prompt.streamId === requestId));
     let history = await GptHistory.findById(historyId);
-    while (history && !hasReply(history) && isTurnRunning({historyId, streamId: requestId})) {
+    // A minted history is not saved until the turn's first part, so wait on the running turn
+    // whether or not the history exists yet.
+    while (!hasReply(history) && isTurnRunning({historyId, streamId: requestId})) {
       await sleep(resumePollIntervalMs);
       history = await GptHistory.findById(historyId);
     }

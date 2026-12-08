@@ -1937,15 +1937,16 @@ interface ChatTurnArgs {
   sink: ChatTurnSink;
 }
 
-/**
- * Runs one chat turn. The turn is registered as running as soon as it has its conversation, so a
- * Send now (`interrupt: true`) that arrives while it is still preparing stops it too.
- */
 /** A client's `x-request-id` that can name a reply (`streamId`), or undefined. */
 export const legacyRequestIdOf = (req: express.Request): string | undefined => {
   const requestId = req.header("x-request-id");
   return requestId && /^[\w.:-]{1,128}$/.test(requestId) ? requestId : undefined;
 };
+
+/**
+ * Runs one chat turn. The turn is registered as running as soon as it has its conversation, so a
+ * Send now (`interrupt: true`) that arrives while it is still preparing stops it too.
+ */
 
 export const runChatTurn = async (args: ChatTurnArgs): Promise<void> => {
   const abortController = new AbortController();

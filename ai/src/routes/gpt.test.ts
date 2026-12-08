@@ -1803,6 +1803,9 @@ describe("/gpt/prompt asks", () => {
         const first = streamPrompt(agent, {historyId, prompt: "Hi"}, headers);
         await arrived.promise;
         const repeat = streamPrompt(agent, {historyId, prompt: "Hi"}, headers);
+        // Hold the first turn until the repeat has reached the server: the minted history is not
+        // saved before the first model part, so the repeat must wait on the running turn.
+        await Bun.sleep(300);
         release.resolve();
         const [, repeated] = await Promise.all([first, repeat]);
 

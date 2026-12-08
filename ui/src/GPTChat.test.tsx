@@ -1908,17 +1908,20 @@ blocks:
     assert.isNull(queryByTestId("gpt-rate-up-3"));
   });
 
-  it("shows a plain-text reply as it streams, not a spinner", async () => {
-    const {findByText, queryByTestId} = renderChat({
-      currentMessages: [
-        {content: "Hi", role: "user"},
-        {content: "Thinking", id: "m1", role: "assistant"},
-      ],
-      isStreaming: true,
-      uiBlocks: true,
-    });
-    assert.isOk(await findByText("Thinking"));
-    assert.isNull(queryByTestId("gpt-blocks-pending"));
+  it("shows a plain-text reply as it streams, not a spinner, with or without uiBlocks", async () => {
+    for (const uiBlocks of [true, false]) {
+      const {findByText, queryByTestId, unmount} = renderChat({
+        currentMessages: [
+          {content: "Hi", role: "user"},
+          {content: "Thinking", id: "m1", role: "assistant"},
+        ],
+        isStreaming: true,
+        uiBlocks,
+      });
+      assert.isOk(await findByText("Thinking"), `uiBlocks=${uiBlocks}`);
+      assert.isNull(queryByTestId("gpt-blocks-pending"), `uiBlocks=${uiBlocks}`);
+      unmount();
+    }
   });
 
   it("waits with a spinner while a reply could still become a block document", () => {

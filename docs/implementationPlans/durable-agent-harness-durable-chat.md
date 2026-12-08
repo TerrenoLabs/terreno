@@ -101,7 +101,10 @@ E2E: 4 rows: a process-level crash test, 2 browser specs against the real backen
 still mocks `/gpt/prompt` and proves only the frontend.
 Regression: None — no hard-to-automate change.
 User guide: G1 updates `docs/user-guide/ai/chat.md`.
-Design: None — no UI change; the Queue and Send now controls come from #1781.
+Design: one small `GPTChat` change, needed by T13's hook rendering: the reply still streaming
+shows no copy or rating controls in every chat (not only `uiBlocks` chats), and with `uiBlocks` a
+streaming plain-text reply shows as markdown instead of a spinner. The Queue and Send now
+controls come from #1781.
 Out of scope: removing the legacy engine, chats shared by several users, a harness-native
 chat client API (see Expansions).
 Open risks: parity gaps in rarely used paths; T6 lists each with a test comparing frames
@@ -132,7 +135,14 @@ None — no hard-to-automate change; the new user-visible behaviors are automate
 
 ## Design
 
-None — no UI change. The chat screen keeps #1781's Queue and Send now controls.
+One small `GPTChat` change, part of T13: when the hook streams a reply, `GPTChat` treats it as
+live in every chat. The live reply shows no copy or rating controls until it finishes (so a
+rating always names a saved reply), with or without `uiBlocks`; earlier replies keep theirs.
+With `uiBlocks`, a live reply that cannot become a block document (it does not start with `v:`,
+a code fence or `---`) shows as markdown while it streams instead of a spinner. Documented in
+`docs/reference/ui.md` (GPTChat) and the `gptchat-live-reply-actions` changelog fragment;
+before/after screenshots are in `/opt/cursor/artifacts/durable-agent-harness-durable-chat/`.
+The chat screen keeps #1781's Queue and Send now controls.
 
 ## Tasks
 

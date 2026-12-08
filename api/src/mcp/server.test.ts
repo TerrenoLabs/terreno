@@ -641,3 +641,147 @@ describe("MCP grant enforcement", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Tool schemas as served by tools/list must be accepted by the Claude API, which rejects any
+// input schema property key outside /^[a-zA-Z0-9_.-]{1,64}$/.
+// ---------------------------------------------------------------------------------------------
+
+interface KeyTodoFields {
+  _id: mongoose.Types.ObjectId;
+  completed?: boolean;
+  metadata?: {priority?: number};
+  title?: string;
+}
+
+const KeyTodo = getModel(
+  "MCPKeyTodo",
+  new Schema({
+    completed: {description: "Done", type: Boolean},
+    metadata: {priority: {description: "Priority", type: Number}},
+    tags: {description: "Tags", type: [String]},
+    title: {description: "Todo title", type: String},
+  })
+) as unknown as mongoose.Model<KeyTodoFields>;
+
+const CLAUDE_PROPERTY_KEY = /^[a-zA-Z0-9_.-]{1,64}$/;
+
+/** Collect every property key in a JSON schema, at any depth. */
+const collectPropertyKeys = (node: unknown, keys: string[] = []): string[] => {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectPropertyKeys(item, keys);
+    }
+    return keys;
+  }
+  if (typeof node !== "object" || node === null) {
+    return keys;
+  }
+  const record = node as Record<string, unknown>;
+  if (typeof record.properties === "object" && record.properties !== null) {
+    keys.push(...Object.keys(record.properties));
+  }
+  for (const value of Object.values(record)) {
+    collectPropertyKeys(value, keys);
+  }
+  return keys;
+};
+
+describe("MCP list tool schemas", () => {
+  beforeEach(async () => {
+    await setupDb();
+    clearMCPRegistry();
+    await Promise.all([GrantUser.deleteMany({}), KeyTodo.deleteMany({})]);
+    await GrantUser.create({betterAuthId: "ba-grants", email: "g@example.com"});
+    registerNoteModel();
+    registerMCPModel(
+      KeyTodo,
+      {methods: ["list", "read", "create", "update"], toolPrefix: "keytodos"},
+      {
+        permissions: todoPermissions,
+        queryFields: ["title", "completed", "metadata.priority"],
+      }
+    );
+  });
+
+  afterEach(() => {
+    clearMCPRegistry();
+  });
+
+  const listTools = async (
+    app: express.Application
+  ): Promise<{inputSchema: unknown; name: string}[]> => {
+    const res = await mcpPost(
+      app,
+      {id: 2, jsonrpc: "2.0", method: "tools/list", params: {}},
+      {cookie: "session=1"}
+    );
+    expect(res.status).toBe(200);
+    return (rpcPayload(res.text).result?.tools ?? []) as {inputSchema: unknown; name: string}[];
+  };
+
+  const callList = async (
+    app: express.Application,
+    args: Record<string, unknown>
+  ): Promise<string[]> => {
+    const res = await callGrantTool(app, "keytodos_list", {cookie: "session=1"}, args);
+    const result = rpcPayload(res.text).result as {content: {text: string}[]; isError?: boolean};
+    expect(result.isError).toBeFalsy();
+    const parsed = JSON.parse(result.content[0].text) as {data: {title: string}[]};
+    return parsed.data.map((doc) => doc.title).sort();
+  };
+
+  it("uses only Claude-API-safe property keys in every served list tool schema", async () => {
+    const tools = await listTools(buildGrantApp());
+    const listToolSchemas = tools.filter((tool) => tool.name.endsWith("_list"));
+
+    expect(listToolSchemas.map((tool) => tool.name).sort()).toEqual([
+      "keytodos_list",
+      "mcpservernotes_list",
+    ]);
+    for (const tool of listToolSchemas) {
+      const keys = collectPropertyKeys(tool.inputSchema);
+      expect(keys).toContain("and");
+      expect(keys).toContain("or");
+      expect(keys.filter((key) => !CLAUDE_PROPERTY_KEY.test(key))).toEqual([]);
+    }
+  });
+
+  it("uses only Claude-API-safe property keys in every served tool schema", async () => {
+    const tools = await listTools(buildGrantApp());
+    const keys = tools.flatMap((tool) => collectPropertyKeys(tool.inputSchema));
+
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.filter((key) => !CLAUDE_PROPERTY_KEY.test(key))).toEqual([]);
+  });
+
+  it("filters with and/or sent over tools/call", async () => {
+    await KeyTodo.create([
+      {completed: true, metadata: {priority: 1}, title: "a"},
+      {completed: false, metadata: {priority: 5}, title: "b"},
+      {completed: true, metadata: {priority: 9}, title: "c"},
+    ]);
+    const app = buildGrantApp();
+
+    expect(await callList(app, {or: [{title: "a"}, {"metadata.priority": {$gte: 5}}]})).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(
+      await callList(app, {and: [{completed: true}, {"metadata.priority": {$gt: 1}}]})
+    ).toEqual(["c"]);
+  });
+
+  it("still filters with $and/$or sent over tools/call by older clients", async () => {
+    await KeyTodo.create([
+      {completed: true, title: "a"},
+      {completed: false, title: "b"},
+      {completed: true, title: "c"},
+    ]);
+    const app = buildGrantApp();
+
+    expect(await callList(app, {$and: [{completed: true}, {title: {$ne: "a"}}]})).toEqual(["c"]);
+    expect(await callList(app, {$or: [{title: "a"}, {title: "b"}]})).toEqual(["a", "b"]);
+  });
+});

@@ -279,7 +279,9 @@ export const insertMessages = async ({
   }
   await appendEvents({
     events: created.map((message) => ({
-      payload: {message: message.toJSON()},
+      payload: {
+        message: withoutResultAttachments(message.toJSON() as unknown as Record<string, unknown>),
+      },
       type: HARNESS_EVENT_TYPES.messageCreated,
     })),
     models,
@@ -287,6 +289,28 @@ export const insertMessages = async ({
     streamId: first.conversationId,
   });
   return created;
+};
+
+/**
+ * A committed message as its `message.created` event records it. Files kept beside a tool result
+ * (`HarnessToolResultPart.attachments`) are private to the turn that answers with them and are
+ * dropped from the message when the turn ends; the event log is kept longer, so it never holds them.
+ */
+const withoutResultAttachments = (message: Record<string, unknown>): Record<string, unknown> => {
+  const parts = message.parts;
+  if (!Array.isArray(parts)) {
+    return message;
+  }
+  return {
+    ...message,
+    parts: parts.map((part: Record<string, unknown>) => {
+      if (part?.type !== "tool-result" || part.attachments === undefined) {
+        return part;
+      }
+      const {attachments: _attachments, ...rest} = part;
+      return rest;
+    }),
+  };
 };
 
 /** Identifies the model request a `delta` belongs to. */

@@ -16,6 +16,7 @@ import supertest from "supertest";
 
 import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {FileAttachment} from "../models/fileAttachment";
@@ -275,6 +276,7 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       MessageModel.deleteMany({}),
       ConversationModel.deleteMany({}),
       TaskModel.deleteMany({}),
+      registerHarnessEvent().deleteMany({}),
     ]);
   });
 
@@ -574,6 +576,9 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       const messages = await registerHarnessMessage().find({}).lean();
       expect(JSON.stringify(messages)).not.toContain(base64);
       expect(JSON.stringify(messages)).not.toContain("widgets,7");
+      // The durable event log outlives the transcript cleanup, so it never holds the bytes either.
+      const events = await registerHarnessEvent().find({}).lean();
+      expect(JSON.stringify(events)).not.toContain(base64);
       const history = await GptHistory.findById(historyId).lean();
       expect(JSON.stringify(history)).not.toContain(base64);
       expect(JSON.stringify(history)).toContain("export.csv");

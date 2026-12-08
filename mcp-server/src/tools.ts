@@ -7,6 +7,7 @@ import {
   handleDemoCatalogToolCall,
 } from "./demoCatalog.js";
 import {askUpdateHelp, getUpdateNote, searchUpdateNotes} from "./help/updateNotes.js";
+import {toCollectionName} from "./scaffold/naming.js";
 import {getComponentDocsMarkdown, searchDocs} from "./search/docIndex.js";
 import {getUpgradeGuideMarkdown} from "./upgradeGuide.js";
 
@@ -582,23 +583,7 @@ export const add${modelName}Routes = (router: Router) => {
 `;
 };
 
-/**
- * Default synced collection name for a model: kebab-case plural of the model name
- * (`Product` → `products`, `TodoItem` → `todo-items`), matching a `modelRouter` path.
- */
-export const toCollectionName = (modelName: string): string => {
-  const kebab = modelName
-    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
-    .replace(/[\s_]+/g, "-")
-    .toLowerCase();
-  if (kebab.endsWith("s")) {
-    return kebab;
-  }
-  if (/[^aeiou]y$/.test(kebab)) {
-    return `${kebab.slice(0, -1)}ies`;
-  }
-  return `${kebab}s`;
-};
+export {toCollectionName};
 
 export const generateScreen = (args: {
   name: string;

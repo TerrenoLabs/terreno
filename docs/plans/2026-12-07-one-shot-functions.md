@@ -784,7 +784,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/cli.md, docs/how-to/debug-with-mcp.md
   - Skills: terreno-backend-api
 
-- [ ] **T26** — Plan a resource's model and types as a typed file plan (generator IP T1)
+- [x] **T26** — Plan a resource's model and types as a typed file plan (generator IP T1)
   - Depends on: none
   - Files: mcp-server/src/scaffold/planResource.ts, mcp-server/src/scaffold/types.ts, mcp-server/src/scaffold/naming.ts, mcp-server/src/scaffold/applyResourcePlan.ts, mcp-server/src/scaffold/parts/model.ts, mcp-server/src/scaffold/parts/route.ts, mcp-server/src/scaffold/parts/backendTest.ts, mcp-server/src/scaffold/parts/screens.ts, mcp-server/src/__tests__/scaffoldModel.test.ts, mcp-server/src/__tests__/scaffoldApply.test.ts, mcp-server/package.json, docs/reference/mcp-server.md
   - Spec: `docs/plans/2026-11-13-resource-generator.md` task T1. Its Criteria, Seam, Interface,

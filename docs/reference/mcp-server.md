@@ -109,6 +109,21 @@ Documentation resources accessible via `terreno://` protocol:
 
 Set `TERRENO_MCP_DOCS_DIR` environment variable to override default path.
 
+## Resource scaffold (`@terreno/mcp/scaffold`)
+
+`planResource({spec, project})` turns a `ResourceSpec` (`name`, `fields`, optional `skip`) into a
+typed `ResourcePlan` of `PlanEntry` items (`create`, `edit`, `skip`, `conflict`, `manual`) plus
+`postSteps` and `warnings`. It writes nothing. `applyResourcePlan({plan, root, force})` writes
+`create` and `edit` entries, writes `conflict` entries only with `force`, and writes nothing and
+throws `Refusing to overwrite <n> file(s): <paths>` when a conflict exists without `force`.
+
+The model part plans `<backend>/src/types/models/<name>Types.ts` and
+`<backend>/src/models/<name>.ts` (String `_id`, `ownerId`, `strict: "throw"`, a `description` on
+every field, `syncPlugin` unless `skip` includes `sync`), plus one export line in each
+`index.ts` that exists. Planning again over its own output yields only `skip` entries. Invalid
+specs throw: non-PascalCase name, `User`, no fields, reserved or duplicate field names, unknown
+field types, non-camelCase field names, and `ref` on a non-ObjectId field.
+
 ## Tools
 
 ### CLI equivalents

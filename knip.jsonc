@@ -66,6 +66,10 @@
     "api/src/rbac/middleware.ts": ["duplicates"],
     "ui/src/DropdownPanel.tsx": ["duplicates"],
     "mcp-server/src/docs/templates/**": ["files", "exports", "types"],
+    // Resource scaffold planner: applyResourcePlan and the plan types are consumed by the
+    // generate-resource tool and CLI in later tasks (T27+); until then only tests reach them.
+    "mcp-server/src/scaffold/applyResourcePlan.ts": ["files"],
+    "mcp-server/src/scaffold/types.ts": ["types"],
     // Tests load this CLI through createRequire(); Knip does not see those CJS exports.
     ".github/scripts/prune-cloud-run-not-ready-traffic.js": ["exports"]
   },
@@ -505,6 +509,9 @@
       "bun": false,
       // Android platform logs spawn the host `adb` binary when present.
       "ignoreBinaries": ["adb"],
+      // The scaffold typecheck test compiles generated resource files against these packages;
+      // drop the entry once the later scaffold tasks import them directly.
+      "ignoreDependencies": ["@terreno/syncdb", "@types/supertest", "supertest"],
       "entry": [
         "e2e/smoke.{ts,spec.ts}",
         "src/index.ts",

@@ -349,6 +349,72 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
     expect(model.doStream).toHaveBeenCalledTimes(2);
   });
 
+  it("leaves no unanswerable ask when the turn is aborted while its finalizer waits on the title", async () => {
+    // The ask step's text is a block document, so it is the reply and the finalizer titles the
+    // chat; the title call is held until the abort has landed.
+    const askWithDocument = [
+      {id: "text-1", type: "text-start"},
+      {
+        delta: "v: 1\nblocks:\n  - type: text\n    text: Pick a plan.",
+        id: "text-1",
+        type: "text-delta",
+      },
+      {id: "text-1", type: "text-end"},
+      ...toolCallStep(PLAN_ASK_CALL),
+    ];
+    const model = createScriptedModel({steps: [askWithDocument as never, textStep("Done.")]});
+    const titleArrived = deferred();
+    const titleRelease = deferred();
+    heldCalls.push(titleRelease);
+    model.doGenerate.mockImplementation((async () => {
+      titleArrived.resolve();
+      await titleRelease.promise;
+      return {
+        content: [{text: "Plan choice", type: "text" as const}],
+        finishReason: "stop" as const,
+        usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+      };
+    }) as never);
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+    const paused = post(agent, {prompt: "Set up my workspace"});
+    await titleArrived.promise;
+    const [history] = await GptHistory.find({}).lean();
+    const historyId = String(history?._id);
+    // The ask is written only after the title, so nothing an abort leaves behind is pending yet.
+    expect(await pendingAskOfHistory(historyId)).toBeUndefined();
+
+    const aborted = await agent
+      .post(`/gpt/histories/${historyId}/abort`)
+      .send({reason: "user pressed stop", scope: "foreground"});
+    titleRelease.resolve();
+    const streamed = await paused;
+
+    expect(aborted.status).toBe(200);
+    expect(aborted.body.data.aborted.foreground).toBe(true);
+    expect(kinds(streamed)).toContain("interrupted");
+    expect(kinds(streamed)).not.toContain("ask");
+    expect(kinds(streamed).at(-1)).toBe("done");
+    const conversationId = history?.conversationId as mongoose.Types.ObjectId;
+    for (let i = 0; i < 100; i++) {
+      const conversation = await ConversationModel.findById(conversationId).lean();
+      if (conversation?.status === "idle") {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect((await ConversationModel.findById(conversationId).lean())?.pendingToolCall).toBeFalsy();
+    expect(await pendingAskOfHistory(historyId)).toBeUndefined();
+    const listed = await agent.get("/gpt/histories/pendingAsks");
+    expect(listed.status).toBe(200);
+    expect(listed.body.data).toEqual([]);
+    const answer = await post(agent, {
+      askResponse: {toolCallId: PLAN_ASK_CALL.toolCallId, ...TEAM_ANSWER},
+      historyId,
+    });
+    expect(answer.status).toBe(409);
+  });
+
   it("cancels a pending ask with user_sent_message when the user sends a prompt", async () => {
     const model = createScriptedModel({
       steps: [toolCallStep(PLAN_ASK_CALL), textStep("Okay, I will wait.")],

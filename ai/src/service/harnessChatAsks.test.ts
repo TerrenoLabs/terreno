@@ -579,6 +579,10 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       // The durable event log outlives the transcript cleanup, so it never holds the bytes either.
       const events = await registerHarnessEvent().find({}).lean();
       expect(JSON.stringify(events)).not.toContain(base64);
+      const tasks = await registerHarnessTask().find({}).lean();
+      expect(JSON.stringify(tasks)).not.toContain(base64);
+      const conversations = await registerHarnessConversation().find({}).lean();
+      expect(JSON.stringify(conversations)).not.toContain(base64);
       const history = await GptHistory.findById(historyId).lean();
       expect(JSON.stringify(history)).not.toContain(base64);
       expect(JSON.stringify(history)).toContain("export.csv");

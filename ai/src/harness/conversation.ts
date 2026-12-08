@@ -172,7 +172,9 @@ const startTurnRecords = async ({
   const input: AgentTurnInput = {conversationId: String(conversationId)};
   // A queued prompt that was waiting when the active turn paused on a client-side call
   // settles that call first, so the model never sees a user message between a call and its result.
-  const settled = isQueued ? conversation.pendingToolCall : undefined;
+  // A hydrated document reads an unset nested path as `{}`, so only a call with an id is pending.
+  const settled =
+    isQueued && conversation.pendingToolCall?.toolCallId ? conversation.pendingToolCall : undefined;
   return createTaskRecords({
     definition: turn,
     input,

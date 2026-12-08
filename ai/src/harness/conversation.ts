@@ -280,6 +280,7 @@ const startAnswerRecords = async ({
   prompts,
   requestId,
   result,
+  resultAttachments = [],
   settings,
   trace,
 }: {
@@ -291,6 +292,7 @@ const startAnswerRecords = async ({
   prompts?: HarnessCreateTaskOptions["prompts"];
   requestId: string;
   result: unknown;
+  resultAttachments?: HarnessFilePart[];
   settings?: HarnessTurnSettings;
   trace?: HarnessCreateTaskOptions["trace"];
 }): Promise<HarnessTaskDocument> => {
@@ -370,6 +372,7 @@ const startAnswerRecords = async ({
           conversationId,
           parts: [
             {
+              ...(resultAttachments.length > 0 ? {attachments: resultAttachments} : {}),
               isError: false,
               output,
               toolCallId: pending.toolCallId,
@@ -398,6 +401,26 @@ const startAnswerRecords = async ({
       await insertMessages({messages, models, session});
     },
   });
+};
+
+/**
+ * Drops the files kept beside a turn's tool results (`HarnessToolResultPart.attachments`) once
+ * the turn is over: only that turn reads them, so they are not kept at rest after it.
+ */
+export const dropTurnAttachments = async ({
+  models,
+  session,
+  turnTaskId,
+}: {
+  models: Pick<HarnessModels, "message">;
+  session?: mongoose.ClientSession;
+  turnTaskId: mongoose.Types.ObjectId | string;
+}): Promise<void> => {
+  await models.message.updateMany(
+    {"parts.attachments": {$exists: true}, role: HARNESS_MESSAGE_ROLES.tool, turnTaskId},
+    {$unset: {"parts.$[].attachments": 1}},
+    session ? {session} : {}
+  );
 };
 
 /**
@@ -730,7 +753,17 @@ export class HarnessConversationHandle {
    * turn it started. Throws a 409 when the conversation is not waiting on `toolCallId`.
    */
   async answerClientTool(options: HarnessAnswerClientToolOptions): Promise<HarnessTaskDocument> {
-    const {attachments, content, prompts, requestId, result, settings, toolCallId, trace} = options;
+    const {
+      attachments,
+      content,
+      prompts,
+      requestId,
+      result,
+      resultAttachments,
+      settings,
+      toolCallId,
+      trace,
+    } = options;
     if (typeof toolCallId !== "string" || !toolCallId || !requestId?.trim()) {
       throw harnessError({
         detail: "answerClientTool requires a toolCallId and a requestId",
@@ -766,6 +799,7 @@ export class HarnessConversationHandle {
         prompts,
         requestId,
         result,
+        resultAttachments,
         settings,
         trace,
       });

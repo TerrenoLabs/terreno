@@ -29,7 +29,7 @@ import {
   type HarnessTurnSettings,
 } from "../types/harness";
 import {AIService} from "./aiService";
-import {rememberTransientAskFiles, resolveAskFiles, storedFilesAnswer} from "./askFiles";
+import {resolveAskFiles, storedFilesAnswer} from "./askFiles";
 import {resolveAskKinds, resolveMaxFileSizeBytes} from "./asks";
 import {
   type AskAnswer,
@@ -72,6 +72,7 @@ import {
   writePendingAsk,
 } from "./harnessChatAsks";
 import {interruptConversation, submitOrQueue} from "./harnessChatControl";
+import {createChatModelInputLoader, storeAnswerFiles} from "./harnessChatInputs";
 import {
   createEventWaiter,
   framesOfEvent,
@@ -398,11 +399,14 @@ const prepareAttachments = async ({
     }
     const sent = modelParts[index];
     const original = sent && "url" in sent && sent.url !== part.url ? sent.url : undefined;
+    // `image/*` marks an image whose type the client left out; the engine never sends it as a type.
     const mediaType = part.mimeType ?? (part.type === "image" ? "image/*" : undefined);
+    // A stored file keeps only its reference: the engine loads it on each request.
+    const isInline = !part.gcsKey && original?.startsWith("data:");
     return [
       {
         ...("filename" in part && part.filename ? {filename: part.filename} : {}),
-        ...(original?.startsWith("data:") ? {data: original} : {}),
+        ...(isInline ? {data: original} : {}),
         ...(part.gcsKey ? {gcsKey: part.gcsKey} : {}),
         ...(mediaType ? {mediaType} : {}),
         type: "file",
@@ -790,8 +794,9 @@ interface ResumedTurn {
 /**
  * An accepted `files` answer goes through the same checks as on the legacy engine: every `fileId`
  * must be an upload of the caller, and each file must fit the byte cap and match its type. The
- * conversation then stores only each file's metadata (never its bytes, as on the legacy
- * engine); the bytes reach the model for the answering turn through a transient in-memory key.
+ * stored answer holds only each file's metadata and `fileId`; a data URL file is uploaded when
+ * storage can, or else kept beside the result (`resultAttachments`), so the answering turn loads
+ * the bytes on whichever instance runs it and no later turn sends them again.
  */
 const checkedFilesAnswer = async ({
   answer,
@@ -803,23 +808,24 @@ const checkedFilesAnswer = async ({
   ask: HarnessAsk;
   options: GptRouteOptions;
   userId: mongoose.Types.ObjectId | undefined;
-}): Promise<AskResponse> => {
+}): Promise<{answer: AskResponse; resultAttachments?: HarnessFilePart[]}> => {
   if (ask.kind !== "files" || answer.action !== "accept") {
-    return answer;
+    return {answer};
   }
-  const files = await resolveAskFiles({
+  const resolved = await resolveAskFiles({
     fileStorageService: options.fileStorageService,
     files: (answer.content as {files: Parameters<typeof resolveAskFiles>[0]["files"]}).files,
     maxFileSizeBytes: resolveMaxFileSizeBytes(options.asks),
     userId,
   });
-  const stored = storedFilesAnswer(files) as {content: Record<string, unknown>};
+  const {attachments, files} = await storeAnswerFiles({
+    fileStorageService: options.fileStorageService,
+    files: resolved,
+    userId,
+  });
   return {
-    action: "accept",
-    content: {
-      ...stored.content,
-      loadKey: rememberTransientAskFiles(files),
-    },
+    answer: storedFilesAnswer(files),
+    ...(attachments.length > 0 ? {resultAttachments: attachments} : {}),
   };
 };
 
@@ -858,14 +864,18 @@ const resumePendingCall = async ({
     }
     assertValidAnswer({ask, response: answer.response});
     const response = answer.response as AskResponse;
-    const result = toolResultOfAnswer({
-      answer: await checkedFilesAnswer({answer: response, ask, options, userId}),
-      pending,
-    });
+    const checked = await checkedFilesAnswer({answer: response, ask, options, userId});
+    const result = toolResultOfAnswer({answer: checked.answer, pending});
     const turn = await answerPendingCall({
       conversation,
       pending,
-      request: {...turnOptions, requestId, result, toolCallId: pending.toolCallId},
+      request: {
+        ...turnOptions,
+        requestId,
+        result,
+        ...(checked.resultAttachments ? {resultAttachments: checked.resultAttachments} : {}),
+        toolCallId: pending.toolCallId,
+      },
     });
     await clearPendingAsk({historyId, toolCallId: pending.toolCallId});
     const denied = result as {approved?: boolean; reason?: string};
@@ -1224,7 +1234,8 @@ export const pendingAskOf = async ({
 const finalizingHarnesses = new WeakSet<NonNullable<GptRouteOptions["harness"]>>();
 
 /**
- * Makes `harness` finish every `/gpt` chat turn itself (`createChatTurnFinalizer`). Called by
+ * Makes `harness` finish every `/gpt` chat turn itself (`createChatTurnFinalizer`) and load the
+ * stored files its model requests reference (`createChatModelInputLoader`). Called by
  * `addGptRoutes`; a harness serves one set of chat routes, so a second call is a no-op.
  */
 export const registerChatTurnFinalizer = ({
@@ -1240,6 +1251,7 @@ export const registerChatTurnFinalizer = ({
     return;
   }
   finalizingHarnesses.add(harness);
+  harness.addModelInputLoader(createChatModelInputLoader(options));
   harness.addTurnFinalizer(
     createChatTurnFinalizer({
       apiKeyOf: ({conversationId}) => credentials.get(conversationId),

@@ -15,6 +15,7 @@ import type {
   HarnessExtensionDefinition,
   HarnessInboxEventDocument,
   HarnessLeaseSettings,
+  HarnessModelInputLoader,
   HarnessModelRef,
   HarnessModelResolver,
   HarnessResolveInterruptedOptions,
@@ -133,6 +134,8 @@ export type {
   HarnessMessageDocument,
   HarnessMessagePart,
   HarnessMessageRole,
+  HarnessModelInputContext,
+  HarnessModelInputLoader,
   HarnessModelRef,
   HarnessModelRequest,
   HarnessModelResolver,
@@ -353,6 +356,7 @@ export class Harness {
   private isStarted = false;
   private nextQueueSweepAt = DateTime.fromMillis(0);
   private readonly docs: HarnessDocRegistry;
+  private readonly modelInputLoaders: HarnessModelInputLoader[];
   private readonly models: HarnessModels;
   private readonly runner: HarnessRunner;
   private readonly testHooks: HarnessTestHooks | undefined;
@@ -366,6 +370,7 @@ export class Harness {
     docs,
     env,
     extensions,
+    modelInputLoaders,
     models,
     runner,
     testHooks,
@@ -378,6 +383,7 @@ export class Harness {
     docs: HarnessDocRegistry;
     env?: ExecutionEnv;
     extensions: Map<string, HarnessExtensionDefinition>;
+    modelInputLoaders: HarnessModelInputLoader[];
     models: HarnessModels;
     runner: HarnessRunner;
     testHooks?: HarnessTestHooks;
@@ -389,6 +395,7 @@ export class Harness {
     this.definitions = definitions;
     this.docs = docs;
     this.extensions = extensions;
+    this.modelInputLoaders = modelInputLoaders;
     this.models = models;
     this.runner = runner;
     this.testHooks = testHooks;
@@ -446,11 +453,13 @@ export class Harness {
     };
     const conversationTools: HarnessConversationToolSource[] = [];
     const turnFinalizers: HarnessTurnFinalizer[] = [];
+    const modelInputLoaders: HarnessModelInputLoader[] = [];
     const agentTasks = createAgentTasks({
       agents,
       conversationTools,
       docs,
       extensions,
+      modelInputLoaders,
       models,
       priceMap: () => options.priceMap ?? getObservabilityApp()?.priceMap,
       random: options.testHooks?.random,
@@ -476,6 +485,7 @@ export class Harness {
       docs,
       env: options.env,
       extensions,
+      modelInputLoaders,
       models,
       runner: options.runner ?? new InProcessRunner(),
       testHooks: options.testHooks,
@@ -838,6 +848,17 @@ export class Harness {
   addTurnFinalizer(finalizer: HarnessTurnFinalizer): void {
     if (!this.turnFinalizers.includes(finalizer)) {
       this.turnFinalizers.push(finalizer);
+    }
+  }
+
+  /**
+   * Resolve stored file references and the running turn's own tool results each time a turn
+   * builds a model request, on whichever instance runs it. Register before `start`, on every
+   * instance; adding the same loader twice is a no-op.
+   */
+  addModelInputLoader(loader: HarnessModelInputLoader): void {
+    if (!this.modelInputLoaders.includes(loader)) {
+      this.modelInputLoaders.push(loader);
     }
   }
 

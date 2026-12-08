@@ -49,13 +49,13 @@ export const invalidAskResponseError = (fields: AskValidationError[]): APIError 
     title: "Invalid askResponse",
   });
 
-const decodeDataUrl = (url: string): Uint8Array | undefined => {
+export const decodeDataUrl = (url: string): Uint8Array | undefined => {
   const parsed = parseAskDataUrl(url);
   return parsed ? new Uint8Array(Buffer.from(parsed.base64, "base64")) : undefined;
 };
 
 /** The bytes of the caller's own upload, or undefined when it is not theirs or cannot be loaded. */
-const loadUpload = async ({
+export const loadUpload = async ({
   fileId,
   fileStorageService,
   userId,
@@ -196,32 +196,6 @@ export const askFilesModelOutput = (files: ResolvedAskFile[]): ContentOutput => 
   ],
 });
 
-const TRANSIENT_TTL_MS = 10 * 60 * 1000;
-
-const transientAskFiles = new Map<string, {expires: number; files: ResolvedAskFile[]}>();
-
-/**
- * Hold a checked answer's bytes in memory for the turn that answers the ask, as the legacy
- * engine does. The stored result keeps only the returned key and metadata, never the bytes, so
- * a later turn (or another instance) sees the stored answer and not the files.
- */
-export const rememberTransientAskFiles = (files: ResolvedAskFile[]): string => {
-  const now = Date.now();
-  for (const [key, entry] of transientAskFiles) {
-    if (entry.expires < now) {
-      transientAskFiles.delete(key);
-    }
-  }
-  const key = crypto.randomUUID();
-  transientAskFiles.set(key, {expires: now + TRANSIENT_TTL_MS, files});
-  return key;
-};
-
-const takeTransientAskFiles = (key: string): ResolvedAskFile[] | undefined => {
-  const entry = transientAskFiles.get(key);
-  return entry && entry.expires >= Date.now() ? entry.files : undefined;
-};
-
 /**
  * `toModelOutput` for the `ask_files` tool, for hosts that replay its result themselves: an
  * accepted answer shows each data URL's file, and names uploads without loading them. Other
@@ -230,11 +204,6 @@ const takeTransientAskFiles = (key: string): ResolvedAskFile[] | undefined => {
 export const askFilesToolModelOutput = ({output}: {output: AskResponse}): ToolResultOutput => {
   if (output.action !== "accept") {
     return {type: "json", value: output as JSONValue};
-  }
-  const loadKey = (output.content as {loadKey?: unknown}).loadKey;
-  const transient = typeof loadKey === "string" ? takeTransientAskFiles(loadKey) : undefined;
-  if (transient) {
-    return askFilesModelOutput(transient);
   }
   const refs = (output.content as {files?: AskFileRef[]}).files ?? [];
   const inline = refs.flatMap((ref): ResolvedAskFile[] => {

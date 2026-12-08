@@ -1,0 +1,181 @@
+import {logger} from "@terreno/api";
+import type {AskFileRef, AskResponse} from "@terreno/blocks";
+import type mongoose from "mongoose";
+
+import {FileAttachment} from "../models/fileAttachment";
+import type {GptRouteOptions} from "../types";
+import type {
+  HarnessFilePart,
+  HarnessModelInputLoader,
+  HarnessToolResultPart,
+} from "../types/harness";
+import {askFilesModelOutput, decodeDataUrl, loadUpload, type ResolvedAskFile} from "./askFiles";
+import {askToolName} from "./asks";
+import {ownedUploadKeys} from "./chatTurn";
+import {unloadedAskUploadsNote} from "./prompts";
+
+type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
+
+const errorText = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+const toDataUrl = ({bytes, mimeType}: ResolvedAskFile): string =>
+  `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
+
+/** The id of the upload `upload` made, read back from its record when the service returns none. */
+const uploadIdOf = async ({
+  gcsKey,
+  id,
+}: {
+  gcsKey: string;
+  id?: string;
+}): Promise<string | undefined> => {
+  if (id) {
+    return id;
+  }
+  const attachment = await FileAttachment.findOneOrNone({deleted: false, gcsKey});
+  return attachment ? String(attachment._id) : undefined;
+};
+
+/**
+ * Gives each file of an accepted `files` answer a reference that outlives this process. With
+ * storage that can upload, a file sent as a data URL is uploaded and named by its `fileId`.
+ * Otherwise its bytes are kept beside the tool result (never in it, so nothing projects or
+ * replays them), where only the answering turn's loader reads them.
+ */
+export const storeAnswerFiles = async ({
+  files,
+  fileStorageService,
+  userId,
+}: {
+  files: ResolvedAskFile[];
+  fileStorageService: GptRouteOptions["fileStorageService"];
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<{attachments: HarnessFilePart[]; files: ResolvedAskFile[]}> => {
+  const attachments: HarnessFilePart[] = [];
+  const stored: ResolvedAskFile[] = [];
+  for (const file of files) {
+    if (file.fileId !== undefined) {
+      stored.push(file);
+      continue;
+    }
+    if (fileStorageService && "upload" in fileStorageService && userId) {
+      const uploaded = await fileStorageService.upload({
+        buffer: Buffer.from(file.bytes),
+        filename: file.filename,
+        mimeType: file.mimeType,
+        userId,
+      });
+      const fileId = await uploadIdOf(uploaded as {gcsKey: string; id?: string});
+      if (fileId) {
+        stored.push({...file, fileId});
+        continue;
+      }
+    }
+    attachments.push({
+      data: toDataUrl(file),
+      filename: file.filename,
+      mediaType: file.mimeType,
+      type: "file",
+    });
+    stored.push(file);
+  }
+  return {attachments, files: stored};
+};
+
+/** A stored attachment's source for one request: a fresh signed URL, else its bytes. */
+const loadStoredFile = async ({
+  fileStorageService,
+  gcsKey,
+  ownerId,
+}: {
+  fileStorageService: FileStorage | undefined;
+  gcsKey: string;
+  ownerId: mongoose.Types.ObjectId | undefined;
+}): Promise<string | Uint8Array | undefined> => {
+  if (!fileStorageService) {
+    return undefined;
+  }
+  if (!(await ownedUploadKeys([gcsKey], ownerId)).has(gcsKey)) {
+    logger.warn("Not loading a stored attachment the conversation owner did not upload", {gcsKey});
+    return undefined;
+  }
+  try {
+    if ("getSignedUrl" in fileStorageService) {
+      return await fileStorageService.getSignedUrl(gcsKey);
+    }
+    return new Uint8Array(await fileStorageService.download(gcsKey));
+  } catch (error: unknown) {
+    logger.warn("Could not load a stored attachment for the model", {
+      error: errorText(error),
+      gcsKey,
+    });
+    return undefined;
+  }
+};
+
+/** The model output of an accepted `files` answer recorded by the running turn, with its bytes. */
+const loadAnsweredFiles = async ({
+  fileStorageService,
+  ownerId,
+  part,
+}: {
+  fileStorageService: FileStorage | undefined;
+  ownerId: mongoose.Types.ObjectId | undefined;
+  part: HarnessToolResultPart;
+}): ReturnType<NonNullable<HarnessModelInputLoader["loadToolResult"]>> => {
+  const output = part.output as AskResponse | undefined;
+  if (part.isError || part.toolName !== askToolName("files") || output?.action !== "accept") {
+    return undefined;
+  }
+  const refs = (output.content as {files?: AskFileRef[]} | undefined)?.files ?? [];
+  const kept = [...(part.attachments ?? [])];
+  const loaded: ResolvedAskFile[] = [];
+  const missing: AskFileRef[] = [];
+  for (const ref of refs) {
+    const bytes =
+      ref.fileId !== undefined
+        ? await loadUpload({fileId: ref.fileId, fileStorageService, userId: ownerId})
+        : decodeDataUrl(kept.shift()?.data ?? "");
+    if (bytes) {
+      loaded.push({
+        bytes,
+        filename: ref.filename,
+        mimeType: ref.mimeType,
+        ...(ref.fileId === undefined ? {} : {fileId: ref.fileId}),
+      });
+    } else {
+      missing.push(ref);
+    }
+  }
+  const {value} = askFilesModelOutput(loaded);
+  return {
+    type: "content",
+    value:
+      missing.length > 0
+        ? [...value, {text: unloadedAskUploadsNote(missing), type: "text"}]
+        : value,
+  };
+};
+
+/**
+ * Loads what a chat turn's model request needs but the transcript only references: a stored
+ * attachment by `gcsKey` (checked against the conversation's owner), and the files of a `files`
+ * answer the running turn recorded. It runs on whichever instance runs the turn.
+ */
+export const createChatModelInputLoader = (options: GptRouteOptions): HarnessModelInputLoader => ({
+  loadFile: async ({conversation, part}) =>
+    part.gcsKey
+      ? loadStoredFile({
+          fileStorageService: options.fileStorageService,
+          gcsKey: part.gcsKey,
+          ownerId: conversation.userId,
+        })
+      : undefined,
+  loadToolResult: async ({conversation, part}) =>
+    loadAnsweredFiles({
+      fileStorageService: options.fileStorageService,
+      ownerId: conversation.userId,
+      part,
+    }),
+});

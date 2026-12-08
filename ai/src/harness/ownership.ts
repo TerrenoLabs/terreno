@@ -28,7 +28,7 @@ import {
   type HarnessModels,
   wakeWaitingTask,
 } from "./commit";
-import {startNextQueuedTurn} from "./conversation";
+import {dropTurnAttachments, startNextQueuedTurn} from "./conversation";
 import {taskDefinitionKey} from "./defineTask";
 import type {HarnessDocRegistry} from "./documents";
 import {errorMessage, harnessError} from "./errors";
@@ -447,6 +447,7 @@ const releaseConversation = async ({
       {_id: conversationId, activeTurnTaskId: task._id, status: "busy"},
       {$set: {status: "idle"}, $unset: {activeTurnTaskId: 1}}
     );
+    await dropTurnAttachments({models: engine.models, turnTaskId: task._id});
   } catch (error: unknown) {
     logger.error(
       `Harness could not release conversation ${conversationId} after turn ${task._id}: ${errorMessage(error)}`

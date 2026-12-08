@@ -33,6 +33,7 @@ import type {
   HarnessHookApi,
   HarnessMessageDocument,
   HarnessMessagePart,
+  HarnessModelInputLoader,
   HarnessModelResolver,
   HarnessPendingToolCall,
   HarnessQueuedSubmission,
@@ -57,6 +58,7 @@ import {
   startConversationCompaction,
 } from "./compaction";
 import {contextThresholds, estimateHistoryTokens} from "./contextBudget";
+import {dropTurnAttachments} from "./conversation";
 import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
 import {ToolControl} from "./defineTool";
@@ -94,6 +96,8 @@ export interface AgentLoopContext {
   conversationTools?: HarnessConversationToolSource[];
   docs: HarnessDocRegistry;
   extensions: Map<string, HarnessExtensionDefinition>;
+  /** Loaders added with `harness.addModelInputLoader`; run before each model request. */
+  modelInputLoaders?: HarnessModelInputLoader[];
   models: HarnessModels;
   /** Read at call time so an `ObservabilityApp` registered later still prices calls. */
   priceMap: () => Record<string, ModelPrice> | undefined;
@@ -240,10 +244,43 @@ const markUnansweredToolCallsAborted = async ({
   await models.message.updateMany({_id: {$in: orphanIds}}, {$set: {aborted: true}});
 };
 
-/** A user message: plain text, or text plus the images and files attached to it. */
-const userMessageOf = (parts: ReadonlyArray<HarnessMessagePart>): ModelMessage => {
-  const files = parts.filter(
-    (part): part is HarnessFilePart => part.type === "file" && !!(part.data ?? part.url)
+/** What the model-input loaders resolved for one request, by the stored part they replace. */
+export interface LoadedModelInputs {
+  files: Map<HarnessFilePart, string | Uint8Array | URL>;
+  toolResults: Map<HarnessToolResultPart, ToolResultPart["output"]>;
+}
+
+export const NO_LOADED_INPUTS: LoadedModelInputs = {files: new Map(), toolResults: new Map()};
+
+/** The concrete media type of a `data:` URL, or undefined. */
+const dataUrlMediaType = (source: string): string | undefined => {
+  const match = /^data:([^;,]+)[;,]/.exec(source);
+  return match?.[1];
+};
+
+/** `image/*` and other wildcards name no type a provider accepts. */
+const concreteMediaType = (mediaType: string | undefined): string | undefined =>
+  mediaType && !mediaType.includes("*") ? mediaType : undefined;
+
+const isImagePart = (file: HarnessFilePart): boolean =>
+  (file.mediaType ?? dataUrlMediaType(file.data ?? file.url ?? "") ?? "").startsWith("image/");
+
+/**
+ * A user message: plain text, or text plus the images and files attached to it. Images are
+ * image parts; a missing or wildcard image type is left out so the SDK reads it from the bytes.
+ */
+export const userMessageOf = (
+  parts: ReadonlyArray<HarnessMessagePart>,
+  loaded: LoadedModelInputs
+): ModelMessage => {
+  const files = parts.flatMap(
+    (part): Array<{file: HarnessFilePart; source: string | Uint8Array | URL}> => {
+      if (part.type !== "file") {
+        return [];
+      }
+      const source = loaded.files.get(part) ?? part.data ?? part.url;
+      return source ? [{file: part, source}] : [];
+    }
   );
   if (files.length === 0) {
     return {content: textOf(parts), role: "user"};
@@ -251,12 +288,19 @@ const userMessageOf = (parts: ReadonlyArray<HarnessMessagePart>): ModelMessage =
   return {
     content: [
       {text: textOf(parts), type: "text"},
-      ...files.map((file) => {
-        const source = (file.data ?? file.url) as string;
+      ...files.map(({file, source}) => {
+        const data =
+          typeof source === "string" && !source.startsWith("data:") ? new URL(source) : source;
+        const declared = concreteMediaType(file.mediaType);
+        const inferred = typeof source === "string" ? dataUrlMediaType(source) : undefined;
+        if (isImagePart(file)) {
+          const mediaType = declared ?? inferred;
+          return {image: data, ...(mediaType ? {mediaType} : {}), type: "image" as const};
+        }
         return {
-          data: source.startsWith("data:") ? source : new URL(source),
+          data,
           ...(file.filename ? {filename: file.filename} : {}),
-          mediaType: file.mediaType ?? "application/octet-stream",
+          mediaType: declared ?? inferred ?? "application/octet-stream",
           type: "file" as const,
         };
       }),
@@ -265,10 +309,59 @@ const userMessageOf = (parts: ReadonlyArray<HarnessMessagePart>): ModelMessage =
   };
 };
 
+/**
+ * Runs the model-input loaders for one request: each stored file part, and each tool result the
+ * running turn recorded. Earlier turns' tool results are not offered, so their files stay out.
+ */
+const loadModelInputs = async ({
+  conversation,
+  history,
+  loaders,
+  signal,
+  turnTaskId,
+}: {
+  conversation: HarnessConversationDocument;
+  history: ReadonlyArray<Pick<HarnessMessageDocument, "parts" | "turnTaskId">>;
+  loaders: HarnessModelInputLoader[];
+  signal: AbortSignal;
+  turnTaskId: mongoose.Types.ObjectId;
+}): Promise<LoadedModelInputs> => {
+  if (loaders.length === 0) {
+    return NO_LOADED_INPUTS;
+  }
+  const loaded: LoadedModelInputs = {files: new Map(), toolResults: new Map()};
+  const context = {conversation, signal, turnTaskId};
+  for (const message of history) {
+    const isThisTurn = Boolean(message.turnTaskId?.equals(turnTaskId));
+    for (const part of message.parts) {
+      for (const loader of loaders) {
+        if (part.type === "file" && loader.loadFile && !loaded.files.has(part)) {
+          const source = await loader.loadFile({...context, part});
+          if (source !== undefined) {
+            loaded.files.set(part, source);
+          }
+        } else if (
+          part.type === "tool-result" &&
+          isThisTurn &&
+          loader.loadToolResult &&
+          !loaded.toolResults.has(part)
+        ) {
+          const output = await loader.loadToolResult({...context, part});
+          if (output !== undefined) {
+            loaded.toolResults.set(part, output);
+          }
+        }
+      }
+    }
+  }
+  return loaded;
+};
+
 /** Convert the stored transcript to AI SDK messages. Aborted (partial) messages are skipped. */
 const toModelMessages = (
   history: ReadonlyArray<Pick<HarnessMessageDocument, "aborted" | "parts" | "role">>,
-  tools?: ReadonlyMap<string, AnyHarnessToolDefinition>
+  tools?: ReadonlyMap<string, AnyHarnessToolDefinition>,
+  loaded: LoadedModelInputs = NO_LOADED_INPUTS
 ): ModelMessage[] => {
   const messages: ModelMessage[] = [];
   for (const message of history) {
@@ -282,7 +375,7 @@ const toModelMessages = (
         boundary.kind === "reset" ? "Handoff note:" : "Summary of the earlier conversation:";
       messages.push({content: `${label}\n${boundary.text}`, role: "user"});
     } else if (message.role === HARNESS_MESSAGE_ROLES.user) {
-      messages.push(userMessageOf(message.parts));
+      messages.push(userMessageOf(message.parts, loaded));
     } else if (message.role === HARNESS_MESSAGE_ROLES.system) {
       messages.push({content: textOf(message.parts), role: "system"});
     } else if (message.role === HARNESS_MESSAGE_ROLES.assistant) {
@@ -309,7 +402,8 @@ const toModelMessages = (
           (part): ToolResultPart => ({
             output: part.isError
               ? {type: "error-text", value: String(part.output)}
-              : (tools?.get(part.toolName)?.toModelOutput?.(part.output) ?? {
+              : (loaded.toolResults.get(part) ??
+                tools?.get(part.toolName)?.toModelOutput?.(part.output) ?? {
                   type: "json",
                   value: (part.output ?? null) as JSONValue,
                 }),
@@ -688,6 +782,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       {$set: {status: "idle"}, $unset: {activeTurnTaskId: 1}},
       {session}
     );
+    await dropTurnAttachments({models, session, turnTaskId: task._id});
   };
 
   /** Ends the turn on a call that waits for the client, recording the call on the conversation. */
@@ -706,6 +801,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         },
         {session}
       );
+      await dropTurnAttachments({models, session, turnTaskId: task._id});
     };
 
   /** Extensions a conversation uses, from its snapshot. */
@@ -976,8 +1072,15 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     ]);
     const steering = await pendingSteering({conversation, models});
     // Steering messages join this request after the stored transcript; the commit stores them.
+    const loaded = await loadModelInputs({
+      conversation,
+      history,
+      loaders: context.modelInputLoaders ?? [],
+      signal: rt.signal,
+      turnTaskId: new mongoose.Types.ObjectId(rt.taskId),
+    });
     const transcript = [
-      ...toModelMessages(boundary ? [boundary, ...history] : history, resolvedTools),
+      ...toModelMessages(boundary ? [boundary, ...history] : history, resolvedTools, loaded),
       ...steering.entries.map(
         (entry): ModelMessage => ({content: String(entry.content ?? ""), role: "user"})
       ),

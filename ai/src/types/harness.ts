@@ -935,8 +935,8 @@ export interface HarnessSystemPromptPart {
 /** An attachment on a user message: an image or a file, by url and/or durable storage key. */
 export interface HarnessFilePart {
   /**
-   * The attachment as a `data:` URL when it was also uploaded (`url`/`gcsKey`): the model reads
-   * this, since a storage url may need a signature the provider does not have.
+   * The bytes as a `data:` URL, for a file nothing stored. A file stored by `gcsKey` never keeps
+   * its bytes here; a model-input loader resolves it on each request.
    */
   data?: string;
   filename?: string;
@@ -947,6 +947,11 @@ export interface HarnessFilePart {
 }
 
 export interface HarnessToolResultPart {
+  /**
+   * Files answered with the result and kept beside it, never inside `output`: the turn that
+   * recorded the result hands them to its model-input loaders. Later turns do not read them.
+   */
+  attachments?: HarnessFilePart[];
   isError: boolean;
   output: unknown;
   toolCallId: string;
@@ -1128,6 +1133,31 @@ export interface HarnessTurnFinalizeContext {
  * still completes. What it returns is merged into the turn result's `finalized`, which the
  * `turn.finished` event carries to every reader.
  */
+/** What a model-input loader may read while the running turn builds a model request. */
+export interface HarnessModelInputContext {
+  conversation: HarnessConversationDocument;
+  signal: AbortSignal;
+  turnTaskId: mongoose.Types.ObjectId;
+}
+
+/**
+ * Resolves stored references when a turn builds each model request, so bytes and signed URLs
+ * are never stored in the transcript. Each hook returns undefined to keep the default.
+ */
+export interface HarnessModelInputLoader {
+  /** The source a stored file part is sent from on this request: a URL or the bytes. */
+  loadFile?: (
+    context: HarnessModelInputContext & {part: HarnessFilePart}
+  ) => Promise<string | Uint8Array | URL | undefined>;
+  /**
+   * The model output of a tool result the running turn recorded. Results of earlier turns never
+   * pass through here, so files loaded for one turn are not sent again.
+   */
+  loadToolResult?: (
+    context: HarnessModelInputContext & {part: HarnessToolResultPart}
+  ) => Promise<ToolResultPart["output"] | undefined>;
+}
+
 export type HarnessTurnFinalizer = (
   context: HarnessTurnFinalizeContext
 ) => Promise<Record<string, unknown> | undefined>;
@@ -1169,6 +1199,8 @@ export interface HarnessAnswerClientToolOptions {
   trace?: HarnessTraceOptions;
   /** The tool's result; for an approval tool `{approved: boolean, reason?: string}`. */
   result: unknown;
+  /** Files kept beside the result for the answering turn's model-input loaders (see `HarnessToolResultPart.attachments`). */
+  resultAttachments?: HarnessFilePart[];
   toolCallId: string;
 }
 

@@ -971,7 +971,7 @@ const toPlainPrompt = (prompt: GptHistoryPrompt): GptHistoryPrompt => {
 };
 
 /** The stored keys among `keys` that name a live upload of `ownerId`. */
-const ownedUploadKeys = async (
+export const ownedUploadKeys = async (
   keys: string[],
   ownerId: mongoose.Types.ObjectId | undefined
 ): Promise<Set<string>> => {

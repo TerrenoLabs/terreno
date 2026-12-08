@@ -2,12 +2,13 @@ import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeou
 import {SyncApp, TerrenoApp} from "@terreno/api";
 import type {LanguageModel} from "ai";
 import type express from "express";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 
 import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
@@ -180,6 +181,12 @@ const promptsOf = async (historyId: string): Promise<PromptRow[]> => {
   return JSON.parse(JSON.stringify(history?.prompts ?? [])) as PromptRow[];
 };
 
+/** Lets the scripted model take https URLs as they are, as most providers do. */
+const acceptsUrls = (model: ScriptedModel): ScriptedModel => {
+  (model as {supportedUrls: Record<string, RegExp[]>}).supportedUrls = {"*/*": [/^https:\/\//]};
+  return model;
+};
+
 const PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo=";
 const PDF_DATA_URL = "data:application/pdf;base64,JVBERi0xLjQK";
 
@@ -198,11 +205,22 @@ const buildStorage = (): {
     delete: async (): Promise<void> => {},
     getSignedUrl: async (gcsKey: string): Promise<string> =>
       `https://storage.test/signed/${gcsKey}`,
+    // Records the upload as `FileStorageService.upload` does, so ownership checks can find it.
     upload: async (
       input: UploadCall & {buffer: Buffer}
-    ): Promise<{gcsKey: string; url: string}> => {
+    ): Promise<{gcsKey: string; id: string; url: string}> => {
       calls.push({filename: input.filename, mimeType: input.mimeType, userId: input.userId});
-      return {gcsKey: `uploads/${input.filename}`, url: `https://storage.test/${input.filename}`};
+      const gcsKey = `uploads/${input.filename}`;
+      const url = `https://storage.test/${input.filename}`;
+      const attachment = await FileAttachment.create({
+        filename: input.filename,
+        gcsKey,
+        mimeType: input.mimeType,
+        size: input.buffer.length,
+        url,
+        userId: input.userId as mongoose.Types.ObjectId,
+      });
+      return {gcsKey, id: String(attachment._id), url};
     },
   };
   return {calls, service: service as unknown as NonNullable<GptRouteOptions["fileStorageService"]>};
@@ -228,6 +246,7 @@ describe("/gpt/prompt on the harness engine (attachments)", () => {
       MessageModel.deleteMany({}),
       ConversationModel.deleteMany({}),
       TaskModel.deleteMany({}),
+      FileAttachment.deleteMany({}),
     ]);
   });
 
@@ -236,7 +255,7 @@ describe("/gpt/prompt on the harness engine (attachments)", () => {
   });
 
   it("sends an uploaded image to the model as an image part and projects url and gcsKey", async () => {
-    const model = createScriptedModel({steps: [textStep("A small square")]});
+    const model = acceptsUrls(createScriptedModel({steps: [textStep("A small square")]}));
     const {harness} = await openProcess({model});
     const storage = buildStorage();
     const agent = await authAsUser(
@@ -260,8 +279,11 @@ describe("/gpt/prompt on the harness engine (attachments)", () => {
     const content = asJson(userMessage?.content);
     expect(content).toContain("what is this?");
     expect(content).toContain("image/png");
+    // The model reads the upload through a fresh signed URL; the bytes are not kept in Mongo.
+    expect(content).toContain("https://storage.test/signed/uploads/pic.png");
     const parts = userMessage?.content as {mediaType?: string; type: string}[];
     expect(parts.some((part) => part.type === "file" && part.mediaType === "image/png")).toBe(true);
+    expect(asJson(await MessageModel.find({}).lean())).not.toContain("data:");
     const rows = await promptsOf(frameWith(streamed, "started").historyId as string);
     expect(rows.map((row) => row.type)).toEqual(["user", "assistant"]);
     const projected = (rows[0] as unknown as {content: Record<string, unknown>[]}).content;
@@ -275,7 +297,7 @@ describe("/gpt/prompt on the harness engine (attachments)", () => {
   });
 
   it("sends a file attachment as a file part and projects its filename", async () => {
-    const model = createScriptedModel({steps: [textStep("It is a PDF")]});
+    const model = acceptsUrls(createScriptedModel({steps: [textStep("It is a PDF")]}));
     const {harness} = await openProcess({model});
     const storage = buildStorage();
     const agent = await authAsUser(
@@ -295,6 +317,8 @@ describe("/gpt/prompt on the harness engine (attachments)", () => {
       (message) => message.role === "user"
     );
     expect(asJson(userMessage?.content)).toContain("application/pdf");
+    expect(asJson(userMessage?.content)).toContain("https://storage.test/signed/uploads/doc.pdf");
+    expect(asJson(await MessageModel.find({}).lean())).not.toContain("data:");
     const rows = await promptsOf(frameWith(streamed, "started").historyId as string);
     const projected = (rows[0] as unknown as {content: Record<string, unknown>[]}).content;
     expect(projected.find((part) => part.type === "file")).toMatchObject({
@@ -347,6 +371,82 @@ describe("/gpt/prompt on the harness engine (attachments)", () => {
       type: "image",
       url: PNG_DATA_URL,
     });
+  });
+
+  it("sends an image with no declared type as an image, typed from its bytes", async () => {
+    const model = createScriptedModel({steps: [textStep("ok")]});
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+    const streamed = await post(agent, {
+      attachments: [{type: "image", url: PNG_DATA_URL}],
+      prompt: "look",
+    });
+
+    expect(streamed.status).toBe(200);
+    const sent = asJson(conversationOf(modelCall(model, 0)));
+    expect(sent).toContain("image/png");
+    expect(sent).not.toContain("image/*");
+  });
+
+  it("loads a stored file's bytes when the service downloads but cannot sign", async () => {
+    const model = createScriptedModel({steps: [textStep("ok")]});
+    const {harness} = await openProcess({model});
+    const storage = buildStorage();
+    const downloads: string[] = [];
+    const service = storage.service as unknown as Record<string, unknown>;
+    delete service.getSignedUrl;
+    service.download = async (gcsKey: string): Promise<Buffer> => {
+      downloads.push(gcsKey);
+      return Buffer.from("%PDF-1.4\n");
+    };
+    const agent = await authAsUser(
+      buildApp({fileStorageService: storage.service, harness, model}),
+      "notAdmin"
+    );
+
+    await post(agent, {
+      attachments: [
+        {filename: "doc.pdf", mimeType: "application/pdf", type: "file", url: PDF_DATA_URL},
+      ],
+      prompt: "summarize",
+    });
+
+    expect(downloads).toEqual(["uploads/doc.pdf"]);
+    const sent = asJson(conversationOf(modelCall(model, 0)));
+    expect(sent).toContain("application/pdf");
+    expect(sent).not.toContain("https://storage.test/");
+  });
+
+  it("does not load a stored file the conversation's owner did not upload", async () => {
+    const model = acceptsUrls(createScriptedModel({steps: [textStep("ok")]}));
+    const {harness} = await openProcess({model});
+    const storage = buildStorage();
+    const agent = await authAsUser(
+      buildApp({fileStorageService: storage.service, harness, model}),
+      "notAdmin"
+    );
+    await FileAttachment.collection.deleteMany({});
+    const original = storage.service as unknown as {upload: (input: unknown) => Promise<unknown>};
+    const upload = original.upload;
+    original.upload = async (input: unknown): Promise<unknown> => {
+      const uploaded = (await upload(input)) as {gcsKey: string};
+      // Another user's record for the same key: the owner check must refuse it.
+      await FileAttachment.collection.updateOne(
+        {gcsKey: uploaded.gcsKey},
+        {$set: {userId: new mongoose.Types.ObjectId()}}
+      );
+      return uploaded;
+    };
+
+    await post(agent, {
+      attachments: [{filename: "pic.png", mimeType: "image/png", type: "image", url: PNG_DATA_URL}],
+      prompt: "look",
+    });
+
+    const sent = asJson(conversationOf(modelCall(model, 0)));
+    expect(sent).not.toContain("https://storage.test/signed/");
+    expect(sent).toContain("https://storage.test/pic.png");
   });
 
   it("rejects a blob: attachment with 400 before any model call or upload", async () => {

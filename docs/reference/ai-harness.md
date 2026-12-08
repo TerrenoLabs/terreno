@@ -1173,8 +1173,10 @@ calls one, the step's other tool calls run, then the turn ends with
 (`pendingToolCall`, `kind: "client" | "approval"`). The conversation goes back to `idle`; the
 pending call lives in Mongo, so any instance can take the answer, even after a restart.
 
-`conversation.answerClientTool({toolCallId, result, requestId, content?, attachments?})`
-records `result` as the call's tool result and starts the next turn. For an approval tool,
+`conversation.answerClientTool({toolCallId, result, requestId, content?, attachments?, resultAttachments?})`
+records `result` as the call's tool result and starts the next turn. `resultAttachments` are files
+kept beside the result (`HarnessToolResultPart.attachments`), not in it: only the answering
+turn's model-input loaders read them, and they are removed when that turn ends. For an approval tool,
 `result` is `{approved: boolean, reason?: string}`: `approved: true` runs the tool first; any
 other answer is the tool's result. `content` adds a user message after the result, in the same
 turn. A repeated `requestId` returns the turn it started. A call the conversation is not waiting
@@ -1379,6 +1381,7 @@ await harness.start();
 | Request | Same body. `askResponse` answers a pending ask, `attachments` become file parts, and `interrupt: true` stops the active turn first. `model` replaces the agent's model id for a new chat. `x-request-id` is the turn's idempotency key. `x-ai-api-key` is held in memory for that conversation's turns and never stored. |
 | New chat | Creates a `HarnessConversation` (owner `userId`, agent `terreno.gpt.chat`) and a `GptHistory` whose `conversationId` points at it, then submits the prompt. |
 | Frames | `{started, historyId, streamId}` (`streamId` is the turn task id), `{text}` per `delta`, `{replace: "text", text}` when the committed reply differs from the streamed text, `{error}` for a failed turn, then `{done, historyId, title}`. Every frame carries an `id:` line holding its event `seq`. A commit that fails ends the stream with `{error}` and no `done`. |
+| Files | An uploaded attachment keeps only `url` and `gcsKey`; each request loads it through the chat's model-input loader. An accepted `files` ask answer stores each file's metadata and `fileId`: a `data:` URL file is uploaded when `fileStorageService` can upload, and otherwise kept beside the tool result until the answering turn ends. The answering turn loads the bytes on whichever instance runs it, including after a handoff; later turns see only the stored answer. |
 | Finalization | The turn finishes itself: `addGptRoutes` registers a turn finalizer (`harness.addTurnFinalizer`) that runs in the turn's `finalize` phase, on whichever instance runs the turn and with or without a client attached. It validates (and with `uiBlocks.repair`, repairs) a blocks reply and stores it on the turn's own history row (found by `streamId`), projects the ask the turn waits on to `GptHistory.pendingAsk`, and titles the chat from the turn's user message. The repair and title calls use the chat's per-request key when the chat needs one, and skip when this process does not hold it. What it decided rides on the `turn.finished` event (`outcome.result.finalized.chat`), so every stream sends the same `{blocks}`, `{ask}` and title and writes nothing. |
 | Settled asks | A tool result for the call `GptHistory.pendingAsk` names clears the pending ask in the same commit (`projectGptHistory`), so a queued prompt that cancels an ask clears it with no client attached. |
 | Errors before the stream | 400 bad body, 404 unknown history, 403 another user's history. |
@@ -1421,6 +1424,22 @@ recorded system prompts are never projected. Tool calls and results are shown th
 | `finalize` | `safe` | Only when the harness has turn finalizers: each runs in order, outside any transaction, with the conversation still busy | `completed`, which frees the conversation (and records the pending client call) |
 
 Result (`HarnessTurnResult`): `{finishReason: "stop" | "max-steps" | "client-tool" | "handoff", steps, text, output?, finalized?}`.
+
+### Model-input loaders
+
+`harness.addModelInputLoader({loadFile?, loadToolResult?})` resolves what the transcript only
+references, each time a turn builds a model request, on whichever instance runs it. Nothing a
+loader returns is stored. `loadFile({conversation, part, signal, turnTaskId})` returns the
+source of a stored `file` part for this request (a URL or the bytes), for example a fresh signed
+URL for a `gcsKey`. `loadToolResult` returns the model output of a tool result the running turn
+itself recorded; results of earlier turns are never offered, so files loaded for one turn are
+not sent again. Either returns `undefined` to keep the default. Register loaders before `start`,
+on every instance; adding the same loader twice is a no-op. `addGptRoutes` registers one that
+signs owned uploads and loads the files of an accepted `files` ask answer.
+
+A user message's file parts reach the model as AI SDK image parts when their type (or `data:`
+URL) is an image, and as file parts otherwise. A wildcard type such as `image/*` is never sent;
+an untyped file is `application/octet-stream`.
 
 ### Turn finalizers
 

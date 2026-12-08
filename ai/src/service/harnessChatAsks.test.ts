@@ -18,6 +18,7 @@ import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
@@ -27,6 +28,8 @@ import {addGptHistoryRoutes} from "../routes/gptHistories";
 import {
   type Agent,
   createScriptedModel,
+  type Deferred,
+  deferred,
   modelCall,
   PLAN_ASK_CALL,
   REGION_ASK_CALL,
@@ -121,6 +124,8 @@ interface ProcessHandle {
 }
 
 const processes: ProcessHandle[] = [];
+/** Model calls a test holds open; released before the processes stop. */
+const heldCalls: Deferred[] = [];
 
 /** One simulated process sharing the test database; `die` freezes every lease renewal. */
 const openProcess = async ({
@@ -274,6 +279,9 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
   });
 
   afterEach(async () => {
+    for (const held of heldCalls.splice(0)) {
+      held.resolve();
+    }
     await Promise.all(processes.splice(0).map(({harness}) => harness.stop()));
   });
 
@@ -569,6 +577,95 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       const history = await GptHistory.findById(historyId).lean();
       expect(JSON.stringify(history)).not.toContain(base64);
       expect(JSON.stringify(history)).toContain("export.csv");
+    });
+
+    it("loads the files on the runner that recovers the answering turn, and not on later turns", async () => {
+      const release = deferred();
+      heldCalls.push(release);
+      const arrived = deferred();
+      const modelA = createScriptedModel({
+        holds: {1: {arrived, release: release.promise}},
+        steps: [toolCallStep(FILES_CALL)],
+      });
+      const processA = await openProcess({leaseMs: 300, model: modelA});
+      const agentA = await authAsUser(
+        buildApp({asks: true, harness: processA.harness, model: modelA}),
+        "notAdmin"
+      );
+      const paused = await post(agentA, {prompt: "Here is my export"});
+      const historyId = frameWith(paused, "started").historyId as string;
+      const answering = post(agentA, {
+        askResponse: {action: "accept", content: {files: [csvFile]}, toolCallId: "call_files"},
+        historyId,
+      });
+      await arrived.promise;
+      processA.die();
+      const modelB = createScriptedModel({steps: [textStep("Read it."), textStep("Welcome.")]});
+      const processB = await openProcess({leaseMs: 300, model: modelB, ownerId: "process-2"});
+      const agentB = await authAsUser(
+        buildApp({asks: true, harness: processB.harness, model: modelB}),
+        "notAdmin"
+      );
+
+      await answering;
+      expect(asJson(modelCall(modelB, 0).prompt)).toContain("widgets,7");
+
+      await post(agentB, {historyId, prompt: "Thanks"});
+      const later = asJson(modelCall(modelB, 1).prompt);
+      expect(later).toContain("export.csv");
+      expect(later).not.toContain("widgets,7");
+      const stored = asJson(await registerHarnessMessage().find({}).lean());
+      expect(stored).not.toContain("loadKey");
+      expect(stored).not.toContain(Buffer.from(CSV_TEXT).toString("base64"));
+    });
+
+    it("uploads a data URL file when storage can, and loads it back by its id", async () => {
+      const downloads: string[] = [];
+      const fileStorageService = {
+        download: async (gcsKey: string): Promise<Buffer> => {
+          downloads.push(gcsKey);
+          return Buffer.from(CSV_TEXT);
+        },
+        getSignedUrl: async (gcsKey: string): Promise<string> => `https://storage.test/${gcsKey}`,
+        upload: async (input: {
+          buffer: Buffer;
+          filename: string;
+          mimeType: string;
+          userId: unknown;
+        }) => {
+          const gcsKey = `uploads/${input.filename}`;
+          const attachment = await FileAttachment.create({
+            filename: input.filename,
+            gcsKey,
+            mimeType: input.mimeType,
+            size: input.buffer.length,
+            url: `https://storage.test/${gcsKey}`,
+            userId: input.userId as mongoose.Types.ObjectId,
+          });
+          return {gcsKey, id: String(attachment._id), url: `https://storage.test/${gcsKey}`};
+        },
+      } as unknown as GptRouteOptions["fileStorageService"];
+      const model = createScriptedModel({steps: [toolCallStep(FILES_CALL), textStep("Read it.")]});
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(
+        buildApp({asks: true, fileStorageService, harness, model}),
+        "notAdmin"
+      );
+      const paused = await post(agent, {prompt: "Here is my export"});
+      const historyId = frameWith(paused, "started").historyId as string;
+
+      await post(agent, {
+        askResponse: {action: "accept", content: {files: [csvFile]}, toolCallId: "call_files"},
+        historyId,
+      });
+
+      expect(downloads).toEqual(["uploads/export.csv"]);
+      expect(asJson(modelCall(model, 1).prompt)).toContain("widgets,7");
+      const [upload] = await FileAttachment.find({gcsKey: "uploads/export.csv"}).lean();
+      const stored = asJson(await registerHarnessMessage().find({}).lean());
+      expect(stored).toContain(String(upload?._id));
+      expect(stored).not.toContain("data:");
+      await FileAttachment.deleteMany({});
     });
 
     it("refuses an upload id the caller does not own and keeps the ask pending", async () => {

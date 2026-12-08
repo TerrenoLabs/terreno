@@ -40,7 +40,6 @@ import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
-import {replayTurn} from "./harnessTurnFrames";
 
 setDefaultTimeout(30_000);
 
@@ -641,26 +640,64 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(shownOf(resumed.frames)).toBe(FULL_TEXT);
   });
 
-  it("stops a replay before the turn's finish, so the stream's tail sends its terminal frames", async () => {
+  it("ends a no-cursor join with the terminal frames when the turn finishes during its first replay", async () => {
     const hold = gate();
-    hold.release();
-    const model = gatedModel({deltasBeforeHold: 0, hold});
+    hungGates.push(hold);
+    const model = gatedModel({deltasBeforeHold: 2, hold});
     const harness = await openHarness({model});
     const app = buildApp({harness, model});
     const owner = await authAsUser(app, "notAdmin");
-    const whole = await read(startPrompt(owner, "hi"));
-    const history = await GptHistory.findById(historyIdOf(whole.frames)).lean();
+    const first = await read(
+      startPrompt(owner, "hi"),
+      (frames) => textOf(frames).length >= DELTAS[0].length + DELTAS[1].length
+    );
+    const historyId = historyIdOf(first.frames);
+    const history = await GptHistory.findById(historyId).lean();
     const conversationId = history?.conversationId as mongoose.Types.ObjectId;
-    const [finished] = await registerHarnessEvent()
-      .find({streamId: conversationId, type: HARNESS_EVENT_TYPES.turnFinished})
-      .lean();
-    const turnTaskId = String((finished.payload as {turnTaskId: string}).turnTaskId);
 
-    // A join that found no finish replays with no bound, while the turn finishes meanwhile.
-    const replayed = await replayTurn({conversationId, isHoldingText: false, turnTaskId});
+    // The join's first lookup sees no finish. Its replay query (the only event query with
+    // `$or`) runs only once the turn has finished, so the replay reads the `turnFinished` event.
+    const events = registerHarnessEvent();
+    const originalFind = events.find;
+    const finishLogged = async (): Promise<boolean> =>
+      Boolean(
+        await originalFind
+          .call(events, {streamId: conversationId, type: HARNESS_EVENT_TYPES.turnFinished})
+          .countDocuments()
+      );
+    let replaysAfterFinish = 0;
+    events.find = function (this: unknown, ...args: unknown[]) {
+      const query = (
+        originalFind as (...rest: unknown[]) => mongoose.Query<unknown, unknown>
+      ).apply(this, args);
+      const filter = args[0] as Record<string, unknown> | undefined;
+      if (!filter || !("$or" in filter)) {
+        return query;
+      }
+      const exec = query.exec.bind(query);
+      query.exec = (async () => {
+        hold.release();
+        await waitUntil(finishLogged, "the turn finished");
+        replaysAfterFinish += 1;
+        return exec();
+      }) as typeof query.exec;
+      return query;
+    } as typeof events.find;
+    let resumed: Read | "timed out";
+    try {
+      resumed = await Promise.race([
+        read(owner.get(`/gpt/histories/${historyId}/stream`)),
+        pause(5000).then(() => "timed out" as const),
+      ]);
+    } finally {
+      events.find = originalFind;
+    }
 
-    expect(replayed.seq).toBeLessThan(finished.seq);
-    expect(replayed.state.sentText).toBe(FULL_TEXT);
+    expect(replaysAfterFinish).toBe(1);
+    expect(resumed).not.toBe("timed out");
+    const frames = (resumed as Read).frames;
+    expect(frames.at(-1)?.data).toMatchObject({done: true, historyId});
+    expect(shownOf(frames)).toBe(FULL_TEXT);
   });
 
   it("answers 404 for a history linked to a conversation that is not its own", async () => {

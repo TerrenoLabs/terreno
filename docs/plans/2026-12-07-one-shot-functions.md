@@ -72,7 +72,7 @@ Rejected:
 | T17 | Request id from browser to backend, with joined logs | T15 | syncdb/src/api/*, cli/src/commands/project.ts, mcp-server/src/local/* | syncdb, CLI, and MCP tool tests |
 | T18 | Show error code, hint, and request id in the example app | T17 | example-frontend/store/errorToast.ts, apiClient.ts | browser e2e spec |
 | T19 | `terreno doctor` and aggregated boot checks | T9, T15 | api/src/doctor.ts, cli/src/commands/doctor.ts | bun test; process smoke |
-| R1–R9 | `terreno generate resource`: the approved generator IP's T1–T9, with the deltas below | per R task | mcp-server/src/scaffold/*, cli, mcp-server local and hosted tools | that IP's tests; generated app typechecks, its test passes, browser proof |
+| T26–T34 | `terreno generate resource`: the approved generator IP's T1–T9, with deltas | per task | mcp-server/src/scaffold/*, cli, mcp-server local and hosted tools | that IP's tests; generated app typechecks, its test passes, browser proof |
 | T22 | `bun run eval:oneshot` with five prompts and a manual CircleCI job | T15 | scripts/bootstrapLoop/oneshot/*, .circleci | harness unit tests; dry run |
 | T24 | Convert comms routes | T3, T6 | comms/src/routes/{commsDashboard,pushTokens}.ts | comms suites pass |
 | T23 | Run the eval and gate the PR on 5/5 | all others | SCORE.md attached to the PR | 5/5 |
@@ -80,7 +80,7 @@ Rejected:
 Tracer: `todoRouter`'s `bulkComplete` action served by `toFetch()` on Bun.serve, with a typed
 body (no cast) and a direct-call unit test.
 
-Delivery: single PR (Q7). Tasks fan out after T6. Frontier: T1, R1. R4 follows R1. R2 and R3 wait for the handler rewrite (T4, T6, T14).
+Delivery: single PR (Q7). Tasks fan out after T6. Frontier: T1, T26. T29 follows T26. T27 and T28 wait for the handler rewrite (T4, T6, T14).
 
 E2E: 3 specs (http fetch smoke, browser error toast, process doctor).
 
@@ -159,7 +159,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
 - The eval reuses `scripts/bootstrapLoop` (stage results, scorer, upload), adding a `oneshot`
   command instead of a second harness.
 - The resource generator is the approved IP `docs/plans/2026-11-13-resource-generator.md`,
-  built as R1–R9 with the deltas in that entry (Q16). The offline SDK (offline-sdk IP) is not
+  built as T26–T34 with the deltas in that entry (Q16). The offline SDK (offline-sdk IP) is not
   built here.
 
 ## Tasks
@@ -508,7 +508,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Skills: terreno-backend-api
 
 - [ ] **T11** — Convert ai chat, files, skills, MCP, and harness routes
-  - Depends on: T3, T6, T10 (both edit `ai/src/registrarCompat.test.ts`)
+  - Depends on: T3, T6, T10
   - Files: ai/src/routes/{gpt,gptActions,gptDatasets,gptHistories,files,skills,mcp,projects,
     aiRequestsExplorer}.ts, ai/src/harness/routes/{events,approvals,conversations,tasks}.ts,
     ai/src/service/chatTurn.ts, ai/src/registrarCompat.test.ts
@@ -569,7 +569,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Skills: terreno-backend-api
 
 - [ ] **T14** — Convert example-backend routes and drop handler casts
-  - Depends on: T6, T11 (T11 changes the `fileUploadsEnabled` callback to take ctx)
+  - Depends on: T6, T11
   - Files: example-backend/src/api/{ai,projects,notificationsDev,users,todos,commsDev,loadtest,
     settings,fileUploads,photoLibrary}.ts,
     example-backend/src/webhooksExample.ts, example-backend/src/noUserCasts.test.ts
@@ -634,7 +634,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Skills: terreno-backend-api
 
 - [ ] **T16** — Framework throw sites use catalog codes
-  - Depends on: T6, T15, T25 (both edit `http/pipeline.ts`)
+  - Depends on: T6, T15, T25
   - Files: api/src/permissions.ts, api/src/api.ts, api/src/actions.ts,
     api/src/http/pipeline.ts, api/src/sync/executors.ts, api/src/errorCatalog.ts,
     changelog/unreleased/error-codes.md
@@ -731,7 +731,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Skills: terreno-ui, terreno:verify-ui-changes
 
 - [ ] **T19** — `terreno doctor` and aggregated boot checks
-  - Depends on: T9, T15 (doctor codes are catalog keys)
+  - Depends on: T9, T15
   - Files: api/src/doctor.ts, api/src/doctor.test.ts, api/src/terrenoApp.ts,
     cli/src/commands/doctor.ts, cli/src/help.ts, cli/e2e/smoke.ts
   - Criteria:
@@ -784,41 +784,98 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/cli.md, docs/how-to/debug-with-mcp.md
   - Skills: terreno-backend-api
 
-- [ ] **R1–R9** — `terreno generate resource`, from the approved generator IP
-  - Source: `docs/plans/2026-11-13-resource-generator.md` tasks T1–T9 (`approved 2026-11-13`).
-    Build each one exactly as that IP writes it: Files, Interface, Cases, Verify, Docs, and its
-    paths (`mcp-server/src/scaffold/*`, export `@terreno/mcp/scaffold`), its flag syntax
-    (`--field name:Type[:required][:ref=Model]`), and its testIDs (`<collection>-screen`). In
-    this IP they are R1–R9, where Rn is the generator IP's Tn, with the same internal
-    `Depends on:` lines renamed T→R. Only the deltas below change them.
-  - Deltas (Q16):
-    - **R2 (route part)** also depends on T4 and T14. The planned route uses ctx hooks
-      (`preCreate: (body, ctx) => ({...body, ownerId: ctx.user._id})`) and no casts. Added
-      case: the planned route file contains no ` as ` cast and typechecks against the T4
-      hook types.
-    - **R3 (backend test part)** also depends on T6. The planned test's request assertions pass on `toExpress`
-      (supertest), as the generator IP says. Added case: the planned test also calls one
-      action-free CRUD route through `toFetch` and gets the same status.
-    - **R5 (CLI apply + SDK)**: drop the dependency on offline-sdk T6. `postSteps` regenerate
-      the SDK online, with `bun run sdk && bun run sync-sdk` against the running dev backend
-      (`terreno dev`). When no backend answers on the OpenAPI URL, the command prints the two
-      commands to run next and exits 0 with the files written. Added case: no backend →
-      stdout names both commands. The generator IP's note that offline-sdk T6 "lands first"
-      on `cli/src/help.ts` no longer applies. R5 edits that file itself.
-    - **R7 (local MCP tool)**: Files add `mcp-server/src/local/localToolNames.ts`
-      (`scaffold_resource` in `LOCAL_TOOL_NAMES`), the CLI command file for it, and
-      `cli/src/mcpParity.test.ts` (`COMMAND_FOR_TOOL` row), which mcp-server's rules make CI
-      enforce.
-    - **R8 (hosted MCP tool)**: as written.
-    - **R9 (end-to-end proof)**: drop the dependency on offline-sdk T9.
-      `one-command-dev T14` is complete (#1780). The scaffolded app regenerates its SDK
-      online per R5 before the browser check.
-  - Verify: each Rn's Verify line from the generator IP, plus
-    `bun run --cwd mcp-server test:ci && bun run --cwd cli test:ci`.
+- [ ] **T26** — Plan a resource's model and types as a typed file plan (generator IP T1)
+  - Depends on: none
+  - Files: mcp-server/src/scaffold/planResource.ts, mcp-server/src/scaffold/types.ts, mcp-server/src/scaffold/naming.ts, mcp-server/src/scaffold/applyResourcePlan.ts, mcp-server/src/scaffold/parts/model.ts, mcp-server/src/scaffold/parts/route.ts, mcp-server/src/scaffold/parts/backendTest.ts, mcp-server/src/scaffold/parts/screens.ts, mcp-server/src/__tests__/scaffoldModel.test.ts, mcp-server/src/__tests__/scaffoldApply.test.ts, mcp-server/package.json, docs/reference/mcp-server.md
+  - Spec: `docs/plans/2026-11-13-resource-generator.md` task T1. Its Criteria, Seam, Interface,
+    Cases, Blast radius, Test skills, Docs, and Verify apply verbatim, using its paths
+    (`mcp-server/src/scaffold/*`, export `@terreno/mcp/scaffold`), its flag syntax, and its
+    testIDs. Where it names generator tasks T1–T9, read them as T26–T34 here.
+  - Delta (Q16, Q17): none.
+  - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
+
+- [ ] **T27** — Plan the synced, admin-visible route and its registration (generator IP T2)
+  - Depends on: T26, T4, T14
+  - Files: mcp-server/src/scaffold/parts/route.ts, mcp-server/src/__tests__/scaffoldRoute.test.ts
+  - Spec: `docs/plans/2026-11-13-resource-generator.md` task T2. Its Criteria, Seam, Interface,
+    Cases, Blast radius, Test skills, Docs, and Verify apply verbatim, using its paths
+    (`mcp-server/src/scaffold/*`, export `@terreno/mcp/scaffold`), its flag syntax, and its
+    testIDs. Where it names generator tasks T1–T9, read them as T26–T34 here.
+  - Delta (Q16, Q17): the planned route uses ctx hooks (`preCreate: (body, ctx) => ({...body, ownerId: ctx.user._id})`) and no casts. Added case: the planned route file contains no ` as ` cast and typechecks against the T4 hook types.
+  - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
+
+- [ ] **T28** — Plan a backend test for the resource (generator IP T3)
+  - Depends on: T27, T6
+  - Files: mcp-server/src/scaffold/parts/backendTest.ts, mcp-server/src/__tests__/scaffoldBackendTest.test.ts, mcp-server/src/__tests__/scaffoldGeneratedRun.test.ts, mcp-server/src/__tests__/fixtures/scaffoldApp/** (a minimal backend: `src/models/user.ts`, `src/models/modelPlugins.ts`, `src/types/models/userTypes.ts`, a test preload)
+  - Spec: `docs/plans/2026-11-13-resource-generator.md` task T3. Its Criteria, Seam, Interface,
+    Cases, Blast radius, Test skills, Docs, and Verify apply verbatim, using its paths
+    (`mcp-server/src/scaffold/*`, export `@terreno/mcp/scaffold`), its flag syntax, and its
+    testIDs. Where it names generator tasks T1–T9, read them as T26–T34 here.
+  - Delta (Q16, Q17): added case: the planned test also calls one CRUD route through `toFetch` and gets the same status as through supertest.
+  - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
+
+- [ ] **T29** — Plan list, detail and form screens and the tab entry (generator IP T4)
+  - Depends on: T26
+  - Files: mcp-server/src/scaffold/parts/screens.ts, mcp-server/src/__tests__/scaffoldScreens.test.ts
+  - Spec: `docs/plans/2026-11-13-resource-generator.md` task T4. Its Criteria, Seam, Interface,
+    Cases, Blast radius, Test skills, Docs, and Verify apply verbatim, using its paths
+    (`mcp-server/src/scaffold/*`, export `@terreno/mcp/scaffold`), its flag syntax, and its
+    testIDs. Where it names generator tasks T1–T9, read them as T26–T34 here.
+  - Delta (Q16, Q17): none.
+  - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
+
+- [ ] **T30** — `terreno generate resource <Name>` applies the plan and regenerates the SDK (generator IP T5)
+  - Depends on: T27, T28, T29
+  - Files: cli/src/commands/resource.ts, cli/src/commands/generate.ts, cli/src/help.ts, cli/src/resource.test.ts, cli/e2e/smoke.ts, docs/reference/cli.md, docs/how-to/add-a-resource.md, docs/how-to/create-a-model.md, docs/tutorials/getting-started.md, docs/testing/e2e/cli.md, changelog/unreleased/generate-resource.md
+  - Spec: `docs/plans/2026-11-13-resource-generator.md` task T5. Its Criteria, Seam, Interface,
+    Cases, Blast radius, Test skills, Docs, and Verify apply verbatim, using its paths
+    (`mcp-server/src/scaffold/*`, export `@terreno/mcp/scaffold`), its flag syntax, and its
+    testIDs. Where it names generator tasks T1–T9, read them as T26–T34 here.
+  - Delta (Q16, Q17): no dependency on offline-sdk T6. `postSteps` regenerate the SDK online with `bun run sdk && bun run sync-sdk` against the running dev backend (`terreno dev`). When no backend answers on the OpenAPI URL, the command writes the files, prints both commands to run next, and exits 0. Added case: no backend → stdout names both commands. This task edits `cli/src/help.ts` itself, because offline-sdk T6 does not land first.
+  - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
+
+- [ ] **T31** — Make `generate model`, `route` and `screen` emit the new templates (generator IP T6)
+  - Depends on: T27, T29
+  - Files: mcp-server/src/tools.ts, mcp-server/src/__tests__/tools.test.ts, cli/src/generate.test.ts, docs/reference/mcp-server.md, changelog/unreleased/generators-current-templates.md
+  - Spec: `docs/plans/2026-11-13-resource-generator.md` task T6. Its Criteria, Seam, Interface,
+    Cases, Blast radius, Test skills, Docs, and Verify apply verbatim, using its paths
+    (`mcp-server/src/scaffold/*`, export `@terreno/mcp/scaffold`), its flag syntax, and its
+    testIDs. Where it names generator tasks T1–T9, read them as T26–T34 here.
+  - Delta (Q16, Q17): none.
+  - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
+
+- [ ] **T32** — Add the local MCP tool `scaffold_resource` with a dry run and apply (generator IP T7)
+  - Depends on: T28, T31
+  - Files: mcp-server/src/local/tools/scaffoldResource.ts, mcp-server/src/local/localTools.ts, mcp-server/src/local/localTools.test.ts, docs/reference/mcp-server.md, docs/how-to/debug-with-mcp.md, changelog/unreleased/mcp-scaffold-resource.md, mcp-server/src/local/localToolNames.ts, cli/src/mcpParity.test.ts
+  - Spec: `docs/plans/2026-11-13-resource-generator.md` task T7. Its Criteria, Seam, Interface,
+    Cases, Blast radius, Test skills, Docs, and Verify apply verbatim, using its paths
+    (`mcp-server/src/scaffold/*`, export `@terreno/mcp/scaffold`), its flag syntax, and its
+    testIDs. Where it names generator tasks T1–T9, read them as T26–T34 here.
+  - Delta (Q16, Q17): Files add `mcp-server/src/local/localToolNames.ts` (`scaffold_resource` in `LOCAL_TOOL_NAMES`), the CLI command file for it, and `cli/src/mcpParity.test.ts` (a `COMMAND_FOR_TOOL` row).
+  - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
+
+- [ ] **T33** — Add the hosted MCP tool `terreno_scaffold_resource` that returns the plan (generator IP T8)
+  - Depends on: T31, T32
+  - Files: mcp-server/src/tools.ts, mcp-server/src/__tests__/tools.test.ts, mcp-server/src/prompts.ts, mcp-server/src/__tests__/prompts.test.ts, docs/reference/mcp-server.md, .rulesync/rules/mcp-server/00-mcp-server.md
+  - Spec: `docs/plans/2026-11-13-resource-generator.md` task T8. Its Criteria, Seam, Interface,
+    Cases, Blast radius, Test skills, Docs, and Verify apply verbatim, using its paths
+    (`mcp-server/src/scaffold/*`, export `@terreno/mcp/scaffold`), its flag syntax, and its
+    testIDs. Where it names generator tasks T1–T9, read them as T26–T34 here.
+  - Delta (Q16, Q17): none.
+  - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
+
+- [ ] **T34** — Prove `generate resource` end to end in a scaffolded app, in a browser (generator IP T9)
+  - Depends on: T30
+  - Files: create-terreno-app/template/frontend/app/(tabs)/_layout.tsx, create-terreno-app/template/root/README.md, create-terreno-app/template/root/CLAUDE.md, create-terreno-app/src/__tests__/generate.test.ts, create-terreno-app/e2e/smoke.ts, create-terreno-app/e2e/generated/notes.spec.ts, scripts/ci/check-bootstrap-app.sh, .github/workflows/bootstrap-app-check.yml, .circleci/config.yml, scripts/ci/prepush/plan.ts, docs/how-to/create-a-terreno-app.md, docs/reference/create-terreno-app.md, docs/testing/e2e/create-terreno-app.md, changelog/unreleased/scaffold-generate-resource.md
+  - Spec: `docs/plans/2026-11-13-resource-generator.md` task T9. Its Criteria, Seam, Interface,
+    Cases, Blast radius, Test skills, Docs, and Verify apply verbatim, using its paths
+    (`mcp-server/src/scaffold/*`, export `@terreno/mcp/scaffold`), its flag syntax, and its
+    testIDs. Where it names generator tasks T1–T9, read them as T26–T34 here.
+  - Delta (Q16, Q17): no dependency on offline-sdk T9. `one-command-dev T14` is complete (#1780). The scaffolded app regenerates its SDK online per T30 before the browser check.
   - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
 
 - [ ] **T22** — `bun run eval:oneshot` with five prompts and a manual CircleCI job
-  - Depends on: T15 (both edit the root `package.json`)
+  - Depends on: T15
   - Files: scripts/bootstrapLoop/commands/oneshot.ts, scripts/bootstrapLoop/oneshot/prompts.ts,
     scripts/bootstrapLoop/oneshot/checks.ts, scripts/bootstrapLoop/oneshot/*.test.ts,
     package.json (`eval:oneshot`), .circleci/config.yml (manual job with secret validation),
@@ -879,7 +936,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Skills: terreno-backend-api
 
 - [ ] **T23** — Run the eval and gate the PR on 5/5
-  - Depends on: T1–T19, T22, T24, T25, R1–R9
+  - Depends on: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T22, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34
   - Files: none committed (SCORE.md attached to the PR via the shared media gist)
   - Criteria: `bun run eval:oneshot` scores 5/5, where each prompt passes on either branch from
     T22. `bun run prepush`, `bun run smoke:local`, and `bun run frontend:e2e` pass.
@@ -907,7 +964,7 @@ None.
 | X5 | Remove `ctx.raw` and Express-only plugin support in the next major | Keeps compat now | M | T19 |
 | X6 | Serve the standalone docs MCP server (`mcp-server/src/httpApp.ts`) from the fetch core | Not an `@terreno/api` app; cut finding C1 | S | T9 |
 | X7 | Legacy Passport login and GitHub OAuth on the fetch core | Q14 kept them Express-only | M | T8 |
-| X8 | Offline SDK (`terreno openapi`, `terreno sdk --check`), then switch the generator's SDK step to it | Q16 | M | R5 |
+| X8 | Offline SDK (`terreno openapi`, `terreno sdk --check`), then switch the generator's SDK step to it | Q16 | M | T30 |
 
 ## Decisions
 
@@ -928,7 +985,7 @@ None.
 | Q13 | Should production API responses include error hints? | Hints dev-only; code, links, and requestId always | T15 gates `meta.hint`; T18 hint line dev-only |
 | Q14 | Convert legacy Passport login and GitHub legacy OAuth to the fetch core? | Keep them Express-only | Doctor error under `toFetch`; X7 |
 | Q15 | Show `<code> · <requestId>` to end users in production? | Show it, and add a user-guide page | T18, G1 |
-| Q16 | The generator IP needs offline-SDK commands that aren't built. How does this PR handle it? | Build the generator IP's tasks as written, with an online SDK step; the offline SDK stays a follow-up | R1–R9 deltas; X8 |
+| Q16 | The generator IP needs offline-SDK commands that aren't built. How does this PR handle it? | Build the generator IP's tasks as written, with an online SDK step; the offline SDK stays a follow-up | T26–T34 deltas; X8 |
 | Q17 | What breaking changes are included? Close the gaps? | None intended. Added criteria: exported registrars keep their signatures, action ctx keeps `req`/`res`, hook writes to `req` persist, and there are no new boot failures under `toExpress` | Assumptions no-break rule; T1, T4, T10, T11, T19 |
 
 ## Sign-off
@@ -936,7 +993,7 @@ None.
 IP: one-shot-functions
 Status: approved 2026-12-07
 Cut: 2 rounds, 19 findings: 15 fixed, 4 grilled (round 1: Q13, Q14, Q15; round 2: Q16), 0 moved,
-0 rebutted. Not cut: T25 (the middleware stack inside fetch) and the R1–R9 deltas, which were
+0 rebutted. Not cut: T25 (the middleware stack inside fetch) and the T26–T34 deltas, which were
 written after round 2. They were self-checked against the repo and an advisor review. Round 2 blocking findings: rate limit and the
 middleware stack on toFetch (T25 added), `/auth/me` (T8), `APIError.code` compatibility (T15
-keeps `code: string` and existing codes), generator fidelity (R1–R9, Q16). All are resolved.
+keeps `code: string` and existing codes), generator fidelity (T26–T34, Q16). All are resolved.

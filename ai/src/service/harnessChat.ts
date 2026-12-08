@@ -17,7 +17,7 @@ import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
 import {GptHistory} from "../models/gptHistory";
-import type {GptRouteOptions, MessageContentPart, UiBlocksOptions} from "../types";
+import type {GptRouteOptions, UiBlocksOptions} from "../types";
 import {
   GPT_CHAT_AGENT_NAME,
   HARNESS_EVENT_TYPES,
@@ -60,7 +60,7 @@ import {
 import type {ConversationCredentials} from "./conversationCredentials";
 import {assertFileUploadsEnabled} from "./fileUploadsGate";
 import {fillMissingActionIds} from "./fillActionIds";
-import {isImageOutputModel, storedImageOf} from "./generateImageTool";
+import {isImageOutputModel} from "./generateImageTool";
 import {CHAT_VIEW_HEADER, createViewTracker} from "./gptViewState";
 import {
   askOfPendingCall,
@@ -675,68 +675,6 @@ const storeReplyText = async ({
   );
 };
 
-/**
- * Puts the images the turn's `generate_image` calls made on the turn's reply row, as the legacy
- * engine saves them (`content` image parts with the stored URL and `gcsKey`), adding an empty
- * reply row when the turn wrote no text. A row that already has them is left alone, so running it
- * again changes nothing.
- */
-const storeReplyImages = async ({
-  conversationId,
-  historyId,
-  model,
-  turnTaskId,
-}: {
-  conversationId: mongoose.Types.ObjectId;
-  historyId: mongoose.Types.ObjectId;
-  model: string | undefined;
-  turnTaskId: string;
-}): Promise<void> => {
-  const results = await registerHarnessMessage()
-    .find({conversationId, role: "tool", turnTaskId})
-    .sort({seq: 1})
-    .select({parts: 1})
-    .lean();
-  const content: MessageContentPart[] = results.flatMap((message) =>
-    message.parts.flatMap((part) => {
-      const image = part.type === "tool-result" ? storedImageOf(part.output) : undefined;
-      return image ? [{...image, type: "image" as const}] : [];
-    })
-  );
-  if (content.length === 0) {
-    return;
-  }
-  const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
-  const index = (history?.prompts ?? []).findLastIndex(
-    (row) => row.type === "assistant" && row.streamId === turnTaskId
-  );
-  if (index < 0) {
-    await GptHistory.updateOne(
-      {_id: historyId, prompts: {$not: {$elemMatch: {streamId: turnTaskId, type: "assistant"}}}},
-      {
-        $push: {
-          prompts: {
-            content,
-            ...(model ? {model} : {}),
-            status: "complete",
-            streamId: turnTaskId,
-            text: "",
-            type: "assistant",
-          },
-        },
-      }
-    );
-    return;
-  }
-  if ((history?.prompts[index]?.content ?? []).length > 0) {
-    return;
-  }
-  await GptHistory.updateOne(
-    {_id: historyId, [`prompts.${index}.streamId`]: turnTaskId},
-    {$set: {[`prompts.${index}.content`]: content}}
-  );
-};
-
 /** What the chat finalizer leaves on a finished turn's result, for every stream to send. */
 export interface ChatTurnFinalized {
   /** The ask the turn ends waiting on. */
@@ -832,12 +770,6 @@ export const createChatTurnFinalizer =
       uiBlocks,
     });
     await storeReplyText({historyId, reply, stored: finalized.stored, turnTaskId: turnId});
-    await storeReplyImages({
-      conversationId,
-      historyId,
-      model: conversation.agent?.model?.modelId,
-      turnTaskId: turnId,
-    });
     const ask =
       finishReason === "client-tool" && pendingToolCall
         ? askOfPendingCall({options, pending: pendingToolCall})

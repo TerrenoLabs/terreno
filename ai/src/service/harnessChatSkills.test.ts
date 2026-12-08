@@ -34,6 +34,7 @@ import {
   conversationOf,
   createImageOnlyModel,
   createScriptedModel,
+  failingTextStep,
   type ImageOnlyModel,
   lookupPlans,
   modelCall,
@@ -437,6 +438,24 @@ describe("durable /gpt/prompt: skills, generate_image and image models", () => {
       } finally {
         warn.mockRestore();
       }
+    });
+
+    it("keeps a generated image on the history when a later request of the turn fails", async () => {
+      const {agent} = await harnessChat({
+        options: imageOptions(),
+        steps: [imageCall("A fox"), failingTextStep("", "model exploded")],
+      });
+      const streamed = await post(agent, {prompt: "Draw a fox"});
+      expect(kindsOf(streamed)).toContain("image");
+      expect(kindsOf(streamed)).toContain("error");
+
+      const history = await GptHistory.findById(historyIdOf(streamed)).lean();
+      const images = (history?.prompts ?? [])
+        .filter((row) => row.type === "assistant")
+        .flatMap((row) => row.content ?? []);
+      expect(images).toEqual([
+        {mimeType: "image/png", type: "image", url: "data:image/png;base64,aGVsbG8="},
+      ]);
     });
 
     it("sends a later turn an earlier image result as a reference when the tool is not offered", async () => {

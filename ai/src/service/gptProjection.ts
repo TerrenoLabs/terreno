@@ -6,7 +6,7 @@ import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
 import type {HarnessCommitWriter, HarnessFilePart, HarnessMessageDocument} from "../types/harness";
 import type {GptHistoryPrompt, MessageContentPart} from "../types/index";
-import {withoutStoredImage} from "./generateImageTool";
+import {storedImageOf, withoutStoredImage} from "./generateImageTool";
 
 /** The concatenated text parts of a message; other parts (tool calls, boundaries) add none. */
 const textOf = (message: HarnessMessageDocument): string =>
@@ -87,6 +87,7 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
       continue;
     }
     if (message.role === "tool") {
+      const images: MessageContentPart[] = [];
       for (const part of message.parts) {
         if (part.type === "tool-result") {
           rows.push({
@@ -96,7 +97,23 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
             toolName: part.toolName,
             type: "tool-result",
           });
+          const image = storedImageOf(part.output);
+          if (image) {
+            images.push({...image, type: "image"});
+          }
         }
+      }
+      // The images land with their results, on a reply row the turn's answer then fills, so a
+      // turn that fails after making them still keeps them.
+      if (images.length > 0) {
+        rows.push({
+          content: images,
+          ...(model ? {model} : {}),
+          status: "complete",
+          ...(message.turnTaskId ? {streamId: String(message.turnTaskId)} : {}),
+          text: "",
+          type: "assistant",
+        });
       }
       continue;
     }
@@ -163,6 +180,55 @@ const loadTraceIds = async ({
   );
 };
 
+/** A reply row that holds only a turn's images, waiting for the turn's answer text. */
+const isImageReplyRow = (row: GptHistoryPrompt | undefined, turnId: string): boolean =>
+  row?.type === "assistant" &&
+  row.streamId === turnId &&
+  !row.text &&
+  (row.content ?? []).length > 0 &&
+  (row.content ?? []).every((part) => part.type === "image");
+
+/**
+ * When a commit's first row is a turn's answer and the history ends with that turn's image reply
+ * row, the answer fills that row instead of adding one, so the reply keeps its images as on the
+ * legacy engine. Returns the rows still to push.
+ */
+const fillImageReplyRow = async ({
+  historyId,
+  rows,
+  session,
+}: {
+  historyId: mongoose.Types.ObjectId;
+  rows: GptHistoryPrompt[];
+  session: mongoose.ClientSession;
+}): Promise<GptHistoryPrompt[]> => {
+  const [first, ...rest] = rows;
+  if (first?.type !== "assistant" || !first.text || !first.streamId) {
+    return rows;
+  }
+  const [tail] = await GptHistory.aggregate<{count: number; last?: GptHistoryPrompt}>([
+    {$match: {_id: historyId}},
+    {$project: {count: {$size: "$prompts"}, last: {$arrayElemAt: ["$prompts", -1]}}},
+  ]).session(session);
+  const last = tail?.last;
+  if (!tail || !isImageReplyRow(last, first.streamId)) {
+    return rows;
+  }
+  const index = tail.count - 1;
+  await GptHistory.updateOne(
+    {_id: historyId, [`prompts.${index}.streamId`]: first.streamId},
+    {
+      $set: {
+        [`prompts.${index}.content`]: [...(last?.content ?? []), ...(first.content ?? [])],
+        [`prompts.${index}.text`]: first.text,
+        ...(first.traceId ? {[`prompts.${index}.traceId`]: first.traceId} : {}),
+      },
+    },
+    {session}
+  );
+  return rest;
+};
+
 /**
  * Commit writer that keeps `GptHistory.prompts` in step with a harness conversation's
  * transcript. It appends only the rows a commit adds (`$push`), inside the commit's
@@ -224,7 +290,10 @@ export const projectGptHistory: HarnessCommitWriter = async ({
       );
     }
   }
-  await GptHistory.updateOne({_id: history._id}, {$push: {prompts: {$each: rows}}}, {session});
+  const pushed = await fillImageReplyRow({historyId: history._id, rows, session});
+  if (pushed.length > 0) {
+    await GptHistory.updateOne({_id: history._id}, {$push: {prompts: {$each: pushed}}}, {session});
+  }
   // A result for the call the history's pending ask names settles that ask with the commit.
   const answeredIds = messages.flatMap((message) =>
     message.parts.flatMap((part) => (part.type === "tool-result" ? [part.toolCallId] : []))

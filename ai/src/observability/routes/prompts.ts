@@ -1,4 +1,4 @@
-import {APIError, asyncHandler, createOpenApiBuilder} from "@terreno/api";
+import {APIError, defineRoutes, z} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
@@ -14,8 +14,9 @@ import type {
   ObservabilityRequestAiServiceFactory,
 } from "../types";
 import {
+  mountObservabilityRoutes,
   type ObservabilityRouteAccessOptions,
-  observabilityRouteMiddleware,
+  observabilityPermission,
 } from "./observabilityRouteAccess";
 import {resolveRequestAiService} from "./requestAiService";
 
@@ -89,175 +90,98 @@ const createPlaygroundGenerator = (aiService: ObservabilityGenerateClient): Play
   };
 };
 
+const queryRecord = z.record(z.string(), z.unknown()).default({});
+const bodyRecord = z.record(z.string(), z.unknown()).default({});
+
 export const addObservabilityPromptRoutes = (
   router: express.Application,
   options: ObservabilityPromptRouteOptions
 ): void => {
-  const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
-  const builder = (): ReturnType<typeof createOpenApiBuilder> => {
-    return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
-  };
+  const allow = (action: string) => [
+    observabilityPermission(options.accessControl, {action, resource: "aiPrompt"}),
+  ];
 
-  router.get(
-    `${BASE_PATH}/prompts`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "list", resource: "aiPrompt"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("List observability prompts")
-        .withQueryParameter("folder", {type: "string"}, {required: false})
-        .withQueryParameter("search", {type: "string"}, {required: false})
-        .withQueryParameter("include", {type: "string"}, {required: false})
-        .withResponse(200, {data: {type: "array"}})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const include = typeof req.query.include === "string" ? req.query.include : undefined;
-      const data = await options.store.list({
-        folder: typeof req.query.folder === "string" ? req.query.folder : undefined,
-        includeUsage7d: include === "usage7d",
-        search: typeof req.query.search === "string" ? req.query.search : undefined,
-      });
-      return res.json({data});
-    })
-  );
-
-  router.post(
-    `${BASE_PATH}/prompts`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "create", resource: "aiPrompt"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Create an observability prompt")
-        .withRequestBody({
-          description: {required: false, type: "string"},
-          folder: {required: true, type: "string"},
-          name: {required: true, type: "string"},
-        })
-        .withResponse(201, {data: {type: "object"}})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const body = req.body as Record<string, unknown>;
-      const created = await options.store.create({
-        ...versionFieldsFromBody(body),
-        description: typeof body.description === "string" ? body.description : undefined,
-        folder: String(body.folder ?? ""),
-        name: String(body.name ?? ""),
-        tags: body.tags as string[] | undefined,
-      });
-      return res.status(201).json({data: created});
-    })
-  );
-
-  router.get(
-    `${BASE_PATH}/prompts/:name`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "read", resource: "aiPrompt"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Get an observability prompt")
-        .withPathParameter("name", {type: "string"})
-        .withQueryParameter("promptVersion", {type: "number"}, {required: false})
-        .withResponse(200, {data: {type: "object"}})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const promptVersion = parsePromptVersionQuery(req.query.promptVersion);
-      const data = await options.store.getDetail(req.params.name, {promptVersion});
-      return res.json({data});
-    })
-  );
-
-  router.post(
-    `${BASE_PATH}/prompts/:name/versions`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "update", resource: "aiPrompt"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Create the next immutable prompt version")
-        .withPathParameter("name", {type: "string"})
-        .withResponse(201, {data: {type: "object"}})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const created = await options.store.createVersion(
-        req.params.name,
-        versionFieldsFromBody(req.body as Record<string, unknown>)
-      );
-      return res.status(201).json({data: created});
-    })
-  );
-
-  router.post(
-    `${BASE_PATH}/prompts/:name/labels`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "promote", resource: "aiPrompt"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Move a prompt label")
-        .withPathParameter("name", {type: "string"})
-        .withRequestBody({
-          label: {required: true, type: "string"},
-          version: {required: true, type: "number"},
-        })
-        .withResponse(200, {data: {type: "object"}})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const body = req.body as {label?: string; version?: number};
-      if (!body.label || body.version === undefined) {
-        throw new APIError({status: 400, title: "label and version are required"});
-      }
-      const data = await options.store.moveLabel(req.params.name, {
-        label: body.label,
-        version: body.version,
-      });
-      return res.json({data});
-    })
-  );
-
-  router.post(
-    `${BASE_PATH}/prompts/:name/playground`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "playground", resource: "aiPrompt"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Compile and run a prompt version once")
-        .withPathParameter("name", {type: "string"})
-        .withResponse(200, {data: {type: "object"}})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const body = req.body as {
-        modelId?: string;
-        userPrompt?: string;
-        variables?: Record<string, string>;
-        version?: number;
-      };
-      const aiService = resolveRequestAiService({
-        aiService: options.aiService,
-        modelId: body.modelId,
-        req,
-        requestAiServiceFactory: options.requestAiServiceFactory,
-      });
-      const data = await options.store.runPlayground({
-        generator: createPlaygroundGenerator(aiService),
-        modelId: aiService.modelId,
-        name: req.params.name,
-        priceMap: options.priceMap,
-        userId: asUserId(req.user),
-        userPrompt: body.userPrompt,
-        variables: body.variables,
-        version: body.version,
-      });
-      return res.json({data});
-    })
-  );
+  const table = defineRoutes(BASE_PATH, {
+    "GET /prompts": {
+      handler: async ({query}) => {
+        const include = typeof query.include === "string" ? query.include : undefined;
+        return options.store.list({
+          folder: typeof query.folder === "string" ? query.folder : undefined,
+          includeUsage7d: include === "usage7d",
+          search: typeof query.search === "string" ? query.search : undefined,
+        });
+      },
+      permissions: allow("list"),
+      query: queryRecord,
+    },
+    "GET /prompts/:name": {
+      handler: async ({params, query}) => {
+        const promptVersion = parsePromptVersionQuery(query.promptVersion);
+        return options.store.getDetail(params.name, {promptVersion});
+      },
+      permissions: allow("read"),
+      query: queryRecord,
+    },
+    "POST /prompts": {
+      body: bodyRecord,
+      handler: async ({body}) => {
+        return options.store.create({
+          ...versionFieldsFromBody(body),
+          description: typeof body.description === "string" ? body.description : undefined,
+          folder: String(body.folder ?? ""),
+          name: String(body.name ?? ""),
+          tags: body.tags as string[] | undefined,
+        });
+      },
+      permissions: allow("create"),
+      status: 201,
+    },
+    "POST /prompts/:name/labels": {
+      body: bodyRecord,
+      handler: async ({body: raw, params}) => {
+        const body = raw as {label?: string; version?: number};
+        if (!body.label || body.version === undefined) {
+          throw new APIError({status: 400, title: "label and version are required"});
+        }
+        return options.store.moveLabel(params.name, {label: body.label, version: body.version});
+      },
+      permissions: allow("promote"),
+    },
+    "POST /prompts/:name/playground": {
+      body: bodyRecord,
+      handler: async ({body: raw, headers, params, user}) => {
+        const body = raw as {
+          modelId?: string;
+          userPrompt?: string;
+          variables?: Record<string, string>;
+          version?: number;
+        };
+        const aiService = resolveRequestAiService({
+          aiService: options.aiService,
+          headers,
+          modelId: body.modelId,
+          requestAiServiceFactory: options.requestAiServiceFactory,
+        });
+        return options.store.runPlayground({
+          generator: createPlaygroundGenerator(aiService),
+          modelId: aiService.modelId,
+          name: params.name,
+          priceMap: options.priceMap,
+          userId: asUserId(user),
+          userPrompt: body.userPrompt,
+          variables: body.variables,
+          version: body.version,
+        });
+      },
+      permissions: allow("playground"),
+    },
+    "POST /prompts/:name/versions": {
+      body: bodyRecord,
+      handler: async ({body, params}) =>
+        options.store.createVersion(params.name, versionFieldsFromBody(body)),
+      permissions: allow("update"),
+      status: 201,
+    },
+  });
+  mountObservabilityRoutes(router, table);
 };

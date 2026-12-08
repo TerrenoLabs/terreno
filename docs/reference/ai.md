@@ -678,6 +678,8 @@ Before exposing AI routes to users, do both:
 
 In-app prompt versions, nested traces, evaluators, datasets, experiments, review queue, and in-app feedback. Operator loop: [Develop an AI feature](../how-to/ai-feature-development.md). Register plugins: [Observe LLM calls](../how-to/observe-llm-calls.md). Why two planes: [AI observability](../explanation/ai-observability.md). Locked design: [implementation plan](../implementationPlans/ai-observability.md).
 
+The observability routes are `defineRoutes` tables mounted on the host app with their `addObservability*Routes(router, options)` registrars, whose signatures are unchanged. Handlers read only `ctx` (`body`, `query`, `params`, `headers`, `user`). Each route's access rule is a permission that throws the same 401 and 403 errors as before. They no longer publish OpenAPI path entries.
+
 Register `ObservabilityApp` with at least a local plugin. Construction throws if `experiments.primary !== datasets.primary`, if `reviewQueue` is not `local`, or if a control primary has no matching plugin. Defaults for all four primaries are `local`. Construction also registers the app as the process singleton (`getObservabilityApp()`) through the dependency-free observability registry, so routes do not import the plugin class that registers them. Call `resetObservabilityApp()` in tests. `createLocalObservabilityPlugin()` registers the local Mongo models (`ObsPrompt`, `ObsPromptVersion`, `ObsPromptLabel`, `ObsTrace`, `ObsSpan`, `ObsScore`) on the default connection.
 
 The example backend always registers `createLocalObservabilityPlugin()` and passes the

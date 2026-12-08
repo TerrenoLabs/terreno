@@ -1,18 +1,17 @@
-import {APIError, asyncHandler, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {APIError, defineRoutes, Permissions, reply, z} from "@terreno/api";
 import type express from "express";
 import {FEEDBACK_SIGNALS, recordTraceFeedback, type TraceFeedbackInput} from "../feedback";
 import {
-  DEFAULT_TRACE_LIST_SORT,
   type LocalTraceStore,
   parseTraceListSort,
-  TRACE_LIST_SORT_KEYS,
   type TraceRangeFilters,
 } from "../local/traceStore";
 import {getObservabilityApp} from "../observabilityAppRegistry";
 import type {ScoreRecord, ScoreSink} from "../types";
 import {
+  mountObservabilityRoutes,
   type ObservabilityRouteAccessOptions,
-  observabilityRouteMiddleware,
+  observabilityPermission,
 } from "./observabilityRouteAccess";
 
 const BASE_PATH = "/ai/observability";
@@ -139,208 +138,110 @@ const parsePositiveInt = (value: unknown, fallback: number): number => {
   return parsed;
 };
 
+const queryRecord = z.record(z.string(), z.unknown()).default({});
+const bodyRecord = z.record(z.string(), z.unknown()).default({});
+
 export const addObservabilityTraceRoutes = (
   router: express.Application,
   options: ObservabilityTraceRouteOptions
 ): void => {
-  const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
-  const builder = (): ReturnType<typeof createOpenApiBuilder> => {
-    return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
-  };
+  const allow = (resource: string, action: string) => [
+    observabilityPermission(options.accessControl, {action, resource}),
+  ];
 
-  router.get(
-    `${BASE_PATH}/traces`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "list", resource: "aiTrace"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("List observability traces")
-        .withQueryParameter("prompt", {type: "string"}, {required: false})
-        .withQueryParameter("promptVersion", {type: "number"}, {required: false})
-        .withQueryParameter("scope", {type: "string"}, {required: false})
-        .withQueryParameter("tag", {type: "string"}, {required: false})
-        .withQueryParameter("thumbs", {enum: ["up", "down"], type: "string"}, {required: false})
-        .withQueryParameter(
-          "signal",
-          {enum: [...FEEDBACK_SIGNALS], type: "string"},
-          {required: false}
-        )
-        .withQueryParameter("hasComment", {type: "boolean"}, {required: false})
-        .withQueryParameter("costMin", {type: "number"}, {required: false})
-        .withQueryParameter("costMax", {type: "number"}, {required: false})
-        .withQueryParameter("latencyMsMin", {type: "number"}, {required: false})
-        .withQueryParameter("latencyMsMax", {type: "number"}, {required: false})
-        .withQueryParameter("inputTokensMin", {type: "number"}, {required: false})
-        .withQueryParameter("inputTokensMax", {type: "number"}, {required: false})
-        .withQueryParameter("outputTokensMin", {type: "number"}, {required: false})
-        .withQueryParameter("outputTokensMax", {type: "number"}, {required: false})
-        .withQueryParameter(
-          "sort",
-          {
-            enum: TRACE_LIST_SORT_KEYS.flatMap((key) => [key, `-${key}`]),
-            type: "string",
-          },
-          {
-            description: `Sort column, \`-\` prefix for descending. Defaults to \`${DEFAULT_TRACE_LIST_SORT}\`.`,
-            required: false,
-          }
-        )
-        .withResponse(200, {data: {type: "array"}})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const prompt = parsePrompt(req.query.prompt);
-      const listed = await options.store.list({
-        flaggedForDataset: parseBoolean(req.query.flaggedForDataset),
-        from: typeof req.query.from === "string" ? req.query.from : undefined,
-        hasComment: parseBoolean(req.query.hasComment),
-        hasScore: parseBoolean(req.query.hasScore),
-        limit: parsePositiveInt(req.query.limit, 20),
-        page: parsePositiveInt(req.query.page, 1),
-        prompt,
-        promptVersion: parsePromptVersion(req.query.promptVersion, prompt),
-        ranges: parseRanges(req.query as Record<string, unknown>),
-        scope: typeof req.query.scope === "string" ? req.query.scope : undefined,
-        sensitive: parseBoolean(req.query.sensitive),
-        sessionId: typeof req.query.sessionId === "string" ? req.query.sessionId : undefined,
-        signal: parseSignal(req.query.signal),
-        sort: parseSort(req.query.sort),
-        status:
-          req.query.status === "ok" || req.query.status === "error" ? req.query.status : undefined,
-        tag: typeof req.query.tag === "string" ? req.query.tag : undefined,
-        thumbs: parseThumbs(req.query.thumbs),
-        to: typeof req.query.to === "string" ? req.query.to : undefined,
-        userId: typeof req.query.userId === "string" ? req.query.userId : undefined,
-      });
-      const {limit, page, total} = listed.meta;
-      return res.json({
-        data: listed.data,
-        limit,
-        more: page * limit < total,
-        page,
-        total,
-      });
-    })
-  );
-
-  router.get(
-    `${BASE_PATH}/traces/:id`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "read", resource: "aiTrace"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Get an observability trace")
-        .withPathParameter("id", {type: "string"})
-        .withResponse(200, {data: {type: "object"}})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const data = await options.store.getDetail(req.params.id);
-      return res.json({data});
-    })
-  );
-
-  // End-user feedback: authenticated and owner-only, so it skips the admin observability
-  // middleware every other route here uses.
-  router.post(
-    `${BASE_PATH}/traces/:id/feedback`,
-    authenticateMiddleware(),
-    builder()
-      .withTags(["observability"])
-      .withSummary("Record the trace owner's feedback on an AI output")
-      .withDescription(
-        "Thumbs (with an optional comment), outcome class, a passive signal, or flag-for-dataset. " +
-          "Only the trace's own user may call it."
-      )
-      .withPathParameter("id", {type: "string"})
-      .withRequestBody({
-        comment: {
-          description: "Free-text comment attached to the thumbs or outcome score (≤ 2000 chars)",
-          type: "string",
-        },
-        flagDataset: {description: "Flag the trace as a dataset candidate", type: "boolean"},
-        outcome: {enum: ["tp", "fp", "tn", "fn"], type: "string"},
-        signal: {enum: [...FEEDBACK_SIGNALS], type: "string"},
-        thumbs: {
-          // `null` clears the vote. The request validator checks enum membership even for a
-          // nullable field, so null must be listed (the builder's types only allow strings).
-          enum: ["up", "down", null] as unknown as string[],
-          nullable: true,
-          type: "string",
-        },
-      })
-      .withResponse(200, {
-        data: {
-          properties: {
-            flaggedForDataset: {type: "boolean"},
-            reviewItemId: {type: "string"},
-            scores: {items: {type: "object"}, type: "array"},
-            traceId: {type: "string"},
-          },
-          type: "object",
-        },
-      })
-      .build(),
-    asyncHandler(async (req, res) => {
-      const user = req.user as {_id?: unknown; admin?: boolean} | undefined;
-      const data = await recordTraceFeedback({
-        input: req.body as TraceFeedbackInput,
-        traceId: req.params.id,
-        user: {admin: user?.admin, id: String(user?._id)},
-      });
-      return res.json({data});
-    })
-  );
-
-  router.post(
-    `${BASE_PATH}/traces/:id/scores`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "score", resource: "aiReview"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Add a score to a trace")
-        .withPathParameter("id", {type: "string"})
-        .withResponse(201, {data: {type: "object"}})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      await options.store.getDetail(req.params.id);
-      const body = req.body as Partial<ScoreRecord>;
-      if (!body.name || body.value === undefined || !body.dataType || !body.source) {
-        throw new APIError({
-          status: 400,
-          title: "name, value, dataType, and source are required",
+  const table = defineRoutes(BASE_PATH, {
+    "GET /traces": {
+      handler: async ({query}) => {
+        const prompt = parsePrompt(query.prompt);
+        const listed = await options.store.list({
+          flaggedForDataset: parseBoolean(query.flaggedForDataset),
+          from: typeof query.from === "string" ? query.from : undefined,
+          hasComment: parseBoolean(query.hasComment),
+          hasScore: parseBoolean(query.hasScore),
+          limit: parsePositiveInt(query.limit, 20),
+          page: parsePositiveInt(query.page, 1),
+          prompt,
+          promptVersion: parsePromptVersion(query.promptVersion, prompt),
+          ranges: parseRanges(query),
+          scope: typeof query.scope === "string" ? query.scope : undefined,
+          sensitive: parseBoolean(query.sensitive),
+          sessionId: typeof query.sessionId === "string" ? query.sessionId : undefined,
+          signal: parseSignal(query.signal),
+          sort: parseSort(query.sort),
+          status: query.status === "ok" || query.status === "error" ? query.status : undefined,
+          tag: typeof query.tag === "string" ? query.tag : undefined,
+          thumbs: parseThumbs(query.thumbs),
+          to: typeof query.to === "string" ? query.to : undefined,
+          userId: typeof query.userId === "string" ? query.userId : undefined,
         });
-      }
-      const score: ScoreRecord = {
-        comment: body.comment,
-        confidence: body.confidence,
-        dataType: body.dataType,
-        name: body.name,
-        source: body.source,
-        spanId: body.spanId,
-        traceId: req.params.id,
-        value: body.value,
-      };
-      const sinks: ScoreSink[] = getObservabilityApp()?.scoreSinks ?? [];
-      if (sinks.length === 0) {
-        await options.store.exportScore(score);
-      } else {
-        const results = await Promise.allSettled(
-          sinks.map((sink) => {
-            return sink.export(score);
-          })
-        );
-        for (const result of results) {
-          if (result.status === "rejected") {
-            throw result.reason;
+        const {limit, page, total} = listed.meta;
+        return reply(200, {
+          data: listed.data,
+          limit,
+          more: page * limit < total,
+          page,
+          total,
+        });
+      },
+      permissions: allow("aiTrace", "list"),
+      query: queryRecord,
+    },
+    "GET /traces/:id": {
+      handler: async ({params}) => options.store.getDetail(params.id),
+      permissions: allow("aiTrace", "read"),
+    },
+    // End-user feedback: authenticated and owner-only, so it skips the admin observability
+    // permission every other route here uses. Thumbs (with an optional comment), outcome class,
+    // a passive signal, or flag-for-dataset; `thumbs: null` clears the vote.
+    "POST /traces/:id/feedback": {
+      body: bodyRecord,
+      handler: async ({body, params, user}) => {
+        const caller = user as {_id?: unknown; admin?: boolean} | undefined;
+        return recordTraceFeedback({
+          input: body as TraceFeedbackInput,
+          traceId: params.id,
+          user: {admin: caller?.admin, id: String(caller?._id)},
+        });
+      },
+      permissions: [Permissions.IsAuthenticated],
+    },
+    "POST /traces/:id/scores": {
+      body: bodyRecord,
+      handler: async ({body: raw, params}) => {
+        await options.store.getDetail(params.id);
+        const body = raw as Partial<ScoreRecord>;
+        if (!body.name || body.value === undefined || !body.dataType || !body.source) {
+          throw new APIError({
+            status: 400,
+            title: "name, value, dataType, and source are required",
+          });
+        }
+        const score: ScoreRecord = {
+          comment: body.comment,
+          confidence: body.confidence,
+          dataType: body.dataType,
+          name: body.name,
+          source: body.source,
+          spanId: body.spanId,
+          traceId: params.id,
+          value: body.value,
+        };
+        const sinks: ScoreSink[] = getObservabilityApp()?.scoreSinks ?? [];
+        if (sinks.length === 0) {
+          await options.store.exportScore(score);
+        } else {
+          const results = await Promise.allSettled(sinks.map((sink) => sink.export(score)));
+          for (const result of results) {
+            if (result.status === "rejected") {
+              throw result.reason;
+            }
           }
         }
-      }
-      return res.status(201).json({data: score});
-    })
-  );
+        return score;
+      },
+      permissions: allow("aiReview", "score"),
+      status: 201,
+    },
+  });
+  mountObservabilityRoutes(router, table);
 };

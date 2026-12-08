@@ -485,7 +485,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/how-to/run-on-fetch-runtimes.md (new), docs/explanation/deployment-baseline.md
   - Skills: terreno-backend-api
 
-- [ ] **T10** — Convert ai observability routes
+- [x] **T10** — Convert ai observability routes
   - Depends on: T3, T6
   - Files: ai/src/observability/routes/{traces,datasets,prompts,experiments,review,
     reviewBatches,evaluators,status,testMultiStage}.ts and their registration,

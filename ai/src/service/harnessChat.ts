@@ -1374,7 +1374,10 @@ export const finishedTurnFrames = async ({
   const frames: ChatTurnEvent[] = [];
   // A turn whose only text sat beside a tool call ends with an empty reply, which replaces the
   // text it streamed.
-  if (shown !== sentText && (shown || !isHoldingText)) {
+  // The reply is stored trimmed; text that only differs by its surrounding whitespace needs no
+  // frame.
+  const isSentAlready = shown === sentText || (!isHoldingText && shown === sentText.trim());
+  if (!isSentAlready && (shown || !isHoldingText)) {
     if (isHoldingText) {
       frames.push({text: shown});
     } else if (shown.startsWith(sentText)) {

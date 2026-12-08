@@ -55,6 +55,19 @@ const isWidgetOwner = (_method: string, user?: {_id?: unknown}, obj?: unknown): 
 const widgetRouter = (extra: Record<string, unknown> = {}) =>
   modelRouter("/widgets", WidgetModel, {
     collectionActions: {
+      bulkComplete: {
+        body: z.object({ids: z.array(z.string()).min(1)}).strict(),
+        handler: async ({body, user}) => {
+          const result = await WidgetModel.updateMany(
+            {_id: {$in: body.ids}, ownerId: new mongoose.Types.ObjectId(String(user?._id))},
+            {$set: {stars: 99}}
+          );
+          return {matched: result.matchedCount, modified: result.modifiedCount};
+        },
+        mcp: {name: "widgets_bulk_complete"},
+        method: "POST",
+        permissions: [Permissions.IsAuthenticated],
+      },
       countMine: {
         handler: async ({req, user}) => ({
           count: await WidgetModel.countDocuments({
@@ -200,6 +213,16 @@ describe("modelRouter actions as MCP tools", () => {
     expect(result.isError).toBeFalsy();
     expect(toolJson(result)).toEqual({isMCPRequest: true, stars: 3});
     expect((await WidgetModel.findById(widget._id))?.stars).toBe(3);
+  });
+
+  it("returns {matched, modified} from a typed-body collection action over MCP", async () => {
+    const a = await WidgetModel.create({name: "A", ownerId, stars: 0});
+    const b = await WidgetModel.create({name: "B", ownerId, stars: 99});
+    const result = await callTool(ownerAgent, "widgets_bulk_complete", {
+      ids: [String(a._id), String(b._id)],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(toolJson(result)).toEqual({matched: 2, modified: 1});
   });
 
   it("refuses over MCP and over REST from the same permission chain", async () => {

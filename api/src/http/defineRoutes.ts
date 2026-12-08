@@ -1,0 +1,141 @@
+import type {ZodType} from "zod";
+import {APIError, ValidationError} from "../errors";
+import type {PermissionMethod} from "../permissions";
+import {checkPermissions} from "../permissions";
+import type {RegisteredUser} from "../types/register";
+import {flattenZodFieldErrors} from "./zodErrors";
+
+type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+/** What a route needs to run, independent of the transport that delivered it. */
+export interface RouteInput {
+  body?: unknown;
+  headers: Record<string, string>;
+  params: Record<string, string>;
+  query?: unknown;
+  user: RegisteredUser | undefined;
+}
+
+export interface RouteDef {
+  allowAnonymous: boolean;
+  /** Runs permissions, validation, and the handler. Returns the unwrapped result. */
+  handle: (input: RouteInput) => Promise<unknown>;
+  method: HttpMethod;
+  /** Full path with `:param` segments. */
+  path: string;
+  status: number;
+  unwrapResponse: boolean;
+}
+
+export interface RouteTable {
+  routes: RouteDef[];
+}
+
+export interface RouteHandlerContext<TBody, TQuery> {
+  body: TBody;
+  headers: Record<string, string>;
+  params: Record<string, string>;
+  query: TQuery;
+  user: RegisteredUser | undefined;
+}
+
+export interface RouteSpec<TBody = unknown, TQuery = unknown, TResponse = unknown> {
+  allowAnonymous?: boolean;
+  body?: ZodType<TBody>;
+  handler: (ctx: RouteHandlerContext<TBody, TQuery>) => TResponse | Promise<TResponse>;
+  permissions: PermissionMethod<unknown>[];
+  query?: ZodType<TQuery>;
+  response?: ZodType<TResponse>;
+  status?: number;
+}
+
+// noExplicitAny: a route map mixes specs with different schemas
+// biome-ignore lint/suspicious/noExplicitAny: a route map mixes specs with different schemas
+type AnyRouteSpec = RouteSpec<any, any, any>;
+
+const ROUTE_KEY = /^(GET|POST|PUT|PATCH|DELETE) (\/\S*)$/;
+
+const parseWithSchema = <T>({
+  code,
+  detail,
+  schema,
+  value,
+}: {
+  code: string;
+  detail: string;
+  schema: ZodType<T> | undefined;
+  value: unknown;
+}): T => {
+  if (!schema) {
+    return value as T;
+  }
+  const parsed = schema.safeParse(value);
+  if (parsed.success) {
+    return parsed.data;
+  }
+  throw new ValidationError({
+    code,
+    detail,
+    fields: flattenZodFieldErrors(parsed.error.flatten().fieldErrors),
+    title: "Validation failed",
+  });
+};
+
+/**
+ * Declares plain-function routes: `defineRoutes("/todos", {"POST /bulk": {permissions, body,
+ * handler}})`. Handler `body` and `query` are typed from their zod schemas. The returned table
+ * is served by `toFetch`.
+ */
+export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>): RouteTable => {
+  const routes: RouteDef[] = Object.entries(specs).map(([key, spec]) => {
+    const match = ROUTE_KEY.exec(key);
+    if (!match) {
+      throw new APIError({
+        status: 500,
+        title: `Invalid route key "${key}". Use "METHOD /path", for example "POST /bulk".`,
+      });
+    }
+    const method = match[1] as HttpMethod;
+    return {
+      allowAnonymous: spec.allowAnonymous ?? false,
+      handle: async (input: RouteInput): Promise<unknown> => {
+        const allowed = await checkPermissions(
+          method === "GET" ? "list" : "create",
+          spec.permissions,
+          input.user
+        );
+        if (!allowed) {
+          throw new APIError({
+            code: "route-access-denied",
+            status: 403,
+            title: "Access denied",
+          });
+        }
+        const body = parseWithSchema({
+          code: "route-body-validation-failed",
+          detail: "The request body did not match the route's schema",
+          schema: spec.body,
+          value: input.body,
+        });
+        const query = parseWithSchema({
+          code: "route-query-validation-failed",
+          detail: "The query parameters did not match the route's schema",
+          schema: spec.query,
+          value: input.query,
+        });
+        return spec.handler({
+          body,
+          headers: input.headers,
+          params: input.params,
+          query,
+          user: input.user,
+        });
+      },
+      method,
+      path: `${prefix.replace(/\/$/, "")}${match[2]}`,
+      status: spec.status ?? 200,
+      unwrapResponse: false,
+    };
+  });
+  return {routes};
+};

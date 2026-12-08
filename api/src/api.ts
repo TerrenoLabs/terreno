@@ -8,10 +8,16 @@ import express, {type NextFunction, type Request, type Response} from "express";
 import cloneDeep from "lodash/cloneDeep";
 import {DateTime} from "luxon";
 import mongoose, {type Document, type Model} from "mongoose";
+import type {ZodTypeAny, z} from "zod";
 
 import {
+  type ActionContext,
   assertNoActionCollisions,
+  type BaseActionConfig,
+  buildActionRouteDefs,
   type CollectionActionConfig,
+  createDirectActions,
+  type DirectActions,
   hasMCPActions,
   type InstanceActionConfig,
   registerActionRoutes,
@@ -41,6 +47,7 @@ import {
   passthroughOrWrap,
   passthroughOrWrapWrite,
 } from "./errors";
+import type {RouteTable} from "./http/defineRoutes";
 import {
   buildCursorFilter,
   cursorSortValue,
@@ -840,6 +847,10 @@ export interface ModelRouterRegistration {
   // noExplicitAny: registration stores arbitrary document models
   // biome-ignore lint/suspicious/noExplicitAny: registration stores arbitrary document models
   options: ModelRouterOptions<any>;
+  /** Each action as a plain async function: `registration.actions.bulkComplete({user, body})`. */
+  actions: DirectActions;
+  /** The actions as fetch-core routes, served by `toFetch(registration)`. */
+  fetchRoutes: RouteTable;
   /** @internal Rebuilds the router with OpenAPI and TerrenoApp context injected */
   _buildWithContext: (context: ModelRouterBuildContext) => express.Router;
 }
@@ -858,6 +869,72 @@ export interface ModelRouterRegistration {
  * const todoRouter = modelRouter("/todos", Todo, options);
  * app.register(todoRouter);
  */
+type InferActionSchema<S> = S extends ZodTypeAny
+  ? ZodTypeAny extends S
+    ? unknown
+    : z.infer<S>
+  : unknown;
+type SchemaMap = object;
+type ActionShell = Omit<
+  BaseActionConfig<unknown, unknown, unknown>,
+  "body" | "query" | "response"
+> & {
+  response?: ZodTypeAny;
+};
+type At<M, K> = K extends keyof M ? M[K] : ZodTypeAny | undefined;
+
+/**
+ * Router options whose action handlers get `body`/`query` typed from each action's own zod
+ * schemas (inferred per action key), and `doc` from the model.
+ */
+export type TypedModelRouterOptions<
+  T,
+  CB extends SchemaMap,
+  CQ extends SchemaMap,
+  IB extends SchemaMap,
+  IQ extends SchemaMap,
+> = Omit<ModelRouterOptions<T>, "collectionActions" | "instanceActions"> & {
+  collectionActions?: {
+    [K in keyof CB]: ActionShell & {
+      body?: CB[K];
+      query?: At<CQ, K>;
+      handler: (
+        ctx: Omit<
+          ActionContext<never, InferActionSchema<CB[K]>, InferActionSchema<At<CQ, K>>>,
+          "doc"
+        >
+      ) => unknown;
+    };
+  };
+  instanceActions?: {
+    [K in keyof IB]: ActionShell & {
+      body?: IB[K];
+      query?: At<IQ, K>;
+      handler: (
+        ctx: ActionContext<T, InferActionSchema<IB[K]>, InferActionSchema<At<IQ, K>>>
+      ) => unknown;
+    };
+  };
+};
+
+export function modelRouter<
+  T,
+  CB extends SchemaMap = SchemaMap,
+  CQ extends SchemaMap = SchemaMap,
+  IB extends SchemaMap = SchemaMap,
+  IQ extends SchemaMap = SchemaMap,
+>(
+  path: string,
+  model: ModelLike<T>,
+  options: TypedModelRouterOptions<T, CB, CQ, IB, IQ>
+): ModelRouterRegistration;
+export function modelRouter<
+  T,
+  CB extends SchemaMap = SchemaMap,
+  CQ extends SchemaMap = SchemaMap,
+  IB extends SchemaMap = SchemaMap,
+  IQ extends SchemaMap = SchemaMap,
+>(model: ModelLike<T>, options: TypedModelRouterOptions<T, CB, CQ, IB, IQ>): express.Router;
 export function modelRouter<T>(
   path: string,
   model: ModelLike<T>,
@@ -917,6 +994,8 @@ export function modelRouter<T>(
         replaceCollectionOptions(path, runtimeOptions as unknown as ModelRouterOptions<unknown>);
         return _buildModelRouter(model, runtimeOptions, path);
       },
+      actions: createDirectActions(model, options),
+      fetchRoutes: {routes: buildActionRouteDefs(path, model, options)},
       model,
       options,
       path,

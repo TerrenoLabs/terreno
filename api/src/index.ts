@@ -80,6 +80,22 @@ export {
   publicFrameworkModelName,
 } from "./frameworkModelNames";
 export * from "./githubAuth";
+export {
+  createPlainRequest,
+  createRawUnavailableResponse,
+  type FetchTransport,
+  RAW_UNAVAILABLE_CODE,
+} from "./http/context";
+export {
+  defineRoutes,
+  type RouteDef,
+  type RouteHandlerContext,
+  type RouteInput,
+  type RouteSpec,
+  type RouteTable,
+} from "./http/defineRoutes";
+export {type FetchPipelineOptions, resolveUser} from "./http/pipeline";
+export {type FetchSource, toFetch} from "./http/toFetch";
 export * from "./httpClient";
 export * from "./logger";
 export {

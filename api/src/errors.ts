@@ -113,6 +113,8 @@ export interface APIErrorBody {
   source?: {pointer?: string; parameter?: string; header?: string};
   meta?: {[id: string]: unknown};
   disableExternalErrorTracking?: boolean;
+  /** Set by the fetch pipeline: the id also sent as `X-Request-ID`. */
+  requestId?: string;
 }
 
 /**

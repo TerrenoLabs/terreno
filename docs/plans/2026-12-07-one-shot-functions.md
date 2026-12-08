@@ -164,7 +164,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
 
 ## Tasks
 
-- [ ] **T1** — Serve a modelRouter action through the fetch core
+- [x] **T1** — Serve a modelRouter action through the fetch core
   - Depends on: none
   - Files: api/src/http/context.ts, api/src/http/pipeline.ts, api/src/http/toFetch.ts,
     api/src/http/defineRoutes.ts, api/src/http/fetchCore.test.ts, api/src/actions.ts,

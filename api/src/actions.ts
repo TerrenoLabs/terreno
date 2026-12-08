@@ -7,6 +7,13 @@ import {asyncHandler, type ModelRouterOptions, type RESTMethod} from "./api";
 import {authenticateMiddleware} from "./auth";
 import {loadDocOr404} from "./docLoader";
 import {APIError, ForbiddenError, ValidationError} from "./errors";
+import {
+  createPlainRequest,
+  createRawUnavailableResponse,
+  type FetchTransport,
+} from "./http/context";
+import type {RouteDef, RouteInput} from "./http/defineRoutes";
+import {flattenZodFieldErrors} from "./http/zodErrors";
 import {defaultOpenApiErrorResponses} from "./openApi";
 import {checkPermissions, type PermissionMethod} from "./permissions";
 import {createIsPermitted} from "./rbac/middleware";
@@ -129,11 +136,17 @@ const resolveActionAccess = (
   return {action: mapped ?? crud, resource: routerAccess.resource};
 };
 
+/** The parts of a request that permission checks read; a plain object satisfies it. */
+export interface ActionPermissionRequest {
+  params?: {id?: string | string[]};
+  user?: Request["user"];
+}
+
 export const runActionPermissions = async <T>(
   action: BaseActionConfig<unknown, unknown, unknown>,
   scope: ActionScope,
   model: Model<T>,
-  req: Request,
+  req: ActionPermissionRequest,
   doc?: T,
   accessControl?: AnyTerrenoAccess,
   routerAccess?: ModelRouterAccessOptions
@@ -188,35 +201,25 @@ export const runActionPermissions = async <T>(
   throw new ForbiddenError({
     code: "action-access-denied",
     detail:
-      `Access to ${method.toUpperCase()} on ${model.modelName}:${req.params.id} ` +
+      `Access to ${method.toUpperCase()} on ${model.modelName}:${req.params?.id} ` +
       `denied for ${req.user?.id}`,
     meta: {action: method.toUpperCase(), model: model.modelName},
     title: "Access denied",
   });
 };
 
-const flattenZodFieldErrors = (
-  fieldErrors: Record<string, string[] | undefined>
-): Record<string, string> => {
-  const fields: Record<string, string> = {};
-  for (const [key, msgs] of Object.entries(fieldErrors)) {
-    if (msgs && msgs.length > 0) {
-      fields[key] = msgs[0];
-    }
-  }
-  return fields;
-};
-
-export const validateActionRequest = <TBody, TQuery>({
+export const validateActionInput = <TBody, TQuery>({
   action,
-  req,
+  body: rawBody,
+  query: rawQuery,
 }: {
   action: BaseActionConfig<TBody, TQuery, unknown>;
-  req: Request;
+  body: unknown;
+  query: unknown;
 }): {body: TBody | undefined; query: TQuery | undefined} => {
   let body: TBody | undefined;
   if (action.body) {
-    const parsedBody = action.body.safeParse(req.body);
+    const parsedBody = action.body.safeParse(rawBody);
     if (!parsedBody.success) {
       throw new ValidationError({
         code: "action-body-validation-failed",
@@ -227,12 +230,12 @@ export const validateActionRequest = <TBody, TQuery>({
     }
     body = parsedBody.data;
   } else {
-    body = req.body as TBody;
+    body = rawBody as TBody;
   }
 
   let query: TQuery | undefined;
   if (action.query) {
-    const parsedQuery = action.query.safeParse(req.query);
+    const parsedQuery = action.query.safeParse(rawQuery);
     if (!parsedQuery.success) {
       throw new ValidationError({
         code: "action-query-validation-failed",
@@ -243,10 +246,20 @@ export const validateActionRequest = <TBody, TQuery>({
     }
     query = parsedQuery.data;
   } else {
-    query = req.query as TQuery;
+    query = rawQuery as TQuery;
   }
 
   return {body, query};
+};
+
+export const validateActionRequest = <TBody, TQuery>({
+  action,
+  req,
+}: {
+  action: BaseActionConfig<TBody, TQuery, unknown>;
+  req: Request;
+}): {body: TBody | undefined; query: TQuery | undefined} => {
+  return validateActionInput({action, body: req.body, query: req.query});
 };
 
 export const wrapActionResponse = (
@@ -646,4 +659,153 @@ export const registerActionRoutes = <T>(
       router.post(routePath, middleware);
     }
   }
+};
+
+export interface DirectActionInput {
+  body?: unknown;
+  /** Instance actions: the document to act on. Loaded from `id` when omitted. */
+  doc?: unknown;
+  id?: string;
+  query?: unknown;
+  transport?: FetchTransport;
+  user?: RegisteredUser;
+}
+
+/**
+ * Runs one action without Express: authentication, permissions, validation, then the handler.
+ * Returns the handler's raw result (no `{data}` wrapper). `req` is a plain object and `res`
+ * throws `raw-unavailable` when touched.
+ */
+export const runActionDirect = async <T>({
+  input,
+  model,
+  options,
+  registered,
+}: {
+  input: DirectActionInput;
+  model: Model<T>;
+  options: Partial<ModelRouterOptions<T>>;
+  registered: RegisteredAction<T>;
+}): Promise<unknown> => {
+  const {config: action, scope} = registered;
+  if (!input.user && !(action.allowAnonymous ?? options.allowAnonymous)) {
+    throw new APIError({status: 401, title: "Authentication required"});
+  }
+  const req = createPlainRequest({
+    body: input.body,
+    params: input.id ? {id: input.id} : {},
+    query: input.query,
+    user: input.user as Request["user"],
+  });
+  await runActionPermissions(
+    action,
+    scope,
+    model,
+    req,
+    undefined,
+    options.accessControl,
+    options.access
+  );
+  let doc: T | undefined;
+  if (scope === "instance") {
+    doc =
+      (input.doc as T | undefined) ??
+      (await loadDocOr404<T>(model, input.id as string, options.populatePaths));
+    await runActionPermissions(
+      action,
+      scope,
+      model,
+      req,
+      doc,
+      options.accessControl,
+      options.access
+    );
+    if (action.method !== "GET") {
+      await assertCanWriteTargetUser({
+        accessControl: options.accessControl,
+        actor: req.user,
+        modelName: model.modelName,
+        target: doc,
+      });
+      await assertCanWriteUserIdentity({
+        accessControl: options.accessControl,
+        actor: req.user,
+        body: req.body,
+        modelName: model.modelName,
+        target: doc,
+      });
+    }
+  }
+  const {body, query} = validateActionInput({action, body: req.body, query: req.query});
+  const ctx = {body, doc, query, req, res: createRawUnavailableResponse(), user: input.user};
+  if (scope === "instance") {
+    return (action as InstanceActionConfig<T, unknown, unknown, unknown>).handler(
+      ctx as ActionContext<T, unknown, unknown>
+    );
+  }
+  return (action as CollectionActionConfig<unknown, unknown, unknown>).handler(
+    ctx as Omit<ActionContext<never, unknown, unknown>, "doc">
+  );
+};
+
+const listRegisteredActions = <T>(
+  options: Partial<ModelRouterOptions<T>>
+): RegisteredAction<T>[] => [
+  ...Object.entries(options.instanceActions ?? {}).map(([name, config]) => ({
+    config,
+    name,
+    scope: "instance" as const,
+  })),
+  ...Object.entries(options.collectionActions ?? {}).map(([name, config]) => ({
+    config,
+    name,
+    scope: "collection" as const,
+  })),
+];
+
+export type DirectActions = Record<string, (input?: DirectActionInput) => Promise<unknown>>;
+
+/** `registration.actions.<name>(ctx)`: each action as a plain async function. */
+export const createDirectActions = <T>(
+  model: Model<T>,
+  options: Partial<ModelRouterOptions<T>>
+): DirectActions => {
+  const actions: DirectActions = {};
+  for (const registered of listRegisteredActions(options)) {
+    actions[registered.name] = (input: DirectActionInput = {}) =>
+      runActionDirect({input: {transport: "direct", ...input}, model, options, registered});
+  }
+  return actions;
+};
+
+/** Compiles the router's actions into fetch-core routes under `path`. */
+export const buildActionRouteDefs = <T>(
+  path: string,
+  model: Model<T>,
+  options: Partial<ModelRouterOptions<T>>
+): RouteDef[] => {
+  const prefix = path.replace(/\/$/, "");
+  return listRegisteredActions(options).map((registered) => {
+    const {config, name, scope} = registered;
+    return {
+      allowAnonymous: Boolean(config.allowAnonymous ?? options.allowAnonymous),
+      handle: (input: RouteInput) =>
+        runActionDirect({
+          input: {
+            body: input.body,
+            id: input.params.id,
+            query: input.query,
+            transport: "fetch",
+            user: input.user,
+          },
+          model,
+          options,
+          registered,
+        }),
+      method: config.method,
+      path: scope === "instance" ? `${prefix}/:id/${name}` : `${prefix}/${name}`,
+      status: config.status ?? 200,
+      unwrapResponse: Boolean(config.unwrapResponse),
+    };
+  });
 };

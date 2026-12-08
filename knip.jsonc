@@ -104,6 +104,7 @@
         // harness tests spawn `fixtures/` as subprocesses, so neither has a static importer.
         "scripts/bootstrapLoop/cli.ts",
         "scripts/bootstrapLoop/commands/*.ts",
+        "scripts/bootstrapLoop/oneshot/probe.ts",
         "scripts/bootstrapLoop/fixtures/**/*.{ts,tsx}"
       ],
       // Policy/release scripts are development entries, not production modules.

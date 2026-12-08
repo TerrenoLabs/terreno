@@ -236,6 +236,7 @@
     "analyze:staged": "bun run scripts/static-analysis/fast.ts --staged",
     "check": "bun run check:no-barrel-imports && bun run check:explicit-any:baseline && bun run check:source-rules",
     "bootstrap-loop": "bun run scripts/bootstrapLoop/cli.ts",
+    "eval:oneshot": "bun run scripts/bootstrapLoop/cli.ts oneshot",
     "check:error-catalog": "bun run scripts/generateErrorDocs.ts --check",
     "docs:errors": "bun run scripts/generateErrorDocs.ts",
     "check:changelog": "bun run scripts/changelog/check.ts",

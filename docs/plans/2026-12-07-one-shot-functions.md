@@ -874,7 +874,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Delta (Q16, Q17): no dependency on offline-sdk T9. `one-command-dev T14` is complete (#1780). The scaffolded app regenerates its SDK online per T30 before the browser check.
   - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
 
-- [ ] **T22** — `bun run eval:oneshot` with five prompts and a manual CircleCI job
+- [x] **T22** — `bun run eval:oneshot` with five prompts and a manual CircleCI job
   - Depends on: T15
   - Files: scripts/bootstrapLoop/commands/oneshot.ts, scripts/bootstrapLoop/oneshot/prompts.ts,
     scripts/bootstrapLoop/oneshot/checks.ts, scripts/bootstrapLoop/oneshot/*.test.ts,

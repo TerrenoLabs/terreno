@@ -1,8 +1,12 @@
-import {describe, expect, it} from "bun:test";
+import {afterEach, describe, expect, it} from "bun:test";
+import mongoose from "mongoose";
 
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {GptHistory} from "../models/gptHistory";
 import type {GptHistoryPrompt} from "../types";
 import {
   createGptChatView,
+  createViewTracker,
   type GptChatViewEvent,
   reduceGptChatView,
   viewEventOfFrame,
@@ -140,5 +144,102 @@ describe("gptViewState reducer, more events", () => {
     expect(view.messages).toEqual([USER_ROW]);
     view = reduceGptChatView(createGptChatView(HISTORY_ID), {type: "busy"});
     expect(view.status).toBe("busy");
+  });
+});
+
+describe("gptViewState reducer, unknown events", () => {
+  it("returns the view unchanged for an event type it does not know", () => {
+    const view = createGptChatView(HISTORY_ID);
+    expect(reduceGptChatView(view, {type: "unknown"} as unknown as GptChatViewEvent)).toBe(view);
+  });
+});
+
+describe("createViewTracker", () => {
+  afterEach(async () => {
+    await GptHistory.collection.deleteMany({});
+    await registerHarnessConversation().collection.deleteMany({});
+  });
+
+  /** A history with one user row and its conversation with two queued submissions. */
+  const seed = async (): Promise<{
+    conversationId: mongoose.Types.ObjectId;
+    historyId: mongoose.Types.ObjectId;
+  }> => {
+    const history = await GptHistory.create({
+      prompts: [USER_ROW],
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const conversationId = new mongoose.Types.ObjectId();
+    await registerHarnessConversation().collection.insertOne({
+      _id: conversationId,
+      queued: [{prompt: "a"}, {prompt: "b"}],
+    });
+    return {conversationId, historyId: history._id as mongoose.Types.ObjectId};
+  };
+
+  const capture = (): {
+    frames: {meta?: {id?: number}; view: ReturnType<typeof createGptChatView>}[];
+    write: (frame: {view: ReturnType<typeof createGptChatView>}, meta?: {id?: number}) => void;
+  } => {
+    const frames: {meta?: {id?: number}; view: ReturnType<typeof createGptChatView>}[] = [];
+    return {frames, write: (frame, meta) => frames.push({meta, view: frame.view})};
+  };
+
+  it("sends the projected transcript and queue count with the reply in flight", async () => {
+    const {conversationId, historyId} = await seed();
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+
+    tracker.markBusy();
+    tracker.seedStreaming("Hel");
+    tracker.apply({text: "lo"});
+    tracker.apply({toolCall: {args: {q: 1}, toolCallId: "c1", toolName: "lookup"}});
+    tracker.apply({toolResult: {result: "found", toolCallId: "c1", toolName: "lookup"}});
+    tracker.apply({done: true});
+    await tracker.send({id: 7});
+
+    expect(frames).toHaveLength(1);
+    expect(frames[0].meta).toEqual({id: 7});
+    const {view} = frames[0];
+    expect(view.historyId).toBe(String(historyId));
+    expect(view.status).toBe("busy");
+    expect(view.queued).toBe(2);
+    expect(view.messages.map((row) => row.text)).toEqual(["hi"]);
+    expect(view.streaming?.text).toBe("Hello");
+    expect(view.streaming?.toolCalls).toEqual([
+      {args: {q: 1}, result: "found", toolCallId: "c1", toolName: "lookup"},
+    ]);
+  });
+
+  it("ends the turn idle with the reloaded transcript and the pending ask", async () => {
+    const {conversationId, historyId} = await seed();
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+    tracker.apply({text: "Hello world"});
+    await GptHistory.updateOne({_id: historyId}, {$push: {prompts: REPLY_ROW}});
+
+    await tracker.sendTurnEnd({id: 3, pendingAsk: {toolCallId: "ask1"}});
+
+    expect(frames[0].meta).toEqual({id: 3});
+    const {view} = frames[0];
+    expect(view.status).toBe("idle");
+    expect(view.streaming).toBeUndefined();
+    expect(view.messages.map((row) => row.text)).toEqual(["hi", "Hello world"]);
+    expect(view.pendingAsk).toEqual({toolCallId: "ask1"});
+  });
+
+  it("sends an empty idle view without an id when the history and conversation are gone", async () => {
+    const {frames, write} = capture();
+    const tracker = createViewTracker({
+      conversationId: new mongoose.Types.ObjectId(),
+      historyId: new mongoose.Types.ObjectId(),
+      write,
+    });
+
+    await tracker.sendTurnEnd();
+
+    expect(frames[0].meta).toBeUndefined();
+    expect(frames[0].view).toMatchObject({messages: [], queued: 0, status: "idle"});
+    expect(frames[0].view.pendingAsk).toBeUndefined();
   });
 });

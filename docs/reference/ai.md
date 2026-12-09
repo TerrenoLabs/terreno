@@ -1043,7 +1043,8 @@ for hosts that build their own chat view or steering. `createConversationCredent
 per-request `x-ai-api-key` values in memory; pass one store as `conversationCredentials` to every
 registrar of one app (`AiApp` does), so the headless turn action and `/gpt/prompt` see the same
 keys. `toHarnessTools(tools)` converts AI SDK tools (route or MCP tools) to harness tools, passing
-the model's `toolCallId` and recording a returned `fileData` beside the result. A JSON schema's
+the model's `toolCallId` and the model messages that led to the call (`api.loadMessages()`), as
+the legacy engine does, and recording a returned `fileData` beside the result. A JSON schema's
 `validate`, async or not, is awaited before the tool runs, and the tool runs with the value it
 returns; a failing check is the tool's `Invalid arguments` result, as on the legacy engine.
 Move existing chats: [Run MongoDB migrations](../how-to/run-mongodb-migrations.md#move-gpt-histories-to-the-durable-harness).

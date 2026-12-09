@@ -654,6 +654,13 @@ export interface HarnessToolApi {
   readDoc: HarnessDocReader;
   /** Execution environment from `Harness.open({env})`, when one was given. */
   env?: ExecutionEnv;
+  /**
+   * The model messages that led to this call, as the AI SDK passes them to a tool's `execute`:
+   * the conversation's context up to (not including) the assistant message that made the call,
+   * read when called, so an approved or recovered call sees the same transcript. Files that
+   * only a model-input loader can supply are left out.
+   */
+  loadMessages: () => Promise<ModelMessage[]>;
   /** Append progress text; recorded on the tool's span (`output.streamedOutput`). */
   output: (text: string) => void;
   /** Aborted when the turn is aborted or this run loses its lease. */

@@ -143,7 +143,7 @@ const convertTool = ({
         finalOutput(
           await execute(args as never, {
             abortSignal: api.signal,
-            messages: [],
+            messages: await api.loadMessages(),
             toolCallId: api.toolCallId,
           })
         ),

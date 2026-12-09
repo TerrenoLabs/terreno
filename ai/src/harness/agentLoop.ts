@@ -1108,6 +1108,25 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     };
   };
 
+  /** The model messages before the assistant message that made `toolCallId`. */
+  const callContextMessages = async ({
+    conversationId,
+    toolCallId,
+  }: {
+    conversationId: string;
+    toolCallId: string;
+  }): Promise<ModelMessage[]> => {
+    const {boundary, messages} = await loadContextHistory({conversationId, models});
+    // Chain order, not seq: a fork's ancestors number their messages on their own.
+    const callIndex = messages.findIndex(
+      (message) =>
+        message.role === HARNESS_MESSAGE_ROLES.assistant &&
+        message.parts.some((part) => part.type === "tool-call" && part.toolCallId === toolCallId)
+    );
+    const before = callIndex === -1 ? messages : messages.slice(0, callIndex);
+    return toModelMessages(boundary ? [boundary, ...before] : before);
+  };
+
   const runTool = async (
     task: HarnessTaskView<AgentToolInput, unknown>,
     rt: HarnessTaskRuntime<unknown, AgentToolResult>
@@ -1182,6 +1201,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           doc: stager.doc,
           env: rt.env,
           loadDoc: stager.load,
+          loadMessages: () => callContextMessages({conversationId, toolCallId}),
           output: (text: string) => {
             streamed.push(String(text));
           },

@@ -1188,6 +1188,7 @@ const done = await harness.waitForTask(turn._id);
 | `signal` | Aborts when the turn is aborted or the run loses its lease. Pass it to cancellable calls. |
 | `output(text)` | Append progress text. Recorded on the TOOL span as `output.streamedOutput`. Live streaming to clients ships with the event stream. |
 | `env` | The `ExecutionEnv` from `Harness.open({env})`, or `undefined`. |
+| `loadMessages()` | The AI SDK `ModelMessage`s that led to this call: the conversation's context up to, not including, the assistant message that made it, read when called (so an approved or recovered call sees the same transcript). Files only a model-input loader can supply are left out. |
 
 ### Client-side tools
 

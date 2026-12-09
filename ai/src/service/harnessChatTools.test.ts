@@ -854,6 +854,7 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
       const result = await image.execute(
         {prompt: "A fox"} as never,
         {
+          loadMessages: async () => [],
           signal: new AbortController().signal,
           taskId: "task-1",
           toolCallId: "call_without_turn",
@@ -913,6 +914,7 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
 
 describe("toHarnessTools", () => {
   const api = {
+    loadMessages: async () => [],
     signal: new AbortController().signal,
     taskId: "task-1",
     toolCallId: "call_1",

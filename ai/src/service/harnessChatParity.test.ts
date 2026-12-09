@@ -379,6 +379,55 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       expect(harnessSeen).toEqual(["call_export"]);
       expect(harnessSeen).toEqual(legacySeen);
     });
+
+    it("hands a host tool the model messages that led to its call, as the legacy engine does", async () => {
+      const seen: {harness: unknown[]; legacy: unknown[]} = {harness: [], legacy: []};
+      const echoTool = (into: unknown[]): ReturnType<typeof tool> =>
+        tool({
+          description: "Repeat what the user asked",
+          execute: async (_input: unknown, {messages}: {messages: unknown[]}) => {
+            into.push(messages);
+            const asked = (messages as Array<{content: unknown; role: string}>)
+              .filter((message) => message.role === "user")
+              .map((message) =>
+                typeof message.content === "string"
+                  ? message.content
+                  : (message.content as Array<{text?: string}>).map((part) => part.text).join("")
+              );
+            return {asked};
+          },
+          inputSchema: z.object({}),
+        } as never);
+      const echoSteps = (): Parameters<typeof createScriptedModel>[0]["steps"] => [
+        toolCallStep({input: {}, toolCallId: "call_echo", toolName: "echo"}),
+        textStep("Echoed."),
+      ];
+      const legacyModel = createScriptedModel({steps: echoSteps()});
+      const legacyAgent = await authAsUser(
+        buildLegacyApp({model: legacyModel, tools: {echo: echoTool(seen.legacy)}}),
+        "notAdmin"
+      );
+      const harnessModel = createScriptedModel({steps: echoSteps()});
+      const {harness} = await openProcess({model: harnessModel});
+      const harnessAgent = await authAsUser(
+        buildHarnessApp({harness, model: harnessModel, tools: {echo: echoTool(seen.harness)}}),
+        "notAdmin"
+      );
+
+      const fromLegacy = await post(legacyAgent, {prompt: "Say what I asked"});
+      const fromHarness = await post(harnessAgent, {prompt: "Say what I asked"});
+
+      expect(frameWith(fromLegacy, "toolResult")).toMatchObject({
+        toolResult: {result: {asked: ["Say what I asked"]}},
+      });
+      expect(frameWith(fromHarness, "toolResult")).toEqual(frameWith(fromLegacy, "toolResult"));
+      // Neither engine includes the assistant message that made the call.
+      for (const messages of [...seen.legacy, ...seen.harness]) {
+        expect((messages as Array<{role: string}>).map((message) => message.role)).not.toContain(
+          "assistant"
+        );
+      }
+    });
   });
 
   describe("text beside a tool call", () => {

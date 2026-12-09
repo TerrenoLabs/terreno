@@ -713,11 +713,6 @@ export const useGptConversation = (
     });
   }, [authProvider, currentUserId]);
 
-  // Follow the history id the caller passes in.
-  useEffect(() => {
-    historyIdRef.current = historyId;
-  }, [historyId]);
-
   // Close the stream and stop reconnecting when the screen unmounts.
   useEffect(() => {
     return () => {
@@ -781,7 +776,12 @@ export const useGptConversation = (
 
   /** Reads one response to its end; returns whether `done` arrived. */
   const consume = useCallback(
-    async (response: Response, signal: AbortSignal, state: StreamState): Promise<boolean> => {
+    async (
+      response: Response,
+      signal: AbortSignal,
+      state: StreamState,
+      isCurrent: () => boolean
+    ): Promise<boolean> => {
       let isDone = false;
       if (!response.body) {
         return false;
@@ -794,7 +794,8 @@ export const useGptConversation = (
         await readSseEvents({
           body: response.body,
           onEvent: (event) => {
-            if (state.isForeignResponse) {
+            // A run the screen let go (another chat, Send now) must not touch its chat or view.
+            if (state.isForeignResponse || !isCurrent()) {
               return;
             }
             const isNewEventId = event.id !== undefined && event.id !== state.lastEventId;
@@ -1108,7 +1109,7 @@ export const useGptConversation = (
           state.responseHadText = false;
           state.isForeignResponse = false;
           try {
-            isDone = await consume(response, controller.signal, state);
+            isDone = await consume(response, controller.signal, state, isCurrent);
           } catch (readError) {
             // A connection that errors mid-stream (offline, reset) is a drop to resume, like a
             // clean close before `done`; the reconnect budget below decides when to give up.
@@ -1467,6 +1468,15 @@ export const useGptConversation = (
     },
     [releasePrevious]
   );
+
+  // Follow the history id the caller passes in. Another chat than the one this hook follows is a
+  // switch: the stream of the chat left behind is let go, so its late frames cannot point a send
+  // back at it. The id this hook minted or the server named for the open chat is not a switch.
+  useEffect(() => {
+    if (historyId !== historyIdRef.current) {
+      reset(historyId);
+    }
+  }, [historyId, reset]);
 
   const abort = useCallback(
     async ({scope}: {scope?: "all" | "foreground"} = {}): Promise<void> => {

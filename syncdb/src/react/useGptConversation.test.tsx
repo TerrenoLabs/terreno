@@ -2042,6 +2042,50 @@ describe("useGptConversation", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("sends to the chat the caller switched to, whatever the previous chat's stream sends after", async () => {
+    const first = openStream();
+    responses.push(first);
+    const {rerender, result} = renderHook(
+      ({historyId}: {historyId: string}) =>
+        useGptConversation({authProvider, baseUrl: BASE_URL, historyId}),
+      {initialProps: {historyId: "h1"}}
+    );
+    await act(async () => {
+      void result.current.send({prompt: "in A"});
+    });
+    await act(async () => {
+      first.handle?.push(frame({requestId: REQUEST_ID, started: true, streamId: "s1"}, 1));
+      first.handle?.push(frame({text: "A says"}, 2));
+    });
+    await waitFor(() => expect(result.current.view?.streaming?.text).toBe("A says"));
+    // The caller opens chat B while A still streams; A's stream then names its own chat.
+    rerender({historyId: "h2"});
+    await act(async () => {
+      first.handle?.push(
+        frame(
+          {
+            view: {
+              historyId: "h1",
+              messages: [{text: "in A", type: "user"}],
+              queued: 0,
+              status: "busy",
+            },
+          },
+          3
+        )
+      );
+      first.handle?.push(frame({done: true, historyId: "h1"}, 4));
+    });
+    expect(result.current.view?.historyId).not.toBe("h1");
+    responses.push(fixedStream([frame({done: true})]));
+    await act(async () => {
+      await result.current.send({prompt: "in B"});
+    });
+    expect(calls.at(-1)?.body).toMatchObject({historyId: "h2", prompt: "in B"});
+    expect(result.current.view?.historyId).toBe("h2");
+    expect(result.current.view?.messages.map((row) => row.text)).toEqual(["in B"]);
+  });
+
   it("reset drops the view and points at another chat", async () => {
     responses.push(fixedStream([frame({text: "a"}), frame({done: true})]));
     const {result} = renderConversation();

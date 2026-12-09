@@ -1289,6 +1289,68 @@ describe("useGptConversation", () => {
     expect(result.current.error).toBeUndefined();
   }, 8000);
 
+  it("leaves streaming on done even while the response stays open, and ignores frames after it", async () => {
+    const stream = openStream();
+    responses.push(stream);
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "hello"});
+    });
+    await act(async () => {
+      stream.handle?.push(
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 1)
+      );
+      stream.handle?.push(frame({text: "Hi"}, 2));
+      stream.handle?.push(frame({done: true}, 3));
+      stream.handle?.push(frame({text: " late"}, 4));
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 2000});
+    expect(stream.handle?.isCancelled()).toBe(true);
+    expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does not reconnect when the connection errors right after done", async () => {
+    let failRead: ((reason: unknown) => void) | undefined;
+    let pushDone: (() => void) | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(
+          encoder.encode(
+            frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 1)
+          )
+        );
+        controller.enqueue(encoder.encode(frame({text: "Hi"}, 2)));
+        pushDone = () => controller.enqueue(encoder.encode(frame({done: true}, 3)));
+        failRead = (reason) => controller.error(reason);
+      },
+    });
+    responses.push({
+      response: new Response(body, {headers: {"content-type": "text/event-stream"}, status: 200}),
+    });
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "hello"});
+    });
+    await waitFor(() => expect(result.current.view?.streaming?.text).toBe("Hi"));
+    await act(async () => {
+      pushDone?.();
+      failRead?.(new TypeError("network error"));
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 2000});
+    // A reconnect would happen within the first backoff second.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    expect(calls).toHaveLength(1);
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+  }, 6000);
+
   it("leaves no abort listeners behind from a read that failed or a backoff that ended", async () => {
     const counts = new Map<AbortSignal, number>();
     const originalAdd = AbortSignal.prototype.addEventListener;

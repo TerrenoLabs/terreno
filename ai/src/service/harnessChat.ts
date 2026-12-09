@@ -27,6 +27,7 @@ import {
   type HarnessMessageDocument,
   type HarnessPromptRef,
   type HarnessTraceOptions,
+  type HarnessTurnAbortHandler,
   type HarnessTurnFinalizer,
   type HarnessTurnSettings,
 } from "../types/harness";
@@ -75,7 +76,7 @@ import {
   toolResultOfAnswer,
   writePendingAsk,
 } from "./harnessChatAsks";
-import {interruptConversation, submitOrQueue} from "./harnessChatControl";
+import {finalizeInterruptedTurn, interruptConversation, submitOrQueue} from "./harnessChatControl";
 import {createChatModelInputLoader, storeAnswerFiles} from "./harnessChatInputs";
 import {claimChatRequest} from "./harnessChatRequests";
 import {
@@ -798,7 +799,7 @@ const followUpAiService = ({
  */
 export const createChatTurnFinalizer =
   ({options}: {options: GptRouteOptions}): HarnessTurnFinalizer =>
-  async ({apiKey, conversation, finishReason, pendingToolCall, signal, turnTaskId}) => {
+  async ({apiKey, conversation, finishReason, onOutcomeCommit, pendingToolCall, turnTaskId}) => {
     if (conversation.agent?.name !== GPT_CHAT_AGENT_NAME) {
       return undefined;
     }
@@ -836,10 +837,11 @@ export const createChatTurnFinalizer =
       prompt: await promptOfTurn({conversationId, turnTaskId: turnId}),
       reply,
     });
-    // The ask is written last, and not at all once the turn is aborted: an interrupted turn never
-    // records the call it would wait on, so its ask could not be answered.
-    if (ask && !signal.aborted) {
-      await writePendingAsk({ask, historyId});
+    // The ask is written in the commit that records the call the conversation waits on, so it
+    // lands with that call or not at all: an abort or a lost lease that fences the turn first
+    // leaves no ask that could not be answered.
+    if (ask) {
+      onOutcomeCommit(({session}) => writePendingAsk({ask, historyId, session}));
     }
     const chat: ChatTurnFinalized = {
       ...(ask ? {ask} : {}),
@@ -1517,6 +1519,29 @@ export const registerChatTurnFinalizer = ({
       : credentials.get(conversationId)
   );
   harness.addTurnFinalizer(createChatTurnFinalizer({options}));
+  harness.addTurnAbortHandler(finalizeAbortedChatTurn);
+};
+
+/**
+ * Records what an aborted chat turn streamed (and cancels its open tool calls) before the abort
+ * frees the conversation, so a queued turn that starts next sees the interrupted reply.
+ */
+export const finalizeAbortedChatTurn: HarnessTurnAbortHandler = async ({
+  conversationId,
+  turnTaskId,
+}) => {
+  const conversation = await registerHarnessConversation()
+    .findById(conversationId)
+    .select({agent: 1, historyId: 1})
+    .lean();
+  if (!conversation?.historyId || conversation.agent?.name !== GPT_CHAT_AGENT_NAME) {
+    return;
+  }
+  await finalizeInterruptedTurn({
+    conversationId: new mongoose.Types.ObjectId(conversationId),
+    historyId: conversation.historyId,
+    turnTaskId,
+  });
 };
 
 /** The chat's title, generating one after the first reply. */

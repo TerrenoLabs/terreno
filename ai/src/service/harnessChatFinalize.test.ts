@@ -26,7 +26,11 @@ import {
 } from "../tests/chatHarness";
 import {ensureTestUsers} from "../tests/helpers";
 import type {GptRouteOptions} from "../types";
-import {HARNESS_EVENT_TYPES, type HarnessTurnFinalizer} from "../types/harness";
+import {
+  HARNESS_EVENT_TYPES,
+  type HarnessTurnFinalizer,
+  type HarnessTurnOutcomeWrite,
+} from "../types/harness";
 import {projectGptHistory} from "./gptProjection";
 import {chatFinalizedOf, createChatTurnFinalizer} from "./harnessChat";
 import type {TurnEventPayload} from "./harnessTurnFrames";
@@ -340,37 +344,99 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     expect((await harness.conversation(conversation.id)).document.status).toBe("idle");
   });
 
-  it("writes the ask last, and not at all once the turn is aborted while finalizing", async () => {
-    const finalizer = createChatTurnFinalizer({options: {asks: true}});
-    const run = async (signal: AbortSignal): Promise<unknown> => {
-      const history = await GptHistory.create({
-        prompts: [{text: "go", type: "user"}],
-        userId: new mongoose.Types.ObjectId(),
+  it("lands a finalizer's outcome write with the turn's commit, and not at all once it is aborted", async () => {
+    const model = createScriptedModel({steps: [textStep("Hi."), textStep("Hi again.")]});
+    const harness = await openHarness({model});
+    const held = deferred();
+    hung.push(held);
+    const reached = deferred();
+    let shouldHold = false;
+    harness.addTurnFinalizer(async ({conversation, onOutcomeCommit}) => {
+      onOutcomeCommit(async ({session}) => {
+        await GptHistory.create(
+          [
+            {
+              prompts: [],
+              title: `outcome of ${conversation._id}`,
+              userId: new mongoose.Types.ObjectId(),
+            },
+          ],
+          {session}
+        );
       });
-      await finalizer({
-        conversation: {
-          _id: new mongoose.Types.ObjectId(),
-          agent: {name: "terreno.gpt.chat"},
-          historyId: history._id,
-        } as never,
-        finishReason: "client-tool",
-        pendingToolCall: {
-          input: {prompt: "Delete it?"},
-          kind: "client",
-          toolCallId: "call_confirm",
-          toolName: "ask_confirm",
-        },
-        signal,
-        text: "",
-        turnTaskId: new mongoose.Types.ObjectId(),
-      });
-      return (await GptHistory.findById(history._id).lean())?.pendingAsk?.toolCallId;
-    };
-    const aborted = new AbortController();
-    aborted.abort();
+      if (shouldHold) {
+        reached.resolve();
+        await held.promise;
+      }
+      return undefined;
+    });
+    const kept = await harness.createConversation({agent: ONE_STEP_AGENT});
+    await harness.waitForTask((await kept.submit({content: "hi", requestId: "kept"}))._id);
+    expect(await GptHistory.countDocuments({title: `outcome of ${kept.id}`})).toBe(1);
 
-    expect(await run(new AbortController().signal)).toBe("call_confirm");
-    expect(await run(aborted.signal)).toBeUndefined();
+    shouldHold = true;
+    const aborted = await harness.createConversation({agent: ONE_STEP_AGENT});
+    const task = await aborted.submit({content: "hi", requestId: "aborted"});
+    await reached.promise;
+    const abort = harness.abort(String(task._id), {reason: "user pressed stop"});
+    for (let i = 0; i < 100; i++) {
+      if (
+        await registerHarnessTask().exists({_id: task._id, "abortRequested.at": {$exists: true}})
+      ) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    held.resolve();
+    await abort;
+    await harness.waitForTask(task._id);
+
+    expect((await registerHarnessTask().findById(task._id).lean())?.status).toBe("aborted");
+    expect(await GptHistory.countDocuments({title: `outcome of ${aborted.id}`})).toBe(0);
+  });
+
+  it("hands the ask to the outcome commit instead of writing it itself", async () => {
+    const finalizer = createChatTurnFinalizer({options: {asks: true}});
+    const history = await GptHistory.create({
+      prompts: [{text: "go", type: "user"}],
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const writes: HarnessTurnOutcomeWrite[] = [];
+
+    await finalizer({
+      conversation: {
+        _id: new mongoose.Types.ObjectId(),
+        agent: {name: "terreno.gpt.chat"},
+        historyId: history._id,
+      } as never,
+      finishReason: "client-tool",
+      onOutcomeCommit: (write) => {
+        writes.push(write);
+      },
+      pendingToolCall: {
+        input: {prompt: "Delete it?"},
+        kind: "client",
+        toolCallId: "call_confirm",
+        toolName: "ask_confirm",
+      },
+      signal: new AbortController().signal,
+      text: "",
+      turnTaskId: new mongoose.Types.ObjectId(),
+    });
+
+    expect((await GptHistory.findById(history._id).lean())?.pendingAsk).toBeUndefined();
+    expect(writes).toHaveLength(1);
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await writes[0]?.({session});
+      });
+    } finally {
+      await session.endSession();
+    }
+    expect((await GptHistory.findById(history._id).lean())?.pendingAsk?.toolCallId).toBe(
+      "call_confirm"
+    );
   });
 
   it("skips a conversation of another agent or with no history", async () => {
@@ -378,6 +444,7 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     const signal = new AbortController().signal;
     const base = {
       finishReason: "stop" as const,
+      onOutcomeCommit: () => {},
       signal,
       text: "",
       turnTaskId: new mongoose.Types.ObjectId(),

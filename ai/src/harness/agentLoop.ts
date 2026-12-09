@@ -48,7 +48,9 @@ import type {
   HarnessTaskView,
   HarnessToolCallPart,
   HarnessToolResultPart,
+  HarnessTurnAbortHandler,
   HarnessTurnFinalizer,
+  HarnessTurnOutcomeWrite,
   HarnessTurnResult,
 } from "../types/harness";
 import {
@@ -119,6 +121,8 @@ export interface AgentLoopContext {
   random?: () => number;
   resolveModel?: HarnessModelResolver;
   streaming: ResolvedStreamingOptions;
+  /** Handlers added with `harness.addTurnAbortHandler`; run before a turn's abort commits. */
+  turnAbortHandlers?: HarnessTurnAbortHandler[];
   /** Finalizers added with `harness.addTurnFinalizer`; run in a turn's `finalize` phase. */
   turnFinalizers?: HarnessTurnFinalizer[];
 }
@@ -1769,12 +1773,19 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const conversation = await loadConversation(models, conversationId);
     const {apiKey} = await turnApiKey({conversation, taskId: task.id});
     let finalized: Record<string, unknown> | undefined;
+    // Writes finalizers hand to the outcome's own commit: they land with it, or not at all when
+    // an abort or a lost lease fences the turn first.
+    const outcomeWrites: HarnessTurnOutcomeWrite[] = [];
     for (const finalizer of context.turnFinalizers ?? []) {
+      const writes: HarnessTurnOutcomeWrite[] = [];
       try {
         const returned = await finalizer({
           ...(apiKey ? {apiKey} : {}),
           conversation,
           finishReason,
+          onOutcomeCommit: (write) => {
+            writes.push(write);
+          },
           ...(finish?.pending ? {pendingToolCall: finish.pending} : {}),
           signal: rt.signal,
           text,
@@ -1783,6 +1794,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         if (returned) {
           finalized = {...finalized, ...returned};
         }
+        outcomeWrites.push(...writes);
       } catch (error: unknown) {
         if (rt.signal.aborted) {
           throw rt.signal.reason ?? error;
@@ -1802,19 +1814,27 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       result.finalized = finalized;
     }
     const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;
-    await commit(
-      {terminal: {result, status: "completed"}},
-      finish?.pending ? releaseWithPending(finish.pending) : releaseConversationIn
-    );
+    const release = finish?.pending ? releaseWithPending(finish.pending) : releaseConversationIn;
+    await commit({terminal: {result, status: "completed"}}, async (writeContext) => {
+      await release(writeContext);
+      for (const write of outcomeWrites) {
+        await write({session: writeContext.session});
+      }
+    });
   };
 
   const turn = defineTask<AgentTurnInput, AgentTurnState, HarnessTurnResult>({
-    abort: async (task) => {
+    abort: async (task, {reason}) => {
       await markUnansweredToolCallsAborted({
         conversationId: task.input.conversationId,
         models,
         turnTaskId: task.id,
       });
+      // The host's handlers run while the conversation is still busy, so what they record about
+      // the stopped turn is in place before a queued turn starts.
+      for (const handler of context.turnAbortHandlers ?? []) {
+        await handler({conversationId: task.input.conversationId, reason, turnTaskId: task.id});
+      }
     },
     initial: (input) =>
       input.resume

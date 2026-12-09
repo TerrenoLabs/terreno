@@ -544,7 +544,11 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     const agentB = await authAsUser(servedB.url, "notAdmin");
     const first = readLive(agentA.post("/gpt/prompt").send({prompt: FIRST_PROMPT}));
     await streaming[0].promise;
-    const historyId = await waitUntil(() => first.historyId ?? false, "turn A started");
+    // Turn A's partial reply is in its event log (the client got it) before Send now stops it.
+    const historyId = await waitUntil(
+      () => (textOf(first.frames).includes(PARTIAL) && first.historyId) || false,
+      "turn A partial reply streamed"
+    );
 
     const sendNow = (agent: Agent): LiveRead =>
       readLive(
@@ -742,6 +746,33 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     ]);
     const userRows = (await storedRows(historyId)).filter((row) => row.type === "user");
     expect(userRows.map((row) => row.text)).toEqual([FIRST_PROMPT, SECOND_PROMPT]);
+  });
+
+  it("records an aborted turn's partial reply before the queued prompt's turn starts", async () => {
+    const {agent, arrived, harness, model} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const queued = postPrompt(agent, {historyId, prompt: SECOND_PROMPT});
+    const history = await GptHistory.findById(historyId).lean();
+    await waitUntil(
+      async () =>
+        ((await ConversationModel.findById(history?.conversationId).lean())?.queued?.length ?? 0) >
+        0,
+      "the second prompt queued"
+    );
+    const running = await ConversationModel.findById(history?.conversationId).lean();
+
+    // An abort that is not a chat request (an admin, another service, a lost lease) has no route
+    // to write the partial reply after it; the queued turn starts the moment the abort commits.
+    await harness.abort(String(running?.activeTurnTaskId), {reason: "stopped elsewhere"});
+    const [firstResult, secondResult] = await Promise.all([first, queued]);
+
+    endsInterrupted(firstResult.frames, historyId);
+    expect(secondResult.frames.at(-1)).toMatchObject({done: true, historyId});
+    expect(promptText(model.doStream.mock.calls[1][0])).toContain(PARTIAL);
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: B_REPLY},
+    ]);
   });
 
   it("keeps a queued prompt's own settings and attachment until it starts, leaving the running turn alone", async () => {

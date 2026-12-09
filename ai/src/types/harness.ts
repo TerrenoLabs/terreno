@@ -1146,12 +1146,22 @@ export interface HarnessTurnResult {
   text: string;
 }
 
+/** A write a turn finalizer runs inside the turn's outcome commit, in its transaction. */
+export type HarnessTurnOutcomeWrite = (context: {session: mongoose.ClientSession}) => Promise<void>;
+
 /** What a turn finalizer sees: the finished turn, before its outcome is committed. */
 export interface HarnessTurnFinalizeContext {
   /** The turn's per-request key, when the conversation needs one and this process holds it. */
   apiKey?: string;
   conversation: HarnessConversationDocument;
   finishReason: HarnessTurnResult["finishReason"];
+  /**
+   * Hands a write to the transaction that commits the turn's outcome (and frees the
+   * conversation, recording `pendingToolCall`). It lands with that commit or not at all, so an
+   * abort or a lost lease that fences the turn first leaves none of it behind. Use it for state
+   * that must agree with the outcome, such as a projected ask.
+   */
+  onOutcomeCommit: (write: HarnessTurnOutcomeWrite) => void;
   /** The call the turn ends waiting on, when `finishReason` is `client-tool`. */
   pendingToolCall?: HarnessPendingToolCall;
   /** Aborts when the turn is aborted while finalizing. */
@@ -1229,6 +1239,19 @@ export interface HarnessModelInputLoader {
 export type HarnessTurnFinalizer = (
   context: HarnessTurnFinalizeContext
 ) => Promise<Record<string, unknown> | undefined>;
+
+/** What a turn abort handler sees: the aborted turn, before the abort commits. */
+export interface HarnessTurnAbortContext {
+  conversationId: string;
+  reason: string;
+  turnTaskId: string;
+}
+
+/**
+ * Work every aborted agent turn does before its abort commits and frees the conversation, so a
+ * queued turn that starts next sees it. It runs once per abort and must be idempotent.
+ */
+export type HarnessTurnAbortHandler = (context: HarnessTurnAbortContext) => Promise<void>;
 
 /** Per-turn conversation settings, written when the turn claims the conversation. */
 export interface HarnessTurnSettings {

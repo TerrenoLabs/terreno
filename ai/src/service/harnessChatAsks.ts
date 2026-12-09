@@ -109,9 +109,12 @@ export const cancelResultOf = (pending: HarnessPendingToolCall): unknown =>
 export const writePendingAsk = async ({
   ask,
   historyId,
+  session,
 }: {
   ask: HarnessAsk;
   historyId: mongoose.Types.ObjectId;
+  /** The transaction of the turn's outcome commit, when written from a finalizer. */
+  session?: mongoose.ClientSession;
 }): Promise<void> => {
   const {input, kind, origin, simple, toolCallId, toolName} = ask;
   await GptHistory.updateOne(
@@ -129,7 +132,8 @@ export const writePendingAsk = async ({
           ...(origin ? {approvalId: toolCallId, origin, toolName} : {}),
         },
       },
-    }
+    },
+    session ? {session} : {}
   );
 };
 

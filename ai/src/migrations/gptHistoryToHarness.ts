@@ -29,12 +29,18 @@ interface MessageDraft {
 
 const DEFAULT_BATCH_SIZE = 100;
 
+/**
+ * A legacy attachment or generated file as a harness file part. An `image` part saved with no
+ * `mimeType` still migrates as an image (`image/*`, which the agent loop sends as an image and
+ * lets the provider read the type from the bytes), not as a file with no type.
+ */
 const filePartOf = (part: NonNullable<GptHistoryPrompt["content"]>[number]): HarnessFilePart => {
   const file = part as {filename?: string; gcsKey?: string; mimeType?: string; url?: string};
+  const mediaType = file.mimeType || (part.type === "image" ? "image/*" : undefined);
   return {
     ...(file.filename ? {filename: file.filename} : {}),
     ...(file.gcsKey ? {gcsKey: file.gcsKey} : {}),
-    ...(file.mimeType ? {mediaType: file.mimeType} : {}),
+    ...(mediaType ? {mediaType} : {}),
     type: "file",
     ...(file.url ? {url: file.url} : {}),
   };

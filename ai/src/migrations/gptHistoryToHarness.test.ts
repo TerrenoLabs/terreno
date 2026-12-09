@@ -462,6 +462,25 @@ describe("GptHistory to harness migration", () => {
       expect(JSON.stringify(userParts)).toContain("https://example.com/cat.png");
     });
 
+    it("migrates an image attachment saved with no mimeType as an image", async () => {
+      const historyId = await createHistory([
+        {
+          content: [{type: "image", url: "https://example.com/untyped.png"}],
+          text: "",
+          type: "user",
+        },
+        {model: "old-model", status: "complete", text: "A picture.", type: "assistant"},
+      ]);
+
+      await migrateInTransaction(historyId);
+
+      const conversationId = await conversationIdOf(historyId);
+      const messages = plain<Msg[]>(await MessageModel.find({conversationId}).sort({seq: 1}));
+      expect(messages[0].parts).toEqual([
+        {mediaType: "image/*", type: "file", url: "https://example.com/untyped.png"},
+      ]);
+    });
+
     it("saves a streaming row as an aborted message", async () => {
       const historyId = await createHistory([
         {text: "Tell me a story", type: "user"},

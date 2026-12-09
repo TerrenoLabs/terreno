@@ -128,3 +128,16 @@ export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   }
   return rows.map((prompt) => mapPromptToChat({pendingAsk, prompt, rows}));
 };
+
+/**
+ * Whether the chat's last reply is still being written. A reopened chat reattaches to its stream
+ * (the hook streams) before it knows a turn runs; its saved reply stays settled, with its copy
+ * and rating controls, unless the view shows a turn in flight.
+ */
+export const isReplyLive = ({
+  isStreaming,
+  view,
+}: {
+  isStreaming: boolean;
+  view: Pick<GptConversationView, "status"> | undefined;
+}): boolean => isStreaming && view?.status === "busy";

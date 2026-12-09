@@ -51,7 +51,7 @@ import {
   createAskFileUploader,
   errorDetailFromBody,
 } from "@/lib/gptAsks";
-import {historyIdOf, mapHistoryToChat, mapViewToChat} from "@/lib/gptHistoryChat";
+import {historyIdOf, isReplyLive, mapHistoryToChat, mapViewToChat} from "@/lib/gptHistoryChat";
 import {selectGptMascotIndex} from "@/lib/gptMascot";
 import {createPhotoImageResolver} from "@/lib/photoLibraryImages";
 import {
@@ -892,7 +892,7 @@ const AiScreen: React.FC = () => {
         geminiApiKey={geminiApiKey}
         histories={histories}
         hostActions={["exportDataset", "export_csv", "scaleStepper", "toggleChecklist"]}
-        isReplyStreaming={isStreaming}
+        isReplyStreaming={isReplyLive({isStreaming, view: conversationView})}
         isStreaming={isStreaming || preparingCount > 0}
         lastTurnFailed={lastTurnFailed || isHardFailure}
         mascot={mascot}

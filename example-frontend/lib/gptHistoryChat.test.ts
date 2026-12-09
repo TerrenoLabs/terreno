@@ -2,7 +2,7 @@ import {describe, expect, it} from "bun:test";
 
 import type {GptHistory} from "@/types/gptHistory";
 
-import {mapHistoryToChat, mapViewToChat} from "./gptHistoryChat";
+import {isReplyLive, mapHistoryToChat, mapViewToChat} from "./gptHistoryChat";
 
 const historyWith = (prompts: GptHistory["prompts"]): GptHistory =>
   ({
@@ -216,5 +216,19 @@ describe("mapViewToChat", () => {
       pendingAsk: {input: {prompt: "Pick"}, simple: {title: "T"}, toolCallId: "t1"},
     });
     expect(messages[0].ask).toMatchObject({input: {prompt: "Pick"}, status: "pending"});
+  });
+});
+
+describe("isReplyLive", () => {
+  const view = (status: "busy" | "idle"): {status: "busy" | "idle"} => ({status});
+
+  it("keeps the last saved reply settled while a reopened chat waits for its stream", () => {
+    expect(isReplyLive({isStreaming: true, view: view("idle")})).toBe(false);
+    expect(isReplyLive({isStreaming: true, view: undefined})).toBe(false);
+  });
+
+  it("marks the reply live while a turn runs", () => {
+    expect(isReplyLive({isStreaming: true, view: view("busy")})).toBe(true);
+    expect(isReplyLive({isStreaming: false, view: view("busy")})).toBe(false);
   });
 });

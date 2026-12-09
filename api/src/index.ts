@@ -70,6 +70,7 @@ export {
   type ResolveConsentForms,
 } from "./consentStatus";
 export * from "./envConfigurationPlugin";
+export {catalogCode, type ErrorCatalogCode, errorCatalog} from "./errorCatalog";
 export * from "./errors";
 export {type ErrorTrackingOptions, initErrorTracking, redactSensitiveEvent} from "./errorTracking";
 export * from "./expressServer";

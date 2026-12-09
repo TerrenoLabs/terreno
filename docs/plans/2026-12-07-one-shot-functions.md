@@ -633,7 +633,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/errors.md (generated), docs/reference/api.md (errors section)
   - Skills: terreno-backend-api
 
-- [ ] **T16** — Framework throw sites use catalog codes
+- [x] **T16** — Framework throw sites use catalog codes
   - Depends on: T6, T15, T25
   - Files: api/src/permissions.ts, api/src/api.ts, api/src/actions.ts,
     api/src/http/pipeline.ts, api/src/sync/executors.ts, api/src/errorCatalog.ts,

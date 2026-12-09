@@ -19,8 +19,9 @@ import cloneDeep from "lodash/cloneDeep";
 import {DateTime} from "luxon";
 import type {Document, Model} from "mongoose";
 
-import {addPopulateToQuery, type ModelRouterOptions} from "../api";
-import {omitUserRolesFromWriteBody, type User} from "../auth";
+import type {ModelRouterOptions} from "../api";
+import type {User} from "../auth";
+import {omitUserRolesFromWriteBody} from "../authGuards";
 import {loadDocOr404} from "../docLoader";
 
 /** Re-exported so `api.ts` can hand it to the bulk route without importing `docLoader` itself. */
@@ -38,6 +39,7 @@ import {
 } from "../errors";
 import {createContext, type HookContext} from "../http/context";
 import {checkPermissions, type PermissionMethod, Permissions} from "../permissions";
+import {addPopulateToQuery} from "../populate";
 import {buildAccessPermissions, validateAccessWritePayload} from "../rbac/modelRouterAccess";
 import {assertCanWriteTargetUser, assertCanWriteUserIdentity} from "../rbac/userWriteGuards";
 import {transform} from "../transformers";
@@ -710,6 +712,7 @@ export const executeUpdate = async <T>({
 
     if (serverTimestamp && clientTimestamp < serverTimestamp) {
       throw new ExecutorConflictError({
+        code: "stale-write-conflict",
         conflictType: "timestamp",
         detail: "Document was modified since your last read",
         disableExternalErrorTracking: true,
@@ -722,6 +725,7 @@ export const executeUpdate = async <T>({
     const serverSeq = (doc as {_syncSeq?: number})._syncSeq ?? 0;
     if (concurrencyCheck.baseSeq !== serverSeq) {
       throw new ExecutorConflictError({
+        code: "stale-write-conflict",
         conflictType: "seq",
         detail: "Document was modified since your last read",
         disableExternalErrorTracking: true,
@@ -760,6 +764,7 @@ export const executeUpdate = async <T>({
       const current = await reloadDocForConflict(model, id);
       const serverSeq = (current as {_syncSeq?: number} | undefined)?._syncSeq ?? 0;
       throw new ExecutorConflictError({
+        code: "stale-write-conflict",
         conflictType: "seq",
         detail: "Document was modified since your last read",
         disableExternalErrorTracking: true,

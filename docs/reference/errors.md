@@ -281,6 +281,12 @@ production, or in production with `TerrenoApp({exposeErrorHints: true})`.
 - Title: Method disabled
 - Hint: Add a permission to that method's `permissions` list to enable it.
 
+## method-not-permitted
+
+- Status: 405
+- Title: Method not permitted
+- Hint: Add a permission that allows this user to that method's `permissions` list.
+
 ## multipart-invalid
 
 - Status: 400
@@ -298,6 +304,12 @@ production, or in production with `TerrenoApp({exposeErrorHints: true})`.
 - Status: 413
 - Title: Payload too large
 - Hint: Send a smaller body, or raise the size limit on the route.
+
+## permission-denied
+
+- Status: 403
+- Title: Permission denied
+- Hint: Change the method's `permissions` list so a permission allows this user on this document.
 
 ## permission-denied-owner
 
@@ -511,9 +523,9 @@ production, or in production with `TerrenoApp({exposeErrorHints: true})`.
 
 ## update-many-on-synced-model
 
-- Status: 405
-- Title: updateMany on a synced model
-- Hint: Update documents by `_id` so the sync log records each change.
+- Status: 500
+- Title: updateMany is not supported on a synced model
+- Hint: Loop over the documents and update each by `_id`, so the sync log records every change.
 
 ## update-not-allowed
 

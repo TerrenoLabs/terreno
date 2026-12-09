@@ -198,14 +198,27 @@ export const authorizeModelRequest = async <T>({
   const method = restMethodFor({httpMethod, id});
   const methodPermissions = options.permissions?.[method] ?? [];
   if (!(await checkPermissions(method, methodPermissions, user))) {
-    throw methodPermissionDeniedError({method, modelName: model.modelName, userId: user?.id});
+    throw methodPermissionDeniedError({
+      method,
+      modelName: model.modelName,
+      permissions: methodPermissions,
+      userId: user?.id,
+    });
   }
   if (method === "create" || method === "list") {
     return undefined;
   }
   const data = await loadDocOr404<T>(model, id as string, options.populatePaths);
   if (!(await checkPermissions(method, methodPermissions, user, data))) {
+    const ownerChecked = methodPermissions.some(
+      (perm) => perm === Permissions.IsOwner || perm === Permissions.IsOwnerOrReadOnly
+    );
     throw new APIError({
+      code: ownerChecked ? "permission-denied-owner" : "permission-denied",
+      hint: ownerChecked
+        ? `\`Permissions.IsOwner\` needs ${model.modelName}.ownerId to equal the user's id; this user is not the owner.`
+        : undefined,
+      meta: {method, model: model.modelName},
       status: 403,
       title: `Access to GET on ${model.modelName}:${id} denied for ${user?.id}`,
     });

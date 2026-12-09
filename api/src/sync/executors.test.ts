@@ -622,6 +622,8 @@ describe("executeUpdate", () => {
     const conflict = error as ExecutorConflictError;
     expect(conflict.status).toBe(409);
     expect(conflict.conflictType).toBe("timestamp");
+    expect(conflict.code).toBe("stale-write-conflict");
+    expect(conflict.hint).toContain("Re-read");
     expect((conflict.doc as ExecStuff).name).toBe("original");
     const saved = await ExecStuffModel.findById(doc._id);
     expect(saved?.name).toBe("original");
@@ -694,6 +696,7 @@ describe("executeUpdate", () => {
     );
     expect(error).toBeInstanceOf(ExecutorConflictError);
     const conflict = error as ExecutorConflictError;
+    expect(conflict.code).toBe("stale-write-conflict");
     expect(conflict.status).toBe(409);
     expect(conflict.conflictType).toBe("seq");
     expect(conflict.serverSeq).toBe(5);

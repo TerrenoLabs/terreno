@@ -2,7 +2,8 @@ import {randomUUID} from "node:crypto";
 import * as Sentry from "@sentry/bun";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
-import {isUserDisabled, type TerrenoUserModel} from "../auth";
+import type {TerrenoUserModel} from "../auth";
+import {isUserDisabled} from "../authGuards";
 import {type BetterAuthInstance, resolveBetterAuthAppUser} from "../betterAuthSetup";
 import {APIError, isAPIError, UnauthorizedError} from "../errors";
 import {logger} from "../logger";
@@ -308,7 +309,7 @@ export const executeRoute = async ({
     (raw?.req.user as RegisteredUser | undefined) ??
     (trustRawUser ? undefined : await (userPromise ?? resolveUser({options, request})));
   if (!user && !route.allowAnonymous) {
-    throw new UnauthorizedError({title: "Authentication required"});
+    throw new UnauthorizedError({code: "unauthenticated", title: "Authentication required"});
   }
   const {multipart} = route;
   const readParsedBody = async (): Promise<unknown> => {

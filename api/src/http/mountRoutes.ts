@@ -1,5 +1,5 @@
 import type express from "express";
-import {authenticateMiddleware} from "../auth";
+import {authenticateMiddleware} from "../authGuards";
 import type {RouteDef, RouteTable} from "./defineRoutes";
 import {routeToExpressHandler, toExpress} from "./toExpress";
 

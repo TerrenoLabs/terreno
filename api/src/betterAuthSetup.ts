@@ -18,7 +18,8 @@ import {
   createSecurityEventsPlugin,
   recordSelfSecurityAction,
 } from "./accountSecurity/securityEventHooks";
-import {type HasSetPassword, setPasswordForUser, type TerrenoUserModel} from "./auth";
+import type {TerrenoUserModel} from "./auth";
+import {type HasSetPassword, setPasswordForUser} from "./authGuards";
 import type {BetterAuthConfig, BetterAuthSessionData, BetterAuthUser} from "./betterAuth";
 import {
   buildFeatureOptions,

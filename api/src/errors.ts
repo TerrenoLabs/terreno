@@ -474,7 +474,17 @@ export const apiUnauthorizedMiddleware = (
     Object.getPrototypeOf(err) === Error.prototype
   ) {
     // not using the actual APIError class here because we don't want to log it as an error.
-    res.status(401).json({status: 401, title: "Unauthorized"}).send();
+    const entry = getCatalogEntry("unauthenticated");
+    res
+      .status(401)
+      .json({
+        code: "unauthenticated",
+        links: {about: catalogDocsUrl("unauthenticated")},
+        status: 401,
+        title: "Unauthorized",
+        ...(entry && process.env.NODE_ENV !== "production" ? {meta: {hint: entry.hint}} : {}),
+      })
+      .send();
   } else {
     next(err);
   }
@@ -491,6 +501,7 @@ export const mongooseErrorToAPIError = (err: Error): APIError | null => {
     }
     return new ValidationError({
       cause: err,
+      code: "validation-failed",
       detail: err.message,
       disableExternalErrorTracking: true,
       fields,
@@ -502,6 +513,7 @@ export const mongooseErrorToAPIError = (err: Error): APIError | null => {
     const path = err.path ?? "field";
     return new ValidationError({
       cause: err,
+      code: "validation-failed",
       detail: `Invalid value for ${path}`,
       disableExternalErrorTracking: true,
       fields: {

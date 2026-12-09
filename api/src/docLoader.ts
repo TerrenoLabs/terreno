@@ -1,8 +1,7 @@
 import mongoose, {type Model} from "mongoose";
 
-import {addPopulateToQuery} from "./api";
 import {APIError, errorDetail, isAPIError, NotFoundError} from "./errors";
-import type {PopulatePath} from "./populate";
+import {addPopulateToQuery, type PopulatePath} from "./populate";
 
 const isCastErrorOnDocumentId = (error: unknown): boolean => {
   if (error instanceof mongoose.Error.CastError) {

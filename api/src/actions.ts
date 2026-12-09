@@ -4,7 +4,7 @@ import type {Request, Response} from "express";
 import type {Model, SchemaType} from "mongoose";
 import type {ZodSchema, ZodType} from "zod";
 import type {ModelRouterOptions, RESTMethod} from "./api";
-import {authenticateMiddleware} from "./auth";
+import {authenticateMiddleware} from "./authGuards";
 import {loadDocOr404} from "./docLoader";
 import {APIError, ForbiddenError, ValidationError} from "./errors";
 import {
@@ -620,7 +620,7 @@ export const runActionDirect = async <T>({
 }): Promise<unknown> => {
   const {config: action, scope} = registered;
   if (!input.user && !(action.allowAnonymous ?? options.allowAnonymous)) {
-    throw new APIError({status: 401, title: "Authentication required"});
+    throw new APIError({code: "unauthenticated", status: 401, title: "Authentication required"});
   }
   const req =
     input.raw?.req ??

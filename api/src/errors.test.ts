@@ -410,7 +410,9 @@ describe("apiUnauthorizedMiddleware", () => {
       next as unknown as NextFunction
     );
     expect(res.status).toHaveBeenCalledWith(401);
-    expect(res.json).toHaveBeenCalledWith({status: 401, title: "Unauthorized"});
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({code: "unauthenticated", status: 401, title: "Unauthorized"})
+    );
     expect(res.send).toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
   });
@@ -501,7 +503,7 @@ describe("apiUnauthorizedMiddleware in the terrenoApp middleware order", () => {
 
   it("still converts a plain Passport Unauthorized error to a 401", async () => {
     const res = await supertest(buildApp()).get("/passport").expect(401);
-    expect(res.body).toEqual({status: 401, title: "Unauthorized"});
+    expect(res.body).toMatchObject({code: "unauthenticated", status: 401, title: "Unauthorized"});
   });
 });
 

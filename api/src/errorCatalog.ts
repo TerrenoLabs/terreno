@@ -8,7 +8,7 @@ export interface ErrorCatalogEntry {
   hint: string;
 }
 
-export const ERROR_DOCS_URL = "https://terreno.dev/docs/reference/errors";
+const ERROR_DOCS_URL = "https://terreno.dev/docs/reference/errors";
 
 type Row = [status: number, title: string, hint: string];
 
@@ -203,6 +203,11 @@ const rows = {
     "Method disabled",
     "Add a permission to that method's `permissions` list to enable it.",
   ],
+  "method-not-permitted": [
+    405,
+    "Method not permitted",
+    "Add a permission that allows this user to that method's `permissions` list.",
+  ],
   "multipart-invalid": [
     400,
     "Invalid multipart body",
@@ -217,6 +222,11 @@ const rows = {
     413,
     "Payload too large",
     "Send a smaller body, or raise the size limit on the route.",
+  ],
+  "permission-denied": [
+    403,
+    "Permission denied",
+    "Change the method's `permissions` list so a permission allows this user on this document.",
   ],
   "permission-denied-owner": [
     403,
@@ -354,9 +364,9 @@ const rows = {
   ],
   "update-admin-error": [403, "Admins only", "Sign in as an admin to change that field."],
   "update-many-on-synced-model": [
-    405,
-    "updateMany on a synced model",
-    "Update documents by `_id` so the sync log records each change.",
+    500,
+    "updateMany is not supported on a synced model",
+    "Loop over the documents and update each by `_id`, so the sync log records every change.",
   ],
   "update-not-allowed": [
     405,

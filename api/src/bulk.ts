@@ -275,6 +275,7 @@ const assertMethodPermission = async <T>(
   throw methodPermissionDeniedError({
     method,
     modelName: ctx.model.modelName,
+    permissions: ctx.options.permissions[method],
     userId: ctx.req.user?.id,
   });
 };

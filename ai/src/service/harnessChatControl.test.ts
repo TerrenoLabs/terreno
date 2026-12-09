@@ -1212,6 +1212,45 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       expect(textOf(dropped.frames)).toBe("");
     });
 
+    it("starts no prompt that another request admitted while the delete waits on the running turn", async () => {
+      const {agent, arrived, harness, model, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const conversationId = (await GptHistory.findById(historyId).lean())?.conversationId;
+      // A POST that resolved the chat before the delete began holds its conversation handle.
+      const admitted = await harness.conversation(String(conversationId));
+      const turnId = (await registerHarnessConversation().findById(conversationId).lean())
+        ?.activeTurnTaskId;
+
+      const deleting = agent.delete(`/gpt/histories/${historyId}`);
+      const deleted = deleting.then((res) => res);
+      await waitUntil(
+        async () =>
+          Boolean((await registerHarnessTask().findById(turnId).lean())?.abortRequested?.at),
+        "the delete is stopping the running turn"
+      );
+      const sent = await admitted
+        .send({content: SECOND_PROMPT, requestId: "admitted-before-delete", whenBusy: "queue"})
+        .then(
+          () => "accepted",
+          () => "refused"
+        );
+      release.resolve();
+      expect((await deleted).status).toBe(204);
+      await first;
+      await pause(500);
+
+      expect(model.doStream.mock.calls).toHaveLength(1);
+      const turns = await registerHarnessTask()
+        .find({"ownership.id": conversationId, "ownership.kind": "conversation"})
+        .select({status: 1})
+        .lean();
+      expect(turns.map((turn) => turn.status)).toEqual(["aborted"]);
+      expect(sent).toBe("refused");
+      await expect(
+        admitted.submit({content: "after", requestId: "after-delete"})
+      ).rejects.toBeDefined();
+    });
+
     it("deletes an idle chat without an abort error", async () => {
       const {agent, arrived, release} = await setup();
       release.resolve();

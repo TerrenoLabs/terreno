@@ -49,6 +49,11 @@ const harnessConversationSchema = new mongoose.Schema<
         type: [String],
       },
     },
+    closed: {
+      description:
+        "Set when the conversation's deletion starts; no turn starts or queues on it after that",
+      type: Boolean,
+    },
     compactionTaskId: {
       description:
         "Compaction task holding the conversation's single compaction slot; free once that task has ended",

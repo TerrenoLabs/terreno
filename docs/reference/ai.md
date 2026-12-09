@@ -602,7 +602,9 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   outlasted the runner's delta writes records what the runner streamed from memory), the POST
   stream and every resume send the rest as `{text}` (or the whole reply as `{replace: "text"}`)
   before `{interrupted: true}`, with the same frame ids.
-- `DELETE /gpt/histories/:id` on the harness engine first drops the chat's queued prompts (each
+- `DELETE /gpt/histories/:id` on the harness engine first closes the conversation (it sets
+  `closed`, so no turn starts or queues on it from then on, even for a prompt another request
+  already admitted) and drops the chat's queued prompts (each
   waiting prompt's stream ends with no reply), then aborts the chat's running turn and
   background tasks (as `abort` with `scope: "all"`, on any instance; nothing running is not an
   error), so the turn writes nothing more, then soft-deletes the conversation.

@@ -193,6 +193,8 @@ const startTurnRecords = async ({
       const claimed = await models.conversation.findOneAndUpdate(
         {
           _id: conversationId,
+          // A conversation whose deletion started takes no new turn, from any request.
+          closed: {$ne: true},
           status: HARNESS_CONVERSATION_STATUSES.idle,
           ...(isQueued ? {"queued.0.requestId": requestId} : {"queued.0": {$exists: false}}),
           // Fenced on the call read above: a call the previous turn committed after that read
@@ -359,6 +361,7 @@ const startAnswerRecords = async ({
       const claimed = await models.conversation.findOneAndUpdate(
         {
           _id: conversationId,
+          closed: {$ne: true},
           "pendingToolCall.toolCallId": pending.toolCallId,
           status: HARNESS_CONVERSATION_STATUSES.idle,
         },
@@ -961,11 +964,19 @@ export class HarnessConversationHandle {
         whenBusy,
       };
       const appended = await models.conversation.updateOne(
-        {_id: conversationId, "queued.requestId": {$ne: requestId}},
+        {_id: conversationId, closed: {$ne: true}, "queued.requestId": {$ne: requestId}},
         {$push: {queued: queueFirst ? {$each: [entry], $position: 0} : entry}},
         {session}
       );
       if (appended.modifiedCount === 0) {
+        if (
+          await models.conversation.exists({_id: conversationId, closed: true}).session(session)
+        ) {
+          throw harnessError({
+            detail: `Conversation ${this.id} is being deleted`,
+            kind: "notFound",
+          });
+        }
         return;
       }
       await appendEvents({
@@ -985,6 +996,9 @@ export class HarnessConversationHandle {
     });
     if (conversation.ownership?.kind === "task") {
       throw new HarnessConversationOwnedError(this.id, String(conversation.ownership.id));
+    }
+    if (conversation.closed) {
+      throw harnessError({detail: `Conversation ${this.id} is being deleted`, kind: "notFound"});
     }
     return conversation;
   }

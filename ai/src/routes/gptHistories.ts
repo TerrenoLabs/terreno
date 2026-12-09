@@ -676,8 +676,13 @@ export const addGptHistoryRoutes = (
       if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
         return;
       }
-      // Prompts queued on the chat are dropped first, so the stop below starts none of them.
-      await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {queued: []}});
+      // The chat is closed first: a prompt another request already admitted can neither start a
+      // turn nor queue from here on, and the queued ones are dropped, so the stop below starts
+      // none of them.
+      await registerHarnessConversation().updateOne(
+        {_id: conversationId},
+        {$set: {closed: true, queued: []}}
+      );
       // A turn still running (on any instance) stops before its chat is deleted, so it writes
       // nothing more for a chat the user removed; nothing running is not an error here.
       if (chat?.harness) {

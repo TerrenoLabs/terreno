@@ -1065,6 +1065,8 @@ export interface HarnessPendingToolCall {
 
 export interface HarnessConversationDocument extends mongoose.Document<mongoose.Types.ObjectId> {
   activeTurnTaskId?: mongoose.Types.ObjectId;
+  /** Set when the conversation's deletion starts: no turn starts or queues on it after that. */
+  closed?: boolean;
   /** The compaction task that holds this conversation's single compaction slot. */
   compactionTaskId?: mongoose.Types.ObjectId;
   agent: HarnessConversationAgent;

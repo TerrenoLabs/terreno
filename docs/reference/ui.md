@@ -898,7 +898,7 @@ items joined by a blank line (`"\n\n"`). The queue holds instead, with a line sa
 `lastTurnFailed`. A held queue stays held, even across the turn that answers the ask, until
 the user presses **Send**. Send then sends the queue plus any typed text as one prompt. The
 queue lives in memory only: it is cleared when `currentHistoryId` changes from one conversation
-to another, a chat is picked in the sidebar, or **New chat** is pressed. It is kept when a new
+to another, another chat is picked in the sidebar, or **New chat** is pressed. It is kept when a new
 chat gets its first id: the id goes from unset to one that is not in `histories` yet. A change
 from unset to a chat already in `histories` is the user opening that chat (for example from the
 host's own chat picker), so the queue typed in the new chat is dropped rather than sent there.

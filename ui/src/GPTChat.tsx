@@ -2069,10 +2069,12 @@ export const GPTChat = ({
   // What was queued belongs to the chat it was typed in, not the one the user opens.
   const handleSelectHistory = useCallback(
     (id: string): void => {
-      clearQueue();
+      if (id !== currentHistoryId) {
+        clearQueue();
+      }
       onSelectHistory(id);
     },
-    [clearQueue, onSelectHistory]
+    [clearQueue, currentHistoryId, onSelectHistory]
   );
 
   // When a reply ends, send everything queued during it as one prompt, unless the turn ended

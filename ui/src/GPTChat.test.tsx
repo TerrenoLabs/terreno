@@ -2473,6 +2473,18 @@ describe("GPTChat message queue", () => {
     assert.equal(onSubmit.mock.calls.length, 0);
   });
 
+  it("keeps the queue when the user picks the chat that is already open", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const onSelectHistory = mock((_id: string) => {});
+    const utils = renderWithTheme(chat({isStreaming: true, onSelectHistory, onSubmit}));
+    await send(utils, "a");
+
+    await press(utils.getByLabelText("Select chat: First chat"));
+
+    assert.deepEqual(onSelectHistory.mock.calls, [["h1"]]);
+    assert.isOk(utils.getByTestId("gpt-queue-item-0"));
+  });
+
   it("drops a new chat's queue when the host opens a listed chat from its own picker", async () => {
     const onSubmit = mock((_prompt: string) => {});
     const utils = renderWithTheme(

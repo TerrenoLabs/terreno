@@ -785,6 +785,23 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
       expect(namesOf(await source({conversationId, historyId}))).toEqual([]);
     });
 
+    it("keeps a client-side conversation tool, which has no execute, as it is", async () => {
+      const clientTool = {
+        description: "Runs on the device",
+        name: "on_device",
+        parameters: z.object({}),
+      } as unknown as AnyHarnessToolDefinition;
+      const source = sourceOf({createConversationTools: async () => [clientTool]});
+
+      const tools = await source({
+        conversationId: new mongoose.Types.ObjectId().toString(),
+        historyId: new mongoose.Types.ObjectId().toString(),
+        userId: ownerId,
+      });
+
+      expect(tools).toEqual([clientTool]);
+    });
+
     it("offers generate_image on a chat that needs a key only while this process holds it, and refuses a call whose turn brought none", async () => {
       const model = createScriptedModel({steps: []});
       const {harness} = await openProcess({model});

@@ -743,6 +743,53 @@ describe("per-request API keys on the durable engine", () => {
     expect(seenKeys).toEqual([KEY_ONE]);
   });
 
+  it("keeps the key out of a conversation tool's error", async () => {
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_fetch", toolName: "fetchReport"}),
+        textStep("It failed."),
+      ],
+    });
+    const process = await openProcess({model, ownerId: "keys-redact-conversation-tool"});
+    const createConversationTools: GptRouteOptions["createConversationTools"] = ({apiKeyOf}) =>
+      toHarnessTools({
+        fetchReport: tool({
+          description: "Fetch a report",
+          execute: async (_input, {toolCallId}): Promise<{report: string}> => {
+            throw new Error(`GET https://reports.test/?key=${await apiKeyOf(toolCallId)} failed`);
+          },
+          inputSchema: jsonSchema<Record<string, never>>({properties: {}, type: "object"}),
+        }),
+      });
+    const agent = await authAsUser(
+      buildApp({
+        harness: process.harness,
+        model,
+        routeOptions: {
+          conversationCredentials: createConversationCredentials(),
+          createConversationTools,
+        },
+      }),
+      "notAdmin"
+    );
+    const logs = spyLogs();
+    try {
+      const frames = await read(
+        agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "report"})
+      );
+
+      expect(frames.at(-1)?.data.done).toBe(true);
+      const stored = await storedText();
+      expect(stored).toContain("reports.test");
+      expect(stored).not.toContain(KEY_ONE);
+      expect(logs.text()).not.toContain(KEY_ONE);
+      expect(JSON.stringify(frames)).not.toContain(KEY_ONE);
+      expect(JSON.stringify(model.doStream.mock.calls)).not.toContain(KEY_ONE);
+    } finally {
+      logs.restore();
+    }
+  });
+
   it("echoes the send's x-request-id on its {started} frame, also on a repeat", async () => {
     const model = createScriptedModel({steps: [textStep("Hi."), textStep("Again.")]});
     const process = await openProcess({model, ownerId: "echo-request-id"});

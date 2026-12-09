@@ -14,6 +14,7 @@ import {
   type AnyHarnessToolDefinition,
   HARNESS_API_KEY_MISSING_ERROR,
   type HarnessConversationToolScope,
+  type HarnessToolApi,
 } from "../types/harness";
 import {askFilesToolModelOutput} from "./askFiles";
 import {createAskTools, resolveAskKinds, withoutReservedToolNames} from "./asks";
@@ -454,6 +455,44 @@ const withToolFiles = ({
   } as AnyHarnessToolDefinition;
 };
 
+/**
+ * A `createConversationTools` tool that can reach the turn's key through `apiKeyOf`: whatever it
+ * throws is stored on its task, its event and the model's tool result, so the turn's key is
+ * redacted from the error first, as `generate_image` does.
+ */
+const withRedactedErrors = ({
+  credentials,
+  scope,
+  tool: hostTool,
+}: {
+  credentials?: ConversationCredentials;
+  scope: HarnessConversationToolScope;
+  tool: AnyHarnessToolDefinition;
+}): AnyHarnessToolDefinition => {
+  const execute = hostTool.execute;
+  if (!execute) {
+    return hostTool;
+  }
+  return {
+    ...hostTool,
+    execute: async (args: never, api: HarnessToolApi) => {
+      try {
+        return await execute(args, api);
+      } catch (error: unknown) {
+        const apiKey = await turnKeyOf({
+          conversationId: scope.conversationId,
+          credentials,
+          turnTaskId: await turnOfCall({
+            conversationId: scope.conversationId,
+            toolCallId: api.toolCallId,
+          }),
+        });
+        throw redactCredential(error, apiKey);
+      }
+    },
+  } as AnyHarnessToolDefinition;
+};
+
 /** Route, MCP, `createConversationTools` and built-in tools, for one chat. */
 const chatTools = async ({
   credentials,
@@ -510,7 +549,7 @@ const chatTools = async ({
       historyId: scope.historyId,
       userId: scope.userId,
     })) {
-      byName.set(tool.name, tool);
+      byName.set(tool.name, withRedactedErrors({credentials, scope, tool}));
     }
   }
   // Built-in tools are part of a feature's contract, so a host tool of the same name gives way.

@@ -1829,6 +1829,63 @@ describe("useGptConversation", () => {
     expect(result.current.error).toBeUndefined();
   }, 8000);
 
+  it.each([
+    ["a detached send", true],
+    ["a send to that chat once it is open again", false],
+  ])(
+    "posts %s only after the detached send before it to the same chat",
+    async (_label, isDetached) => {
+      let openGate: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        openGate = resolve;
+      });
+      let tokenCalls = 0;
+      // The first send's token arrives late, as a slow session read would.
+      const slowFirstToken: AuthProvider = {
+        ...authProvider,
+        getToken: async () => {
+          tokenCalls += 1;
+          if (tokenCalls === 1) {
+            await gate;
+          }
+          return "tok-1";
+        },
+      };
+      responses.push(
+        fixedStream([frame({requestId: REQUEST_ID, started: true}), frame({done: true})]),
+        fixedStream([frame({requestId: REQUEST_ID, started: true}), frame({done: true})])
+      );
+      const {result} = renderHook(() =>
+        useGptConversation({
+          authProvider: slowFirstToken,
+          baseUrl: BASE_URL,
+          historyId: isDetached ? "h1" : "h9",
+        })
+      );
+
+      let sending: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        const first = result.current.sendDetached({historyId: "h9", prompt: "P1"});
+        const second = isDetached
+          ? result.current.sendDetached({historyId: "h9", prompt: "P2"})
+          : result.current.send({prompt: "P2"});
+        sending = Promise.all([first, second]);
+      });
+      await waitFor(() => expect(tokenCalls).toBeGreaterThanOrEqual(1));
+      // Give the second send time to overtake the first, as it would without ordering.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      await act(async () => {
+        openGate();
+        await sending;
+      });
+
+      expect(calls.map((call) => call.body?.prompt)).toEqual(["P1", "P2"]);
+    },
+    8000
+  );
+
   it("sendDetached rejects with the status and body of a refused send", async () => {
     responses.push(jsonResponse(403, {title: "Not authorized to access this history"}));
     const {result} = renderConversation();

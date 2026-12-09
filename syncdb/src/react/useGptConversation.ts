@@ -666,6 +666,28 @@ export const useGptConversation = (
   const submittedRef = useRef<SubmittedAnswer | undefined>(undefined);
   // Sends still going out or retrying, each bound to the user who sent it.
   const boundSendsRef = useRef<Set<BoundSend>>(new Set());
+  // Per chat, the send to it that is still going out (from the screen or detached), so the next
+  // send to that chat is posted after it and the server receives them in order.
+  const chatIssuedRef = useRef<Map<string, Promise<void>>>(new Map());
+
+  /** Queues a send to `historyId` behind the one before it; returns when that one went out. */
+  const queueOnChat = useCallback(
+    (historyId: string | undefined, issued: Promise<void>): Promise<void> | undefined => {
+      if (!historyId) {
+        return undefined;
+      }
+      const queue = chatIssuedRef.current;
+      const previous = queue.get(historyId);
+      queue.set(historyId, issued);
+      void issued.then(() => {
+        if (queue.get(historyId) === issued) {
+          queue.delete(historyId);
+        }
+      });
+      return previous;
+    },
+    []
+  );
 
   const currentUserId = useCallback(
     (): Promise<string | null> =>
@@ -981,11 +1003,14 @@ export const useGptConversation = (
    */
   const run = useCallback(
     async ({
+      chatId,
       isNewChat = false,
       start,
       startedWithPost,
       submission,
     }: {
+      /** The chat a send posts to, so it follows a detached send to that chat still going out. */
+      chatId?: string;
       isNewChat?: boolean;
       start: (signal: AbortSignal, onIssued: () => void) => Promise<Response>;
       startedWithPost: boolean;
@@ -1029,10 +1054,12 @@ export const useGptConversation = (
         const issued = new Promise<void>((resolve) => {
           markIssued = resolve;
         });
+        const previousOnChat = queueOnChat(chatId, issued);
         const starting = (async (): Promise<Response> => {
           // A request sent while the one before it is still going out follows it, so the server
           // receives them in the order the user sent them.
           await previousIssued;
+          await previousOnChat;
           return start(controller.signal, markIssued);
         })();
         const pending = {answered: starting.then(noop, noop), issued};
@@ -1235,7 +1262,7 @@ export const useGptConversation = (
         }
       }
     },
-    [baseUrl, buildHeaders, consume, releasePrevious, showSavedReply]
+    [baseUrl, buildHeaders, consume, queueOnChat, releasePrevious, showSavedReply]
   );
 
   /**
@@ -1300,6 +1327,7 @@ export const useGptConversation = (
       });
       const submission = binding ?? freezeSubmission();
       await run({
+        chatId: historyIdRef.current,
         isNewChat,
         start: postPrompt(body, submission),
         startedWithPost: true,
@@ -1317,10 +1345,18 @@ export const useGptConversation = (
       prompt,
     }: GptConversationDetachedSendInput): Promise<void> => {
       const submission = binding ?? freezeSubmission();
+      const chatId = target ?? generateObjectId();
       const request = postPrompt(
-        {historyId: target ?? generateObjectId(), prompt, ...(attachments ? {attachments} : {})},
+        {historyId: chatId, prompt, ...(attachments ? {attachments} : {})},
         submission
       );
+      // Posted only after the send before it to the same chat has gone out, so the server
+      // receives the prompts of a chat the user left in the order they were sent.
+      let markIssued: () => void = noop;
+      const issued = new Promise<void>((resolve) => {
+        markIssued = resolve;
+      });
+      const previousOnChat = queueOnChat(chatId, issued);
       // Not tied to this chat's stream: a chat switch or Send now here does not cancel it. A
       // change of signed-in user does.
       const controller = new AbortController();
@@ -1330,10 +1366,11 @@ export const useGptConversation = (
         boundSendsRef.current.add(bound);
       }
       try {
+        await previousOnChat;
         for (let attempt = 0; ; attempt += 1) {
           let response: Response;
           try {
-            response = await request(controller.signal, noop);
+            response = await request(controller.signal, markIssued);
           } catch (sendError) {
             // Cut before any response: send it again; the request id keeps it to one prompt.
             if (attempt + 1 >= MAX_RECONNECTS || sendError instanceof NoRetryError) {
@@ -1362,12 +1399,14 @@ export const useGptConversation = (
           await sleep(BACKOFF_SECONDS[attempt] * 1000, controller.signal);
         }
       } finally {
+        // A send that failed before it went out must not hold the chat's next send.
+        markIssued();
         if (bound) {
           boundSendsRef.current.delete(bound);
         }
       }
     },
-    [freezeSubmission, postPrompt]
+    [freezeSubmission, postPrompt, queueOnChat]
   );
 
   const answerAsk = useCallback(
@@ -1376,6 +1415,7 @@ export const useGptConversation = (
       submittedRef.current = {answer, toolCallId};
       const submission = freezeSubmission();
       await run({
+        chatId: historyIdRef.current,
         start: postPrompt({askResponse: response, historyId: historyIdRef.current}, submission),
         startedWithPost: true,
         submission,

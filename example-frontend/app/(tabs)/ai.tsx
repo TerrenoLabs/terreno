@@ -733,8 +733,8 @@ const AiScreen: React.FC = () => {
             console.info("Prompt dropped: its chat or account is no longer open.");
             return;
           }
-          // The server saves and answers it in that chat; nothing of it reaches this one. It
-          // waits for that chat's turn to start, so prompts sent here need not wait for it.
+          // The server saves and answers it in that chat; nothing of it reaches this one. The
+          // hook posts sends to one chat in order, so prompts sent here need not wait for it.
           markHandedOff();
           try {
             await sendDetachedConversation({

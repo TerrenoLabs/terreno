@@ -401,7 +401,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         )
         .withQueryParameter(
           "lastEventId",
-          {type: "number"},
+          {type: "string"},
           {
             description:
               "Harness engine: resume after this frame id (`seq`, or `seq.k` for the k-th later frame of one event). The Last-Event-ID header wins.",

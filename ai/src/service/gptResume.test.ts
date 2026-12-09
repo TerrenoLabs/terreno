@@ -8,7 +8,13 @@ import {
   setDefaultTimeout,
   spyOn,
 } from "bun:test";
-import {logger, SyncApp, TerrenoApp} from "@terreno/api";
+import {
+  configureOpenApiValidator,
+  logger,
+  resetOpenApiValidatorConfig,
+  SyncApp,
+  TerrenoApp,
+} from "@terreno/api";
 import {expectAPIError} from "@terreno/test";
 import type {LanguageModel} from "ai";
 import type express from "express";
@@ -845,6 +851,35 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       expect(rest.map((frame) => frame.data)).toEqual(
         whole.slice(index + 1).map((frame) => frame.data)
       );
+    }
+  });
+
+  it("declares the lastEventId cursor as a string and resumes from it verbatim under request validation", async () => {
+    configureOpenApiValidator();
+    try {
+      const {base, historyId, owner, turn} = await seedToolTurn();
+      const spec = await owner.get("/openapi.json").expect(200);
+      const parameters = spec.body.paths["/gpt/histories/{id}/stream"].get.parameters as Array<{
+        name: string;
+        schema: {type: string};
+      }>;
+      expect(parameters.find((parameter) => parameter.name === "lastEventId")?.schema.type).toBe(
+        "string"
+      );
+
+      const rest = (
+        await read(
+          owner.get(`/gpt/histories/${historyId}/stream?streamId=${turn}&lastEventId=${base + 3}.1`)
+        )
+      ).frames.slice(1);
+
+      expect(rest.map((frame) => frame.id)).toEqual([
+        `${base + 4}`,
+        `${base + 5}`,
+        `${base + 5}.1`,
+      ]);
+    } finally {
+      resetOpenApiValidatorConfig();
     }
   });
 

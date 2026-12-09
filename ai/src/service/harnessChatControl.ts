@@ -284,7 +284,18 @@ export const finalizeInterruptedTurn = async ({
       } else if (isCommittedCutOff && committedRowIndex >= 0) {
         set[`prompts.${committedRowIndex}.status`] = "interrupted";
       }
-      for (const call of openCalls) {
+      // Read again inside the transaction: another call (or a retry of this one) may have saved
+      // a cancelled result since the read above, and a second one must not be added.
+      const current = await GptHistory.findById(historyId)
+        .select({prompts: 1})
+        .session(session)
+        .lean();
+      const answeredNow = new Set(
+        (current?.prompts ?? [])
+          .filter((row) => row.type === "tool-result")
+          .map((row) => row.toolCallId)
+      );
+      for (const call of openCalls.filter((open) => !answeredNow.has(open.toolCallId))) {
         push.push({
           result: INTERRUPTED_TOOL_RESULT,
           text: `Tool result: ${call.toolName}`,

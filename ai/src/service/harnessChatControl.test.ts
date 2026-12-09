@@ -1519,6 +1519,33 @@ describe("harnessChatControl helpers", () => {
     expect(results.map((row) => row.toolCallId)).toEqual(["call_open"]);
   });
 
+  it("saves one cancelled result for an open tool call when calls race to finalize the turn", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const turnTaskId = String(new mongoose.Types.ObjectId());
+    await ConversationModel.collection.insertOne({_id: conversationId, seq: 1});
+    const history = await GptHistory.create({
+      prompts: [{text: "go", type: "user"}],
+      userId: new mongoose.Types.ObjectId(),
+    });
+    await MessageModel.create({
+      conversationId,
+      parts: [{input: {}, toolCallId: "call_open", toolName: "openTool", type: "tool-call"}],
+      role: "assistant",
+      seq: 1,
+      turnTaskId,
+    });
+
+    await Promise.all(
+      [1, 2, 3].map(() =>
+        finalizeInterruptedTurn({conversationId, historyId: history._id, turnTaskId})
+      )
+    );
+
+    const stored = await GptHistory.findById(history._id);
+    const results = (stored?.prompts ?? []).filter((row) => row.type === "tool-result");
+    expect(results.map((row) => row.toolCallId)).toEqual(["call_open"]);
+  });
+
   it("clears a pending ask the conversation does not wait on, and keeps the one it does", async () => {
     const pendingAsk = (toolCallId: string): Record<string, unknown> => ({
       created: new Date(),

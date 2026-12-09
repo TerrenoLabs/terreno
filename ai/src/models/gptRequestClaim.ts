@@ -20,7 +20,7 @@ const gptRequestClaimSchema = new mongoose.Schema<GptRequestClaimDocument, GptRe
       type: String,
     },
   },
-  {strict: "throw"}
+  {strict: "throw", toJSON: {virtuals: true}, toObject: {virtuals: true}}
 );
 
 gptRequestClaimSchema.index({key: 1}, {unique: true});

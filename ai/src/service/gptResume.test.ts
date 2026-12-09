@@ -1,5 +1,14 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
-import {SyncApp, TerrenoApp} from "@terreno/api";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
+import {logger, SyncApp, TerrenoApp} from "@terreno/api";
 import {expectAPIError} from "@terreno/test";
 import type {LanguageModel} from "ai";
 import type express from "express";
@@ -11,6 +20,7 @@ import {registerHarnessConversation} from "../harness/models/harnessConversation
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
@@ -40,6 +50,7 @@ import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
+import {RESUME_FAILED_ERROR} from "./gptResume";
 import {CHAT_VIEW_HEADER} from "./gptViewState";
 
 setDefaultTimeout(30_000);
@@ -234,11 +245,13 @@ const openHarness = async ({
 };
 
 const buildApp = ({
+  fileStorageService,
   harness,
   model,
   tools,
   uiBlocks,
 }: {
+  fileStorageService?: GptRouteOptions["fileStorageService"];
   harness: Harness;
   model: ScriptedModel;
   tools?: GptRouteOptions["tools"];
@@ -252,6 +265,7 @@ const buildApp = ({
         openApiOptions: options,
         streamResumeFirstTurnWaitMs: 300,
         streamResumePollIntervalMs: 20,
+        ...(fileStorageService ? {fileStorageService} : {}),
         ...(tools ? {tools} : {}),
         ...(uiBlocks ? {uiBlocks: true} : {}),
       } as GptRouteOptions;
@@ -682,6 +696,124 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     });
     expect((resumed.frames[4].data.toolResult as {result: string}).result).toBe("Tool call failed");
     expect(resumed.frames[5].data.error).toBe("boom");
+  });
+
+  describe("when signing a stored image fails", () => {
+    const MARKER = "bucket-PHI-9931";
+    const GCS_KEY = "uploads/resume-failure.png";
+
+    const seedStoredImageTurn = async (): Promise<{
+      base: number;
+      errors: unknown[][];
+      historyId: string;
+      owner: Awaited<ReturnType<typeof authAsUser>>;
+      turn: string;
+    }> => {
+      const hold = gate();
+      hold.release();
+      const model = gatedModel({deltasBeforeHold: 0, hold});
+      const harness = await openHarness({model});
+      const fileStorageService = {
+        getSignedUrl: async (): Promise<string> => {
+          throw new Error(`storage denied for ${MARKER}`);
+        },
+      } as unknown as GptRouteOptions["fileStorageService"];
+      const app = buildApp({fileStorageService, harness, model});
+      const owner = await authAsUser(app, "notAdmin");
+      const whole = await read(startPrompt(owner, "hi"));
+      const historyId = historyIdOf(whole.frames);
+      const history = await GptHistory.findById(historyId);
+      const conversationId = history?.get("conversationId") as mongoose.Types.ObjectId;
+      await FileAttachment.deleteMany({gcsKey: GCS_KEY});
+      await FileAttachment.create({
+        filename: "resume-failure.png",
+        gcsKey: GCS_KEY,
+        mimeType: "image/png",
+        size: 1,
+        url: "https://storage.test/resume-failure.png",
+        userId: history?.get("userId"),
+      });
+      const events = registerHarnessEvent();
+      const [last] = await events.find({streamId: conversationId}).sort({seq: -1}).limit(1).lean();
+      const turnTaskId = new mongoose.Types.ObjectId();
+      const turn = String(turnTaskId);
+      const rows = [
+        {payload: {turnTaskId: turn}, type: HARNESS_EVENT_TYPES.turnStarted},
+        {
+          payload: {
+            outcome: {
+              result: {
+                value: {
+                  storedImage: {gcsKey: GCS_KEY, mimeType: "image/png", url: "https://x.test/i"},
+                },
+              },
+              status: "completed",
+            },
+            toolCallId: "c1",
+            toolName: "generate_image",
+            turnTaskId: turn,
+          },
+          type: HARNESS_EVENT_TYPES.toolFinished,
+        },
+        {payload: {status: "completed", turnTaskId: turn}, type: HARNESS_EVENT_TYPES.turnFinished},
+      ];
+      await events.insertMany(
+        rows.map((row, index) => ({
+          ...row,
+          created: new Date(),
+          seq: last.seq + 1 + index,
+          streamId: conversationId,
+          taskId: turnTaskId,
+          taskPath: [],
+        }))
+      );
+      const errors: unknown[][] = [];
+      const errorSpy = spyOn(logger, "error").mockImplementation(((...args: unknown[]) => {
+        errors.push(args);
+      }) as never);
+      spies.push(errorSpy);
+      return {base: last.seq, errors, historyId, owner, turn};
+    };
+
+    const spies: Array<{mockRestore: () => void}> = [];
+    afterEach(async () => {
+      for (const spy of spies.splice(0)) {
+        spy.mockRestore();
+      }
+      await FileAttachment.deleteMany({gcsKey: GCS_KEY});
+    });
+
+    const expectGenericFailure = (frames: Frame[], errors: unknown[][]): void => {
+      const keys = frames.map((frame) => Object.keys(frame.data)[0]);
+      expect(keys.slice(-2)).toEqual(["error", "done"]);
+      const failure = frames.at(-2)?.data as {error: string; errorRef: string};
+      expect(failure.error).toBe(RESUME_FAILED_ERROR);
+      expect(JSON.stringify(frames)).not.toContain(MARKER);
+      const logged = errors.filter(([message]) => message === "Error resuming harness stream");
+      expect(logged).toHaveLength(1);
+      expect(logged[0][1]).toEqual({errorName: "Error", errorRef: failure.errorRef});
+      expect(JSON.stringify(errors)).not.toContain(MARKER);
+    };
+
+    it("sends a generic error and done, never the storage error, when the first replay fails", async () => {
+      const {errors, historyId, owner, turn} = await seedStoredImageTurn();
+
+      const resumed = await read(owner.get(`/gpt/histories/${historyId}/stream?streamId=${turn}`));
+
+      expectGenericFailure(resumed.frames, errors);
+    });
+
+    it("sends a generic error and done, never the storage error, when a live event fails", async () => {
+      const {base, errors, historyId, owner, turn} = await seedStoredImageTurn();
+
+      const resumed = await read(
+        owner
+          .get(`/gpt/histories/${historyId}/stream?streamId=${turn}`)
+          .set("Last-Event-ID", String(base))
+      );
+
+      expectGenericFailure(resumed.frames, errors);
+    });
   });
 
   it("addresses each frame of a multi-frame event, so a cut between two of them resumes exactly", async () => {

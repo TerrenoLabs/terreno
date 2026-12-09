@@ -1,3 +1,5 @@
+import {randomUUID} from "node:crypto";
+
 import {logger} from "@terreno/api";
 import type express from "express";
 import {DateTime, Duration} from "luxon";
@@ -22,6 +24,9 @@ import {
   type TurnFrameState,
   turnTaskIdOfEvent,
 } from "./harnessTurnFrames";
+
+/** The `{error}` code a resume stream sends when reading or signing its frames fails. */
+export const RESUME_FAILED_ERROR = "resume-failed";
 
 const FIRST_TURN_WAIT = Duration.fromObject({seconds: 10});
 const EVENT_PAGE_SIZE = 200;
@@ -192,214 +197,215 @@ export const streamHarnessResume = async ({
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
-  // Frames of one event are numbered as the POST stream numbers them, so ids match across both.
-  const frameIds = createFrameIds();
-  const write = (frame: object, seq?: number): void => {
-    writeFrame(res, frame, seq === undefined ? undefined : frameIds(seq).id);
-  };
-  // A view client learns the history id and the reply so far from the first `{view}` frame.
-  const tracker = isView
-    ? createViewTracker({
-        conversationId,
-        fileStorageService: options.fileStorageService,
-        historyId,
-        write: (frame, meta) => write(frame, meta?.id),
-      })
-    : undefined;
-  if (!tracker) {
-    writeFrame(res, {
-      historyId: historyIdText,
-      resumed: true,
-      ...(turnTaskId ? {streamId: turnTaskId} : {}),
-    });
-  }
-  if (!turnTaskId) {
-    await tracker?.send();
-    writeFrame(res, {done: true, historyId: historyIdText});
-    res.end();
-    return;
-  }
-  const followed = turnTaskId;
-
-  const events = registerHarnessEvent();
-  let cursor: number;
-  let state: TurnFrameState;
-
-  /** Everything the stream sends for one event, in order: frames, the view's turn end, `done`. */
-  const outgoingOf = async (event: {
-    payload?: unknown;
-    seq: number;
-    type: string;
-  }): Promise<{isLast: boolean; items: OutgoingItem[]}> => {
-    const payload = (event.payload ?? {}) as TurnEventPayload;
-    const frames = await signFrames({
-      fileStorageService: options.fileStorageService,
-      frames: framesOfEvent({event: event as never, state}),
-      ownerId,
-    });
-    const items: OutgoingItem[] = frames.map((frame) => ({frame}));
-    if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {
-      return {isLast: false, items};
+  let waiter: Awaited<ReturnType<typeof createEventWaiter>> | undefined;
+  try {
+    // Frames of one event are numbered as the POST stream numbers them, so ids match across both.
+    const frameIds = createFrameIds();
+    const write = (frame: object, seq?: number): void => {
+      writeFrame(res, frame, seq === undefined ? undefined : frameIds(seq).id);
+    };
+    // A view client learns the history id and the reply so far from the first `{view}` frame.
+    const tracker = isView
+      ? createViewTracker({
+          conversationId,
+          fileStorageService: options.fileStorageService,
+          historyId,
+          write: (frame, meta) => write(frame, meta?.id),
+        })
+      : undefined;
+    if (!tracker) {
+      writeFrame(res, {
+        historyId: historyIdText,
+        resumed: true,
+        ...(turnTaskId ? {streamId: turnTaskId} : {}),
+      });
     }
-    if (payload.status === "aborted") {
+    if (!turnTaskId) {
+      await tracker?.send();
+      writeFrame(res, {done: true, historyId: historyIdText});
+      res.end();
+      return;
+    }
+    const followed = turnTaskId;
+
+    const events = registerHarnessEvent();
+    let cursor: number;
+    let state: TurnFrameState;
+
+    /** Everything the stream sends for one event, in order: frames, the view's turn end, `done`. */
+    const outgoingOf = async (event: {
+      payload?: unknown;
+      seq: number;
+      type: string;
+    }): Promise<{isLast: boolean; items: OutgoingItem[]}> => {
+      const payload = (event.payload ?? {}) as TurnEventPayload;
+      const frames = await signFrames({
+        fileStorageService: options.fileStorageService,
+        frames: framesOfEvent({event: event as never, state}),
+        ownerId,
+      });
+      const items: OutgoingItem[] = frames.map((frame) => ({frame}));
+      if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {
+        return {isLast: false, items};
+      }
+      if (payload.status === "aborted") {
+        items.push(
+          {frame: {interrupted: true}},
+          {turnEnd: {}},
+          {frame: {done: true, historyId: historyIdText}}
+        );
+        return {isLast: true, items};
+      }
+      const finished = await finishedTurnFrames({
+        conversationId,
+        historyId,
+        isHoldingText,
+        options,
+        payload,
+        sentText: state.sentText,
+        turnTaskId: followed,
+      });
+      const {pendingAsk, title} = finished;
       items.push(
-        {frame: {interrupted: true}},
-        {turnEnd: {}},
-        {frame: {done: true, historyId: historyIdText}}
+        ...finished.frames.map((frame) => ({frame})),
+        {turnEnd: pendingAsk ? {pendingAsk: {toolCallId: pendingAsk.toolCallId}} : {}},
+        {
+          frame: {
+            done: true,
+            historyId: historyIdText,
+            ...(pendingAsk ? {pendingAsk: {toolCallId: pendingAsk.toolCallId}} : {}),
+            ...(title ? {title} : {}),
+          },
+        }
       );
       return {isLast: true, items};
-    }
-    const finished = await finishedTurnFrames({
-      conversationId,
-      historyId,
-      isHoldingText,
-      options,
-      payload,
-      sentText: state.sentText,
-      turnTaskId: followed,
-    });
-    const {pendingAsk, title} = finished;
-    items.push(
-      ...finished.frames.map((frame) => ({frame})),
-      {turnEnd: pendingAsk ? {pendingAsk: {toolCallId: pendingAsk.toolCallId}} : {}},
-      {
-        frame: {
-          done: true,
-          historyId: historyIdText,
-          ...(pendingAsk ? {pendingAsk: {toolCallId: pendingAsk.toolCallId}} : {}),
-          ...(title ? {title} : {}),
-        },
-      }
-    );
-    return {isLast: true, items};
-  };
+    };
 
-  /** Sends one event's items under its seq, updating the view as they go. */
-  const deliver = async (items: OutgoingItem[], seq: number): Promise<void> => {
-    for (const item of items) {
-      if ("turnEnd" in item) {
-        await tracker?.sendTurnEnd({id: seq, ...item.turnEnd});
-        continue;
-      }
-      tracker?.apply(item.frame);
-      write(item.frame, seq);
-    }
-  };
-
-  if (lastEventId !== undefined) {
-    // The client has every frame before its cursor's event, and the first `index + 1` frames of
-    // that event; a view client gets them folded into its view.
-    const known = await replayTurn({
-      conversationId,
-      isHoldingText,
-      maxSeq: lastEventId.seq - 1,
-      turnTaskId: followed,
-    });
-    cursor = lastEventId.seq - 1;
-    state = known.state;
-    tracker?.markBusy();
-    for (const {frame} of known.frames) {
-      tracker?.apply(frame);
-    }
-    const [cutEvent] = await events
-      .find({seq: lastEventId.seq, streamId: conversationId})
-      .limit(1)
-      .lean();
-    const isCutInTurn =
-      cutEvent !== undefined &&
-      turnTaskIdOfEvent((cutEvent.payload ?? {}) as TurnEventPayload) === followed;
-    if (!isCutInTurn) {
-      cursor = lastEventId.seq;
-      await tracker?.send();
-    } else {
-      cursor = cutEvent.seq;
-      const {isLast, items} = await outgoingOf(cutEvent);
-      // The view's turn end is a frame only for a view client.
-      const sendable = items.filter((item) => tracker || !("turnEnd" in item));
-      const seenCount = Math.min(lastEventId.index + 1, sendable.length);
-      // The items the client has are folded into the view it is sent, and keep their ids.
-      let turnEnd: {pendingAsk?: {toolCallId: string}} | undefined;
-      let lastSeenId: string | undefined;
-      for (const item of sendable.slice(0, seenCount)) {
-        lastSeenId = frameIds(cutEvent.seq).id;
+    /** Sends one event's items under its seq, updating the view as they go. */
+    const deliver = async (items: OutgoingItem[], seq: number): Promise<void> => {
+      for (const item of items) {
         if ("turnEnd" in item) {
-          turnEnd = item.turnEnd;
-        } else {
-          tracker?.apply(item.frame);
+          await tracker?.sendTurnEnd({id: seq, ...item.turnEnd});
+          continue;
         }
+        tracker?.apply(item.frame);
+        write(item.frame, seq);
       }
-      if (tracker) {
-        await (turnEnd ? tracker.sendTurnEnd(turnEnd) : tracker.send());
-      }
-      const rest = sendable.slice(seenCount);
-      await deliver(rest, cutEvent.seq);
-      const last = sendable.at(-1);
-      if (isLast && rest.length === 0 && last && "frame" in last) {
-        // The client had the whole turn, `done` included: end this stream the same way.
-        writeFrame(res, last.frame, lastSeenId);
-      }
-      if (isLast) {
-        res.end();
-        return;
-      }
-    }
-  } else {
-    const [finished] = await events
-      .find({
-        "payload.turnTaskId": turnTaskId,
-        streamId: conversationId,
-        type: HARNESS_EVENT_TYPES.turnFinished,
-      })
-      .sort({seq: -1})
-      .limit(1)
-      .lean();
-    const known = await replayTurn({
-      conversationId,
-      isHoldingText,
-      maxSeq: finished ? finished.seq - 1 : undefined,
-      turnTaskId: followed,
-    });
-    // A finished turn's stream ends as the original did, with its `turnFinished` event's frames
-    // computed from the text replayed before it, exactly as a cursor resume computes them: so a
-    // terminal frame id names the same frame on every resume. When the deltas expired, those
-    // frames carry the whole reply the turn finalized.
-    cursor = finished ? finished.seq - 1 : known.seq;
-    state = known.state;
-    if (tracker) {
-      // The first view carries the turn so far (text, tool calls, results), so nothing replays it.
-      const finishedReply =
-        finished && !isHoldingText
-          ? (chatFinalizedOf((finished.payload ?? {}) as TurnEventPayload)?.shown ??
-            (await replyTextOf({conversationId, turnTaskId: followed})))
-          : undefined;
-      if (!finished) {
-        tracker.markBusy();
-        for (const {frame} of known.frames) {
-          tracker.apply(frame);
-        }
-      }
-      state = {...state, sentText: finishedReply ?? state.sentText};
-      await tracker.send();
-    } else if (!isHoldingText && offset > 0) {
-      // The client can have loaded a stale placeholder before reconnecting: the reply so far
-      // replaces it, and the terminal frames finish it as they finish any resume.
-      writeFrame(res, {replace: true, text: known.state.sentText});
-    } else {
-      // A client joining without a cursor gets the turn so far: its text, tool calls, results and media,
-      // with each run of text in one frame.
-      for (const {frame, seq} of coalesceText(known.frames)) {
-        const [signed] = await signFrames({
-          fileStorageService: options.fileStorageService,
-          frames: [frame],
-          ownerId,
-        });
-        write(signed, seq);
-      }
-    }
-  }
+    };
 
-  const waiter = await createEventWaiter(conversationId);
-  try {
+    if (lastEventId !== undefined) {
+      // The client has every frame before its cursor's event, and the first `index + 1` frames of
+      // that event; a view client gets them folded into its view.
+      const known = await replayTurn({
+        conversationId,
+        isHoldingText,
+        maxSeq: lastEventId.seq - 1,
+        turnTaskId: followed,
+      });
+      cursor = lastEventId.seq - 1;
+      state = known.state;
+      tracker?.markBusy();
+      for (const {frame} of known.frames) {
+        tracker?.apply(frame);
+      }
+      const [cutEvent] = await events
+        .find({seq: lastEventId.seq, streamId: conversationId})
+        .limit(1)
+        .lean();
+      const isCutInTurn =
+        cutEvent !== undefined &&
+        turnTaskIdOfEvent((cutEvent.payload ?? {}) as TurnEventPayload) === followed;
+      if (!isCutInTurn) {
+        cursor = lastEventId.seq;
+        await tracker?.send();
+      } else {
+        cursor = cutEvent.seq;
+        const {isLast, items} = await outgoingOf(cutEvent);
+        // The view's turn end is a frame only for a view client.
+        const sendable = items.filter((item) => tracker || !("turnEnd" in item));
+        const seenCount = Math.min(lastEventId.index + 1, sendable.length);
+        // The items the client has are folded into the view it is sent, and keep their ids.
+        let turnEnd: {pendingAsk?: {toolCallId: string}} | undefined;
+        let lastSeenId: string | undefined;
+        for (const item of sendable.slice(0, seenCount)) {
+          lastSeenId = frameIds(cutEvent.seq).id;
+          if ("turnEnd" in item) {
+            turnEnd = item.turnEnd;
+          } else {
+            tracker?.apply(item.frame);
+          }
+        }
+        if (tracker) {
+          await (turnEnd ? tracker.sendTurnEnd(turnEnd) : tracker.send());
+        }
+        const rest = sendable.slice(seenCount);
+        await deliver(rest, cutEvent.seq);
+        const last = sendable.at(-1);
+        if (isLast && rest.length === 0 && last && "frame" in last) {
+          // The client had the whole turn, `done` included: end this stream the same way.
+          writeFrame(res, last.frame, lastSeenId);
+        }
+        if (isLast) {
+          res.end();
+          return;
+        }
+      }
+    } else {
+      const [finished] = await events
+        .find({
+          "payload.turnTaskId": turnTaskId,
+          streamId: conversationId,
+          type: HARNESS_EVENT_TYPES.turnFinished,
+        })
+        .sort({seq: -1})
+        .limit(1)
+        .lean();
+      const known = await replayTurn({
+        conversationId,
+        isHoldingText,
+        maxSeq: finished ? finished.seq - 1 : undefined,
+        turnTaskId: followed,
+      });
+      // A finished turn's stream ends as the original did, with its `turnFinished` event's frames
+      // computed from the text replayed before it, exactly as a cursor resume computes them: so a
+      // terminal frame id names the same frame on every resume. When the deltas expired, those
+      // frames carry the whole reply the turn finalized.
+      cursor = finished ? finished.seq - 1 : known.seq;
+      state = known.state;
+      if (tracker) {
+        // The first view carries the turn so far (text, tool calls, results), so nothing replays it.
+        const finishedReply =
+          finished && !isHoldingText
+            ? (chatFinalizedOf((finished.payload ?? {}) as TurnEventPayload)?.shown ??
+              (await replyTextOf({conversationId, turnTaskId: followed})))
+            : undefined;
+        if (!finished) {
+          tracker.markBusy();
+          for (const {frame} of known.frames) {
+            tracker.apply(frame);
+          }
+        }
+        state = {...state, sentText: finishedReply ?? state.sentText};
+        await tracker.send();
+      } else if (!isHoldingText && offset > 0) {
+        // The client can have loaded a stale placeholder before reconnecting: the reply so far
+        // replaces it, and the terminal frames finish it as they finish any resume.
+        writeFrame(res, {replace: true, text: known.state.sentText});
+      } else {
+        // A client joining without a cursor gets the turn so far: its text, tool calls, results and media,
+        // with each run of text in one frame.
+        for (const {frame, seq} of coalesceText(known.frames)) {
+          const [signed] = await signFrames({
+            fileStorageService: options.fileStorageService,
+            frames: [frame],
+            ownerId,
+          });
+          write(signed, seq);
+        }
+      }
+    }
+
+    waiter = await createEventWaiter(conversationId);
     while (!isClosed()) {
       const page = await events
         .find({seq: {$gt: cursor}, streamId: conversationId})
@@ -424,12 +430,17 @@ export const streamHarnessResume = async ({
       }
     }
   } catch (error: unknown) {
+    // Storage and database errors can carry provider diagnostics or file names: the log gets
+    // the error's name and an opaque reference, and the client gets a stable code.
+    const errorRef = randomUUID();
     logger.error("Error resuming harness stream", {
-      error: error instanceof Error ? error.message : String(error),
+      errorName: error instanceof Error ? error.name : typeof error,
+      errorRef,
     });
-    writeFrame(res, {error: error instanceof Error ? error.message : "Unknown error"});
+    writeFrame(res, {error: RESUME_FAILED_ERROR, errorRef});
+    writeFrame(res, {done: true, historyId: historyIdText});
   } finally {
-    waiter.close();
+    waiter?.close();
   }
   res.end();
 };

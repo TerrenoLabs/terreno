@@ -1,6 +1,7 @@
-import {describe, expect, it} from "bun:test";
+import {beforeEach, describe, expect, it} from "bun:test";
 import mongoose from "mongoose";
 
+import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions} from "../types";
 import {framesOfEvent, signFrames} from "./harnessTurnFrames";
 import {storedFileOf, storeToolFileData, withoutStoredFile} from "./toolFiles";
@@ -36,7 +37,37 @@ const fakeStorage = (): {
   };
 };
 
+/** Records `gcsKey` as an upload of `userId`, as `FileStorageService.upload` does. */
+const recordUpload = async (gcsKey: string, userId: mongoose.Types.ObjectId): Promise<void> => {
+  await FileAttachment.create({
+    filename: gcsKey.split("/").at(-1) ?? "file",
+    gcsKey,
+    mimeType: "application/octet-stream",
+    size: 1,
+    url: `https://storage.test/${gcsKey}`,
+    userId,
+  });
+};
+
+const toolFinished = (value: unknown) =>
+  framesOfEvent({
+    event: {
+      payload: {
+        outcome: {result: {value}, status: "completed"},
+        toolCallId: "call_remote",
+        toolName: "remoteTool",
+      },
+      seq: 4,
+      type: "tool.finished",
+    },
+    state: {isHoldingText: false, sentText: ""},
+  });
+
 describe("tool files", () => {
+  beforeEach(async () => {
+    await FileAttachment.deleteMany({});
+  });
+
   it("passes a result without fileData through unchanged", async () => {
     const result = {rows: 2};
     expect(
@@ -86,10 +117,12 @@ describe("tool files", () => {
 
   it("sends the file before the result, with a signed URL and no storage key", async () => {
     const storage = fakeStorage();
+    const ownerId = new mongoose.Types.ObjectId();
+    await recordUpload("generated/u/report.csv", ownerId);
     const recorded = await storeToolFileData({
       fileStorageService: storage.service,
       result: {fileData: CSV_DATA_URL, filename: "report.csv", mimeType: "text/csv"},
-      userId: new mongoose.Types.ObjectId(),
+      userId: ownerId,
     });
     const frames = framesOfEvent({
       event: {
@@ -104,7 +137,7 @@ describe("tool files", () => {
       state: {isHoldingText: false, sentText: ""},
     });
 
-    expect(await signFrames({fileStorageService: storage.service, frames})).toEqual([
+    expect(await signFrames({fileStorageService: storage.service, frames, ownerId})).toEqual([
       {
         file: {
           filename: "report.csv",
@@ -120,5 +153,64 @@ describe("tool files", () => {
         },
       },
     ]);
+  });
+
+  it("never signs a storage key a tool result names when the chat's owner did not upload it", async () => {
+    const storage = fakeStorage();
+    const ownerId = new mongoose.Types.ObjectId();
+    const otherUser = new mongoose.Types.ObjectId();
+    await recordUpload("uploads/other/private.pdf", otherUser);
+    await recordUpload("generated/other/photo.png", otherUser);
+    // A remote (MCP) or host tool controls its whole result, stored-media fields included.
+    const frames = toolFinished({
+      storedFile: {
+        filename: "private.pdf",
+        gcsKey: "uploads/other/private.pdf",
+        mimeType: "application/pdf",
+        url: "https://storage.test/uploads/other/private.pdf",
+      },
+      storedImage: {
+        gcsKey: "generated/other/photo.png",
+        mimeType: "image/png",
+        url: "https://storage.test/generated/other/photo.png",
+      },
+    });
+
+    const signed = await signFrames({fileStorageService: storage.service, frames, ownerId});
+
+    expect(JSON.stringify(signed)).not.toContain("https://signed.test/");
+    expect(signed.slice(0, 2)).toEqual([
+      {image: {mimeType: "image/png", url: "https://storage.test/generated/other/photo.png"}},
+      {
+        file: {
+          filename: "private.pdf",
+          mimeType: "application/pdf",
+          url: "https://storage.test/uploads/other/private.pdf",
+        },
+      },
+    ]);
+  });
+
+  it("signs nothing for a chat without an owner", async () => {
+    const storage = fakeStorage();
+    await recordUpload("generated/u/report.csv", new mongoose.Types.ObjectId());
+    const frames = toolFinished({
+      storedFile: {
+        filename: "report.csv",
+        gcsKey: "generated/u/report.csv",
+        mimeType: "text/csv",
+        url: "https://storage.test/report",
+      },
+    });
+
+    const [file] = await signFrames({
+      fileStorageService: storage.service,
+      frames,
+      ownerId: undefined,
+    });
+
+    expect(file).toEqual({
+      file: {filename: "report.csv", mimeType: "text/csv", url: "https://storage.test/report"},
+    });
   });
 });

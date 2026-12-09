@@ -407,10 +407,11 @@ const withToolFiles = ({
   const userId = scope.userId ? new mongoose.Types.ObjectId(scope.userId) : undefined;
   return {
     ...harnessTool,
+    // Only this wrapper records stored media; a result that names its own is not trusted.
     execute: async (args: never, api) =>
       storeToolFileData({
         fileStorageService: options.fileStorageService,
-        result: await execute(args, api),
+        result: withoutStoredFile(withoutStoredImage(await execute(args, api))),
         userId,
       }),
     toModelOutput: (result: unknown) => ({

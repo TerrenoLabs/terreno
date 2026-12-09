@@ -10,7 +10,7 @@ import {
   HARNESS_MESSAGE_ROLES,
   type HarnessMessagePart,
 } from "../types/harness";
-import type {ChatTurnEvent} from "./chatTurn";
+import {type ChatTurnEvent, ownedUploadKeys} from "./chatTurn";
 import {storedImageOf, withoutStoredImage} from "./generateImageTool";
 import {storedFileOf, withoutStoredFile} from "./toolFiles";
 
@@ -162,45 +162,55 @@ export const framesOfEvent = ({
 };
 
 /**
- * Frames ready to send: a stored image's `url` replaced by a signed URL for its `gcsKey`, which is
- * never persisted. Without storage, the stored URL is sent. Other frames pass through unchanged.
+ * Frames ready to send: a stored image's or file's `url` replaced by a signed URL for its
+ * `gcsKey`, which is never persisted. Only a key the chat's owner uploaded (a `FileAttachment`
+ * of `ownerId`) is signed, so a tool result that names another user's object never gets a URL
+ * for it; any other key, and every key without storage that signs, sends the stored URL. Other
+ * frames pass through unchanged.
  */
 export const signFrames = async ({
   fileStorageService,
   frames,
+  ownerId,
 }: {
   fileStorageService: GptRouteOptions["fileStorageService"];
   frames: ChatTurnEvent[];
-}): Promise<ChatTurnEvent[]> =>
-  Promise.all(
+  ownerId: mongoose.Types.ObjectId | undefined;
+}): Promise<ChatTurnEvent[]> => {
+  const keys = frames.flatMap((frame) => {
+    if ("file" in frame && frame.file.gcsKey !== undefined) {
+      return [frame.file.gcsKey];
+    }
+    if ("image" in frame && frame.image.gcsKey !== undefined) {
+      return [frame.image.gcsKey];
+    }
+    return [];
+  });
+  if (keys.length === 0) {
+    return frames;
+  }
+  const canSign = Boolean(fileStorageService && "getSignedUrl" in fileStorageService);
+  const owned = canSign ? await ownedUploadKeys(keys, ownerId) : new Set<string>();
+  const urlOf = async (gcsKey: string, stored: string): Promise<string> => {
+    if (!owned.has(gcsKey) || !fileStorageService || !("getSignedUrl" in fileStorageService)) {
+      return stored;
+    }
+    return fileStorageService.getSignedUrl(gcsKey);
+  };
+  return Promise.all(
     frames.map(async (frame) => {
       if ("file" in frame && frame.file.gcsKey !== undefined) {
         const {gcsKey, ...file} = frame.file;
-        return {
-          file: {
-            ...file,
-            url:
-              fileStorageService && "getSignedUrl" in fileStorageService
-                ? await fileStorageService.getSignedUrl(gcsKey)
-                : file.url,
-          },
-        };
+        return {file: {...file, url: await urlOf(gcsKey, file.url)}};
       }
       if (!("image" in frame) || frame.image.gcsKey === undefined) {
         return frame;
       }
       const {gcsKey, mimeType, url} = frame.image;
-      return {
-        image: {
-          mimeType,
-          url:
-            fileStorageService && "getSignedUrl" in fileStorageService
-              ? await fileStorageService.getSignedUrl(gcsKey)
-              : url,
-        },
-      };
+      return {image: {mimeType, url: await urlOf(gcsKey, url)}};
     })
   );
+};
 
 /** A replayed frame with the seq of the event that made it. */
 export interface ReplayedFrame {

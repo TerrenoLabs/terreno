@@ -33,6 +33,8 @@ interface ResumeParams {
   /** Characters of the in-progress reply the client already shows. */
   offset: number;
   options: GptRouteOptions;
+  /** The chat's owner: only stored files they uploaded get signed URLs. */
+  ownerId: mongoose.Types.ObjectId;
   res: express.Response;
   /** The client sent `x-terreno-chat-view: 1`: it gets `{view}` frames. */
   isView?: boolean;
@@ -165,6 +167,7 @@ export const streamHarnessResume = async ({
   lastEventId,
   offset,
   options,
+  ownerId,
   res,
   turnTaskId: requestedTurn,
 }: ResumeParams): Promise<void> => {
@@ -277,6 +280,7 @@ export const streamHarnessResume = async ({
         const [signed] = await signFrames({
           fileStorageService: options.fileStorageService,
           frames: [frame],
+          ownerId,
         });
         writeFrame(res, signed, seq);
       }
@@ -305,6 +309,7 @@ export const streamHarnessResume = async ({
         const frames = await signFrames({
           fileStorageService: options.fileStorageService,
           frames: framesOfEvent({event, state}),
+          ownerId,
         });
         for (const frame of frames) {
           emit(frame, event.seq);

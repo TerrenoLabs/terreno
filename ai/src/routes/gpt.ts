@@ -421,6 +421,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           lastEventId: Number.isFinite(lastEventId) ? lastEventId : undefined,
           offset,
           options,
+          ownerId: history.userId,
           res,
           turnTaskId: requestedStreamId,
         });

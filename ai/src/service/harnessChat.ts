@@ -1287,6 +1287,7 @@ export const runHarnessChatTurn = async ({
         const frames = await signFrames({
           fileStorageService: options.fileStorageService,
           frames: framesOfEvent({event, state}),
+          ownerId: conversation.document.userId,
         });
         for (const frame of frames) {
           emit(frame, {id: event.seq});

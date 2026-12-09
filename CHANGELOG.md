@@ -23,6 +23,26 @@ Upgrade notes for consumer action live in [`mcp-server/src/docs/upgrades/`](mcp-
 
 Unreleased changes live in [`changelog/unreleased/`](changelog/unreleased/). Add one Markdown file per feature (see that directory's README) instead of editing this section.
 
+## [58.4.1] - 2026-12-09
+
+Upgrade note: [`mcp-server/src/docs/upgrades/58.4.1.md`](mcp-server/src/docs/upgrades/58.4.1.md).
+
+### Added
+
+- `TerrenoApp` takes an `mcpServer: {name, title?}` option that names the MCP server. `name` and `title` are sent as `serverInfo` in the `initialize` result, and with `mcpOAuth` on, `title ?? name` is served as RFC 9728 `resource_name` in the protected-resource metadata, so clients such as Claude.ai show the app's name instead of guessing one from the domain. Unset, `serverInfo.name` stays `terreno-api-mcp` and `resource_name` is omitted.
+
+### Changed
+
+- Admin AI observability trace detail shows Input, Output and Metadata once: trace-level sections are hidden while the selected span's detail shows the same value. Section titles no longer end in "(sensitive)"; the sensitive badge by the trace name is the single label, and sensitive content still starts collapsed.
+- `LoginScreen` always titles itself "Sign in"; the returning-user subtitle is "Choose an account."
+- `MarkdownEditorField`'s link toolbar button is a `link` icon instead of an emoji, and every toolbar button has an accessibility label.
+- `ConflictSheet` shows "No conflicts left." when every conflict is resolved.
+- Admin home lists models as rows inside one Models card, without a field count; org members drops the always-disabled Invite button; the announcement overview drops its "Launch workflow" block.
+
+### Fixed
+
+- Generated MCP `*_list` tools now work from claude.ai and the Claude API. Their input schemas named the logical combinators `$and` / `$or`, which the Claude API rejects as property keys, so every list tool was dropped. They are now `and` / `or` (also accepted inside nested branches) and are translated to Mongo `$and` / `$or`; `$and` / `$or` are still accepted from older clients. A model with a filterable field literally named `and` or `or` keeps that field, and combines filters with `$and` / `$or`.
+
 ## [58.4.0] - 2026-12-07
 
 Upgrade note: [`mcp-server/src/docs/upgrades/58.4.0.md`](mcp-server/src/docs/upgrades/58.4.0.md).

@@ -553,10 +553,12 @@ const tabBlock = (names: Names, indent: string): string => {
 
 const planTabEntry = ({
   names,
+  partial,
   path,
   read,
 }: {
   names: Names;
+  partial?: boolean;
   path: string;
   read: (path: string) => string | undefined;
 }): PlanEntry => {
@@ -565,7 +567,10 @@ const planTabEntry = ({
     action: "manual",
     content: tabBlock(names, indent),
     path,
-    reason: `Could not find where tabs are declared in ${path}`,
+    reason:
+      partial && existing === undefined
+        ? `Pass the current contents of ${path} in existingFiles to get an exact edit`
+        : `Could not find where tabs are declared in ${path}`,
   });
   if (existing === undefined) {
     return manual("");
@@ -659,7 +664,7 @@ export const plan = (context: PlanContext): PlanEntry[] => {
       path: `${root}/app/${names.collection}/[id].tsx`,
       project,
     }),
-    planTabEntry({names, path: tabsPath, read: project.read}),
+    planTabEntry({names, partial: project.partial, path: tabsPath, read: project.read}),
   ];
   const reminder = planCollectionListReminder({
     names,

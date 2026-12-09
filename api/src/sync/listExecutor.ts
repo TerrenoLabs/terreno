@@ -26,9 +26,7 @@ import {addPopulateToQuery, type PopulatePath} from "../populate";
 import {checkSortFields, getAllowedSortFields} from "../sortFields";
 import {defaultResponseHandler} from "../transformers";
 
-// noExplicitAny: Framework routers accept consumer models with arbitrary query helpers, methods, virtuals, and hydrated document types
-// biome-ignore lint/suspicious/noExplicitAny: Framework routers accept consumer models with arbitrary query helpers, methods, virtuals, and hydrated document types
-type ModelLike<T> = Model<T, any, any, any, any, any>;
+type ModelLike<T> = Model<T>;
 
 type QueryRecord = Record<string, unknown>;
 

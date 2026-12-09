@@ -91,7 +91,7 @@ ${options.hasOwner ? "  ownerId: mongoose.Types.ObjectId;\n" : ""}  created: Dat
 `;
 };
 
-export const schemaField = (field: ResourceField, resourceCamel: string): string => {
+const schemaField = (field: ResourceField, resourceCamel: string): string => {
   const lines: string[] = [];
   if (field.default !== undefined) {
     lines.push(`      default: ${field.default},`);

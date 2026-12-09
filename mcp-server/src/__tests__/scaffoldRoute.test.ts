@@ -155,7 +155,7 @@ describe("planResource route file", () => {
 
     expect(content).toMatch(/preCreate: \(body, ctx\)/);
     expect(content).toContain("ownerId: ctx.user");
-    expect(content).not.toMatch(/\bas\b\s+[A-Za-z{(\[]/);
+    expect(content).not.toMatch(/\bas\b\s+[A-Za-z{([]/);
     expect(content).not.toContain(" as ");
   });
 

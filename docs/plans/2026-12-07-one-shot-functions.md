@@ -854,7 +854,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Delta (Q16, Q17): Files add `mcp-server/src/local/localToolNames.ts` (`scaffold_resource` in `LOCAL_TOOL_NAMES`), the CLI command file for it, and `cli/src/mcpParity.test.ts` (a `COMMAND_FOR_TOOL` row).
   - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
 
-- [ ] **T33** — Add the hosted MCP tool `terreno_scaffold_resource` that returns the plan (generator IP T8)
+- [x] **T33** — Add the hosted MCP tool `terreno_scaffold_resource` that returns the plan (generator IP T8)
   - Depends on: T31, T32
   - Files: mcp-server/src/tools.ts, mcp-server/src/__tests__/tools.test.ts, mcp-server/src/prompts.ts, mcp-server/src/__tests__/prompts.test.ts, docs/reference/mcp-server.md, .rulesync/rules/mcp-server/00-mcp-server.md
   - Spec: `docs/plans/2026-11-13-resource-generator.md` task T8. Its Criteria, Seam, Interface,

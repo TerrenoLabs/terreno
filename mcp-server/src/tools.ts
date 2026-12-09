@@ -19,7 +19,8 @@ import {
   listScreen as renderListScreen,
   toNames as toScreenNames,
 } from "./scaffold/parts/screens.js";
-import type {ResourceField} from "./scaffold/types.js";
+import {planResource} from "./scaffold/planResource.js";
+import type {ResourceField, ResourcePart, ResourceSpec} from "./scaffold/types.js";
 import {getComponentDocsMarkdown, searchDocs} from "./search/docIndex.js";
 import {getUpgradeGuideMarkdown} from "./upgradeGuide.js";
 
@@ -421,6 +422,45 @@ export const tools: Tool[] = [
       type: "object",
     },
     name: "terreno_install_admin",
+  },
+  {
+    description:
+      "Plan every file a new resource needs (model, types, route, backend test, synced screens) as typed entries, without writing anything. The hosted server cannot see your files: pass wiring files (backend/src/buildApp.ts, frontend/app/(tabs)/_layout.tsx) in existingFiles to get exact edits. To apply the plan, use the local MCP tool scaffold_resource or run `terreno generate resource`.",
+    inputSchema: {
+      properties: {
+        backendDir: {description: "Backend directory (default backend)", type: "string"},
+        existingFiles: {
+          additionalProperties: {type: "string"},
+          description: "Current contents of project files, keyed by project-relative path",
+          type: "object",
+        },
+        fields: {
+          items: {
+            properties: {
+              name: {type: "string"},
+              ref: {type: "string"},
+              required: {type: "boolean"},
+              type: {enum: ["String", "Number", "Boolean", "Date", "ObjectId"], type: "string"},
+              unique: {type: "boolean"},
+            },
+            required: ["name", "type"],
+            type: "object",
+          },
+          type: "array",
+        },
+        frontendDir: {description: "Frontend directory (default frontend)", type: "string"},
+        name: {description: "PascalCase resource name, e.g. Note", type: "string"},
+        skip: {items: {enum: ["sync", "admin", "test", "screens"], type: "string"}, type: "array"},
+      },
+      required: ["name", "fields"],
+      type: "object",
+    },
+    name: "terreno_scaffold_resource",
+    outputSchema: {
+      properties: {plan: {additionalProperties: true, type: "object"}},
+      required: ["plan"],
+      type: "object",
+    },
   },
 ];
 
@@ -1011,10 +1051,49 @@ ${stepsText}
 ${code}`;
 };
 
+const scaffoldResourcePlan = (
+  args: Record<string, unknown>
+): {content: Array<{type: "text"; text: string}>; structuredContent?: Record<string, unknown>} => {
+  const existing =
+    typeof args.existingFiles === "object" && args.existingFiles !== null
+      ? (args.existingFiles as Record<string, string>)
+      : {};
+  try {
+    const plan = planResource({
+      project: {
+        backendDir: typeof args.backendDir === "string" ? args.backendDir : "backend",
+        frontendDir: typeof args.frontendDir === "string" ? args.frontendDir : "frontend",
+        partial: true,
+        read: (path) => (typeof existing[path] === "string" ? existing[path] : undefined),
+      },
+      spec: {
+        fields: Array.isArray(args.fields) ? (args.fields as ResourceSpec["fields"]) : [],
+        name: typeof args.name === "string" ? args.name : "",
+        skip: Array.isArray(args.skip) ? (args.skip as ResourcePart[]) : undefined,
+      },
+    });
+    plan.warnings.unshift(
+      "Plan only: the hosted server cannot see your files. Files listed as create may already exist."
+    );
+    return {content: [{text: JSON.stringify({plan}), type: "text"}], structuredContent: {plan}};
+  } catch (error) {
+    return {
+      content: [{text: error instanceof Error ? error.message : String(error), type: "text"}],
+    };
+  }
+};
+
 export const handleToolCall = async (
   name: string,
   args: Record<string, unknown>
-): Promise<{content: Array<{type: "text"; text: string}>}> => {
+): Promise<{
+  content: Array<{type: "text"; text: string}>;
+  structuredContent?: Record<string, unknown>;
+}> => {
+  if (name === "terreno_scaffold_resource") {
+    return scaffoldResourcePlan(args);
+  }
+
   // Handle bootstrap tools
   if (name === "terreno_bootstrap_ai_rules") {
     return handleBootstrapToolCall(name, args);

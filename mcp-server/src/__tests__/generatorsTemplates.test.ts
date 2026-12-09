@@ -122,7 +122,7 @@ describe("generateScreen uses the current templates", () => {
       name: "NoteList",
       type: "list",
     });
-    expect(generated.split("\n").slice(1).join("\n")).toBe(entry?.content);
+    expect(generated.split("\n").slice(1).join("\n")).toBe(entry?.content ?? "");
   });
 
   test("detail and form screens carry the comment and use the hook", () => {

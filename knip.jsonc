@@ -23,6 +23,11 @@
     "**/generated/**": ["exports", "types"],
     // Generated syncdb API SDK covers every non-synced route; screens adopt hooks over time.
     "**/apiSdk.ts": ["exports", "types"],
+    // Scaffold fixture app is type-checked by the scaffold tests, imported by nothing.
+    "mcp-server/src/__tests__/fixtures/**": ["files", "exports", "types"],
+    // Exercised by their own tests; the production wiring lands in a later task.
+    "api/src/http/stack.ts": ["exports"],
+    "announcements/src/helpRoutes.ts": ["exports"],
     "api/src/migrations/fixtures/**": ["files", "exports", "types"],
     // Consumer type fixtures are compiled by api/src/types/register.test.ts, imported by nothing.
     "api/typeFixtures/**": ["files", "exports", "types"],

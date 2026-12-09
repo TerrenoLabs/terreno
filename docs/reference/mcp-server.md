@@ -174,6 +174,7 @@ handler. The CLI needs no MCP configuration, so prefer it for agents that have a
 | hosted | `terreno_search_update_notes` / `terreno_get_update_note` / `terreno_ask_update_help` | `terreno docs notes search` / `get` / `ask` |
 | hosted | `terreno_generate_model` / `_route` / `_screen` / `_form_fields` | `terreno generate model` / `route` / `screen` / `form` |
 | hosted | `terreno_install_admin` | `terreno generate admin` |
+| hosted | `terreno_scaffold_resource` | `terreno generate resource` |
 | hosted | `terreno_validate_model_schema` / `terreno_validate_ui_blocks` | `terreno validate schema` / `terreno validate blocks` |
 | hosted | `terreno_bootstrap_ai_rules` | `terreno bootstrap rules` |
 
@@ -600,6 +601,20 @@ Generate admin panel integration for `@terreno/admin-backend` and `@terreno/admi
 `admin/_layout.tsx` wraps the routes in `AdminProvider` with `apiOrigin={baseUrl}` (from
 `@terreno/syncdb/config`) and `getAuthHeaders` reading `authProvider.getToken()` from the
 scaffold's `frontend/store/syncdb.ts`.
+
+### terreno_scaffold_resource
+
+Plan every file a new resource needs (model, types, route, backend test, synced screens) as typed
+entries. It writes nothing: the hosted server cannot see your files, so the plan carries the
+warning "Plan only" and files listed as `create` may already exist.
+
+**Parameters:** `name` (PascalCase), `fields` (`name`, `type`, `required`, `unique`, `ref`),
+optional `skip`, `backendDir`, `frontendDir`, and `existingFiles` (a map of project-relative path
+to current contents). Pass `backend/src/buildApp.ts` and `frontend/app/(tabs)/_layout.tsx` in
+`existingFiles` to turn their `manual` entries into exact `edit` entries.
+
+**Returns:** `{plan}` as text and `structuredContent`. To apply it, use the local tool
+`scaffold_resource` or run `terreno generate resource`.
 
 ## Local tools
 

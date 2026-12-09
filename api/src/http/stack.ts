@@ -34,7 +34,7 @@ const DEFAULT_BODY_LIMIT_BYTES = 50 * 1024 * 1024;
 const BODYLESS_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const SIZE_UNITS: Record<string, number> = {b: 1, gb: 1024 ** 3, kb: 1024, mb: 1024 ** 2};
 
-export const parseBodyLimit = (limit: number | string | undefined): number => {
+const parseBodyLimit = (limit: number | string | undefined): number => {
   if (limit === undefined) {
     return DEFAULT_BODY_LIMIT_BYTES;
   }

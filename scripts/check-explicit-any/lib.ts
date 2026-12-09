@@ -46,7 +46,7 @@ const NO_EXPLICIT_ANY_PATTERN = /\/\/\s*noExplicitAny:/;
 
 const DEFAULT_EXCLUDED_FILE_NAMES = new Set(["apiSdk.ts", "syncDbSdk.ts"]);
 
-const DEFAULT_EXCLUDED_FILE_PATTERNS = [/\.template\.tsx?$/];
+const DEFAULT_EXCLUDED_FILE_PATTERNS = [/\.template\.tsx?$/, /mcp-server\/src\/__tests__\/fixtures\//];
 
 type AnyUsageKind = "annotation" | "cast" | "generic" | "index-signature";
 

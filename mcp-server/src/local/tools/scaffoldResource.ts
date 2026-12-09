@@ -19,7 +19,7 @@ export interface ScaffoldResourceArgs {
   force?: boolean;
 }
 
-export interface ScaffoldResourceOutput {
+interface ScaffoldResourceOutput {
   applied: boolean;
   written: string[];
   plan: ResourcePlan;

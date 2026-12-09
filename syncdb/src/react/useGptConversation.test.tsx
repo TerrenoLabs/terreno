@@ -1285,6 +1285,90 @@ describe("useGptConversation", () => {
     expect(calls[1].headers["x-ai-api-key"]).toBe("key-1");
   }, 8000);
 
+  /** An auth provider whose user the test switches, as a logout and another login would. */
+  const switchableAuth = (): {provider: AuthProvider; switchTo: (userId: string) => void} => {
+    let userId = "u1";
+    const listeners = new Set<() => void>();
+    return {
+      provider: {
+        getToken: async () => `tok-${userId}`,
+        getUserId: async () => userId,
+        onAuthChange: (callback) => {
+          listeners.add(callback);
+          return () => listeners.delete(callback);
+        },
+      },
+      switchTo: (next) => {
+        userId = next;
+        for (const listener of listeners) {
+          listener();
+        }
+      },
+    };
+  };
+
+  it.each([
+    ["is announced", true],
+    ["is found at retry time", false],
+  ])(
+    "sendDetached drops a retry when the signed-in user changes and the change %s",
+    async (_label, isAnnounced) => {
+      responses.push(lostRequest(), fixedStream([frame({done: true})]));
+      const auth = switchableAuth();
+      const provider: AuthProvider = isAnnounced
+        ? auth.provider
+        : {...auth.provider, onAuthChange: () => () => {}};
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
+      );
+
+      let failure: unknown;
+      let sending: Promise<void> = Promise.resolve();
+      await act(async () => {
+        sending = result.current
+          .sendDetached({historyId: "h9", prompt: "private"})
+          .catch((caught: unknown) => {
+            failure = caught;
+          });
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await act(async () => {
+        auth.switchTo("u2");
+        await sending;
+      });
+
+      expect(failure).toBeInstanceOf(GptConversationError);
+      // The prompt never goes out under the other account.
+      expect(calls).toHaveLength(1);
+      expect(calls[0].headers.authorization).toBe("Bearer tok-u1");
+    },
+    8000
+  );
+
+  it("drops a lost send instead of resending it when the signed-in user changes", async () => {
+    responses.push(lostRequest(), fixedStream([frame({done: true})]));
+    const auth = switchableAuth();
+    const {result} = renderHook(() =>
+      useGptConversation({
+        authProvider: {...auth.provider, onAuthChange: () => () => {}},
+        baseUrl: BASE_URL,
+        historyId: "h1",
+      })
+    );
+
+    await act(async () => {
+      void result.current.send({attachments: [{type: "file", url: "data:,x"}], prompt: "private"});
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      auth.switchTo("u2");
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+    expect(calls).toHaveLength(1);
+    expect(result.current.error).toBeInstanceOf(GptConversationError);
+  }, 8000);
+
   it("reports a rejected request with its status and body", async () => {
     responses.push(jsonResponse(400, {fields: [{path: "a"}], title: "Invalid askResponse"}));
     const {result} = renderConversation();

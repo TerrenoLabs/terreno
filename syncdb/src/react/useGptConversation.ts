@@ -125,6 +125,21 @@ class NoRetryError extends GptConversationError {}
 interface Submission {
   body?: Record<string, unknown>;
   headers?: Record<string, string>;
+  /**
+   * The user signed in when it was sent. A send and its retries go out only while that user is
+   * still signed in, so a prompt is never saved under the account that signs in after.
+   */
+  owner?: Promise<string | null>;
+}
+
+/** The send was dropped because another user signed in before it could go out again. */
+const sessionChangedError = (): NoRetryError =>
+  new NoRetryError({message: "The signed-in account changed before the message was sent"});
+
+/** A send's controller, so a change of signed-in user can stop it at once. */
+interface BoundSend {
+  controller: AbortController;
+  owner: Promise<string | null>;
 }
 
 /** The error a refused request carries: its status, and the title and body the server sent. */
@@ -577,6 +592,32 @@ export const useGptConversation = (
   extraRef.current = {body: options.body, headers: options.headers};
   // The answer this client sent, so that ask's `{askResolved}` can show what the user chose.
   const submittedRef = useRef<SubmittedAnswer | undefined>(undefined);
+  // Sends still going out or retrying, each bound to the user who sent it.
+  const boundSendsRef = useRef<Set<BoundSend>>(new Set());
+
+  const currentUserId = useCallback(
+    (): Promise<string | null> =>
+      authProvider ? authProvider.getUserId().catch(() => null) : Promise.resolve(null),
+    [authProvider]
+  );
+
+  // Stop every send of a user who is no longer signed in, including one waiting to retry.
+  useEffect(() => {
+    if (!authProvider) {
+      return;
+    }
+    return authProvider.onAuthChange(() => {
+      void currentUserId().then((userId) => {
+        for (const bound of boundSendsRef.current) {
+          void bound.owner.then((owner) => {
+            if (owner !== userId) {
+              bound.controller.abort();
+            }
+          });
+        }
+      });
+    });
+  }, [authProvider, currentUserId]);
 
   // Follow the history id the caller passes in.
   useEffect(() => {
@@ -595,8 +636,9 @@ export const useGptConversation = (
     (): Submission => ({
       body: extraRef.current.body ? {...extraRef.current.body} : undefined,
       headers: extraRef.current.headers ? {...extraRef.current.headers} : undefined,
+      owner: authProvider ? currentUserId() : undefined,
     }),
-    []
+    [authProvider, currentUserId]
   );
 
   const buildHeaders = useCallback(
@@ -610,12 +652,18 @@ export const useGptConversation = (
         ...extra,
       };
       const token = await authProvider?.getToken();
+      if (submission?.owner !== undefined) {
+        const [owner, userId] = await Promise.all([submission.owner, currentUserId()]);
+        if (owner !== userId) {
+          throw sessionChangedError();
+        }
+      }
       if (token) {
         headers.Authorization = `Bearer ${token}`;
       }
       return headers;
     },
-    [authProvider]
+    [authProvider, currentUserId]
   );
 
   /**
@@ -851,6 +899,11 @@ export const useGptConversation = (
       releasePrevious();
       const controller = new AbortController();
       controllerRef.current = controller;
+      const bound =
+        submission?.owner !== undefined ? {controller, owner: submission.owner} : undefined;
+      if (bound) {
+        boundSendsRef.current.add(bound);
+      }
       const runId = ++runRef.current;
       const isCurrent = (): boolean => runRef.current === runId && !controller.signal.aborted;
       const state: StreamState = {
@@ -898,7 +951,7 @@ export const useGptConversation = (
           if (!isCurrent()) {
             return;
           }
-          if (!startedWithPost || !historyIdRef.current) {
+          if (!startedWithPost || !historyIdRef.current || startError instanceof NoRetryError) {
             throw startError;
           }
           console.debug("Chat request failed before a response; resuming", startError);
@@ -1038,7 +1091,7 @@ export const useGptConversation = (
               if (!isCurrent()) {
                 return;
               }
-              if (attempts >= MAX_RECONNECTS) {
+              if (attempts >= MAX_RECONNECTS || fetchError instanceof NoRetryError) {
                 throw fetchError;
               }
             }
@@ -1049,6 +1102,9 @@ export const useGptConversation = (
           setError(caught instanceof Error ? caught : new Error(String(caught)));
         }
       } finally {
+        if (bound) {
+          boundSendsRef.current.delete(bound);
+        }
         if (runRef.current === runId) {
           setIsStreaming(false);
           setView((prev) => (prev?.streaming && !isDone ? {...prev, status: "idle"} : prev));
@@ -1136,30 +1192,43 @@ export const useGptConversation = (
       historyId: target,
       prompt,
     }: GptConversationDetachedSendInput): Promise<void> => {
+      const submission = freezeSubmission();
       const request = postPrompt(
         {historyId: target ?? generateObjectId(), prompt, ...(attachments ? {attachments} : {})},
-        freezeSubmission()
+        submission
       );
-      // Not tied to this chat's stream: a chat switch or Send now here does not cancel it.
-      const signal = new AbortController().signal;
-      for (let attempt = 0; ; attempt += 1) {
-        let response: Response;
-        try {
-          response = await request(signal, noop);
-        } catch (sendError) {
-          // Cut before any response: send it again; the request id keeps it to one prompt.
-          if (attempt + 1 >= MAX_RECONNECTS) {
-            throw sendError;
+      // Not tied to this chat's stream: a chat switch or Send now here does not cancel it. A
+      // change of signed-in user does.
+      const controller = new AbortController();
+      const bound =
+        submission.owner !== undefined ? {controller, owner: submission.owner} : undefined;
+      if (bound) {
+        boundSendsRef.current.add(bound);
+      }
+      try {
+        for (let attempt = 0; ; attempt += 1) {
+          let response: Response;
+          try {
+            response = await request(controller.signal, noop);
+          } catch (sendError) {
+            // Cut before any response: send it again; the request id keeps it to one prompt.
+            if (attempt + 1 >= MAX_RECONNECTS || sendError instanceof NoRetryError) {
+              throw sendError;
+            }
+            await sleep(BACKOFF_SECONDS[attempt] * 1000, controller.signal);
+            continue;
           }
-          await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
-          continue;
+          if (!response.ok) {
+            throw new GptConversationError(await failureOf(response));
+          }
+          // The server owns the turn now; its reply belongs to the other chat.
+          await response.body?.cancel().catch(noop);
+          return;
         }
-        if (!response.ok) {
-          throw new GptConversationError(await failureOf(response));
+      } finally {
+        if (bound) {
+          boundSendsRef.current.delete(bound);
         }
-        // The server owns the turn now; its reply belongs to the other chat.
-        await response.body?.cancel().catch(noop);
-        return;
       }
     },
     [freezeSubmission, postPrompt]

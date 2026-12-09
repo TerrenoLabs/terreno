@@ -30,6 +30,7 @@ terreno generate rest-cli --schema http://localhost:4000/openapi.json --out ./to
 | `generate syncdb` | Typed syncdb hooks from OpenAPI (`--schema`, `--out`, `--collections`, `--config`, `--no-format`) |
 | `generate sdk` | Typed request hooks (`apiSdk.ts`) for every non-synced route via the syncdb codegen (`--schema`, `--out`, `--config`, `--no-format`); same output as `terreno-syncdb-codegen --api-out`. A legacy RTK `--config openapi-config.ts` alone is rejected |
 | `generate rest-cli` | Scaffold a bun CLI from OpenAPI (`--schema`, `--out`, `--name`, `--base-url`) |
+| `generate resource <Name>` | Model, synced route, backend test, tab screen and registration in one step (`--field`, `--skip sdk,sync,admin,test,screens`, `--dry-run`, `--json`, `--force`, `--backend`, `--frontend`); regenerates the SDK when a backend answers on `PORT` (default 4000), otherwise prints `bun run sdk` and `bun run sync-sdk` |
 | `generate model` | Mongoose model (`--name`, `--field name:Type:required`, `--owner`, `--soft-delete`) |
 | `generate route` | `modelRouter` module (`--model-name`, `--route-path`, `--owner-filtered`, `--query-fields`, `--sort`) |
 | `generate screen` | UI screen (`--name`, `--type list\|detail\|form\|empty`) |

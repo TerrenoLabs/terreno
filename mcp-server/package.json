@@ -67,6 +67,16 @@
       "default": "./dist/scaffold/planResource.js",
       "types": "./dist/scaffold/planResource.d.ts"
     },
+    "./scaffold-apply": {
+      "bun": "./dist/scaffold/applyResourcePlan.js",
+      "default": "./dist/scaffold/applyResourcePlan.js",
+      "types": "./dist/scaffold/applyResourcePlan.d.ts"
+    },
+    "./scaffold-types": {
+      "bun": "./dist/scaffold/types.js",
+      "default": "./dist/scaffold/types.js",
+      "types": "./dist/scaffold/types.d.ts"
+    },
     "./search": {
       "bun": "./dist/search/docIndex.js",
       "default": "./dist/search/docIndex.js",

@@ -13,6 +13,7 @@ Commands:
   generate syncdb                 Generate typed syncdb hooks from OpenAPI
   generate sdk                    Generate typed request hooks (apiSdk.ts) from OpenAPI
   generate rest-cli               Scaffold an app CLI from OpenAPI
+  generate resource               Generate model, route, test, screens; regenerate the SDK
   generate model                  Generate a Mongoose model
   generate route                  Generate a modelRouter module
   generate screen                 Generate a @terreno/ui screen
@@ -184,6 +185,7 @@ Requires TERRENO_MCP_EVAL=1. Evaluates JavaScript in the app runtime through Met
   syncdb --schema <url|path> --out <file> [--collections a,b] [--config <json>] [--no-format]
   sdk --schema <url|path> --out <file> [--config <json>] [--no-format]
   rest-cli --schema <url|path> --out <dir> --name <bin> [--base-url <url>]
+  resource Note --field title:String:required [--skip sdk,sync,admin,test,screens] [--dry-run] [--force] [--backend dir] [--frontend dir]
   model --name Todo --field title:String:required [--owner] [--soft-delete] [--out file]
   route --model-name Todo --route-path /todos [--owner-filtered] [--sort -created] [--out file]
   screen --name TodoList --type list|detail|form|empty [--model-name Todo] [--out file]

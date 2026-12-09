@@ -824,7 +824,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Delta (Q16, Q17): none.
   - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
 
-- [ ] **T30** — `terreno generate resource <Name>` applies the plan and regenerates the SDK (generator IP T5)
+- [x] **T30** — `terreno generate resource <Name>` applies the plan and regenerates the SDK (generator IP T5)
   - Depends on: T27, T28, T29
   - Files: cli/src/commands/resource.ts, cli/src/commands/generate.ts, cli/src/help.ts, cli/src/resource.test.ts, cli/e2e/smoke.ts, docs/reference/cli.md, docs/how-to/add-a-resource.md, docs/how-to/create-a-model.md, docs/tutorials/getting-started.md, docs/testing/e2e/cli.md, changelog/unreleased/generate-resource.md
   - Spec: `docs/plans/2026-11-13-resource-generator.md` task T5. Its Criteria, Seam, Interface,

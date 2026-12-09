@@ -110,6 +110,26 @@ const checkGenerateModel = async (cwd: string): Promise<void> => {
   console.info(`✅ terreno generate model writes ${MODEL_NAME} with a required title field`);
 };
 
+const checkGenerateResource = async (cwd: string): Promise<void> => {
+  const result = await terreno({
+    args: [
+      "generate",
+      "resource",
+      "SmokeThing",
+      "--field",
+      "title:String:required",
+      "--dry-run",
+      "--json",
+    ],
+    cwd,
+  });
+  const plan = JSON.parse(result.stdout) as {applied?: boolean; ok?: boolean; sdk?: unknown};
+  if (plan.ok !== true || plan.applied !== false || plan.sdk !== null) {
+    throw new Error(`generate resource --dry-run printed ${result.stdout.trim()}`);
+  }
+  console.info("✅ terreno generate resource --dry-run prints a plan and writes nothing");
+};
+
 const run = async (): Promise<void> => {
   const startedAt = performance.now();
   // The CLI reports paths from its resolved cwd; macOS tmpdir() goes through a symlink.
@@ -117,6 +137,7 @@ const run = async (): Promise<void> => {
   try {
     await checkVersion(cwd);
     await checkGenerateModel(cwd);
+    await checkGenerateResource(cwd);
   } finally {
     await rm(cwd, {force: true, recursive: true});
   }

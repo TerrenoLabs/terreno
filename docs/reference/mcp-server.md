@@ -124,6 +124,27 @@ every field, `syncPlugin` unless `skip` includes `sync`), plus one export line i
 specs throw: non-PascalCase name, `User`, no fields, reserved or duplicate field names, unknown
 field types, non-camelCase field names, and `ref` on a non-ObjectId field.
 
+### Local tool `scaffold_resource`
+
+Plans, and optionally writes, a synced, admin-visible resource in the project the local server
+runs in (root from `TERRENO_PROJECT_ROOT` or the nearest Terreno layout; `backend/` or
+`example-backend/`, `frontend/` or `example-frontend/`).
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | PascalCase resource name |
+| `fields` | `ResourceField[]` | yes | `{name, type, required?, unique?, ref?, default?}` |
+| `skip` | `string[]` | no | Any of `sync`, `admin`, `test`, `screens` |
+| `dryRun` | `boolean` | no | Default `true`: return the plan and write nothing |
+| `force` | `boolean` | no | Default `false`: refuse to overwrite files that differ |
+
+The result is `{applied, written, plan}`, returned as `structuredContent` (declared by the
+tool's `outputSchema`) and as JSON text. Errors come back as tool results with `isError: true`:
+validation messages, `Refusing to overwrite <n> file(s): <paths>`, and
+`Could not find a backend/ and frontend/ directory from <root>`. Call it with the default
+first, show the plan, then call with `dryRun: false`, then run the plan's `postSteps`. It writes
+source files and is not gated by `TERRENO_MCP_EVAL`.
+
 ## Tools
 
 ### CLI equivalents
@@ -146,6 +167,7 @@ handler. The CLI needs no MCP configuration, so prefer it for agents that have a
 | local | `dispatch_client_action` | `terreno dispatch <type>` |
 | local | `navigate` / `evaluate` | `terreno navigate <path>` / `terreno eval --code <js>` |
 | local | `browser` | `terreno browser <action>` or `terreno web` |
+| local | `scaffold_resource` | `terreno generate resource` |
 | hosted | `terreno_search_docs` / `terreno_get_component_docs` | `terreno docs search` / `terreno docs component` |
 | hosted | `terreno_list_demo_stories` / `terreno_get_demo_story` | `terreno tool call terreno_list_demo_stories --args '{"category":"Form"}'` / `terreno tool call terreno_get_demo_story --args '{"name":"Button"}'` |
 | hosted | `terreno_get_upgrade_guide` | `terreno docs upgrade --from --to` |

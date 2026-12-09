@@ -717,6 +717,7 @@ describe("CLI coverage of terreno-mcp-local", () => {
     navigate: "navigate",
     read_local_storage: "storage",
     read_logs: "logs",
+    scaffold_resource: "generate",
     syncdb_action: "syncdb",
     syncdb_snapshot: "syncdb",
     write_local_storage: "storage",

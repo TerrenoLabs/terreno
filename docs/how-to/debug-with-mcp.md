@@ -573,6 +573,12 @@ TERRENO_MCP_EVAL=1 terreno navigate /profile
 Confirm the target screen renders, then call `read_logs` with `level: "error"` and `since` set to
 the navigation time. A successful fix returns no entries.
 
+### Scaffold a resource
+
+`scaffold_resource` (`terreno generate resource`) writes source files, not running-app state,
+so `TERRENO_MCP_EVAL` does not gate it. Its default `dryRun: true` only returns the plan; the
+explicit `dryRun: false` is the gate. See [MCP server reference](../reference/mcp-server.md).
+
 ## Connection problems
 
 - Upgrade to Bun 1.4 or newer when `Bun.WebView requires Bun 1.4 or newer` appears.

@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {assert} from "chai";
@@ -234,5 +234,143 @@ describe("local MCP runtime tools", () => {
       JSON.stringify({scripts: {web: "expo start --web --port 9090"}})
     );
     expect(resolveMetroHttpBase()).toBe("http://localhost:9090");
+  });
+});
+
+interface ScaffoldPlanEntry {
+  action: string;
+  path: string;
+}
+
+interface ScaffoldOutput {
+  applied: boolean;
+  plan: {entries: ScaffoldPlanEntry[]; postSteps: string[]};
+  written: string[];
+}
+
+describe("local MCP scaffold_resource", () => {
+  let projectRoot: string;
+  let previousProjectRoot: string | undefined;
+
+  const NOTE_ARGS = {fields: [{name: "title", required: true, type: "String"}], name: "Note"};
+
+  beforeEach((): void => {
+    projectRoot = mkdtempSync(join(tmpdir(), "terreno-scaffold-tool-"));
+    previousProjectRoot = process.env.TERRENO_PROJECT_ROOT;
+    process.env.TERRENO_PROJECT_ROOT = projectRoot;
+    Reflect.deleteProperty(process.env, "TERRENO_MCP_EVAL");
+    for (const dir of ["backend", "frontend"]) {
+      mkdirSync(join(projectRoot, dir), {recursive: true});
+      writeFileSync(join(projectRoot, dir, "package.json"), "{}");
+    }
+    writeFileSync(join(projectRoot, "package.json"), '{"workspaces":["backend","frontend"]}');
+  });
+
+  afterEach((): void => {
+    rmSync(projectRoot, {force: true, recursive: true});
+    if (previousProjectRoot === undefined) {
+      Reflect.deleteProperty(process.env, "TERRENO_PROJECT_ROOT");
+    } else {
+      process.env.TERRENO_PROJECT_ROOT = previousProjectRoot;
+    }
+  });
+
+  const call = async (args: Record<string, unknown>) => {
+    const result = await handleLocalToolCall("scaffold_resource", args);
+    return {
+      isError: (result as {isError?: boolean}).isError,
+      structured: (result as {structuredContent?: unknown}).structuredContent as ScaffoldOutput,
+      text: result.content[0]?.text ?? "",
+    };
+  };
+
+  it("lists scaffold_resource with an output schema", (): void => {
+    const tool = localMcpTools.find((t) => t.name === "scaffold_resource") as
+      | {outputSchema?: {properties?: Record<string, unknown>}}
+      | undefined;
+    expect(tool).toBeDefined();
+    expect(Object.keys(tool?.outputSchema?.properties ?? {})).toEqual(
+      expect.arrayContaining(["plan", "applied", "written"])
+    );
+  });
+
+  it("returns the plan and writes nothing by default", async (): Promise<void> => {
+    const {isError, structured, text} = await call(NOTE_ARGS);
+
+    expect(isError).toBeFalsy();
+    expect(structured.applied).toBe(false);
+    expect(structured.written).toEqual([]);
+    expect(structured.plan.entries.map((e) => `${e.action} ${e.path}`)).toContain(
+      "create backend/src/models/note.ts"
+    );
+    expect(JSON.parse(text)).toEqual(structured);
+    expect(existsSync(join(projectRoot, "backend/src/models/note.ts"))).toBe(false);
+  });
+
+  it("applies with dryRun false without TERRENO_MCP_EVAL", async (): Promise<void> => {
+    const {structured} = await call({...NOTE_ARGS, dryRun: false});
+
+    expect(structured.applied).toBe(true);
+    expect(structured.written).toContain("backend/src/models/note.ts");
+    expect(structured.written.some((p) => p.startsWith("backend/src/api/"))).toBe(true);
+    expect(structured.written.some((p) => p.includes("test"))).toBe(true);
+    expect(
+      structured.written.filter((p) => p.startsWith("frontend/")).length
+    ).toBeGreaterThanOrEqual(3);
+    for (const path of structured.written) {
+      expect(existsSync(join(projectRoot, path))).toBe(true);
+    }
+  });
+
+  it("is idempotent: a second apply writes nothing", async (): Promise<void> => {
+    await call({...NOTE_ARGS, dryRun: false});
+    const {structured} = await call({...NOTE_ARGS, dryRun: false});
+
+    expect(structured.applied).toBe(true);
+    expect(structured.written).toEqual([]);
+    const actions = structured.plan.entries.map((e) => e.action);
+    expect(actions).not.toContain("create");
+    expect(actions).not.toContain("edit");
+    expect(actions).not.toContain("conflict");
+    expect(
+      structured.plan.entries.find((e) => e.path === "backend/src/models/note.ts")?.action
+    ).toBe("skip");
+  });
+
+  it("refuses to overwrite a differing file unless force is set", async (): Promise<void> => {
+    mkdirSync(join(projectRoot, "backend/src/models"), {recursive: true});
+    writeFileSync(join(projectRoot, "backend/src/models/note.ts"), "// mine\n");
+
+    const refused = await call({...NOTE_ARGS, dryRun: false});
+
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("Refusing to overwrite 1 file(s)");
+    expect(readFileSync(join(projectRoot, "backend/src/models/note.ts"), "utf8")).toBe("// mine\n");
+    expect(existsSync(join(projectRoot, "backend/src/api/notes.ts"))).toBe(false);
+
+    const forced = await call({...NOTE_ARGS, dryRun: false, force: true});
+    expect(forced.structured.applied).toBe(true);
+    expect(readFileSync(join(projectRoot, "backend/src/models/note.ts"), "utf8")).not.toBe(
+      "// mine\n"
+    );
+  });
+
+  it("returns validation errors as tool errors", async (): Promise<void> => {
+    const {isError, text} = await call({...NOTE_ARGS, name: "note"});
+
+    expect(isError).toBe(true);
+    expect(text).toContain("PascalCase");
+  });
+
+  it("reports a missing backend and frontend directory", async (): Promise<void> => {
+    const empty = mkdtempSync(join(tmpdir(), "terreno-scaffold-empty-"));
+    process.env.TERRENO_PROJECT_ROOT = empty;
+    try {
+      const {isError, text} = await call(NOTE_ARGS);
+      expect(isError).toBe(true);
+      expect(text).toContain(`Could not find a backend/ and frontend/ directory from ${empty}`);
+    } finally {
+      rmSync(empty, {force: true, recursive: true});
+    }
   });
 });

@@ -584,15 +584,19 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   `interrupted` row is saved at the deadline; the abort's handler records it later if the runner
   writes the text, and otherwise the stopped turn leaves no reply.
 - A prompt without `interrupt` while a turn runs queues on the conversation (`whenBusy: "queue"`)
-  and its stream attaches to its own turn when that turn starts. A prompt with attachments
-  cannot queue and answers `409` instead; a queued prompt also carries no prompt-registry
-  versions or trace fields.
+  and its stream attaches to its own turn when that turn starts. The queued prompt keeps its own
+  attachments, prompt-registry versions, trace fields (`sensitive`, `sessionId`, `traceId`),
+  `model` and turn settings; they apply when its turn starts, so queueing never changes the turn
+  running before it.
 - `POST /gpt/histories/:id/abort` (owner or admin; body `{reason?, scope?: "foreground" | "all"}`,
   default `foreground`) stops the active turn. `all` also aborts every background task the
   conversation owns. The turn's stream ends `{interrupted: true}`, `{done}`; the response is
   `{aborted: {foreground, background}}`. A conversation with nothing running answers `409`
   `harness-conversation-idle`. A resume stream on an interrupted turn ends `{interrupted: true}`,
   `{done}`.
+- `DELETE /gpt/histories/:id` on the harness engine first aborts the chat's running turn and
+  background tasks (as `abort` with `scope: "all"`, on any instance; nothing running is not an
+  error), so the turn writes nothing more, then soft-deletes the conversation.
 
 ### addGptHistoryRoutes(router, options?)
 

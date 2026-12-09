@@ -1097,6 +1097,35 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       expect(await assistantRows(historyId)).toEqual([{status: "interrupted", text: PARTIAL}]);
     });
 
+    it("stops a running turn when its chat is deleted", async () => {
+      const {agent, arrived, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const history = await GptHistory.findById(historyId).lean();
+      const conversation = await registerHarnessConversation()
+        .findById(history?.conversationId)
+        .select({activeTurnTaskId: 1})
+        .lean();
+      const turnTaskId = conversation?.activeTurnTaskId;
+
+      await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+      release.resolve();
+      const firstResult = await first;
+
+      endsInterrupted(firstResult.frames, historyId);
+      const turn = await registerHarnessTask().findById(turnTaskId).select({status: 1}).lean();
+      expect(turn?.status).toBe("aborted");
+    });
+
+    it("deletes an idle chat without an abort error", async () => {
+      const {agent, arrived, release} = await setup();
+      release.resolve();
+      const done = await postPrompt(agent, {prompt: FIRST_PROMPT});
+      await arrived.promise;
+      const historyId = String(done.frames.find((frame) => frame.historyId)?.historyId);
+
+      await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+    });
+
     it("rejects an unknown scope with 400", async () => {
       const {agent, arrived, release} = await setup();
       const {first, historyId} = await startTurnA(agent, arrived);

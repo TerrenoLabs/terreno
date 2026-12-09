@@ -680,6 +680,19 @@ export const addGptHistoryRoutes = (
       if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
         return;
       }
+      // A turn still running (on any instance) stops before its chat is deleted, so it writes
+      // nothing more for a chat the user removed; nothing running is not an error here.
+      if (chat?.harness) {
+        await interruptConversation({
+          conversationId,
+          harness: chat.harness,
+          historyId: history._id,
+          reason: "chat deleted",
+          scope: "all",
+          userId: userIdOf(req),
+          waitMs: chat.interruptWaitMs,
+        });
+      }
       await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {deleted: true}});
       // A deleted chat's per-request key (and every key a request of it brought) goes with it.
       if (chat) {

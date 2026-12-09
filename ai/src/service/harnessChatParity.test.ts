@@ -654,45 +654,54 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
   });
 
   describe("sensitive follow-up calls", () => {
-    it("keeps a sensitive chat's reply out of the request log of its repair and title calls, on both engines", async () => {
-      const MARKER = "PHI-MARKER-4417";
-      const markedCallback = UNKNOWN_CALLBACK.replace("Export", `Export ${MARKER}`);
-      const repairing = (model: ScriptedModel): void => {
-        model.doGenerate.mockImplementation(async (options: unknown) => {
-          const text = JSON.stringify(options).includes("UNKNOWN_HOST_ACTION")
-            ? VALID_BLOCKS
-            : "Workspace setup";
-          return {
-            content: [{text, type: "text" as const}],
-            finishReason: "stop" as const,
-            usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
-          };
+    it.each([
+      {hasObservability: true, label: "with"},
+      {hasObservability: false, label: "without"},
+    ])(
+      "keeps a sensitive chat's reply out of the request log of its repair and title calls, on both engines, $label observability",
+      async ({hasObservability}) => {
+        if (!hasObservability) {
+          resetObservabilityApp();
+        }
+        const MARKER = "PHI-MARKER-4417";
+        const markedCallback = UNKNOWN_CALLBACK.replace("Export", `Export ${MARKER}`);
+        const repairing = (model: ScriptedModel): void => {
+          model.doGenerate.mockImplementation(async (options: unknown) => {
+            const text = JSON.stringify(options).includes("UNKNOWN_HOST_ACTION")
+              ? VALID_BLOCKS
+              : "Workspace setup";
+            return {
+              content: [{text, type: "text" as const}],
+              finishReason: "stop" as const,
+              usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+            };
+          });
+        };
+        const {harness, legacy} = await engines({
+          options: {uiBlocks: {hostActions: {approve: {}}, repair: true}},
+          steps: () => [textStep(markedCallback)],
         });
-      };
-      const {harness, legacy} = await engines({
-        options: {uiBlocks: {hostActions: {approve: {}}, repair: true}},
-        steps: () => [textStep(markedCallback)],
-      });
-      repairing(legacy.model);
-      repairing(harness.model);
-      const body = {prompt: `Export ${MARKER}`, sensitive: true};
-      await AIRequest.deleteMany({});
+        repairing(legacy.model);
+        repairing(harness.model);
+        const body = {prompt: `Export ${MARKER}`, sensitive: true};
+        await AIRequest.deleteMany({});
 
-      await post(legacy.agent, body);
-      await post(harness.agent, body);
+        await post(legacy.agent, body);
+        await post(harness.agent, body);
 
-      const rows = await AIRequest.find({}).lean();
-      const followUps = rows.filter((row) => row.prompt === SENSITIVE_PLACEHOLDER);
-      // One repair and one title call per engine.
-      expect(followUps).toHaveLength(4);
-      for (const row of followUps) {
-        expect(JSON.stringify(row)).not.toContain(MARKER);
+        const rows = await AIRequest.find({}).lean();
+        const followUps = rows.filter((row) => row.prompt === SENSITIVE_PLACEHOLDER);
+        // One repair and one title call per engine.
+        expect(followUps).toHaveLength(4);
+        for (const row of followUps) {
+          expect(JSON.stringify(row)).not.toContain(MARKER);
+        }
+        const leaked = rows.filter(
+          (row) => row.prompt.startsWith("Document:") || row.prompt.startsWith("User: ")
+        );
+        expect(leaked).toHaveLength(0);
       }
-      const leaked = rows.filter(
-        (row) => row.prompt.startsWith("Document:") || row.prompt.startsWith("User: ")
-      );
-      expect(leaked).toHaveLength(0);
-    });
+    );
   });
 
   describe("prompt registry, sessions and sensitive", () => {

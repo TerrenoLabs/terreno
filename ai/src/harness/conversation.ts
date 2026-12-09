@@ -808,7 +808,8 @@ export class HarnessConversationHandle {
    */
   async send(options: HarnessSendOptions): Promise<HarnessSubmitResult> {
     assertSubmission(options);
-    const {attachments, content, prompts, requestId, settings, trace, whenBusy} = options;
+    const {attachments, content, prompts, queueFirst, requestId, settings, trace, whenBusy} =
+      options;
     if (!Object.values(HARNESS_WHEN_BUSY).includes(whenBusy)) {
       throw harnessError({
         detail: `send whenBusy must be one of ${Object.values(HARNESS_WHEN_BUSY).join(", ")}`,
@@ -849,6 +850,7 @@ export class HarnessConversationHandle {
         attachments,
         content,
         prompts,
+        queueFirst: queueFirst === true && whenBusy === HARNESS_WHEN_BUSY.queue,
         requestId,
         settings,
         trace,
@@ -911,6 +913,7 @@ export class HarnessConversationHandle {
     attachments,
     content,
     prompts,
+    queueFirst,
     requestId,
     settings,
     trace,
@@ -919,6 +922,8 @@ export class HarnessConversationHandle {
     attachments?: HarnessFilePart[];
     content: string;
     prompts?: HarnessSubmitOptions["prompts"];
+    /** Put the entry ahead of every queued one. */
+    queueFirst: boolean;
     requestId: string;
     settings?: HarnessTurnSettings;
     trace?: HarnessSubmitOptions["trace"];
@@ -930,22 +935,19 @@ export class HarnessConversationHandle {
       if ((await models.message.countDocuments({conversationId, requestId}, {session})) > 0) {
         return;
       }
+      const entry = {
+        ...(attachments?.length ? {attachments} : {}),
+        content,
+        ...(prompts?.length ? {prompts} : {}),
+        requestId,
+        ...(settings ? {settings} : {}),
+        submittedAt: DateTime.now().toJSDate(),
+        ...(trace ? {trace} : {}),
+        whenBusy,
+      };
       const appended = await models.conversation.updateOne(
         {_id: conversationId, "queued.requestId": {$ne: requestId}},
-        {
-          $push: {
-            queued: {
-              ...(attachments?.length ? {attachments} : {}),
-              content,
-              ...(prompts?.length ? {prompts} : {}),
-              requestId,
-              ...(settings ? {settings} : {}),
-              submittedAt: DateTime.now().toJSDate(),
-              ...(trace ? {trace} : {}),
-              whenBusy,
-            },
-          },
-        },
+        {$push: {queued: queueFirst ? {$each: [entry], $position: 0} : entry}},
         {session}
       );
       if (appended.modifiedCount === 0) {

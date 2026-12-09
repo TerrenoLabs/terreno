@@ -12,7 +12,7 @@ import type express from "express";
 import mongoose from "mongoose";
 
 import {HARNESS_ERRORS} from "../harness/errors";
-import type {HarnessConversationHandle} from "../harness/harness";
+import type {Harness, HarnessConversationHandle} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
@@ -1411,16 +1411,6 @@ const runClaimedChatTurn = async ({
   // The model picker names a model on every prompt: the turn it starts (now or from the queue)
   // runs on it, and so does every later turn until a prompt names another.
   const requestedModel = typeof body.model === "string" && body.model ? body.model : undefined;
-  // Send now: stop the turn the conversation is running, keeping its partial reply, first.
-  if (body.interrupt === true && !isNew && options.harness) {
-    await interruptConversation({
-      conversationId,
-      harness: options.harness,
-      historyId,
-      userId,
-      waitMs: options.interruptWaitMs,
-    });
-  }
   let setup: TurnSetup;
   try {
     setup = await setupTurn({
@@ -1478,6 +1468,22 @@ const runClaimedChatTurn = async ({
       : await submitOrQueue({
           conversation,
           isClosed,
+          // Send now: the prompt takes the head of the queue, then the running turn stops
+          // (keeping its partial reply), so this prompt's turn is the one that starts next.
+          ...(body.interrupt === true && !isNew && options.harness
+            ? {
+                stopRunningTurn: async (running: string): Promise<void> => {
+                  await interruptConversation({
+                    conversationId,
+                    harness: options.harness as Harness,
+                    historyId,
+                    turnTaskId: running,
+                    userId,
+                    waitMs: options.interruptWaitMs,
+                  });
+                },
+              }
+            : {}),
           submit: {...turnOptions, attachments, content: prompt ?? "", requestId},
         });
     // Started, or queued behind the running turn: a retry now finds it and joins.

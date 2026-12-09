@@ -724,7 +724,7 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
 
   it("records the reply the runner holds in memory when Send now's deadline passes before any of it was written", async () => {
     // No delta is written for a minute, so the partial reply is only in the runner's memory.
-    const {agent, arrived, model, release} = await setup({
+    const {agent, arrived, harness, release} = await setup({
       interruptWaitMs: 100,
       streaming: {deltaFlushChars: 100_000, deltaFlushInterval: {minutes: 1}},
     });
@@ -748,7 +748,14 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       {session: lock, upsert: true}
     );
 
-    const second = postPrompt(agent, {historyId, interrupt: true, prompt: SECOND_PROMPT});
+    // Send now's stop, called directly: over HTTP the prompt's own queue entry is an event
+    // write too, which the lock would stall before the stop starts.
+    const stop = interruptConversation({
+      conversationId: history?.conversationId as mongoose.Types.ObjectId,
+      harness,
+      historyId: new mongoose.Types.ObjectId(historyId),
+      waitMs: 100,
+    });
     try {
       await waitUntil(
         async () => (await assistantRows(historyId)).length > 0,
@@ -759,14 +766,10 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       await lock.abortTransaction();
       await lock.endSession();
     }
+    await stop;
     release.resolve();
 
-    expect((await second).frames.at(-1)).toMatchObject({done: true, historyId});
-    expect(promptText(model.doStream.mock.calls[1][0])).toContain(PARTIAL);
-    expect(await assistantRows(historyId)).toEqual([
-      {status: "interrupted", text: PARTIAL},
-      {status: "complete", text: B_REPLY},
-    ]);
+    expect(await assistantRows(historyId)).toEqual([{status: "interrupted", text: PARTIAL}]);
     const firstFrames = (await live.result).frames;
     endsInterrupted(firstFrames, historyId);
     // The stopped stream and a fresh resume both end with the reply the stop recorded, once,
@@ -857,6 +860,51 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     ]);
     const userRows = (await storedRows(historyId)).filter((row) => row.type === "user");
     expect(userRows.map((row) => row.text)).toEqual([FIRST_PROMPT, SECOND_PROMPT]);
+  });
+
+  it("runs a Send now prompt next, ahead of a prompt queued before it", async () => {
+    const {agent, arrived, model} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const conversationId = (await GptHistory.findById(historyId).lean())?.conversationId;
+    const queued = postPrompt(agent, {historyId, prompt: SECOND_PROMPT});
+    await waitUntil(
+      async () =>
+        ((await registerHarnessConversation().findById(conversationId).lean())?.queued.length ??
+          0) === 1,
+      "the earlier prompt queued"
+    );
+
+    const sendNow = await postPrompt(agent, {historyId, interrupt: true, prompt: "Third"});
+    const [, queuedResult] = await Promise.all([first, queued]);
+
+    expect(textOf(sendNow.frames)).toBe(B_REPLY);
+    expect(textOf(queuedResult.frames)).toBe(B_REPLY);
+    // The turn after the stopped one answers Send now's prompt, not the earlier queued one.
+    const secondCall = promptText(model.doStream.mock.calls[1][0]);
+    expect(secondCall).toContain("Third");
+    expect(secondCall).not.toContain(SECOND_PROMPT);
+    const userRows = (await storedRows(historyId)).filter((row) => row.type === "user");
+    expect(userRows.map((row) => row.text)).toEqual([FIRST_PROMPT, "Third", SECOND_PROMPT]);
+  });
+
+  it("stops only the turn Send now saw running, never the turn that started after it", async () => {
+    const {agent, arrived, harness, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const conversationId = (await GptHistory.findById(historyId).lean())
+      ?.conversationId as mongoose.Types.ObjectId;
+
+    // The turn it saw has ended (here: never existed); the running one is left alone.
+    await interruptConversation({
+      conversationId,
+      harness,
+      historyId: new mongoose.Types.ObjectId(historyId),
+      turnTaskId: String(new mongoose.Types.ObjectId()),
+      waitMs: 100,
+    });
+    release.resolve();
+
+    expect(keysOf((await first).frames)).not.toContain("interrupted");
+    expect(await assistantRows(historyId)).toEqual([{status: "complete", text: FULL_FIRST}]);
   });
 
   it("records an aborted turn's partial reply before the queued prompt's turn starts", async () => {

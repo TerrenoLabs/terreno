@@ -1298,6 +1298,9 @@ Right after a turn ends, the next queued submission starts (see below).
 
 Rules:
 
+- `queueFirst: true` (with `whenBusy: "queue"`) puts the entry at the head of `queued`
+  instead of the back, so it is the next turn to start. The chat's Send now uses it: its
+  prompt takes the head, then the running turn is stopped. Ignored for `steer`.
 - Queued submissions start one per turn, oldest first, when a turn ends (completed,
   failed, or aborted). A start is one transaction: claim the idle conversation (fenced on
   the entry being first), remove the entry, insert the user message, create the turn.

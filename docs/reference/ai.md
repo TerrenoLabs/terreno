@@ -566,7 +566,12 @@ ship first.
 
 With `harness` set, the same `interrupt: true` contract runs on the harness conversation:
 
-- `interrupt: true` aborts the history's active turn task with `harness.abort`, which reaches
+- `interrupt: true` first queues the prompt at the head of the conversation's queue
+  (`queueFirst`), ahead of prompts queued before it, then aborts the turn that was running when
+  it queued, so the prompt's turn is the next to start and a turn that started after it is
+  never stopped. A request that fails before its prompt queues (a bad model, an invalid body)
+  leaves the running turn alone.
+- The abort uses `harness.abort`, which reaches
   a turn running on another instance. The reply it was streaming is saved as an `interrupted`
   row with its partial text, and also added to the conversation so the new turn's model
   request contains it. Each tool call the turn left unanswered gets a

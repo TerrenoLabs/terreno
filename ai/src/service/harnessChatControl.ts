@@ -387,6 +387,7 @@ export const interruptConversation = async ({
   historyId,
   reason = INTERRUPT_REASON,
   scope = "foreground",
+  turnTaskId,
   userId,
   waitMs,
 }: {
@@ -395,6 +396,8 @@ export const interruptConversation = async ({
   historyId: mongoose.Types.ObjectId;
   reason?: string;
   scope?: AbortScope;
+  /** The foreground turn to stop; default the conversation's active turn. */
+  turnTaskId?: string;
   userId?: mongoose.Types.ObjectId;
   waitMs?: number;
 }): Promise<InterruptResult> => {
@@ -404,9 +407,9 @@ export const interruptConversation = async ({
     .findById(conversationId)
     .select({activeTurnTaskId: 1, status: 1})
     .lean();
-  const activeId = conversation?.activeTurnTaskId
-    ? String(conversation.activeTurnTaskId)
-    : undefined;
+  const activeId =
+    turnTaskId ??
+    (conversation?.activeTurnTaskId ? String(conversation.activeTurnTaskId) : undefined);
   const active = activeId ? await taskModel.findById(activeId).select({status: 1}).lean() : null;
   let isForegroundAborted = false;
   if (activeId && active && !HARNESS_TERMINAL_STATUSES.has(active.status)) {
@@ -471,10 +474,16 @@ export const idleConversationError = (): APIError =>
 export const submitOrQueue = async ({
   conversation,
   isClosed,
+  stopRunningTurn,
   submit,
 }: {
   conversation: HarnessConversationHandle;
   isClosed: () => boolean;
+  /**
+   * Send now: the prompt queues ahead of every earlier queued prompt, then this stops the
+   * running turn, so the turn that starts when it ends is this prompt's.
+   */
+  stopRunningTurn?: (turnTaskId: string) => Promise<void>;
   submit: HarnessSubmitOptions;
 }): Promise<string | undefined> => {
   try {
@@ -487,9 +496,26 @@ export const submitOrQueue = async ({
   }
   // The queued entry keeps the prompt's own attachments, prompts, trace and settings; they
   // apply when it starts, so queueing never changes the running turn.
-  const sent = await conversation.send({...submit, whenBusy: "queue"});
+  // The turn Send now stops is the one running before its prompt queues: once it queues, the
+  // turn that starts next is the prompt's own, which nothing may stop.
+  const running = stopRunningTurn
+    ? (
+        await registerHarnessConversation()
+          .findById(conversation.document._id)
+          .select({activeTurnTaskId: 1})
+          .lean()
+      )?.activeTurnTaskId
+    : undefined;
+  const sent = await conversation.send({
+    ...submit,
+    ...(stopRunningTurn ? {queueFirst: true} : {}),
+    whenBusy: "queue",
+  });
   if (sent.turnTaskId) {
     return sent.turnTaskId;
+  }
+  if (stopRunningTurn && running) {
+    await stopRunningTurn(String(running));
   }
   const messageModel = registerHarnessMessage();
   while (!isClosed()) {

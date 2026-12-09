@@ -1312,6 +1312,11 @@ export interface HarnessAnswerClientToolOptions {
 }
 
 export interface HarnessSendOptions extends HarnessSubmitOptions {
+  /**
+   * With `whenBusy: "queue"`, put the submission ahead of every queued one, so it is the next
+   * turn to start (the prompt that interrupts the running turn). Default false: last in line.
+   */
+  queueFirst?: boolean;
   /** What to do when a turn is already running. */
   whenBusy: HarnessWhenBusy;
 }

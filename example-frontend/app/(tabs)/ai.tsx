@@ -43,6 +43,7 @@ import {
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useSyncDbReady} from "@/hooks/useSyncDbReady";
 import {bearerAuthHeaders} from "@/lib/authHeaders";
+import {prepareAttachments} from "@/lib/chatAttachments";
 import {applyToOpenChat, type ChatSelection, promptTargetFor} from "@/lib/chatSelection";
 import {fileUploadsEnabledFromFlags} from "@/lib/fileUploads";
 import {
@@ -89,11 +90,6 @@ const seedFromHistory = (history: GptHistory): ConversationSeed => ({
 /** Bearer header for the SSE and rating requests, from the same session the sync client uses. */
 const sessionAuthHeaders = (): Promise<Record<string, string>> =>
   bearerAuthHeaders(authProvider.getToken);
-
-const IMAGE_MIME_PREFIXES = ["image/"];
-
-const isImageMimeType = (mimeType: string): boolean =>
-  IMAGE_MIME_PREFIXES.some((prefix) => mimeType.startsWith(prefix));
 
 const readFileAsBase64DataUrl = async (uri: string, _mimeType: string): Promise<string> => {
   const response = await fetch(uri);
@@ -204,6 +200,8 @@ const AiScreen: React.FC = () => {
   const [preparingCount, setPreparingCount] = useState<number>(0);
   const [geminiApiKey, setGeminiApiKey] = useStoredState<string>("geminiApiKey", "");
   const [attachments, setAttachments] = useState<SelectedFile[]>([]);
+  // Why the last prompt in the open chat did not go out (an attachment that could not be read).
+  const [sendError, setSendError] = useState<string | undefined>(undefined);
   // Chats deleted on this screen; a prompt still preparing for one of them is dropped.
   const deletedHistoryIdsRef = useRef<Set<string>>(new Set());
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_VALUE);
@@ -366,6 +364,7 @@ const AiScreen: React.FC = () => {
       setNotices([]);
       setAskErrors({});
       setLastTurnFailed(false);
+      setSendError(undefined);
       setCurrentHistoryId(historyId);
     },
     [resetConversation]
@@ -713,20 +712,25 @@ const AiScreen: React.FC = () => {
         setAttachments([]);
         setLastTurnFailed(false);
         setNotices([]);
+        setSendError(undefined);
         lastActionRef.current = {kind: "prompt"};
         // Convert local file URIs to base64 data URLs for the API
-        const apiAttachments = await Promise.all(
-          currentAttachments.map(async (file) => {
-            const dataUrl = await readFileAsBase64DataUrl(file.uri, file.mimeType);
-            return {
-              filename: file.name,
-              mimeType: file.mimeType,
-              type: isImageMimeType(file.mimeType) ? "image" : "file",
-              url: dataUrl,
-            };
-          })
-        );
+        const prepared = await prepareAttachments({
+          files: currentAttachments,
+          read: readFileAsBase64DataUrl,
+        });
+        if (!prepared.ok) {
+          // The prompt does not go out. Its chat shows why, holds its queue, and gets the files
+          // back so the user can remove the unreadable one.
+          if (chatSessionRef.current === chatSession) {
+            setSendError(prepared.message);
+            setLastTurnFailed(true);
+            setAttachments((current) => [...currentAttachments, ...current]);
+          }
+          return;
+        }
         await previous;
+        const apiAttachments = prepared.attachments;
         const attachmentsBody = apiAttachments.length > 0 ? apiAttachments : undefined;
         const target = promptTargetFor({
           current: currentSelection(),
@@ -780,15 +784,21 @@ const AiScreen: React.FC = () => {
     ]
   );
 
+  // GPTChat does not await these, so a failed send is reported here instead of escaping.
   const handleSubmit = useCallback(
-    (prompt: string): Promise<void> => sendPrompt(prompt, {interrupt: false}),
+    (prompt: string): Promise<void> =>
+      sendPrompt(prompt, {interrupt: false}).catch((error: unknown) => {
+        console.error("Error sending prompt:", error);
+      }),
     [sendPrompt]
   );
 
   // Send now: the server stops the reply in flight, saves it as stopped, and starts this prompt.
   const handleSendNow = useCallback(
     (prompt: string): void => {
-      void sendPrompt(prompt, {interrupt: true});
+      sendPrompt(prompt, {interrupt: true}).catch((error: unknown) => {
+        console.error("Error sending prompt:", error);
+      });
     },
     [sendPrompt]
   );
@@ -882,6 +892,13 @@ const AiScreen: React.FC = () => {
           variant="muted"
         />
       </Box>
+      {sendError ? (
+        <Box paddingX={3} paddingY={1}>
+          <Text color="error" testID="ai-send-error">
+            {sendError}
+          </Text>
+        </Box>
+      ) : null}
       <GPTChat
         allowHtml
         askErrors={askErrors}

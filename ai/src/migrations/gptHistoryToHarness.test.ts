@@ -5,12 +5,13 @@ import {
   describe,
   expect,
   it,
+  mock,
   setDefaultTimeout,
   spyOn,
 } from "bun:test";
 import {SyncApp, TerrenoApp} from "@terreno/api";
 import {expectAPIError} from "@terreno/test";
-import type {LanguageModel} from "ai";
+import {jsonSchema, type LanguageModel, tool} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
 
@@ -35,8 +36,10 @@ import {
   PLAN_ASK_ROW,
   PLAN_SIMPLE_CARD,
   type ScriptedModel,
+  streamPrompt,
   TEAM_ANSWER,
   textStep,
+  toolCallStep,
 } from "../tests/chatHarness";
 import {
   type AiTestUserDoc,
@@ -158,10 +161,12 @@ describe("GptHistory to harness migration", () => {
     asks,
     harness,
     model,
+    tools,
   }: {
     asks?: boolean;
     harness?: Harness;
     model: ScriptedModel;
+    tools?: GptRouteOptions["tools"];
   }): express.Application =>
     new TerrenoApp({
       configureApp: (router, options) => {
@@ -169,6 +174,7 @@ describe("GptHistory to harness migration", () => {
           aiService: new AIService({model: model as unknown as LanguageModel}),
           ...(asks ? {asks} : {}),
           harness,
+          ...(tools ? {tools} : {}),
           openApiOptions: options,
         } as GptRouteOptions;
         addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
@@ -675,21 +681,110 @@ describe("GptHistory to harness migration", () => {
       );
     });
 
-    it("clears an approval ask the harness cannot resume", async () => {
-      const historyId = await createPausedHistory({
-        approvalId: PLAN_ASK_ROW.toolCallId,
-        origin: "approval",
+    describe("a pending host-tool approval", () => {
+      const DELETE_CALL = {
+        input: {scope: "completed"},
+        toolCallId: "call_delete",
         toolName: "deleteCompletedTodos",
+      };
+      const APPROVE = {action: "accept", content: {confirmed: true}};
+
+      const hostTools = (): {execute: ReturnType<typeof mock>; tools: GptRouteOptions["tools"]} => {
+        const execute = mock(async () => ({deleted: 2}));
+        return {
+          execute,
+          tools: {
+            deleteCompletedTodos: tool({
+              description: "Delete the user's completed todos.",
+              execute,
+              inputSchema: jsonSchema<{scope: string}>({
+                properties: {scope: {type: "string"}},
+                type: "object",
+              }),
+              needsApproval: true,
+            }),
+          },
+        };
+      };
+
+      /** A legacy chat paused on the approval, as the legacy engine leaves it. */
+      const pauseOnLegacyApproval = async (): Promise<{approvalId: string; historyId: string}> => {
+        const model = createScriptedModel({steps: [toolCallStep(DELETE_CALL)]});
+        const agent = await authAsUser(
+          buildApp({asks: true, model, tools: hostTools().tools}),
+          "notAdmin"
+        );
+        const {events} = await streamPrompt(agent, {prompt: "Delete my completed todos"});
+        const ask = events.find((event) => "ask" in event) as {ask: {toolCallId: string}};
+        const historyId = (events.find((event) => "historyId" in event) as {historyId: string})
+          .historyId;
+        return {approvalId: ask.ask.toolCallId, historyId};
+      };
+
+      const answerApproval = async ({
+        approvalId,
+        harness,
+        historyId,
+      }: {
+        approvalId: string;
+        harness?: Harness;
+        historyId: string;
+      }): Promise<{execute: ReturnType<typeof mock>; status: number}> => {
+        const model = createScriptedModel({steps: [textStep("Deleted 2 completed todos.")]});
+        const host = hostTools();
+        const agent = await authAsUser(
+          buildApp({asks: true, harness, model, tools: host.tools}),
+          "notAdmin"
+        );
+        const {status} = await streamPrompt(agent, {
+          askResponse: {toolCallId: approvalId, ...APPROVE},
+          historyId,
+        });
+        return {execute: host.execute, status};
+      };
+
+      it("is migrated as the conversation's pending approval and answered on the harness", async () => {
+        const {approvalId, historyId} = await pauseOnLegacyApproval();
+
+        await migrateGptHistoriesToHarness({db: mongoose.connection.db as never, dryRun: false});
+
+        const conversation = await ConversationModel.findById(await conversationIdOf(historyId));
+        expect(plain<unknown>(conversation?.pendingToolCall)).toEqual({
+          askId: approvalId,
+          input: DELETE_CALL.input,
+          kind: "approval",
+          toolCallId: DELETE_CALL.toolCallId,
+          toolName: DELETE_CALL.toolName,
+        });
+        // The history keeps the ask its clients answer, so a rollback can still answer it.
+        expect((await GptHistory.findById(historyId))?.pendingAsk?.toolCallId).toBe(approvalId);
+
+        const model = createScriptedModel({steps: []});
+        const {execute, status} = await answerApproval({
+          approvalId,
+          harness: await openHarness(model),
+          historyId,
+        });
+
+        expect(status).toBe(200);
+        expect(execute).toHaveBeenCalledTimes(1);
+        expect(execute.mock.calls[0]?.[0]).toEqual(DELETE_CALL.input);
+        expect((await GptHistory.findById(historyId))?.pendingAsk?.toolCallId).toBeUndefined();
       });
 
-      await migrateInTransaction(historyId);
+      it("is answered on the legacy engine after a rollback", async () => {
+        const {approvalId, historyId} = await pauseOnLegacyApproval();
+        await migrateGptHistoriesToHarness({db: mongoose.connection.db as never, dryRun: false});
+        expect(await conversationIdOf(historyId)).toBeInstanceOf(mongoose.Types.ObjectId);
 
-      const history = await GptHistory.collection.findOne({
-        _id: new mongoose.Types.ObjectId(historyId),
+        await revertGptHistoryMigration({dryRun: false});
+        expect(await conversationIdOf(historyId)).toBeUndefined();
+
+        const {execute, status} = await answerApproval({approvalId, historyId});
+
+        expect(status).toBe(200);
+        expect(execute).toHaveBeenCalledTimes(1);
       });
-      expect(history?.pendingAsk).toBeUndefined();
-      const conversation = await ConversationModel.findById(await conversationIdOf(historyId));
-      expect(conversation?.pendingToolCall?.toolCallId).toBeUndefined();
     });
 
     it("clears an ask whose tool call is not in the transcript", async () => {

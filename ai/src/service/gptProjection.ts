@@ -307,7 +307,18 @@ export const projectGptHistory: HarnessCommitWriter = async ({
   );
   if (answeredIds.length > 0) {
     await GptHistory.updateOne(
-      {_id: history._id, "pendingAsk.toolCallId": {$in: answeredIds}},
+      {
+        _id: history._id,
+        // A legacy approval ask carried over by migration is known by its approval id; its paused
+        // messages name the host call the harness answers.
+        $or: [
+          {"pendingAsk.toolCallId": {$in: answeredIds}},
+          {
+            "pendingAsk.origin": "approval",
+            "pendingAsk.responseMessages.content.toolCallId": {$in: answeredIds},
+          },
+        ],
+      },
       {$unset: {pendingAsk: 1}},
       {session}
     );

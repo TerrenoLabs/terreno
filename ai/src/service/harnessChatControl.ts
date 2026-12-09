@@ -17,7 +17,7 @@ import {
   type HarnessMessagePart,
   type HarnessSubmitOptions,
 } from "../types/harness";
-import {clearPendingAsk, loadPendingCall} from "./harnessChatAsks";
+import {askIdOf, clearPendingAsk, loadPendingCall} from "./harnessChatAsks";
 import {INTERRUPTED_TOOL_RESULT} from "./turnInterrupts";
 
 type Harness = NonNullable<GptRouteOptions["harness"]>;
@@ -111,7 +111,7 @@ const clearUnanswerableAsk = async ({
     return;
   }
   const pending = await loadPendingCall(conversationId);
-  if (pending?.toolCallId === toolCallId) {
+  if (pending && askIdOf(pending) === toolCallId) {
     return;
   }
   await clearPendingAsk({historyId, toolCallId});

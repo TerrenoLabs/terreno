@@ -1193,7 +1193,7 @@ const done = await harness.waitForTask(turn._id);
 A tool without `execute` (or with `needsApproval`) hands the call to the client. When the model
 calls one, the step's other tool calls run, then the turn ends with
 `finishReason: "client-tool"` and the call is recorded on the conversation
-(`pendingToolCall`, `kind: "client" | "approval"`). The conversation goes back to `idle`; the
+(`pendingToolCall`, `kind: "client" | "approval"`; `askId`, when set, is the id clients answer it by, for an approval migrated from a legacy chat). The conversation goes back to `idle`; the
 pending call lives in Mongo, so any instance can take the answer, even after a restart.
 
 `conversation.answerClientTool({toolCallId, result, requestId, content?, attachments?, resultAttachments?})`
@@ -1431,7 +1431,7 @@ await harness.start();
 
 | Function | Behavior |
 | --- | --- |
-| `migrateGptHistory({historyId, session, agent?})` | Creates a `HarnessConversation` (owner `userId`, `migratedFrom: historyId`, `migratedSeq`, last model used) and its messages in `prompts` order, then sets `conversationId`. Run it inside the session's transaction. Idempotent. `prompts` is not changed, so ratings keep their index. A `streaming` assistant row becomes an `aborted` message. Tool-call rows become one assistant message of `tool-call` parts, tool-result rows `tool` messages, attachments `file` parts. A pending model ask whose call has no result becomes the conversation's `pendingToolCall` (`kind: "client"`), so the ask is answered on the harness; an approval ask, or one whose call is missing, is cleared from the history. |
+| `migrateGptHistory({historyId, session, agent?})` | Creates a `HarnessConversation` (owner `userId`, `migratedFrom: historyId`, `migratedSeq`, last model used) and its messages in `prompts` order, then sets `conversationId`. Run it inside the session's transaction. Idempotent. `prompts` is not changed, so ratings keep their index. A `streaming` assistant row becomes an `aborted` message. Tool-call rows become one assistant message of `tool-call` parts, tool-result rows `tool` messages, attachments `file` parts. A pending model ask whose call has no result becomes the conversation's `pendingToolCall` (`kind: "client"`), so the ask is answered on the harness. A pending host-tool approval becomes a `kind: "approval"` `pendingToolCall` for the host call its paused messages name (that call is added to the transcript when the rows lack it), with `askId` set to the approval id clients answer by; the history keeps its `pendingAsk`, so after a rollback the legacy engine answers it. An ask whose call is missing or already answered is cleared from the history. |
 | `migrateGptHistoriesToHarness({db, dryRun, batchSize})` | Runs it for every history with `prompts` and no `conversationId`, one transaction each. `dryRun` writes nothing. Returns `{dryRun, failed, migrated}`. |
 | `revertGptHistoryMigration({dryRun})` | Deletes migrated conversations nothing has written to since, and unsets `conversationId`. Others are kept and counted. |
 

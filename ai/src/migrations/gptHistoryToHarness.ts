@@ -8,6 +8,7 @@ import {
   GPT_CHAT_AGENT_NAME,
   HARNESS_AGENT_DEFAULT_MAX_STEPS,
   type HarnessConversationAgent,
+  type HarnessConversationDocument,
   type HarnessFilePart,
   type HarnessMessagePart,
   type HarnessMessageRole,
@@ -113,24 +114,75 @@ const messagesFor = (prompts: ReadonlyArray<GptHistoryPrompt>): MessageDraft[] =
   return drafts;
 };
 
+interface LegacyPendingAsk {
+  approvalId?: string;
+  origin?: string;
+  responseMessages?: ReadonlyArray<{content?: unknown; role?: string}>;
+  toolCallId?: string;
+}
+
+type MigratedPendingCall = NonNullable<HarnessConversationDocument["pendingToolCall"]>;
+
 /**
- * The client tool call the migrated conversation waits on, from the history's pending ask. Only
- * a model ask whose call was copied and has no result yet can be answered on the harness; an
- * approval ask, or one whose call is missing, has nothing to resume and is cleared instead.
+ * The host call a legacy approval ask asks to run, read from the paused turn's messages: its
+ * `tool-approval-request` names the call, and the call's `tool-call` part holds its input.
+ */
+const approvalCallOf = (
+  pendingAsk: LegacyPendingAsk
+): {input: unknown; toolCallId: string; toolName: string} | undefined => {
+  const approvalId = pendingAsk.approvalId ?? pendingAsk.toolCallId;
+  const parts = (pendingAsk.responseMessages ?? []).flatMap((message) =>
+    message.role === "assistant" && Array.isArray(message.content)
+      ? (message.content as Array<Record<string, unknown>>)
+      : []
+  );
+  const request = parts.find(
+    (part) => part.type === "tool-approval-request" && part.approvalId === approvalId
+  );
+  const toolCallId = typeof request?.toolCallId === "string" ? request.toolCallId : undefined;
+  const call = parts.find((part) => part.type === "tool-call" && part.toolCallId === toolCallId);
+  if (!toolCallId || typeof call?.toolName !== "string") {
+    return undefined;
+  }
+  return {input: call.input ?? {}, toolCallId, toolName: call.toolName};
+};
+
+/**
+ * The tool call the migrated conversation waits on, from the history's pending ask: a model ask
+ * whose call was copied and has no result yet, or a host-tool approval, which becomes the
+ * harness's pending approval of that call (answered by the approval id clients hold, `askId`).
+ * Anything else has nothing to resume and is cleared instead. An approval's call is added to the
+ * transcript when the history's rows lack it, so its result follows its call.
  */
 const pendingToolCallFor = ({
   drafts,
   pendingAsk,
 }: {
-  drafts: ReadonlyArray<MessageDraft>;
-  pendingAsk?: {origin?: string; toolCallId?: string} | null;
-}): {input: unknown; kind: "client"; toolCallId: string; toolName: string} | undefined => {
+  drafts: MessageDraft[];
+  pendingAsk?: LegacyPendingAsk | null;
+}): MigratedPendingCall | undefined => {
   const toolCallId = pendingAsk?.toolCallId;
-  if (!toolCallId || pendingAsk?.origin === "approval") {
+  if (!pendingAsk || !toolCallId) {
     return undefined;
   }
   const parts = drafts.flatMap((draft) => draft.parts);
-  if (parts.some((part) => part.type === "tool-result" && part.toolCallId === toolCallId)) {
+  const isAnswered = (id: string): boolean =>
+    parts.some((part) => part.type === "tool-result" && part.toolCallId === id);
+  if (pendingAsk.origin === "approval") {
+    const call = approvalCallOf(pendingAsk);
+    if (!call || isAnswered(call.toolCallId)) {
+      return undefined;
+    }
+    if (!parts.some((part) => part.type === "tool-call" && part.toolCallId === call.toolCallId)) {
+      drafts.push({
+        aborted: false,
+        parts: [{...call, type: "tool-call"}],
+        role: "assistant",
+      });
+    }
+    return {askId: toolCallId, ...call, kind: "approval"};
+  }
+  if (isAnswered(toolCallId)) {
     return undefined;
   }
   const call = parts.find((part) => part.type === "tool-call" && part.toolCallId === toolCallId);
@@ -179,7 +231,11 @@ export const migrateGptHistory = async ({
     return {isMigrated: false};
   }
   const modelId = lastModelOf(history.prompts);
-  const pendingToolCall = pendingToolCallFor({drafts, pendingAsk: history.pendingAsk});
+  // Before the conversation is made: an approval can add its call to `drafts`.
+  const pendingToolCall = pendingToolCallFor({
+    drafts,
+    pendingAsk: history.pendingAsk as LegacyPendingAsk | undefined,
+  });
   const [conversation] = await registerHarnessConversation().create(
     [
       {

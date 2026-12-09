@@ -1049,6 +1049,11 @@ export interface HarnessQueuedSubmission {
 
 /** A tool call that ended a turn and waits for the client's answer. */
 export interface HarnessPendingToolCall {
+  /**
+   * The id clients answer the call by, when it is not `toolCallId`: an approval migrated from a
+   * legacy chat keeps the approval id its clients hold.
+   */
+  askId?: string;
   input?: unknown;
   /** `client`: the tool has no `execute`. `approval`: the tool runs once approved. */
   kind: "approval" | "client";

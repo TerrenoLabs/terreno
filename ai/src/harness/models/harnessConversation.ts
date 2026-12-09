@@ -104,6 +104,11 @@ const harnessConversationSchema = new mongoose.Schema<
       },
     },
     pendingToolCall: {
+      askId: {
+        description:
+          "Id clients answer the pending call by, when it differs from toolCallId (an approval migrated from a legacy chat)",
+        type: String,
+      },
       input: {
         description: "Arguments the model sent to the pending tool call",
         type: mongoose.Schema.Types.Mixed,

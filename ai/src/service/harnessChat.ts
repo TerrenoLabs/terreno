@@ -69,6 +69,7 @@ import {fillMissingActionIds} from "./fillActionIds";
 import {isImageOutputModel} from "./generateImageTool";
 import {CHAT_VIEW_HEADER, createViewTracker} from "./gptViewState";
 import {
+  askIdOf,
   askOfPendingCall,
   assertValidAnswer,
   cancelResultOf,
@@ -960,7 +961,9 @@ const resumePendingCall = async ({
   const pending = await loadPendingCall(conversation.document._id);
   if (answer) {
     const ask =
-      pending?.toolCallId === answer.toolCallId ? askOfPendingCall({options, pending}) : undefined;
+      pending && askIdOf(pending) === answer.toolCallId
+        ? askOfPendingCall({options, pending})
+        : undefined;
     if (!pending || !ask) {
       throw staleAskError(answer.toolCallId);
     }
@@ -979,11 +982,11 @@ const resumePendingCall = async ({
         toolCallId: pending.toolCallId,
       },
     });
-    await clearPendingAsk({historyId, toolCallId: pending.toolCallId});
+    await clearPendingAsk({historyId, toolCallId: askIdOf(pending)});
     const denied = result as {approved?: boolean; reason?: string};
     return {
       frames: [
-        {askResolved: {action: response.action, toolCallId: pending.toolCallId}},
+        {askResolved: {action: response.action, toolCallId: askIdOf(pending)}},
         ...(pending.kind === "approval" && denied.approved === false
           ? [
               {
@@ -1015,9 +1018,9 @@ const resumePendingCall = async ({
         toolCallId: pending.toolCallId,
       },
     });
-    await clearPendingAsk({historyId, toolCallId: pending.toolCallId});
+    await clearPendingAsk({historyId, toolCallId: askIdOf(pending)});
     return {
-      frames: [{askResolved: {action: "cancel", toolCallId: pending.toolCallId}}],
+      frames: [{askResolved: {action: "cancel", toolCallId: askIdOf(pending)}}],
       turn,
     };
   } catch (error: unknown) {

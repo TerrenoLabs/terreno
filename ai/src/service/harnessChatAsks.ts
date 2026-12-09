@@ -37,7 +37,8 @@ export const askOfPendingCall = ({
   options: GptRouteOptions;
   pending: HarnessPendingToolCall;
 }): HarnessAsk | undefined => {
-  const {toolCallId, toolName} = pending;
+  const {toolName} = pending;
+  const toolCallId = askIdOf(pending);
   try {
     if (pending.kind === "approval") {
       const ask: Ask = {
@@ -136,6 +137,10 @@ export const writePendingAsk = async ({
     session ? {session} : {}
   );
 };
+
+/** The id clients know the pending call's ask by. */
+export const askIdOf = (pending: HarnessPendingToolCall): string =>
+  pending.askId ?? pending.toolCallId;
 
 /** Clears the pending ask once it is answered or cancelled. */
 export const clearPendingAsk = async ({

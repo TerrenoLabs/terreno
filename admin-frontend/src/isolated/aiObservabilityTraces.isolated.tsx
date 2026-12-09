@@ -233,8 +233,59 @@ describe("AiTraceDetailView", () => {
       // T10 shows score sources as badges ("human" → "Human").
       expect(getByText("Human")).toBeTruthy();
       expect(getByTestId("ai-trace-span-input")).toBeTruthy();
-      expect(getByText("Input (sensitive)")).toBeTruthy();
+      expect(queryByText("Input (sensitive)")).toBeNull();
       expect(queryByText("patient SSN 123-45-6789")).toBeNull();
+    });
+
+    it("shows trace I/O once: hidden when the root span carries the same value", () => {
+      const {getByTestId, queryByTestId} = renderWithTheme(
+        <AiTraceDetailView
+          detail={{
+            ...detail,
+            input: "patient SSN 123-45-6789",
+            metadata: {route: "notes"},
+            output: "a different final answer",
+          }}
+          onBack={() => undefined}
+        />
+      );
+      expect(queryByTestId("ai-trace-input")).toBeNull();
+      expect(getByTestId("ai-trace-output")).toBeTruthy();
+      expect(getByTestId("ai-trace-metadata")).toBeTruthy();
+      expect(getByTestId("ai-trace-span-input")).toBeTruthy();
+    });
+
+    it("hides the Trace section when it has nothing the spans do not already show", () => {
+      const {queryByTestId} = renderWithTheme(
+        <AiTraceDetailView
+          detail={{...detail, input: "patient SSN 123-45-6789", output: "draft note", prompts: []}}
+          onBack={() => undefined}
+        />
+      );
+      expect(queryByTestId("ai-trace-io")).toBeNull();
+      expect(queryByTestId("ai-trace-span-detail")).toBeTruthy();
+    });
+
+    it("shows the trace I/O again when a child span with different values is selected", async () => {
+      const {getByTestId, queryByTestId} = renderWithTheme(
+        <AiTraceDetailView
+          detail={{
+            ...detail,
+            input: "patient SSN 123-45-6789",
+            output: "final note",
+            prompts: [],
+            spans: [{...detail.spans[0], output: "final note"}],
+          }}
+          onBack={() => undefined}
+        />
+      );
+      expect(queryByTestId("ai-trace-io")).toBeNull();
+      await act(async () => {
+        fireEvent.press(getByTestId("ai-trace-span-span-llm-clickable"));
+      });
+      // The child span shares the input but wrote "draft note", so only the trace output returns.
+      await waitFor(() => expect(getByTestId("ai-trace-output")).toBeTruthy());
+      expect(queryByTestId("ai-trace-input")).toBeNull();
     });
 
     it("keeps the span list and detail side by side regardless of span content width", () => {

@@ -282,6 +282,17 @@ const adoptSavedReply = (view: GptConversationView, streamId?: string): GptConve
   };
 };
 
+/**
+ * A legacy resume sends the reply's saved images again once it finishes, so the images the
+ * dropped stream showed are let go rather than shown twice.
+ */
+const withoutLiveParts = (view: GptConversationView): GptConversationView => {
+  if (!view.streaming?.parts?.length) {
+    return view;
+  }
+  return {...view, streaming: {...view.streaming, parts: []}};
+};
+
 /** The saved rows of a history as the view shows them, from `GET /gpt/histories/:id`. */
 const savedView = ({
   body,
@@ -835,7 +846,7 @@ export const useGptConversation = (
               // reply so far, and a saved row of that reply is finished in place.
               state.replaceNextText = true;
               const streamId = typeof frame.streamId === "string" ? frame.streamId : undefined;
-              setView((prev) => (prev ? adoptSavedReply(prev, streamId) : prev));
+              setView((prev) => (prev ? adoptSavedReply(withoutLiveParts(prev), streamId) : prev));
             }
             if (typeof frame.text === "string") {
               const isReplace = frame.replace !== undefined || state.replaceNextText === true;

@@ -2086,6 +2086,37 @@ describe("useGptConversation", () => {
     expect(result.current.view?.messages.map((row) => row.text)).toEqual(["in B"]);
   });
 
+  it("shows a legacy reply's image once when a resume replays its saved images", async () => {
+    const first = openStream();
+    const second = openStream();
+    responses.push(first, second);
+    const {result} = renderConversation();
+    await act(async () => {
+      void result.current.send({prompt: "draw"});
+    });
+    const image = {mimeType: "image/png", url: "http://x/cat.png"};
+    await act(async () => {
+      first.handle?.push(
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"})
+      );
+      first.handle?.push(frame({text: "Here is a cat"}));
+      first.handle?.push(frame({image}));
+      first.handle?.close();
+    });
+    await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+    await act(async () => {
+      second.handle?.push(frame({historyId: "h1", resumed: true, streamId: "s1"}));
+      second.handle?.push(frame({text: "Here is a cat"}));
+      second.handle?.push(frame({image}));
+      second.handle?.push(frame({done: true, historyId: "h1"}));
+      second.handle?.close();
+    });
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    const reply = result.current.view?.messages.at(-1);
+    expect(reply?.text).toBe("Here is a cat");
+    expect(reply?.content).toEqual([{...image, type: "image"}]);
+  }, 8000);
+
   it("reset drops the view and points at another chat", async () => {
     responses.push(fixedStream([frame({text: "a"}), frame({done: true})]));
     const {result} = renderConversation();

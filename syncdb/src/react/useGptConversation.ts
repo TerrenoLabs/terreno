@@ -575,10 +575,15 @@ const isStartedFor = async (response: Response, requestId: string): Promise<bool
   }
   const controller = new AbortController();
   let isMatch = false;
+  let isDecided = false;
   let failure: string | undefined;
   await readSseEvents({
     body: response.body,
     onEvent: (event) => {
+      // The rest of a chunk still arrives after the abort; the first answer stands.
+      if (isDecided) {
+        return;
+      }
       let parsed: Record<string, unknown> | undefined;
       try {
         parsed = JSON.parse(event.data) as Record<string, unknown>;
@@ -586,6 +591,7 @@ const isStartedFor = async (response: Response, requestId: string): Promise<bool
         return;
       }
       if (typeof parsed?.error === "string") {
+        isDecided = true;
         failure = parsed.error;
         controller.abort();
         return;
@@ -593,6 +599,7 @@ const isStartedFor = async (response: Response, requestId: string): Promise<bool
       if (parsed?.started !== true) {
         return;
       }
+      isDecided = true;
       isMatch = parsed.requestId === requestId;
       controller.abort();
     },

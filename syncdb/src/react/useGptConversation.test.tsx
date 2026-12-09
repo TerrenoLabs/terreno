@@ -639,6 +639,27 @@ describe("useGptConversation", () => {
     expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
   }, 8000);
 
+  it("sendDetached resolves once its started frame arrives, even if an error follows in the same chunk", async () => {
+    responses.push(
+      fixedStream([
+        frame({requestId: REQUEST_ID, started: true, streamId: "s2"}) +
+          frame({error: "The model failed"}),
+      ])
+    );
+    const {result} = renderConversation();
+
+    let failure: unknown;
+    await act(async () => {
+      await result.current.sendDetached({historyId: "h9", prompt: "hi"}).catch((caught) => {
+        failure = caught;
+      });
+    });
+
+    // The server started the turn; its later error belongs to the other chat's reply.
+    expect(failure).toBeUndefined();
+    expect(calls).toHaveLength(1);
+  });
+
   it("keeps sending a lost prompt again after its first resend is lost too", async () => {
     responses.push(
       lostRequest(),

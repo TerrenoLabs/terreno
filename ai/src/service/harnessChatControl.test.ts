@@ -48,7 +48,12 @@ import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
-import {finalizeInterruptedTurn, interruptConversation, submitOrQueue} from "./harnessChatControl";
+import {
+  finalizeInterruptedTurn,
+  interruptConversation,
+  interruptedTurnFrames,
+  submitOrQueue,
+} from "./harnessChatControl";
 
 setDefaultTimeout(30_000);
 
@@ -762,7 +767,20 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       {status: "interrupted", text: PARTIAL},
       {status: "complete", text: B_REPLY},
     ]);
-    endsInterrupted((await live.result).frames, historyId);
+    const firstFrames = (await live.result).frames;
+    endsInterrupted(firstFrames, historyId);
+    // The stopped stream and a fresh resume both end with the reply the stop recorded, once,
+    // with the same frame ids.
+    expect(textOf(firstFrames)).toBe(PARTIAL);
+    const stopped = (await GptHistory.findById(historyId).lean())?.prompts.find(
+      (row) => row.status === "interrupted"
+    );
+    const turnA = String(stopped?.streamId);
+    const resumed = await readLive(
+      agent.get(`/gpt/histories/${historyId}/stream?streamId=${turnA}`)
+    ).result;
+    expect(textOf(resumed.frames)).toBe(PARTIAL);
+    endsInterrupted(resumed.frames, historyId);
   });
 
   it("runs Send now's prompt at once when the old turn's abort outlasts interruptWaitMs, while that abort still runs", async () => {
@@ -1216,6 +1234,31 @@ describe("harnessChatControl helpers", () => {
 
   afterEach(async () => {
     await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  it("ends an aborted turn's stream with whatever its recorded reply holds beyond the sent text", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const turnTaskId = String(new mongoose.Types.ObjectId());
+    const framesFor = (sentText: string) =>
+      interruptedTurnFrames({conversationId, sentText, turnTaskId});
+
+    expect(await framesFor("Hello")).toEqual([{interrupted: true}]);
+    await MessageModel.collection.insertOne({
+      conversationId,
+      deleted: false,
+      parts: [{text: "Hello world", type: "text"}],
+      requestId: `interrupted:${turnTaskId}`,
+      role: "assistant",
+      seq: 1,
+      turnTaskId: new mongoose.Types.ObjectId(turnTaskId),
+    });
+
+    expect(await framesFor("Hello world")).toEqual([{interrupted: true}]);
+    expect(await framesFor("Hello")).toEqual([{text: " world"}, {interrupted: true}]);
+    expect(await framesFor("Other")).toEqual([
+      {replace: "text", text: "Hello world"},
+      {interrupted: true},
+    ]);
   });
 
   const backgroundTaskOf = async (conversationId: mongoose.Types.ObjectId) => {

@@ -79,7 +79,12 @@ import {
   toolResultOfAnswer,
   writePendingAsk,
 } from "./harnessChatAsks";
-import {finalizeInterruptedTurn, interruptConversation, submitOrQueue} from "./harnessChatControl";
+import {
+  finalizeInterruptedTurn,
+  interruptConversation,
+  interruptedTurnFrames,
+  submitOrQueue,
+} from "./harnessChatControl";
 import {createChatModelInputLoader, storeAnswerFiles} from "./harnessChatInputs";
 import {claimChatRequest} from "./harnessChatRequests";
 import {
@@ -1171,7 +1176,13 @@ const streamTurn = async ({
         }
         // An aborted turn keeps the partial reply the interrupt saved on the history.
         if (payload.status === "aborted") {
-          emit({interrupted: true}, {id: event.seq});
+          for (const frame of await interruptedTurnFrames({
+            conversationId,
+            sentText: state.sentText,
+            turnTaskId,
+          })) {
+            emit(frame, {id: event.seq});
+          }
           await tracker?.sendTurnEnd({id: event.seq});
           emit({done: true, historyId: historyIdText}, {id: event.seq});
           return;

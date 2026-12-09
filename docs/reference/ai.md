@@ -593,7 +593,10 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   conversation owns. The turn's stream ends `{interrupted: true}`, `{done}`; the response is
   `{aborted: {foreground, background}}`. A conversation with nothing running answers `409`
   `harness-conversation-idle`. A resume stream on an interrupted turn ends `{interrupted: true}`,
-  `{done}`.
+  `{done}`. When the stop recorded more of the reply than the turn's deltas sent (a stop that
+  outlasted the runner's delta writes records what the runner streamed from memory), the POST
+  stream and every resume send the rest as `{text}` (or the whole reply as `{replace: "text"}`)
+  before `{interrupted: true}`, with the same frame ids.
 - `DELETE /gpt/histories/:id` on the harness engine first aborts the chat's running turn and
   background tasks (as `abort` with `scope: "all"`, on any instance; nothing running is not an
   error), so the turn writes nothing more, then soft-deletes the conversation.

@@ -18,6 +18,7 @@ import {
   type HarnessMessagePart,
   type HarnessSubmitOptions,
 } from "../types/harness";
+import type {ChatTurnEvent} from "./chatTurn";
 import {askIdOf, clearPendingAsk, loadPendingCall} from "./harnessChatAsks";
 import {INTERRUPTED_TOOL_RESULT} from "./turnInterrupts";
 
@@ -123,6 +124,35 @@ const clearUnanswerableAsk = async ({
 
 /** The request id of the assistant message that holds a stopped turn's partial reply. */
 const interruptedReplyKey = (turnTaskId: string): string => `interrupted:${turnTaskId}`;
+
+/**
+ * The frames an aborted turn's stream ends with before `{done}`: the rest of the partial reply the
+ * interrupt recorded, when it holds more than the turn's deltas sent (a stop that outlasted the
+ * runner's delta writes records what the runner streamed from memory), then `{interrupted}`. The
+ * POST stream and every resume send these same frames, so their ids match.
+ */
+export const interruptedTurnFrames = async ({
+  conversationId,
+  sentText,
+  turnTaskId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  sentText: string;
+  turnTaskId: string;
+}): Promise<ChatTurnEvent[]> => {
+  const recorded = await registerHarnessMessage().findOneOrNone({
+    conversationId,
+    requestId: interruptedReplyKey(turnTaskId),
+  });
+  const saved = recorded ? textOf(recorded.parts) : "";
+  if (saved === "" || saved === sentText) {
+    return [{interrupted: true}];
+  }
+  const rest: ChatTurnEvent = saved.startsWith(sentText)
+    ? {text: saved.slice(sentText.length)}
+    : {replace: "text", text: saved};
+  return [rest, {interrupted: true}];
+};
 
 const isDuplicateKey = (error: unknown): boolean =>
   (error as {code?: unknown} | null)?.code === 11000;

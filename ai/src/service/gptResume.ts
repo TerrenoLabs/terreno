@@ -12,6 +12,7 @@ import {HARNESS_EVENT_TYPES} from "../types/harness";
 import type {ChatTurnEvent} from "./chatTurn";
 import {createViewTracker} from "./gptViewState";
 import {chatFinalizedOf, finishedTurnFrames, replyTextOf} from "./harnessChat";
+import {interruptedTurnFrames} from "./harnessChatControl";
 import {
   createEventWaiter,
   createFrameIds,
@@ -258,8 +259,13 @@ export const streamHarnessResume = async ({
         return {isLast: false, items};
       }
       if (payload.status === "aborted") {
+        const ending = await interruptedTurnFrames({
+          conversationId,
+          sentText: state.sentText,
+          turnTaskId: followed,
+        });
         items.push(
-          {frame: {interrupted: true}},
+          ...ending.map((frame) => ({frame})),
           {turnEnd: {}},
           {frame: {done: true, historyId: historyIdText}}
         );

@@ -15,6 +15,7 @@ import {
   InProcessRunner,
 } from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {FileAttachment} from "../models/fileAttachment";
@@ -44,6 +45,7 @@ import {
   terrenoUserModel,
 } from "../tests/helpers";
 import type {GptRouteOptions} from "../types";
+import {HARNESS_EVENT_TYPES} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
 import {finalizeInterruptedTurn, interruptConversation, submitOrQueue} from "./harnessChatControl";
@@ -268,12 +270,17 @@ const openHarnesses: Harness[] = [];
 const openServers: ServedApp[] = [];
 const releases: Array<{resolve: () => void}> = [];
 
-const openHarness = async (model: ScriptedModel): Promise<Harness> => {
+const openHarness = async (
+  model: ScriptedModel,
+  streaming?: {deltaFlushChars: number; deltaFlushInterval: {minutes: number}},
+  lease?: {heartbeatInterval: {milliseconds: number}; leaseDuration: {milliseconds: number}}
+): Promise<Harness> => {
   const harness = await Harness.open({
     commitWriters: [projectGptHistory],
     models: () => model as unknown as LanguageModel,
     registry: [CHAT_AGENT, BACKGROUND_TASK],
-    runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
+    runner: new InProcessRunner({pollInterval: {milliseconds: 20}, ...lease}),
+    ...(streaming ? {streaming} : {}),
   } as unknown as Parameters<typeof Harness.open>[0]);
   openHarnesses.push(harness);
   await harness.start();
@@ -765,6 +772,51 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     // to write the partial reply after it; the queued turn starts the moment the abort commits.
     await harness.abort(String(running?.activeTurnTaskId), {reason: "stopped elsewhere"});
     const [firstResult, secondResult] = await Promise.all([first, queued]);
+
+    endsInterrupted(firstResult.frames, historyId);
+    expect(secondResult.frames.at(-1)).toMatchObject({done: true, historyId});
+    expect(promptText(model.doStream.mock.calls[1][0])).toContain(PARTIAL);
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: B_REPLY},
+    ]);
+  });
+
+  it("gives the queued turn the whole partial reply when the stop lands before the text was written", async () => {
+    const steerModel = createSteerModel();
+    releases.push(steerModel.release);
+    const {arrived, model} = steerModel;
+    // No delta is written until a minute passes: the stop always lands inside the window.
+    const streaming = {deltaFlushChars: 100_000, deltaFlushInterval: {minutes: 1}};
+    const lease = {heartbeatInterval: {milliseconds: 200}, leaseDuration: {milliseconds: 5000}};
+    const harness = await openHarness(model, streaming, lease);
+    const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+    const live = readLive(agent.post("/gpt/prompt").send({prompt: FIRST_PROMPT}));
+    await arrived.promise;
+    const historyId = await waitUntil(() => live.historyId ?? false, "turn A started");
+    const queued = postPrompt(agent, {historyId, prompt: SECOND_PROMPT});
+    const history = await GptHistory.findById(historyId).lean();
+    await waitUntil(
+      async () =>
+        ((await ConversationModel.findById(history?.conversationId).lean())?.queued?.length ?? 0) >
+        0,
+      "the second prompt queued"
+    );
+    const running = await ConversationModel.findById(history?.conversationId).lean();
+    const written = await registerHarnessEvent().countDocuments({
+      "payload.text": {$ne: ""},
+      streamId: history?.conversationId,
+      type: HARNESS_EVENT_TYPES.delta,
+    });
+    expect(written).toBe(0);
+
+    // The stop comes from another instance: the runner hears of it at its next heartbeat, so the
+    // text it streamed is still only in its memory when the abort runs.
+    const other = await openHarness(model, streaming, lease);
+    // Every instance registers the chat routes, and with them the chat's abort handler.
+    buildApp({harness: other, model});
+    await other.abort(String(running?.activeTurnTaskId), {reason: "user pressed stop"});
+    const [firstResult, secondResult] = await Promise.all([live.result, queued]);
 
     endsInterrupted(firstResult.frames, historyId);
     expect(secondResult.frames.at(-1)).toMatchObject({done: true, historyId});

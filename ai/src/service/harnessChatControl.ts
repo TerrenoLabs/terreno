@@ -61,7 +61,11 @@ const streamedTextOf = async ({
     })
     .sort({seq: 1})
     .lean();
-  const lastKey = (deltas.at(-1)?.payload as {requestKey?: string} | undefined)?.requestKey;
+  // A `sealed` marker carries no text, and a bare one (no request was streaming) no request.
+  const lastKey = (
+    deltas.filter((event) => !(event.payload as {sealed?: boolean} | undefined)?.sealed).at(-1)
+      ?.payload as {requestKey?: string} | undefined
+  )?.requestKey;
   return deltas
     .map((event) => event.payload as {requestKey?: string; text?: string})
     .filter((payload) => payload.requestKey === lastKey)

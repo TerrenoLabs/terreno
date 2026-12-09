@@ -323,6 +323,88 @@ export interface HarnessDeltaSource {
 }
 
 /**
+ * Writes the empty `delta` that marks a stopped request's text as complete (`sealed: true`).
+ * It sends no frame; readers of a stopped turn's partial reply wait for it.
+ */
+const appendSealedMarker = async ({
+  models,
+  options,
+  source,
+}: {
+  models: HarnessModels;
+  options: ResolvedStreamingOptions;
+  source: Partial<HarnessDeltaSource> & {conversationId: string; turnTaskId: string};
+}): Promise<void> => {
+  await appendEvents({
+    events: [
+      {
+        expiresAt: DateTime.now().plus(options.deltaTtl).toJSDate(),
+        payload: {
+          ...(source.requestKey ? {requestKey: source.requestKey} : {}),
+          sealed: true,
+          ...(source.step === undefined ? {} : {step: source.step}),
+          text: "",
+          turnTaskId: source.turnTaskId,
+        },
+        type: HARNESS_EVENT_TYPES.delta,
+      },
+    ],
+    models,
+    streamId: source.conversationId,
+  });
+};
+
+/**
+ * Seals a turn's `request` phase when the turn is stopped: the delta writer of the model
+ * request that is streaming, or a bare `sealed` marker when none is, so an abort can wait
+ * until everything the turn streamed is in the event log.
+ */
+export class HarnessDeltaSealer {
+  private current: HarnessDeltaWriter | undefined;
+  private sealed: Promise<void> | undefined;
+
+  constructor(
+    private readonly context: {
+      conversationId: string;
+      models: HarnessModels;
+      options: ResolvedStreamingOptions;
+      turnTaskId: string;
+    }
+  ) {}
+
+  /** A model request started streaming through `writer`. */
+  track(writer: HarnessDeltaWriter): void {
+    this.current = writer;
+    if (this.sealed !== undefined) {
+      void writer.seal();
+    }
+  }
+
+  /** A model request finished; its writer is closed. */
+  release(writer: HarnessDeltaWriter): void {
+    if (this.current === writer) {
+      this.current = undefined;
+    }
+  }
+
+  seal(): Promise<void> {
+    if (!this.sealed) {
+      const {conversationId, models, options, turnTaskId} = this.context;
+      this.sealed = this.current
+        ? this.current.seal()
+        : appendSealedMarker({models, options, source: {conversationId, turnTaskId}}).catch(
+            (error: unknown) => {
+              logger.warn(
+                `Harness could not seal the deltas of turn ${turnTaskId}: ${errorMessage(error)}`
+              );
+            }
+          );
+    }
+    return this.sealed;
+  }
+}
+
+/**
  * Coalesces streamed model text into `delta` events: buffered text is written once
  * `deltaFlushChars` characters accumulate or `deltaFlushInterval` passes. Writes run in
  * order, outside any commit, and are best-effort: a failed write is logged and dropped,
@@ -331,6 +413,7 @@ export interface HarnessDeltaSource {
 export class HarnessDeltaWriter {
   private buffer = "";
   private pending: Promise<void> = Promise.resolve();
+  private sealing: Promise<void> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -342,7 +425,8 @@ export class HarnessDeltaWriter {
   ) {}
 
   push(text: string): void {
-    if (!text) {
+    // Text that arrives after the turn was stopped is not part of its partial reply.
+    if (!text || this.sealing !== undefined) {
       return;
     }
     this.buffer += text;
@@ -362,6 +446,27 @@ export class HarnessDeltaWriter {
   async close(): Promise<void> {
     this.flush();
     await this.pending;
+  }
+
+  /**
+   * The request was stopped: write what is buffered now, then a `sealed` marker, and take no
+   * more text. Whoever records the stopped turn's partial reply waits for the marker, so it
+   * reads every character the model streamed before the stop. Calling it again is a no-op.
+   */
+  seal(): Promise<void> {
+    if (!this.sealing) {
+      this.flush();
+      const {models, options, source} = this.context;
+      this.pending = this.pending.then(() =>
+        appendSealedMarker({models, options, source}).catch((error: unknown) => {
+          logger.warn(
+            `Harness could not seal the deltas of turn ${source.turnTaskId}: ${errorMessage(error)}`
+          );
+        })
+      );
+      this.sealing = this.pending;
+    }
+    return this.sealing;
   }
 
   private flush(): void {

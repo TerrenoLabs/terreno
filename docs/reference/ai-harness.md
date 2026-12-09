@@ -946,7 +946,7 @@ are on the caller's task stream.
 | `turn.finished` | Conversation | With the turn's terminal commit (completed, failed, or aborted) | `{turnTaskId, status, outcome: {status, result?, error?}}` |
 | `tool.started` | Conversation | With the tool-call task | `{taskId, toolCallId, toolName, turnTaskId, status}` |
 | `tool.finished` | Conversation | With the tool-call task's terminal commit | `{taskId, toolCallId, toolName, turnTaskId, status, outcome}` |
-| `delta` | Conversation | While a model request streams, outside any commit; expires | `{turnTaskId, step, requestKey, text}` |
+| `delta` | Conversation | While a model request streams, outside any commit; expires | `{turnTaskId, step, requestKey, text}`; a stopped request ends with one more, `{turnTaskId, requestKey?, sealed: true, text: ""}`, that sends no frame |
 | `task.status` | Task | With the task's creation, and with every commit that changes its `status` or `phase` | `{taskId, name, version, status, phase, parentTaskId?, outcome?}` |
 | `output` | Task | `rt.output(text)`, in its own transaction | `{phase, attempt, text}`. At least once per phase run: a re-run sends it again; `attempt` tells retries apart. |
 | `approval.requested` | Task | With the waiting commit that creates the approval | `{approvalId, key, title, summary?, status, expiresAt?, taskId}` |
@@ -989,6 +989,9 @@ one `delta` event once `streaming.deltaFlushChars` characters accumulate or
 commit. So a request's deltas precede its `message.created`. Delta rows get
 `expiresAt = now + streaming.deltaTtl`; a TTL index deletes them. A delta write that fails
 is logged and dropped.
+When the turn is stopped (an abort, or a commit an abort fenced), the request writes what is
+buffered at once, takes no more text, and writes a `sealed` delta. The runner hears of the stop
+at once on its own instance and at its next lease heartbeat on another.
 
 The committed message is authoritative. A client concatenates `delta.text` per
 `(turnTaskId, step, requestKey)` and replaces it with the assistant `message.created` of
@@ -1481,7 +1484,10 @@ returns an object has it merged into the result's `finalized`. Register finalize
 commits and frees the conversation (after the turn's unanswered tool calls are marked
 `aborted`), so a queued turn that starts next sees it. The handler receives
 `{conversationId, reason, turnTaskId}`, runs once per abort, and must be idempotent; a handler
-that throws is logged and the turn is still aborted.
+that throws is logged and the turn is still aborted. When the turn was in its `request` phase,
+the abort first waits for that request's `sealed` delta, so a handler reads every character the
+model streamed before the stop, even text still inside the `deltaFlushInterval` window. The wait
+ends when the runner's lease expires (plus one second) if the runner died and never seals.
 `onOutcomeCommit(write)` hands a `({session}) => Promise<void>` write to the transaction that
 commits the outcome and frees the conversation. It runs only when that commit lands, so a write
 that must agree with the outcome (such as a projected ask) never survives an abort or a lost

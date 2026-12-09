@@ -637,7 +637,9 @@ be answered.
 An aborted turn's streamed partial reply is recorded by a turn abort handler, which runs before
 the abort commits and frees the conversation. Recording it after the abort, from the request that
 stopped the turn, would race the queued prompt's turn, which starts the moment the conversation
-is free and would read a transcript without the partial reply.
+is free and would read a transcript without the partial reply. Streamed text reaches the event
+log in batches, so the stopped request first writes what it still holds and seals it, and the
+abort waits for that seal before the handler reads the partial reply.
 
 ### Why a chat survives a restart or a second device
 

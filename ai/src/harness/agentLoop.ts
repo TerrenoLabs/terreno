@@ -55,7 +55,9 @@ import type {
 } from "../types/harness";
 import {
   HARNESS_API_KEY_MISSING_ERROR,
+  HARNESS_EVENT_TYPES,
   HARNESS_MESSAGE_ROLES,
+  HARNESS_TASK_STATUSES,
   HARNESS_WHEN_BUSY,
 } from "../types/harness";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
@@ -80,7 +82,12 @@ import {
   type StagedDocWrite,
 } from "./documents";
 import {errorMessage, HARNESS_ERRORS, harnessError} from "./errors";
-import {HarnessDeltaWriter, insertMessages, type ResolvedStreamingOptions} from "./events";
+import {
+  HarnessDeltaSealer,
+  HarnessDeltaWriter,
+  insertMessages,
+  type ResolvedStreamingOptions,
+} from "./events";
 import {
   buildSystemPrompt,
   HarnessExtensionError,
@@ -775,6 +782,7 @@ const streamModelRequest = async ({
   model,
   providerOptions,
   rt,
+  sealer,
   step,
   system,
   tools,
@@ -785,6 +793,8 @@ const streamModelRequest = async ({
   model: LanguageModel;
   providerOptions: ProviderMetadata | undefined;
   rt: HarnessTaskRuntime<AgentTurnState, HarnessTurnResult>;
+  /** Seals this request's text the moment the turn is stopped. */
+  sealer?: HarnessDeltaSealer;
   step: number;
   system: string | undefined;
   tools: ToolSet | undefined;
@@ -794,6 +804,7 @@ const streamModelRequest = async ({
     options: context.streaming,
     source: {conversationId, requestKey: randomUUID(), step, turnTaskId: rt.taskId},
   });
+  sealer?.track(deltas);
   try {
     const streamed = streamText({
       abortSignal: rt.signal,
@@ -825,8 +836,50 @@ const streamModelRequest = async ({
     ]);
     return {files: generatedFilesOf(content), finishReason, text, toolCalls, usage};
   } finally {
-    await deltas.close();
+    await (rt.signal.aborted ? deltas.seal() : deltas.close());
+    sealer?.release(deltas);
   }
+};
+
+/** How often an abort re-reads the event log for a stopped request's `sealed` marker. */
+const SEAL_POLL_MS = 25;
+/** Room for the stopped runner's last writes after it notices the abort. */
+const SEAL_MARGIN_MS = 1000;
+
+/**
+ * Wait until the stopped turn's running `request` phase has written everything it streamed
+ * (its `sealed` delta). The runner notices the abort at once on this instance and at its next
+ * lease heartbeat elsewhere, which comes before its lease expires; a runner that died has
+ * nothing more to write, so the wait ends when its lease does.
+ */
+const waitForSealedDeltas = async ({
+  conversationId,
+  models,
+  taskId,
+}: {
+  conversationId: string;
+  models: HarnessModels;
+  taskId: string;
+}): Promise<void> => {
+  const task = await models.task.findById(taskId).select({lease: 1, status: 1}).lean();
+  const expiresAt = task?.lease?.expiresAt;
+  if (task?.status !== HARNESS_TASK_STATUSES.running || !expiresAt) {
+    return;
+  }
+  const deadline = DateTime.fromJSDate(expiresAt).plus({milliseconds: SEAL_MARGIN_MS});
+  while (DateTime.now() < deadline) {
+    const sealed = await models.event.exists({
+      "payload.sealed": true,
+      "payload.turnTaskId": taskId,
+      streamId: conversationId,
+      type: HARNESS_EVENT_TYPES.delta,
+    });
+    if (sealed) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, SEAL_POLL_MS));
+  }
+  logger.warn(`Harness turn ${taskId} did not seal its streamed text before its lease expired`);
 };
 
 /**
@@ -1113,9 +1166,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     version: 1,
   });
 
-  const request = async (
+  const requestPhase = async (
     task: HarnessTaskView<AgentTurnInput, AgentTurnState>,
-    rt: HarnessTaskRuntime<AgentTurnState, HarnessTurnResult>
+    rt: HarnessTaskRuntime<AgentTurnState, HarnessTurnResult>,
+    sealer: HarnessDeltaSealer
   ): Promise<void> => {
     const {conversationId} = task.input;
     // Set after a context-overflow error: this request is the single retry, so a second
@@ -1306,6 +1360,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               model,
               providerOptions,
               rt,
+              sealer,
               step,
               system,
               tools,
@@ -1760,6 +1815,40 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
   };
 
   /**
+   * A model request. When the turn is stopped, everything it streamed is written to the event
+   * log and sealed, so the abort can record the full partial reply before a queued turn starts.
+   */
+  const request = async (
+    task: HarnessTaskView<AgentTurnInput, AgentTurnState>,
+    rt: HarnessTaskRuntime<AgentTurnState, HarnessTurnResult>
+  ): Promise<void> => {
+    const sealer = new HarnessDeltaSealer({
+      conversationId: task.input.conversationId,
+      models,
+      options: context.streaming,
+      turnTaskId: rt.taskId,
+    });
+    const onAbort = (): void => {
+      void sealer.seal();
+    };
+    rt.signal.addEventListener("abort", onAbort, {once: true});
+    let hasThrown = false;
+    try {
+      await requestPhase(task, rt, sealer);
+    } catch (error: unknown) {
+      hasThrown = true;
+      throw error;
+    } finally {
+      rt.signal.removeEventListener("abort", onAbort);
+      // A phase stopped by an abort (or whose commit an abort fenced) seals, so the abort's wait
+      // ends as soon as its text is written.
+      if (rt.signal.aborted || hasThrown) {
+        await sealer.seal();
+      }
+    }
+  };
+
+  /**
    * Last phase of a turn whose transcript is committed: the host's finalizers run (on any
    * instance, replayed after a crash), then the outcome commits and frees the conversation.
    */
@@ -1831,8 +1920,17 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         turnTaskId: task.id,
       });
       // The host's handlers run while the conversation is still busy, so what they record about
-      // the stopped turn is in place before a queued turn starts.
-      for (const handler of context.turnAbortHandlers ?? []) {
+      // the stopped turn is in place before a queued turn starts. A stopped model request first
+      // writes all the text it streamed, so they see the whole partial reply.
+      const handlers = context.turnAbortHandlers ?? [];
+      if (handlers.length > 0 && task.phase === "request") {
+        await waitForSealedDeltas({
+          conversationId: task.input.conversationId,
+          models,
+          taskId: task.id,
+        });
+      }
+      for (const handler of handlers) {
         await handler({conversationId: task.input.conversationId, reason, turnTaskId: task.id});
       }
     },

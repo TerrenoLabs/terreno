@@ -209,8 +209,8 @@ The chat screen keeps #1781's Queue and Send now controls.
 - [x] **T7** — Durable resume from harness events, any instance
   - Depends on: T6
   - Files: ai/src/routes/gpt.ts, ai/src/service/gptResume.ts, ai/src/service/gptResume.test.ts, ai/src/service/harnessTurnFrames.ts, ai/src/service/harnessTurnFrames.test.ts
-  - Build: on a harness-backed history, `GET /gpt/histories/:id/stream` replays and tails the conversation's events. `Last-Event-ID` resumes after that event seq. `offset` keeps its legacy meaning, a character offset into the in-progress reply text: the route sends `{replace: true, text}` with the text from that offset, then live frames. A finished turn returns the remaining text and `done` at once.
-  - Cases: disconnect after 2 of 5 deltas, resume on a second `TerrenoApp` on the same replica set with `Last-Event-ID` → the remaining text exactly once, then `done`; `?offset=12` → text from character 12 exactly once; after the turn finished → text + `done` immediately; runner abandoned mid-turn (expired lease), new harness started → the turn completes and the stream ends with `done`, one assistant prompt; another user → 403; no token → 401.
+  - Build: on a harness-backed history, `GET /gpt/histories/:id/stream` replays and tails the conversation's events. `Last-Event-ID` resumes after that event seq. `offset > 0` keeps its legacy meaning (D8): the route sends `{replace: true, text}` with the whole reply so far, then live frames. A finished turn returns the remaining text and `done` at once.
+  - Cases: disconnect after 2 of 5 deltas, resume on a second `TerrenoApp` on the same replica set with `Last-Event-ID` → the remaining text exactly once, then `done`; `?offset=12` → `{replace: true, text}` with the whole reply so far, then the rest exactly once (D8); after the turn finished → text + `done` immediately; runner abandoned mid-turn (expired lease), new harness started → the turn completes and the stream ends with `done`, one assistant prompt; another user → 403; no token → 401.
   - Skills: terreno-backend-api, backend-test-env
 
 - [x] **T8** — `interrupt: true`, server-side queueing and foreground/background abort
@@ -296,6 +296,7 @@ The chat screen keeps #1781's Queue and Send now controls.
 | D5 | Build order | 3 → 4 → 5 → 6 (2026-12-02) | This phase is built second, after Phase 3 merges |
 | D6 | PR #1781 (GPT chat Queue / Send now) overlaps this phase | "Adopt #1781, replan" (2026-12-04) | The facade keeps #1781's `interrupt: true` contract; T8 rewritten; the planned GPTChat Stop task removed; this phase builds after #1781 merges, branched off Phase 3 |
 | D7 | How does a new chat recover when its first send is cut before any response? | "Client mints the chat id first" (2026-12-07) | The client mints the GptHistory ObjectId before the first `/gpt/prompt` and sends it as `historyId`; `/gpt/prompt` (both engines) accepts an unknown, well-formed `historyId` as a new chat owned by the caller, so any dropped send can resume by id. An id owned by another user stays 403; a soft-deleted id stays 404 |
+| D8 | `?offset=N` on the durable engine: text from character N, or the legacy whole-text replace? | The legacy contract (2026-12-09): `offset > 0` sends `{replace: true, text}` with the whole reply so far | D1 requires the legacy frames, and the legacy route has always replaced the whole text (a client's placeholder can be stale, so a suffix from N could duplicate or lose text). T7's earlier "text from character N" wording contradicted D1 and is amended |
 
 ## Sign-off
 

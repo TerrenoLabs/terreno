@@ -680,6 +680,8 @@ export const addGptHistoryRoutes = (
       if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
         return;
       }
+      // Prompts queued on the chat are dropped first, so the stop below starts none of them.
+      await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {queued: []}});
       // A turn still running (on any instance) stops before its chat is deleted, so it writes
       // nothing more for a chat the user removed; nothing running is not an error here.
       if (chat?.harness) {
@@ -693,7 +695,11 @@ export const addGptHistoryRoutes = (
           waitMs: chat.interruptWaitMs,
         });
       }
-      await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {deleted: true}});
+      // A prompt that queued while the stop ran is dropped with the chat.
+      await registerHarnessConversation().updateOne(
+        {_id: conversationId},
+        {$set: {deleted: true, queued: []}}
+      );
       // A deleted chat's per-request key (and every key a request of it brought) goes with it.
       if (chat) {
         chatCredentialsOf(chat).remove(String(conversationId));

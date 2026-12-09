@@ -1182,6 +1182,36 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       expect(turn?.status).toBe("aborted");
     });
 
+    it("starts no queued prompt on a chat once it is deleted", async () => {
+      const {agent, arrived, model, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const conversationId = (await GptHistory.findById(historyId).lean())?.conversationId;
+      const queued = readLive(agent.post("/gpt/prompt").send({historyId, prompt: SECOND_PROMPT}));
+      await waitUntil(
+        async () =>
+          ((await registerHarnessConversation().findById(conversationId).lean())?.queued.length ??
+            0) === 1,
+        "the prompt queued"
+      );
+
+      await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+      release.resolve();
+      endsInterrupted((await first).frames, historyId);
+      await pause(500);
+
+      expect(model.doStream.mock.calls).toHaveLength(1);
+      const turns = await registerHarnessTask()
+        .find({"ownership.id": conversationId, "ownership.kind": "conversation"})
+        .select({status: 1})
+        .lean();
+      expect(turns.map((turn) => turn.status)).toEqual(["aborted"]);
+      const stored = await registerHarnessConversation().collection.findOne({_id: conversationId});
+      expect(stored?.queued).toEqual([]);
+      // The dropped prompt's stream ends instead of waiting for a turn that never starts.
+      const dropped = await queued.result;
+      expect(textOf(dropped.frames)).toBe("");
+    });
+
     it("deletes an idle chat without an abort error", async () => {
       const {agent, arrived, release} = await setup();
       release.resolve();
@@ -1509,12 +1539,18 @@ describe("harnessChatControl helpers", () => {
         });
       },
     } as unknown as HarnessConversationHandle;
+    await ConversationModel.collection.insertOne({
+      _id: conversationId,
+      deleted: false,
+      queued: [{content: "hi", requestId, whenBusy: "queue"}],
+    });
     const waiting = submitOrQueue({
       conversation,
       isClosed: () => false,
       submit: {content: "hi", requestId} as never,
     });
     await pause(50);
+    // The start saves the message and removes the queue entry.
     await MessageModel.create({
       conversationId,
       parts: [{text: "hi", type: "text"}],
@@ -1523,6 +1559,7 @@ describe("harnessChatControl helpers", () => {
       seq: 1,
       turnTaskId: new mongoose.Types.ObjectId(),
     });
+    await ConversationModel.collection.updateOne({_id: conversationId}, {$set: {queued: []}});
 
     expect(await waiting).toMatch(/^[0-9a-f]{24}$/);
   });
@@ -1539,6 +1576,11 @@ describe("harnessChatControl helpers", () => {
         });
       },
     } as unknown as HarnessConversationHandle;
+    await ConversationModel.collection.insertOne({
+      _id: conversation.document._id,
+      deleted: false,
+      queued: [{content: "hi", requestId: "req-gone", whenBusy: "queue"}],
+    });
     let polls = 0;
 
     const turn = await submitOrQueue({

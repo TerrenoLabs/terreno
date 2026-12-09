@@ -526,6 +526,19 @@ export const submitOrQueue = async ({
     if (message?.turnTaskId) {
       return String(message.turnTaskId);
     }
+    // A prompt dropped from the queue (its chat was deleted) never starts: stop waiting. Its
+    // start removes the entry and saves the message in one commit, so a message is checked again.
+    const stillQueued = await registerHarnessConversation().exists({
+      _id: conversation.document._id,
+      "queued.requestId": submit.requestId,
+    });
+    if (!stillQueued) {
+      const started = await messageModel.findOneOrNone({
+        conversationId: conversation.document._id,
+        requestId: submit.requestId,
+      });
+      return started?.turnTaskId ? String(started.turnTaskId) : undefined;
+    }
     await sleep(QUEUE_POLL_INTERVAL);
   }
   return undefined;

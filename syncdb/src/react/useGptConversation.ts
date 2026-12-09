@@ -284,13 +284,16 @@ const adoptSavedReply = (view: GptConversationView, streamId?: string): GptConve
 
 /**
  * A legacy resume sends the reply's saved images again once it finishes, so the images the
- * dropped stream showed are let go rather than shown twice.
+ * dropped stream showed are let go rather than shown twice. Files a tool streamed are not sent
+ * again, so they stay; only `{image}` frames make parts with no filename.
  */
-const withoutLiveParts = (view: GptConversationView): GptConversationView => {
-  if (!view.streaming?.parts?.length) {
+const withoutLiveImages = (view: GptConversationView): GptConversationView => {
+  const parts = view.streaming?.parts;
+  if (!view.streaming || !parts?.length) {
     return view;
   }
-  return {...view, streaming: {...view.streaming, parts: []}};
+  const kept = parts.filter((part) => part.type !== "image" || part.filename !== undefined);
+  return {...view, streaming: {...view.streaming, parts: kept}};
 };
 
 /** The saved rows of a history as the view shows them, from `GET /gpt/histories/:id`. */
@@ -846,7 +849,7 @@ export const useGptConversation = (
               // reply so far, and a saved row of that reply is finished in place.
               state.replaceNextText = true;
               const streamId = typeof frame.streamId === "string" ? frame.streamId : undefined;
-              setView((prev) => (prev ? adoptSavedReply(withoutLiveParts(prev), streamId) : prev));
+              setView((prev) => (prev ? adoptSavedReply(withoutLiveImages(prev), streamId) : prev));
             }
             if (typeof frame.text === "string") {
               const isReplace = frame.replace !== undefined || state.replaceNextText === true;

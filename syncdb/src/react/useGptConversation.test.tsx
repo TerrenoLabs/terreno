@@ -2086,7 +2086,7 @@ describe("useGptConversation", () => {
     expect(result.current.view?.messages.map((row) => row.text)).toEqual(["in B"]);
   });
 
-  it("shows a legacy reply's image once when a resume replays its saved images", async () => {
+  it("shows a legacy reply's image once when a resume replays its saved images, and keeps its streamed file", async () => {
     const first = openStream();
     const second = openStream();
     responses.push(first, second);
@@ -2101,6 +2101,9 @@ describe("useGptConversation", () => {
       );
       first.handle?.push(frame({text: "Here is a cat"}));
       first.handle?.push(frame({image}));
+      first.handle?.push(
+        frame({file: {filename: "report.csv", mimeType: "text/csv", url: "data:a"}})
+      );
       first.handle?.close();
     });
     await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
@@ -2114,7 +2117,11 @@ describe("useGptConversation", () => {
     await waitFor(() => expect(result.current.isStreaming).toBe(false));
     const reply = result.current.view?.messages.at(-1);
     expect(reply?.text).toBe("Here is a cat");
-    expect(reply?.content).toEqual([{...image, type: "image"}]);
+    // The tool's file is not replayed, so the one the dropped stream showed stays.
+    expect(reply?.content).toEqual([
+      {filename: "report.csv", mimeType: "text/csv", type: "file", url: "data:a"},
+      {...image, type: "image"},
+    ]);
   }, 8000);
 
   it("reset drops the view and points at another chat", async () => {

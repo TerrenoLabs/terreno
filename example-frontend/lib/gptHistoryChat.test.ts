@@ -146,6 +146,38 @@ describe("mapViewToChat", () => {
     expect(messages.at(-1)?.content).toBe("Working");
   });
 
+  it("skips result-only calls and calls the saved rows already hold", () => {
+    const messages = mapViewToChat({
+      messages: [
+        {text: "hi", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "todoStats", type: "tool-call"},
+        {result: {open: 2}, toolCallId: "c1", toolName: "todoStats", type: "tool-result"},
+      ],
+      status: "busy",
+      streaming: {
+        text: "Working",
+        toolCalls: [
+          // A legacy resume replays the saved call and its result.
+          {args: {}, result: {open: 2}, toolCallId: "c1", toolName: "todoStats"},
+          // A resumed approval streams only its result.
+          {isResultOnly: true, result: {approved: true}, toolCallId: "c2", toolName: "archive"},
+        ],
+      },
+    });
+    expect(
+      messages.map((message) => [
+        message.role,
+        message.toolCall?.toolCallId ?? message.toolResult?.toolCallId,
+      ])
+    ).toEqual([
+      ["user", undefined],
+      ["tool-call", "c1"],
+      ["tool-result", "c1"],
+      ["tool-result", "c2"],
+      ["assistant", undefined],
+    ]);
+  });
+
   it("shows the answer to a resolved ask from its result row", () => {
     const messages = mapViewToChat({
       messages: [

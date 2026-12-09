@@ -97,14 +97,19 @@ export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const saved = view.messages as unknown as HistoryPrompt[];
   const rows: HistoryPrompt[] = [...saved];
   const streaming = view.streaming;
+  // A call or result the saved rows already hold (a resumed reply replays them) shows once.
+  const known = new Set(saved.map((row) => `${row.type}:${String(row.toolCallId ?? "")}`));
   for (const call of streaming?.toolCalls ?? []) {
-    rows.push({
-      args: (call.args ?? {}) as Record<string, unknown>,
-      toolCallId: call.toolCallId,
-      toolName: call.toolName,
-      type: "tool-call",
-    } as HistoryPrompt);
-    if (call.result !== undefined) {
+    // A result-only call (a resumed approval) has its call row saved earlier, or none to show.
+    if (!call.isResultOnly && !known.has(`tool-call:${call.toolCallId}`)) {
+      rows.push({
+        args: (call.args ?? {}) as Record<string, unknown>,
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        type: "tool-call",
+      } as HistoryPrompt);
+    }
+    if (call.result !== undefined && !known.has(`tool-result:${call.toolCallId}`)) {
       rows.push({
         result: call.result,
         toolCallId: call.toolCallId,

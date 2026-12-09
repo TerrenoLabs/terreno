@@ -15,7 +15,14 @@ export interface GptChatViewToolCall {
   toolName: string;
 }
 
+/** An `{image}` or `{file}` frame of the reply in flight, as the stream sent it. */
+export type GptChatViewMedia =
+  | {image: {mimeType: string; url: string}}
+  | {file: {filename: string; mimeType: string; url: string}};
+
 export interface GptChatViewStreaming {
+  /** Images and files the turn's tools sent so far, so a client that joins late shows them. */
+  media?: GptChatViewMedia[];
   text: string;
   toolCalls: GptChatViewToolCall[];
 }
@@ -35,6 +42,7 @@ export type GptChatViewEvent =
   | {text: string; type: "replaceText"}
   | {args?: unknown; toolCallId: string; toolName: string; type: "toolCall"}
   | {result: unknown; toolCallId: string; toolName?: string; type: "toolResult"}
+  | {media: GptChatViewMedia; type: "media"}
   | {messages: GptHistoryPrompt[]; type: "turnEnd"}
   | {messages: GptHistoryPrompt[]; type: "messages"}
   | {queued: number; type: "queued"}
@@ -89,6 +97,12 @@ export const reduceGptChatView = (
           ),
         },
       };
+    case "media":
+      return {
+        ...view,
+        status: "busy",
+        streaming: {...streaming, media: [...(streaming.media ?? []), event.media]},
+      };
     case "busy":
       return {...view, status: "busy"};
     case "messages":
@@ -123,6 +137,22 @@ export const viewEventOfFrame = (frame: Record<string, unknown>): GptChatViewEve
       toolCallId: call.toolCallId ?? "",
       toolName: call.toolName ?? "",
       type: "toolCall",
+    };
+  }
+  const image = frame.image as {mimeType?: unknown; url?: unknown} | undefined;
+  if (image && typeof image.url === "string" && typeof image.mimeType === "string") {
+    return {media: {image: {mimeType: image.mimeType, url: image.url}}, type: "media"};
+  }
+  const file = frame.file as {filename?: unknown; mimeType?: unknown; url?: unknown} | undefined;
+  if (
+    file &&
+    typeof file.url === "string" &&
+    typeof file.mimeType === "string" &&
+    typeof file.filename === "string"
+  ) {
+    return {
+      media: {file: {filename: file.filename, mimeType: file.mimeType, url: file.url}},
+      type: "media",
     };
   }
   const outcome = frame.toolResult as {result?: unknown; toolCallId?: string; toolName?: string};

@@ -7,7 +7,7 @@ import {GptHistory} from "../models/gptHistory";
 import type {HarnessCommitWriter, HarnessFilePart, HarnessMessageDocument} from "../types/harness";
 import type {GptHistoryPrompt, MessageContentPart} from "../types/index";
 import {storedImageOf, withoutStoredImage} from "./generateImageTool";
-import {withoutStoredFile} from "./toolFiles";
+import {storedFileOf, withoutStoredFile} from "./toolFiles";
 
 /** The concatenated text parts of a message; other parts (tool calls, boundaries) add none. */
 const textOf = (message: HarnessMessageDocument): string =>
@@ -88,7 +88,7 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
       continue;
     }
     if (message.role === "tool") {
-      const images: MessageContentPart[] = [];
+      const media: MessageContentPart[] = [];
       for (const part of message.parts) {
         if (part.type === "tool-result") {
           rows.push({
@@ -100,15 +100,21 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
           });
           const image = storedImageOf(part.output);
           if (image) {
-            images.push({...image, type: "image"});
+            media.push({...image, type: "image"});
+          }
+          // A returned file stays downloadable from the transcript when it is a stored key or a
+          // link; a file kept as a data URL holds its bytes, which the history never stores.
+          const file = storedFileOf(part.output);
+          if (file && !file.url.startsWith("data:")) {
+            media.push({...file, type: "file"});
           }
         }
       }
-      // The images land with their results, on a reply row the turn's answer then fills, so a
+      // The images and files land with their results, on a reply row the turn's answer then fills, so a
       // turn that fails after making them still keeps them.
-      if (images.length > 0) {
+      if (media.length > 0) {
         rows.push({
-          content: images,
+          content: media,
           ...(model ? {model} : {}),
           status: "complete",
           ...(message.turnTaskId ? {streamId: String(message.turnTaskId)} : {}),

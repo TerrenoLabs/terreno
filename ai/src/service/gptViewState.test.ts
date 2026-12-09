@@ -121,6 +121,23 @@ describe("viewEventOfFrame", () => {
     expect(view.streaming?.toolCalls[0]).toMatchObject({result: {ok: true}, toolCallId: "c1"});
   });
 
+  it("maps image and file frames so they land in streaming.media", () => {
+    const image = {image: {mimeType: "image/png", url: "https://cdn.example.com/a.png"}};
+    const file = {
+      file: {filename: "r.csv", mimeType: "text/csv", url: "https://cdn.example.com/r.csv"},
+    };
+    let view = createGptChatView(HISTORY_ID);
+    for (const frame of [image, file]) {
+      const event = viewEventOfFrame(frame);
+      if (!event) {
+        return expect.unreachable("No event");
+      }
+      view = reduceGptChatView(view, event);
+    }
+    expect(view.streaming?.media).toEqual([image, file]);
+    expect(viewEventOfFrame({file: {url: "https://cdn.example.com/r.csv"}})).toBeUndefined();
+  });
+
   it("returns undefined for frames that do not change the view", () => {
     expect(viewEventOfFrame({done: true})).toBeUndefined();
     expect(viewEventOfFrame({})).toBeUndefined();

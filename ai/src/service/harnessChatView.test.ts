@@ -1,6 +1,6 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
-import {SyncApp, TerrenoApp} from "@terreno/api";
-import type {LanguageModel} from "ai";
+import {SyncApp, TerrenoApp, z} from "@terreno/api";
+import {type LanguageModel, tool} from "ai";
 import type express from "express";
 import type supertest from "supertest";
 
@@ -243,7 +243,11 @@ const openHarness = async (model: ScriptedModel): Promise<Harness> => {
   return harness;
 };
 
-const buildApp = (harness: Harness, model: ScriptedModel): express.Application =>
+const buildApp = (
+  harness: Harness,
+  model: ScriptedModel,
+  extra: Partial<GptRouteOptions> = {}
+): express.Application =>
   new TerrenoApp({
     configureApp: (router, options) => {
       const chat = {
@@ -251,6 +255,7 @@ const buildApp = (harness: Harness, model: ScriptedModel): express.Application =
         harness,
         openApiOptions: options,
         streamResumePollIntervalMs: 20,
+        ...extra,
       } as GptRouteOptions;
       addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
       addGptRoutes(router, chat);
@@ -389,6 +394,82 @@ describe("/gpt/prompt {view} frames (x-terreno-chat-view: 1)", () => {
       expect(viewsOf(first.frames).at(-1)).toEqual(views.at(-1));
     });
   }
+
+  it("shows a tool's file to a stream that joins after it was sent, and keeps it in the finished view of both streams", async () => {
+    const REPORT = {
+      filename: "report.csv",
+      mimeType: "text/csv",
+      url: "https://files.example.com/report.csv",
+    };
+    const release = deferred();
+    releases.push(release);
+    const model = createScriptedModel({steps: []});
+    let calls = 0;
+    model.doStream.mockImplementation((async () => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          stream: new ReadableStream({
+            start(controller) {
+              for (const part of toolCallStep({
+                input: {},
+                toolCallId: "call_export",
+                toolName: "exportReport",
+              })) {
+                controller.enqueue(part);
+              }
+              controller.close();
+            },
+          }),
+        };
+      }
+      // The reply after the file waits, so a stream can join while the turn still runs.
+      return {
+        stream: new ReadableStream({
+          start(controller) {
+            void release.promise.then(() => {
+              for (const part of textStep("Here is the export.")) {
+                controller.enqueue(part);
+              }
+              controller.close();
+            });
+          },
+        }),
+      };
+    }) as never);
+    const exportReport = tool({
+      description: "Export the report",
+      execute: async () => ({
+        fileData: REPORT.url,
+        filename: REPORT.filename,
+        mimeType: REPORT.mimeType,
+      }),
+      inputSchema: z.object({}),
+    } as never);
+    const agent = await authAsUser(
+      buildApp(await openHarness(model), model, {tools: {exportReport}}),
+      "notAdmin"
+    );
+    const live = readLive(agent.post("/gpt/prompt").set(VIEW_HEADER).send({prompt: FIRST_PROMPT}));
+    const historyId = await waitUntil(
+      () => (live.frames.some((frame) => "file" in frame) && live.historyId) || false,
+      "file sent"
+    );
+
+    const joined = readLive(agent.get(`/gpt/histories/${historyId}/stream`).set(VIEW_HEADER));
+    await waitUntil(() => viewsOf(joined.frames).length > 0 || false, "joined view");
+    const firstView = viewsOf(joined.frames)[0] as {streaming?: {media?: unknown[]}};
+    expect(firstView.streaming?.media).toEqual([{file: REPORT}]);
+
+    release.resolve();
+    const [a, b] = await Promise.all([live.result, joined.result]);
+    for (const frames of [a.frames, b.frames]) {
+      const last = viewsOf(frames).at(-1) as {messages: Array<{content?: unknown[]}>};
+      const contents = last.messages.flatMap((row) => row.content ?? []);
+      expect(contents).toContainEqual({...REPORT, type: "file"});
+    }
+    expect(viewsOf(a.frames).at(-1)).toEqual(viewsOf(b.frames).at(-1));
+  });
 
   it("without the header the frame types equal the legacy engine's", async () => {
     const legacyModel = createScriptedModel({steps: [textStep(SIMPLE_REPLY)]});

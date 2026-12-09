@@ -506,10 +506,13 @@ export interface GptRouteOptions {
    * `createRequestTools` when `harness` is set. A tool that calls a provider for the user reads
    * the key of the turn that made its call with `apiKeyOf(toolCallId)` (the `x-ai-api-key` that
    * turn's request brought, held in this process only); undefined when the turn brought none.
+   * `sessionIdOf(toolCallId)` is that turn's session (the body `sessionId` or `x-ai-session-id`),
+   * so a tool's own AI calls can join the turn's trace session.
    */
   createConversationTools?: (scope: {
     apiKeyOf: (toolCallId: string) => Promise<string | undefined>;
     historyId: string;
+    sessionIdOf: (toolCallId: string) => Promise<string | undefined>;
     userId: string;
   }) =>
     | ReadonlyArray<import("../types/harness").AnyHarnessToolDefinition>

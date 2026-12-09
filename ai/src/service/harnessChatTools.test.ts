@@ -758,12 +758,14 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
       ).toEqual(["lookup"]);
     });
 
-    it("hands createConversationTools the chat's ids and a key lookup that finds no key for an unknown call", async () => {
+    it("hands createConversationTools the chat's ids, and key and session lookups by the call's turn", async () => {
       let apiKeyOf: ((toolCallId: string) => Promise<string | undefined>) | undefined;
+      let sessionIdOf: ((toolCallId: string) => Promise<string | undefined>) | undefined;
       const historyId = new mongoose.Types.ObjectId().toString();
       const source = sourceOf({
         createConversationTools: async (scope) => {
           apiKeyOf = scope.apiKeyOf;
+          sessionIdOf = scope.sessionIdOf;
           expect(scope.historyId).toBe(historyId);
           expect(scope.userId).toBe(ownerId);
           return [
@@ -782,6 +784,26 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
         "per_user",
       ]);
       expect(await apiKeyOf?.("call_unknown")).toBeUndefined();
+      expect(await sessionIdOf?.("call_unknown")).toBeUndefined();
+
+      // A known call reads the session its turn's trace carries.
+      const trace = await registerObsTrace().create({
+        name: "chat turn",
+        prompts: [],
+        sessionId: "session-42",
+        startedAt: new Date(),
+        status: "ok",
+      });
+      const turnTaskId = new mongoose.Types.ObjectId();
+      await registerHarnessTask().collection.insertOne({_id: turnTaskId, traceId: trace._id});
+      await registerHarnessMessage().collection.insertOne({
+        conversationId: new mongoose.Types.ObjectId(conversationId),
+        parts: [{input: {}, toolCallId: "call_joke", toolName: "generate_joke", type: "tool-call"}],
+        role: "assistant",
+        seq: 1,
+        turnTaskId,
+      });
+      expect(await sessionIdOf?.("call_joke")).toBe("session-42");
       // Without an owner there is nobody to build per-user tools for.
       expect(namesOf(await source({conversationId, historyId}))).toEqual([]);
     });

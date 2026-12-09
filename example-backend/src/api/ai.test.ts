@@ -199,6 +199,14 @@ describe("example-backend AI wiring (default prompt, skills, image generation)",
     );
   });
 
+  it("offers an admin's durable chat the MCP tools, admin-only ones included, as the legacy engine does", async () => {
+    await sendPrompt(admin, {"x-ai-api-key": "test-key"});
+
+    expect(geminiCalls.length).toBeGreaterThan(0);
+    expect(geminiCalls[0].toolNames).toContain("users_todo_statuses");
+    expect(geminiCalls[0].toolNames).toContain("generate_joke");
+  });
+
   it("adds load_skill to tool-capable chat turns because skills are on", async () => {
     // T5 offers load_skill only when the user can see at least one skill.
     await user

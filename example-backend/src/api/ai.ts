@@ -23,7 +23,7 @@ import {
   verifyVertexModelsEnabled,
 } from "@terreno/ai";
 import type {Harness} from "@terreno/ai/harness";
-import type {ModelRouterOptions, User} from "@terreno/api";
+import type {ModelRouterOptions, TerrenoUserModel, User} from "@terreno/api";
 import {
   APIError,
   asyncHandler,
@@ -44,6 +44,7 @@ import {exampleUiBlocksOptions} from "../ai/hostActions";
 import {createFindPhotosTool, createTodoStatsTool} from "../ai/tools";
 import {getChatCredentials} from "../harness/chatCredentials";
 import {AppConfiguration} from "../models/appConfiguration";
+import {User as UserModel} from "../models/user";
 import type {UserDocument} from "../types/models/userTypes";
 import {createDemoAgentService} from "./demoAgent";
 import {fileUploadsEnabledForRequest} from "./fileUploads";
@@ -625,38 +626,51 @@ const createPerRequestTools = (req: express.Request): Record<string, Tool> => {
 
 /**
  * The per-user chat tools for a chat on the durable engine. A turn can resume on another
- * process, so they are built from the chat owner's id, never from an HTTP request.
+ * process, so they are built from the chat owner (loaded by id), never from an HTTP request. They
+ * match the legacy per-request tools: the owner's MCP tools (admin-only ones for an admin), the
+ * todo tools, and `generate_joke` with the key and session of the turn that made each call.
  */
-const createConversationTools = ({
+export const createConversationTools = async ({
   apiKeyOf,
   historyId,
+  sessionIdOf,
   userId,
 }: {
   apiKeyOf: (toolCallId: string) => Promise<string | undefined>;
   historyId: string;
+  sessionIdOf: (toolCallId: string) => Promise<string | undefined>;
   userId: string;
-}): ReturnType<typeof toHarnessTools> =>
-  toHarnessTools(
+}): Promise<ReturnType<typeof toHarnessTools>> => {
+  // Read through the framework's user-model type, as the MCP server loads its caller, so the
+  // MCP tools get the owner's whole document as the `User` they check permissions on.
+  const users: TerrenoUserModel = UserModel;
+  const owner: User | null = await users.findById(userId);
+  return toHarnessTools(
     {
+      ...(owner ? getMCPTools(owner) : {}),
       ...createTodoTools({userId}),
       ...createTodoStatsTool({historyId, userId}),
       ...createFindPhotosTool(),
-      generate_joke: createConversationJokeTool({apiKeyOf, userId}),
+      generate_joke: createConversationJokeTool({apiKeyOf, sessionIdOf, userId}),
     },
     {isApprovalEnabled: true}
   );
+};
 
 /**
- * `generate_joke` for a durable chat: each call uses the key of the turn that made it (the
- * chat's pasted `x-ai-api-key`), as the legacy per-request tool uses its request's key.
+ * `generate_joke` for a durable chat: each call uses the key and session of the turn that made it
+ * (the chat's pasted `x-ai-api-key` and `x-ai-session-id`), as the legacy per-request tool uses
+ * its request's.
  */
 export const createConversationJokeTool = ({
   apiKeyOf,
   buildJokeTool = createJokeGeneratorTool,
+  sessionIdOf,
   userId,
 }: {
   apiKeyOf: (toolCallId: string) => Promise<string | undefined>;
   buildJokeTool?: typeof createJokeGeneratorTool;
+  sessionIdOf?: (toolCallId: string) => Promise<string | undefined>;
   userId: string;
 }): Tool => {
   const owner = new Types.ObjectId(userId);
@@ -665,10 +679,12 @@ export const createConversationJokeTool = ({
     ...(offered as Tool<{style?: string; topic: string}, unknown>),
     execute: async (input: {style?: string; topic: string}, callOptions) => {
       const apiKey = await apiKeyOf(callOptions.toolCallId);
-      const run = buildJokeTool({...(apiKey ? {apiKey} : {}), userId: owner}) as Tool<
-        {style?: string; topic: string},
-        unknown
-      >;
+      const sessionId = await sessionIdOf?.(callOptions.toolCallId);
+      const run = buildJokeTool({
+        ...(apiKey ? {apiKey} : {}),
+        ...(sessionId ? {sessionId} : {}),
+        userId: owner,
+      }) as Tool<{style?: string; topic: string}, unknown>;
       return run.execute?.(input, callOptions);
     },
   }) as Tool;

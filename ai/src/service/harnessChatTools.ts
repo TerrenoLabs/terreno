@@ -9,6 +9,7 @@ import {registerHarnessConversation} from "../harness/models/harnessConversation
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {submittedRequestIdOf} from "../harness/turnRequests";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
 import type {GptRouteOptions} from "../types";
 import {
   type AnyHarnessToolDefinition,
@@ -239,6 +240,21 @@ const turnOfCall = async ({
     .limit(1)
     .lean();
   return message?.turnTaskId ?? undefined;
+};
+
+/** The session a turn's trace carries (the request's `sessionId`), if any. */
+const turnSessionIdOf = async (
+  turnTaskId: mongoose.Types.ObjectId | undefined
+): Promise<string | undefined> => {
+  if (!turnTaskId) {
+    return undefined;
+  }
+  const task = await registerHarnessTask().findById(turnTaskId).select({traceId: 1}).lean();
+  if (!task?.traceId) {
+    return undefined;
+  }
+  const trace = await registerObsTrace().findById(task.traceId).select({sessionId: 1}).lean();
+  return trace?.sessionId ?? undefined;
 };
 
 /**
@@ -558,6 +574,8 @@ const chatTools = async ({
           turnTaskId: await turnOfCall({conversationId: scope.conversationId, toolCallId}),
         }),
       historyId: scope.historyId,
+      sessionIdOf: async (toolCallId) =>
+        turnSessionIdOf(await turnOfCall({conversationId: scope.conversationId, toolCallId})),
       userId: scope.userId,
     })) {
       const refusal = unsupportedConversationToolReason({isApprovalEnabled, tool});

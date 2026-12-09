@@ -388,6 +388,34 @@ describe("GptHistory to harness migration", () => {
         expect(JSON.stringify(attachment)).toContain("https://example.com/cat.png");
         expect(assistantMessage.parts[0].text).toBe("A cat.");
       });
+
+      it("keeps an assistant reply's text next to its generated image", async () => {
+        const historyId = await createHistory([
+          {text: "Draw a dog", type: "user"},
+          {
+            content: [
+              {
+                gcsKey: "generated/dog.png",
+                mimeType: "image/png",
+                type: "image",
+                url: "https://example.com/dog.png",
+              },
+            ],
+            model: "old-model",
+            status: "complete",
+            text: "Here is your dog.",
+            type: "assistant",
+          },
+        ]);
+        await migrateInTransaction(historyId);
+        const conversationId = await conversationIdOf(historyId);
+        const messages = plain<Msg[]>(await MessageModel.find({conversationId}).sort({seq: 1}));
+
+        const assistantMessage = messages[1];
+        expect(assistantMessage.parts[0]).toEqual({text: "Here is your dog.", type: "text"});
+        const file = assistantMessage.parts.find((part) => part.type !== "text");
+        expect(JSON.stringify(file)).toContain("https://example.com/dog.png");
+      });
     });
 
     it("copies tool calls and results as tool-call and tool-result parts in order", async () => {

@@ -53,6 +53,21 @@ const userPartsOf = (row: GptHistoryPrompt): HarnessMessagePart[] => {
 };
 
 /**
+ * An assistant row's parts. The legacy engine stores the reply in `text` and only generated
+ * files in `content`, so the text comes first and the non-text content parts follow it.
+ */
+const assistantPartsOf = (row: GptHistoryPrompt): HarnessMessagePart[] => {
+  const textParts: HarnessMessagePart[] = row.text ? [{text: row.text, type: "text"}] : [];
+  const contentParts = (row.content ?? []).flatMap((part): HarnessMessagePart[] => {
+    if (part.type === "text") {
+      return row.text || !part.text ? [] : [{text: part.text, type: "text"}];
+    }
+    return [filePartOf(part)];
+  });
+  return [...textParts, ...contentParts];
+};
+
+/**
  * The harness messages a history's rows become, in order. Consecutive tool-call rows share
  * one assistant message; each tool result is its own tool message. Rows the harness does not
  * keep as transcript (system prompts, empty rows) are dropped.
@@ -71,7 +86,7 @@ const messagesFor = (prompts: ReadonlyArray<GptHistoryPrompt>): MessageDraft[] =
       continue;
     }
     if (row.type === "assistant") {
-      const parts = userPartsOf(row);
+      const parts = assistantPartsOf(row);
       if (parts.length > 0) {
         drafts.push({aborted: row.status === "streaming", parts, role: "assistant"});
       }

@@ -1178,11 +1178,13 @@ describe("createSyncDb", () => {
       const client = createSyncDb(harness.config);
       await client.start();
       await flush();
+      observable.events.length = 0;
 
       const releaseConnect = observable.gateNextConnect();
       harness.auth.setUserId("u2");
       harness.auth.emitAuthChange();
-      await flush();
+      // The wipe and bounce run asynchronously; wait until the reconnect is held at the gate.
+      await waitUntil(() => observable.events.includes("connect"), 200);
 
       // The wipe has run and the reconnect is still in flight: a delta the OLD
       // user's socket flushes now must never land in the new user's store.
@@ -1190,7 +1192,7 @@ describe("createSyncDb", () => {
       expect(client.store.getEntity({collection: "todos", id: "stale-u1"})).toBeUndefined();
 
       releaseConnect();
-      await flush();
+      await waitUntil(() => observable.events.includes("subscribe"), 200);
 
       // The rebound handler applies deltas arriving on the new connection.
       harness.transport.deliverDelta(makeDelta({id: "fresh-u2", seq: 1}));

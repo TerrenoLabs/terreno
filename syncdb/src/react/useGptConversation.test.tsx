@@ -1369,6 +1369,82 @@ describe("useGptConversation", () => {
     expect(result.current.error).toBeInstanceOf(GptConversationError);
   }, 8000);
 
+  it("retries a resume the server answers with a 5xx, then shows the reply", async () => {
+    responses.push(
+      fixedStream([
+        frame({historyId: "h1", started: true, streamId: "s1"}),
+        frame({text: "Hel"}, 1),
+      ]),
+      jsonResponse(503, {title: "Service Unavailable"}),
+      fixedStream([frame({text: "lo"}, 2), frame({done: true}, 3)])
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "hi"});
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 6000});
+    expect(calls.map((call) => call.method)).toEqual(["POST", "GET", "GET"]);
+    expect(calls[2].url).toContain("/gpt/histories/h1/stream?streamId=s1");
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hello", type: "assistant"});
+  }, 10000);
+
+  it("retries a resend the server answers with a 5xx under the same request id", async () => {
+    responses.push(
+      lostRequest(),
+      jsonResponse(502, {title: "Bad Gateway"}),
+      fixedStream([
+        frame({historyId: "h1", started: true, streamId: "s1"}),
+        frame({text: "Hi"}),
+        frame({done: true}),
+      ])
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "hello"});
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 6000});
+    expect(calls.map((call) => call.method)).toEqual(["POST", "POST", "POST"]);
+    expect(new Set(calls.map((call) => call.headers["x-request-id"])).size).toBe(1);
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+  }, 10000);
+
+  it("does not retry a resume the server refuses with a 4xx", async () => {
+    responses.push(
+      fixedStream([
+        frame({historyId: "h1", started: true, streamId: "s1"}),
+        frame({text: "Hel"}, 1),
+      ]),
+      jsonResponse(403, {title: "Not authorized to access this history"})
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      void result.current.send({prompt: "hi"});
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+    expect(calls).toHaveLength(2);
+    expect((result.current.error as GptConversationError).status).toBe(403);
+  }, 8000);
+
+  it("sendDetached retries a resend the server answers with a 5xx", async () => {
+    responses.push(lostRequest(), jsonResponse(503), fixedStream([frame({done: true})]));
+    const {result} = renderConversation();
+
+    await act(async () => {
+      await result.current.sendDetached({historyId: "h9", prompt: "hi"});
+    });
+
+    expect(calls).toHaveLength(3);
+    expect(new Set(calls.map((call) => call.headers["x-request-id"])).size).toBe(1);
+  }, 10000);
+
   it("reports a rejected request with its status and body", async () => {
     responses.push(jsonResponse(400, {fields: [{path: "a"}], title: "Invalid askResponse"}));
     const {result} = renderConversation();

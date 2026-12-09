@@ -1054,6 +1054,7 @@ export const useGptConversation = (
             if (!id) {
               throw new NoRetryError({message: "Lost connection to the chat stream"});
             }
+            let isResend = shouldResend;
             try {
               if (shouldResend) {
                 shouldResend = false;
@@ -1083,8 +1084,17 @@ export const useGptConversation = (
                   // again. It carries the same request id, so a send still on its way is not
                   // saved twice.
                   isResumeResponse = false;
+                  isResend = true;
                   response = await start(controller.signal, noop);
                 }
+              }
+              if (response.status >= 500 && attempts < MAX_RECONNECTS) {
+                // A server restarting behind its load balancer: back off and try the same
+                // request again, within the reconnect budget.
+                console.debug("Chat request got a server error; retrying", response.status);
+                void response.body?.cancel().catch(noop);
+                shouldResend = isResend;
+                continue;
               }
               break;
             } catch (fetchError) {
@@ -1219,6 +1229,12 @@ export const useGptConversation = (
             continue;
           }
           if (!response.ok) {
+            if (response.status >= 500 && attempt + 1 < MAX_RECONNECTS) {
+              // A server error is a drop too: send it again under the same request id.
+              void response.body?.cancel().catch(noop);
+              await sleep(BACKOFF_SECONDS[attempt] * 1000, controller.signal);
+              continue;
+            }
             throw new GptConversationError(await failureOf(response));
           }
           // The server owns the turn now; its reply belongs to the other chat.

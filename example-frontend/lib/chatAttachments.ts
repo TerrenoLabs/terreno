@@ -6,7 +6,7 @@ export interface ChatFile {
 }
 
 /** An attachment as `/gpt/prompt` takes it; a type alias so it fits the hook's record type. */
-export type ApiAttachment = {
+type ApiAttachment = {
   filename: string;
   mimeType: string;
   type: "file" | "image";
@@ -20,7 +20,7 @@ export type PreparedAttachments =
 
 const IMAGE_MIME_PREFIXES = ["image/"];
 
-export const isImageMimeType = (mimeType: string): boolean =>
+const isImageMimeType = (mimeType: string): boolean =>
   IMAGE_MIME_PREFIXES.some((prefix) => mimeType.startsWith(prefix));
 
 /**

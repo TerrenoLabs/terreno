@@ -103,6 +103,11 @@ describe("claimChatRequest", () => {
     const conversationId = new mongoose.Types.ObjectId();
     const history = await GptHistory.create({conversationId, prompts: [], userId});
     const historyId = String(history._id);
+    await registerHarnessConversation().collection.insertOne({
+      _id: conversationId,
+      historyId: history._id,
+      userId,
+    });
     const taskId = new mongoose.Types.ObjectId();
     await registerHarnessTask().collection.insertOne({
       _id: taskId,
@@ -127,6 +132,30 @@ describe("claimChatRequest", () => {
     expect(started).toMatchObject({kind: "join", turnTaskId: String(taskId)});
     expect(queued).toMatchObject({kind: "join", turnTaskId: String(queuedTurn)});
     expect(await GptRequestClaim.countDocuments({})).toBe(0);
+  });
+
+  it("refuses a retry on a history linked to another user's conversation", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const history = await GptHistory.create({conversationId, prompts: [], userId});
+    await registerHarnessConversation().collection.insertOne({
+      _id: conversationId,
+      historyId: history._id,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    await registerHarnessTask().collection.insertOne({
+      _id: new mongoose.Types.ObjectId(),
+      deleted: false,
+      requestId: turnRequestId(String(conversationId), "started"),
+    });
+
+    await expect(
+      claimChatRequest({
+        historyId: String(history._id),
+        isClosed: open,
+        requestId: "started",
+        userId,
+      })
+    ).rejects.toMatchObject({status: 404});
   });
 
   it("waits while the request it repeats is queued, then joins the turn it starts", async () => {

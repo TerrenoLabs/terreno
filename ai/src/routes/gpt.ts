@@ -27,11 +27,8 @@ import {
 import {chatCredentialsOf} from "../service/conversationCredentials";
 import {streamHarnessResume} from "../service/gptResume";
 import {CHAT_VIEW_HEADER} from "../service/gptViewState";
-import {
-  conversationBelongsTo,
-  registerChatTurnFinalizer,
-  runHarnessChatTurn,
-} from "../service/harnessChat";
+import {registerChatTurnFinalizer, runHarnessChatTurn} from "../service/harnessChat";
+import {conversationBelongsTo} from "../service/harnessChatRequests";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
 import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {redactCredential} from "../service/keyedModel";

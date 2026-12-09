@@ -32,13 +32,9 @@ import {
   staleAskError,
 } from "../service/chatTurn";
 import {chatCredentialsOf} from "../service/conversationCredentials";
-import {
-  conversationBelongsTo,
-  linkHistory,
-  migrateOnDemand,
-  runHarnessChatTurn,
-} from "../service/harnessChat";
+import {linkHistory, migrateOnDemand, runHarnessChatTurn} from "../service/harnessChat";
 import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
+import {conversationBelongsTo} from "../service/harnessChatRequests";
 import type {
   GptHistoryDocument,
   GptHistoryPrompt,

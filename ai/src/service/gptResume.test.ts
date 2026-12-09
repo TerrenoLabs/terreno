@@ -1045,6 +1045,27 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(conversation?.deleted).not.toBe(true);
   });
 
+  it("answers 404 to a retried POST on a history linked to a conversation that is not its own", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const historyId = new mongoose.Types.ObjectId().toString();
+    const body = {historyId, prompt: "hi"};
+    await read(owner.post("/gpt/prompt").set("x-request-id", "req-linked").send(body));
+    const history = await GptHistory.findById(historyId);
+    await ConversationModel.updateOne(
+      {_id: history?.get("conversationId")},
+      {$set: {historyId: new mongoose.Types.ObjectId()}}
+    );
+
+    const retried = await owner.post("/gpt/prompt").set("x-request-id", "req-linked").send(body);
+
+    expectAPIError(retried, {status: 404});
+  });
+
   it("waits for the first turn of a new empty chat, then ends with done when none starts", async () => {
     const hold = gate();
     hold.release();

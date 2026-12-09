@@ -1,3 +1,4 @@
+import {APIError} from "@terreno/api";
 import {DateTime, Duration} from "luxon";
 import mongoose from "mongoose";
 
@@ -39,6 +40,24 @@ export type ChatRequestClaim =
     }
   | {kind: "closed"};
 
+/**
+ * A history's `conversationId` is server-made, but a row written before that rule, or by a host
+ * script, could point at a conversation that is not the caller's. Refuse it as not found.
+ */
+export const conversationBelongsTo = async ({
+  conversationId,
+  historyId,
+  userId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<boolean> => {
+  const record = await registerHarnessConversation().findOneOrNone({_id: conversationId});
+  const ownerMismatch = Boolean(userId && record?.userId && !record.userId.equals(userId));
+  const linkMismatch = Boolean(record?.historyId && !record.historyId.equals(historyId));
+  return Boolean(record) && !ownerMismatch && !linkMismatch;
+};
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const unclaimed: ChatRequestClaim = {kind: "first", release: async () => {}};
@@ -59,6 +78,11 @@ const acceptedRequestOf = async ({
   const conversationId = history?.conversationId as mongoose.Types.ObjectId | undefined;
   if (!conversationId || (userId && history?.userId && !history.userId.equals(userId))) {
     return {historyId, isQueued: false};
+  }
+  // The same owner and link checks as a fresh request and the resume GET: a retry never joins,
+  // or waits on, a conversation that is not this history's or not the caller's.
+  if (!(await conversationBelongsTo({conversationId, historyId, userId}))) {
+    throw new APIError({status: 404, title: "Conversation not found"});
   }
   const [task, message, queued] = await Promise.all([
     // Both keys are unique (a task's `requestId`, a message's `conversationId` + `requestId`).

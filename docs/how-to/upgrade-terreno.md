@@ -91,6 +91,16 @@ If the range includes the durable chat engine, `ImageGenerationOptions.model` no
 
 Verify: `bun run typecheck` passes, and an image request on a chat with `harness` set uses the model and style your callbacks return.
 
+## 6. `POST /gpt/prompt` creates a chat for an unknown `historyId` (`@terreno/ai`)
+
+If the range includes the durable chat engine, `POST /gpt/prompt` on both engines answers a well-formed 24-hex `historyId` that names no history by starting a new chat under that id, owned by the caller. It used to answer 404. An id another user owns is still 403, a soft-deleted id 404 and a malformed id 400.
+
+1. Find clients that send `historyId`: `grep -rn "historyId" <frontend>/ --include=*.ts --include=*.tsx`.
+2. For each one that treated a 404 as "this chat is gone", check the id first (`GET /gpt/histories/:id`) and only send when it exists, or accept that the send now starts a chat under that id.
+3. Server code that called `/gpt/prompt` to probe whether a history exists must read `GptHistory` instead.
+
+Verify: a send with a made-up 24-hex id answers 200 and creates a history with that `_id`; a send with an id you deleted still answers 404.
+
 ## 6. Manual steps
 
 1. Branch from a clean tree. Confirm tests pass on HEAD so later failures are from the upgrade.

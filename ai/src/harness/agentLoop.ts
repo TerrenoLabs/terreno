@@ -92,7 +92,12 @@ import {
 } from "./extensions";
 import {loadContextHistory} from "./history";
 import {internalRuntime} from "./internalRuntime";
-import {callModelWithFallback, HarnessModelCallError, isContextOverflowError} from "./modelCall";
+import {
+  callModelWithFallback,
+  HarnessModelCallError,
+  isContextOverflowError,
+  redactSecret,
+} from "./modelCall";
 import {queueResetContinue, writeResetBoundary} from "./reset";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
@@ -1785,7 +1790,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         }
         logger.warn("A turn finalizer failed; the turn completes without it", {
           conversationId,
-          error: errorMessage(error),
+          error: redactSecret(errorMessage(error), apiKey),
           turnTaskId: task.id,
         });
       }

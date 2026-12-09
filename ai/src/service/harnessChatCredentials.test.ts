@@ -1,7 +1,8 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
 import {SyncApp, TerrenoApp} from "@terreno/api";
-import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
+import {APICallError, jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
+import mongoose from "mongoose";
 import type supertest from "supertest";
 
 import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
@@ -453,5 +454,72 @@ describe("per-request API keys on the durable engine", () => {
     await Promise.all([first, queued]);
 
     expect(imageKeys).toEqual([KEY_ONE]);
+  });
+
+  /** Every stored document of every collection, as text, to search for a secret. */
+  const storedText = async (): Promise<string> => {
+    const db = mongoose.connection.db;
+    if (!db) {
+      throw new Error("No database connection");
+    }
+    const texts: string[] = [];
+    for (const {name} of await db.listCollections().toArray()) {
+      texts.push(JSON.stringify(await db.collection(name).find({}).toArray()));
+    }
+    return texts.join("\n");
+  };
+
+  const providerError = ({isRetryable, statusCode}: {isRetryable: boolean; statusCode: number}) =>
+    new APICallError({
+      isRetryable,
+      message: `Provider rejected key ${KEY_ONE}`,
+      requestBodyValues: {},
+      responseBody: `{"error": "bad key ${KEY_ONE}"}`,
+      statusCode,
+      url: "https://mock.invalid",
+    });
+
+  it("keeps the key out of a retried attempt's recorded error", async () => {
+    const model = createScriptedModel({steps: [textStep("Recovered.")]});
+    const answer = model.doStream.getMockImplementation();
+    let calls = 0;
+    model.doStream.mockImplementation((async (...args: unknown[]) => {
+      calls += 1;
+      if (calls === 1) {
+        throw providerError({isRetryable: true, statusCode: 503});
+      }
+      return (answer as (...callArgs: unknown[]) => unknown)(...args);
+    }) as never);
+    const process = await openProcess({model, ownerId: "keys-redact-retry"});
+    const agent = await authAsUser(buildApp({harness: process.harness, model}), "notAdmin");
+
+    const frames = await read(
+      agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "hi"})
+    );
+
+    expect(frames.some((frame) => frame.data.text === "Recovered.")).toBe(true);
+    const stored = await storedText();
+    expect(stored).toContain("Provider rejected key");
+    expect(stored).not.toContain(KEY_ONE);
+  });
+
+  it("keeps the key out of a failed turn's result, spans and frames", async () => {
+    const model = createScriptedModel({steps: []});
+    model.doStream.mockImplementation((async () => {
+      throw providerError({isRetryable: false, statusCode: 401});
+    }) as never);
+    const process = await openProcess({model, ownerId: "keys-redact-fail"});
+    const agent = await authAsUser(buildApp({harness: process.harness, model}), "notAdmin");
+
+    const frames = await read(
+      agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "hi"})
+    );
+
+    const error = frames.find((frame) => "error" in frame.data)?.data.error;
+    expect(String(error)).toContain("Provider rejected key");
+    expect(JSON.stringify(frames)).not.toContain(KEY_ONE);
+    const stored = await storedText();
+    expect(stored).toContain("Provider rejected key");
+    expect(stored).not.toContain(KEY_ONE);
   });
 });

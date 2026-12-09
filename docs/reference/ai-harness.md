@@ -1461,7 +1461,10 @@ no source has the key, the turn ends `failed` with `HARNESS_API_KEY_MISSING_ERRO
 (`per-request-api-key-missing`) and compaction fails the same way, before any model is resolved.
 Otherwise the resolver receives `{conversationId, requiresApiKey: true, apiKey}` and the turn's
 finalizers receive `apiKey`. A resolver must build the model from `context.apiKey` and never
-fall back to server credentials when `requiresApiKey` is set.
+fall back to server credentials when `requiresApiKey` is set. The key never reaches durable
+data through an error either: wherever a resolver or provider failure is recorded (each attempt
+on the LLM span, the failed turn's outcome, the finalizer warning log), the key's text is
+replaced with `[redacted api key]`.
 
 ### Turn finalizers
 

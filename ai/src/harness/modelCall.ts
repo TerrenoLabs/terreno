@@ -104,6 +104,16 @@ export const isContextOverflowError = (error: unknown): boolean => {
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/** What replaces a per-request key wherever an error's text is recorded. */
+export const REDACTED_API_KEY = "[redacted api key]";
+
+/**
+ * `text` with every occurrence of `secret` replaced, so a provider or resolver error that echoes
+ * the caller's key never reaches a task result, a span or a log.
+ */
+export const redactSecret = (text: string, secret: string | undefined): string =>
+  secret ? text.split(secret).join(REDACTED_API_KEY) : text;
+
 const statusCodeOf = (error: unknown): number | undefined =>
   APICallError.isInstance(error) ? error.statusCode : undefined;
 
@@ -160,6 +170,8 @@ export const callModelWithFallback = async <T>({
   };
   const attempts: ModelCallAttempt[] = [];
   let lastError: unknown;
+  // The key a resolver receives can come back in its error text, or in the provider's.
+  const describe = (error: unknown): string => redactSecret(describeError(error), context?.apiKey);
 
   for (const ref of models) {
     let model: LanguageModel;
@@ -169,13 +181,13 @@ export const callModelWithFallback = async <T>({
       // A model the resolver cannot build will not appear on retry.
       attempts.push({
         attempt: 1,
-        error: describeError(error),
+        error: describe(error),
         modelId: ref.modelId,
         provider: ref.provider,
         retryable: false,
       });
       throw new HarnessModelCallError(
-        `Model ${label(ref)} could not be resolved: ${describeError(error)}`,
+        `Model ${label(ref)} could not be resolved: ${describe(error)}`,
         attempts,
         error
       );
@@ -196,7 +208,7 @@ export const callModelWithFallback = async <T>({
         const retryable = isRetryableModelError(error);
         attempts.push({
           attempt,
-          error: describeError(error),
+          error: describe(error),
           modelId: ref.modelId,
           provider: ref.provider,
           retryable,
@@ -204,7 +216,7 @@ export const callModelWithFallback = async <T>({
         });
         if (!retryable) {
           throw new HarnessModelCallError(
-            `Model ${label(ref)} failed with a non-retryable error: ${describeError(error)}`,
+            `Model ${label(ref)} failed with a non-retryable error: ${describe(error)}`,
             attempts,
             error
           );
@@ -216,7 +228,7 @@ export const callModelWithFallback = async <T>({
     }
   }
   throw new HarnessModelCallError(
-    `Model call failed after ${attempts.length} attempts across ${models.map(label).join(", ")}: ${describeError(lastError)}`,
+    `Model call failed after ${attempts.length} attempts across ${models.map(label).join(", ")}: ${describe(lastError)}`,
     attempts,
     lastError
   );

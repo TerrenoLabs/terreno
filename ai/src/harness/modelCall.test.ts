@@ -1,7 +1,12 @@
 import {describe, expect, it, mock} from "bun:test";
 import {APICallError, type LanguageModel} from "ai";
 
-import {callModelWithFallback, HarnessModelCallError, isRetryableModelError} from "./modelCall";
+import {
+  callModelWithFallback,
+  HarnessModelCallError,
+  isRetryableModelError,
+  REDACTED_API_KEY,
+} from "./modelCall";
 
 const httpError = (statusCode?: number, isRetryable = false): APICallError =>
   new APICallError({
@@ -130,5 +135,55 @@ describe("callModelWithFallback", () => {
       callModelWithFallback({call, models: [A], resolveModel, signal: controller.signal})
     ).rejects.toThrow("already");
     expect(call).toHaveBeenCalledTimes(0);
+  });
+});
+
+describe("callModelWithFallback redaction", () => {
+  const KEY = "sk-caller-secret";
+
+  it("keeps the caller's key out of a resolver failure", async () => {
+    const failing = callModelWithFallback({
+      call: async () => "never",
+      context: {apiKey: KEY, conversationId: "c1", requiresApiKey: true},
+      models: [A],
+      resolveModel: () => {
+        throw new Error(`bad key ${KEY}`);
+      },
+    });
+
+    const error = (await failing.catch((caught: unknown) => caught)) as HarnessModelCallError;
+    expect(error).toBeInstanceOf(HarnessModelCallError);
+    expect(error.message).toContain(`bad key ${REDACTED_API_KEY}`);
+    expect(JSON.stringify(error.attempts)).not.toContain(KEY);
+  });
+
+  it("keeps the caller's key out of the attempts a fallback answers after", async () => {
+    const call = mock(async (model: LanguageModel) => {
+      if (model === fakeModel("a")) {
+        throw httpError(401);
+      }
+      return "ok";
+    });
+    const keyed = new APICallError({
+      message: `401 for ${KEY}`,
+      requestBodyValues: {},
+      statusCode: 503,
+      url: "https://mock.invalid",
+    });
+    call.mockImplementationOnce(async () => {
+      throw keyed;
+    });
+
+    const result = await callModelWithFallback({
+      call,
+      context: {apiKey: KEY, conversationId: "c1", requiresApiKey: true},
+      models: [A, B],
+      resolveModel,
+      retry: {backoffMs: 1, maxAttempts: 1, maxBackoffMs: 1},
+    });
+
+    expect(result.result).toBe("ok");
+    expect(result.attempts[0]?.error).toBe(`401 for ${REDACTED_API_KEY}`);
+    expect(JSON.stringify(result.attempts)).not.toContain(KEY);
   });
 });

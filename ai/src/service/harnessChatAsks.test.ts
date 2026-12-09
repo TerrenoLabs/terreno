@@ -410,6 +410,41 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       expect(settled.find((row) => row.toolCallId === "call_plan")?.ask?.status).toBe("answered");
     });
 
+    it("replays a failed turn with the ask it put back, after a later turn asks something else", async () => {
+      const {model, state} = flakyModel([
+        toolCallStep(PLAN_ASK_CALL),
+        toolCallStep(REGION_ASK_CALL),
+      ]);
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+      const paused = await post(agent, {prompt: "Set up my workspace"});
+      const historyId = frameWith(paused, "started").historyId as string;
+      const answer = {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId};
+      state.isDown = true;
+      const failed = await post(agent, answer);
+      state.isDown = false;
+      const failedTurn = frameWith(failed, "started").streamId as string;
+      // The same answer runs now, and the next turn waits on a different ask.
+      await post(agent, answer);
+      expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe(REGION_ASK_CALL.toolCallId);
+
+      const replayed = await agent
+        .get(`/gpt/histories/${historyId}/stream?streamId=${failedTurn}`)
+        .buffer(true)
+        .parse(collect as never);
+      const frames = parseFrames(replayed.body as string).map((frame) => frame.data);
+
+      const asks = frames.filter((frame) => "ask" in frame);
+      expect(asks.map((frame) => (frame.ask as {toolCallId: string}).toolCallId)).toEqual([
+        "call_plan",
+      ]);
+      expect(frames.at(-1)).toMatchObject({done: true, pendingAsk: {toolCallId: "call_plan"}});
+      // The replay ends as the failed turn's own stream ended.
+      expect(frames.slice(-3).map((frame) => Object.keys(frame)[0])).toEqual(
+        failed.frames.slice(-3).map((frame) => Object.keys(frame.data)[0])
+      );
+    });
+
     it("keeps the answer settled when the model fails after it started its reply", async () => {
       const model = createScriptedModel({
         steps: [toolCallStep(PLAN_ASK_CALL), textThenFailureStep("Setting up", "model exploded")],

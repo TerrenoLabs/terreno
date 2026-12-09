@@ -28,6 +28,7 @@ import {
   type HarnessConversationDocument,
   type HarnessFilePart,
   type HarnessMessageDocument,
+  type HarnessPendingToolCall,
   type HarnessPromptRef,
   type HarnessTraceOptions,
   type HarnessTurnAbortHandler,
@@ -1553,12 +1554,16 @@ export const finishedTurnFrames = async ({
   if (payload.status === "failed") {
     frames.push({error: payload.outcome?.error ?? "The reply failed"});
   }
-  // A failed turn that put its answered ask back waits on that ask again.
+  // A failed turn that put its answered ask back waits on that ask again. Which ask that is comes
+  // from the turn itself, not the chat's current one, so a replay after a later turn asks
+  // something else (or after the ask is answered) ends as the turn's own stream ended.
   const pendingAsk =
     chat?.ask ??
-    (payload.outcome?.result?.finishReason === "client-tool" || payload.status === "failed"
-      ? await pendingAskOf({conversationId, options})
-      : undefined);
+    (payload.status === "failed"
+      ? await restoredAskOf({conversationId, options, turnTaskId})
+      : payload.outcome?.result?.finishReason === "client-tool"
+        ? await pendingAskOf({conversationId, options})
+        : undefined);
   if (pendingAsk) {
     frames.push({ask: pendingAsk, historyId: String(historyId)});
   }
@@ -1589,6 +1594,33 @@ const pendingAskOf = async ({
 }): Promise<HarnessAsk | undefined> => {
   const pending = await loadPendingCall(conversationId);
   return pending ? askOfPendingCall({options, pending}) : undefined;
+};
+
+/**
+ * The ask a failed turn put back: the call its answer settled (`input.answered`), when the turn
+ * made no assistant message, which is when the failure commit restores it. Read from the turn's
+ * own records, so it does not change when later turns ask or answer.
+ */
+const restoredAskOf = async ({
+  conversationId,
+  options,
+  turnTaskId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  options: GptRouteOptions;
+  turnTaskId: string;
+}): Promise<HarnessAsk | undefined> => {
+  const turn = await registerHarnessTask().findById(turnTaskId).select({input: 1}).lean();
+  const answered = (turn?.input as {answered?: HarnessPendingToolCall} | undefined)?.answered;
+  if (!answered) {
+    return undefined;
+  }
+  const hasOutput = await registerHarnessMessage().exists({
+    conversationId,
+    role: "assistant",
+    turnTaskId,
+  });
+  return hasOutput ? undefined : askOfPendingCall({options, pending: answered});
 };
 
 /** Harnesses that already finalize chat turns; the first route options registered win. */

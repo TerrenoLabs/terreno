@@ -44,6 +44,10 @@
     "api/src/rateLimit/redisStore.ts": ["exports"],
     // Bundled by api/src/http/portableImports.test.ts to prove the fetch core stays portable.
     "api/src/http/fixtures/portableRoutes.fixture.ts": ["files"],
+    // Bundled by workers.test.ts onto workerd; imported by nothing.
+    "api/src/http/fixtures/workerApp.fixture.ts": ["files"],
+    // Real-process smoke for TerrenoApp.fetch, run by hand with bun; imported by nothing.
+    "api/e2e/fetchSmoke.ts": ["files"],
     // validateAccessWriteBody is covered by its own tests; modelRouter's array routes now write
     // through executeUpdate, which validates with validateAccessWritePayload.
     "api/src/rbac/modelRouterAccess.ts": ["exports"],

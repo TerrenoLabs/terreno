@@ -55,6 +55,10 @@ better-auth load lazily, on first use, and only when the app configures them:
 - The `redis` and `mongo` rate limit stores load their driver on demand; the memory store needs
   none.
 
+`new TerrenoApp(...).fetch` serves the whole app on Bun.serve or Workers; Express-only pieces
+(realtime, legacy login, `endpoints`, `configureApp`, `addMiddleware`) are listed in
+[Run on fetch runtimes](../how-to/run-on-fetch-runtimes.md).
+
 `api/src/http/portableImports.test.ts` bundles a db-free route table and fails if any of those
 packages appears in it. New fetch-core code loads Node-only packages through `lazyRequire`
 (`api/src/lazyRequire.ts`), never a static import.

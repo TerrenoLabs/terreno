@@ -491,7 +491,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/explanation/deployment-baseline.md (what runs on Workers today)
   - Skills: terreno-backend-api
 
-- [ ] **T9** — Portable app: `terrenoApp.fetch` with a Workers harness
+- [x] **T9** — Portable app: `terrenoApp.fetch` with a Workers harness
   - Depends on: T7, T8, T16, T25, T35
   - Files: api/src/terrenoApp.ts, api/src/http/workers.test.ts, api/e2e/fetchSmoke.ts,
     api/package.json (smoke script, miniflare devDependency), docs/how-to/run-on-fetch-runtimes.md

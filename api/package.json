@@ -67,6 +67,7 @@
     "@types/passport-local": "^1.0.38",
     "@types/supertest": "catalog:",
     "ioredis": "^6.0.0",
+    "miniflare": "^4",
     "mongodb-memory-server": "catalog:",
     "mongoose": "catalog:",
     "passport-local-mongoose": "catalog:",

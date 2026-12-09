@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import jwt from "jsonwebtoken";
+import type jwt from "jsonwebtoken";
 import type {TerrenoUserModel} from "../auth";
 import {isUserDisabled} from "../authGuards";
 import type {BetterAuthInstance} from "../betterAuthSetup";
@@ -61,6 +61,9 @@ const recordCredential = (credential: RequestCredential): void => {
   }
 };
 
+// jsonwebtoken needs Node streams, so it loads on first use and stays out of a Workers bundle.
+const loadJwt = (): typeof jwt | undefined => lazyRequire<typeof jwt>("jsonwebtoken");
+
 const resolveJwtUser = async (
   token: string,
   userModel: TerrenoUserModel | undefined
@@ -69,13 +72,17 @@ const resolveJwtUser = async (
   if (!secret) {
     return {handled: false};
   }
+  const jwtLib = loadJwt();
+  if (!jwtLib) {
+    return {handled: false};
+  }
   let decoded: jwt.JwtPayload;
   try {
-    decoded = jwt.verify(token, secret, {issuer: process.env.TOKEN_ISSUER}) as jwt.JwtPayload;
+    decoded = jwtLib.verify(token, secret, {issuer: process.env.TOKEN_ISSUER}) as jwt.JwtPayload;
   } catch (error) {
     // An opaque token (a Better Auth session token) is not ours to reject. A real JWT that
     // fails verification is a 401 so clients refresh their token.
-    if (jwt.decode(token, {complete: true}) === null) {
+    if (jwtLib.decode(token, {complete: true}) === null) {
       return {handled: false};
     }
     logger.debug(`[fetch] Error decoding token: ${error}`);

@@ -40,6 +40,7 @@ import {mcpFetchRoutes, meFetchRoutes, openApiFetchRoutes} from "./http/appRoute
 import type {RouteTable} from "./http/defineRoutes";
 import type {FetchPipelineOptions} from "./http/pipeline";
 import type {FetchStackOptions} from "./http/stack";
+import {toFetch} from "./http/toFetch";
 import {type LoggingOptions, logger, setupLogging} from "./logger";
 import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adminTracking";
 import {addMcpOAuthRoutes, addOAuthCors} from "./mcp/oauth";
@@ -730,6 +731,18 @@ export class TerrenoApp {
     oapi.document = oapi.generateDocument(oapi.document, router, undefined);
     return oapi.document;
   }
+
+  /**
+   * The whole app as a standard `(Request) => Response` handler, for `Bun.serve({fetch: app.fetch})`
+   * or `export default {fetch: app.fetch}` on a Workers-style runtime. It is an arrow property
+   * because runtimes pass it unbound. The app is set up on the first request.
+   */
+  fetch = (request: Request): Promise<Response> => {
+    this.fetchHandler ??= toFetch(this);
+    return this.fetchHandler(request);
+  };
+
+  private fetchHandler?: (request: Request) => Promise<Response>;
 
   /**
    * What `toFetch(app)` serves: the route table (Better Auth, `/auth/me`, `/openapi.json`, sync,

@@ -34,6 +34,9 @@ describe("claimChatRequest", () => {
     });
 
     expect(claim.kind).toBe("first");
+    if (claim.kind === "first") {
+      await claim.release();
+    }
     expect(await GptRequestClaim.countDocuments({})).toBe(0);
   });
 

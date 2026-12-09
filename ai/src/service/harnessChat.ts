@@ -1526,10 +1526,7 @@ export const registerChatTurnFinalizer = ({
  * Records what an aborted chat turn streamed (and cancels its open tool calls) before the abort
  * frees the conversation, so a queued turn that starts next sees the interrupted reply.
  */
-export const finalizeAbortedChatTurn: HarnessTurnAbortHandler = async ({
-  conversationId,
-  turnTaskId,
-}) => {
+const finalizeAbortedChatTurn: HarnessTurnAbortHandler = async ({conversationId, turnTaskId}) => {
   const conversation = await registerHarnessConversation()
     .findById(conversationId)
     .select({agent: 1, historyId: 1})

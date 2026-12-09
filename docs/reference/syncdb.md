@@ -505,10 +505,11 @@ useSocketEvent("announcementPublished", () => {
 
 One durable GPT chat over `POST /gpt/prompt` and `GET /gpt/histories/:id/stream`. Sends
 `x-terreno-chat-view: 1` and the session token from `authProvider`. Returns
-`{view, isStreaming, error, send, sendDetached, abort, answerAsk, reconnect, reset}`.
+`{view, isStreaming, error, send, sendDetached, bindSend, abort, answerAsk, reconnect, reset}`.
 Exported types: `UseGptConversationOptions`, `UseGptConversationResult`,
 `GptConversationView`, `GptConversationMessage`, `GptConversationToolCall`,
-`GptConversationSendInput`, `GptConversationDetachedSendInput`, `GptConversationAskResponse`,
+`GptConversationSendInput`, `GptConversationDetachedSendInput`, `GptConversationSendBinding`,
+`GptConversationAskResponse`,
 and the `GptConversationError` class.
 
 | `UseGptConversationOptions` | Description |
@@ -538,6 +539,10 @@ and the `GptConversationError` class.
   signed in, and an `onAuthChange` to another user stops the send at once, so a prompt and its
   attachments are never sent under another account. `sendDetached` then rejects; `send` sets
   `error` when a retry finds the change.
+- `bindSend()` fixes all of that (settings, request id, signed-in user) when the user presses
+  send, for a send that goes out later, such as after its attachments are read. Pass the result
+  as `binding` to one `send` or `sendDetached`: it never goes out under an account that signed in
+  in between, and uses the model and key chosen at the press.
   Unmounting closes the reader.
 - A legacy resume (`{resumed: true}`) streams its reply from the start. The hook takes the saved
   assistant row of that reply (same `streamId`, or the trailing `status: "streaming"` row) out of

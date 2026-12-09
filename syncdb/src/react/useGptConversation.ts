@@ -80,12 +80,16 @@ export class GptConversationError extends Error {
 
 export interface GptConversationSendInput {
   attachments?: Array<Record<string, unknown>>;
+  /** From `bindSend()` when the user pressed send; without it the send is bound now. */
+  binding?: GptConversationSendBinding;
   interrupt?: boolean;
   prompt: string;
 }
 
 export interface GptConversationDetachedSendInput {
   attachments?: Array<Record<string, unknown>>;
+  /** From `bindSend()` when the user pressed send; without it the send is bound now. */
+  binding?: GptConversationSendBinding;
   historyId?: string;
   prompt: string;
 }
@@ -93,6 +97,12 @@ export interface GptConversationDetachedSendInput {
 export interface UseGptConversationResult {
   abort: (options?: {scope?: "all" | "foreground"}) => Promise<void>;
   answerAsk: (response: GptConversationAskResponse) => Promise<void>;
+  /**
+   * Fixes a send's model, key, request id and signed-in user now, when the user presses send,
+   * for a send that goes out later (after its attachments are read). Pass the result to one
+   * `send` or `sendDetached`. That send never goes out under an account that signed in after.
+   */
+  bindSend: () => GptConversationSendBinding;
   error: Error | undefined;
   isStreaming: boolean;
   reconnect: () => Promise<void>;
@@ -136,6 +146,9 @@ interface Submission {
    */
   owner?: Promise<string | null>;
 }
+
+/** What `bindSend` fixed for one send: its settings, request id and signed-in user. */
+export type GptConversationSendBinding = Readonly<Submission>;
 
 /** The send was dropped because another user signed in before it could go out again. */
 const sessionChangedError = (): NoRetryError =>
@@ -1250,7 +1263,7 @@ export const useGptConversation = (
   );
 
   const send = useCallback(
-    async ({attachments, interrupt, prompt}: GptConversationSendInput): Promise<void> => {
+    async ({attachments, binding, interrupt, prompt}: GptConversationSendInput): Promise<void> => {
       // A new chat mints its id, so a send cut before any frame can still be resumed by it.
       const isNewChat = !historyIdRef.current;
       if (!historyIdRef.current) {
@@ -1285,7 +1298,7 @@ export const useGptConversation = (
           streaming: {text: "", toolCalls: []},
         };
       });
-      const submission = freezeSubmission();
+      const submission = binding ?? freezeSubmission();
       await run({
         isNewChat,
         start: postPrompt(body, submission),
@@ -1299,10 +1312,11 @@ export const useGptConversation = (
   const sendDetached = useCallback(
     async ({
       attachments,
+      binding,
       historyId: target,
       prompt,
     }: GptConversationDetachedSendInput): Promise<void> => {
-      const submission = freezeSubmission();
+      const submission = binding ?? freezeSubmission();
       const request = postPrompt(
         {historyId: target ?? generateObjectId(), prompt, ...(attachments ? {attachments} : {})},
         submission
@@ -1436,5 +1450,16 @@ export const useGptConversation = (
     [baseUrl, buildHeaders]
   );
 
-  return {abort, answerAsk, error, isStreaming, reconnect, reset, send, sendDetached, view};
+  return {
+    abort,
+    answerAsk,
+    bindSend: freezeSubmission,
+    error,
+    isStreaming,
+    reconnect,
+    reset,
+    send,
+    sendDetached,
+    view,
+  };
 };

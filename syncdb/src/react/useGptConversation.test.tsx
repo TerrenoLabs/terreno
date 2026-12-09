@@ -1620,6 +1620,52 @@ describe("useGptConversation", () => {
     8000
   );
 
+  it.each([
+    ["send", false],
+    ["sendDetached", true],
+  ])(
+    "%s never goes out under an account that signed in after the user pressed send",
+    async (_label, isDetached) => {
+      const auth = switchableAuth();
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider: auth.provider, baseUrl: BASE_URL, historyId: "h1"})
+      );
+
+      // Bound when the user pressed send; the attachments are still being read after that.
+      let binding: ReturnType<typeof result.current.bindSend> | undefined;
+      await act(async () => {
+        binding = result.current.bindSend();
+      });
+      await act(async () => {
+        auth.switchTo("u2");
+      });
+      let failure: unknown;
+      await act(async () => {
+        const input = {
+          attachments: [{type: "file", url: "data:,x"}],
+          binding,
+          prompt: "private",
+        };
+        if (isDetached) {
+          await result.current
+            .sendDetached({...input, historyId: "h9"})
+            .catch((caught: unknown) => {
+              failure = caught;
+            });
+        } else {
+          await result.current.send(input);
+        }
+      });
+      if (!isDetached) {
+        failure = result.current.error;
+      }
+
+      expect(calls).toHaveLength(0);
+      expect(failure).toBeInstanceOf(GptConversationError);
+    },
+    8000
+  );
+
   it("drops a lost send instead of resending it when the signed-in user changes", async () => {
     responses.push(lostRequest(), fixedStream([frame({done: true})]));
     const auth = switchableAuth();

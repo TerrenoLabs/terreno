@@ -189,6 +189,8 @@ const AiScreen: React.FC = () => {
   // Bumped whenever the user opens another chat, starts a new one, or deletes the open one, so a
   // prompt still preparing its attachments knows the chat it was sent in is gone.
   const chatSessionRef = useRef(0);
+  // Bumped whenever the signed-in account changes, so a prompt pressed before is dropped.
+  const accountRef = useRef(0);
   // Bumped whenever a turn starts in the open chat (a prompt, an answer, or a reattach), so a
   // transcript refresh that began before it never replaces that turn's live reply.
   const turnRef = useRef(0);
@@ -213,6 +215,7 @@ const AiScreen: React.FC = () => {
   // The hook returns a new object every render; effects and callbacks depend on its stable members.
   const {
     answerAsk: answerConversationAsk,
+    bindSend: bindConversationSend,
     error: conversationError,
     isStreaming,
     reconnect: reconnectConversation,
@@ -225,6 +228,7 @@ const AiScreen: React.FC = () => {
   /** The chat open right now, for async steps that started in another one. */
   const currentSelection = useCallback(
     (): ChatSelection => ({
+      account: accountRef.current,
       historyId: openHistoryIdRef.current,
       session: chatSessionRef.current,
       turn: turnRef.current,
@@ -297,6 +301,20 @@ const AiScreen: React.FC = () => {
     userId,
   });
   const fileUploadsEnabled = fileUploadsEnabledFromFlags({flags, isLoading: isFlagsLoading});
+
+  // Drop every prompt still preparing when the signed-in account changes: none of them may go
+  // out under the next account, and the next account's prompts do not wait for them.
+  const signedInUserIdRef = useRef(userId);
+  useEffect(() => {
+    if (signedInUserIdRef.current === userId) {
+      return;
+    }
+    signedInUserIdRef.current = userId;
+    accountRef.current += 1;
+    chatSessionRef.current += 1;
+    sendChainRef.current = Promise.resolve();
+    setPreparingCount(0);
+  }, [userId]);
 
   // Drop staged files when an admin turns the file-uploads flag off.
   useEffect(() => {
@@ -665,6 +683,8 @@ const AiScreen: React.FC = () => {
     async (prompt: string, {interrupt}: {interrupt: boolean}): Promise<void> => {
       // The chat this prompt was typed in; the send goes there, whatever is open later.
       const typedIn = currentSelection();
+      // The model, key and account are the ones set when the user pressed send.
+      const binding = bindConversationSend();
       const chatSession = typedIn.session;
       const historyId = typedIn.historyId;
       const previous = sendChainRef.current;
@@ -710,21 +730,31 @@ const AiScreen: React.FC = () => {
           // The user opened another chat while this prompt was being prepared. A plain prompt
           // still goes to the chat it was typed in; a Send now would stop a reply nobody watches.
           if (target === "dropped") {
-            console.info("Send now dropped: the chat it was pressed in is no longer open.");
+            console.info("Prompt dropped: its chat or account is no longer open.");
             return;
           }
           // The server saves and answers it in that chat; nothing of it reaches this one. It
           // waits for that chat's turn to start, so prompts sent here need not wait for it.
           markHandedOff();
           try {
-            await sendDetachedConversation({attachments: attachmentsBody, historyId, prompt});
+            await sendDetachedConversation({
+              attachments: attachmentsBody,
+              binding,
+              historyId,
+              prompt,
+            });
           } catch (error) {
             console.warn("Could not send the prompt to the chat it was typed in:", error);
           }
           return;
         }
         turnRef.current += 1;
-        const sending = sendConversation({attachments: attachmentsBody, interrupt, prompt});
+        const sending = sendConversation({
+          attachments: attachmentsBody,
+          binding,
+          interrupt,
+          prompt,
+        });
         // The conversation sends requests in order, so the next prompt may follow at once.
         markHandedOff();
         await sending;
@@ -732,7 +762,14 @@ const AiScreen: React.FC = () => {
         markHandedOff();
       }
     },
-    [attachments, currentSelection, fileUploadsEnabled, sendConversation, sendDetachedConversation]
+    [
+      attachments,
+      bindConversationSend,
+      currentSelection,
+      fileUploadsEnabled,
+      sendConversation,
+      sendDetachedConversation,
+    ]
   );
 
   const handleSubmit = useCallback(

@@ -47,6 +47,18 @@ describe("promptTargetFor", () => {
     ).toBe("dropped");
   });
 
+  it("drops a prompt when another account signed in while it was prepared", () => {
+    for (const interrupt of [false, true]) {
+      expect(
+        promptTargetFor({
+          current: {account: 2, historyId: "a", session: 1},
+          interrupt,
+          typedIn: {account: 1, historyId: "a", session: 1},
+        })
+      ).toBe("dropped");
+    }
+  });
+
   it("sends into the conversation when the user went back to the chat it was typed in", () => {
     expect(
       promptTargetFor({

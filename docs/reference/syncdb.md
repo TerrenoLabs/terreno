@@ -514,7 +514,7 @@ and the `GptConversationError` class.
 
 | `UseGptConversationOptions` | Description |
 |-----------------------------|-------------|
-| `historyId` | The chat to follow; omit for a new chat |
+| `historyId` | The chat to follow; omit for a new chat. Changing it to another chat than the one the hook follows works like `reset(historyId)`: the previous chat's stream is let go and its late frames are ignored, so the next send goes to the new chat. Following the id the hook minted or the server named is not a change |
 | `baseUrl` | API origin (default `baseUrl` from `@terreno/syncdb/config`) |
 | `authProvider` | Adds `Authorization: Bearer` from `getToken` |
 | `body` | JSON fields merged into every `/gpt/prompt` body, such as `model`; read when a send starts |
@@ -548,7 +548,8 @@ and the `GptConversationError` class.
   assistant row of that reply (same `streamId`, or the trailing `status: "streaming"` row) out of
   the transcript while it streams and writes it back at the same index, keeping its other
   fields, so message indexes keep matching the stored `prompts` rows that ratings use. Tool rows
-  the transcript already holds are not added again. A legacy resume that streams no text (the
+  the transcript already holds are not added again. The images the dropped stream showed are let
+  go, since the resume sends the reply's saved images again, so each shows once. A legacy resume that streams no text (the
   reply finished during the wait) loads `GET /gpt/histories/:id` and shows the saved reply.
 
 ### `createCollectionHooks`

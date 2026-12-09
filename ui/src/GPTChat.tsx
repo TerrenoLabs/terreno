@@ -172,6 +172,12 @@ export interface GPTChatProps {
   histories: GPTChatHistory[];
   /** Callback names the host will run. A callback outside this list is disabled. */
   hostActions?: readonly string[];
+  /**
+   * Whether the latest assistant row is a reply still being written, so its copy and rating
+   * controls wait until it finishes. Defaults to `isStreaming`. Pass `false` while the host
+   * prepares a prompt whose reply has not started, so the last saved reply keeps its controls.
+   */
+  isReplyStreaming?: boolean;
   isStreaming?: boolean;
   /**
    * True when the last turn ended in an error. Messages queued during that turn are held instead
@@ -1964,6 +1970,7 @@ export const GPTChat = ({
   geminiApiKey,
   histories,
   hostActions,
+  isReplyStreaming,
   isStreaming = false,
   lastTurnFailed = false,
   mcpTools,
@@ -2439,7 +2446,7 @@ export const GPTChat = ({
                       handleCopyMessage={handleCopyMessage}
                       hostActions={hostActions}
                       imageHosts={imageHosts}
-                      isStreaming={isStreaming}
+                      isStreaming={isReplyStreaming ?? isStreaming}
                       onAskSubmit={onAskSubmit}
                       onBlockEvent={handleBlockEvent}
                       onRateComment={onRateComment}

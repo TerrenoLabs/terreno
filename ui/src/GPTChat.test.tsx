@@ -1908,6 +1908,24 @@ blocks:
     assert.isNull(queryByTestId("gpt-rate-up-3"));
   });
 
+  it("keeps the last saved reply's controls while a prompt prepares and no reply streams yet", () => {
+    for (const uiBlocks of [false, true]) {
+      const {getByTestId, unmount} = renderChat({
+        currentMessages: [
+          {content: "Hi", role: "user"},
+          {content: "Hello", id: "m1", role: "assistant"},
+        ],
+        isReplyStreaming: false,
+        isStreaming: true,
+        onRateFeedback: () => {},
+        uiBlocks,
+      });
+      assert.isOk(getByTestId("gpt-copy-msg-1"), `uiBlocks=${uiBlocks}`);
+      assert.isOk(getByTestId("gpt-rate-up-1"), `uiBlocks=${uiBlocks}`);
+      unmount();
+    }
+  });
+
   it("keeps the controls of the reply before an answered ask while the next reply starts", () => {
     const answeredAsk: GPTChatMessage = {
       ask: {

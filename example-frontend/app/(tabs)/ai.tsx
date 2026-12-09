@@ -847,6 +847,7 @@ const AiScreen: React.FC = () => {
         geminiApiKey={geminiApiKey}
         histories={histories}
         hostActions={["exportDataset", "export_csv", "scaleStepper", "toggleChecklist"]}
+        isReplyStreaming={isStreaming}
         isStreaming={isStreaming || preparingCount > 0}
         lastTurnFailed={lastTurnFailed || isHardFailure}
         mascot={mascot}

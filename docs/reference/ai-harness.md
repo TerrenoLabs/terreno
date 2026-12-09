@@ -1171,7 +1171,7 @@ const done = await harness.waitForTask(turn._id);
 | --- | --- | --- | --- |
 | `name` | `string` | Yes | 1-64 letters, digits, `_`, `-` (provider limit). Unique within an agent. |
 | `description` | `string` | Yes | Sent to the model. Non-blank. |
-| `parameters` | zod schema | Yes | Sent to the model as the tool's input schema, and checked before `execute`. |
+| `parameters` | zod schema | Yes | Sent to the model as the tool's input schema, and checked before `execute` with `safeParseAsync` (so async refinements run), or `safeParse` when the schema has no `safeParseAsync`. `execute` gets the parsed value. |
 | `replay` | `"safe" \| "never"` | No | Default `"never"`. What happens when the call is cut off mid-run: see [Replay and interruption](#replay-and-interruption). |
 | `execute` | `(args, api) => Promise<Result>` | No | Runs the call. The return value must be JSON-serializable; `undefined` becomes `null`. Without it the tool is a [client-side tool](#client-side-tools). |
 | `needsApproval` | `boolean` | No | Needs `execute`. The call waits for `answerClientTool({result: {approved: true}})` before it runs; any other answer is the call's result. |

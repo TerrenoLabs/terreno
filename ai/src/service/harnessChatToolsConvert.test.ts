@@ -69,6 +69,33 @@ describe("toHarnessTools", () => {
     expect(converted.parameters.safeParse({anything: true}).success).toBe(true);
   });
 
+  it("awaits an async validator and hands on the value it returns", async () => {
+    const [converted] = toHarnessTools({
+      parse: tool({
+        description: "Parse",
+        execute: async ({n}: {n: number}) => n,
+        inputSchema: jsonSchema<{n: number}>(
+          {type: "object"},
+          {
+            validate: async (value) =>
+              typeof (value as {n?: unknown}).n === "string"
+                ? {success: true, value: {n: Number((value as {n: string}).n)}}
+                : {error: new Error("n must be a string"), success: false},
+          }
+        ),
+      }),
+    });
+    expect(await converted.parameters.safeParseAsync({n: "3"})).toEqual({
+      data: {n: 3},
+      success: true,
+    });
+    const bad = await converted.parameters.safeParseAsync({n: 3});
+    expect(bad.success).toBe(false);
+    expect(bad.error?.message).toBe("n must be a string");
+    // A caller that cannot wait is refused rather than handed the unchecked input.
+    expect(converted.parameters.safeParse({n: "3"}).success).toBe(false);
+  });
+
   it("records the last value of a streamed output", async () => {
     const tools = {
       stream: tool({

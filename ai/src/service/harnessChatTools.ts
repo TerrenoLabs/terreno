@@ -40,14 +40,26 @@ interface ParseResult {
 
 interface SafeParser {
   safeParse: (value: unknown) => ParseResult;
+  safeParseAsync?: (value: unknown) => Promise<ParseResult>;
 }
 
 const hasSafeParse = (schema: unknown): schema is SafeParser =>
   typeof (schema as Partial<SafeParser> | undefined)?.safeParse === "function";
 
+type ValidationResult = {error?: Error; success: boolean; value?: unknown};
+
+const parseResultOf = (result: ValidationResult): ParseResult =>
+  result.success
+    ? {data: result.value, success: true}
+    : {error: {message: result.error?.message ?? "Invalid arguments"}, success: false};
+
+const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
+  typeof (value as Partial<PromiseLike<unknown>> | undefined)?.then === "function";
+
 /**
- * The harness checks arguments with `safeParse` and sends the schema on to the model. A zod
- * schema already does both; a JSON schema gets a `safeParse` over its own `validate`.
+ * The harness checks arguments with `safeParseAsync` and sends the schema on to the model. A zod
+ * schema already does both; a JSON schema gets `safeParse` and `safeParseAsync` over its own
+ * `validate`, and the tool runs with the value the validator returns (its transformed input).
  */
 const parametersOf = (inputSchema: unknown): AnyHarnessToolDefinition["parameters"] => {
   if (hasSafeParse(inputSchema)) {
@@ -55,18 +67,28 @@ const parametersOf = (inputSchema: unknown): AnyHarnessToolDefinition["parameter
   }
   const schema = asSchema(inputSchema as Parameters<typeof asSchema>[0]);
   const wrapped = jsonSchema(schema.jsonSchema, {validate: schema.validate});
+  const safeParseAsync = async (value: unknown): Promise<ParseResult> => {
+    const validated = await schema.validate?.(value);
+    return validated ? parseResultOf(validated as ValidationResult) : {data: value, success: true};
+  };
+  // Only for a caller that cannot wait: an async validator's answer is not available here.
   const safeParse = (value: unknown): ParseResult => {
     const validated = schema.validate?.(value);
-    // A validator that answers with a promise cannot run here; the tool checks its own input.
-    if (!validated || typeof (validated as PromiseLike<unknown>).then === "function") {
+    if (!validated) {
       return {data: value, success: true};
     }
-    const result = validated as {error?: Error; success: boolean; value?: unknown};
-    return result.success
-      ? {data: result.value, success: true}
-      : {error: {message: result.error?.message ?? "Invalid arguments"}, success: false};
+    if (isPromiseLike(validated)) {
+      return {
+        error: {message: "This tool's arguments are checked asynchronously"},
+        success: false,
+      };
+    }
+    return parseResultOf(validated as ValidationResult);
   };
-  return Object.assign(wrapped, {safeParse}) as unknown as AnyHarnessToolDefinition["parameters"];
+  return Object.assign(wrapped, {
+    safeParse,
+    safeParseAsync,
+  }) as unknown as AnyHarnessToolDefinition["parameters"];
 };
 
 const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>

@@ -11,7 +11,7 @@ import {
   spyOn,
 } from "bun:test";
 import {logger, SyncApp, TerrenoApp, z} from "@terreno/api";
-import {type LanguageModel, tool} from "ai";
+import {jsonSchema, type LanguageModel, tool} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
 
@@ -444,6 +444,53 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       expect(comparableRows(harnessRows)).toEqual(comparableRows(legacyRows));
       expect(harnessRows.at(-1)).toMatchObject({status: "error", text: "Setting up"});
       expect(harness.frames.some(({data}) => "error" in data)).toBe(true);
+    });
+
+    it("awaits a tool's async validator and runs the tool on the value it returns, as the legacy engine does", async () => {
+      const ran: unknown[] = [];
+      const doubler = (): ReturnType<typeof tool> =>
+        tool({
+          description: "Double a number",
+          execute: async ({n}: {n: number}) => {
+            ran.push(n);
+            return {doubled: n * 2};
+          },
+          inputSchema: jsonSchema<{n: number}>(
+            {properties: {n: {type: "string"}}, required: ["n"], type: "object"},
+            {
+              validate: async (value) => {
+                const n = Number((value as {n?: unknown}).n);
+                return Number.isFinite(n)
+                  ? {success: true, value: {n}}
+                  : {error: new Error("n is not a number"), success: false};
+              },
+            }
+          ),
+        } as never);
+      const steps = (): Parameters<typeof createScriptedModel>[0]["steps"] => [
+        toolCallStep(
+          {input: {n: "2"}, toolCallId: "call_ok", toolName: "double"},
+          {input: {n: "x"}, toolCallId: "call_bad", toolName: "double"}
+        ),
+        textStep("Done."),
+      ];
+      const {harness, harnessRows, legacyRows} = await run({
+        options: {tools: {double: doubler()}},
+        steps,
+      });
+
+      const resultsOf = (rows: ProjectedRow[]): Record<string, unknown> =>
+        Object.fromEntries(
+          (rows as Array<ProjectedRow & {result?: unknown; toolCallId?: string}>)
+            .filter((row) => row.type === "tool-result")
+            .map((row) => [row.toolCallId, row.result])
+        );
+      // Each engine ran the tool once, with the validator's number, never with the bad call.
+      expect(ran).toEqual([2, 2]);
+      expect(resultsOf(harnessRows).call_ok).toEqual({doubled: 4});
+      expect(resultsOf(legacyRows).call_ok).toEqual({doubled: 4});
+      expect(JSON.stringify(resultsOf(harnessRows).call_bad)).toContain("n is not a number");
+      expect(shownText(harness)).toBe("Done.");
     });
 
     it("keeps a tool step's text out of the reply, as the legacy engine does", async () => {

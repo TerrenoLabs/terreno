@@ -850,6 +850,18 @@ const streamModelRequest = async ({
   }
 };
 
+/**
+ * A tool's arguments checked by its `parameters`, asynchronously when the schema can (async zod
+ * refinements, an AI SDK tool's async validator), so an async check is awaited, never skipped.
+ */
+const parseToolArgs = async (
+  parameters: AnyHarnessToolDefinition["parameters"],
+  input: unknown
+): Promise<ReturnType<AnyHarnessToolDefinition["parameters"]["safeParse"]>> =>
+  typeof parameters.safeParseAsync === "function"
+    ? parameters.safeParseAsync(input)
+    : parameters.safeParse(input);
+
 /** How often an abort re-reads the event log for a stopped request's `sealed` marker. */
 const SEAL_POLL_MS = 25;
 /** Room for the stopped runner's last writes after it notices the abort. */
@@ -1065,7 +1077,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       await fail(`Tool "${toolName}" runs on the client and has no server execute`);
       return;
     }
-    const parsed = tool.parameters.safeParse(input);
+    const parsed = await parseToolArgs(tool.parameters, input);
     if (!parsed.success) {
       await fail(`Invalid arguments for tool "${toolName}": ${parsed.error.message}`);
       return;
@@ -1086,7 +1098,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         await fail(before.blocked);
         return;
       }
-      const args = tool.parameters.safeParse(before.args);
+      const args = await parseToolArgs(tool.parameters, before.args);
       if (!args.success) {
         await fail(
           `Invalid arguments for tool "${toolName}" after beforeTool hooks: ${args.error.message}`

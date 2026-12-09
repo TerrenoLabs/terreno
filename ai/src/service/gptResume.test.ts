@@ -39,6 +39,7 @@ import {
   deferred,
   LOOKUP_CALL,
   lookupPlans,
+  PLAN_ASK_INPUT,
   type ScriptedModel,
   type ServedApp,
   serveApp,
@@ -252,12 +253,14 @@ const openHarness = async ({
 };
 
 const buildApp = ({
+  asks,
   fileStorageService,
   harness,
   model,
   tools,
   uiBlocks,
 }: {
+  asks?: boolean;
   fileStorageService?: GptRouteOptions["fileStorageService"];
   harness: Harness;
   model: ScriptedModel;
@@ -272,6 +275,7 @@ const buildApp = ({
         openApiOptions: options,
         streamResumeFirstTurnWaitMs: 300,
         streamResumePollIntervalMs: 20,
+        ...(asks ? {asks: true} : {}),
         ...(fileStorageService ? {fileStorageService} : {}),
         ...(tools ? {tools} : {}),
         ...(uiBlocks ? {uiBlocks: true} : {}),
@@ -426,6 +430,42 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
           .set("Last-Event-ID", numbered[index]?.id as string)
       );
       const rest = resumed.frames.filter((frame) => frame.id);
+      const expected = numbered.slice(index + 1);
+      expect(rest.map((frame) => frame.id)).toEqual(expected.map((frame) => frame.id));
+      expect(rest.map((frame) => frame.data)).toEqual(expected.map((frame) => frame.data));
+    }
+  });
+
+  it("numbers a finished turn's no-cursor view join as a cursor resume does when the turn ends on an ask after tool-step text", async () => {
+    // The step's text sits beside the ask call, so the finished turn's reply is empty and its
+    // ending replaces the streamed text before the ask.
+    const model = createScriptedModel({
+      steps: [
+        [
+          ...textStep("Let me ask.").slice(0, 3),
+          ...toolCallStep({input: PLAN_ASK_INPUT, toolCallId: "call_plan", toolName: "ask_choice"}),
+        ],
+      ],
+    });
+    const harness = await openHarness({model});
+    const agent = await authAsUser(
+      (await serve(buildApp({asks: true, harness, model}))).url,
+      "notAdmin"
+    );
+    const historyId = historyIdOf((await read(startPrompt(agent, "Set up"))).frames);
+    const viewStream = (cursor?: string) => {
+      const request = agent.get(`/gpt/histories/${historyId}/stream`).set(CHAT_VIEW_HEADER, "1");
+      return read(cursor ? request.set("Last-Event-ID", cursor) : request);
+    };
+
+    const joined = await viewStream();
+    const numbered = joined.frames.filter((frame) => frame.id && !("view" in frame.data));
+
+    expect(hasKey(numbered, "ask")).toBe(true);
+    expect(hasKey(numbered, "text")).toBe(false);
+    for (let index = 0; index < numbered.length - 1; index++) {
+      const resumed = await viewStream(numbered[index]?.id as string);
+      const rest = resumed.frames.filter((frame) => frame.id && !("view" in frame.data));
       const expected = numbered.slice(index + 1);
       expect(rest.map((frame) => frame.id)).toEqual(expected.map((frame) => frame.id));
       expect(rest.map((frame) => frame.data)).toEqual(expected.map((frame) => frame.data));

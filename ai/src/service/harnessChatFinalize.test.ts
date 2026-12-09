@@ -32,7 +32,7 @@ import {
   type HarnessTurnOutcomeWrite,
 } from "../types/harness";
 import {projectGptHistory} from "./gptProjection";
-import {chatFinalizedOf, createChatTurnFinalizer} from "./harnessChat";
+import {createChatTurnFinalizer} from "./harnessChat";
 import type {TurnEventPayload} from "./harnessTurnFrames";
 
 setDefaultTimeout(30_000);
@@ -192,7 +192,10 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     const [finished] = await registerHarnessEvent()
       .find({"payload.turnTaskId": turnTaskId, type: HARNESS_EVENT_TYPES.turnFinished})
       .lean();
-    const chat = chatFinalizedOf((finished?.payload ?? {}) as TurnEventPayload);
+    const payload = (finished?.payload ?? {}) as TurnEventPayload;
+    const chat = (
+      payload.outcome?.result?.finalized as {chat?: Record<string, unknown>} | undefined
+    )?.chat as {blocks?: {ok: boolean}; shown?: string; title?: string} | undefined;
     expect(chat?.blocks?.ok).toBe(false);
     expect(chat?.shown).toBe(INVALID_BLOCKS);
     expect(chat?.title).toBe("Workspace setup");

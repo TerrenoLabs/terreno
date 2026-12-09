@@ -11,7 +11,7 @@ import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import type {ChatTurnEvent} from "./chatTurn";
 import {createViewTracker} from "./gptViewState";
-import {chatFinalizedOf, finishedTurnFrames, replyTextOf} from "./harnessChat";
+import {finishedTurnFrames} from "./harnessChat";
 import {interruptedTurnFrames} from "./harnessChatControl";
 import {
   createEventWaiter,
@@ -296,6 +296,9 @@ export const streamHarnessResume = async ({
       return {isLast: true, items};
     };
 
+    /** True for a view client that joined a finished turn: its first view shows the reply. */
+    let isReplyInView = false;
+
     /** Sends one event's items under its seq, updating the view as they go. */
     const deliver = async (items: OutgoingItem[], seq: number): Promise<void> => {
       for (const item of items) {
@@ -304,6 +307,12 @@ export const streamHarnessResume = async ({
           continue;
         }
         tracker?.apply(item.frame);
+        if (isReplyInView && "text" in item.frame) {
+          // The view already shows the reply: the frame is not sent, but its id is used, so
+          // the frames after it keep the ids every other stream gives them.
+          frameIds(seq);
+          continue;
+        }
         write(item.frame, seq);
       }
     };
@@ -389,18 +398,14 @@ export const streamHarnessResume = async ({
       state = known.state;
       if (tracker) {
         // The first view carries the turn so far (text, tool calls, results), so nothing replays it.
-        const finishedReply =
-          finished && !isHoldingText
-            ? (chatFinalizedOf((finished.payload ?? {}) as TurnEventPayload)?.shown ??
-              (await replyTextOf({conversationId, turnTaskId: followed})))
-            : undefined;
+        // A finished turn's view holds its whole reply, so its ending sends no text frame.
+        isReplyInView = Boolean(finished) && !isHoldingText;
         if (!finished) {
           tracker.markBusy();
           for (const {frame} of known.frames) {
             tracker.apply(frame);
           }
         }
-        state = {...state, sentText: finishedReply ?? state.sentText};
         await tracker.send();
       } else if (!isHoldingText && offset > 0) {
         // The client can have loaded a stale placeholder before reconnecting: the reply so far

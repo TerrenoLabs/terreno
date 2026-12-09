@@ -464,7 +464,7 @@ const replyOfMessages = (
 };
 
 /** The reply text of a turn, which is what the history's reply row holds. */
-export const replyTextOf = async ({
+const replyTextOf = async ({
   conversationId,
   turnTaskId,
 }: {
@@ -772,7 +772,7 @@ export interface ChatTurnFinalized {
 }
 
 /** The chat finalizer's result on a `turn.finished` event, when the turn was finalized. */
-export const chatFinalizedOf = (payload: TurnEventPayload): ChatTurnFinalized | undefined => {
+const chatFinalizedOf = (payload: TurnEventPayload): ChatTurnFinalized | undefined => {
   const chat = asRecord(payload.outcome?.result?.finalized)?.chat;
   return asRecord(chat) ? (chat as unknown as ChatTurnFinalized) : undefined;
 };

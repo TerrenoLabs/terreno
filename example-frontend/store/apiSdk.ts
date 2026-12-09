@@ -5903,6 +5903,7 @@ export type GetHarnessConversationsRes = {
       outputSchema?: string;
       tools?: string[];
     };
+    closed?: boolean;
     compactionTaskId?: string;
     historyId?: string;
     migratedFrom?: string;
@@ -6006,6 +6007,7 @@ export type GetHarnessConversationsByIdRes = {
     outputSchema?: string;
     tools?: string[];
   };
+  closed?: boolean;
   compactionTaskId?: string;
   historyId?: string;
   migratedFrom?: string;

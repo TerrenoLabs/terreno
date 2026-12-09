@@ -1040,6 +1040,13 @@ export const useGptConversation = (
           if (state.progressed) {
             attempts = 0;
           }
+          // Only the `{started}` frame of this request's own response names the turn it started.
+          // Until then, on a chat that already exists, the history stream may show an earlier
+          // reply or another tab's turn, so only the same request (same `x-request-id`) can
+          // confirm delivery: send it again rather than resume.
+          if (startedWithPost && !isNewChat && state.streamId === undefined) {
+            shouldResend = true;
+          }
           // The stream dropped before `done`: resume it.
           for (;;) {
             if (attempts >= MAX_RECONNECTS) {
@@ -1101,6 +1108,8 @@ export const useGptConversation = (
               if (!isCurrent()) {
                 return;
               }
+              // A resend lost on its way is still unconfirmed: the next try sends it again.
+              shouldResend = isResend;
               if (attempts >= MAX_RECONNECTS || fetchError instanceof NoRetryError) {
                 throw fetchError;
               }

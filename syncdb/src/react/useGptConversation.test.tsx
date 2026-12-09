@@ -519,6 +519,75 @@ describe("useGptConversation", () => {
     8000
   );
 
+  it("sends a prompt again whose response closed before any frame, instead of resuming the chat", async () => {
+    responses.push(
+      // The server sent headers, then the connection closed before its first frame: nothing
+      // shows which turn, if any, this send started.
+      fixedStream([]),
+      fixedStream([
+        frame({historyId: "h1", started: true, streamId: "s2"}),
+        frame({text: "New reply"}),
+        frame({done: true}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      result.current.reset("h1", {
+        messages: [
+          {text: "first", type: "user"},
+          {status: "complete", text: "Earlier reply", type: "assistant"},
+        ],
+      });
+    });
+
+    await act(async () => {
+      void result.current.send({prompt: "second"});
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+    expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+    expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.view?.messages.map((row) => [row.type, row.text])).toEqual([
+      ["user", "first"],
+      ["assistant", "Earlier reply"],
+      ["user", "second"],
+      ["assistant", "New reply"],
+    ]);
+  }, 8000);
+
+  it("keeps sending a lost prompt again after its first resend is lost too", async () => {
+    responses.push(
+      lostRequest(),
+      lostRequest(),
+      fixedStream([
+        frame({historyId: "h1", started: true, streamId: "s2"}),
+        frame({text: "New reply"}),
+        frame({done: true}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      result.current.reset("h1", {
+        messages: [
+          {text: "first", type: "user"},
+          {status: "complete", text: "Earlier reply", type: "assistant"},
+        ],
+      });
+    });
+
+    await act(async () => {
+      void result.current.send({prompt: "second"});
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 6000});
+    // A resume of the history stream could show the earlier turn as this send's reply.
+    expect(calls.map((call) => call.method)).toEqual(["POST", "POST", "POST"]);
+    expect(new Set(calls.map((call) => call.headers["x-request-id"])).size).toBe(1);
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.view?.messages.at(-1)).toMatchObject({text: "New reply"});
+  }, 10000);
+
   it("sends a lost answer again with its request id", async () => {
     responses.push(
       lostRequest(),
@@ -595,6 +664,7 @@ describe("useGptConversation", () => {
       void result.current.send({prompt: "long"});
     });
     await act(async () => {
+      first.handle?.push(frame({historyId: "h1", started: true, streamId: "s1"}, 5));
       first.handle?.push(frame({text: "part"}, 6));
       first.handle?.push(frame({text: "ial"}, 7));
       first.handle?.close();
@@ -787,7 +857,12 @@ describe("useGptConversation", () => {
         data: {
           prompts: [
             {text: "long", type: "user"},
-            {status: "complete", text: "Partial and the rest", type: "assistant"},
+            {
+              status: "complete",
+              streamId: "s1",
+              text: "Partial and the rest",
+              type: "assistant",
+            },
           ],
         },
       })
@@ -798,6 +873,7 @@ describe("useGptConversation", () => {
       void result.current.send({prompt: "long"});
     });
     await act(async () => {
+      first.handle?.push(frame({historyId: "h1", started: true, streamId: "s1"}));
       first.handle?.push(frame({text: "Partial"}));
       first.handle?.close();
     });
@@ -1027,6 +1103,9 @@ describe("useGptConversation", () => {
     let failRead: ((reason: unknown) => void) | undefined;
     const body = new ReadableStream<Uint8Array>({
       start: (controller) => {
+        controller.enqueue(
+          encoder.encode(frame({historyId: "h1", started: true, streamId: "s1"}, 2))
+        );
         controller.enqueue(encoder.encode(frame({text: "part"}, 3)));
         failRead = (reason) => controller.error(reason);
       },

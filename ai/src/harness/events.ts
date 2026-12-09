@@ -405,6 +405,21 @@ export class HarnessDeltaSealer {
 }
 
 /**
+ * The text of each turn's current model request that this process has streamed and may not have
+ * written yet, by turn task id. An entry lives from the request's first text until its writer has
+ * written everything, so a stop that cannot wait for the writes can still read the partial reply.
+ */
+const liveTurnText = new Map<string, {requestKey: string; text: string}>();
+
+/**
+ * The text the current model request of `turnTaskId` streamed in this process while its delta
+ * writes are still outstanding, or undefined when this process holds none (another process runs
+ * the turn, or every delta was written).
+ */
+export const liveTextOfTurn = (turnTaskId: string): string | undefined =>
+  liveTurnText.get(turnTaskId)?.text;
+
+/**
  * Coalesces streamed model text into `delta` events: buffered text is written once
  * `deltaFlushChars` characters accumulate or `deltaFlushInterval` passes. Writes run in
  * order, outside any commit, and are best-effort: a failed write is logged and dropped,
@@ -430,6 +445,12 @@ export class HarnessDeltaWriter {
       return;
     }
     this.buffer += text;
+    const {requestKey, turnTaskId} = this.context.source;
+    const live = liveTurnText.get(turnTaskId);
+    liveTurnText.set(turnTaskId, {
+      requestKey,
+      text: live?.requestKey === requestKey ? live.text + text : text,
+    });
     if (this.buffer.length >= this.context.options.deltaFlushChars) {
       this.flush();
       return;
@@ -446,6 +467,7 @@ export class HarnessDeltaWriter {
   async close(): Promise<void> {
     this.flush();
     await this.pending;
+    this.forgetLiveText();
   }
 
   /**
@@ -464,9 +486,17 @@ export class HarnessDeltaWriter {
           );
         })
       );
-      this.sealing = this.pending;
+      this.sealing = this.pending.then(() => this.forgetLiveText());
     }
     return this.sealing;
+  }
+
+  /** Every delta of this request is written: the log now holds what the entry held. */
+  private forgetLiveText(): void {
+    const {requestKey, turnTaskId} = this.context.source;
+    if (liveTurnText.get(turnTaskId)?.requestKey === requestKey) {
+      liveTurnText.delete(turnTaskId);
+    }
   }
 
   private flush(): void {

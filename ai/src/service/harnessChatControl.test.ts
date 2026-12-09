@@ -15,7 +15,7 @@ import {
   InProcessRunner,
 } from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
-import {registerHarnessEvent} from "../harness/models/harnessEvent";
+import {registerHarnessEvent, registerHarnessEventStream} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {FileAttachment} from "../models/fileAttachment";
@@ -452,12 +452,16 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
   });
 
   const setup = async (
-    options: SteerOptions & {interruptWaitMs?: number; tools?: Record<string, Tool>} = {}
+    options: SteerOptions & {
+      interruptWaitMs?: number;
+      streaming?: Parameters<typeof openHarness>[1];
+      tools?: Record<string, Tool>;
+    } = {}
   ) => {
-    const {interruptWaitMs, tools, ...steer} = options;
+    const {interruptWaitMs, streaming, tools, ...steer} = options;
     const steerModel = createSteerModel(steer);
     releases.push(steerModel.release);
-    const harness = await openHarness(steerModel.model);
+    const harness = await openHarness(steerModel.model, streaming);
     const app = buildApp({harness, interruptWaitMs, model: steerModel.model, tools});
     const agent = await authAsUser(app, "notAdmin");
     return {agent, app, harness, ...steerModel};
@@ -711,6 +715,54 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       {status: "interrupted", text: PARTIAL},
       {status: "complete", text: B_REPLY},
     ]);
+  });
+
+  it("records the reply the runner holds in memory when Send now's deadline passes before any of it was written", async () => {
+    // No delta is written for a minute, so the partial reply is only in the runner's memory.
+    const {agent, arrived, model, release} = await setup({
+      interruptWaitMs: 100,
+      streaming: {deltaFlushChars: 100_000, deltaFlushInterval: {minutes: 1}},
+    });
+    const live = readLive(agent.post("/gpt/prompt").send({prompt: FIRST_PROMPT}));
+    await arrived.promise;
+    const historyId = await waitUntil(() => live.historyId ?? false, "turn A started");
+    const history = await GptHistory.findById(historyId).lean();
+    const written = await registerHarnessEvent().countDocuments({
+      "payload.text": {$ne: ""},
+      streamId: history?.conversationId,
+      type: HARNESS_EVENT_TYPES.delta,
+    });
+    expect(written).toBe(0);
+    // A transaction holding the chat's event counter stalls every event write, so the stop's
+    // flush of the buffered text cannot land before the deadline.
+    const lock = await mongoose.startSession();
+    lock.startTransaction();
+    await registerHarnessEventStream().collection.updateOne(
+      {_id: history?.conversationId},
+      {$inc: {seq: 1}},
+      {session: lock, upsert: true}
+    );
+
+    const second = postPrompt(agent, {historyId, interrupt: true, prompt: SECOND_PROMPT});
+    try {
+      await waitUntil(
+        async () => (await assistantRows(historyId)).length > 0,
+        "the interrupted reply recorded while every delta write is stalled"
+      );
+      expect(await assistantRows(historyId)).toEqual([{status: "interrupted", text: PARTIAL}]);
+    } finally {
+      await lock.abortTransaction();
+      await lock.endSession();
+    }
+    release.resolve();
+
+    expect((await second).frames.at(-1)).toMatchObject({done: true, historyId});
+    expect(promptText(model.doStream.mock.calls[1][0])).toContain(PARTIAL);
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: B_REPLY},
+    ]);
+    endsInterrupted((await live.result).frames, historyId);
   });
 
   it("runs Send now's prompt at once when the old turn's abort outlasts interruptWaitMs, while that abort still runs", async () => {

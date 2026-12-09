@@ -577,7 +577,12 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   `aborted` (`harness.forceAbort`), and the conversation is freed, so the new prompt starts at
   once instead of queueing behind the old turn. When the abort's own handler later reads more of
   the stopped reply, it updates that same row and conversation message; the reply is never
-  recorded twice. The new turn's model request contains the text saved at the deadline.
+  recorded twice. The new turn's model request contains the text saved at the deadline. "So far"
+  is the text in the event log plus, when the turn runs in the process that took the stop, the
+  text that process streamed and has not written yet (a stalled or slow delta write). When the
+  turn runs in another process and none of its text was written by the deadline, no
+  `interrupted` row is saved at the deadline; the abort's handler records it later if the runner
+  writes the text, and otherwise the stopped turn leaves no reply.
 - A prompt without `interrupt` while a turn runs queues on the conversation (`whenBusy: "queue"`)
   and its stream attaches to its own turn when that turn starts. A prompt with attachments
   cannot queue and answers `409` instead; a queued prompt also carries no prompt-registry

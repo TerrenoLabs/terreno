@@ -3,6 +3,7 @@ import {Duration} from "luxon";
 import mongoose from "mongoose";
 
 import {HARNESS_ERRORS} from "../harness/errors";
+import {liveTextOfTurn} from "../harness/events";
 import type {HarnessConversationHandle} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
@@ -66,11 +67,14 @@ const streamedTextOf = async ({
     deltas.filter((event) => !(event.payload as {sealed?: boolean} | undefined)?.sealed).at(-1)
       ?.payload as {requestKey?: string} | undefined
   )?.requestKey;
-  return deltas
+  const written = deltas
     .map((event) => event.payload as {requestKey?: string; text?: string})
     .filter((payload) => payload.requestKey === lastKey)
     .map((payload) => payload.text ?? "")
     .join("");
+  // A stop that outlasted the runner's delta writes reads the text this process streamed but has
+  // not written yet: it belongs to the turn's newest request and holds all of its written text.
+  return liveTextOfTurn(turnTaskId) || written;
 };
 
 /** Tool calls of the turn that have no tool result message. */

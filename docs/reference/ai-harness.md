@@ -1207,6 +1207,13 @@ on (never made, already answered, or answered by a request that won the race) th
 (`harness-client-tool-not-pending`). When the model makes several waiting calls in one step, only
 the first waits; the others get their tool's `supersededResult`.
 
+A new prompt settles the waiting call instead of answering it: whether it is submitted once the
+conversation waits (`submit`, or `send` on an idle conversation) or was queued while the turn
+ran, its turn starts by recording `{action: "cancel", reason: "user_sent_message"}` as the call's
+result (`{approved: false, reason: "user_sent_message"}` for an approval), right before the user
+message, in the commit that starts it. The start is fenced on the call it read, so a call the
+previous turn commits a moment later is settled too, never left pending behind the new message.
+
 How a call ends:
 
 | Case | Tool message `status` | Result the model sees |

@@ -1258,6 +1258,12 @@ export interface HarnessTurnSettings {
   /** The agent instructions this turn runs with. */
   instructions?: string;
   /**
+   * The model this turn (and every later turn that names none) runs on: written to the
+   * conversation's `agent.model.modelId` when the turn starts, so a queued turn never changes the
+   * model of the turn running before it. The agent's provider is kept.
+   */
+  modelId?: string;
+  /**
    * The turn runs on the caller's key: the conversation is marked `requiresApiKey` when this turn
    * starts, so a request that queues with a key never changes the turn running before it.
    */

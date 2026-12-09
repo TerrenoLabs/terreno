@@ -134,6 +134,9 @@ const assertSubmission = ({content, requestId}: HarnessSubmitOptions): void => {
 /** The `$set` fields that write a turn's settings onto the conversation as it claims it. */
 const settingsSet = (settings?: HarnessTurnSettings): Record<string, string | boolean> => ({
   ...(settings?.instructions === undefined ? {} : {"agent.instructions": settings.instructions}),
+  ...(typeof settings?.modelId === "string" && settings.modelId
+    ? {"agent.model.modelId": settings.modelId}
+    : {}),
   ...(settings?.requiresApiKey === true ? {requiresApiKey: true} : {}),
   ...(settings?.surface === undefined ? {} : {surface: settings.surface}),
 });
@@ -168,11 +171,13 @@ const startTurnRecords = async ({
   const {models, turn} = context;
   const conversationId = conversation._id;
   const input: AgentTurnInput = {conversationId: String(conversationId)};
-  // A queued prompt that was waiting when the active turn paused on a client-side call
-  // settles that call first, so the model never sees a user message between a call and its result.
-  // A hydrated document reads an unset nested path as `{}`, so only a call with an id is pending.
-  const settled =
-    isQueued && conversation.pendingToolCall?.toolCallId ? conversation.pendingToolCall : undefined;
+  // A prompt that starts while the conversation waits on a client-side call (queued while the
+  // turn ran, or submitted once it paused) settles that call first, so the model never sees a
+  // user message between a call and its result. A hydrated document reads an unset nested path
+  // as `{}`, so only a call with an id is pending.
+  const settled = conversation.pendingToolCall?.toolCallId
+    ? conversation.pendingToolCall
+    : undefined;
   return createTaskRecords({
     definition: turn,
     input,
@@ -190,7 +195,9 @@ const startTurnRecords = async ({
           _id: conversationId,
           status: HARNESS_CONVERSATION_STATUSES.idle,
           ...(isQueued ? {"queued.0.requestId": requestId} : {"queued.0": {$exists: false}}),
-          ...(settled ? {"pendingToolCall.toolCallId": settled.toolCallId} : {}),
+          // Fenced on the call read above: a call the previous turn committed after that read
+          // loses this claim, and the retry reads and settles it.
+          "pendingToolCall.toolCallId": settled ? settled.toolCallId : {$exists: false},
         },
         {
           $inc: {seq: settled ? 2 : 1},

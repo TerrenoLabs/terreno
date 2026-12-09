@@ -869,6 +869,7 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     const queued = postPrompt(agent, {
       attachments: [{mimeType: "image/png", type: "image", url: "https://images.test/pic.png"}],
       historyId,
+      model: "queued-model",
       prompt: SECOND_PROMPT,
       surface: "compact",
       systemPrompt: "QUEUED-ONLY-INSTRUCTIONS",
@@ -876,6 +877,7 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     await pause(300);
     const during = await ConversationModel.findExactlyOne({historyId});
     expect(during.agent.instructions).toBe(before.agent.instructions);
+    expect(during.agent.model.modelId).toBe(before.agent.model.modelId);
     expect(during.surface).toBe(before.surface);
     expect(during.queued).toHaveLength(1);
     expect(model.doStream.mock.calls).toHaveLength(1);
@@ -887,6 +889,7 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(secondResult.frames.at(-1)).toMatchObject({done: true});
     const after = await ConversationModel.findExactlyOne({historyId});
     expect(after.surface).toBe("compact");
+    expect(after.agent.model.modelId).toBe("queued-model");
     expect(after.agent.instructions).toContain("QUEUED-ONLY-INSTRUCTIONS");
     const userMessages = await MessageModel.find({conversationId: after._id, role: "user"})
       .sort({seq: 1})

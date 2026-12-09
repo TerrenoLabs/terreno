@@ -316,4 +316,38 @@ describe("Client-side tools", () => {
     expect(doc?.pendingToolCall).toBeUndefined();
     expect(new Set(messages.map((message) => message.seq)).size).toBe(messages.length);
   });
+
+  it("a prompt submitted while the conversation waits on a client call settles that call first", async () => {
+    // The GPT facade reads the pending call before it submits; a call the previous turn commits
+    // after that read must still be settled, never left pending behind a new user message.
+    const model = createScriptedModel({steps: [toolCallStep(PICK_CALL), textStep("Moving on.")]});
+    const agent = agentWith([buildPickPlan()]);
+    const harness = await openHarness(model, agent);
+    const conversation = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const first = await conversation.submit({content: "Set me up", requestId: "r1"});
+    await harness.waitForTask(first._id, {timeout: {seconds: 10}});
+    expect(
+      (await ConversationModel.findById(conversation.id).lean())?.pendingToolCall
+    ).toMatchObject({toolCallId: "call_pick"});
+
+    const second = await conversation.submit({content: "Never mind", requestId: "r2"});
+    await harness.waitForTask(second._id, {timeout: {seconds: 10}});
+
+    const messages = await MessageModel.find({conversationId: conversation.id}).sort({seq: 1});
+    expect(messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "user",
+      "assistant",
+    ]);
+    expect(messages[2]?.toolCallId).toBe("call_pick");
+    expect(asJson(messages[2]?.parts)).toContain("user_sent_message");
+    const doc = await ConversationModel.findById(conversation.id).lean();
+    expect(doc?.pendingToolCall?.toolCallId).toBeUndefined();
+    expect(new Set(messages.map((message) => message.seq)).size).toBe(messages.length);
+  });
 });

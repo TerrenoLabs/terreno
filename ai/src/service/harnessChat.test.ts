@@ -143,14 +143,20 @@ const openHarnesses: Harness[] = [];
 const openHarness = async ({
   commitWriters = [projectGptHistory],
   model,
+  resolved,
 }: {
   commitWriters?: Array<(context: never) => Promise<void>>;
   model: ScriptedModel;
+  /** Collects the model id of every model the harness resolves, in order. */
+  resolved?: string[];
 }): Promise<Harness> => {
   // `commitWriters` is the harness seam this task adds.
   const harness = await Harness.open({
     commitWriters,
-    models: () => model as unknown as LanguageModel,
+    models: (ref: {modelId: string}) => {
+      resolved?.push(ref.modelId);
+      return model as unknown as LanguageModel;
+    },
     registry: [CHAT_AGENT],
     runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
   } as unknown as Parameters<typeof Harness.open>[0]);
@@ -536,6 +542,24 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     expect(sequence).toContain("error");
     expect(sequence.indexOf("error")).toBeLessThan(sequence.length - 1);
   });
+  it("runs every prompt on the model it names, and keeps the chat's model when a prompt names none", async () => {
+    const model = createScriptedModel({
+      steps: [textStep("one"), textStep("two"), textStep("three")],
+    });
+    const resolved: string[] = [];
+    const harness = await openHarness({model, resolved});
+    const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+    const first = await post(agent, {model: "model-a", prompt: "one"});
+    const historyId = frameWith(first, "started").historyId as string;
+    await post(agent, {historyId, model: "model-b", prompt: "two"});
+    await post(agent, {historyId, prompt: "three"});
+
+    expect(resolved).toEqual(["model-a", "model-b", "model-b"]);
+    const conversation = await ConversationModel.findOne({historyId}).lean();
+    expect(conversation?.agent.model.modelId).toBe("model-b");
+  });
+
   describe("a client-minted history id", () => {
     it("starts a new chat owned by the caller under that id", async () => {
       const model = createScriptedModel({steps: [textStep("minted")]});

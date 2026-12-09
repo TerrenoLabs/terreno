@@ -117,6 +117,16 @@ export interface UseGptConversationResult {
 
 class NoRetryError extends GptConversationError {}
 
+/**
+ * What a send was made with, fixed when the user sent it: its extra body fields (such as the
+ * model) and headers (such as the provider key). Every retry of the send reuses them, so a
+ * setting changed afterwards applies to the next send only.
+ */
+interface Submission {
+  body?: Record<string, unknown>;
+  headers?: Record<string, string>;
+}
+
 /** The error a refused request carries: its status, and the title and body the server sent. */
 const failureOf = async (
   response: Response
@@ -562,7 +572,7 @@ export const useGptConversation = (
   const pendingRef = useRef<{answered: Promise<void>; issued: Promise<void>} | undefined>(
     undefined
   );
-  // Read at request time, so a changed key or model applies to the next request.
+  // Read when a send starts, so a changed key or model applies to the next send.
   const extraRef = useRef({body: options.body, headers: options.headers});
   extraRef.current = {body: options.body, headers: options.headers};
   // The answer this client sent, so that ask's `{askResolved}` can show what the user chose.
@@ -580,11 +590,23 @@ export const useGptConversation = (
     };
   }, []);
 
+  /** Fixes the settings a send goes out with, for it and every retry of it. */
+  const freezeSubmission = useCallback(
+    (): Submission => ({
+      body: extraRef.current.body ? {...extraRef.current.body} : undefined,
+      headers: extraRef.current.headers ? {...extraRef.current.headers} : undefined,
+    }),
+    []
+  );
+
   const buildHeaders = useCallback(
-    async (extra: Record<string, string> = {}): Promise<Record<string, string>> => {
+    async (
+      extra: Record<string, string> = {},
+      submission?: Submission
+    ): Promise<Record<string, string>> => {
       const headers: Record<string, string> = {
         [VIEW_HEADER]: "1",
-        ...extraRef.current.headers,
+        ...(submission ? submission.headers : extraRef.current.headers),
         ...extra,
       };
       const token = await authProvider?.getToken();
@@ -773,10 +795,20 @@ export const useGptConversation = (
    * whose response was lost after the server already answered it. Returns whether it did.
    */
   const showSavedReply = useCallback(
-    async (historyId: string, signal: AbortSignal, streamId?: string): Promise<boolean> => {
+    async ({
+      historyId,
+      signal,
+      streamId,
+      submission,
+    }: {
+      historyId: string;
+      signal: AbortSignal;
+      streamId?: string;
+      submission?: Submission;
+    }): Promise<boolean> => {
       try {
         const response = await fetch(`${baseUrl}/gpt/histories/${historyId}`, {
-          headers: await buildHeaders(),
+          headers: await buildHeaders({}, submission),
           method: "GET",
           signal,
         });
@@ -803,11 +835,18 @@ export const useGptConversation = (
    * `isNewChat` marks the first send of a chat whose id this client just minted.
    */
   const run = useCallback(
-    async (
-      start: (signal: AbortSignal, onIssued: () => void) => Promise<Response>,
-      startedWithPost: boolean,
-      isNewChat = false
-    ): Promise<void> => {
+    async ({
+      isNewChat = false,
+      start,
+      startedWithPost,
+      submission,
+    }: {
+      isNewChat?: boolean;
+      start: (signal: AbortSignal, onIssued: () => void) => Promise<Response>;
+      startedWithPost: boolean;
+      /** The settings of the send this run carries; its resumes use them too. */
+      submission?: Submission;
+    }): Promise<void> => {
       const previousIssued = pendingRef.current?.issued;
       releasePrevious();
       const controller = new AbortController();
@@ -910,7 +949,10 @@ export const useGptConversation = (
             // server may have answered it already, or not have started it yet.
             isDone = false;
             const id = historyIdRef.current;
-            if (id && (await showSavedReply(id, controller.signal))) {
+            if (
+              id &&
+              (await showSavedReply({historyId: id, signal: controller.signal, submission}))
+            ) {
               isDone = true;
               return;
             }
@@ -930,7 +972,12 @@ export const useGptConversation = (
             // the saved reply instead of the part this run had read.
             const id = historyIdRef.current;
             if (id) {
-              await showSavedReply(id, controller.signal, state.streamId);
+              await showSavedReply({
+                historyId: id,
+                signal: controller.signal,
+                streamId: state.streamId,
+                submission,
+              });
             }
             return;
           }
@@ -974,7 +1021,7 @@ export const useGptConversation = (
                   ? `?streamId=${encodeURIComponent(state.streamId)}`
                   : "";
                 response = await fetch(`${baseUrl}/gpt/histories/${id}/stream${query}`, {
-                  headers: await buildHeaders(extra),
+                  headers: await buildHeaders(extra, submission),
                   method: "GET",
                   signal: controller.signal,
                 });
@@ -1011,17 +1058,20 @@ export const useGptConversation = (
     [baseUrl, buildHeaders, consume, releasePrevious, showSavedReply]
   );
 
-  /** A POST to `/gpt/prompt`; each call sends the same body under the same request id. */
+  /**
+   * A POST to `/gpt/prompt`; each call sends the same body and settings under the same request id.
+   */
   const postPrompt = useCallback(
-    (body: Record<string, unknown>) => {
+    (body: Record<string, unknown>, submission: Submission) => {
       const requestId = generateObjectId();
+      const payload = JSON.stringify({...submission.body, ...body});
       return async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
-        const headers = await buildHeaders({
-          "Content-Type": "application/json",
-          [REQUEST_ID_HEADER]: requestId,
-        });
+        const headers = await buildHeaders(
+          {"Content-Type": "application/json", [REQUEST_ID_HEADER]: requestId},
+          submission
+        );
         const sent = fetch(`${baseUrl}/gpt/prompt`, {
-          body: JSON.stringify({...extraRef.current.body, ...body}),
+          body: payload,
           headers,
           method: "POST",
           signal,
@@ -1069,9 +1119,15 @@ export const useGptConversation = (
           streaming: {text: "", toolCalls: []},
         };
       });
-      await run(postPrompt(body), true, isNewChat);
+      const submission = freezeSubmission();
+      await run({
+        isNewChat,
+        start: postPrompt(body, submission),
+        startedWithPost: true,
+        submission,
+      });
     },
-    [postPrompt, run]
+    [freezeSubmission, postPrompt, run]
   );
 
   const sendDetached = useCallback(
@@ -1080,11 +1136,10 @@ export const useGptConversation = (
       historyId: target,
       prompt,
     }: GptConversationDetachedSendInput): Promise<void> => {
-      const request = postPrompt({
-        historyId: target ?? generateObjectId(),
-        prompt,
-        ...(attachments ? {attachments} : {}),
-      });
+      const request = postPrompt(
+        {historyId: target ?? generateObjectId(), prompt, ...(attachments ? {attachments} : {})},
+        freezeSubmission()
+      );
       // Not tied to this chat's stream: a chat switch or Send now here does not cancel it.
       const signal = new AbortController().signal;
       for (let attempt = 0; ; attempt += 1) {
@@ -1107,16 +1162,21 @@ export const useGptConversation = (
         return;
       }
     },
-    [postPrompt]
+    [freezeSubmission, postPrompt]
   );
 
   const answerAsk = useCallback(
     async (response: GptConversationAskResponse): Promise<void> => {
       const {toolCallId, ...answer} = response;
       submittedRef.current = {answer, toolCallId};
-      await run(postPrompt({askResponse: response, historyId: historyIdRef.current}), true);
+      const submission = freezeSubmission();
+      await run({
+        start: postPrompt({askResponse: response, historyId: historyIdRef.current}, submission),
+        startedWithPost: true,
+        submission,
+      });
     },
-    [postPrompt, run]
+    [freezeSubmission, postPrompt, run]
   );
 
   const reconnect = useCallback(async (): Promise<void> => {
@@ -1124,16 +1184,19 @@ export const useGptConversation = (
     if (!id) {
       return;
     }
-    await run(async (signal, onIssued) => {
-      const headers = await buildHeaders();
-      const sent = fetch(`${baseUrl}/gpt/histories/${id}/stream`, {
-        headers,
-        method: "GET",
-        signal,
-      });
-      onIssued();
-      return sent;
-    }, false);
+    await run({
+      start: async (signal, onIssued) => {
+        const headers = await buildHeaders();
+        const sent = fetch(`${baseUrl}/gpt/histories/${id}/stream`, {
+          headers,
+          method: "GET",
+          signal,
+        });
+        onIssued();
+        return sent;
+      },
+      startedWithPost: false,
+    });
   }, [baseUrl, buildHeaders, run]);
 
   const reset = useCallback<UseGptConversationResult["reset"]>(

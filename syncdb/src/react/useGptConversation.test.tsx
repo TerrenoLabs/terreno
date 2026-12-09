@@ -1225,6 +1225,66 @@ describe("useGptConversation", () => {
     expect(calls[0].body?.prompt).toBe("hi");
   });
 
+  it("resends a lost prompt with the model and key it was sent with, not later settings", async () => {
+    responses.push(
+      lostRequest(),
+      fixedStream([frame({started: true, streamId: "s1"}), frame({done: true})])
+    );
+    const {rerender, result} = renderHook(
+      ({apiKey, model}: {apiKey: string; model: string}) =>
+        useGptConversation({
+          authProvider,
+          baseUrl: BASE_URL,
+          body: {model},
+          headers: {"x-ai-api-key": apiKey},
+          historyId: "h1",
+        }),
+      {initialProps: {apiKey: "key-1", model: "m1"}}
+    );
+
+    await act(async () => {
+      void result.current.send({prompt: "hi"});
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    // The user picks another model and key while the lost send waits to be retried.
+    rerender({apiKey: "key-2", model: "m2"});
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+    expect(calls).toHaveLength(2);
+    expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+    expect(calls[1].body?.model).toBe("m1");
+    expect(calls[1].headers["x-ai-api-key"]).toBe("key-1");
+  }, 8000);
+
+  it("sendDetached retries with the model and key it was sent with", async () => {
+    responses.push(lostRequest(), fixedStream([frame({done: true})]));
+    const {rerender, result} = renderHook(
+      ({apiKey, model}: {apiKey: string; model: string}) =>
+        useGptConversation({
+          authProvider,
+          baseUrl: BASE_URL,
+          body: {model},
+          headers: {"x-ai-api-key": apiKey},
+          historyId: "h1",
+        }),
+      {initialProps: {apiKey: "key-1", model: "m1"}}
+    );
+
+    let sending: Promise<void> = Promise.resolve();
+    await act(async () => {
+      sending = result.current.sendDetached({historyId: "h9", prompt: "hi"});
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    rerender({apiKey: "key-2", model: "m2"});
+    await act(async () => {
+      await sending;
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1].body?.model).toBe("m1");
+    expect(calls[1].headers["x-ai-api-key"]).toBe("key-1");
+  }, 8000);
+
   it("reports a rejected request with its status and body", async () => {
     responses.push(jsonResponse(400, {fields: [{path: "a"}], title: "Invalid askResponse"}));
     const {result} = renderConversation();

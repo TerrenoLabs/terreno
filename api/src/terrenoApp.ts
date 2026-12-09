@@ -40,7 +40,7 @@ import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adm
 import {addMcpOAuthRoutes, addOAuthCors} from "./mcp/oauth";
 import {addMcpOAuthConsentPage} from "./mcp/oauthConsentPage";
 import {type McpOAuthAppOption, resolveMcpOAuthOption} from "./mcp/oauthMetadata";
-import {mountMCPServer} from "./mcp/server";
+import {type McpServerAppOption, mountMCPServer, resolveMcpServerOption} from "./mcp/server";
 import {
   addMcpServiceTokenRoutes,
   type McpServiceTokensAppOption,
@@ -180,6 +180,13 @@ export interface TerrenoAppOptions {
    * [Enable MCP OAuth](../how-to/enable-mcp-oauth.md).
    */
   mcpOAuth?: McpOAuthAppOption;
+  /**
+   * How `/mcp` names itself to clients. `name` (and optional `title`) are sent as `serverInfo`
+   * in the `initialize` result, and with `mcpOAuth` on, `title ?? name` is served as the RFC 9728
+   * `resource_name` so clients such as Claude.ai show it instead of guessing from the domain.
+   * Unset keeps `serverInfo.name` `"terreno-api-mcp"` and omits `resource_name`.
+   */
+  mcpServer?: McpServerAppOption;
   /**
    * Opt-in log of MCP tool calls for the admin panel. `true` keeps rows 30 days. Rows hold
    * metadata only (tool, user, credential ids, duration, outcome, error class), never tool
@@ -460,8 +467,10 @@ export class TerrenoApp {
     const betterAuthProvider = findBetterAuthProvider(this.registrations);
     betterAuthProvider?.adoptUserModel?.(options.userModel);
     // Resolve first so a misconfigured issuer or consent URL fails at boot.
+    const mcpServer = resolveMcpServerOption(options.mcpServer);
     const mcpOAuth = resolveMcpOAuthOption(options.mcpOAuth, {
       betterAuthTwoFactor: Boolean(betterAuthProvider?.getBetterAuthConfig?.()?.twoFactor),
+      resourceName: mcpServer?.title ?? mcpServer?.name,
     });
 
     // Record mount paths on layers for Express 5 → OpenAPI compat
@@ -669,6 +678,7 @@ export class TerrenoApp {
       mcpServiceTokens: mcpServiceTokens.enabled,
       requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
       requireAuth: options.mcpRequireAuth === true,
+      serverInfo: mcpServer,
       toolSettings: options.mcpToolSettings === true,
       userModel: options.userModel,
     });

@@ -377,9 +377,9 @@ export const LoginScreen: FC<LoginScreenProps> = ({
   }, [currentSessions, genericProviders, hasContinue, rememberedAccounts]);
   const hasAccounts = accountEntries.length > 0;
   const showMethods = !hasAccounts || methodsExpanded;
-  const resolvedTitle = title ?? (hasAccounts ? "Welcome back" : "Sign in");
+  const resolvedTitle = title ?? "Sign in";
   const resolvedSubtitle =
-    subtitle ?? (hasAccounts ? "Pick up where you left off." : "Choose how you want to sign in.");
+    subtitle ?? (hasAccounts ? "Choose an account." : "Choose how you want to sign in.");
 
   const visibleNotice =
     notice && dismissedNotice !== `${notice.tone}:${notice.title ?? ""}:${notice.text}`

@@ -149,17 +149,27 @@ export const generateInputSchema = <T>(
           );
       }
       if (filterableFields.length) {
+        // Named `and` / `or`, not `$and` / `$or`: the Claude API rejects tool input schemas
+        // whose property keys fall outside /^[a-zA-Z0-9_.-]{1,64}$/. buildListQuery translates
+        // them to Mongo operators. A filterable field literally named `and` / `or` keeps its
+        // property, so that alias is not advertised (callers use `$and` / `$or` instead).
         const logicalDescription = `Combine filters on ${filterableFields.join(", ")}, e.g. [{"${filterableFields[0]}": ...}]`;
-        shape.$and = z
-          .array(z.record(z.string(), z.any()))
-          .optional()
-          .describe(`Match all of these filters. ${logicalDescription}`);
-        shape.$or = z
-          .array(z.record(z.string(), z.any()))
-          .optional()
-          .describe(`Match any of these filters. ${logicalDescription}`);
+        if (!filterableFields.includes("and")) {
+          shape.and = z
+            .array(z.record(z.string(), z.any()))
+            .optional()
+            .describe(`Match all of these filters (may nest and/or). ${logicalDescription}`);
+        }
+        if (!filterableFields.includes("or")) {
+          shape.or = z
+            .array(z.record(z.string(), z.any()))
+            .optional()
+            .describe(`Match any of these filters (may nest and/or). ${logicalDescription}`);
+        }
       }
-      return z.object(shape);
+      // Loose so older clients that still send `$and` / `$or` reach buildListQuery instead of
+      // having those keys stripped during argument parsing.
+      return z.object(shape).loose();
     }
 
     case "delete":
@@ -227,7 +237,7 @@ export const generateToolDescription = <T>(
       if (availableQueryFields?.length) {
         parts.push(`Filterable by: ${availableQueryFields.join(", ")}.`);
         parts.push(
-          `Filters accept an exact value or an operator object (${DOCUMENTED_FIELD_OPERATORS}), and can be combined with $and/$or.`
+          `Filters accept an exact value or an operator object (${DOCUMENTED_FIELD_OPERATORS}), and can be combined with and/or (arrays of filter objects).`
         );
       }
       parts.push(`Sortable. Paginated (max ${maxLimit}).`);

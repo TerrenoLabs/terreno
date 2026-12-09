@@ -1,12 +1,10 @@
 import {
   Box,
   Button,
-  Card,
   DataTable,
   type DataTableCellData,
   type DataTableColumn,
   type DataTableCustomComponentMap,
-  Heading,
   IconButton,
   Link,
   Spinner,
@@ -207,20 +205,6 @@ export const AnnouncementOverview: React.FC<AnnouncementOverviewProps> = ({
             />
           ) : null}
         </Box>
-
-        <Card color="base" padding={4}>
-          <Box gap={2}>
-            <Heading size="sm">Launch workflow</Heading>
-            <Text color="secondaryDark" size="sm">
-              Draft your announcement, choose audience, surface, acknowledgement policy, and
-              platforms, preview the content in the editor, then publish when you are ready.
-            </Text>
-            <Text color="secondaryDark" size="sm">
-              1. Create draft → 2. Target audience/surface/policy/platforms → 3. Preview → 4.
-              Publish
-            </Text>
-          </Box>
-        </Card>
 
         {isLoading ? (
           <Box

@@ -76,7 +76,7 @@ const USE_OTHER_ALL_CONFIRM_TITLE = "Use the other versions for everything?";
 const USE_OTHER_ALL_CONFIRM_TEXT =
   "Your edits on this device will be discarded. What's saved elsewhere will be kept instead.";
 
-const EMPTY_STATE = "Nothing left to choose — you're all set.";
+const EMPTY_STATE = "No conflicts left.";
 
 const TIME_UNAVAILABLE = "Time unavailable";
 

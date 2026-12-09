@@ -164,11 +164,15 @@ const McpSettingsScreen: React.FC = () => {
                 No tokens yet.
               </Text>
             ) : null}
-            {tokens.map((token) => {
+            {tokens.map((token, index) => {
               const isRevoked = Boolean(token.revokedAt);
               return (
-                <Card key={token._id}>
-                  <Box gap={2} testID={`settings-mcp-row-${token.tokenPrefix ?? "unknown"}`}>
+                <Box borderTop={index === 0 ? undefined : "default"} key={token._id}>
+                  <Box
+                    gap={2}
+                    marginTop={index === 0 ? 0 : 4}
+                    testID={`settings-mcp-row-${token.tokenPrefix ?? "unknown"}`}
+                  >
                     <Text bold>
                       {token.name ?? "Unnamed"} {isRevoked ? "(revoked)" : ""}
                     </Text>
@@ -193,7 +197,7 @@ const McpSettingsScreen: React.FC = () => {
                       />
                     ) : null}
                   </Box>
-                </Card>
+                </Box>
               );
             })}
           </Box>

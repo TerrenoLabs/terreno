@@ -105,11 +105,13 @@ Only fields listed in `queryFields` can be filtered, exactly as in REST. A filte
 
 Allowed operators are `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$all`, `$size`, `$exists`, and `$regex` (with `$options`). Operators that can execute code or ignore indexes — `$where`, `$expr`, `$function`, `$accumulator`, `$jsonSchema`, `$text` — are rejected with an error rather than silently dropped, so the model can correct itself.
 
-Filters can be combined with top-level `$and` / `$or`, whose branches are validated against `queryFields` too:
+Filters can be combined with `and` / `or` (arrays of filter objects, which may nest), whose branches are validated against `queryFields` too. The server turns them into Mongo `$and` / `$or`:
 
 ```json
-{"$or": [{"completed": true}, {"title": {"$regex": "^Urgent"}}]}
+{"or": [{"completed": true}, {"title": {"$regex": "^Urgent"}}]}
 ```
+
+The tool schema names them `and` / `or` because the Claude API rejects tool input schemas whose property keys contain `$` (they must match `^[a-zA-Z0-9_.-]{1,64}$`). Operators inside filter values, such as `$regex` above, are argument values, not schema keys, so they keep their `$`. `$and` / `$or` are still accepted for older clients; sending both `and` and `$and` in the same filter object is an error. If a model has a filterable field literally named `and` or `or`, that field wins: the list tool advertises it as a field filter and callers combine filters with `$and` / `$or`.
 
 `queryFilter` still runs after the filter is built, so an `OwnerQueryFilter` keeps scoping results to the calling user no matter what the LLM sends.
 

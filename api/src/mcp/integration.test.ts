@@ -484,6 +484,28 @@ describe("MCP Integration", () => {
         expect(parsed.data).toHaveLength(2);
       });
 
+      it("supports or across allowed fields", async () => {
+        const result = await handleList(
+          entry,
+          {or: [{title: "Todo 1"}, {completed: true}]},
+          asUser(normalUser)
+        );
+        const parsed = parseResult(result);
+
+        expect(parsed.data).toHaveLength(2);
+      });
+
+      it("supports and across allowed fields", async () => {
+        const result = await handleList(
+          entry,
+          {and: [{title: "Todo 1"}, {completed: true}]},
+          asUser(normalUser)
+        );
+        const parsed = parseResult(result);
+
+        expect(parsed.data).toHaveLength(0);
+      });
+
       it("still applies the owner query filter alongside $or", async () => {
         const result = await handleList(entry, {$or: [{title: "Todo 3"}]}, asUser(normalUser));
         const parsed = parseResult(result);
@@ -1531,12 +1553,14 @@ describe("MCP Integration", () => {
       expect(names).toContain("mcptodos_delete");
     });
 
-    it("advertises filter operators and $and/$or on the list tool", () => {
+    it("advertises filter operators and and/or on the list tool", () => {
       const tools = generateAllTools([entry]);
       const listTool = tools.find((t) => t.name === "mcptodos_list");
 
-      expect(listTool?.inputSchema.properties?.$and).toBeDefined();
-      expect(listTool?.inputSchema.properties?.$or).toBeDefined();
+      expect(listTool?.inputSchema.properties?.and).toBeDefined();
+      expect(listTool?.inputSchema.properties?.or).toBeDefined();
+      expect(listTool?.inputSchema.properties?.$and).toBeUndefined();
+      expect(listTool?.inputSchema.properties?.$or).toBeUndefined();
       expect(listTool?.description).toContain("$in");
     });
   });

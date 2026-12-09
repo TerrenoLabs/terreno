@@ -1768,8 +1768,8 @@ optional because apps remember only the method by default; a row without them re
 email is masked (`j***@n***.io`).
 
 The submit button reads "Sign in", and "Signing in" while `loading`. The footer is "New here?"
-plus `signUpLinkText` (default "Create an account"). With accounts on the device, the title
-defaults to "Welcome back"; otherwise "Sign in". One divider, "or sign in another way", appears
+plus `signUpLinkText` (default "Create an account"). The title defaults to "Sign in"; with
+accounts on the device the subtitle reads "Choose an account." One divider, "or sign in another way", appears
 when a returning user expands methods. One divider, "or use your email", appears only when both
 methods and the email form are on screen.
 

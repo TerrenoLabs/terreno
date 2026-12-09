@@ -5,7 +5,7 @@ import type {
   MCPToolDetail,
   SelectedFile,
 } from "@terreno/ui";
-import {Box, Button, GPTChat, Heading, Text} from "@terreno/ui";
+import {Box, Button, GPTChat, Heading, Icon, Text} from "@terreno/ui";
 import type React from "react";
 import {useCallback, useState} from "react";
 
@@ -106,9 +106,9 @@ const GPTChatFrame: React.FC<{children: React.ReactNode; height?: number}> = ({
 
 const DEMO_MASCOT: React.ReactElement = (
   <Box alignItems="center" gap={3}>
-    <Heading size="2xl">🦊</Heading>
+    <Icon color="secondaryLight" iconName="comments" size="2xl" />
     <Text align="center" color="secondaryDark" size="sm">
-      Demo fox — supplied by the story, not by GPTChat.
+      Mascot slot: the story supplies this, not GPTChat.
     </Text>
   </Box>
 );

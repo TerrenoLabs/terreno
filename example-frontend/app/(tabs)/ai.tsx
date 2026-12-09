@@ -873,9 +873,8 @@ const AiScreen: React.FC = () => {
         selectedModel={selectedModel}
         showHistory={isDesktopLayout}
         suggestedPrompts={[
-          "Tell me a dad joke about TypeScript",
-          "Make a pun about React hooks",
-          "Tell me a witty joke about MongoDB",
+          "Tell me a joke about Mondays",
+          "What time is it in Tokyo?",
           "Help me pick a plan",
           "Archive old chats",
           "Draft an announcement",

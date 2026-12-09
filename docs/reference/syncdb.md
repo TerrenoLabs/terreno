@@ -516,10 +516,10 @@ and the `GptConversationError` class.
 | `historyId` | The chat to follow; omit for a new chat |
 | `baseUrl` | API origin (default `baseUrl` from `@terreno/syncdb/config`) |
 | `authProvider` | Adds `Authorization: Bearer` from `getToken` |
-| `body` | JSON fields merged into every `/gpt/prompt` body, such as `model` |
-| `headers` | Headers on every request, such as `x-ai-api-key` |
+| `body` | JSON fields merged into every `/gpt/prompt` body, such as `model`; read when a send starts |
+| `headers` | Headers on every request, such as `x-ai-api-key`; read when a send starts |
 
-- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`. Each send (and each `answerAsk`) also carries one `x-request-id` on every attempt; both engines save a repeated request id once. Until the server answers the request, the send is unconfirmed. On a chat that already existed, an unconfirmed send is sent again with the same body and request id, never resumed from the history stream, which could show an earlier reply or another tab's turn. On a new chat, a 404 (the server never saw the send) sends it again the same way, and a stream that ends with no reply loads `GET /gpt/histories/:id` and shows the saved reply, or sends again when there is none. Requests go out in the order they were sent: a send made while the previous request is still going out follows it. A request that a later send or `reset` supersedes is never aborted before the server answers it; it is then let go unread, so a prompt sent just before Send now or a chat switch still reaches the server.
+- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`. Each send (and each `answerAsk`) also carries one `x-request-id` on every attempt; both engines save a repeated request id once. Until the `{started}` frame of the request's own response names its turn, the send is unconfirmed. On a chat that already existed, an unconfirmed send (cut before any response, a response that closed before its first frame, or a resend that was lost too) is sent again with the same body and request id, never resumed from the history stream, which could show an earlier reply or another tab's turn. On a new chat, a 404 (the server never saw the send) sends it again the same way, and a stream that ends with no reply loads `GET /gpt/histories/:id` and shows the saved reply, or sends again when there is none. Requests go out in the order they were sent: a send made while the previous request is still going out follows it. A request that a later send or `reset` supersedes is never aborted before the server answers it; it is then let go unread, so a prompt sent just before Send now or a chat switch still reaches the server.
 - `sendDetached({prompt, historyId?, attachments?})` sends a prompt to a chat other than the one on screen (for example the chat the user typed it in before switching chats). It uses the same request building as `send` (`body`, `headers`, one `x-request-id`), retries a POST cut before any response under that id, and rejects with a `GptConversationError` when the server refuses it. It never touches `view`, `isStreaming` or `error`, and stops reading the reply once the server accepts the prompt. Without `historyId` it starts a new chat.
 - `abort({scope?})` posts to `/gpt/histories/:id/abort`; `answerAsk(response)` posts `askResponse`. An `{askResolved}` frame shows the answer this client sent only on the ask it answered; any other ask (cancelled by a new prompt or answered on another device) shows its own resolution.
 - `reset(historyId?, initial?)` drops the view and any stream and points the hook at another chat; `initial` seeds the view with saved rows the screen already holds.
@@ -530,7 +530,14 @@ and the `GptConversationError` class.
   tries), and with `?streamId=` once the server's `{started}` frame named the reply, so the
   resume follows that reply rather than the chat's latest turn. Only a resume that shows something new (a new event id, longer text, a new tool call,
   result, media or ask) resets the tries, so a stream that keeps dropping after the same opener
-  or the same text ends in `error`. A 401 or other 4xx sets `error` and does not reconnect.
+  or the same text ends in `error`. A 5xx on a resume or a resend is a drop too: it is retried
+  within the same waits and tries. A 401 or other 4xx sets `error` and does not reconnect.
+- Each send fixes its `body` and `headers` (model, provider key) when it starts; every retry of it
+  reuses them, so a setting changed afterwards applies to the next send. Each send is also bound
+  to the user `authProvider.getUserId` returns when it starts: a retry checks that user is still
+  signed in, and an `onAuthChange` to another user stops the send at once, so a prompt and its
+  attachments are never sent under another account. `sendDetached` then rejects; `send` sets
+  `error` when a retry finds the change.
   Unmounting closes the reader.
 - A legacy resume (`{resumed: true}`) streams its reply from the start. The hook takes the saved
   assistant row of that reply (same `streamId`, or the trailing `status: "streaming"` row) out of

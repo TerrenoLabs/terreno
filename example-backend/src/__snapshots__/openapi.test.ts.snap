@@ -33337,6 +33337,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "pendingToolCall": {
                             "properties": {
+                              "askId": {
+                                "description": "Id clients answer the pending call by, when it differs from toolCallId (an approval migrated from a legacy chat)",
+                                "type": "string",
+                              },
                               "input": {
                                 "description": "Arguments the model sent to the pending tool call",
                               },
@@ -33689,6 +33693,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     },
                     "pendingToolCall": {
                       "properties": {
+                        "askId": {
+                          "description": "Id clients answer the pending call by, when it differs from toolCallId (an approval migrated from a legacy chat)",
+                          "type": "string",
+                        },
                         "input": {
                           "description": "Arguments the model sent to the pending tool call",
                         },

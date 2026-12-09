@@ -1,8 +1,11 @@
 import type express from "express";
 
-import {asyncHandler, type OpenApiMiddleware} from "./api";
+import type {OpenApiMiddleware} from "./api";
+import {defineRoutes, type RouteTable} from "./http/defineRoutes";
+import {mountRoutes} from "./http/mountRoutes";
 import {VersionConfig} from "./models/versionConfig";
 import {createOpenApiBuilder} from "./openApiBuilder";
+import {Permissions} from "./permissions";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 
 export type VersionCheckStatus = "ok" | "warning" | "required";
@@ -65,63 +68,73 @@ export class VersionCheckPlugin implements TerrenoPlugin {
       .withValidation({enabled: false})
       .build();
 
-    app.get(
-      "/version-check",
-      versionCheckOpenApi,
-      asyncHandler(async (req, res) => {
-        const versionParam = req.query.version;
-        const platform = req.query.platform as string | undefined;
+    mountRoutes(app, this.fetchRoutes, {
+      authenticate: false,
+      middleware: () => [versionCheckOpenApi],
+    });
+  }
 
-        let version: number | undefined;
-        if (typeof versionParam === "string") {
-          version = parseInt(versionParam, 10);
-        } else if (typeof versionParam === "number") {
-          version = versionParam;
-        }
+  /** The public `GET /version-check` route, served by `toFetch` or mounted by `register`. */
+  get fetchRoutes(): RouteTable {
+    return defineRoutes("", {
+      "GET /version-check": {
+        handler: async ({query}): Promise<VersionCheckResponse> => {
+          const {platform, version: versionParam} = query as {
+            platform?: string;
+            version?: string | number;
+          };
 
-        if (version === undefined || Number.isNaN(version)) {
-          return res.json({status: "ok" as VersionCheckStatus});
-        }
+          let version: number | undefined;
+          if (typeof versionParam === "string") {
+            version = parseInt(versionParam, 10);
+          } else if (typeof versionParam === "number") {
+            version = versionParam;
+          }
 
-        const platformNormalized = platform === "web" || platform === "mobile" ? platform : "web";
+          if (version === undefined || Number.isNaN(version)) {
+            return {status: "ok"};
+          }
 
-        const config = await VersionConfig.findOneOrNone({_singleton: "config"});
+          const platformNormalized = platform === "web" || platform === "mobile" ? platform : "web";
 
-        if (!config) {
-          return res.json({
-            pollingIntervalMs: DEFAULT_POLLING_INTERVAL_MINUTES * 60 * 1000,
-            status: "ok" as VersionCheckStatus,
-          });
-        }
+          const config = await VersionConfig.findOneOrNone({_singleton: "config"});
 
-        const requiredVersion =
-          platformNormalized === "web"
-            ? (config.webRequiredVersion ?? 0)
-            : (config.mobileRequiredVersion ?? 0);
-        const warningVersion =
-          platformNormalized === "web"
-            ? (config.webWarningVersion ?? 0)
-            : (config.mobileWarningVersion ?? 0);
+          if (!config) {
+            return {pollingIntervalMs: DEFAULT_POLLING_INTERVAL_MINUTES * 60 * 1000, status: "ok"};
+          }
 
-        const response: VersionCheckResponse = {
-          pollingIntervalMs:
-            (config.pollingIntervalMinutes ?? DEFAULT_POLLING_INTERVAL_MINUTES) * 60 * 1000,
-          requiredVersion: requiredVersion > 0 ? requiredVersion : undefined,
-          status: "ok",
-          updateUrl: config.updateUrl || undefined,
-          warningVersion: warningVersion > 0 ? warningVersion : undefined,
-        };
+          const requiredVersion =
+            platformNormalized === "web"
+              ? (config.webRequiredVersion ?? 0)
+              : (config.mobileRequiredVersion ?? 0);
+          const warningVersion =
+            platformNormalized === "web"
+              ? (config.webWarningVersion ?? 0)
+              : (config.mobileWarningVersion ?? 0);
 
-        if (requiredVersion > 0 && version < requiredVersion) {
-          response.status = "required";
-          response.message = config.requiredMessage ?? DEFAULT_REQUIRED_MESSAGE;
-        } else if (warningVersion > 0 && version < warningVersion) {
-          response.status = "warning";
-          response.message = config.warningMessage ?? DEFAULT_WARNING_MESSAGE;
-        }
+          const response: VersionCheckResponse = {
+            pollingIntervalMs:
+              (config.pollingIntervalMinutes ?? DEFAULT_POLLING_INTERVAL_MINUTES) * 60 * 1000,
+            requiredVersion: requiredVersion > 0 ? requiredVersion : undefined,
+            status: "ok",
+            updateUrl: config.updateUrl || undefined,
+            warningVersion: warningVersion > 0 ? warningVersion : undefined,
+          };
 
-        return res.json(response);
-      })
-    );
+          if (requiredVersion > 0 && version < requiredVersion) {
+            response.status = "required";
+            response.message = config.requiredMessage ?? DEFAULT_REQUIRED_MESSAGE;
+          } else if (warningVersion > 0 && version < warningVersion) {
+            response.status = "warning";
+            response.message = config.warningMessage ?? DEFAULT_WARNING_MESSAGE;
+          }
+
+          return response;
+        },
+        // Public: a client that cannot sign in yet still needs to learn it must update.
+        permissions: [Permissions.IsAny],
+        unwrapResponse: true,
+      },
+    });
   }
 }

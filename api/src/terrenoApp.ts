@@ -290,6 +290,8 @@ export class TerrenoApp {
   private configurationApp: ConfigurationApp | null = null;
   private readonly adminEvents = new EventEmitter();
   private builtApp?: {app: express.Application; oapi: OpenApiInstance};
+  /** Routes `build()` mounts itself (browser logs, auth recovery), kept for `fetchSetup`. */
+  private builtInFetchRoutes: RouteTable["routes"] = [];
   private bootPromise: Promise<void> = Promise.resolve();
 
   /**
@@ -546,7 +548,7 @@ export class TerrenoApp {
       app.use(createRateLimitMiddleware(store, rateLimit));
     }
 
-    addTerrenoDevBrowserLogsRoute(app);
+    const builtInFetchRoutes = [...(addTerrenoDevBrowserLogsRoute(app)?.routes ?? [])];
 
     if (!options.authOptions) {
       options.authOptions = {};
@@ -564,8 +566,11 @@ export class TerrenoApp {
     });
     this.builtApp = {app, oapi};
     if (legacyAuth) {
-      addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi);
+      builtInFetchRoutes.push(
+        ...addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi).routes
+      );
     }
+    this.builtInFetchRoutes = builtInFetchRoutes;
 
     if (options.logRequests !== false && options.loggingOptions?.logRequests !== false) {
       app.use(logRequests);
@@ -742,7 +747,14 @@ export class TerrenoApp {
     const mcpOAuth = resolveMcpOAuthOption(options.mcpOAuth, {
       betterAuthTwoFactor: Boolean(betterAuthProvider?.getBetterAuthConfig?.()?.twoFactor),
     });
-    const routes: RouteTable["routes"] = [];
+    // Plugins build their route tables in `register`, so an unbuilt app is built first.
+    if (!this.builtApp) {
+      this.build();
+    }
+    const routes: RouteTable["routes"] = [
+      ...this.builtInFetchRoutes,
+      ...(this.configurationApp?.fetchRoutes.routes ?? []),
+    ];
     for (const registration of this.registrations) {
       if (this.isModelRouterRegistration(registration)) {
         routes.push(...registration.fetchRoutes.routes);
@@ -754,7 +766,11 @@ export class TerrenoApp {
         );
         continue;
       }
-      routes.push(...registration.fetchRoutes().routes);
+      const pluginRoutes = registration.fetchRoutes;
+      routes.push(
+        ...(typeof pluginRoutes === "function" ? pluginRoutes.call(registration) : pluginRoutes)
+          .routes
+      );
     }
     routes.push(
       ...meFetchRoutes({

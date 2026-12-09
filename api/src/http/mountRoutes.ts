@@ -1,7 +1,7 @@
 import type express from "express";
 import {authenticateMiddleware} from "../auth";
-import type {RouteTable} from "./defineRoutes";
-import {toExpress} from "./toExpress";
+import type {RouteDef, RouteTable} from "./defineRoutes";
+import {routeToExpressHandler, toExpress} from "./toExpress";
 
 const METHODS = {
   ALL: "all",
@@ -67,4 +67,31 @@ export const mountRouter = (
   ...handlers: express.RequestHandler[]
 ): void => {
   app.use(path, ...handlers);
+};
+
+export interface MountRoutesOptions {
+  /** Run `authenticateMiddleware()` before each route so `req.user` is set. Default true. */
+  authenticate?: boolean;
+  /** Extra middleware for a route, such as its OpenAPI documentation. Runs after auth. */
+  middleware?: (route: RouteDef) => express.RequestHandler[];
+}
+
+/**
+ * Mounts a plugin's route table on Express: authentication, optional per-route middleware, then
+ * the shared fetch-core handler. Errors go to the app's error middleware.
+ */
+export const mountRoutes = (
+  router: express.Router | express.Application,
+  table: RouteTable,
+  options: MountRoutesOptions = {}
+): void => {
+  const {authenticate = true, middleware} = options;
+  for (const route of table.routes) {
+    const handlers: express.RequestHandler[] = [
+      ...(authenticate ? [authenticateMiddleware()] : []),
+      ...(middleware?.(route) ?? []),
+      routeToExpressHandler(route, {forwardErrors: true, trustRawUser: authenticate}),
+    ];
+    (router as express.Router)[METHODS[route.method]](route.path, handlers);
+  }
 };

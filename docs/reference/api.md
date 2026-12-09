@@ -542,17 +542,59 @@ is Express-only.
 - Better Auth's handler under its `basePath` (session cookie or bearer resolves to the app user).
 - `GET` and `PATCH /auth/me`, with the same bodies as Express (`{message}` on refusals).
 - `GET /openapi.json` with `ETag` and `If-None-Match` (304). The document comes from the Express
-  build, which runs once, on the first request, when the app has not been built.
+  build, which `toFetch(app)` runs once when the app has not been built.
 - The sync routes (`SyncApp`): `/sync/streams`, `/sync/snapshot`, `/sync/snapshot/batch`,
   `/sync/entities`, `/sync/mutate`, `/sync/mutate/batch`, `/sync/key`.
 - `/mcp` over the SDK's web-standard streamable HTTP transport, with the same credential
   checks and 401 challenges as the Express mount.
-- Every model router and every plugin that implements `fetchRoutes()`.
+- Every model router and every plugin that has `fetchRoutes` (a table, or a function that returns
+  one).
 
 The pipeline verifies legacy bearer JWTs with `TOKEN_SECRET` unless `legacyAuth: false`; the
-Passport login routes stay Express-only. Plugins without `fetchRoutes()`, the MCP OAuth
+Passport login routes stay Express-only. Plugins without `fetchRoutes`, the MCP OAuth
 endpoints, service-token routes, and the consent page are Express-only and the first is logged
 as a warning.
+
+## Built-in plugins over `toFetch`
+
+`WebhooksApp` and `VersionCheckPlugin` expose `fetchRoutes`, so `toFetch(webhooks.fetchRoutes)`
+serves them without Express. A webhook route reads the unparsed body (`rawBody: true` on a
+`defineRoutes` spec gives the handler `ctx.rawBody`), so `hmacSignature` and the other verifiers
+see the exact bytes that were sent. A spec's `unwrapResponse: true` sends the handler's return
+value as the whole body instead of `{data}`.
+
+Every built-in plugin declares its routes with `defineRoutes`, mounts them with `mountRoutes`,
+and exposes them with full paths as `fetchRoutes`; paths and bodies are unchanged.
+
+| Plugin | `fetchRoutes` |
+| --- | --- |
+| `WebhooksApp`, `VersionCheckPlugin` | Ready before `register` |
+| `AccountSecurityApp`, `ConfigurationApp`, `rbacRouter(...)` | Set by `register` |
+| `ConsentApp` | The `/consents` routes plus the `/consent-forms` and `/consent-responses` modelRouters' routes; set by `register` |
+| `OrgsApp` | The org routes, plus `/orgs/:orgId/members/:userId/security/*` when `accountSecurity` is passed; set by `register` |
+| `NotificationsApp` | Both modelRouters' routes, set by `register` |
+| `AuditApp` | The `/audit-events` routes, plus the process-queue route when a path and secret are set; set by `register` |
+| `addAuthRecoveryRoutes`, `addTerrenoDevBrowserLogsRoute` | Returned by the function (`undefined` when browser logs are off) |
+
+`TerrenoPlugin.fetchRoutes` is optional, so your own plugin can expose a table the same way.
+`toFetch(app)` builds the app first when it has not been built, so plugins that set their table
+in `register` are served too. It also serves the routes `build()` mounts itself: auth recovery
+(with legacy auth on) and the dev-only browser-logs route.
+
+A `defineRoutes` spec's `omitRequestId: true` leaves the `requestId` out of the JSON body under
+`toFetch`, for success and error bodies alike (the `X-Request-ID` header still carries it). The
+auth recovery routes set it, because Express mounts them ahead of the app's `requestId` wrapper
+and their bodies never carried one.
+
+A plugin's guards stay in force under `toFetch`. RBAC, configuration, org, and account security
+routes run the same access checks before the handler that their Express middleware runs, and
+routes that need a signed-in caller answer 401 without one on both adapters. A route declared at
+`/` under a prefix answers with or without the trailing slash, as on Express.
+
+Under `toFetch` the pipeline records which credential proved the caller (`jwt` or
+`better-auth-session`), as the Express auth middleware does, so account security's own-session
+check answers the same on both adapters. A custom `SecurityAuthorizer` or security action gets a
+request with `user`, `params`, `body`, `query`, and `headers` there, not a full Express request.
 
 ## modelRouter bulk writes
 

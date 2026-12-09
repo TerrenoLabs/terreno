@@ -1,8 +1,9 @@
-import express from "express";
+import type express from "express";
 
-import {asyncHandler, type OpenApiMiddleware} from "./api";
+// Loads api.ts before the fetch core: auth.ts imports this file, and api.ts must finish first.
+import "./api";
+import type {OpenApiMiddleware} from "./api";
 import {
-  authenticateMiddleware,
   generateTokens,
   type HasSetPassword,
   isUserDisabled,
@@ -14,10 +15,21 @@ import {
 import {AuthToken} from "./authTokens";
 import {APIError} from "./errors";
 import type {AuthOptions, AuthRecoveryMail} from "./expressServer";
+import {
+  defineRoutes,
+  type RouteDef,
+  type RouteHandlerContext,
+  type RouteSpec,
+  type RouteTable,
+} from "./http/defineRoutes";
+import {mountRoutes} from "./http/mountRoutes";
 import {logger} from "./logger";
 import {createOpenApiBuilder} from "./openApiBuilder";
+import {Permissions} from "./permissions";
 import {findOneOrNoneFor} from "./plugins";
 import type {RegisteredUser} from "./types/register";
+
+type RecoveryContext = RouteHandlerContext<unknown, unknown>;
 
 const RESET_PASSWORD_SUBJECT = "Reset your password";
 const VERIFY_EMAIL_SUBJECT = "Verify your email";
@@ -273,7 +285,7 @@ export const addAuthRecoveryRoutes = (
   userModel: UserModel,
   authOptions?: AuthOptions,
   openApi?: OpenApiMiddleware
-): void => {
+): RouteTable => {
   const openApiOptions = openApi ? {openApi} : {};
   if (authOptions) {
     app.locals[AUTH_OPTIONS_LOCAL_KEY] = authOptions;
@@ -289,8 +301,8 @@ export const addAuthRecoveryRoutes = (
     return hasLegacyPassword(userModel, user);
   };
 
-  const forgotPassword = asyncHandler(async (req: express.Request, res: express.Response) => {
-    const email = normalizeEmail(req.body?.email);
+  const forgotPassword = async ({body}: RecoveryContext): Promise<unknown> => {
+    const email = normalizeEmail((body as {email?: unknown} | undefined)?.email);
     if (email) {
       try {
         const user = await findUserByEmail(userModel, email);
@@ -317,11 +329,11 @@ export const addAuthRecoveryRoutes = (
         logger.error("[auth] Failed to send password reset mail", {error});
       }
     }
-    return res.status(202).json({data: {ok: true}});
-  });
+    return {data: {ok: true}};
+  };
 
-  const resetPassword = asyncHandler(async (req: express.Request, res: express.Response) => {
-    const body = (req.body ?? {}) as Record<string, unknown>;
+  const resetPassword = async ({body: rawBody}: RecoveryContext): Promise<unknown> => {
+    const body = (rawBody ?? {}) as Record<string, unknown>;
     const token = tokenFromBody(body);
     const password = passwordFromBody(body);
     if (!token || !password) {
@@ -354,10 +366,10 @@ export const addAuthRecoveryRoutes = (
     }
     await changeUserPassword(user, password, {authOptions});
     const tokens = await generateTokens(user, authOptions);
-    return res.json({
+    return {
       data: {refreshToken: tokens.refreshToken, token: tokens.token, userId: user._id},
-    });
-  });
+    };
+  };
 
   const forgotOpenApi = createOpenApiBuilder(openApiOptions)
     .withTags(["auth"])
@@ -397,17 +409,17 @@ export const addAuthRecoveryRoutes = (
     )
     .build();
 
-  const sendVerification = asyncHandler(async (req: express.Request, res: express.Response) => {
-    const user = req.user as User | undefined;
+  const sendVerification = async ({user: caller}: RecoveryContext): Promise<unknown> => {
+    const user = caller as User | undefined;
     if (!user) {
       throw new APIError({status: 401, title: "Unauthorized"});
     }
     await sendVerificationEmail(user, authOptions);
-    return res.status(202).json({data: {ok: true}});
-  });
+    return {data: {ok: true}};
+  };
 
-  const verifyEmail = asyncHandler(async (req: express.Request, res: express.Response) => {
-    const token = tokenFromBody((req.body ?? {}) as Record<string, unknown>);
+  const verifyEmail = async ({body}: RecoveryContext): Promise<unknown> => {
+    const token = tokenFromBody((body ?? {}) as Record<string, unknown>);
     if (!token) {
       throw new APIError({status: 400, title: "token is required"});
     }
@@ -421,8 +433,8 @@ export const addAuthRecoveryRoutes = (
     }
     markEmailVerified(user);
     await (user as unknown as {save: () => Promise<unknown>}).save();
-    return res.json({data: {ok: true}});
-  });
+    return {data: {ok: true}};
+  };
 
   const sendVerificationOpenApi = createOpenApiBuilder(openApiOptions)
     .withTags(["auth"])
@@ -439,22 +451,51 @@ export const addAuthRecoveryRoutes = (
     .withResponse(200, okResponse, {required: ["data"]})
     .build();
 
-  const router = express.Router();
+  const route = ({
+    handler,
+    status,
+  }: {
+    handler: (ctx: RecoveryContext) => Promise<unknown>;
+    status?: number;
+  }): RouteSpec => ({
+    // Recovery routes are public; sendVerification needs a caller and checks for one itself.
+    handler,
+    // Express mounts the auth routes ahead of the requestId wrapper, so these bodies have none.
+    omitRequestId: true,
+    permissions: [Permissions.IsAny],
+    status,
+    unwrapResponse: true,
+  });
+  const openApiByKey = new Map<string, express.RequestHandler>();
+  const specs: Record<string, RouteSpec> = {};
+  const authSpecs: Record<string, RouteSpec> = {};
+  const legacySpecs: Record<string, RouteSpec> = {};
   if (authOptions?.passwordReset !== false) {
-    router.post("/forgotPassword", forgotOpenApi, forgotPassword);
-    router.post("/resetPassword", resetOpenApi, resetPassword);
+    specs["POST /forgotPassword"] = route({handler: forgotPassword, status: 202});
+    specs["POST /resetPassword"] = route({handler: resetPassword});
+    openApiByKey.set("POST /auth/forgotPassword", forgotOpenApi);
+    openApiByKey.set("POST /auth/resetPassword", resetOpenApi);
+    if (authOptions?.legacyResetPasswordRoute !== false) {
+      legacySpecs["POST /resetPassword"] = route({handler: resetPassword});
+      openApiByKey.set("POST /resetPassword", resetOpenApi);
+    }
   }
   if (authOptions?.emailVerification !== false) {
-    router.post(
-      "/sendVerification",
-      authenticateMiddleware(),
-      sendVerificationOpenApi,
-      sendVerification
-    );
-    router.post("/verifyEmail", verifyEmailOpenApi, verifyEmail);
+    authSpecs["POST /sendVerification"] = route({handler: sendVerification, status: 202});
+    specs["POST /verifyEmail"] = route({handler: verifyEmail});
+    openApiByKey.set("POST /auth/sendVerification", sendVerificationOpenApi);
+    openApiByKey.set("POST /auth/verifyEmail", verifyEmailOpenApi);
   }
-  app.use("/auth", router);
-  if (authOptions?.passwordReset !== false && authOptions?.legacyResetPasswordRoute !== false) {
-    app.post("/resetPassword", resetOpenApi, resetPassword);
-  }
+  const openApiFor = (r: RouteDef): express.RequestHandler[] => {
+    const handler = openApiByKey.get(`${r.method} ${r.path}`);
+    return handler ? [handler] : [];
+  };
+  // Public routes first, then the one that needs a signed-in caller.
+  const publicTable = defineRoutes("/auth", specs);
+  const signedInTable = defineRoutes("/auth", authSpecs);
+  const legacyTable = defineRoutes("", legacySpecs);
+  mountRoutes(app, publicTable, {authenticate: false, middleware: openApiFor});
+  mountRoutes(app, signedInTable, {middleware: openApiFor});
+  mountRoutes(app, legacyTable, {authenticate: false, middleware: openApiFor});
+  return {routes: [...publicTable.routes, ...signedInTable.routes, ...legacyTable.routes]};
 };

@@ -1,7 +1,5 @@
 import {timingSafeEqual} from "node:crypto";
 
-import type {Request, Response} from "express";
-
 import {APIError} from "../errors";
 import {AUDIT_EVENT_SOURCES} from "./auditEventModel";
 import {AUDIT_SECRET_HEADER} from "./cloudTasksEnqueue";
@@ -49,23 +47,22 @@ const isAuditEventWrite = (value: unknown): value is AuditEventWrite => {
 };
 
 export const handleEnqueuedAuditWrite = async ({
-  req,
-  res,
+  body,
+  headers,
   secret,
 }: {
-  req: Request;
-  res: Response;
+  body: unknown;
+  headers: Record<string, string>;
   secret: string;
-}): Promise<Response> => {
-  const provided = req.header(AUDIT_SECRET_HEADER);
+}): Promise<void> => {
+  const provided = headers[AUDIT_SECRET_HEADER.toLowerCase()];
   if (!secretsMatch(provided, secret)) {
     throw new APIError({status: 401, title: "Unauthorized"});
   }
-  if (!isAuditEventWrite(req.body)) {
-    // Cloud Tasks retries every non-2xx response. This authenticated task cannot
-    // become valid on retry, so acknowledge it rather than retrying it forever.
-    return res.status(204).end();
+  // Cloud Tasks retries every non-2xx response. An authenticated task that is not a valid
+  // write cannot become valid on retry, so it is acknowledged rather than retried forever.
+  if (!isAuditEventWrite(body)) {
+    return;
   }
-  await persistEnqueuedAuditEvent(req.body);
-  return res.status(204).end();
+  await persistEnqueuedAuditEvent(body);
 };

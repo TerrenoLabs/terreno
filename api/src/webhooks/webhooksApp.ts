@@ -1,9 +1,16 @@
 import type {IncomingHttpHeaders} from "node:http";
-import type {Application, Request, Response} from "express";
+import type {Application, Request} from "express";
 
-import {asyncHandler} from "../api";
 import {APIError, isAPIError} from "../errors";
+import {
+  defineRoutes,
+  type RouteHandlerContext,
+  type RouteSpec,
+  type RouteTable,
+} from "../http/defineRoutes";
+import {mountRoutes} from "../http/mountRoutes";
 import {createScopedLogger} from "../logger";
+import {Permissions} from "../permissions";
 
 import type {TerrenoPlugin} from "../terrenoPlugin";
 import {
@@ -62,27 +69,35 @@ export class WebhooksApp implements TerrenoPlugin {
     await this.store.release(args);
   };
 
-  register(app: Application): void {
+  /** The webhook routes as a fetch-core table, served by `toFetch` or mounted by `register`. */
+  get fetchRoutes(): RouteTable {
+    const specs: Record<string, RouteSpec> = {};
     for (const route of this.routes) {
-      app.post(
-        route.path,
-        asyncHandler(async (req: Request, res) => {
-          await this.dispatch({req, res, route});
-        })
-      );
+      specs[`POST ${route.path}`] = {
+        handler: async (ctx) => {
+          return this.dispatch({ctx, route});
+        },
+        // The signature is the credential, so the route takes no user session.
+        permissions: [Permissions.IsAny],
+        rawBody: true,
+        unwrapResponse: true,
+      };
     }
+    return defineRoutes("", specs);
+  }
+
+  register(app: Application): void {
+    mountRoutes(app, this.fetchRoutes, {authenticate: false});
   }
 
   private dispatch = async ({
-    req,
-    res,
+    ctx,
     route,
   }: {
-    req: Request;
-    res: Response;
+    ctx: RouteHandlerContext<unknown, unknown>;
     route: WebhookRouteOptions;
-  }): Promise<void> => {
-    if (!req.rawBody) {
+  }): Promise<{duplicate?: boolean; received: boolean}> => {
+    if (!ctx.rawBody) {
       throw new APIError({
         code: "webhook-body-missing",
         disableExternalErrorTracking: true,
@@ -90,6 +105,10 @@ export class WebhooksApp implements TerrenoPlugin {
         title: "Missing webhook body",
       });
     }
+    const rawBody = ctx.rawBody;
+    // Verifiers and eventId callbacks take an Express request. Express hands over the real one;
+    // the fetch adapter gets the same fields from the context.
+    const req = ctx.raw?.req ?? this.requestFromContext({ctx, path: route.path, rawBody});
 
     const isValid = await route.verify(req);
     if (!isValid) {
@@ -113,8 +132,7 @@ export class WebhooksApp implements TerrenoPlugin {
       const claimResult = await this.claim({eventId, source: route.source});
       if (claimResult === "duplicate") {
         log.info("Duplicate webhook event");
-        res.status(200).json({duplicate: true, received: true});
-        return;
+        return {duplicate: true, received: true};
       }
     }
 
@@ -123,7 +141,7 @@ export class WebhooksApp implements TerrenoPlugin {
         body: req.body,
         eventId,
         headers: req.headers,
-        rawBody: req.rawBody,
+        rawBody,
       });
     } catch (error) {
       if (eventId) {
@@ -139,6 +157,26 @@ export class WebhooksApp implements TerrenoPlugin {
       });
     }
 
-    res.status(200).json({received: true});
+    return {received: true};
+  };
+
+  private requestFromContext = ({
+    ctx,
+    path,
+    rawBody,
+  }: {
+    ctx: RouteHandlerContext<unknown, unknown>;
+    path: string;
+    rawBody: Buffer;
+  }): Request => {
+    return {
+      body: ctx.body,
+      headers: ctx.headers,
+      method: "POST",
+      originalUrl: path,
+      params: ctx.params,
+      query: ctx.query,
+      rawBody,
+    } as unknown as Request;
   };
 }

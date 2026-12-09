@@ -370,7 +370,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/explanation/modular-api-design.md, docs/reference/api.md
   - Skills: terreno-backend-api
 
-- [ ] **T7** — Serve the built-in API plugins from the fetch core
+- [x] **T7** — Serve the built-in API plugins from the fetch core
   - Depends on: T6
   - Files: api/src/consentApp.ts, orgs/orgsApp.ts, notifications/notificationsApp.ts,
     rbac/routes.ts, audit/auditApp.ts, configurationApp.ts, versionCheckPlugin.ts,

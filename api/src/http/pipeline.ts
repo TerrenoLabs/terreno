@@ -6,7 +6,12 @@ import {isUserDisabled, type TerrenoUserModel} from "../auth";
 import {type BetterAuthInstance, resolveBetterAuthAppUser} from "../betterAuthSetup";
 import {APIError, isAPIError, UnauthorizedError} from "../errors";
 import {logger} from "../logger";
-import {getCurrentRequestContext, runWithRequestContext} from "../requestContext";
+import {
+  getCurrentRequestContext,
+  type RequestCredential,
+  runWithRequestContext,
+  setRequestContext,
+} from "../requestContext";
 import type {RegisteredUser} from "../types/register";
 import type {RawExpress} from "./context";
 import type {RouteDef, RouteInput, RouteTable} from "./defineRoutes";
@@ -43,6 +48,17 @@ const readJwtCookie = (request: Request): string | undefined => {
   return undefined;
 };
 
+/**
+ * Records which credential proved the caller, as the Express auth middleware does, so guards
+ * such as account security's own-session check answer the same under `toFetch`. A credential an
+ * earlier layer recorded is kept.
+ */
+const recordCredential = (credential: RequestCredential): void => {
+  if (!getCurrentRequestContext()?.credential) {
+    setRequestContext({credential});
+  }
+};
+
 const resolveJwtUser = async (
   token: string,
   userModel: TerrenoUserModel | undefined
@@ -69,6 +85,9 @@ const resolveJwtUser = async (
   const user = await userModel.findById(decoded.id);
   if (user && isUserDisabled(user)) {
     throw new UnauthorizedError({title: "User is disabled"});
+  }
+  if (user) {
+    recordCredential("jwt");
   }
   return {handled: true, user: (user ?? undefined) as RegisteredUser | undefined};
 };
@@ -104,12 +123,18 @@ export const resolveUser = async ({
     betterAuthUser: session.user as never,
     userModel,
   });
-  return resolved.isDisabled ? undefined : (resolved.user as unknown as RegisteredUser);
+  if (resolved.isDisabled || !resolved.user) {
+    return undefined;
+  }
+  recordCredential("better-auth-session");
+  return resolved.user as unknown as RegisteredUser;
 };
 
 const compilePath = (path: string): {names: string[]; pattern: RegExp} => {
   const names: string[] = [];
-  const source = path
+  // Express ignores a trailing slash, so `defineRoutes("/configuration", {"GET /": …})` must
+  // answer `/configuration` here too.
+  const source = (path.length > 1 ? path.replace(/\/$/, "") : path)
     .split("/")
     .map((segment) => {
       // `*` or a named `*key` (Express 5 style) takes the rest of the path.
@@ -190,9 +215,23 @@ const reportError = ({error, requestId}: {error: unknown; requestId: string}): v
   Sentry.captureException(error, {tags: {request_id: requestId}});
 };
 
-const errorResponse = (error: unknown, requestId: string): Response => {
+const errorResponse = ({
+  error,
+  omitRequestId = false,
+  requestId,
+}: {
+  error: unknown;
+  /** The matched route keeps the `requestId` out of its bodies, error bodies included. */
+  omitRequestId?: boolean;
+  requestId: string;
+}): Response => {
   reportError({error, requestId});
-  return jsonResponse({...errorPayload(error, requestId), requestId});
+  const {body, status} = errorPayload(error, requestId);
+  if (!omitRequestId) {
+    return jsonResponse({body, requestId, status});
+  }
+  const {requestId: _omitted, ...bodyWithoutRequestId} = body;
+  return jsonResponse({body: bodyWithoutRequestId, requestId, status});
 };
 
 const readBody = async (request: Request): Promise<unknown> => {
@@ -284,6 +323,10 @@ export const executeRoute = async ({
     }
     return isJsonRequest(request) ? readBody(request) : undefined;
   };
+  // Clone before the body is parsed: a signature check needs the exact bytes that were sent.
+  const rawBody = route.rawBody
+    ? (raw?.req.rawBody ?? Buffer.from(await request.clone().arrayBuffer()))
+    : undefined;
   const input: RouteInput = {
     body: await readParsedBody(),
     headers: headersToObject(request.headers),
@@ -298,6 +341,7 @@ export const executeRoute = async ({
     params,
     query: raw ? raw.req.query : Object.fromEntries(new URL(request.url).searchParams),
     raw,
+    rawBody,
     url: request.url,
     user,
   };
@@ -329,15 +373,17 @@ const renderResult = ({
   result: unknown;
   route: RouteDef;
 }): Response => {
+  const tagged = (body: unknown): unknown =>
+    route.omitRequestId ? body : withRequestId({body, requestId});
   if (isReply(result)) {
     const sent =
       result.kind === "json" && !result.omitRequestId
-        ? {...result, body: withRequestId({body: result.body, requestId})}
+        ? {...result, body: tagged(result.body)}
         : result;
     return replyToResponse(sent, {[REQUEST_ID_HEADER]: requestId});
   }
   return jsonResponse({
-    body: withRequestId({body: resultPayload({result, route}), requestId}),
+    body: tagged(resultPayload({result, route})),
     requestId,
     status: route.status,
   });
@@ -393,6 +439,7 @@ export const handleFetchRequest = async ({
         return userPromise;
       },
     };
+    let matchedRoute: RouteDef | undefined;
     try {
       const response = await runStack({
         ctx,
@@ -406,6 +453,7 @@ export const handleFetchRequest = async ({
             throw new APIError({code: "route-not-found", status: 404, title: "Not found"});
           }
           const {params, route} = matched;
+          matchedRoute = route;
           if (route.raw) {
             // Protocol endpoints read their own credentials, so a bad token is theirs to judge.
             const rawUser = await ctx.resolveUser().catch(() => undefined);
@@ -433,7 +481,14 @@ export const handleFetchRequest = async ({
       });
       return withStackHeaders({ctx, response});
     } catch (error) {
-      return withStackHeaders({ctx, response: errorResponse(error, requestId)});
+      return withStackHeaders({
+        ctx,
+        response: errorResponse({
+          error,
+          omitRequestId: matchedRoute?.omitRequestId,
+          requestId,
+        }),
+      });
     }
   });
 };

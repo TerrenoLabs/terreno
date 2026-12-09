@@ -2,18 +2,17 @@ import type {Application} from "express";
 import {DateTime} from "luxon";
 import type {Model} from "mongoose";
 import {
-  asyncHandler,
   type ModelRouterOptions,
   type ModelRouterRegistration,
   modelRouter,
   type OpenApiMiddleware,
 } from "../api";
-import {authenticateMiddleware, type User} from "../auth";
+import type {User} from "../auth";
 import {APIError} from "../errors";
+import type {RouteTable} from "../http/defineRoutes";
 import {logger} from "../logger";
 import {Notification} from "../models/notification";
 import {NotificationPreference} from "../models/notificationPreference";
-import {createOpenApiBuilder} from "../openApiBuilder";
 import {OwnerQueryFilter, Permissions} from "../permissions";
 import type {TerrenoPlugin} from "../terrenoPlugin";
 import type {NotificationDocument} from "../types/notification";
@@ -83,6 +82,11 @@ export class NotificationsApp implements TerrenoPlugin {
   private readonly options: NotificationsAppOptions;
   private routers?: ModelRouterRegistration[];
 
+  /** Both collections' fetch-core routes, empty until `register` builds the routers. */
+  get fetchRoutes(): RouteTable {
+    return {routes: (this.routers ?? []).flatMap((router) => router.fetchRoutes.routes)};
+  }
+
   constructor(options: NotificationsAppOptions = {}) {
     this.options = options;
   }
@@ -108,24 +112,9 @@ export class NotificationsApp implements TerrenoPlugin {
 
     const notificationsRouter = modelRouter<NotificationDocument>("/notifications", Notification, {
       ...sharedRouterOptions,
-      endpoints: (router) => {
-        router.post(
-          "/mark-all-read",
-          [
-            authenticateMiddleware(),
-            createOpenApiBuilder(sharedRouterOptions as Partial<ModelRouterOptions<unknown>>)
-              .withTags(["notifications"])
-              .withSummary("Mark all of the caller's unread notifications as read")
-              .withResponse(200, {
-                data: {
-                  properties: {modified: {type: "number"}},
-                  type: "object",
-                },
-              })
-              .build(),
-          ],
-          asyncHandler(async (req, res) => {
-            const user = req.user as User | undefined;
+      collectionActions: {
+        "mark-all-read": {
+          handler: async ({user}) => {
             if (!user?.id) {
               throw new APIError({status: 401, title: "Authentication required"});
             }
@@ -143,9 +132,13 @@ export class NotificationsApp implements TerrenoPlugin {
             }
 
             logger.info("[notifications] mark-all-read", {modified, userId: user.id});
-            return res.json({data: {modified}});
-          })
-        );
+            return {modified};
+          },
+          method: "POST",
+          permissions: [Permissions.IsAuthenticated],
+          summary: "Mark all of the caller's unread notifications as read",
+          tag: "notifications",
+        },
       },
       permissions: {
         create: [],

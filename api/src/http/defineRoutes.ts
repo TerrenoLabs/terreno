@@ -37,6 +37,8 @@ export interface RouteInput {
   loadUpload?: () => Promise<ParsedMultipart>;
   params: Record<string, string>;
   query?: unknown;
+  /** The unparsed request body, set for a route declared with `rawBody: true`. */
+  rawBody?: Buffer;
   /** The Express request and response, set by `toExpress` only. */
   raw?: RawExpress;
   /** The request URL as received, for a route that decides on the exact path and query. */
@@ -57,8 +59,12 @@ export interface RouteDef {
   raw?: (input: RawRouteInput) => Promise<Response>;
   /** Set when the route reads a multipart upload; the pipeline parses it into `files`. */
   multipart?: {maxBytes: number; optional?: boolean};
+  /** Leave the `requestId` out of the JSON body; the `X-Request-ID` header still carries it. */
+  omitRequestId?: boolean;
   /** Full path with `:param` segments. */
   path: string;
+  /** Set when the handler needs the unparsed body, for example to check a webhook signature. */
+  rawBody?: boolean;
   status: number;
   unwrapResponse: boolean;
 }
@@ -67,6 +73,14 @@ export interface RouteTable {
   routes: RouteDef[];
 }
 
+/**
+ * A table whose routes were declared relative to a sub-router, with the mount path put back so
+ * `toFetch` matches the same full paths Express serves.
+ */
+export const prefixRoutes = (prefix: string, table: RouteTable): RouteTable => {
+  return {routes: table.routes.map((route) => ({...route, path: `${prefix}${route.path}`}))};
+};
+
 export interface RouteHandlerContext<TBody, TQuery> {
   body: TBody;
   /** Uploaded files, for a route whose body is `multipart()`. */
@@ -74,6 +88,8 @@ export interface RouteHandlerContext<TBody, TQuery> {
   headers: Record<string, string>;
   params: Record<string, string>;
   query: TQuery;
+  /** The unparsed request body bytes, set when the route is declared with `rawBody: true`. */
+  rawBody?: Buffer;
   /**
    * Escape hatch for Express-only fields such as `raw.req.ip`. Set when the route is mounted
    * with `toExpress`; undefined under `toFetch`, so a handler that reads it is not portable.
@@ -86,10 +102,22 @@ export interface RouteSpec<TBody = unknown, TQuery = unknown, TResponse = unknow
   allowAnonymous?: boolean;
   body?: ZodType<TBody> | MultipartBody;
   handler: (ctx: RouteHandlerContext<TBody, TQuery>) => TResponse | Promise<TResponse>;
+  /**
+   * Leave the `requestId` out of the JSON body under `toFetch`, error bodies included. For routes
+   * Express mounts ahead of the app's `requestId` wrapper, whose bodies never carried it.
+   */
+  omitRequestId?: boolean;
   permissions: PermissionMethod<unknown>[];
   query?: ZodType<TQuery>;
+  /** Hand the handler the unparsed body bytes as `ctx.rawBody`. */
+  rawBody?: boolean;
   response?: ZodType<TResponse>;
   status?: number;
+  /**
+   * Send the handler's return value as the whole response body instead of wrapping it as
+   * `{data}`. An `undefined` return sends an empty body.
+   */
+  unwrapResponse?: boolean;
 }
 
 // noExplicitAny: a route map mixes specs with different schemas
@@ -174,6 +202,7 @@ export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>
           params: input.params,
           query,
           raw: input.raw,
+          rawBody: input.rawBody,
           user: input.user,
         });
       },
@@ -181,9 +210,11 @@ export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>
       multipart: isMultipartBody(spec.body)
         ? {maxBytes: spec.body.maxBytes, optional: spec.body.optional}
         : undefined,
+      omitRequestId: spec.omitRequestId,
       path: `${prefix.replace(/\/$/, "")}${match[2]}`,
+      rawBody: spec.rawBody,
       status: spec.status ?? 200,
-      unwrapResponse: false,
+      unwrapResponse: spec.unwrapResponse ?? false,
     };
   });
   return {routes};

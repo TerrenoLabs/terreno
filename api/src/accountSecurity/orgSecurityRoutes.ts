@@ -17,6 +17,7 @@ import mongoose from "mongoose";
 
 import type {TerrenoUserModel, User} from "../auth";
 import {APIError, ForbiddenError, NotFoundError} from "../errors";
+import type {RouteTable} from "../http/defineRoutes";
 import {Membership, Organization} from "../orgs/organizationModel";
 import {
   assertOrganizationEnabled,
@@ -207,7 +208,8 @@ export const createOrgSecurityAuthorizer = ({
 /**
  * Mounts the AccountSecurityApp routes on an OrgsApp router at
  * `/:orgId/members/:userId/security/*`. Platform-only actions (`disable`, `enable`,
- * `issue-sign-in-link`) are left out; org-only ones (`suspend-membership`) are added.
+ * `issue-sign-in-link`) are left out; org-only ones (`suspend-membership`) are added. Returns the
+ * same routes as a fetch-core table, with paths relative to `router`.
  */
 export const mountOrgSecurityRoutes = ({
   access,
@@ -221,10 +223,10 @@ export const mountOrgSecurityRoutes = ({
   orgRecovery?: OrgRecoveryOptions;
   router: Router;
   userModel: TerrenoUserModel;
-}): void => {
+}): RouteTable => {
   // Leaf routes carry the full `/:orgId/members/:userId/security/...` path so OpenAPI documents
   // `orgId` as a path parameter.
-  accountSecurity.mountSecurityRoutes(
+  return accountSecurity.mountSecurityRoutes(
     router,
     createOrgSecurityAuthorizer({access, orgRecovery, userModel}),
     {includeOrgOnly: true, pathPrefix: "/:orgId/members"}

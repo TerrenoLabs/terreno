@@ -17,6 +17,7 @@ import {addAuthRecoveryRoutes, sendEmailChangedNotice, sendVerificationEmail} fr
 import {AuthToken} from "./authTokens";
 import {APIError, apiErrorMiddleware, errorMessage} from "./errors";
 import type {AuthOptions, BetterAuthPasswordCheck} from "./expressServer";
+import type {RouteTable} from "./http/defineRoutes";
 import {logger} from "./logger";
 import {createOpenApiBuilder, type OpenApiSchemaProperty} from "./openApiBuilder";
 import {getOpenApiSpecForModel} from "./populate";
@@ -737,7 +738,7 @@ export const addAuthRoutes = (
   userModel: UserModel,
   authOptions?: AuthOptions,
   openApi?: OpenApiMiddleware
-): void => {
+): RouteTable => {
   const router = express.Router();
   router.post("/login", async (req, res, next) => {
     passport.authenticate(
@@ -878,7 +879,7 @@ export const addAuthRoutes = (
   }
   app.set("etag", false);
   app.use("/auth", router);
-  addAuthRecoveryRoutes(app, userModel, authOptions, openApi);
+  return addAuthRecoveryRoutes(app, userModel, authOptions, openApi);
 };
 
 /** Fields `PATCH /auth/me` cannot meaningfully set: identity and server-managed timestamps. */

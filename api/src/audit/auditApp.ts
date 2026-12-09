@@ -2,7 +2,9 @@ import type express from "express";
 import mongoose from "mongoose";
 
 import type {AdminContribution} from "../adminTypes";
-import {asyncHandler, modelRouter} from "../api";
+import {modelRouter} from "../api";
+import {defineRoutes, type RouteTable} from "../http/defineRoutes";
+import {mountRoutes} from "../http/mountRoutes";
 import {logger} from "../logger";
 import {Permissions} from "../permissions";
 import type {TerrenoPlugin} from "../terrenoPlugin";
@@ -33,6 +35,11 @@ const DEFAULT_PROCESS_QUEUE_PATH = "/internal/audit-events";
 export class AuditApp implements TerrenoPlugin {
   private readonly options: AuditAppOptions;
   private readonly enqueue: AuditEnqueue | undefined;
+  /**
+   * The `/audit-events` routes, plus the process-queue route when a path and secret are
+   * configured. Set by `register`.
+   */
+  fetchRoutes: RouteTable = {routes: []};
 
   constructor(options: AuditAppOptions = {}) {
     this.options = options;
@@ -94,7 +101,7 @@ export class AuditApp implements TerrenoPlugin {
       retentionDays: this.options.retentionDays,
     });
     installAuditRecorder(model, {enqueue: this.enqueue});
-    const router = modelRouter(model, {
+    const registration = modelRouter("/audit-events", model, {
       permissions: {
         create: [],
         delete: [],
@@ -105,26 +112,36 @@ export class AuditApp implements TerrenoPlugin {
       queryFields: ["actorId", "modelName", "organizationId", "recordId", "source", "verb"],
       sort: "-created",
     });
-    app.use("/audit-events", router);
-    this.mountProcessQueue(app);
+    app.use(registration.path, registration.router);
+    this.fetchRoutes = {
+      routes: [...registration.fetchRoutes.routes, ...this.mountProcessQueue(app).routes],
+    };
   }
 
-  private mountProcessQueue = (app: express.Application): void => {
+  private mountProcessQueue = (app: express.Application): RouteTable => {
     const path = this.resolveProcessQueuePath();
     if (!path) {
-      return;
+      return {routes: []};
     }
     const secret = this.options.processQueueSecret ?? process.env.AUDIT_TASKS_SECRET;
     if (!secret) {
       logger.error("AuditApp processQueuePath requires processQueueSecret or AUDIT_TASKS_SECRET");
-      return;
+      return {routes: []};
     }
-    app.post(
-      path,
-      asyncHandler(async (req, res) => {
-        return handleEnqueuedAuditWrite({req, res, secret});
-      })
-    );
+    const table = defineRoutes("", {
+      [`POST ${path}`]: {
+        handler: async ({body, headers}) => {
+          await handleEnqueuedAuditWrite({body, headers, secret});
+          return undefined;
+        },
+        // The shared secret is the credential, not a user session.
+        permissions: [Permissions.IsAny],
+        status: 204,
+        unwrapResponse: true,
+      },
+    });
+    mountRoutes(app, table, {authenticate: false});
+    return table;
   };
 
   private resolveProcessQueuePath = (): string | undefined => {

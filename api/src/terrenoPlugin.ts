@@ -54,10 +54,12 @@ export interface TerrenoPlugin {
   onServerCreated?(server: http.Server): void;
 
   /**
-   * Routes `toFetch(app)` serves for this plugin. A plugin without it is Express-only: its
-   * routes are reachable through `register` but not over the fetch core.
+   * Routes `toFetch(app)` serves for this plugin, with full paths: a table, or a function that
+   * returns one. A plugin that builds its routes in `register` sets the table there, so it is
+   * empty until the plugin is registered. A plugin without it is Express-only: its routes are
+   * reachable through `register` but not over the fetch core.
    */
-  fetchRoutes?(): RouteTable;
+  fetchRoutes?: RouteTable | (() => RouteTable);
 
   /**
    * Optional admin metadata for {@link AdminApp} aggregation.

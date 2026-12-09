@@ -239,7 +239,7 @@ const isSystemPromptRecord = (message: Pick<HarnessMessageDocument, "parts">): b
  * with no stored result. The next request skips those messages, so a provider never
  * sees a tool call without its tool result.
  */
-const markUnansweredToolCallsAborted = async ({
+export const markUnansweredToolCallsAborted = async ({
   conversationId,
   models,
   turnTaskId,

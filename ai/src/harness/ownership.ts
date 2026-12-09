@@ -316,6 +316,63 @@ export const abortTaskTree = async ({
   return aborted;
 };
 
+/**
+ * End a task whose abort was requested but has not committed (an abort handler, its own or a
+ * descendant's, is still running): commit it `aborted` now, with an `abort` span marked
+ * `forced`, and settle its owner, which frees its conversation and starts the next queued
+ * turn. `beforeCommit` runs first. The abort still in flight finds the task terminal: it runs
+ * no handler that had not started, and its own commit is a conflict. Returns the task as it
+ * stands; a task that already ended is returned unchanged.
+ */
+export const forceAbortTop = async ({
+  beforeCommit,
+  engine,
+  reason,
+  taskId,
+  userId,
+}: {
+  beforeCommit?: (task: HarnessTaskDocument) => Promise<void>;
+  engine: HarnessEngine;
+  reason: string;
+  taskId: mongoose.Types.ObjectId | string;
+  userId?: string;
+}): Promise<HarnessTaskDocument | null> => {
+  const task = await engine.models.task.findOneOrNone({_id: taskId});
+  if (!task || isTerminal(task)) {
+    return task;
+  }
+  if (!task.abortRequested?.at) {
+    throw harnessError({
+      detail: `Task ${taskId} has no abort in flight; abort it first`,
+      kind: "invalidRequest",
+    });
+  }
+  await beforeCommit?.(task);
+  let aborted: HarnessTaskDocument;
+  try {
+    aborted = await commitAbort({
+      error: `Aborted: ${reason}`,
+      filter: {status: {$in: NON_TERMINAL_STATUSES}},
+      models: engine.models,
+      span: {
+        name: "abort",
+        output: {abortedBy: userId, forced: true, reason, requestedOn: String(task._id)},
+        status: "ok",
+      },
+      task,
+      testHooks: engine.testHooks,
+    });
+  } catch (error: unknown) {
+    // The abort in flight committed first.
+    if (!(error instanceof HarnessCommitConflictError)) {
+      throw error;
+    }
+    return engine.models.task.findOneOrNone({_id: taskId});
+  }
+  await settleTaskOwner({engine, task: aborted});
+  return aborted;
+};
+
 /** Settled children of a `waitForTasks` call, in the order their ids were passed. */
 export const childOutcomes = (
   ids: ReadonlyArray<string>,

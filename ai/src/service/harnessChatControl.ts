@@ -117,27 +117,89 @@ const clearUnanswerableAsk = async ({
   await clearPendingAsk({historyId, toolCallId});
 };
 
+/** The request id of the assistant message that holds a stopped turn's partial reply. */
+const interruptedReplyKey = (turnTaskId: string): string => `interrupted:${turnTaskId}`;
+
+const isDuplicateKey = (error: unknown): boolean =>
+  (error as {code?: unknown} | null)?.code === 11000;
+
+/**
+ * Grows the partial reply an earlier call recorded for this turn to `streamed`, in place: the
+ * same message (so it keeps its place before any later turn's messages) and the same
+ * `interrupted` row. A shorter or equal text changes nothing.
+ */
+const growRecordedReply = async ({
+  historyId,
+  recorded,
+  streamed,
+  turnTaskId,
+}: {
+  historyId: mongoose.Types.ObjectId;
+  recorded: HarnessMessageDocument;
+  streamed: string;
+  turnTaskId: string;
+}): Promise<void> => {
+  if (streamed.length <= textOf(recorded.parts).length) {
+    return;
+  }
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      await registerHarnessMessage().updateOne(
+        {_id: recorded._id},
+        {$set: {parts: [{text: streamed, type: "text"}]}},
+        {session}
+      );
+      await GptHistory.updateOne(
+        {_id: historyId},
+        {$set: {"prompts.$[row].text": streamed}},
+        {
+          arrayFilters: [
+            {"row.status": "interrupted", "row.streamId": turnTaskId, "row.type": "assistant"},
+          ],
+          session,
+        }
+      );
+    });
+  } finally {
+    await session.endSession();
+  }
+};
+
 /**
  * Saves what an aborted turn leaves on the history: the reply it was streaming as an
  * `interrupted` row (also added to the conversation, so the next turn's model request
- * sees it), and a cancelled result for every tool call it left unanswered.
+ * sees it), and a cancelled result for every tool call it left unanswered. Runs any number of
+ * times for one turn (the stop request and the abort's own handler both call it): the reply is
+ * recorded once, and a later call that read more of it grows that same message and row.
  */
 export const finalizeInterruptedTurn = async ({
   conversationId,
   historyId,
+  isRetry = false,
   turnTaskId,
 }: {
   conversationId: mongoose.Types.ObjectId;
   historyId: mongoose.Types.ObjectId;
+  /** Set on the second try after a concurrent call recorded the reply first. */
+  isRetry?: boolean;
   turnTaskId: string;
 }): Promise<void> => {
   await clearUnanswerableAsk({conversationId, historyId});
   const messageModel = registerHarnessMessage();
+  const replyKey = interruptedReplyKey(turnTaskId);
   const messages = await messageModel.find({conversationId, turnTaskId}).sort({seq: 1});
   const streamed = await streamedTextOf({conversationId, turnTaskId});
-  const lastAssistant = messages.filter((message) => message.role === "assistant").at(-1);
+  const recorded = messages.find((message) => message.requestId === replyKey);
+  if (recorded) {
+    await growRecordedReply({historyId, recorded, streamed, turnTaskId});
+  }
+  const lastAssistant = messages
+    .filter((message) => message.role === "assistant" && message.requestId !== replyKey)
+    .at(-1);
   const isStreamedCommitted =
-    lastAssistant !== undefined && textOf(lastAssistant.parts) === streamed;
+    recorded !== undefined ||
+    (lastAssistant !== undefined && textOf(lastAssistant.parts) === streamed);
   const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
   const rows = history?.prompts ?? [];
   const answeredRows = new Set(
@@ -148,7 +210,8 @@ export const finalizeInterruptedTurn = async ({
     (row) =>
       row.type === "assistant" && String(row.streamId) === turnTaskId && row.status === "complete"
   );
-  const isCommittedCutOff = isStreamedCommitted && streamed !== "" && openCalls.length > 0;
+  const isCommittedCutOff =
+    !recorded && isStreamedCommitted && streamed !== "" && openCalls.length > 0;
   if (streamed === "" && openCalls.length === 0) {
     return;
   }
@@ -169,11 +232,13 @@ export const finalizeInterruptedTurn = async ({
         if (!conversation) {
           return;
         }
+        // The key makes a second, concurrent recording of this reply fail instead of adding one.
         await messageModel.create(
           [
             {
               conversationId,
               parts: [{text: streamed, type: "text"}],
+              requestId: replyKey,
               role: "assistant",
               seq: conversation.seq,
               turnTaskId,
@@ -208,15 +273,24 @@ export const finalizeInterruptedTurn = async ({
         await GptHistory.updateOne({_id: historyId}, {$push: {prompts: {$each: push}}}, {session});
       }
     });
+  } catch (error: unknown) {
+    // Another call recorded the reply between this call's read and its write: grow that one.
+    if (isRetry || !isDuplicateKey(error)) {
+      throw error;
+    }
+    await finalizeInterruptedTurn({conversationId, historyId, isRetry: true, turnTaskId});
   } finally {
     await session.endSession();
   }
 };
 
+/** How an abort of one task went: it stopped, it had already ended, or it outlasted the wait. */
+type AbortOutcome = "ended" | "stopped" | "timeout";
+
 /**
  * Aborts one task, tolerating one that ended on its own. When the abort does not return within
- * `waitMs` (a task whose runner does not stop), it goes on: the task is marked aborted by the
- * request itself and the caller does not wait for the runner.
+ * `waitMs` (a task whose runner does not stop, or whose abort handler does not return), it reports
+ * `timeout` and goes on; the abort keeps running and a later failure of it is only logged.
  */
 const abortTask = async ({
   harness,
@@ -230,17 +304,17 @@ const abortTask = async ({
   taskId: string;
   userId?: mongoose.Types.ObjectId;
   waitMs: Duration;
-}): Promise<boolean> => {
+}): Promise<AbortOutcome> => {
   const aborting = harness
     .abort(taskId, {reason, userId})
-    .then(() => true)
-    .catch((error: unknown) => {
+    .then((): AbortOutcome => "stopped")
+    .catch((error: unknown): AbortOutcome => {
       const code = isAPIError(error) ? error.code : undefined;
       if (
         code === HARNESS_ERRORS.taskTerminal.code ||
         code === HARNESS_ERRORS.commitConflict.code
       ) {
-        return false;
+        return "ended";
       }
       throw error;
     });
@@ -259,7 +333,7 @@ const abortTask = async ({
       `Abort of task ${taskId} failed: ${error instanceof Error ? error.message : error}`
     );
   });
-  return true;
+  return "timeout";
 };
 
 export interface InterruptResult {
@@ -302,15 +376,23 @@ export const interruptConversation = async ({
   const active = activeId ? await taskModel.findById(activeId).select({status: 1}).lean() : null;
   let isForegroundAborted = false;
   if (activeId && active && !HARNESS_TERMINAL_STATUSES.has(active.status)) {
-    isForegroundAborted = await abortTask({
+    const outcome = await abortTask({
       harness,
       reason,
       taskId: activeId,
       userId,
       waitMs: wait,
     });
+    isForegroundAborted = outcome !== "ended";
     if (isForegroundAborted) {
       await finalizeInterruptedTurn({conversationId, historyId, turnTaskId: activeId});
+    }
+    // The abort outlasted the wait: the turn ends aborted now, after its partial reply is
+    // recorded, and frees the conversation, so the prompt that stopped it runs next instead of
+    // queueing behind it. The abort keeps running; when its handler records more of the reply,
+    // it updates the same interrupted row.
+    if (outcome === "timeout") {
+      await harness.forceAbort(activeId, {reason, userId});
     }
   }
   let background = 0;
@@ -325,7 +407,14 @@ export const interruptConversation = async ({
       .select({_id: 1})
       .lean();
     for (const task of owned) {
-      if (await abortTask({harness, reason, taskId: String(task._id), userId, waitMs: wait})) {
+      const outcome = await abortTask({
+        harness,
+        reason,
+        taskId: String(task._id),
+        userId,
+        waitMs: wait,
+      });
+      if (outcome !== "ended") {
         background += 1;
       }
     }

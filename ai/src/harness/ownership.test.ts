@@ -867,6 +867,75 @@ describe("Harness ownership tree", () => {
       expect(await SpanModel.countDocuments({name: "abort"})).toBe(0);
     });
 
+    it("forceAbort ends a task whose child's abort handler does not return, and the abort then commits nothing", async () => {
+      const childHandler = {release: () => {}};
+      const childGate = new Promise<void>((resolve) => {
+        childHandler.release = resolve;
+      });
+      const stuckChild = defineTask<unknown, unknown, unknown>({
+        abort: async () => {
+          await childGate;
+        },
+        initial: () => ({phase: "work"}),
+        name: "test.stuckChild",
+        phases: {work: {run: async (_task, rt) => rt.waitFor("never")}},
+        version: 1,
+      });
+      let parentHandlerRuns = 0;
+      const parent = defineTask<unknown, unknown, unknown>({
+        abort: async () => {
+          parentHandlerRuns += 1;
+        },
+        initial: () => ({phase: "fanOut"}),
+        name: "test.forcedParent",
+        phases: {
+          fanOut: {
+            run: async (_task, rt) => {
+              await rt.waitForTasks([await rt.createTask(stuckChild, {})]);
+            },
+          },
+        },
+        version: 1,
+      });
+      const harness = await openHarness([asAny(parent), asAny(stuckChild)]);
+      await harness.start();
+      const created = await harness.createTask(parent, {});
+      await waitUntil(async () => (await findTask(created._id)).status === "waiting", "waiting");
+
+      await expect(harness.forceAbort(created._id, {reason: " "})).rejects.toThrow(
+        harnessErrorMatching("invalidRequest", "forceAbort requires a reason")
+      );
+      await expect(harness.forceAbort(created._id, {reason: "early"})).rejects.toThrow(
+        harnessErrorMatching("invalidRequest", "has no abort in flight")
+      );
+      const aborting = harness.abort(created._id, {reason: "Visit cancelled"});
+      await waitUntil(
+        async () => (await findTask(created._id)).abortRequested !== undefined,
+        "abort requested"
+      );
+      await pause(100);
+
+      const forced = await harness.forceAbort(created._id, {reason: "Visit cancelled"});
+      expect(forced?.status).toBe("aborted");
+      const span = await SpanModel.findExactlyOne({name: "abort", traceId: created.traceId});
+      expect(span.output).toMatchObject({forced: true, reason: "Visit cancelled"});
+      childHandler.release();
+      const settled = await aborting;
+
+      expect(settled.status).toBe("aborted");
+      expect(parentHandlerRuns).toBe(0);
+      expect(
+        await SpanModel.countDocuments({
+          name: "abort",
+          "output.forced": true,
+          traceId: created.traceId,
+        })
+      ).toBe(1);
+      // A task that already ended is returned as it is.
+      expect((await harness.forceAbort(created._id, {reason: "again"}))?.status).toBe("aborted");
+      expect(await harness.forceAbort(new mongoose.Types.ObjectId(), {reason: "gone"})).toBeNull();
+    });
+
     it("records an unregistered version's abort as handler-less", async () => {
       const v1 = completesWith("test.versioned", 1);
       const writer = await openHarness([v1]);

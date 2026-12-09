@@ -571,8 +571,13 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   row with its partial text, and also added to the conversation so the new turn's model
   request contains it. Each tool call the turn left unanswered gets a
   `{cancelled: true, reason: "interrupted"}` result. The stopped stream ends `{interrupted: true}`,
-  `{done}`. A turn that does not stop within `interruptWaitMs` (default 10 s) is marked
-  interrupted anyway and the new prompt goes on.
+  `{done}`. A turn whose abort does not return within `interruptWaitMs` (default 10 s), because
+  its runner has not stopped yet or an abort handler is still running, is ended at that deadline:
+  the reply it streamed so far is saved as its `interrupted` row, the turn task is committed
+  `aborted` (`harness.forceAbort`), and the conversation is freed, so the new prompt starts at
+  once instead of queueing behind the old turn. When the abort's own handler later reads more of
+  the stopped reply, it updates that same row and conversation message; the reply is never
+  recorded twice. The new turn's model request contains the text saved at the deadline.
 - A prompt without `interrupt` while a turn runs queues on the conversation (`whenBusy: "queue"`)
   and its stream attaches to its own turn when that turn starts. A prompt with attachments
   cannot queue and answers `409` instead; a queued prompt also carries no prompt-registry

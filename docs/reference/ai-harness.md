@@ -1073,6 +1073,23 @@ Rules:
   check `rt.signal` before acting.
 - Throws `harness-invalid-request` (`abort requires a reason`) for a blank reason and
   `harness-task-terminal` (`Task <id> is already <status>`) for a terminal task.
+
+### forceAbort
+
+```typescript
+await harness.forceAbort(taskId, {reason: "Send now", userId});
+```
+
+Ends a task whose `abort` has not returned, because its own or a descendant's abort handler is
+still running. The task commits `aborted` at once with an `abort` span whose `output` carries
+`forced: true`, and its owner is settled: a turn's conversation is freed and its next queued turn
+starts. For an agent turn, tool calls with no result are marked aborted first, as the turn's
+abort handler does; the host's turn abort handlers (`addTurnAbortHandler`) are not run, so record
+what the stopped turn left before calling it. The abort still in flight then finds the task
+terminal: a handler that had not started does not run, and one that is running finishes but its
+commit is a no-op. Returns the task, unchanged when it had already ended, or `null` when there is
+no such task. Throws `harness-invalid-request` for a blank reason or a task whose abort was never
+requested.
 - If the process dies mid-abort, the remaining tasks keep `abortRequested` and are never
   claimed. Call `abort` again to finish (after a handler claim lapses, within one minute).
   `resolveInterrupted` rejects `retry` for such a task; use `abort`.

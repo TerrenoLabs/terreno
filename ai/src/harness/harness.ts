@@ -35,7 +35,8 @@ import {
   HARNESS_TERMINAL_STATUSES,
 } from "../types/harness";
 import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
-import {type AgentTasks, createAgentTasks} from "./agentLoop";
+import {type AgentTasks, createAgentTasks, markUnansweredToolCallsAborted} from "./agentLoop";
+import {AGENT_TURN_TASK_NAME} from "./agentTaskNames";
 import {
   type ApprovalRegistry,
   decideApprovalRecords,
@@ -74,6 +75,7 @@ import {registerHarnessOwner} from "./models/harnessOwner";
 import {registerHarnessTask} from "./models/harnessTask";
 import {
   abortTaskTree,
+  forceAbortTop,
   type HarnessEngine,
   settleTaskOwner,
   sweepQueuedConversations,
@@ -622,6 +624,42 @@ export class Harness {
       engine: this.engine,
       reason: options.reason,
       top: task,
+      userId: options.userId === undefined ? undefined : String(options.userId),
+    });
+  }
+
+  /**
+   * End a task whose `abort` has not returned (a task or a descendant whose abort handler does
+   * not finish): commit it `aborted` now and free its conversation, so a queued turn can start.
+   * Only for a task whose abort was requested. An agent turn's unanswered tool calls are marked
+   * aborted first, as its abort handler does; the host's turn abort handlers are not run here, so
+   * record what the stopped turn left before calling this. The abort still in flight finds the
+   * task terminal and commits nothing. Returns the task; one that already ended is returned as
+   * it is.
+   */
+  async forceAbort(
+    taskId: mongoose.Types.ObjectId | string,
+    options: HarnessAbortOptions
+  ): Promise<HarnessTaskDocument | null> {
+    if (typeof options?.reason !== "string" || !options.reason.trim()) {
+      throw harnessError({detail: "forceAbort requires a reason", kind: "invalidRequest"});
+    }
+    return forceAbortTop({
+      beforeCommit: async (task) => {
+        const conversationId = (task.input as {conversationId?: unknown} | undefined)
+          ?.conversationId;
+        if (task.name !== AGENT_TURN_TASK_NAME || typeof conversationId !== "string") {
+          return;
+        }
+        await markUnansweredToolCallsAborted({
+          conversationId,
+          models: this.models,
+          turnTaskId: String(task._id),
+        });
+      },
+      engine: this.engine,
+      reason: options.reason,
+      taskId,
       userId: options.userId === undefined ? undefined : String(options.userId),
     });
   }

@@ -1468,7 +1468,12 @@ fall back to server credentials when `requiresApiKey` is set. Deleting the histo
 (`DELETE /gpt/histories/:id`) forgets the chat's key and every key its requests brought. The key never reaches durable
 data through an error either: wherever a resolver or provider failure is recorded (each attempt
 on the LLM span, the failed turn's outcome, the finalizer warning log), the key's text is
-replaced with `[redacted api key]`.
+replaced with `[redacted api key]`. The `/gpt` routes do the same on every other error path of
+a keyed request, on both engines: a `createModelFn` that throws, a failing title or block-repair
+call (its log line and `AIRequest.error`), a `generate_image` call whose model factory throws,
+and the route's own error log, JSON error body and SSE `{error}` frame. The model `createModelFn`
+returns is wrapped so every error it raises, thrown or sent as a stream error part, is redacted
+before AIService logs or stores it.
 
 ### Turn finalizers
 

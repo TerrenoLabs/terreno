@@ -1,0 +1,165 @@
+import {describe, expect, it} from "bun:test";
+import {APICallError, type LanguageModel} from "ai";
+
+import {createKeyedModel, redactCredential} from "./keyedModel";
+
+const KEY = "sk-test-secret";
+
+const providerError = (): APICallError =>
+  new APICallError({
+    cause: new Error(`inner ${KEY}`),
+    message: `Provider rejected ${KEY}`,
+    requestBodyValues: {headers: {authorization: `Bearer ${KEY}`}},
+    responseBody: `{"error": "bad key ${KEY}"}`,
+    url: `https://provider.invalid/v1?key=${KEY}`,
+  });
+
+const describeError = (error: unknown): string => {
+  const typed = error as Error & Record<string, unknown>;
+  return JSON.stringify({
+    ...typed,
+    cause: (typed.cause as Error | undefined)?.message,
+    message: typed.message,
+    stack: typed.stack,
+  });
+};
+
+describe("redactCredential", () => {
+  it("removes the key from an error's message, stack, fields and cause", () => {
+    const error = redactCredential(providerError(), KEY);
+
+    expect(describeError(error)).not.toContain(KEY);
+    expect(error.message).toContain("Provider rejected");
+    expect(error.url).toContain("provider.invalid");
+  });
+
+  it("removes every key it is given and ignores missing ones", () => {
+    const text = redactCredential(`a ${KEY} b other-key`, [KEY, undefined, "other-key", ""]);
+
+    expect(text).not.toContain(KEY);
+    expect(text).not.toContain("other-key");
+  });
+
+  it("leaves values without the key, and non-objects, alone", () => {
+    expect(redactCredential(42, KEY)).toBe(42);
+    expect(redactCredential(undefined, KEY)).toBeUndefined();
+    expect(redactCredential("plain", undefined)).toBe("plain");
+  });
+
+  it("walks arrays and survives cycles and frozen objects", () => {
+    const cyclic: Record<string, unknown> = {text: KEY};
+    cyclic.self = cyclic;
+    const value = {cyclic, frozen: Object.freeze({text: KEY}), list: [KEY, {nested: KEY}]};
+
+    redactCredential(value, KEY);
+
+    expect(value.list[0]).not.toContain(KEY);
+    expect(JSON.stringify((value.list[1] as {nested: string}).nested)).not.toContain(KEY);
+    expect(cyclic.text).not.toContain(KEY);
+    // A frozen object cannot be changed; it is left as it is.
+    expect(value.frozen.text).toBe(KEY);
+  });
+});
+
+describe("createKeyedModel", () => {
+  const baseModel = (overrides: Record<string, unknown>): LanguageModel =>
+    ({
+      doGenerate: async () => {
+        throw providerError();
+      },
+      doStream: async () => {
+        throw providerError();
+      },
+      modelId: "keyed-model",
+      provider: "mock",
+      specificationVersion: "v2",
+      supportedUrls: {},
+      ...overrides,
+    }) as unknown as LanguageModel;
+
+  const asObject = (model: LanguageModel) => model as Exclude<LanguageModel, string>;
+
+  it("redacts a factory that throws", () => {
+    expect(() =>
+      createKeyedModel({
+        apiKey: KEY,
+        createModelFn: (apiKey) => {
+          throw new Error(`no model for ${apiKey}`);
+        },
+      })
+    ).toThrow("no model for [redacted api key]");
+  });
+
+  it("returns a gateway model id as it is", () => {
+    expect(createKeyedModel({apiKey: KEY, createModelFn: () => "openai/gpt-5"})).toBe(
+      "openai/gpt-5"
+    );
+  });
+
+  it("passes the key and model id to the factory and keeps the model's fields", () => {
+    const calls: Array<[string, string | undefined]> = [];
+    const model = asObject(
+      createKeyedModel({
+        apiKey: KEY,
+        createModelFn: (apiKey, modelId) => {
+          calls.push([apiKey, modelId]);
+          return baseModel({});
+        },
+        modelId: "chosen",
+      })
+    );
+
+    expect(calls).toEqual([[KEY, "chosen"]]);
+    expect(model.modelId).toBe("keyed-model");
+    expect(model.provider).toBe("mock");
+  });
+
+  it("redacts errors thrown by doGenerate and doStream", async () => {
+    const model = asObject(createKeyedModel({apiKey: KEY, createModelFn: () => baseModel({})}));
+
+    const generateError = await (model.doGenerate({prompt: []} as never) as Promise<unknown>).catch(
+      (error: unknown) => error
+    );
+    const streamError = await (model.doStream({prompt: []} as never) as Promise<unknown>).catch(
+      (error: unknown) => error
+    );
+
+    expect(describeError(generateError)).not.toContain(KEY);
+    expect(describeError(streamError)).not.toContain(KEY);
+  });
+
+  it("redacts an error part inside a stream and passes other parts through", async () => {
+    const model = asObject(
+      createKeyedModel({
+        apiKey: KEY,
+        createModelFn: () =>
+          baseModel({
+            doGenerate: async () => ({text: "ok"}),
+            doStream: async () => ({
+              stream: new ReadableStream({
+                start: (controller): void => {
+                  controller.enqueue({delta: "hi", id: "1", type: "text-delta"});
+                  controller.enqueue({error: providerError(), type: "error"});
+                  controller.close();
+                },
+              }),
+            }),
+          }),
+      })
+    );
+
+    expect(await (model.doGenerate({prompt: []} as never) as Promise<unknown>)).toEqual({
+      text: "ok",
+    });
+    const {stream} = (await model.doStream({prompt: []} as never)) as {
+      stream: ReadableStream<{error?: unknown; type: string}>;
+    };
+    const parts: Array<{error?: unknown; type: string}> = [];
+    for await (const part of stream as unknown as AsyncIterable<{error?: unknown; type: string}>) {
+      parts.push(part);
+    }
+
+    expect(parts.map((part) => part.type)).toEqual(["text-delta", "error"]);
+    expect(describeError(parts[1]?.error)).not.toContain(KEY);
+  });
+});

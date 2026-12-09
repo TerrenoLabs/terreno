@@ -34,6 +34,7 @@ import {
 } from "../service/harnessChat";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
 import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
+import {redactCredential} from "../service/keyedModel";
 import {isTurnRunning} from "../service/turnInterrupts";
 import type {GptHistoryDocument, GptRouteOptions} from "../types";
 import {addGptActionRoutes} from "./gptActions";
@@ -331,8 +332,10 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           await runChatTurn({body: req.body ?? {}, options, req, sink});
         }
         res.end();
-      } catch (error) {
-        // Catch-all for errors thrown before or after SSE streaming
+      } catch (caught) {
+        // Catch-all for errors thrown before or after SSE streaming. A caller's key never
+        // reaches the log or the response.
+        const error = redactCredential(caught, req.header("x-ai-api-key"));
         const message = error instanceof Error ? error.message : String(error);
         const status = isAPIError(error) ? error.status : 500;
         const stack = error instanceof Error ? error.stack : undefined;

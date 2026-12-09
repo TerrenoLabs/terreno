@@ -1,5 +1,14 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
-import {SyncApp, TerrenoApp} from "@terreno/api";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
+import {logger, SyncApp, TerrenoApp} from "@terreno/api";
 import {APICallError, jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
@@ -150,12 +159,15 @@ const openProcess = async ({
 
 /** An app whose route also has server credentials (`aiService`), which a keyed chat must never use. */
 const buildApp = ({
+  createModelFn,
   harness,
   imageGeneration,
   model,
   routeOptions = {conversationCredentials: createConversationCredentials()},
   tools,
 }: {
+  /** The route's per-request model factory; defaults to one returning `model`. */
+  createModelFn?: GptRouteOptions["createModelFn"];
   harness: Harness;
   imageGeneration?: GptRouteOptions["imageGeneration"];
   model: ScriptedModel;
@@ -168,7 +180,7 @@ const buildApp = ({
       const chat = {
         aiService: new AIService({model: model as unknown as LanguageModel}),
         ...routeOptions,
-        createModelFn: () => model as unknown as LanguageModel,
+        createModelFn: createModelFn ?? (() => model as unknown as LanguageModel),
         harness,
         openApiOptions: options,
         ...(tools ? {tools} : {}),
@@ -522,6 +534,142 @@ describe("per-request API keys on the durable engine", () => {
     const stored = await storedText();
     expect(stored).toContain("Provider rejected key");
     expect(stored).not.toContain(KEY_ONE);
+  });
+
+  /** Every argument the logger was called with, as one string. */
+  const spyLogs = (): {restore: () => void; text: () => string} => {
+    const spies = (["error", "warn", "info", "debug"] as const).map((level) =>
+      spyOn(logger, level)
+    );
+    return {
+      restore: () => {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      },
+      text: () =>
+        spies
+          .flatMap((spy) => spy.mock.calls)
+          .map((args) =>
+            JSON.stringify(args, (_key, value) =>
+              value instanceof Error ? {message: value.message, stack: value.stack} : value
+            )
+          )
+          .join("\n"),
+    };
+  };
+
+  it("keeps the key out of logs and the JSON error when the model factory throws", async () => {
+    const model = createScriptedModel({steps: [textStep("Hi.")]});
+    const process = await openProcess({model, ownerId: "keys-redact-factory"});
+    const agent = await authAsUser(
+      buildApp({
+        createModelFn: (apiKey) => {
+          throw new Error(`Factory rejected key ${apiKey}`);
+        },
+        harness: process.harness,
+        model,
+      }),
+      "notAdmin"
+    );
+    const logs = spyLogs();
+    try {
+      const res = await agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "hi"});
+
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(res.body)).toContain("Factory rejected key");
+      expect(JSON.stringify(res.body)).not.toContain(KEY_ONE);
+      expect(logs.text()).toContain("Factory rejected key");
+      expect(logs.text()).not.toContain(KEY_ONE);
+      expect(await storedText()).not.toContain(KEY_ONE);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  it("keeps the key out of logs and request records when a follow-up call fails", async () => {
+    const model = createScriptedModel({steps: [textStep("not: [a valid document")]});
+    const failing = createScriptedModel({steps: []});
+    failing.doGenerate.mockImplementation((async () => {
+      throw providerError({isRetryable: false, statusCode: 401});
+    }) as never);
+    const process = await openProcess({model, ownerId: "keys-redact-follow-up"});
+    const agent = await authAsUser(
+      buildApp({
+        createModelFn: () => failing as unknown as LanguageModel,
+        harness: process.harness,
+        model,
+        routeOptions: {
+          conversationCredentials: createConversationCredentials(),
+          uiBlocks: {repair: true},
+        },
+      }),
+      "notAdmin"
+    );
+    const logs = spyLogs();
+    try {
+      const frames = await read(
+        agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "hi"})
+      );
+
+      expect(frames.at(-1)?.data.done).toBe(true);
+      expect(failing.doGenerate).toHaveBeenCalled();
+      const stored = await storedText();
+      // Title generation's failure is recorded, without the key.
+      expect(stored).toContain("Provider rejected key");
+      expect(stored).not.toContain(KEY_ONE);
+      expect(logs.text()).toContain("Block document repair failed");
+      expect(logs.text()).not.toContain(KEY_ONE);
+      expect(JSON.stringify(frames)).not.toContain(KEY_ONE);
+    } finally {
+      logs.restore();
+    }
+  });
+
+  it("keeps the key out of a generate_image call whose model factory throws", async () => {
+    let builds = 0;
+    const imageGeneration: GptRouteOptions["imageGeneration"] = {
+      model: ({apiKey}) => {
+        builds += 1;
+        // The first build only offers the tool; the call's own build fails.
+        if (builds > 1) {
+          throw new Error(`Image factory rejected key ${apiKey}`);
+        }
+        return createImageOnlyModel() as unknown as LanguageModel;
+      },
+      modelId: "gemini-3-pro-image",
+    };
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({
+          input: {prompt: "a cat"},
+          toolCallId: "call_image",
+          toolName: "generate_image",
+        }),
+        textStep("No cat."),
+      ],
+    });
+    const process = await openProcess({model, ownerId: "keys-redact-image"});
+    const agent = await authAsUser(
+      buildApp({harness: process.harness, imageGeneration, model}),
+      "notAdmin"
+    );
+    const logs = spyLogs();
+    try {
+      const frames = await read(
+        agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "a cat"})
+      );
+
+      expect(frames.at(-1)?.data.done).toBe(true);
+      expect(builds).toBeGreaterThan(1);
+      const stored = await storedText();
+      expect(stored).toContain("Image factory rejected key");
+      expect(stored).not.toContain(KEY_ONE);
+      expect(logs.text()).not.toContain(KEY_ONE);
+      expect(JSON.stringify(frames)).not.toContain(KEY_ONE);
+    } finally {
+      logs.restore();
+    }
   });
 
   it("forgets a deleted chat's key and the keys its requests brought", async () => {

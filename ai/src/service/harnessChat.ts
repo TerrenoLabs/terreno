@@ -87,6 +87,7 @@ import {
   type TurnFrameState,
   turnTaskIdOfEvent,
 } from "./harnessTurnFrames";
+import {createKeyedModel, redactCredential} from "./keyedModel";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 
@@ -782,7 +783,9 @@ const followUpAiService = ({
   const modelId = conversation.agent?.model?.modelId;
   if (conversation.requiresApiKey) {
     return apiKey && options.createModelFn
-      ? new AIService({model: options.createModelFn(apiKey, modelId)})
+      ? new AIService({
+          model: createKeyedModel({apiKey, createModelFn: options.createModelFn, modelId}),
+        })
       : undefined;
   }
   const serverModel = modelId ? options.createServerModelFn?.(modelId) : undefined;
@@ -1188,7 +1191,8 @@ export const runHarnessChatTurn = async (args: HarnessChatTurnArgs): Promise<voi
     if (!claim.isAccepted) {
       await claim.release?.();
     }
-    throw error;
+    // The route logs and returns what it catches, so no caller key may be in it.
+    throw redactCredential(error, [args.req.header("x-ai-api-key"), claim.heldApiKey]);
   }
 };
 
@@ -1203,6 +1207,8 @@ interface HarnessChatTurnArgs {
 
 /** The request's claim on its `x-request-id`, and whether its turn was accepted (started or queued). */
 interface ClaimState {
+  /** The key an earlier request of the chat left in this process, once it is looked up. */
+  heldApiKey?: string;
   isAccepted: boolean;
   release?: () => Promise<void>;
 }
@@ -1224,6 +1230,7 @@ const runClaimedChatTurn = async ({
   const held = apiKey
     ? {hasConversation: false}
     : await heldApiKey({body, credentials, options, userId});
+  claim.heldApiKey = held.apiKey;
   const aiService = resolveAiService(req, options, body.model as string | undefined, held.apiKey);
   if (!aiService) {
     sink.open();

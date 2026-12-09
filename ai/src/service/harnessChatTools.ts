@@ -26,6 +26,7 @@ import {
   withoutStoredImage,
   withStoredImage,
 } from "./generateImageTool";
+import {redactCredential} from "./keyedModel";
 import {resolveTurnSkills} from "./skills";
 import {storeToolFileData, withoutStoredFile} from "./toolFiles";
 
@@ -319,7 +320,12 @@ const generateImageHarnessTool = async ({
       onImage: ({gcsKey, mimeType, url}) => onImage({...(gcsKey ? {gcsKey} : {}), mimeType, url}),
       userId,
     });
-  const offered = build({apiKey: heldKey, onImage: () => {}, turnTaskId: undefined});
+  let offered: Tool | undefined;
+  try {
+    offered = build({apiKey: heldKey, onImage: () => {}, turnTaskId: undefined});
+  } catch (error: unknown) {
+    throw redactCredential(error, heldKey);
+  }
   if (!offered) {
     return undefined;
   }
@@ -339,15 +345,20 @@ const generateImageHarnessTool = async ({
         return {error: HARNESS_API_KEY_MISSING_ERROR};
       }
       let stored: StoredGeneratedImage | undefined;
-      const run = build({
-        apiKey,
-        onImage: (image) => {
-          stored = image;
-        },
-        turnTaskId,
-      });
-      const result = await run?.execute?.(input, callOptions);
-      return stored ? withStoredImage(result, stored) : result;
+      try {
+        const run = build({
+          apiKey,
+          onImage: (image) => {
+            stored = image;
+          },
+          turnTaskId,
+        });
+        const result = await run?.execute?.(input, callOptions);
+        return stored ? withStoredImage(result, stored) : result;
+      } catch (error: unknown) {
+        // The tool task records what it throws, so the turn's key must not be in it.
+        throw redactCredential(error, apiKey);
+      }
     },
   } as Tool<unknown, unknown>);
   const [converted] = toHarnessTools({[GENERATE_IMAGE_TOOL_NAME]: recording as Tool});

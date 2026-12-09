@@ -69,6 +69,7 @@ import {
   isImageOutputModel,
 } from "./generateImageTool";
 import type {GptChatViewState} from "./gptViewState";
+import {createKeyedModel} from "./keyedModel";
 import {
   COMPACT_SURFACE_SYSTEM_PROMPT,
   TITLE_GENERATION_PROMPT,
@@ -370,7 +371,13 @@ export const resolveAiService = (
 ): AIService | undefined => {
   const perRequestKey = (req.headers["x-ai-api-key"] as string | undefined) || storedApiKey;
   if (perRequestKey && options.createModelFn) {
-    return new AIService({model: options.createModelFn(perRequestKey, modelId)});
+    return new AIService({
+      model: createKeyedModel({
+        apiKey: perRequestKey,
+        createModelFn: options.createModelFn,
+        modelId,
+      }),
+    });
   }
   if (modelId && options.createServerModelFn) {
     const serverModel = options.createServerModelFn(modelId);
@@ -394,7 +401,11 @@ export const generateTitle = async (
     if (options.titleModelId) {
       if (options.createModelFn && perRequestApiKey) {
         titleService = new AIService({
-          model: options.createModelFn(perRequestApiKey, options.titleModelId),
+          model: createKeyedModel({
+            apiKey: perRequestApiKey,
+            createModelFn: options.createModelFn,
+            modelId: options.titleModelId,
+          }),
         });
       } else if (options.createServerModelFn) {
         const titleModel = options.createServerModelFn(options.titleModelId);

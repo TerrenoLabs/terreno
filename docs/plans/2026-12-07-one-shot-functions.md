@@ -834,7 +834,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Delta (Q16, Q17): no dependency on offline-sdk T6. `postSteps` regenerate the SDK online with `bun run sdk && bun run sync-sdk` against the running dev backend (`terreno dev`). When no backend answers on the OpenAPI URL, the command writes the files, prints both commands to run next, and exits 0. Added case: no backend → stdout names both commands. This task edits `cli/src/help.ts` itself, because offline-sdk T6 does not land first.
   - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
 
-- [ ] **T31** — Make `generate model`, `route` and `screen` emit the new templates (generator IP T6)
+- [x] **T31** — Make `generate model`, `route` and `screen` emit the new templates (generator IP T6)
   - Depends on: T27, T29
   - Files: mcp-server/src/tools.ts, mcp-server/src/__tests__/tools.test.ts, cli/src/generate.test.ts, docs/reference/mcp-server.md, changelog/unreleased/generators-current-templates.md
   - Spec: `docs/plans/2026-11-13-resource-generator.md` task T6. Its Criteria, Seam, Interface,

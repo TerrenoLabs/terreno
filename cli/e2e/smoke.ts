@@ -104,7 +104,7 @@ const checkGenerateModel = async (cwd: string): Promise<void> => {
   if (!exports.includes(MODEL_NAME)) {
     throw new Error(`generated model exports [${exports.join(", ")}], expected ${MODEL_NAME}`);
   }
-  if (!/title:\s*\{\s*type:\s*String,\s*required:\s*true/.test(source)) {
+  if (!/title:\s*\{[^}]*required:\s*true,\s*type:\s*String/.test(source)) {
     throw new Error(`generated model has no required String title field:\n${source}`);
   }
   console.info(`✅ terreno generate model writes ${MODEL_NAME} with a required title field`);

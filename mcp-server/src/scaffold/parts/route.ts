@@ -30,9 +30,29 @@ const hasAdminBackend = ({backendDir, read}: PlanContext["project"]): boolean =>
   }
 };
 
-const routeFile = ({camelName, resource, spec}: PlanContext, withAdmin: boolean): string => {
+/** How a lone `generate route` differs from the full resource plan. */
+export interface RouteTemplateOptions {
+  /** Owner filter and preCreate; default true */
+  owner?: boolean;
+  /** Per-method permission expressions, e.g. "Permissions.IsAdmin" */
+  permissions?: Partial<Record<"create" | "delete" | "list" | "read" | "update", string>>;
+  queryFields?: string[];
+  sort?: string;
+  /** Add the sync scope; default follows the spec's skip list */
+  synced?: boolean;
+}
+
+export const routeFile = (
+  {camelName, resource, spec}: Pick<PlanContext, "camelName" | "resource" | "spec">,
+  withAdmin: boolean,
+  options: RouteTemplateOptions = {}
+): string => {
   const name = resource.name;
-  const isSynced = !spec.skip?.includes("sync");
+  const isSynced = options.synced ?? !spec.skip?.includes("sync");
+  const isOwned = options.owner ?? true;
+  const perm = (method: "create" | "delete" | "list" | "read" | "update", owned: boolean) =>
+    options.permissions?.[method] ??
+    (owned ? "Permissions.IsOwner" : "Permissions.IsAuthenticated");
   const adminImport = withAdmin ? 'import {adminOwnedBy} from "@terreno/admin-backend";\n' : "";
   const listFields = [...spec.fields.slice(0, 3).map((field) => field.name), "ownerId", "created"];
   const syncBlock = isSynced ? '  sync: {scope: {type: "owner", field: "ownerId"}},\n' : "";
@@ -45,26 +65,37 @@ const routeFile = ({camelName, resource, spec}: PlanContext, withAdmin: boolean)
   },
 `
     : "";
-  const queryFields = spec.fields.map((field) => JSON.stringify(field.name)).join(", ");
-  return `// Who can see what: signed-in users see only their own rows. Users with
+  const queryFields = (options.queryFields ?? spec.fields.map((field) => field.name))
+    .map((field) => JSON.stringify(field))
+    .join(", ");
+  const header = isOwned
+    ? `// Who can see what: signed-in users see only their own rows. Users with
 // admin: true can read and change every user's rows through this route and the admin panel
 // (Permissions.IsOwner passes admins). To tighten that, scope the admin panel with
 // adminAccess (see example-backend/src/api/todos.ts) or generate with --skip admin.
-${adminImport}import {modelRouter, OwnerQueryFilter, Permissions} from "@terreno/api";
+`
+    : "";
+  const apiNames = isOwned
+    ? "modelRouter, OwnerQueryFilter, Permissions"
+    : "modelRouter, Permissions";
+  const ownerLines = isOwned
+    ? `  preCreate: (body, ctx) => new ${name}({...body, ownerId: ctx.user?._id}),
+`
+    : "";
+  const ownerFilter = isOwned ? "  queryFilter: OwnerQueryFilter,\n" : "";
+  return `${header}${adminImport}import {${apiNames}} from "@terreno/api";
 import {${name}} from "../models/${camelName}";
 
 export const ${camelName}Router = modelRouter("${resource.routePath}", ${name}, {
 ${adminBlock}  permissions: {
-    create: [Permissions.IsAuthenticated],
-    delete: [Permissions.IsOwner],
-    list: [Permissions.IsAuthenticated],
-    read: [Permissions.IsOwner],
-    update: [Permissions.IsOwner],
+    create: [${perm("create", false)}],
+    delete: [${perm("delete", isOwned)}],
+    list: [${perm("list", false)}],
+    read: [${perm("read", isOwned)}],
+    update: [${perm("update", isOwned)}],
   },
-  preCreate: (body, ctx) => new ${name}({...body, ownerId: ctx.user?._id}),
-  queryFields: [${queryFields}],
-  queryFilter: OwnerQueryFilter,
-  sort: "-created",
+${ownerLines}  queryFields: [${queryFields}],
+${ownerFilter}  sort: ${JSON.stringify(options.sort ?? "-created")},
 ${syncBlock}});
 `;
 };

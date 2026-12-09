@@ -7,7 +7,19 @@ import {
   handleDemoCatalogToolCall,
 } from "./demoCatalog.js";
 import {askUpdateHelp, getUpdateNote, searchUpdateNotes} from "./help/updateNotes.js";
-import {toCollectionName} from "./scaffold/naming.js";
+import {toCamelName, toCollectionName, toResourceInfo} from "./scaffold/naming.js";
+import {
+  modelFile as renderModelFile,
+  typesFile as renderTypesFile,
+} from "./scaffold/parts/model.js";
+import {routeFile as renderRouteFile} from "./scaffold/parts/route.js";
+import {
+  detailScreen as renderDetailScreen,
+  formScreen as renderFormScreen,
+  listScreen as renderListScreen,
+  toNames as toScreenNames,
+} from "./scaffold/parts/screens.js";
+import type {ResourceField} from "./scaffold/types.js";
 import {getComponentDocsMarkdown, searchDocs} from "./search/docIndex.js";
 import {getUpgradeGuideMarkdown} from "./upgradeGuide.js";
 
@@ -425,76 +437,15 @@ export const generateModel = (args: {
   hasOwner?: boolean;
   softDelete?: boolean;
 }): string => {
-  const {name, fields, hasOwner, softDelete} = args;
-  const lowerName = name.toLowerCase();
-
-  const interfaceFields = fields
-    .map((f) => {
-      let tsType = "string";
-      if (f.type === "Number") tsType = "number";
-      else if (f.type === "Boolean") tsType = "boolean";
-      else if (f.type === "Date") tsType = "Date";
-      else if (f.type === "ObjectId") tsType = "mongoose.Types.ObjectId";
-      else if (f.type === "Array") tsType = "unknown[]";
-
-      return `  ${f.name}${f.required ? "" : "?"}: ${tsType};`;
-    })
-    .join("\n");
-
-  const schemaFields = fields
-    .map((f) => {
-      const props: string[] = [
-        `type: ${f.type === "ObjectId" ? "mongoose.Schema.Types.ObjectId" : f.type}`,
-      ];
-      if (f.required) props.push("required: true");
-      if (f.unique) props.push("unique: true");
-      if (f.ref) props.push(`ref: "${f.ref}"`);
-      if (f.default !== undefined) {
-        props.push(`default: ${f.default}`);
-      }
-      if (f.type === "String") props.push("trim: true");
-
-      return `    ${f.name}: { ${props.join(", ")} },`;
-    })
-    .join("\n");
-
-  const ownerField = hasOwner
-    ? `    ownerId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },\n`
-    : "";
-
-  const ownerInterface = hasOwner ? `  ownerId: mongoose.Types.ObjectId;\n` : "";
-
-  const plugins = softDelete ? `\n${lowerName}Schema.plugin(isDeletedPlugin);` : "";
-
-  return `import mongoose from "mongoose";
-import { addDefaultPlugins${softDelete ? ", isDeletedPlugin" : ""} } from "@terreno/api";
-
-interface ${name}Document extends mongoose.Document {
-${interfaceFields}
-${ownerInterface}  created: Date;
-  updated: Date;
-}
-
-interface ${name}Model extends mongoose.Model<${name}Document> {
-  // Add static methods here
-}
-
-const ${lowerName}Schema = new mongoose.Schema<${name}Document, ${name}Model>(
-  {
-${schemaFields}
-${ownerField}  },
-  {
-    strict: "throw",
-    toJSON: { virtuals: true },
-    toObject: { virtuals: true },
-  }
-);
-
-addDefaultPlugins(${lowerName}Schema);${plugins}
-
-export const ${name} = mongoose.model<${name}Document, ${name}Model>("${name}", ${lowerName}Schema);
-export type { ${name}Document, ${name}Model };
-`;
+  // softDelete is accepted and ignored: addDefaultPlugins already applies isDeletedPlugin.
+  const {name, fields, hasOwner} = args;
+  const spec = {fields: fields as ResourceField[], name};
+  const target = {camelName: toCamelName(name), resource: toResourceInfo(name), spec};
+  const options = {hasOwner: Boolean(hasOwner), synced: false};
+  return `// Create src/types/models/${target.camelName}Types.ts from the section at the bottom of this file.
+${renderModelFile(target, options)}
+// --- src/types/models/${target.camelName}Types.ts ---
+${renderTypesFile(target, options)}`;
 };
 
 export const generateRoute = (args: {
@@ -512,8 +463,6 @@ export const generateRoute = (args: {
   sort?: string;
 }): string => {
   const {modelName, routePath, permissions, queryFields, ownerFiltered, sort} = args;
-  const lowerName = modelName.toLowerCase();
-
   const permMap: Record<string, string> = {
     admin: "Permissions.IsAdmin",
     any: "Permissions.IsAny",
@@ -521,66 +470,26 @@ export const generateRoute = (args: {
     authOrReadOnly: "Permissions.IsAuthenticatedOrReadOnly",
     owner: "Permissions.IsOwner",
   };
-
-  const getPerm = (p?: string) => permMap[p ?? "authenticated"] ?? "Permissions.IsAuthenticated";
-
-  const permConfig = permissions
-    ? `
-      permissions: {
-        create: [${getPerm(permissions.create)}],
-        list: [${getPerm(permissions.list)}],
-        read: [${getPerm(permissions.read)}],
-        update: [${getPerm(permissions.update)}],
-        delete: [${getPerm(permissions.delete)}],
-      },
-      // Or use RBAC: access: { resource: "${lowerName}" }, with TerrenoApp accessControl`
-    : `
-      permissions: {
-        create: [Permissions.IsAuthenticated],
-        list: [Permissions.IsAuthenticated],
-        read: [Permissions.IsAuthenticated],
-        update: [Permissions.IsAuthenticated],
-        delete: [Permissions.IsAuthenticated],
-      },
-      // Or use RBAC: access: { resource: "${lowerName}" }, with TerrenoApp accessControl`;
-
-  const queryFieldsConfig = queryFields?.length
-    ? `\n      queryFields: ${JSON.stringify(queryFields)},`
-    : "";
-
-  const ownerConfig = ownerFiltered
-    ? `
-      queryFilter: OwnerQueryFilter,
-      preCreate: (body, req) => ({
-        ...body,
-        ownerId: (req.user as UserDocument)?._id,
-      }),`
-    : "";
-
-  const sortConfig = sort ? `\n      sort: "${sort}",` : "";
-
-  const imports = ownerFiltered
-    ? `import { modelRouter, Permissions, OwnerQueryFilter } from "@terreno/api";
-import { ${modelName}, ${modelName}Document } from "../models/${lowerName}";
-import { UserDocument } from "../models/user";`
-    : `import { modelRouter, Permissions } from "@terreno/api";
-import { ${modelName} } from "../models/${lowerName}";`;
-
-  return `import { Router } from "express";
-${imports}
-
-// Non-CRUD endpoints: use instanceActions (POST/GET /:id/actionName) or
-// collectionActions (POST/GET /actionName) on modelRouter options. See
-// docs/explanation/model-router-actions.md. Requires zod in the backend app.
-
-export const add${modelName}Routes = (router: Router) => {
-  router.use(
-    "${routePath}",
-    modelRouter(${modelName}, {${permConfig}${queryFieldsConfig}${ownerConfig}${sortConfig}
-    })
+  const methods = ["create", "delete", "list", "read", "update"] as const;
+  const permissionOverrides: Partial<Record<(typeof methods)[number], string>> = {};
+  for (const method of methods) {
+    const key = permissions?.[method];
+    if (key !== undefined) {
+      permissionOverrides[method] = permMap[key] ?? "Permissions.IsAuthenticated";
+    }
+  }
+  const resource = {...toResourceInfo(modelName), routePath};
+  return renderRouteFile(
+    {camelName: toCamelName(modelName), resource, spec: {fields: [], name: modelName}},
+    false,
+    {
+      owner: Boolean(ownerFiltered),
+      permissions: permissionOverrides,
+      queryFields: queryFields ?? [],
+      sort,
+      synced: false,
+    }
   );
-};
-`;
 };
 
 export {toCollectionName};
@@ -612,140 +521,27 @@ export default ${name}Screen;
 `;
   }
 
-  // Generated screens read and write a synced collection through @terreno/syncdb (local-first).
-  // Non-synced models use the generated request hooks in `@/store/apiSdk` instead.
-  const collection = args.collection ?? (modelName ? toCollectionName(modelName) : "");
-  const typeName = modelName ? `${modelName}Row` : "";
-  const rowInterface = modelName
-    ? `interface ${typeName} {
-  id: string;
-${(fields ?? []).map((f) => `  ${f}?: unknown;`).join("\n")}
-}
-`
-    : "";
-
-  if (type === "list" && modelName) {
-    return `import React from "react";
-import { useQuery, useSyncStatus } from "@terreno/syncdb/react";
-import { Box, Page, Spinner, Text } from "@terreno/ui";
-
-${rowInterface}
-const ${name}Screen: React.FC = () => {
-  // Local-first: rows come from the on-device store and update as sync deltas arrive.
-  const items = useQuery<${typeName}>("${collection}");
-  const {isSyncing} = useSyncStatus();
-
-  return (
-    <Page navigation={undefined} scroll title="${name}">
-      <Box padding={4} gap={2}>
-        {isSyncing && items.length === 0 ? <Spinner /> : null}
-        {items.map((item) => (
-          <Box key={item.id} padding={3} color="base" rounding="md">
-            <Text>{String(item.${fields?.[0] ?? "id"} ?? "")}</Text>
-          </Box>
-        ))}
-        {!isSyncing && items.length === 0 ? <Text>No ${collection} yet</Text> : null}
-      </Box>
-    </Page>
-  );
-};
-
-export default ${name}Screen;
-`;
-  }
-
-  if (type === "form" && modelName) {
-    const fieldStates = (fields ?? ["name"])
-      .map((f) => `  const [${f}, set${f.charAt(0).toUpperCase() + f.slice(1)}] = useState("");`)
-      .join("\n");
-
-    const fieldInputs = (fields ?? ["name"])
-      .map(
-        (f) => `        <TextField
-          title="${f.charAt(0).toUpperCase() + f.slice(1)}"
-          value={${f}}
-          onChange={set${f.charAt(0).toUpperCase() + f.slice(1)}}
-          errorText={errors.${f}}
-        />`
-      )
-      .join("\n");
-
-    const bodyFields = (fields ?? ["name"]).map((f) => `${f}`).join(", ");
-
-    return `import React, { useCallback, useState } from "react";
-import { useMutate } from "@terreno/syncdb/react";
-import { Box, Page, Button, TextField } from "@terreno/ui";
-
-interface FormErrors {
-  ${(fields ?? ["name"]).map((f) => `${f}?: string;`).join("\n  ")}
-}
-
-const ${name}Screen: React.FC = () => {
-${fieldStates}
-  const [errors, setErrors] = useState<FormErrors>({});
-  // Local-first write: applies optimistically and syncs through the durable outbox.
-  const {create} = useMutate("${collection}");
-
-  const handleSubmit = useCallback((): void => {
-    const newErrors: FormErrors = {};
-    ${(fields ?? ["name"]).map((f) => `if (!${f}.trim()) {\n      newErrors.${f} = "${f.charAt(0).toUpperCase() + f.slice(1)} is required";\n    }`).join("\n    ")}
-
-    if (Object.keys(newErrors).length > 0) {
-      setErrors(newErrors);
-      return;
+  if (modelName && (type === "list" || type === "detail" || type === "form")) {
+    const resource = toResourceInfo(modelName);
+    if (args.collection) {
+      resource.collection = args.collection;
+      resource.routePath = `/${args.collection}`;
     }
-
-    setErrors({});
-    create({data: { ${bodyFields} }});
-    // Success - navigate or show message. Server rejections surface through useConflicts().
-  }, [${bodyFields}, create]);
-
-  return (
-    <Page navigation={undefined} title="Create ${modelName}">
-      <Box padding={4} gap={3}>
-${fieldInputs}
-        <Button text="Create" onClick={handleSubmit} fullWidth />
-      </Box>
-    </Page>
-  );
-};
-
-export default ${name}Screen;
-`;
-  }
-
-  if (type === "detail" && modelName) {
-    return `import React from "react";
-import { useEntity } from "@terreno/syncdb/react";
-import { Box, Page, Text } from "@terreno/ui";
-import { useLocalSearchParams } from "expo-router";
-
-${rowInterface}
-const ${name}Screen: React.FC = () => {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: item, deleted } = useEntity<${typeName}>("${collection}", id ?? "");
-
-  if (!item || deleted) {
-    return (
-      <Page navigation={undefined} title="${name}">
-        <Box padding={4} alignItems="center" justifyContent="center">
-          <Text>Not found</Text>
-        </Box>
-      </Page>
-    );
-  }
-
-  return (
-    <Page navigation={undefined} scroll title="${name}">
-      <Box padding={4} gap={2}>
-        ${(fields ?? ["id"]).map((f) => `<Text>{String(item.${f} ?? "")}</Text>`).join("\n        ")}
-      </Box>
-    </Page>
-  );
-};
-
-export default ${name}Screen;
-`;
+    const screenFields: ResourceField[] = (fields?.length ? fields : ["name"]).map((field) => ({
+      name: field,
+      required: true,
+      type: "String",
+    }));
+    const context = {resource, spec: {fields: screenFields, name: modelName}};
+    const names = toScreenNames(context);
+    const body =
+      type === "list"
+        ? renderListScreen(names, screenFields[0])
+        : type === "form"
+          ? renderFormScreen(context, names)
+          : renderDetailScreen(context, names);
+    return `// Needs a synced collection "${resource.collection}". Create it with: terreno generate resource ${modelName}
+${body}`;
   }
 
   return `// Screen type "${type}" not fully supported, using empty template

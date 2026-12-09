@@ -21,7 +21,7 @@ const toPascal = (kebab: string): string =>
 const toTitle = (name: string): string =>
   name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/^./, (first) => first.toUpperCase());
 
-interface Names {
+export interface Names {
   /** notes */
   collection: string;
   /** Note */
@@ -36,7 +36,7 @@ interface Names {
   pluralWords: string;
 }
 
-const toNames = ({resource}: PlanContext): Names => {
+export const toNames = ({resource}: Pick<PlanContext, "resource">): Names => {
   const words = resource.collection.split("-");
   return {
     collection: resource.collection,
@@ -300,7 +300,7 @@ const deleteButton = (names: Names): string =>
     tag: "Button",
   });
 
-const listScreen = (names: Names, first: ResourceField): string => {
+export const listScreen = (names: Names, first: ResourceField): string => {
   const shown = first.required ? `item.${first.name}` : `item.${first.name} ?? ""`;
   const {collection, name, pluralPascal, pluralTitle, pluralWords} = names;
   const createButton = selfClosing({
@@ -375,7 +375,7 @@ export default ${pluralPascal}Screen;
 `;
 };
 
-const formScreen = (context: PlanContext, names: Names): string => {
+export const formScreen = (context: Pick<PlanContext, "spec">, names: Names): string => {
   const fields = context.spec.fields;
   const {name, testPrefix} = names;
   return `${uiImports(fields, ["Box", "Button", "Heading"])}
@@ -438,7 +438,7 @@ const detailValues = (fields: ResourceField[]): string => {
     .join("\n");
 };
 
-const detailScreen = (context: PlanContext, names: Names): string => {
+export const detailScreen = (context: Pick<PlanContext, "spec">, names: Names): string => {
   const fields = context.spec.fields;
   const {name, testPrefix} = names;
   const missingState = whenElement({

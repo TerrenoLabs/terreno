@@ -349,7 +349,7 @@ CLI: `terreno docs notes ask How do I migrate from RTK to syncdb --limit 3`
 
 ### terreno_generate_model
 
-Generate a Mongoose model with Terreno conventions (timestamps, soft delete, owner tracking, type definitions).
+Generate a Mongoose model with Terreno conventions, built from the same templates as `terreno generate resource`: plugins imported from `./modelPlugins`, `strict: "throw"`, a `description` on every field, and the types file appended under a `// --- src/types/models/<name>Types.ts ---` divider. `ownerId` is emitted only when `hasOwner` is true. The model is never synced (no String `_id`, no `syncPlugin`). `softDelete` is accepted and ignored because `addDefaultPlugins` already applies `isDeletedPlugin`.
 
 **Parameters:**
 
@@ -394,7 +394,7 @@ Generate a Mongoose model with Terreno conventions (timestamps, soft delete, own
 
 ### terreno_generate_route
 
-Generate modelRouter configuration with permissions and query options.
+Generate a `modelRouter("<routePath>", Model, {...})` registration (three-argument form) with permissions and query options. The owner filter and `preCreate` appear only when `ownerFiltered` is true. Sync and admin config are left out; use `terreno generate resource` for those.
 
 **Parameters:**
 
@@ -444,7 +444,7 @@ Generate modelRouter configuration with permissions and query options.
 
 ### terreno_generate_screen
 
-Generate React Native screen component with Terreno UI components.
+Generate React Native screen component with Terreno UI components. `list`, `detail` and `form` screens come from the same templates as `terreno generate resource` (generated `@/store/syncDbSdk` hooks) and start with a comment that the screen needs a synced collection, created with `terreno generate resource <Name>`. `empty` is unchanged.
 
 **Parameters:**
 

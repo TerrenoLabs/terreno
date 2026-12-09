@@ -2448,11 +2448,45 @@ describe("GPTChat message queue", () => {
     const utils = renderWithTheme(chat({currentHistoryId: undefined, isStreaming: true, onSubmit}));
     await send(utils, "a");
 
-    utils.rerender(chat({currentHistoryId: "h1", isStreaming: true, onSubmit}));
+    utils.rerender(chat({currentHistoryId: "h-new", isStreaming: true, onSubmit}));
     assert.isOk(utils.getByTestId("gpt-queue-item-0"));
-    utils.rerender(chat({currentHistoryId: "h1", isStreaming: false, onSubmit}));
+    utils.rerender(chat({currentHistoryId: "h-new", isStreaming: false, onSubmit}));
 
     assert.deepEqual(onSubmit.mock.calls, [["a"]]);
+  });
+
+  it("drops a new chat's queue when the user picks another chat in the sidebar", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const onSelectHistory = mock((_id: string) => {});
+    const props = {currentHistoryId: undefined, onSelectHistory, onSubmit};
+    const utils = renderWithTheme(chat({...props, isStreaming: true}));
+    await send(utils, "for the new chat");
+    assert.isOk(utils.getByTestId("gpt-queue"));
+
+    await press(utils.getByLabelText("Select chat: First chat"));
+
+    assert.deepEqual(onSelectHistory.mock.calls, [["h1"]]);
+    assert.isNull(utils.queryByTestId("gpt-queue"));
+    // The host opens the chat and reconnects to it, which toggles streaming.
+    utils.rerender(chat({...props, currentHistoryId: "h1", isStreaming: true}));
+    utils.rerender(chat({...props, currentHistoryId: "h1", isStreaming: false}));
+    assert.equal(onSubmit.mock.calls.length, 0);
+  });
+
+  it("drops a new chat's queue when the host opens a listed chat from its own picker", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(
+      chat({currentHistoryId: undefined, isStreaming: true, onSubmit, showHistory: false})
+    );
+    await send(utils, "for the new chat");
+    assert.isOk(utils.getByTestId("gpt-queue"));
+
+    utils.rerender(chat({currentHistoryId: "h2", isStreaming: true, onSubmit, showHistory: false}));
+    assert.isNull(utils.queryByTestId("gpt-queue"));
+    utils.rerender(
+      chat({currentHistoryId: "h2", isStreaming: false, onSubmit, showHistory: false})
+    );
+    assert.equal(onSubmit.mock.calls.length, 0);
   });
 
   it("clears the queue when New chat is pressed", async () => {

@@ -2031,8 +2031,11 @@ export const GPTChat = ({
     setBlockOverrides({});
     setPendingElements({});
     setAppendedByMessage({});
-    // A new chat getting its first id is the same conversation: keep what the user queued.
-    if (blockHistoryId !== undefined) {
+    // A new chat getting its first id is the same conversation: keep what the user queued. An id
+    // already in the list is another chat the user opened, so the queue stays with the new chat.
+    const isFirstIdOfNewChat =
+      blockHistoryId === undefined && !histories.some((history) => history.id === currentHistoryId);
+    if (!isFirstIdOfNewChat) {
       setQueue([]);
       setQueueHoldReason(null);
     }
@@ -2062,6 +2065,15 @@ export const GPTChat = ({
     clearQueue();
     onCreateHistory();
   }, [clearQueue, onCreateHistory]);
+
+  // What was queued belongs to the chat it was typed in, not the one the user opens.
+  const handleSelectHistory = useCallback(
+    (id: string): void => {
+      clearQueue();
+      onSelectHistory(id);
+    },
+    [clearQueue, onSelectHistory]
+  );
 
   // When a reply ends, send everything queued during it as one prompt, unless the turn ended
   // waiting on an ask or failed; then hold the queue until the user sends it explicitly.
@@ -2406,7 +2418,7 @@ export const GPTChat = ({
           onGeminiApiKeyChange={onGeminiApiKeyChange}
           onMemoryEdit={onMemoryEdit}
           onModelChange={onModelChange}
-          onSelectHistory={onSelectHistory}
+          onSelectHistory={handleSelectHistory}
           onUpdateTitle={onUpdateTitle}
           selectedModel={selectedModel}
           setEditingTitle={setEditingTitle}

@@ -6,6 +6,7 @@ import React from "react";
 import type {ReactTestInstance} from "react-test-renderer";
 import {renderWithTheme} from "../../ui/src/test-utils";
 import {AdminProvider} from "./AdminProvider";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {
   configureAdminModelApiDouble,
   resetAdminModelApiDouble,
@@ -180,6 +181,36 @@ describe("ConsentFormEditor", () => {
       rerender(<Editor baseUrl="/admin" id="f1" supportedLocales={supportedLocales} />);
     });
     expect(getByTestId("consent-form-title-input")).toBeDefined();
+  });
+
+  it("points the back arrow at {routeBase}/consent-forms by default", () => {
+    state.isFormLoading = true;
+    const loading = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
+    expect(loading.UNSAFE_root.findByType(AdminScreenPage).props.backHref).toBe(
+      "/admin/consent-forms"
+    );
+    state.isFormLoading = false;
+    state.formData = {_id: "f1", content: {en: "Body"}, slug: "s", title: "T"};
+    const loaded = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
+    expect(loaded.UNSAFE_root.findByType(AdminScreenPage).props.backHref).toBe(
+      "/admin/consent-forms"
+    );
+  });
+
+  // Regression: hosts that mount the list elsewhere (Flourish lists consent forms at
+  // /admin/ConsentForm) got a back arrow to a route that does not exist, which left admin.
+  it("points the back arrow at backHref when the host passes one", () => {
+    state.isFormLoading = true;
+    const loading = renderWithTheme(<Editor backHref="/admin/ConsentForm" baseUrl="" id="f1" />);
+    expect(loading.UNSAFE_root.findByType(AdminScreenPage).props.backHref).toBe(
+      "/admin/ConsentForm"
+    );
+    state.isFormLoading = false;
+    state.formData = {_id: "f1", content: {en: "Body"}, slug: "s", title: "T"};
+    const loaded = renderWithTheme(<Editor backHref="/admin/ConsentForm" baseUrl="" id="f1" />);
+    expect(loaded.UNSAFE_root.findByType(AdminScreenPage).props.backHref).toBe(
+      "/admin/ConsentForm"
+    );
   });
 
   it("renders create mode with default values", () => {

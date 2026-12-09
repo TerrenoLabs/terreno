@@ -1066,7 +1066,7 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       expectAPIError(res, {code: "harness-conversation-idle", status: 409});
     });
 
-    it("returns 403 to a non-owner and 401 without a token", async () => {
+    it("returns 403 to a user who is neither the owner nor an admin, and 401 without a token", async () => {
       const {agent, app, arrived, release} = await setup();
       const {first, historyId} = await startTurnA(agent, arrived);
       const other = await authAsUserWithCredentials(app, otherCredentials);

@@ -705,6 +705,26 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
       expect(res.body.title).toBe("historyId is not valid");
     });
 
+    it("answers 400 for a falsy malformed id on both engines, and starts a new chat for null", async () => {
+      const model = createScriptedModel({steps: [textStep("new"), textStep("legacy new")]});
+      const harness = await openHarness({model});
+      const apps = [buildApp({harness, model}), buildApp({model})];
+      for (const app of apps) {
+        const agent = await authAsUser(app, "notAdmin");
+        for (const historyId of ["", 0, false]) {
+          const res = await agent.post("/gpt/prompt").send({historyId, prompt: "hi"});
+
+          expect(res.status).toBe(400);
+          expect(res.body.title).toBe("historyId is not valid");
+        }
+        expect(await GptHistory.countDocuments({})).toBe(apps.indexOf(app));
+
+        const started = await post(agent, {historyId: null, prompt: "hi"});
+        expect(started.status).toBe(200);
+        expect(frameWith(started, "started").historyId).toMatch(/^[0-9a-f]{24}$/);
+      }
+    });
+
     it("creates one history when two first sends race on the same id", async () => {
       const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
       const harness = await openHarness({model});

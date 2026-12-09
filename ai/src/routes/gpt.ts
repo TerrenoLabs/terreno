@@ -96,6 +96,25 @@ const createSseSink = (res: express.Response): SseSink => {
   };
 };
 
+/**
+ * A `/gpt/prompt` body with its `historyId` checked once for both engines: absent (or `null`)
+ * starts a new chat; anything else must be an ObjectId's hex string. A falsy value such as `""`,
+ * `0` or `false` is malformed (400), never read as "no history".
+ */
+const chatPromptBodyOf = (raw: unknown): Record<string, unknown> => {
+  const body = {...((raw ?? {}) as Record<string, unknown>)};
+  if (body.historyId === null) {
+    delete body.historyId;
+  }
+  if (
+    body.historyId !== undefined &&
+    (typeof body.historyId !== "string" || !OBJECT_ID_PATTERN.test(body.historyId))
+  ) {
+    throw new APIError({status: 400, title: "historyId is not valid"});
+  }
+  return body;
+};
+
 export const addGptRoutes = (router: express.Router, options: GptRouteOptions): void => {
   const {mcpService, tools: routeTools, createRequestTools} = options;
   const askKinds = resolveAskKinds(options.asks);
@@ -308,9 +327,10 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         isClosed = true;
       });
       try {
+        const body = chatPromptBodyOf(req.body);
         if (options.harness) {
           await runHarnessChatTurn({
-            body: req.body ?? {},
+            body,
             credentials,
             isClosed: () => isClosed,
             options,
@@ -318,7 +338,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
             sink,
           });
         } else {
-          const repeated = await repeatedLegacyReply({body: req.body ?? {}, req});
+          const repeated = await repeatedLegacyReply({body, req});
           if (repeated) {
             await streamLegacyReply({
               history: repeated,
@@ -329,7 +349,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
             });
             return;
           }
-          await runChatTurn({body: req.body ?? {}, options, req, sink});
+          await runChatTurn({body, options, req, sink});
         }
         res.end();
       } catch (caught) {

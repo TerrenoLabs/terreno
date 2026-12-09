@@ -173,11 +173,13 @@ const openHarness = async ({
 };
 
 const buildApp = ({
+  createModelFn,
   harness,
   hasCreateModelFn = false,
   isModelAllowed,
   model,
 }: {
+  createModelFn?: GptRouteOptions["createModelFn"];
   harness?: Harness;
   hasCreateModelFn?: boolean;
   isModelAllowed?: GptRouteOptions["isModelAllowed"];
@@ -190,6 +192,7 @@ const buildApp = ({
         harness,
         openApiOptions: options,
         ...(hasCreateModelFn ? {createModelFn: () => model as unknown as LanguageModel} : {}),
+        ...(createModelFn ? {createModelFn} : {}),
         ...(isModelAllowed ? {isModelAllowed} : {}),
       } as GptRouteOptions;
       addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
@@ -641,6 +644,39 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     const conversation = await ConversationModel.findOneOrNone({historyId});
     expect(conversation?.agent.model.modelId).toBe("model-a");
     expect(await GptHistory.countDocuments({})).toBe(1);
+  });
+
+  it("answers 400 for a model it does not allow before the per-request model factory sees it", async () => {
+    const model = createScriptedModel({steps: []});
+    const harness = await openHarness({model});
+    const built: unknown[] = [];
+    const createModelFn: GptRouteOptions["createModelFn"] = (_apiKey, modelId) => {
+      built.push(modelId);
+      if (modelId !== undefined && modelId !== "model-a") {
+        throw new TypeError(`Unknown model ${String(modelId)}`);
+      }
+      return model as unknown as LanguageModel;
+    };
+    const agent = await authAsUser(
+      buildApp({
+        createModelFn,
+        harness,
+        isModelAllowed: (modelId) => modelId === "model-a",
+        model,
+      }),
+      "notAdmin"
+    );
+
+    for (const bad of ["blocked-model", {}]) {
+      const res = await agent
+        .post("/gpt/prompt")
+        .set("x-ai-api-key", "sk-model-check")
+        .send({model: bad, prompt: "hi"});
+      expect(res.status).toBe(400);
+      expect(res.body.title).toBe("model is not available");
+    }
+    expect(built).toEqual([]);
+    expect(await GptHistory.countDocuments({})).toBe(0);
   });
 
   describe("a client-minted history id", () => {

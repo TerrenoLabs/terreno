@@ -1312,6 +1312,9 @@ const runClaimedChatTurn = async ({
     ? {hasConversation: false}
     : await heldApiKey({body, credentials, options, userId});
   claim.heldApiKey = held.apiKey;
+  // The requested model is checked before any model factory sees it, so a model the app does
+  // not allow (or one that is not a string) is a 400, never a factory's 500.
+  assertModelAvailable({apiKey: apiKey ?? held.apiKey, body, options});
   const aiService = resolveAiService(req, options, body.model as string | undefined, held.apiKey);
   if (!aiService) {
     sink.open();
@@ -1325,7 +1328,6 @@ const runClaimedChatTurn = async ({
     sink.emit({done: true});
     return;
   }
-  assertModelAvailable({apiKey: apiKey ?? held.apiKey, body, options});
   // An unknown `/name` skill is a 400 before anything is saved or uploaded. The conversation's
   // own model decides the turn's skills later; a new chat runs on the requested or agent model.
   await resolveTurnSkills({

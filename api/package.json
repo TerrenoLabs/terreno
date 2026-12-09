@@ -164,5 +164,5 @@
     "updateSnapshot": "bun test --update-snapshots"
   },
   "types": "dist/index.d.ts",
-  "version": "58.4.0"
+  "version": "58.4.1"
 }

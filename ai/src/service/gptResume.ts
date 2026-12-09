@@ -59,6 +59,7 @@ const writeFrame = (res: express.Response, payload: object, id?: string): void =
 
 /**
  * The turn a resume follows: the requested one, else the turn the client's last event belongs to.
+ * When the cursor belongs to a turn that started after the requested one, the cursor's turn wins.
  * A client that names an event follows the turn running at that event (the latest turn started
  * at or before it), even when that event has expired, and never a turn that started later. Only a
  * client with no cursor follows the latest turn.
@@ -73,18 +74,11 @@ const findTurn = async ({
   turnTaskId?: string;
 }): Promise<string | undefined> => {
   const events = registerHarnessEvent();
-  // A stale or foreign id (a legacy UUID stream id, another conversation's turn) is ignored.
-  if (turnTaskId && mongoose.isObjectIdOrHexString(turnTaskId)) {
-    const [known] = await events
-      .find({streamId: conversationId, taskId: turnTaskId, type: HARNESS_EVENT_TYPES.turnStarted})
-      .select({_id: 1})
-      .limit(1)
-      .lean();
-    if (known) {
-      return turnTaskId;
+  /** The turn running at the client's cursor: its event's turn, else the latest started by then. */
+  const cursorTurn = async (): Promise<string | undefined> => {
+    if (lastEventId === undefined) {
+      return undefined;
     }
-  }
-  if (lastEventId !== undefined) {
     const [seen] = await events
       .find({seq: lastEventId, streamId: conversationId})
       .select({payload: 1})
@@ -94,18 +88,44 @@ const findTurn = async ({
     if (seenTurn) {
       return seenTurn;
     }
+    return latestTurn(lastEventId);
+  };
+  const latestTurn = async (atOrBefore?: number): Promise<string | undefined> => {
+    const [latest] = await events
+      .find({
+        streamId: conversationId,
+        type: HARNESS_EVENT_TYPES.turnStarted,
+        ...(atOrBefore === undefined ? {} : {seq: {$lte: atOrBefore}}),
+      })
+      .sort({seq: -1})
+      .select({taskId: 1})
+      .limit(1)
+      .lean();
+    return latest?.taskId ? String(latest.taskId) : undefined;
+  };
+  const startSeqOf = async (taskId: string): Promise<number | undefined> => {
+    const [started] = await events
+      .find({streamId: conversationId, taskId, type: HARNESS_EVENT_TYPES.turnStarted})
+      .select({seq: 1})
+      .limit(1)
+      .lean();
+    return started?.seq;
+  };
+  const atCursor = await cursorTurn();
+  // A stale or foreign id (a legacy UUID stream id, another conversation's turn) is ignored.
+  if (turnTaskId && mongoose.isObjectIdOrHexString(turnTaskId)) {
+    const requestedStart = await startSeqOf(turnTaskId);
+    if (requestedStart !== undefined) {
+      // A cursor in a later turn wins: the client already saw past the requested turn, whose
+      // events before the cursor it has, so following that turn would wait forever.
+      const cursorStart = atCursor ? await startSeqOf(atCursor) : undefined;
+      if (atCursor && cursorStart !== undefined && cursorStart > requestedStart) {
+        return atCursor;
+      }
+      return turnTaskId;
+    }
   }
-  const [latest] = await events
-    .find({
-      streamId: conversationId,
-      type: HARNESS_EVENT_TYPES.turnStarted,
-      ...(lastEventId === undefined ? {} : {seq: {$lte: lastEventId}}),
-    })
-    .sort({seq: -1})
-    .select({taskId: 1})
-    .limit(1)
-    .lean();
-  return latest?.taskId ? String(latest.taskId) : undefined;
+  return atCursor ?? (lastEventId === undefined ? latestTurn() : undefined);
 };
 
 /** Joins each run of plain `{text}` frames into one, keeping the last frame's seq. */
@@ -341,6 +361,12 @@ export const streamHarnessResume = async ({
         turnTaskIdOfEvent((cutEvent.payload ?? {}) as TurnEventPayload) === followed;
       if (!isCutInTurn) {
         cursor = lastEventId.seq;
+        // The cursor's event has expired (deltas live an hour), so what the client shows of this
+        // turn is unknown: the text the log still has replaces it, and the frames after it,
+        // terminal ones included, finish the reply from there, so it is never shown twice.
+        if (cutEvent === undefined && !tracker && !isHoldingText) {
+          writeFrame(res, {replace: true, text: state.sentText});
+        }
         await tracker?.send();
       } else {
         cursor = cutEvent.seq;

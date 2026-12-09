@@ -1205,6 +1205,62 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(textOf(resumed.frames)).not.toContain("second reply");
   });
 
+  it("follows the cursor's turn when ?streamId names an earlier turn", async () => {
+    const model = createScriptedModel({steps: [textStep("first reply"), textStep("second reply")]});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const first = await read(startPrompt(owner, "one"));
+    const historyId = historyIdOf(first.frames);
+    const second = await read(owner.post("/gpt/prompt").send({historyId, prompt: "two"}));
+    const conversationId = (await GptHistory.findById(historyId))?.conversationId;
+    const [earlier] = await registerHarnessEvent()
+      .find({streamId: conversationId, type: HARNESS_EVENT_TYPES.turnStarted})
+      .sort({seq: 1})
+      .limit(1)
+      .lean();
+    const cursor = second.frames.find((frame) => frame.data.text === "second reply")?.id as string;
+
+    const resumed = await Promise.race([
+      read(
+        owner
+          .get(`/gpt/histories/${historyId}/stream?streamId=${String(earlier?.taskId)}`)
+          .set("Last-Event-ID", cursor)
+      ),
+      pause(5000).then(() => "timed out" as const),
+    ]);
+
+    expect(resumed).not.toBe("timed out");
+    const frames = (resumed as Read).frames;
+    expect(Object.keys(frames.at(-1)?.data ?? {})).toContain("done");
+    expect(textOf(frames)).not.toContain("first reply");
+  });
+
+  it("shows the reply once when the cursor's event and the deltas before it expired", async () => {
+    const model = createScriptedModel({steps: [textStep("first reply")]});
+    const harness = await openHarness({model});
+    const app = buildApp({harness, model});
+    const owner = await authAsUser(app, "notAdmin");
+    const first = await read(startPrompt(owner, "one"));
+    const historyId = historyIdOf(first.frames);
+    const conversationId = (await GptHistory.findById(historyId))?.conversationId;
+    const cutAt = first.frames.findIndex((frame) => frame.data.text === "first reply");
+    const cursor = first.frames[cutAt]?.id as string;
+    // The client slept past the delta TTL: every delta up to its cursor is gone from the log.
+    await registerHarnessEvent().deleteMany({
+      seq: {$lte: Number(cursor)},
+      streamId: conversationId,
+      type: HARNESS_EVENT_TYPES.delta,
+    });
+
+    const resumed = await read(
+      owner.get(`/gpt/histories/${historyId}/stream`).set("Last-Event-ID", cursor)
+    );
+
+    expect(shownOf([...first.frames.slice(0, cutAt + 1), ...resumed.frames])).toBe("first reply");
+    expect(Object.keys(resumed.frames.at(-1)?.data ?? {})).toContain("done");
+  });
+
   it("gives a client that joins mid-turn the turn's tool call and result, not only its text", async () => {
     const release = deferred();
     hungGates.push({promise: release.promise, release: release.resolve});

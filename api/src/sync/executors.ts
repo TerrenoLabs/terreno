@@ -176,6 +176,11 @@ const requestForId = ({
   if (isMcp) {
     return request;
   }
+  // A REST request already carries this id, and its handler reads the same object after the
+  // hook (audit, responseHandler), so it must stay the real request.
+  if (request.params?.id === id) {
+    return request;
+  }
   // A `/sync/mutate` batch reuses one HTTP request for every mutation, so each mutation gets
   // its own shallow copy (same prototype, user and body) with its own `params.id`; writing the
   // id onto the shared request would show the first mutation's id to every later hook.

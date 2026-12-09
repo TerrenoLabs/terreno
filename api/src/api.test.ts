@@ -900,6 +900,49 @@ describe("@terreno/api", () => {
     });
   });
 
+  describe("hook request identity over REST", () => {
+    it("keeps the request preUpdate and preDelete wrote on for the rest of the handler", async () => {
+      const [admin] = await setupDb();
+      const food = await FoodModel.create({calories: 1, name: "Kale", ownerId: admin._id});
+      const seen: string[] = [];
+      app = getBaseServer();
+      setupAuth(app, UserModel as unknown as AuthUserModel);
+      addAuthRoutes(app, UserModel as unknown as AuthUserModel);
+      // Reads the request the route handler (audit, response) holds once the response is sent.
+      app.use((req, res, next) => {
+        res.on("finish", () => {
+          seen.push((req as unknown as {marker?: string}).marker ?? "missing");
+        });
+        next();
+      });
+      app.use(
+        "/food",
+        modelRouter(FoodModel, {
+          allowAnonymous: true,
+          permissions: {
+            create: [Permissions.IsAny],
+            delete: [Permissions.IsAny],
+            list: [Permissions.IsAny],
+            read: [Permissions.IsAny],
+            update: [Permissions.IsAny],
+          },
+          preDelete: (value, req) => {
+            (req as unknown as {marker?: string}).marker = "from-preDelete";
+            return value;
+          },
+          preUpdate: (body, req) => {
+            (req as unknown as {marker?: string}).marker = "from-preUpdate";
+            return body;
+          },
+        })
+      );
+      server = supertest(app);
+      await server.patch(`/food/${food._id}`).send({calories: 2}).expect(200);
+      await server.delete(`/food/${food._id}`).expect(204);
+      expect(seen).toEqual(["from-preUpdate", "from-preDelete"]);
+    });
+  });
+
   describe("body undefined after transform without preCreate", () => {
     beforeEach(async () => {
       await setupDb();

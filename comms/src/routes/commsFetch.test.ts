@@ -14,7 +14,6 @@ const ORIGIN = "http://localhost";
 
 const makeApp = (): TerrenoApp =>
   new TerrenoApp({
-    legacyAuth: true,
     rateLimit: false,
     skipListen: true,
     userModel: UserModel as unknown as UserModelType,

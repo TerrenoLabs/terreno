@@ -759,7 +759,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
     docs/user-guide/account/error-codes.md (G1)
   - Skills: terreno-ui, terreno:verify-ui-changes
 
-- [ ] **T19** — `terreno doctor` and aggregated boot checks
+- [x] **T19** — `terreno doctor` and aggregated boot checks
   - Depends on: T9, T15
   - Files: api/src/doctor.ts, api/src/doctor.test.ts, api/src/terrenoApp.ts,
     cli/src/commands/doctor.ts, cli/src/help.ts, cli/e2e/smoke.ts

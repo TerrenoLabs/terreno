@@ -5,7 +5,12 @@ import {createStack, type FetchStackOptions} from "./stack";
 
 /** A `TerrenoApp`: serves its whole route table, with the options it was configured with. */
 interface FetchApp {
-  fetchSetup: () => {pipeline: FetchPipelineOptions; stack: FetchStackOptions; table: RouteTable};
+  fetchSetup: () => {
+    boot?: () => Promise<void>;
+    pipeline: FetchPipelineOptions;
+    stack: FetchStackOptions;
+    table: RouteTable;
+  };
 }
 
 /** Sources both adapters take: a route table or a modelRouter registration. */
@@ -35,6 +40,7 @@ export const toFetch = (
   const routes: RouteTable["routes"] = [];
   let pipeline: FetchPipelineOptions = {};
   let stackOptions: FetchStackOptions = {};
+  const bootChecks: (() => Promise<void>)[] = [];
   for (const entry of sources) {
     if (!isFetchApp(entry)) {
       routes.push(...toRouteTable(entry).routes);
@@ -42,14 +48,24 @@ export const toFetch = (
     }
     const setup = entry.fetchSetup();
     routes.push(...setup.table.routes);
+    if (setup.boot) {
+      bootChecks.push(setup.boot);
+    }
     pipeline = {...pipeline, ...setup.pipeline};
     stackOptions = {...stackOptions, ...setup.stack};
   }
   const merged = {...pipeline, ...stackOptions, ...definedOnly(options)};
   const table: RouteTable = {routes};
   const stack = createStack(merged);
-  return (request: Request): Promise<Response> =>
-    handleFetchRequest({options: merged, request, stack, table});
+  // The doctor runs once, on the first request; an error report fails every request with the whole list.
+  let booted: Promise<void> | undefined;
+  return async (request: Request): Promise<Response> => {
+    if (bootChecks.length > 0) {
+      booted ??= Promise.all(bootChecks.map((check) => check())).then(() => undefined);
+      await booted;
+    }
+    return handleFetchRequest({options: merged, request, stack, table});
+  };
 };
 
 const definedOnly = <T extends object>(value: T): Partial<T> =>

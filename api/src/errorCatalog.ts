@@ -104,6 +104,31 @@ const rows = {
     "Email not verified",
     "Verify the email address with the link that was sent, then retry.",
   ],
+  "env-missing": [
+    500,
+    "Required environment variable missing",
+    "Set the listed variables before boot; `terreno doctor` lists them all.",
+  ],
+  "express-only-endpoints": [
+    500,
+    "Endpoints callback needs Express",
+    "Convert `endpoints` to collectionActions or instanceActions.",
+  ],
+  "express-only-hook": [
+    500,
+    "Hook needs Express",
+    "Use the HookContext fields instead of Express-only members.",
+  ],
+  "express-only-member": [
+    500,
+    "Express-only member used",
+    "Read the value from HookContext instead of the raw Express request.",
+  ],
+  "express-only-plugin": [
+    500,
+    "Plugin needs Express",
+    "Use a plugin that supports the fetch transport, or run on Express.",
+  ],
   "find-exactly-one-multiple-documents": [
     500,
     "More than one document matched",
@@ -155,6 +180,11 @@ const rows = {
   "invalid-sort": [400, "Invalid sort", "Sort by a field name, with `-` for descending."],
   "invalid-token": [401, "Invalid token", "Sign in again to get a fresh token."],
   "invalid-total-mode": [400, "Invalid total mode", "Use a supported value for `total`."],
+  "legacy-auth-node-only": [
+    500,
+    "Legacy auth needs Node",
+    "Use Better Auth, or run on the Express transport.",
+  ],
   "legacy-password-reset-unavailable": [
     404,
     "Password reset unavailable",
@@ -207,6 +237,16 @@ const rows = {
     405,
     "Method not permitted",
     "Add a permission that allows this user to that method's `permissions` list.",
+  ],
+  "model-not-strict": [
+    500,
+    "Model schema is not strict",
+    'Set `strict: "throw"` and a description on every field.',
+  ],
+  "mongo-unreachable": [
+    500,
+    "MongoDB unreachable",
+    "Check the connection string and that the server accepts connections.",
   ],
   "multipart-invalid": [
     400,
@@ -264,6 +304,11 @@ const rows = {
     "preUpdate hook failed",
     "See `detail`; fix the `preUpdate` hook or the body it received.",
   ],
+  "public-app-url-missing": [
+    500,
+    "Public app URL missing",
+    "Set the public app URL so emailed links resolve.",
+  ],
   "put-not-supported": [405, "PUT not supported", "Use PATCH to update a document."],
   "query-field-not-allowed": [
     400,
@@ -284,6 +329,21 @@ const rows = {
     429,
     "Too many requests",
     "Wait and retry, or raise the limits in `TerrenoApp({rateLimit})`.",
+  ],
+  "rate-limit-store-per-instance": [
+    500,
+    "Rate limit store is per instance",
+    "Use the redis or mongo rate limit store when running several instances.",
+  ],
+  "raw-unavailable": [
+    500,
+    "Raw request unavailable",
+    "`ctx.raw` exists only on Express; use the portable HookContext fields.",
+  ],
+  "realtime-node-only": [
+    500,
+    "Realtime needs Node",
+    "Host RealtimeApp on a Node server; the fetch transport cannot hold sockets.",
   ],
   "response-handler-error": [
     500,
@@ -350,6 +410,11 @@ const rows = {
     500,
     "Sync index creation failed",
     "Check MongoDB permissions to create indexes.",
+  ],
+  "sync-sdk-stale": [
+    500,
+    "Synced SDK is stale",
+    "Run `bun run sync-sdk` to regenerate the synced collection hooks.",
   ],
   "sync-snapshot-index-failed": [
     500,

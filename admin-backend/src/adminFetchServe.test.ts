@@ -36,7 +36,6 @@ const makeApp = (saved: Array<{path: string; data: Buffer; contentType?: string}
   // Swap the GCS client for an in-memory one without mocking the module.
   (plugin as unknown as {storage: unknown}).storage = {bucket: () => fakeBucket(saved)};
   return new TerrenoApp({
-    legacyAuth: true,
     rateLimit: false,
     skipListen: true,
     userModel: UserModel as unknown as UserModelType,

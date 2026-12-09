@@ -131,7 +131,6 @@ describe("fetch core serves auth, openapi, sync, and mcp", () => {
 
   const buildLegacyApp = (): TerrenoApp =>
     new TerrenoApp({
-      legacyAuth: true,
       rateLimit: false,
       skipListen: true,
       userModel: UserModel as unknown as AuthUserModel,
@@ -274,7 +273,6 @@ describe("fetch core serves auth, openapi, sync, and mcp", () => {
         routePath: "/serveCoreItems",
       });
       return new TerrenoApp({
-        legacyAuth: true,
         rateLimit: false,
         skipListen: true,
         userModel: UserModel as unknown as AuthUserModel,
@@ -341,7 +339,6 @@ describe("fetch core serves auth, openapi, sync, and mcp", () => {
 
     it("answers 401 to a credential-less request when mcpRequireAuth is set", async () => {
       const app = new TerrenoApp({
-        legacyAuth: true,
         mcpRequireAuth: true,
         rateLimit: false,
         skipListen: true,

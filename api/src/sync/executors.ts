@@ -37,7 +37,7 @@ import {
   passthroughOrWrap,
   passthroughOrWrapWrite,
 } from "../errors";
-import {createContext, type HookContext} from "../http/context";
+import {createContext, type HookContext, nameHook} from "../http/context";
 import {checkPermissions, type PermissionMethod, Permissions} from "../permissions";
 import {addPopulateToQuery} from "../populate";
 import {buildAccessPermissions, validateAccessWritePayload} from "../rbac/modelRouterAccess";
@@ -394,6 +394,7 @@ export const executeCreate = async <T>({
   }
   if (options.preCreate) {
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "preCreate", options});
       cleanedBody = await options.preCreate(cleanedBody, request);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -475,6 +476,7 @@ export const executeCreate = async <T>({
 
   if (options.postCreate && !skipPostHooks) {
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "postCreate", options});
       await options.postCreate(data, request);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -504,6 +506,7 @@ export const runPostCreate = async <T>({
   request: HookContext;
 }): Promise<void> => {
   if (options.postCreate) {
+    nameHook({ctx: request, hook: "postCreate", options});
     await options.postCreate(doc, request);
   }
 };
@@ -627,6 +630,7 @@ export const executeUpdate = async <T>({
 
   if (options.preUpdate) {
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "preUpdate", options});
       cleanedBody = await options.preUpdate(cleanedBody as Partial<T>, request);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -792,6 +796,7 @@ export const executeUpdate = async <T>({
 
   if (options.postUpdate && !skipPostHooks) {
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "postUpdate", options});
       await options.postUpdate(doc, cleanedBody as Partial<T>, request, prevDoc as T);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -821,6 +826,7 @@ export const runPostUpdate = async <T>({
   request: HookContext;
 }): Promise<void> => {
   if (options.postUpdate) {
+    nameHook({ctx: request, hook: "postUpdate", options});
     await options.postUpdate(doc, cleanedBody, request, prevDoc);
   }
 };
@@ -927,6 +933,7 @@ export const executeDelete = async <T>({
   if (options.preDelete) {
     let body: T | null | undefined;
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "preDelete", options});
       body = await options.preDelete(doc, request);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -978,6 +985,7 @@ export const executeDelete = async <T>({
 
   if (options.postDelete && !skipPostHooks) {
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "postDelete", options});
       await options.postDelete(request, doc);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -1002,6 +1010,7 @@ export const runPostDelete = async <T>({
   request: HookContext;
 }): Promise<void> => {
   if (options.postDelete) {
+    nameHook({ctx: request, hook: "postDelete", options});
     await options.postDelete(request, doc);
   }
 };

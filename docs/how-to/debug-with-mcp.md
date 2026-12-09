@@ -602,3 +602,7 @@ terreno logs --request <id> [--json]
 
 This is `read_logs({requestId})`: the browser and backend lines for that id, oldest first.
 An unknown id exits 0 and prints `no lines for request <id>`.
+
+## App will not boot
+
+Run `terreno doctor` first. It lists every missing env var, an unreachable Mongo, and non-strict models in one report instead of the first failure. See [CLI reference](../reference/cli.md#boot-problems-terreno-doctor).

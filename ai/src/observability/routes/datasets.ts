@@ -1,7 +1,12 @@
 import {APIError, createOpenApiBuilder, defineRoutes, reply, z} from "@terreno/api";
 import express from "express";
 
-import {type LocalDatasetStore, throwOnDatasetImportErrors} from "../local/datasetStore";
+import {
+  type DatasetItemWriteInput,
+  type DatasetWriteInput,
+  type LocalDatasetStore,
+  throwOnDatasetImportErrors,
+} from "../local/datasetStore";
 import {
   mountObservabilityRoutes,
   type ObservabilityRouteAccessOptions,
@@ -14,7 +19,8 @@ export interface ObservabilityDatasetRouteOptions extends ObservabilityRouteAcce
   store: LocalDatasetStore;
 }
 
-// The store validates dataset and item bodies, so the route passes them through untouched.
+// The store validates dataset and item bodies, so the route passes them through untouched and
+// names the shape the store expects at each call.
 const passThroughBody = z.unknown();
 
 const importBody = z.unknown();
@@ -137,17 +143,19 @@ export const addObservabilityDatasetRoutes = (
     },
     "PATCH /datasets/:id": {
       body: passThroughBody,
-      handler: async ({body, params}) => options.store.update(params.id, body),
+      handler: async ({body, params}) =>
+        options.store.update(params.id, body as Partial<DatasetWriteInput>),
       permissions: allow("update"),
     },
     "PATCH /datasets/:id/items/:itemId": {
       body: passThroughBody,
-      handler: async ({body, params}) => options.store.updateItem(params.id, params.itemId, body),
+      handler: async ({body, params}) =>
+        options.store.updateItem(params.id, params.itemId, body as Partial<DatasetItemWriteInput>),
       permissions: allow("update"),
     },
     "POST /datasets": {
       body: passThroughBody,
-      handler: async ({body}) => options.store.create(body),
+      handler: async ({body}) => options.store.create(body as DatasetWriteInput),
       permissions: allow("create"),
       status: 201,
     },
@@ -178,7 +186,8 @@ export const addObservabilityDatasetRoutes = (
     },
     "POST /datasets/:id/items": {
       body: passThroughBody,
-      handler: async ({body, params}) => options.store.createItem(params.id, body),
+      handler: async ({body, params}) =>
+        options.store.createItem(params.id, body as DatasetItemWriteInput),
       permissions: allow("update"),
       status: 201,
     },

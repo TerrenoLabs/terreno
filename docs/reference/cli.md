@@ -83,6 +83,64 @@ build credentials when a terminal is attached. `--json` adds an `expo` array wit
 status and sends the output of `bun install` and eas-cli to stderr. `--expo-account` and
 `--expo-platform` are rejected without `--expo`. Steps and exit codes: [create-terreno-app](create-terreno-app.md#expo-setup).
 
+## Boot problems: `terreno doctor`
+
+`terreno doctor [--app <file>] [--transport express|fetch] [--sync-sdk <file>] [--json]` prints
+every boot problem at once, each as `{code, message, fix}` with a `severity` of `error` or
+`warning`, and exits 1 when any is an error. Every code is a key of the
+[error catalog](errors.md).
+
+Without `--app` it checks the legacy auth env vars (`TOKEN_SECRET`, `TOKEN_ISSUER`,
+`REFRESH_TOKEN_SECRET`, `SESSION_SECRET`) from `.env` and the shell. With `--app` (a module that
+exports `app` or a default `TerrenoApp`) it runs `runDoctor(app, options)` from `@terreno/api`:
+
+| Code | Severity | Reported when |
+| --- | --- | --- |
+| `env-missing` | error | A legacy auth env var is unset. Not checked for a `legacyAuth: false` app |
+| `mongo-unreachable` | error | Nothing answers at `MONGO_URI`, or the replica set name is wrong |
+| `model-not-strict` | error | A model lacks `strict: "throw"` or `toJSON` / `toObject` virtuals |
+| `sync-sdk-stale` | warning | A backend sync collection is missing from `syncDbSdk.ts` (`--sync-sdk`, or the app's `doctor.syncSdkPath`) |
+| `public-app-url-missing` | warning | Mail is configured without `authOptions.publicAppUrl` |
+| `express-only-member` | warning | Under Express, a hook read `ctx.raw` or another Express-only member |
+| `raw-unavailable` | warning | Under `toFetch`, a hook read `ctx.raw` |
+| `realtime-node-only`, `express-only-hook`, `express-only-endpoints`, `express-only-plugin` | error | `--transport fetch` only: a piece `toFetch` cannot serve |
+| `legacy-auth-node-only` | error or warning | `--transport fetch` only: error when `legacyAuth: true` is set, warning when `legacyAuth` is unset |
+| `rate-limit-store-per-instance` | warning | `--transport fetch` only: the rate-limit store is `memory` |
+
+The two `ctx.raw` warnings name the hook as `<route path>.<hook>`, for example
+`todos.preCreate`. They come from requests the process has served, so a fresh process reports
+none.
+
+### The boot report
+
+`TerrenoApp` runs the same report when it boots. Set what it needs on the app:
+
+```typescript
+new TerrenoApp({
+  userModel: User,
+  doctor: {
+    ignoredModels: ["LegacyImport"],            // turns on the strict-schema check at boot
+    syncSdkPath: "../frontend/store/syncDbSdk.ts",
+  },
+});
+```
+
+- `doctor.ignoredModels` adds the strict-schema check to the boot report and names the models it
+  skips (`[]` checks every model). Without it the boot report leaves models alone, because an
+  app fails on a non-strict model today only when it calls `checkModelsStrict` itself.
+  `terreno doctor --app` and a direct `runDoctor` call always check models.
+- Under Express, `start()` logs the report (errors at `error`, warnings at `warn`) and never
+  fails because of it. A `legacyAuth` app with a JWT or session env var unset builds and starts
+  as it did before; each unset var is an `env-missing` line in the logged report.
+- Under `toFetch` (`toFetch(app)` or `app.fetch`), the report runs on the first request. When it
+  has an error, every request answers 500 `Boot failed with N problems` and `detail` lists each
+  error with its fix.
+- `legacy-auth-node-only` follows how `legacyAuth` was set. `legacyAuth: true` is an error and
+  stops a `toFetch` boot. An app that leaves `legacyAuth` unset gets a warning and boots: the
+  fetch pipeline still verifies legacy bearer JWTs, and the Passport login, signup, and refresh
+  routes are not served. `legacyAuth: false` has no finding. Under Express the code is never
+  reported.
+
 ## Run the app: `terreno dev`
 
 ```bash

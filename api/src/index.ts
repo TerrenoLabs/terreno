@@ -69,6 +69,7 @@ export {
   getConsentStatuses,
   type ResolveConsentForms,
 } from "./consentStatus";
+export * from "./doctor";
 export * from "./envConfigurationPlugin";
 export {catalogCode, type ErrorCatalogCode, errorCatalog} from "./errorCatalog";
 export * from "./errors";

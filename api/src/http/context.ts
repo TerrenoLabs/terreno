@@ -142,7 +142,10 @@ export type HookContext = Pick<Request, ExpressFields> & {
   log?: ScopedLogger;
   membership?: unknown;
   organization?: unknown;
-  /** The real Express request. REST only. */
+  /**
+   * The real Express request, which also answers `raw.req` (itself) and `raw.res`, the shape
+   * route handlers get. REST only; reading it under `toFetch` throws `raw-unavailable`.
+   */
   raw?: Request;
   request?: unknown;
   requestId?: string;
@@ -151,6 +154,38 @@ export type HookContext = Pick<Request, ExpressFields> & {
 };
 
 const CONTEXT_MARKER = Symbol.for("terreno.hookContext");
+// Written through the context to rename the source of later raw-access records.
+const HOOK_SOURCE = Symbol.for("terreno.hookSource");
+
+const hookOwners = new WeakMap<object, string>();
+
+/** Remembers which route path a modelRouter options object belongs to, for hook names. */
+export const registerHookOwner = (options: object, path: string): void => {
+  const owner = path.replace(/^\/+|\/+$/g, "");
+  if (owner) {
+    hookOwners.set(options, owner);
+  }
+};
+
+/**
+ * Names the hook about to run on `ctx` (`todos.preCreate`), so a raw-access record made inside
+ * it says which hook read the Express-only member.
+ */
+export const nameHook = ({
+  ctx,
+  fallbackOwner,
+  hook,
+  options,
+}: {
+  ctx: HookContext;
+  /** Used when the options never went through a path-first `modelRouter`. */
+  fallbackOwner?: string;
+  hook: string;
+  options: object;
+}): void => {
+  (ctx as unknown as Bag)[HOOK_SOURCE] =
+    `${hookOwners.get(options) ?? fallbackOwner ?? "modelRouter"}.${hook}`;
+};
 
 const HOOK_CONTEXT_KEYS = new Set<string>([
   "app",
@@ -200,6 +235,8 @@ export interface RawAccessRecord {
   member: string;
   /** The hook or route that read it, when the caller named one. */
   source?: string;
+  /** True when no Express request existed (`toFetch`), so the read threw. */
+  unavailable?: boolean;
 }
 
 const rawAccessRecords: RawAccessRecord[] = [];
@@ -243,7 +280,15 @@ const headerFrom =
     return Array.isArray(value) ? String(value[0]) : (value as string | undefined);
   };
 
-const createRestContext = (req: Request, source?: string): HookContext => {
+// `ctx.raw` over REST: the request, answering `req` with itself so `raw.req` and `raw.res` work.
+const createHookRaw = (req: Request): Request =>
+  new Proxy(req, {
+    get: (target, property) =>
+      property === "req" ? target : Reflect.get(target, property, target),
+  });
+
+const createRestContext = (req: Request, initialSource?: string): HookContext => {
+  let source = initialSource;
   const handler: ProxyHandler<Request> = {
     get: (target, property) => {
       if (property === CONTEXT_MARKER) {
@@ -257,7 +302,7 @@ const createRestContext = (req: Request, source?: string): HookContext => {
       }
       if (property === "raw") {
         rawAccessRecords.push({member: "raw", source});
-        return target;
+        return createHookRaw(target);
       }
       if (property === "log") {
         return logger;
@@ -279,7 +324,13 @@ const createRestContext = (req: Request, source?: string): HookContext => {
       return typeof value === "function" ? value.bind(target) : value;
     },
     // Writes go to the real request so later hooks, responseHandler and middleware see them.
-    set: (target, property, value) => Reflect.set(target, property, value, target),
+    set: (target, property, value) => {
+      if (property === HOOK_SOURCE) {
+        source = value as string;
+        return true;
+      }
+      return Reflect.set(target, property, value, target);
+    },
   };
   return new Proxy(req, handler) as unknown as HookContext;
 };
@@ -290,6 +341,7 @@ const createPlainContext = (
   init: CreateContextInit
 ): HookContext => {
   const headers = (source.headers as Record<string, unknown> | undefined) ?? {};
+  let hookSource = init.source;
   const store: Bag = {
     ...source,
     app: init.app ?? source.app ?? {get: () => undefined, locals: {}},
@@ -312,13 +364,24 @@ const createPlainContext = (
       if (typeof property === "symbol" || INERT_KEYS.has(property)) {
         return Reflect.get(target, property);
       }
+      if (property === "raw" && transport === "fetch") {
+        rawAccessRecords.push({member: "raw", source: hookSource, unavailable: true});
+        throw rawMemberUnavailable("raw");
+      }
       if (property in target || HOOK_CONTEXT_KEYS.has(property) || isFrameworkKey(property)) {
         return target[property];
       }
+      rawAccessRecords.push({member: property, source: hookSource, unavailable: true});
       throw rawMemberUnavailable(property);
     },
     // The one shared object carries writes from one hook to the next in the same operation.
-    set: (target, property, value) => Reflect.set(target, property, value),
+    set: (target, property, value) => {
+      if (property === HOOK_SOURCE) {
+        hookSource = value as string;
+        return true;
+      }
+      return Reflect.set(target, property, value);
+    },
   };
   return new Proxy(store, handler) as unknown as HookContext;
 };

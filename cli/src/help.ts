@@ -10,6 +10,7 @@ Commands:
   docs upgrade --from --to        Print lockstep upgrade notes
   docs notes <search|get|ask>     Search, read, or ask about update notes
 
+  doctor [--app <file>] [--json]  Report every boot problem at once; exit 1 on errors
   generate syncdb                 Generate typed syncdb hooks from OpenAPI
   generate sdk                    Generate typed request hooks (apiSdk.ts) from OpenAPI
   generate rest-cli               Scaffold an app CLI from OpenAPI
@@ -176,6 +177,9 @@ Requires TERRENO_MCP_EVAL=1. Use terreno syncdb action for synced collection wri
   notes get <id>               e.g. upgrade:57.3.0
   notes ask <question...> [--limit 5]
 `,
+    doctor: `Usage: terreno doctor [--app <file>] [--transport express|fetch] [--sync-sdk <file>] [--json]
+
+Checks required env vars (and, with --app, Mongo, models, sync SDK and toFetch compatibility). Exits 1 on errors.`,
     eval: `Usage: terreno eval --code <javascript>
 
 Requires TERRENO_MCP_EVAL=1. Evaluates JavaScript in the app runtime through Metro CDP.

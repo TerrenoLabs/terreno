@@ -119,6 +119,36 @@ production, or in production with `TerrenoApp({exposeErrorHints: true})`.
 - Title: Email not verified
 - Hint: Verify the email address with the link that was sent, then retry.
 
+## env-missing
+
+- Status: 500
+- Title: Required environment variable missing
+- Hint: Set the listed variables before boot; `terreno doctor` lists them all.
+
+## express-only-endpoints
+
+- Status: 500
+- Title: Endpoints callback needs Express
+- Hint: Convert `endpoints` to collectionActions or instanceActions.
+
+## express-only-hook
+
+- Status: 500
+- Title: Hook needs Express
+- Hint: Use the HookContext fields instead of Express-only members.
+
+## express-only-member
+
+- Status: 500
+- Title: Express-only member used
+- Hint: Read the value from HookContext instead of the raw Express request.
+
+## express-only-plugin
+
+- Status: 500
+- Title: Plugin needs Express
+- Hint: Use a plugin that supports the fetch transport, or run on Express.
+
 ## find-exactly-one-multiple-documents
 
 - Status: 500
@@ -209,6 +239,12 @@ production, or in production with `TerrenoApp({exposeErrorHints: true})`.
 - Title: Invalid total mode
 - Hint: Use a supported value for `total`.
 
+## legacy-auth-node-only
+
+- Status: 500
+- Title: Legacy auth needs Node
+- Hint: Use Better Auth, or run on the Express transport.
+
 ## legacy-password-reset-unavailable
 
 - Status: 404
@@ -287,6 +323,18 @@ production, or in production with `TerrenoApp({exposeErrorHints: true})`.
 - Title: Method not permitted
 - Hint: Add a permission that allows this user to that method's `permissions` list.
 
+## model-not-strict
+
+- Status: 500
+- Title: Model schema is not strict
+- Hint: Set `strict: "throw"` and a description on every field.
+
+## mongo-unreachable
+
+- Status: 500
+- Title: MongoDB unreachable
+- Hint: Check the connection string and that the server accepts connections.
+
 ## multipart-invalid
 
 - Status: 400
@@ -359,6 +407,12 @@ production, or in production with `TerrenoApp({exposeErrorHints: true})`.
 - Title: preUpdate hook failed
 - Hint: See `detail`; fix the `preUpdate` hook or the body it received.
 
+## public-app-url-missing
+
+- Status: 500
+- Title: Public app URL missing
+- Hint: Set the public app URL so emailed links resolve.
+
 ## put-not-supported
 
 - Status: 405
@@ -388,6 +442,24 @@ production, or in production with `TerrenoApp({exposeErrorHints: true})`.
 - Status: 429
 - Title: Too many requests
 - Hint: Wait and retry, or raise the limits in `TerrenoApp({rateLimit})`.
+
+## rate-limit-store-per-instance
+
+- Status: 500
+- Title: Rate limit store is per instance
+- Hint: Use the redis or mongo rate limit store when running several instances.
+
+## raw-unavailable
+
+- Status: 500
+- Title: Raw request unavailable
+- Hint: `ctx.raw` exists only on Express; use the portable HookContext fields.
+
+## realtime-node-only
+
+- Status: 500
+- Title: Realtime needs Node
+- Hint: Host RealtimeApp on a Node server; the fetch transport cannot hold sockets.
 
 ## response-handler-error
 
@@ -496,6 +568,12 @@ production, or in production with `TerrenoApp({exposeErrorHints: true})`.
 - Status: 500
 - Title: Sync index creation failed
 - Hint: Check MongoDB permissions to create indexes.
+
+## sync-sdk-stale
+
+- Status: 500
+- Title: Synced SDK is stale
+- Hint: Run `bun run sync-sdk` to regenerate the synced collection hooks.
 
 ## sync-snapshot-index-failed
 

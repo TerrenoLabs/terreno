@@ -88,10 +88,10 @@ describe("AdminSpaServeApp over toFetch", () => {
       process.env.TOKEN_SECRET ??= "admin-spa-fetch-test-secret";
       process.env.TOKEN_ISSUER ??= "admin-spa-fetch-test";
       process.env.REFRESH_TOKEN_SECRET ??= "admin-spa-fetch-test-refresh";
+      process.env.SESSION_SECRET ??= "admin-spa-fetch-test-session";
       const stubModel = {findById: async () => admin};
       const token = (await generateTokens(admin as never)).token as string;
       const app = new TerrenoApp({
-        legacyAuth: true,
         rateLimit: false,
         skipListen: true,
         userModel: stubModel as unknown as UserModelType,

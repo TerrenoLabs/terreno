@@ -33,9 +33,9 @@
     "api/typeFixtures/**": ["files", "exports", "types"],
     // Hook compatibility fixture compiled by api/src/http/context.test.ts, imported by nothing.
     "api/src/http/hookCompat.fixture.ts": ["files", "exports", "types"],
-    // getRawAccessRecords, clearRawAccessRecords and RawAccessRecord are for the doctor (T19).
-    // Remove this entry when T19 lands and consumes them.
-    "api/src/http/context.ts": ["exports", "types"],
+    // Copied into a scaffolded app's frontend/e2e/ by scripts/ci/check-bootstrap-app.sh; its
+    // ./helpers/login import resolves there, not in this repository.
+    "create-terreno-app/e2e/generated/notes.spec.ts": ["unresolved"],
     // Fetch-core modules loaded on demand through lazyRequire (a non-literal require, so no static
     // import edge) to keep Node-only packages out of a Workers bundle (api/src/lazyRequire.ts).
     "api/src/winstonSetup.ts": ["exports"],

@@ -28,7 +28,7 @@ import {
 } from "./bulk";
 import {registerCollection, replaceCollectionOptions} from "./collectionRegistry";
 import {apiErrorMiddleware} from "./errors";
-import type {HookContext} from "./http/context";
+import {type HookContext, registerHookOwner} from "./http/context";
 import type {RouteDef, RouteTable} from "./http/defineRoutes";
 import {routeToExpressHandler} from "./http/toExpress";
 import {logger} from "./logger";
@@ -960,6 +960,8 @@ const buildFetchRoutes = <T>({
   path: string;
 }): RouteTable => {
   const resolved = resolveRouterOptions(options);
+  registerHookOwner(options, path);
+  registerHookOwner(resolved, path);
   const {bulk, crud} = compileModelRoutes({model, options: resolved, path});
   return {
     routes: [
@@ -978,6 +980,8 @@ const _buildModelRouter = <T>(
   const router = express.Router();
   const options = resolveRouterOptions(rawOptions);
   if (routePath) {
+    registerHookOwner(rawOptions, routePath);
+    registerHookOwner(options, routePath);
     replaceCollectionOptions(routePath, options as unknown as ModelRouterOptions<unknown>);
   }
   // A routed router's catalog entry was replaced by routePath above; only pathless ones need this.

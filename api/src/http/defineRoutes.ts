@@ -120,9 +120,30 @@ export interface RouteSpec<TBody = unknown, TQuery = unknown, TResponse = unknow
   unwrapResponse?: boolean;
 }
 
-// noExplicitAny: a route map mixes specs with different schemas
-// biome-ignore lint/suspicious/noExplicitAny: a route map mixes specs with different schemas
-type AnyRouteSpec = RouteSpec<any, any, any>;
+/**
+ * A route spec with its schema types erased: body and query are `unknown`. `handler` is declared
+ * as a method so a spec whose handler is typed from its own schemas (`RouteSpec<TBody, TQuery>`)
+ * is still assignable. The schemas validate both at runtime before the handler runs.
+ */
+interface AnyRouteSpec
+  extends Omit<RouteSpec<unknown, unknown, unknown>, "body" | "handler" | "query" | "response"> {
+  body?: ZodType<unknown> | MultipartBody;
+  handler(ctx: RouteHandlerContext<unknown, unknown>): unknown;
+  query?: ZodType<unknown>;
+  response?: ZodType<unknown>;
+}
+
+/** A route spec without its schemas and handler, which `defineRoutes` types per route. */
+type RouteSpecBase = Omit<AnyRouteSpec, "body" | "handler" | "query">;
+
+/** Each route's handler, typed from the body and query types inferred for that route. */
+type RouteHandlers<TBodies, TQueries> = {
+  [K in keyof TBodies]: {
+    handler(
+      ctx: RouteHandlerContext<TBodies[K], K extends keyof TQueries ? TQueries[K] : unknown>
+    ): unknown;
+  };
+};
 
 const ROUTE_KEY = /^(GET|POST|PUT|PATCH|DELETE) (\/\S*)$/;
 
@@ -157,8 +178,14 @@ const parseWithSchema = <T>({
  * handler}})`. Handler `body` and `query` are typed from their zod schemas. The returned table
  * is served by `toFetch` or mounted on Express with `toExpress`.
  */
-export const defineRoutes = (prefix: string, specs: Record<string, AnyRouteSpec>): RouteTable => {
-  const routes: RouteDef[] = Object.entries(specs).map(([key, spec]) => {
+export const defineRoutes = <TBodies, TQueries>(
+  prefix: string,
+  specs: {[K in keyof TBodies]: RouteSpecBase & {body?: ZodType<TBodies[K]> | MultipartBody}} & {
+    [K in keyof TQueries]: {query?: ZodType<TQueries[K]>};
+  } & RouteHandlers<NoInfer<TBodies>, NoInfer<TQueries>>
+): RouteTable => {
+  const erasedSpecs: Record<string, AnyRouteSpec> = specs;
+  const routes: RouteDef[] = Object.entries(erasedSpecs).map(([key, spec]) => {
     const match = ROUTE_KEY.exec(key);
     if (!match) {
       throw new APIError({

@@ -145,7 +145,9 @@ it sees `ctx.transport`, `ctx.requestId` and anything a hook wrote.
 
 - Under REST the context writes through to the real request, so `req.foo = x` in one hook is
   visible in later hooks, `responseHandler`, and downstream middleware. Members outside
-  `HookContext` (`req.accepts`) fall through to Express and are recorded for the doctor.
+  `HookContext` (`req.accepts`) fall through to Express and are recorded for the doctor, with
+  the hook that read them (`todos.preCreate`). `ctx.raw` is the Express request; it also answers
+  `ctx.raw.req` (itself) and `ctx.raw.res`, the shape route handlers get.
 - Under MCP and sync there is no Express request: reading such a member throws
   `raw-unavailable`. Writes are shared by every hook of the same operation.
 - A call that hands the executors no request (a script, a job, a test) gets transport `direct`,

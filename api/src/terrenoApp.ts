@@ -27,6 +27,7 @@ import {
   type ConfigurationAppOptions,
   type ConfigurationModelLike,
 } from "./configurationApp";
+import {describeDoctorErrors, hasBootBlockers, logDoctorReport, runDoctor} from "./doctor";
 import {
   APIError,
   apiErrorMiddleware,
@@ -129,6 +130,13 @@ export interface TerrenoAppOptions {
   legacyAuth?: boolean;
   /** Skip calling app.listen() in start() method (useful for testing) */
   skipListen?: boolean;
+  /**
+   * Settings for the boot report (`runDoctor`). `ignoredModels` turns on the strict-schema check
+   * at boot and names the models it skips (`[]` checks every model). `syncSdkPath` is the
+   * frontend's generated `syncDbSdk.ts`; when set, sync collections missing from it are reported
+   * as `sync-sdk-stale`.
+   */
+  doctor?: {ignoredModels?: string[]; syncSdkPath?: string};
   /**
    * Already-listening HTTP server. `start()` attaches the Express app to it
    * instead of creating and binding a new server, so Cloud Run can see PORT
@@ -328,6 +336,16 @@ export class TerrenoApp {
   register(registration: ModelRouterRegistration | TerrenoPlugin): this {
     this.registrations.push(registration);
     return this;
+  }
+
+  /** The options this app was created with, for `runDoctor`. */
+  getOptions(): Readonly<TerrenoAppOptions> {
+    return this.options;
+  }
+
+  /** How many `addMiddleware` entries are set, for `runDoctor`. */
+  getMiddlewareCount(): number {
+    return this.middlewareFns.length;
   }
 
   /**
@@ -750,7 +768,12 @@ export class TerrenoApp {
    * and middleware-stack options this app was configured with. Express-only plugins are left
    * out and logged.
    */
-  fetchSetup(): {pipeline: FetchPipelineOptions; stack: FetchStackOptions; table: RouteTable} {
+  fetchSetup(): {
+    boot: () => Promise<void>;
+    pipeline: FetchPipelineOptions;
+    stack: FetchStackOptions;
+    table: RouteTable;
+  } {
     const options = this.options;
     const legacyAuth = options.legacyAuth !== false;
     const betterAuthProvider = findBetterAuthProvider(this.registrations);
@@ -760,9 +783,19 @@ export class TerrenoApp {
     const mcpOAuth = resolveMcpOAuthOption(options.mcpOAuth, {
       betterAuthTwoFactor: Boolean(betterAuthProvider?.getBetterAuthConfig?.()?.twoFactor),
     });
-    // Plugins build their route tables in `register`, so an unbuilt app is built first.
+    // Plugins build their route tables in `register`, so an unbuilt app is built first. A build
+    // failure waits for the boot check, so it is reported with every other problem at once.
     if (!this.builtApp) {
-      this.build();
+      try {
+        this.build();
+      } catch (error) {
+        return {
+          boot: () => this.fetchBoot(error),
+          pipeline: {},
+          stack: {},
+          table: {routes: []},
+        };
+      }
     }
     const routes: RouteTable["routes"] = [
       ...this.builtInFetchRoutes,
@@ -813,6 +846,7 @@ export class TerrenoApp {
               : {}),
           };
     return {
+      boot: () => this.fetchBoot(),
       pipeline: {betterAuth, legacyAuth, userModel: options.userModel},
       stack: {corsOrigin: options.corsOrigin as FetchStackOptions["corsOrigin"], rateLimit},
       table: {routes},
@@ -941,10 +975,39 @@ export class TerrenoApp {
       await this.warnIfStandaloneMongo();
       await ensureSyncIndexes();
     }
+    logDoctorReport(await runDoctor(this, {strictModels: this.checksStrictModelsAtBoot()}));
     await runStartupMigrations({
       migrations: this.options.migrations,
       mongoose,
     });
+  };
+
+  // An app fails boot on a non-strict model today only when it calls `checkModelsStrict` itself,
+  // so the boot report includes that check only for an app that named its `ignoredModels`.
+  private checksStrictModelsAtBoot = (): boolean =>
+    this.options.doctor?.ignoredModels !== undefined;
+
+  /**
+   * The `toFetch` boot check: logs the report and throws the whole list when an error blocks the
+   * boot. `buildError` is what `build()` threw, rethrown when the doctor found nothing to add.
+   */
+  private fetchBoot = async (buildError?: unknown): Promise<void> => {
+    const problems = await runDoctor(this, {
+      strictModels: this.checksStrictModelsAtBoot(),
+      transport: "fetch",
+    });
+    logDoctorReport(problems);
+    if (hasBootBlockers(problems)) {
+      const count = problems.filter((problem) => problem.severity === "error").length;
+      throw new APIError({
+        detail: describeDoctorErrors(problems),
+        status: 500,
+        title: `Boot failed with ${count} problem${count === 1 ? "" : "s"}`,
+      });
+    }
+    if (buildError !== undefined) {
+      throw buildError;
+    }
   };
 
   /** Logs one error when sync or realtime is registered on a Mongo that is not a replica set. */

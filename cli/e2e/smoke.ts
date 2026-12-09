@@ -78,6 +78,35 @@ const checkVersion = async (cwd: string): Promise<void> => {
   console.info(`✅ terreno --version --json prints ${pkg.name} ${pkg.version}`);
 };
 
+const checkDoctor = async (cwd: string): Promise<void> => {
+  // A project with no env set: every missing variable is listed at once, each with its fix, and
+  // the exit code is 1.
+  const result = await runBin({args: ["doctor", "--json"], bin: BIN, cwd, env: mcpDocsEnv()});
+  const report = JSON.parse(result.stdout) as {
+    ok?: boolean;
+    problems?: {code: string; fix?: string; message?: string}[];
+  };
+  const missing = (report.problems ?? []).filter((problem) => problem.code === "env-missing");
+  if (result.exitCode !== 1 || report.ok !== false || missing.length < 4) {
+    throw new Error(`terreno doctor exited ${result.exitCode}: ${result.stdout}${result.stderr}`);
+  }
+  for (const name of ["TOKEN_SECRET", "TOKEN_ISSUER", "REFRESH_TOKEN_SECRET", "SESSION_SECRET"]) {
+    const problem = missing.find((entry) => entry.message?.includes(name));
+    if (!problem?.fix?.includes(name)) {
+      throw new Error(`terreno doctor has no fix naming ${name}: ${result.stdout}`);
+    }
+  }
+  // The human-readable report prints a Fix line under every problem.
+  const text = await runBin({args: ["doctor"], bin: BIN, cwd, env: mcpDocsEnv()});
+  const fixLines = text.stdout.split("\n").filter((line) => line.trim().startsWith("Fix:"));
+  if (text.exitCode !== 1 || fixLines.length < missing.length) {
+    throw new Error(
+      `terreno doctor printed ${fixLines.length} fixes: ${text.stdout}${text.stderr}`
+    );
+  }
+  console.info(`✅ terreno doctor lists ${missing.length} problems with fixes and exits 1`);
+};
+
 const checkGenerateModel = async (cwd: string): Promise<void> => {
   const outPath = join(cwd, "models", "smokeWidget.ts");
   const result = await terreno({
@@ -136,6 +165,7 @@ const run = async (): Promise<void> => {
   const cwd = await realpath(await mkdtemp(join(tmpdir(), "terreno-cli-smoke-")));
   try {
     await checkVersion(cwd);
+    await checkDoctor(cwd);
     await checkGenerateModel(cwd);
     await checkGenerateResource(cwd);
   } finally {

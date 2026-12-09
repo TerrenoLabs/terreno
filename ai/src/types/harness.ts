@@ -1069,6 +1069,24 @@ export interface HarnessPendingToolCall {
   turnTaskId?: mongoose.Types.ObjectId;
 }
 
+/**
+ * One piece of a file kept beside a tool result (`HarnessToolResultPart.attachments`) while the
+ * answering turn runs. A file is split across pieces so that no answer, however many files it
+ * has, has to fit in one Mongo document; the turn's terminal commit deletes them.
+ */
+export interface HarnessAttachmentPieceDocument extends mongoose.Document<mongoose.Types.ObjectId> {
+  /** The piece's bytes. */
+  data: Buffer;
+  /** When Mongo removes a piece whose answer never committed (TTL). */
+  expiresAt: Date;
+  /** The file the piece belongs to. */
+  fileKey: string;
+  /** The piece's place in the file, from 0. */
+  index: number;
+}
+
+export type HarnessAttachmentPieceModel = mongoose.Model<HarnessAttachmentPieceDocument>;
+
 export interface HarnessConversationDocument extends mongoose.Document<mongoose.Types.ObjectId> {
   activeTurnTaskId?: mongoose.Types.ObjectId;
   /** Set when the conversation's deletion starts: no turn starts or queues on it after that. */

@@ -1,6 +1,9 @@
 import {beforeEach, describe, expect, it} from "bun:test";
 import mongoose from "mongoose";
 
+import {dropTurnAttachments} from "../harness/commit";
+import {registerHarnessAttachmentPiece} from "../harness/models/harnessAttachmentPiece";
+import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions} from "../types";
 import type {
@@ -123,12 +126,56 @@ describe("harness chat model inputs", () => {
       expect(result.files).toEqual([PNG]);
       expect(result.attachments).toEqual([
         {
-          data: `data:image/png;base64,${Buffer.from(BYTES).toString("base64")}`,
           filename: "chart.png",
           mediaType: "image/png",
           type: "file",
+          url: expect.stringMatching(/^terreno-harness-pieces:/),
         },
       ]);
+    });
+
+    it("keeps files without storage that fit their own limit but not one document together, and loads them back", async () => {
+      // Two 7 MiB files: each is valid, but their base64 data URLs together pass 16 MiB.
+      const large = (fill: number): ResolvedAskFile => ({
+        bytes: new Uint8Array(7 * 1024 * 1024).fill(fill),
+        filename: `scan-${fill}.png`,
+        mimeType: "image/png",
+      });
+      const files = [large(1), large(2)];
+      await registerHarnessAttachmentPiece().deleteMany({});
+
+      const result = await storeAnswerFiles({
+        fileStorageService: undefined,
+        files,
+        userId: ownerId,
+      });
+      const turnTaskId = new mongoose.Types.ObjectId();
+      const message = await registerHarnessMessage().create({
+        conversationId: new mongoose.Types.ObjectId(),
+        parts: [
+          filesAnswer(
+            files.map(({filename, mimeType}) => ({filename, mimeType})),
+            result.attachments
+          ),
+        ],
+        role: "tool",
+        seq: 1,
+        turnTaskId,
+      });
+      const loader = createChatModelInputLoader({} as GptRouteOptions);
+      const output = await loader.loadToolResult?.({
+        ...context(ownerId),
+        part: message.parts[0] as HarnessToolResultPart,
+      });
+
+      const value = (output as {value: Array<{data?: string; type: string}>}).value;
+      const loaded = value.filter((part) => part.type !== "text");
+      expect(loaded).toHaveLength(2);
+      expect(JSON.stringify(value)).not.toContain("Uploads not loaded here");
+
+      // The answering turn's end deletes the pieces with the references to them.
+      await dropTurnAttachments({models: {message: registerHarnessMessage()}, turnTaskId});
+      expect(await registerHarnessAttachmentPiece().countDocuments({})).toBe(0);
     });
   });
 

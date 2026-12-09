@@ -1,0 +1,38 @@
+import mongoose from "mongoose";
+
+import type {
+  HarnessAttachmentPieceDocument,
+  HarnessAttachmentPieceModel,
+} from "../../types/harness";
+
+const harnessAttachmentPieceSchema = new mongoose.Schema<
+  HarnessAttachmentPieceDocument,
+  HarnessAttachmentPieceModel
+>(
+  {
+    data: {description: "The piece's bytes", required: true, type: Buffer},
+    expiresAt: {
+      description: "When Mongo removes a piece whose answer never committed (TTL)",
+      required: true,
+      type: Date,
+    },
+    fileKey: {
+      description: "The kept file the piece belongs to",
+      required: true,
+      type: String,
+    },
+    index: {description: "The piece's place in the file, from 0", required: true, type: Number},
+  },
+  {strict: "throw"}
+);
+
+harnessAttachmentPieceSchema.index({fileKey: 1, index: 1}, {unique: true});
+harnessAttachmentPieceSchema.index({expiresAt: 1}, {expireAfterSeconds: 0});
+
+/** The `HarnessAttachmentPiece` model on the default connection, registered once. */
+export const registerHarnessAttachmentPiece = (): HarnessAttachmentPieceModel =>
+  (mongoose.models.HarnessAttachmentPiece as HarnessAttachmentPieceModel | undefined) ??
+  mongoose.model<HarnessAttachmentPieceDocument, HarnessAttachmentPieceModel>(
+    "HarnessAttachmentPiece",
+    harnessAttachmentPieceSchema
+  );

@@ -2,7 +2,6 @@ import {randomUUID} from "node:crypto";
 import {APIError} from "@terreno/api";
 import {DateTime, Duration} from "luxon";
 import mongoose, {type ClientSession} from "mongoose";
-
 import type {
   HarnessApprovalModel,
   HarnessChildTaskOptions,
@@ -41,6 +40,7 @@ import {
 } from "../types/harness";
 import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
 import {AGENT_TURN_TASK_NAME} from "./agentTaskNames";
+import {dropAttachmentPieces} from "./attachmentPieces";
 import {HarnessDefinitionError} from "./definitionError";
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendTaskTransitionEvents} from "./events";
@@ -649,8 +649,25 @@ export const dropTurnAttachments = async ({
   session?: mongoose.ClientSession;
   turnTaskId: mongoose.Types.ObjectId | string;
 }): Promise<void> => {
+  const filter = {
+    "parts.attachments": {$exists: true},
+    role: HARNESS_MESSAGE_ROLES.tool,
+    turnTaskId,
+  };
+  // Files kept in pieces go with the references to them, in the same transaction.
+  const kept = await models.message
+    .find(filter, {"parts.attachments.url": 1}, session ? {session} : {})
+    .lean();
+  await dropAttachmentPieces({
+    parts: kept.flatMap((message) =>
+      message.parts.flatMap(
+        (part) => (part as {attachments?: Array<{url?: string}>}).attachments ?? []
+      )
+    ),
+    session,
+  });
   await models.message.updateMany(
-    {"parts.attachments": {$exists: true}, role: HARNESS_MESSAGE_ROLES.tool, turnTaskId},
+    filter,
     {$unset: {"parts.$[].attachments": 1}},
     session ? {session} : {}
   );

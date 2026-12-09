@@ -3,6 +3,7 @@ import type {AskFileRef, AskResponse} from "@terreno/blocks";
 import type {JSONValue} from "ai";
 import type mongoose from "mongoose";
 
+import {keepAttachmentInPieces, loadAttachmentPieces} from "../harness/attachmentPieces";
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions} from "../types";
 import {
@@ -27,8 +28,9 @@ import {storedFileOf, withoutStoredFile} from "./toolFiles";
 
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
 
-const toDataUrl = ({bytes, mimeType}: ResolvedAskFile): string =>
-  `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
+/** The bytes of a kept answer file: its pieces, or (kept by an earlier version) a data URL. */
+const keptFileBytes = async (part: HarnessFilePart | undefined): Promise<Uint8Array | undefined> =>
+  (await loadAttachmentPieces(part)) ?? decodeDataUrl(part?.data ?? "");
 
 /** The id of the upload `upload` made, read back from its record when the service returns none. */
 const uploadIdOf = async ({
@@ -48,8 +50,9 @@ const uploadIdOf = async ({
 /**
  * Gives each file of an accepted `files` answer a reference that outlives this process. With
  * storage that can upload, a file sent as a data URL is uploaded and named by its `fileId`.
- * Otherwise its bytes are kept beside the tool result (never in it, so nothing projects or
- * replays them), where only the answering turn's loader reads them.
+ * Otherwise its bytes are kept in `HarnessAttachmentPiece` pieces, named beside the tool result
+ * (never in it, so nothing projects or replays them), where only the answering turn's loader
+ * reads them.
  */
 export const storeAnswerFiles = async ({
   files,
@@ -80,12 +83,13 @@ export const storeAnswerFiles = async ({
         continue;
       }
     }
-    attachments.push({
-      data: toDataUrl(file),
-      filename: file.filename,
-      mediaType: file.mimeType,
-      type: "file",
-    });
+    attachments.push(
+      await keepAttachmentInPieces({
+        bytes: file.bytes,
+        filename: file.filename,
+        mediaType: file.mimeType,
+      })
+    );
     stored.push(file);
   }
   return {attachments, files: stored};
@@ -146,7 +150,7 @@ const loadAnsweredFiles = async ({
     const bytes =
       ref.fileId !== undefined
         ? await loadUpload({fileId: ref.fileId, fileStorageService, userId: ownerId})
-        : decodeDataUrl(kept.shift()?.data ?? "");
+        : await keptFileBytes(kept.shift());
     if (bytes) {
       loaded.push({
         bytes,

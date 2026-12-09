@@ -9,7 +9,7 @@
 #   registry, the path a real user takes. BOOTSTRAP_VERSION is required.
 #
 # Full variant: boots the app with no MongoDB provided, probes health, web, login and a todo
-# round trip, runs the backend tests and the Playwright todos spec, then asserts a clean
+# round trip, runs the backend tests and the Playwright todos and notes specs, then asserts a clean
 # SIGINT shutdown. Minimal variant: generates with --minimal, type-checks, runs backend tests.
 set -euo pipefail
 
@@ -115,8 +115,21 @@ if [ "$BOOTSTRAP_SOURCE" = "checkout" ]; then
   done
 fi
 
+# The generator writes the Note resource into the scaffold, so the app that boots below serves it.
+# No backend runs yet, so the SDK step is skipped here and run once the backend is healthy.
+step "terreno generate resource Note"
+(cd "$app_dir" && bun x terreno generate resource Note \
+  --field title:String:required --field body:String --field done:Boolean --skip sdk)
+
 step "type-check the backend"
 (cd "$app_dir/backend" && bun x tsc --noEmit)
+
+step "run the generated Note route test"
+(cd "$app_dir/backend" && bun test src/api/notes.test.ts)
+
+# The Playwright step below runs this spec against the running stack.
+step "copy the Notes spec into frontend/e2e"
+cp "$repo_root/create-terreno-app/e2e/generated/notes.spec.ts" "$app_dir/frontend/e2e/notes.spec.ts"
 
 step "run the generated backend tests"
 (cd "$app_dir/backend" && bun run test)
@@ -164,6 +177,9 @@ wait_for "the backend to report healthy" health_is_ok
 step "GET :8082/ returns 200"
 wait_for "the web app to answer" web_is_ok
 
+step "regenerate the SDK online and type-check the frontend"
+(cd "$app_dir/frontend" && bun run sdk && bun x tsc --noEmit)
+
 step "sign in as test@example.com through Better Auth"
 sign_in_body="$(curl -fsS -X POST http://127.0.0.1:4000/api/auth/sign-in/email \
   -H 'content-type: application/json' \
@@ -193,7 +209,7 @@ curl -fsS http://127.0.0.1:4000/todos -H "authorization: Bearer $token" \
     }
   '
 
-step "run the Playwright todos spec (frontend/e2e/todos.spec.ts)"
+step "run the Playwright todos and notes specs (frontend/e2e)"
 (
   cd "$app_dir/frontend"
   if [ "$(uname -s)" = "Linux" ] && [ -z "${SKIP_PLAYWRIGHT_DEPS:-}" ]; then
@@ -201,7 +217,7 @@ step "run the Playwright todos spec (frontend/e2e/todos.spec.ts)"
   else
     bunx playwright install chromium
   fi
-  bunx playwright test e2e/todos.spec.ts
+  bunx playwright test e2e/todos.spec.ts e2e/notes.spec.ts
 )
 
 step "SIGINT stops bun run dev within ${SHUTDOWN_TIMEOUT_SECONDS}s"

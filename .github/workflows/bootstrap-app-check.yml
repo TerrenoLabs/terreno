@@ -13,7 +13,10 @@ on:
     paths:
       - ".github/workflows/bootstrap-app-check.yml"
       - "create-terreno-app/**"
+      - "create-terreno-app/e2e/generated/**"
+      - "cli/src/**"
       - "cli/src/dev/**"
+      - "mcp-server/src/scaffold/**"
       - "cli/src/commands/dev.ts"
       - "scripts/ci/check-bootstrap-app.sh"
       - "scripts/bootstrapLoop/e2e/**"

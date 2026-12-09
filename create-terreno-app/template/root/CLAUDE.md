@@ -27,6 +27,16 @@ bun run sdk
 4. Regenerate the hooks: `bun run sdk` (a synced collection also goes in the `--collections` list of the `sync-sdk` script in `frontend/package.json`)
 5. Create screens in `frontend/app/` that read and write with `useQuery` / `useMutate` from `@terreno/syncdb/react`
 
+## Generate a Resource
+
+`terreno generate resource` scaffolds the model, types, route, test, and screens for one resource, registers it, and regenerates the SDK:
+
+```bash
+bunx terreno generate resource Note --field title:String:required
+```
+
+Add `--field name:Type[:required]` once per field. Run it from the app root, then review the diff.
+
 ## Code Style
 
 - Use TypeScript with ES modules

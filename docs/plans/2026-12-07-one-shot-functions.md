@@ -893,7 +893,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Delta (Q16, Q17): none.
   - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
 
-- [ ] **T34** — Prove `generate resource` end to end in a scaffolded app, in a browser (generator IP T9)
+- [x] **T34** — Prove `generate resource` end to end in a scaffolded app, in a browser (generator IP T9)
   - Depends on: T30
   - Files: create-terreno-app/template/frontend/app/(tabs)/_layout.tsx, create-terreno-app/template/root/README.md, create-terreno-app/template/root/CLAUDE.md, create-terreno-app/src/__tests__/generate.test.ts, create-terreno-app/e2e/smoke.ts, create-terreno-app/e2e/generated/notes.spec.ts, scripts/ci/check-bootstrap-app.sh, .github/workflows/bootstrap-app-check.yml, .circleci/config.yml, scripts/ci/prepush/plan.ts, docs/how-to/create-a-terreno-app.md, docs/reference/create-terreno-app.md, docs/testing/e2e/create-terreno-app.md, changelog/unreleased/scaffold-generate-resource.md
   - Spec: `docs/plans/2026-11-13-resource-generator.md` task T9. Its Criteria, Seam, Interface,

@@ -1,4 +1,5 @@
 import {describe, test} from "bun:test";
+import {resolve} from "node:path";
 import {assert} from "chai";
 import rootPackageJson from "../../../package.json" with {type: "json"};
 import packageJson from "../../package.json" with {type: "json"};
@@ -26,6 +27,7 @@ const EXPECTED_PATHS = [
   "backend/.env",
   "backend/.env.example",
   "backend/biome.jsonc",
+  "backend/bunfig.toml",
   "backend/package.json",
   "backend/src/access.ts",
   "backend/src/api/todos.test.ts",
@@ -922,5 +924,50 @@ describe("generated error tracking", () => {
     };
 
     assert.isEmpty(Object.keys(backend.dependencies).filter((name) => name.startsWith("@sentry/")));
+  });
+});
+
+describe("generate resource readiness", () => {
+  const files = generateAllFiles({appDisplayName: "My App", appName: "my-app"});
+  const read = (path: string): string | undefined => files.find((f) => f.path === path)?.content;
+
+  test("the tabs layout holds the terreno:tabs marker right before the profile tab", () => {
+    const layout = read("frontend/app/(tabs)/_layout.tsx") ?? "";
+    const lines = layout.split("\n");
+    const marker = lines.findIndex((line) => line.includes("{/* terreno:tabs */}"));
+
+    assert.isAtLeast(marker, 0);
+    assert.include(lines.slice(marker + 1, marker + 3).join("\n"), "<Tabs.Screen");
+    assert.include(lines.slice(marker + 1, marker + 5).join("\n"), 'name="profile"');
+  });
+
+  for (const path of ["README.md", "CLAUDE.md"]) {
+    test(`${path} names terreno generate resource with a field example`, () => {
+      const content = read(path) ?? "";
+
+      assert.include(content, "terreno generate resource");
+      assert.include(content, "bunx terreno generate resource Note --field title:String:required");
+    });
+  }
+
+  test("a fresh scaffold's resource plan has no manual, conflict, or warning entry", async () => {
+    // Loaded by path at run time: the planner lives outside this package's tsc rootDir.
+    const modulePath = resolve(import.meta.dir, "../../../mcp-server/src/scaffold/planResource.ts");
+    const {planResource} = (await import(modulePath)) as {
+      planResource: (args: unknown) => {
+        entries: {action: string}[];
+        warnings: string[];
+      };
+    };
+    const plan = planResource({
+      project: {backendDir: "backend", frontendDir: "frontend", read},
+      spec: {fields: [{name: "title", required: true, type: "String"}], name: "Note"},
+    });
+
+    assert.deepEqual(plan.warnings, []);
+    assert.deepEqual(
+      plan.entries.filter((e) => e.action !== "create" && e.action !== "edit"),
+      []
+    );
   });
 });

@@ -5917,6 +5917,7 @@ export type GetHarnessConversationsRes = {
       seq?: number;
     };
     pendingToolCall?: {
+      askId?: string;
       input?: unknown;
       kind?: "approval" | "client";
       toolCallId?: string;
@@ -6019,6 +6020,7 @@ export type GetHarnessConversationsByIdRes = {
     seq?: number;
   };
   pendingToolCall?: {
+    askId?: string;
     input?: unknown;
     kind?: "approval" | "client";
     toolCallId?: string;

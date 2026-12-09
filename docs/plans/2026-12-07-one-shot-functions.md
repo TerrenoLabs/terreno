@@ -462,7 +462,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
     (fetch runtimes)
   - Skills: terreno-backend-api
 
-- [ ] **T35** — Portable fetch core: no Node-only libraries on the `toFetch` import path
+- [x] **T35** — Portable fetch core: no Node-only libraries on the `toFetch` import path
   - Depends on: T7, T8, T16, T25
   - Files: api/src/errors.ts, api/src/logger.ts, api/src/permissions.ts, api/src/http/pipeline.ts,
     api/src/docLoader.ts, api/src/orgs/orgPermissions.ts, api/src/http/portableImports.test.ts,

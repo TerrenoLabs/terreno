@@ -13,6 +13,7 @@
     "@modelcontextprotocol/node": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "@sentry/bun": "catalog:",
+    "@sentry/core": "^10.0.0 || ^11.0.0",
     "@thream/socketio-jwt": "catalog:",
     "@types/qs": "catalog:",
     "ajv": "8.20.0",

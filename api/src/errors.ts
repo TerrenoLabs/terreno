@@ -1,10 +1,11 @@
 // https://jsonapi.org/format/#errors
-import * as Sentry from "@sentry/bun";
 import type {NextFunction, Request, Response} from "express";
-import mongoose, {Schema} from "mongoose";
+import type * as MongooseTypes from "mongoose";
 
 import {catalogDocsUrl, getCatalogEntry} from "./errorCatalog";
+import {loadMongoose} from "./lazyMongoose";
 import {logger} from "./logger";
+import {getSentry} from "./sentryRuntime";
 
 // Maps common HTTP statuses to a standard Error name so external tools (Sentry, log explorers)
 // show a meaningful error type instead of a generic "APIError".
@@ -301,7 +302,12 @@ export class InternalServerError extends APIError {
 
 // Create an errors field for storing error information in a JSONAPI compatible form directly on a
 // model.
-export const errorsPlugin = (schema: Schema): void => {
+export const errorsPlugin = (schema: MongooseTypes.Schema): void => {
+  const mongoose = loadMongoose();
+  if (!mongoose) {
+    throw new Error("errorsPlugin needs mongoose");
+  }
+  const {Schema} = mongoose;
   const errorSchema = new Schema(
     {
       code: {description: "Application-specific error code", type: String},
@@ -494,6 +500,10 @@ export const apiUnauthorizedMiddleware = (
  * Converts Mongoose validation/cast errors into client-friendly APIErrors.
  */
 export const mongooseErrorToAPIError = (err: Error): APIError | null => {
+  const mongoose = loadMongoose();
+  if (!mongoose) {
+    return null;
+  }
   if (err instanceof mongoose.Error.ValidationError) {
     const fields: {[id: string]: string} = {};
     for (const [path, subErr] of Object.entries(err.errors)) {
@@ -622,6 +632,7 @@ export const logAndCaptureAPIError = (err: APIError): void => {
     return;
   }
   logFn(logMessage);
+  const Sentry = getSentry();
   Sentry.withScope((scope) => {
     scope.setFingerprint([err.name, err.code ?? err.name, String(err.status)]);
     scope.setTag("http.status_code", String(err.status));
@@ -661,7 +672,7 @@ export const apiFallthroughErrorMiddleware = (
   _next: NextFunction
 ): void => {
   logger.error(`Fallthrough error: ${err}${err.stack ? `\n${err.stack}` : ""}`);
-  Sentry.captureException(err);
+  getSentry().captureException(err);
   if (res.headersSent) {
     return;
   }

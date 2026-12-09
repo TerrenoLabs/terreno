@@ -1,11 +1,11 @@
 import {randomUUID} from "node:crypto";
-import * as Sentry from "@sentry/bun";
 import jwt from "jsonwebtoken";
-import mongoose from "mongoose";
 import type {TerrenoUserModel} from "../auth";
 import {isUserDisabled} from "../authGuards";
-import {type BetterAuthInstance, resolveBetterAuthAppUser} from "../betterAuthSetup";
+import type {BetterAuthInstance} from "../betterAuthSetup";
 import {APIError, isAPIError, UnauthorizedError} from "../errors";
+import {loadMongoose} from "../lazyMongoose";
+import {lazyRequire} from "../lazyRequire";
 import {logger} from "../logger";
 import {
   getCurrentRequestContext,
@@ -13,6 +13,7 @@ import {
   runWithRequestContext,
   setRequestContext,
 } from "../requestContext";
+import {getSentry} from "../sentryRuntime";
 import type {RegisteredUser} from "../types/register";
 import type {RawExpress} from "./context";
 import type {RouteDef, RouteInput, RouteTable} from "./defineRoutes";
@@ -104,7 +105,8 @@ export const resolveUser = async ({
   options: FetchPipelineOptions;
   request: Request;
 }): Promise<RegisteredUser | undefined> => {
-  const userModel = options.userModel ?? (mongoose.models.User as TerrenoUserModel | undefined);
+  const userModel =
+    options.userModel ?? (loadMongoose()?.models.User as TerrenoUserModel | undefined);
   const token =
     options.legacyAuth === false ? undefined : (readBearer(request) ?? readJwtCookie(request));
   if (token) {
@@ -120,7 +122,15 @@ export const resolveUser = async ({
   if (!session?.user) {
     return undefined;
   }
-  const resolved = await resolveBetterAuthAppUser({
+  // better-auth loads only when an app configures it, never with the fetch core.
+  const betterAuthSetup = lazyRequire<typeof import("../betterAuthSetup")>(
+    "../betterAuthSetup",
+    () => __dirname
+  );
+  if (!betterAuthSetup) {
+    return undefined;
+  }
+  const resolved = await betterAuthSetup.resolveBetterAuthAppUser({
     betterAuthUser: session.user as never,
     userModel,
   });
@@ -213,7 +223,7 @@ const reportError = ({error, requestId}: {error: unknown; requestId: string}): v
   if (isAPIError(error) && error.status < 500) {
     return;
   }
-  Sentry.captureException(error, {tags: {request_id: requestId}});
+  getSentry().captureException(error, {tags: {request_id: requestId}});
 };
 
 const errorResponse = ({

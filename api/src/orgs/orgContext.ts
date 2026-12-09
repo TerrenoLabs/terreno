@@ -4,10 +4,22 @@ import type {NextFunction, RequestHandler} from "express";
 
 import type {User} from "../auth";
 import {APIError, BadRequestError, ForbiddenError, NotFoundError} from "../errors";
+import {lazyRequire} from "../lazyRequire";
 import type {MembershipDocument} from "../types/membership";
 import type {OrganizationDocument} from "../types/organization";
 import {isValidObjectId} from "../utils";
-import {Membership, Organization} from "./organizationModel";
+
+// The models need mongoose, so they load on the first org lookup, not with this module.
+const orgModels = (): typeof import("./organizationModel") => {
+  const loaded = lazyRequire<typeof import("./organizationModel")>(
+    "./organizationModel",
+    () => __dirname
+  );
+  if (!loaded) {
+    throw new APIError({status: 500, title: "Organization models are unavailable here"});
+  }
+  return loaded;
+};
 
 export const ORGANIZATION_ID_HEADER = "x-organization-id";
 
@@ -61,7 +73,7 @@ const loadOrganization = async (id: string): Promise<OrganizationDocument> => {
   if (!isValidObjectId(id)) {
     throw new BadRequestError("Invalid organization id");
   }
-  const organization = await Organization.findOneOrNone({_id: id});
+  const organization = await orgModels().Organization.findOneOrNone({_id: id});
   if (!organization) {
     throw new NotFoundError("Organization not found");
   }
@@ -92,7 +104,7 @@ export const resolveOrgContext = async (args: {
   if (args.organizationId) {
     const organization = await loadOrganization(args.organizationId);
     assertOrganizationEnabled(organization);
-    const membership = await Membership.findOneOrNone({
+    const membership = await orgModels().Membership.findOneOrNone({
       organizationId: organization._id,
       status: "active",
       userId: userIdForMembership(user),
@@ -111,7 +123,7 @@ export const resolveOrgContext = async (args: {
     throw new BadRequestError("Organization context required");
   }
 
-  const active = await Membership.findActiveForUser(userIdForMembership(user));
+  const active = await orgModels().Membership.findActiveForUser(userIdForMembership(user));
   const adminMemberships = active.filter((row) => {
     return row.roleName === "org-admin";
   });
@@ -120,7 +132,9 @@ export const resolveOrgContext = async (args: {
     if (!membership) {
       throw new ForbiddenError("Organization context required");
     }
-    const organization = await Organization.findExactlyOne({_id: membership.organizationId});
+    const organization = await orgModels().Organization.findExactlyOne({
+      _id: membership.organizationId,
+    });
     assertOrganizationEnabled(organization);
     return {membership, organization};
   }

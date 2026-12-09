@@ -19,6 +19,7 @@ import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
@@ -48,7 +49,7 @@ import {
   terrenoUserModel,
 } from "../tests/helpers";
 import type {GptRouteOptions} from "../types";
-import {AIService} from "./aiService";
+import {AIService, SENSITIVE_PLACEHOLDER} from "./aiService";
 import {DEMO_RESPONSE} from "./chatTurn";
 import {projectGptHistory} from "./gptProjection";
 import {TERRENO_UI_BLOCKS_SYSTEM_PROMPT} from "./prompts";
@@ -647,6 +648,48 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
         expect(trace.sensitive).toBe(true);
         expect(trace.sessionId).toBe("session-repair");
       }
+    });
+  });
+
+  describe("sensitive follow-up calls", () => {
+    it("keeps a sensitive chat's reply out of the request log of its repair and title calls, on both engines", async () => {
+      const MARKER = "PHI-MARKER-4417";
+      const markedCallback = UNKNOWN_CALLBACK.replace("Export", `Export ${MARKER}`);
+      const repairing = (model: ScriptedModel): void => {
+        model.doGenerate.mockImplementation(async (options: unknown) => {
+          const text = JSON.stringify(options).includes("UNKNOWN_HOST_ACTION")
+            ? VALID_BLOCKS
+            : "Workspace setup";
+          return {
+            content: [{text, type: "text" as const}],
+            finishReason: "stop" as const,
+            usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+          };
+        });
+      };
+      const {harness, legacy} = await engines({
+        options: {uiBlocks: {hostActions: {approve: {}}, repair: true}},
+        steps: () => [textStep(markedCallback)],
+      });
+      repairing(legacy.model);
+      repairing(harness.model);
+      const body = {prompt: `Export ${MARKER}`, sensitive: true};
+      await AIRequest.deleteMany({});
+
+      await post(legacy.agent, body);
+      await post(harness.agent, body);
+
+      const rows = await AIRequest.find({}).lean();
+      const followUps = rows.filter((row) => row.prompt === SENSITIVE_PLACEHOLDER);
+      // One repair and one title call per engine.
+      expect(followUps).toHaveLength(4);
+      for (const row of followUps) {
+        expect(JSON.stringify(row)).not.toContain(MARKER);
+      }
+      const leaked = rows.filter(
+        (row) => row.prompt.startsWith("Document:") || row.prompt.startsWith("User: ")
+      );
+      expect(leaked).toHaveLength(0);
     });
   });
 

@@ -388,13 +388,17 @@ export const resolveAiService = (
   return options.aiService;
 };
 
-/** Generate a short title for a conversation using a cheap model call. */
+/**
+ * Generate a short title for a conversation using a cheap model call. The call sends the chat's
+ * first prompt and reply, so a sensitive chat's title call keeps them out of the request log.
+ */
 export const generateTitle = async (
   prompt: string,
   response: string,
   aiService: AIService,
   options: GptRouteOptions,
-  perRequestApiKey?: string
+  perRequestApiKey?: string,
+  observability?: {sensitive?: boolean}
 ): Promise<string | undefined> => {
   try {
     let titleService = aiService;
@@ -417,6 +421,7 @@ export const generateTitle = async (
     const conversationSnippet = `User: ${prompt}\nAssistant: ${response.substring(0, 500)}`;
     const title = await titleService.generateText({
       prompt: conversationSnippet,
+      ...(observability?.sensitive ? {sensitive: true} : {}),
       skipTrace: true,
       systemPrompt: TITLE_GENERATION_PROMPT,
       temperature: 0.3,
@@ -2776,7 +2781,8 @@ const runRegisteredTurn = async ({
         fullResponse,
         aiService,
         options,
-        perRequestApiKey
+        perRequestApiKey,
+        {sensitive: observability.sensitive}
       );
       if (generatedTitle) {
         title = await saveTitle({history, title: generatedTitle});

@@ -8,7 +8,7 @@ import {AIRequest} from "../models/aiRequest";
 import {MemoryTraceSink} from "../observability/local/traceStore";
 import {ObservabilityApp, resetObservabilityApp} from "../observability/observabilityApp";
 import type {ObservabilityPlugin, PromptVersionRef} from "../observability/types";
-import {AIService, TemperaturePresets} from "./aiService";
+import {AIService, SENSITIVE_PLACEHOLDER, TemperaturePresets} from "./aiService";
 
 // Create a mock LanguageModelV2
 const createMockModel = (responseText = "Mock response") => {
@@ -88,6 +88,40 @@ describe("AIService", () => {
       expect(logs[0].response).toBe("Hello world");
       expect(logs[0].aiModel).toBe("mock-model");
       expect(logs[0].requestType).toBe("general");
+    });
+
+    it("keeps a sensitive call's prompt and reply out of the request log and its telemetry", async () => {
+      const model = createMockModel("Reply PHI-7");
+      const service = new AIService({model: model as unknown as LanguageModel});
+      const userId = new mongoose.Types.ObjectId();
+
+      await service.generateText({prompt: "Prompt PHI-7", sensitive: true, userId});
+
+      const [log] = await AIRequest.find({userId}).lean();
+      expect(log.prompt).toBe(SENSITIVE_PLACEHOLDER);
+      expect(log.response).toBe(SENSITIVE_PLACEHOLDER);
+      expect(log.metadata).toMatchObject({sensitive: true});
+      expect(JSON.stringify(log)).not.toContain("PHI-7");
+    });
+
+    it("logs a caller's own sensitive record as written", async () => {
+      const service = new AIService({model: createMockModel() as unknown as LanguageModel});
+      const userId = new mongoose.Types.ObjectId();
+      const observability = await service.resolveGenerateObservability({sensitive: true});
+
+      await service.recordGenerate({
+        observability,
+        prompt: "Caller prompt",
+        requestType: "general",
+        response: "Caller reply",
+        responseTime: 1,
+        startTime: 0,
+        userId,
+      });
+
+      const [log] = await AIRequest.find({userId}).lean();
+      expect(log.prompt).toBe("Caller prompt");
+      expect(log.response).toBe("Caller reply");
     });
 
     it("should log errors on failure", async () => {

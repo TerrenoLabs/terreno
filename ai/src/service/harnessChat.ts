@@ -869,6 +869,7 @@ export const createChatTurnFinalizer =
       options,
       prompt: await promptOfTurn({conversationId, turnTaskId: turnId}),
       reply,
+      traceOf: () => turnTracePolicyOf(turnId),
     });
     // The ask is written in the commit that records the call the conversation waits on, so it
     // lands with that call or not at all: an abort or a lost lease that fences the turn first
@@ -1644,6 +1645,7 @@ const titleFor = async ({
   options,
   prompt,
   reply,
+  traceOf,
 }: {
   aiService: AIService | undefined;
   apiKey: string | undefined;
@@ -1651,6 +1653,8 @@ const titleFor = async ({
   options: GptRouteOptions;
   prompt: string;
   reply: string;
+  /** The turn's trace policy, read only when a title is generated. */
+  traceOf: () => Promise<TurnTracePolicy>;
 }): Promise<string | undefined> => {
   const history = await GptHistory.findById(historyId).select({title: 1});
   if (!history) {
@@ -1659,7 +1663,7 @@ const titleFor = async ({
   if (history.title || !aiService || !reply) {
     return history.title ?? undefined;
   }
-  const generated = await generateTitle(prompt, reply, aiService, options, apiKey);
+  const generated = await generateTitle(prompt, reply, aiService, options, apiKey, await traceOf());
   if (!generated) {
     return undefined;
   }

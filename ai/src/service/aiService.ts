@@ -143,6 +143,22 @@ interface ResolvedObservability {
 
 const TRACE_ID_PATTERN = /^[0-9a-f]{24}$/i;
 
+/**
+ * The AI SDK telemetry settings for one call. A sensitive call's spans carry no inputs or
+ * outputs, so an OpenTelemetry exporter never receives the content either.
+ */
+const telemetryOf = (
+  functionId: string,
+  observability: {sensitive?: boolean}
+): {functionId: string; isEnabled: true; recordInputs?: false; recordOutputs?: false} => ({
+  functionId,
+  isEnabled: true,
+  ...(observability.sensitive ? {recordInputs: false, recordOutputs: false} : {}),
+});
+
+/** What the request log stores in place of a sensitive call's prompt and response. */
+export const SENSITIVE_PLACEHOLDER = "[sensitive]";
+
 /** Mints an id a caller can pass as `traceId` before a generate call and return to its client. */
 export const createTraceId = (): string => {
   return new mongoose.Types.ObjectId().toHexString();
@@ -428,6 +444,8 @@ export class AIService {
 
   private async logRequestAndTrace(params: {
     error?: string;
+    /** True for a caller's own record (`recordGenerate`), which is logged as written. */
+    isCallerRecord?: boolean;
     childSpans?: SpanRecord[];
     inputTokens?: number;
     metadata?: Record<string, unknown>;
@@ -441,6 +459,9 @@ export class AIService {
     tokensUsed?: number;
     userId?: mongoose.Types.ObjectId;
   }): Promise<void> {
+    // A sensitive call this service made keeps its content out of the request log; the trace
+    // marks it sensitive instead. A caller's own record (`recordGenerate`) stays as written.
+    const isRedacted = params.observability.sensitive && params.isCallerRecord !== true;
     await this.logRequest({
       aiModel: getModelId(this.model),
       error: params.error,
@@ -448,10 +469,12 @@ export class AIService {
         ...params.metadata,
         ...(params.inputTokens === undefined ? {} : {inputTokens: params.inputTokens}),
         ...(params.outputTokens === undefined ? {} : {outputTokens: params.outputTokens}),
+        ...(isRedacted ? {sensitive: true} : {}),
       },
-      prompt: params.prompt,
+      prompt: isRedacted ? SENSITIVE_PLACEHOLDER : params.prompt,
       requestType: params.requestType,
-      response: params.response,
+      response:
+        isRedacted && params.response !== undefined ? SENSITIVE_PLACEHOLDER : params.response,
       responseTime: params.responseTime,
       tokensUsed: params.tokensUsed,
       userId: params.userId,
@@ -509,7 +532,7 @@ export class AIService {
     tokensUsed?: number;
     userId?: mongoose.Types.ObjectId;
   }): Promise<void> {
-    await this.logRequestAndTrace(params);
+    await this.logRequestAndTrace({...params, isCallerRecord: true});
   }
 
   async generateText(options: GenerateTextOptions): Promise<string> {
@@ -519,7 +542,7 @@ export class AIService {
 
     try {
       const result = await aiGenerateText({
-        experimental_telemetry: {functionId: "generate-text", isEnabled: true},
+        experimental_telemetry: telemetryOf("generate-text", observability),
         maxOutputTokens,
         model: this.model,
         prompt,
@@ -685,7 +708,7 @@ export class AIService {
 
     try {
       const result = await aiGenerateText({
-        experimental_telemetry: {functionId: "generate-json-value", isEnabled: true},
+        experimental_telemetry: telemetryOf("generate-json-value", observability),
         maxOutputTokens,
         model: this.getModelForStructuredJson(),
         output: Output.json({description: outputDescription, name: outputName}),
@@ -739,7 +762,7 @@ export class AIService {
 
     try {
       const result = await aiGenerateText({
-        experimental_telemetry: {functionId: "generate-json-object", isEnabled: true},
+        experimental_telemetry: telemetryOf("generate-json-object", observability),
         maxOutputTokens,
         model: this.getModelForStructuredJson(),
         output: Output.object({
@@ -802,7 +825,7 @@ export class AIService {
 
     try {
       const result = await aiGenerateText({
-        experimental_telemetry: {functionId: "generate-json-array", isEnabled: true},
+        experimental_telemetry: telemetryOf("generate-json-array", observability),
         maxOutputTokens,
         model: this.getModelForStructuredJson(),
         output: Output.array({
@@ -855,7 +878,7 @@ export class AIService {
 
     try {
       const result = streamText({
-        experimental_telemetry: {functionId: "generate-text-stream", isEnabled: true},
+        experimental_telemetry: telemetryOf("generate-text-stream", observability),
         maxOutputTokens,
         model: this.model,
         prompt,
@@ -1051,7 +1074,7 @@ export class AIService {
 
     try {
       const result = streamText({
-        experimental_telemetry: {functionId: "generate-chat-stream", isEnabled: true},
+        experimental_telemetry: telemetryOf("generate-chat-stream", observability),
         messages: messages.map((m) => ({content: m.content, role: m.role})),
         model: this.model,
         stopWhen: stopWhen ?? stepCountIs(1),

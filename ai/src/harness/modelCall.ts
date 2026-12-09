@@ -105,7 +105,7 @@ const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /** What replaces a per-request key wherever an error's text is recorded. */
-export const REDACTED_API_KEY = "[redacted api key]";
+const REDACTED_API_KEY = "[redacted api key]";
 
 /**
  * `text` with every occurrence of `secret` replaced, so a provider or resolver error that echoes

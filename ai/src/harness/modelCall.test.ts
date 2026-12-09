@@ -1,12 +1,7 @@
 import {describe, expect, it, mock} from "bun:test";
 import {APICallError, type LanguageModel} from "ai";
 
-import {
-  callModelWithFallback,
-  HarnessModelCallError,
-  isRetryableModelError,
-  REDACTED_API_KEY,
-} from "./modelCall";
+import {callModelWithFallback, HarnessModelCallError, isRetryableModelError} from "./modelCall";
 
 const httpError = (statusCode?: number, isRetryable = false): APICallError =>
   new APICallError({
@@ -139,6 +134,7 @@ describe("callModelWithFallback", () => {
 });
 
 describe("callModelWithFallback redaction", () => {
+  const REDACTED_API_KEY = "[redacted api key]";
   const KEY = "sk-caller-secret";
 
   it("keeps the caller's key out of a resolver failure", async () => {

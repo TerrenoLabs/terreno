@@ -79,6 +79,18 @@ Imported release packs now set each note's `minAppVersion` from `release.version
 
 See [Release packs](../reference/announcement-release-packs.md) and [Query `appVersion`](../reference/announcements.md#query-appversion).
 
+## 6. `ImageGenerationOptions` callbacks take an optional `req` (`@terreno/ai`)
+
+If the range includes the durable chat engine, `ImageGenerationOptions.model` now receives `{modelId, userId?, req?, apiKey?}` and a `stylePrompt` function receives `{req?, userId?}`. A turn on the durable engine (`addGptRoutes({harness})`) runs with no HTTP request, so it passes no `req`. A host function typed with a required `req` no longer type-checks.
+
+1. Find the callbacks: `grep -rn "imageGeneration" src/` and look at `model` and `stylePrompt`.
+2. Make `req` optional in each signature.
+3. Read the user from `userId` instead of `req.user`.
+4. Read the per-request key from `apiKey` instead of `req.headers["x-ai-api-key"]`.
+5. Keep a `req` branch only for what has no replacement; the legacy engine still passes `req`.
+
+Verify: `bun run typecheck` passes, and an image request on a chat with `harness` set uses the model and style your callbacks return.
+
 ## 6. Manual steps
 
 1. Branch from a clean tree. Confirm tests pass on HEAD so later failures are from the upgrade.

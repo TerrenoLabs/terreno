@@ -17,7 +17,7 @@
     "sanitize-html": "catalog:",
     "yaml": "catalog:"
   },
-  "description": "Provider-agnostic AI service with streaming chat, request logging, and admin tools \u2014 part of Terreno, the batteries-included TypeScript framework for universal apps.",
+  "description": "Provider-agnostic AI service with streaming chat, request logging, and admin tools — part of Terreno, the batteries-included TypeScript framework for universal apps.",
   "devDependencies": {
     "@ai-sdk/google-vertex": "catalog:",
     "@biomejs/biome": "catalog:",

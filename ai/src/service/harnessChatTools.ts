@@ -17,7 +17,7 @@ import {
   type HarnessToolApi,
 } from "../types/harness";
 import {askFilesToolModelOutput} from "./askFiles";
-import {createAskTools, resolveAskKinds, withoutReservedToolNames} from "./asks";
+import {ASK_TOOL_PREFIX, createAskTools, resolveAskKinds, withoutReservedToolNames} from "./asks";
 import type {ConversationCredentials} from "./conversationCredentials";
 import {
   createGenerateImageTool,
@@ -560,6 +560,11 @@ const chatTools = async ({
       historyId: scope.historyId,
       userId: scope.userId,
     })) {
+      const refusal = unsupportedConversationToolReason({isApprovalEnabled, tool});
+      if (refusal) {
+        logger.warn(`Dropping a conversation tool that ${refusal}`, {tool: tool.name});
+        continue;
+      }
       byName.set(tool.name, withRedactedErrors({credentials, scope, tool}));
     }
   }
@@ -576,6 +581,32 @@ const chatTools = async ({
     byName.set(builtIn.name, builtIn);
   }
   return [...byName.values()];
+};
+
+/**
+ * Why `/gpt` cannot offer a tool `createConversationTools` returned, or undefined when it can. The
+ * facade can show and answer only its own asks and, with asks on, approval asks: a tool with no
+ * `execute` would pause the turn on a call no client can answer, an `ask_` name would replace a
+ * reserved ask tool, and a tool that needs approval with asks off would wait on an approval no
+ * client is shown.
+ */
+const unsupportedConversationToolReason = ({
+  isApprovalEnabled,
+  tool,
+}: {
+  isApprovalEnabled: boolean;
+  tool: AnyHarnessToolDefinition;
+}): string | undefined => {
+  if (tool.name.startsWith(ASK_TOOL_PREFIX)) {
+    return "uses a name reserved for asks";
+  }
+  if (!tool.execute) {
+    return "has no execute, so its call could not be answered through /gpt";
+  }
+  if (tool.needsApproval && !isApprovalEnabled) {
+    return "needs approval while asks are off";
+  }
+  return undefined;
 };
 
 /**

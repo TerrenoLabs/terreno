@@ -786,21 +786,39 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
       expect(namesOf(await source({conversationId, historyId}))).toEqual([]);
     });
 
-    it("keeps a client-side conversation tool, which has no execute, as it is", async () => {
-      const clientTool = {
-        description: "Runs on the device",
-        name: "on_device",
-        parameters: z.object({}),
-      } as unknown as AnyHarnessToolDefinition;
-      const source = sourceOf({createConversationTools: async () => [clientTool]});
-
-      const tools = await source({
+    it("drops a conversation tool /gpt cannot answer: no execute, an ask name, or an approval with asks off", async () => {
+      const conversationTool = (name: string, extra: Record<string, unknown> = {}) =>
+        ({
+          description: name,
+          execute: async () => "ran",
+          name,
+          parameters: z.object({}),
+          ...extra,
+        }) as unknown as AnyHarnessToolDefinition;
+      const tools = [
+        conversationTool("on_device", {execute: undefined}),
+        conversationTool("ask_choice"),
+        conversationTool("guarded", {needsApproval: true}),
+        conversationTool("plain"),
+      ];
+      const scope = {
         conversationId: new mongoose.Types.ObjectId().toString(),
         historyId: new mongoose.Types.ObjectId().toString(),
         userId: ownerId,
-      });
+      };
 
-      expect(tools).toEqual([clientTool]);
+      const withoutAsks = await sourceOf({createConversationTools: async () => tools})(scope);
+      const withAsks = await sourceOf({asks: true, createConversationTools: async () => tools})(
+        scope
+      );
+
+      expect(namesOf(withoutAsks)).toEqual(["plain"]);
+      expect(namesOf(withAsks)).toContain("guarded");
+      expect(namesOf(withAsks)).not.toContain("on_device");
+      // The reserved name stays the built-in ask tool, which waits for the client's answer.
+      expect(
+        withAsks.find((candidate) => candidate.name === "ask_choice")?.execute
+      ).toBeUndefined();
     });
 
     it("offers generate_image on a chat that needs a key only while this process holds it, and refuses a call whose turn brought none", async () => {

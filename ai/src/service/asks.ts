@@ -42,7 +42,8 @@ import {
   UNANSWERED_TOOL_CALL_RESULT,
 } from "./prompts";
 
-const ASK_TOOL_PREFIX = "ask_";
+/** Prefix of every ask tool name; host tools may not use it. */
+export const ASK_TOOL_PREFIX = "ask_";
 
 const ASK_TOOL_DESCRIPTIONS: Record<AskKind, string> = {
   choice: ASK_CHOICE_TOOL_DESCRIPTION,

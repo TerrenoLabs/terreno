@@ -60,6 +60,24 @@ describe("example-backend GptHistory to harness migration file", () => {
     expect(await Conversations.countDocuments({})).toBe(0);
   });
 
+  it("up with dryRun writes nothing", async () => {
+    await seed();
+    await up(ctx(true));
+    expect(await Conversations.countDocuments({})).toBe(0);
+  });
+
+  it("down restores the history's prompts and unlinks it", async () => {
+    const historyId = await seed();
+    await up(ctx());
+    expect((await GptHistory.findById(historyId))?.get("conversationId")).toBeInstanceOf(
+      mongoose.Types.ObjectId
+    );
+    await down(ctx());
+    const history = await GptHistory.findById(historyId);
+    expect(history?.get("conversationId")).toBeUndefined();
+    expect(history?.prompts).toHaveLength(2);
+  });
+
   it("up throws when a history fails to migrate, so a rerun retries it", async () => {
     await seed();
     spyOn(mongoose.connection, "transaction").mockRejectedValue(new Error("boom"));
@@ -80,6 +98,9 @@ describe("example-backend GptHistory to harness migration file", () => {
     });
     await down(warnCtx);
     expect(warnings.join(" ")).toContain("left in place");
+    expect(String((await GptHistory.findOne({}))?.get("conversationId"))).toBe(
+      String(conversation?._id)
+    );
   });
 
   it("loads with no runtime package import, so a compiled backend without node_modules runs it", async () => {

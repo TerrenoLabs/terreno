@@ -713,7 +713,9 @@ const AiScreen: React.FC = () => {
             console.info("Send now dropped: the chat it was pressed in is no longer open.");
             return;
           }
-          // The server saves and answers it in that chat; nothing of it reaches this one.
+          // The server saves and answers it in that chat; nothing of it reaches this one. It
+          // waits for that chat's turn to start, so prompts sent here need not wait for it.
+          markHandedOff();
           try {
             await sendDetachedConversation({attachments: attachmentsBody, historyId, prompt});
           } catch (error) {

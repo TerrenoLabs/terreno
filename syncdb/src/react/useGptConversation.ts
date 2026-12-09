@@ -126,6 +126,11 @@ interface Submission {
   body?: Record<string, unknown>;
   headers?: Record<string, string>;
   /**
+   * The `x-request-id` the send and every retry of it carry. The server echoes it in the
+   * `{started}` frame of the turn it started, which is the only proof the send was delivered.
+   */
+  requestId: string;
+  /**
    * The user signed in when it was sent. A send and its retries go out only while that user is
    * still signed in, so a prompt is never saved under the account that signs in after.
    */
@@ -495,6 +500,13 @@ const applyLegacyFrame = (
 
 /** What one run has read so far, across the responses it resumes. */
 interface StreamState {
+  /** The request id a `{started}` frame must echo for this run's send to count as delivered. */
+  expectedRequestId?: string;
+  /**
+   * True once the latest response's `{started}` frame named another send: the response is not
+   * this send's, so nothing more of it is shown and the send goes out again.
+   */
+  isForeignResponse?: boolean;
   lastAsk?: AskFrame;
   lastEventId?: string;
   /** True when the latest response added something the run had not shown yet. */
@@ -550,6 +562,46 @@ const viewShowsReply = (view: GptConversationView): boolean => {
   }
   const last = view.messages.at(-1);
   return last !== undefined && last.type !== "user";
+};
+
+/**
+ * Reads a `/gpt/prompt` response up to its `{started}` frame, then stops. Returns whether that
+ * frame echoes `requestId`, the only proof the server started a turn for this send. Rejects
+ * with the message of an `{error}` frame that comes first.
+ */
+const isStartedFor = async (response: Response, requestId: string): Promise<boolean> => {
+  if (!response.body) {
+    return false;
+  }
+  const controller = new AbortController();
+  let isMatch = false;
+  let failure: string | undefined;
+  await readSseEvents({
+    body: response.body,
+    onEvent: (event) => {
+      let parsed: Record<string, unknown> | undefined;
+      try {
+        parsed = JSON.parse(event.data) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (typeof parsed?.error === "string") {
+        failure = parsed.error;
+        controller.abort();
+        return;
+      }
+      if (parsed?.started !== true) {
+        return;
+      }
+      isMatch = parsed.requestId === requestId;
+      controller.abort();
+    },
+    signal: controller.signal,
+  });
+  if (failure !== undefined) {
+    throw new GptConversationError({message: failure});
+  }
+  return isMatch;
 };
 
 const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
@@ -637,6 +689,7 @@ export const useGptConversation = (
       body: extraRef.current.body ? {...extraRef.current.body} : undefined,
       headers: extraRef.current.headers ? {...extraRef.current.headers} : undefined,
       owner: authProvider ? currentUserId() : undefined,
+      requestId: generateObjectId(),
     }),
     [authProvider, currentUserId]
   );
@@ -691,9 +744,16 @@ export const useGptConversation = (
       if (!response.body) {
         return false;
       }
+      // Stops reading this response alone, when it turns out to answer another send.
+      const responseController = new AbortController();
+      const stopResponse = (): void => responseController.abort();
+      signal.addEventListener("abort", stopResponse, {once: true});
       await readSseEvents({
         body: response.body,
         onEvent: (event) => {
+          if (state.isForeignResponse) {
+            return;
+          }
           const isNewEventId = event.id !== undefined && event.id !== state.lastEventId;
           if (event.id !== undefined) {
             state.lastEventId = event.id;
@@ -708,6 +768,15 @@ export const useGptConversation = (
             return;
           }
           let frame = parsed;
+          if (
+            frame.started === true &&
+            state.expectedRequestId !== undefined &&
+            frame.requestId !== state.expectedRequestId
+          ) {
+            state.isForeignResponse = true;
+            stopResponse();
+            return;
+          }
           if (isNewEventId) {
             state.progressed = true;
           }
@@ -831,9 +900,10 @@ export const useGptConversation = (
             applyLegacyFrame(prev ?? emptyView(historyIdRef.current), legacy, submittedRef.current)
           );
         },
-        signal,
+        signal: responseController.signal,
       });
-      return isDone;
+      signal.removeEventListener("abort", stopResponse);
+      return !state.isForeignResponse && isDone;
     },
     []
   );
@@ -907,6 +977,7 @@ export const useGptConversation = (
       const runId = ++runRef.current;
       const isCurrent = (): boolean => runRef.current === runId && !controller.signal.aborted;
       const state: StreamState = {
+        expectedRequestId: startedWithPost ? submission?.requestId : undefined,
         progressed: false,
         responseHadText: false,
         sawReply: false,
@@ -981,6 +1052,7 @@ export const useGptConversation = (
           }
           state.progressed = false;
           state.responseHadText = false;
+          state.isForeignResponse = false;
           try {
             isDone = await consume(response, controller.signal, state);
           } catch (readError) {
@@ -996,6 +1068,12 @@ export const useGptConversation = (
           }
           if (state.sawReply) {
             isUnconfirmed = false;
+          }
+          if (state.isForeignResponse) {
+            // The server answered with another send's turn: this send was not delivered.
+            console.debug("Chat response named another request; sending again");
+            isUnconfirmed = true;
+            shouldResend = true;
           }
           if (isDone && isUnconfirmed) {
             // The stream ended without showing the reply of a send whose response was lost: the
@@ -1138,11 +1216,10 @@ export const useGptConversation = (
    */
   const postPrompt = useCallback(
     (body: Record<string, unknown>, submission: Submission) => {
-      const requestId = generateObjectId();
       const payload = JSON.stringify({...submission.body, ...body});
       return async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
         const headers = await buildHeaders(
-          {"Content-Type": "application/json", [REQUEST_ID_HEADER]: requestId},
+          {"Content-Type": "application/json", [REQUEST_ID_HEADER]: submission.requestId},
           submission
         );
         const sent = fetch(`${baseUrl}/gpt/prompt`, {
@@ -1246,9 +1323,15 @@ export const useGptConversation = (
             }
             throw new GptConversationError(await failureOf(response));
           }
-          // The server owns the turn now; its reply belongs to the other chat.
-          await response.body?.cancel().catch(noop);
-          return;
+          // The server owns the turn once its `{started}` frame names this send; its reply
+          // belongs to the other chat. Any other answer is not this send's: send it again.
+          if (await isStartedFor(response, submission.requestId)) {
+            return;
+          }
+          if (attempt + 1 >= MAX_RECONNECTS) {
+            throw new GptConversationError({message: "The server did not start the message"});
+          }
+          await sleep(BACKOFF_SECONDS[attempt] * 1000, controller.signal);
         }
       } finally {
         if (bound) {

@@ -26,6 +26,26 @@ interface FakeResponse {
   response: Response;
 }
 
+/** Stands for the request id of the send a response answers; the fake fetch fills it in. */
+const REQUEST_ID = "__request-id__";
+
+/** Puts the id of the latest send into every `REQUEST_ID` in a response, as the server echoes it. */
+const withRequestId = (response: Response, requestId: string): Response => {
+  if (!response.body) {
+    return response;
+  }
+  const decoder = new TextDecoder();
+  const body = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform: (chunk, controller) => {
+        const text = decoder.decode(chunk, {stream: true}).replaceAll(REQUEST_ID, requestId);
+        controller.enqueue(encoder.encode(text));
+      },
+    })
+  );
+  return new Response(body, {headers: response.headers, status: response.status});
+};
+
 const frame = (data: object, id?: number): string =>
   `${id === undefined ? "" : `id: ${id}\n`}data: ${JSON.stringify(data)}\n\n`;
 
@@ -98,7 +118,14 @@ const installFetch = (): void => {
     if (!next) {
       throw new Error("unexpected fetch");
     }
-    return next.response;
+    const response = next.response;
+    const lastSend = [...calls]
+      .reverse()
+      .find((call) => call.headers["x-request-id"] !== undefined);
+    if (!(response instanceof Response) || !lastSend) {
+      return response;
+    }
+    return withRequestId(response, lastSend.headers["x-request-id"]);
   }) as typeof fetch;
 };
 
@@ -288,7 +315,7 @@ describe("useGptConversation", () => {
   it("builds the view from text and done frames when the server sends no view frames", async () => {
     responses.push(
       fixedStream([
-        frame({historyId: "h1", started: true}),
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true}),
         frame({text: "Hel"}),
         frame({text: "lo"}),
         frame({done: true}),
@@ -484,7 +511,7 @@ describe("useGptConversation", () => {
       responses.push(
         lostRequest(),
         fixedStream([
-          frame({historyId: "h1", started: true, streamId: "s2"}),
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s2"}),
           frame({text: "New reply"}),
           frame({done: true}),
         ])
@@ -525,7 +552,7 @@ describe("useGptConversation", () => {
       // shows which turn, if any, this send started.
       fixedStream([]),
       fixedStream([
-        frame({historyId: "h1", started: true, streamId: "s2"}),
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s2"}),
         frame({text: "New reply"}),
         frame({done: true}),
       ])
@@ -556,12 +583,68 @@ describe("useGptConversation", () => {
     ]);
   }, 8000);
 
+  it("sends a prompt again when its started frame names another send's request id", async () => {
+    responses.push(
+      // The response answers a different send (another tab's turn): not this send's delivery.
+      fixedStream([
+        frame({historyId: "h1", requestId: "another-send", started: true, streamId: "s9"}),
+        frame({text: "Other tab reply"}),
+        frame({done: true}),
+      ]),
+      fixedStream([
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s2"}),
+        frame({text: "New reply"}),
+        frame({done: true}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      result.current.reset("h1", {
+        messages: [
+          {text: "first", type: "user"},
+          {status: "complete", text: "Earlier reply", type: "assistant"},
+        ],
+      });
+    });
+
+    await act(async () => {
+      void result.current.send({prompt: "second"});
+    });
+
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+    expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+    expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+    expect(calls[1].body).toEqual(calls[0].body);
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.view?.messages.map((row) => [row.type, row.text])).toEqual([
+      ["user", "first"],
+      ["assistant", "Earlier reply"],
+      ["user", "second"],
+      ["assistant", "New reply"],
+    ]);
+  }, 8000);
+
+  it("sendDetached sends again when the started frame names another send's request id", async () => {
+    responses.push(
+      fixedStream([frame({requestId: "another-send", started: true, streamId: "s9"})]),
+      fixedStream([frame({requestId: REQUEST_ID, started: true, streamId: "s2"})])
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      await result.current.sendDetached({historyId: "h9", prompt: "hi"});
+    });
+
+    expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+    expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+  }, 8000);
+
   it("keeps sending a lost prompt again after its first resend is lost too", async () => {
     responses.push(
       lostRequest(),
       lostRequest(),
       fixedStream([
-        frame({historyId: "h1", started: true, streamId: "s2"}),
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s2"}),
         frame({text: "New reply"}),
         frame({done: true}),
       ])
@@ -664,7 +747,9 @@ describe("useGptConversation", () => {
       void result.current.send({prompt: "long"});
     });
     await act(async () => {
-      first.handle?.push(frame({historyId: "h1", started: true, streamId: "s1"}, 5));
+      first.handle?.push(
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 5)
+      );
       first.handle?.push(frame({text: "part"}, 6));
       first.handle?.push(frame({text: "ial"}, 7));
       first.handle?.close();
@@ -702,7 +787,9 @@ describe("useGptConversation", () => {
       void result.current.send({prompt: "long"});
     });
     await act(async () => {
-      first.handle?.push(frame({historyId: "h1", started: true, streamId: "s1"}));
+      first.handle?.push(
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"})
+      );
       first.handle?.push(frame({text: "Partial"}));
       first.handle?.close();
     });
@@ -731,7 +818,9 @@ describe("useGptConversation", () => {
       void result.current.send({prompt: "long"});
     });
     await act(async () => {
-      first.handle?.push(frame({historyId: "h1", started: true, streamId: "s1"}, 6));
+      first.handle?.push(
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 6)
+      );
       first.handle?.push(frame({text: "Partial"}, 7));
       first.handle?.close();
     });
@@ -777,7 +866,7 @@ describe("useGptConversation", () => {
   it("appends a turn's closing text frame to the text streamed before it", async () => {
     responses.push(
       fixedStream([
-        frame({historyId: "h1", started: true, streamId: "s1"}, 1),
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 1),
         frame({text: "Hel"}, 2),
         // The closing frame carries only the rest of the finalized reply.
         frame({text: "lo there"}, 3),
@@ -873,7 +962,9 @@ describe("useGptConversation", () => {
       void result.current.send({prompt: "long"});
     });
     await act(async () => {
-      first.handle?.push(frame({historyId: "h1", started: true, streamId: "s1"}));
+      first.handle?.push(
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"})
+      );
       first.handle?.push(frame({text: "Partial"}));
       first.handle?.close();
     });
@@ -1104,7 +1195,9 @@ describe("useGptConversation", () => {
     const body = new ReadableStream<Uint8Array>({
       start: (controller) => {
         controller.enqueue(
-          encoder.encode(frame({historyId: "h1", started: true, streamId: "s1"}, 2))
+          encoder.encode(
+            frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 2)
+          )
         );
         controller.enqueue(encoder.encode(frame({text: "part"}, 3)));
         failRead = (reason) => controller.error(reason);
@@ -1307,7 +1400,10 @@ describe("useGptConversation", () => {
   it("resends a lost prompt with the model and key it was sent with, not later settings", async () => {
     responses.push(
       lostRequest(),
-      fixedStream([frame({started: true, streamId: "s1"}), frame({done: true})])
+      fixedStream([
+        frame({requestId: REQUEST_ID, started: true, streamId: "s1"}),
+        frame({done: true}),
+      ])
     );
     const {rerender, result} = renderHook(
       ({apiKey, model}: {apiKey: string; model: string}) =>
@@ -1336,7 +1432,10 @@ describe("useGptConversation", () => {
   }, 8000);
 
   it("sendDetached retries with the model and key it was sent with", async () => {
-    responses.push(lostRequest(), fixedStream([frame({done: true})]));
+    responses.push(
+      lostRequest(),
+      fixedStream([frame({requestId: REQUEST_ID, started: true}), frame({done: true})])
+    );
     const {rerender, result} = renderHook(
       ({apiKey, model}: {apiKey: string; model: string}) =>
         useGptConversation({
@@ -1392,7 +1491,10 @@ describe("useGptConversation", () => {
   ])(
     "sendDetached drops a retry when the signed-in user changes and the change %s",
     async (_label, isAnnounced) => {
-      responses.push(lostRequest(), fixedStream([frame({done: true})]));
+      responses.push(
+        lostRequest(),
+        fixedStream([frame({requestId: REQUEST_ID, started: true}), frame({done: true})])
+      );
       const auth = switchableAuth();
       const provider: AuthProvider = isAnnounced
         ? auth.provider
@@ -1451,7 +1553,7 @@ describe("useGptConversation", () => {
   it("retries a resume the server answers with a 5xx, then shows the reply", async () => {
     responses.push(
       fixedStream([
-        frame({historyId: "h1", started: true, streamId: "s1"}),
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
         frame({text: "Hel"}, 1),
       ]),
       jsonResponse(503, {title: "Service Unavailable"}),
@@ -1475,7 +1577,7 @@ describe("useGptConversation", () => {
       lostRequest(),
       jsonResponse(502, {title: "Bad Gateway"}),
       fixedStream([
-        frame({historyId: "h1", started: true, streamId: "s1"}),
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
         frame({text: "Hi"}),
         frame({done: true}),
       ])
@@ -1496,7 +1598,7 @@ describe("useGptConversation", () => {
   it("does not retry a resume the server refuses with a 4xx", async () => {
     responses.push(
       fixedStream([
-        frame({historyId: "h1", started: true, streamId: "s1"}),
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
         frame({text: "Hel"}, 1),
       ]),
       jsonResponse(403, {title: "Not authorized to access this history"})
@@ -1513,7 +1615,11 @@ describe("useGptConversation", () => {
   }, 8000);
 
   it("sendDetached retries a resend the server answers with a 5xx", async () => {
-    responses.push(lostRequest(), jsonResponse(503), fixedStream([frame({done: true})]));
+    responses.push(
+      lostRequest(),
+      jsonResponse(503),
+      fixedStream([frame({requestId: REQUEST_ID, started: true}), frame({done: true})])
+    );
     const {result} = renderConversation();
 
     await act(async () => {
@@ -1538,7 +1644,11 @@ describe("useGptConversation", () => {
   });
 
   it("sendDetached sends to another chat with one request id across a retry, off screen", async () => {
-    const reply = fixedStream([frame({text: "Elsewhere"}), frame({done: true})]);
+    const reply = fixedStream([
+      frame({requestId: REQUEST_ID, started: true}),
+      frame({text: "Elsewhere"}),
+      frame({done: true}),
+    ]);
     responses.push(lostRequest(), reply);
     const {result} = renderHook(() =>
       useGptConversation({

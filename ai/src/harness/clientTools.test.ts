@@ -8,13 +8,16 @@ import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {
   createScriptedModel,
+  deferred,
   modelCall,
   type ScriptedModel,
   textStep,
   toolCallStep,
 } from "../tests/chatHarness";
+import {commitAbort, type HarnessModels} from "./commit";
 import {defineAgent, defineTool, Harness, InProcessRunner} from "./harness";
 import {registerHarnessConversation} from "./models/harnessConversation";
+import {registerHarnessEvent, registerHarnessEventStream} from "./models/harnessEvent";
 import {registerHarnessMessage} from "./models/harnessMessage";
 import {registerHarnessTask} from "./models/harnessTask";
 
@@ -120,6 +123,56 @@ describe("Client-side tools", () => {
     expect(messages.map((message) => message.role)).toEqual(["user", "assistant"]);
     expect(asJson(messages[1].parts)).toContain("call_pick");
     expect((await harness.conversation(conversation.id)).document.status).toBe("idle");
+  });
+
+  it("drops an answer's kept file bytes in the abort's own commit, before any cleanup runs", async () => {
+    const model = createScriptedModel({steps: [toolCallStep(PICK_CALL)]});
+    const agent = agentWith([buildPickPlan()]);
+    const harness = await openHarness(model, agent);
+    const conversation = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const first = await conversation.submit({content: "Set me up", requestId: "r1"});
+    await harness.waitForTask(first._id, {timeout: {seconds: 10}});
+    const hang = deferred();
+    model.doStream.mockImplementation((async () => {
+      await hang.promise;
+      throw new Error("abandoned");
+    }) as never);
+
+    const answering = await conversation.answerClientTool({
+      requestId: "r2",
+      result: {plan: "team"},
+      resultAttachments: [
+        {data: "data:text/plain;base64,c2VjcmV0", mediaType: "text/plain", type: "file"},
+      ],
+      toolCallId: PICK_CALL.toolCallId,
+    });
+    await waitForCondition(async () => model.doStream.mock.calls.length > 1);
+    expect(await MessageModel.exists({"parts.attachments": {$exists: true}})).toBeTruthy();
+
+    // Only the terminal commit runs: the aborting process exits before any later cleanup.
+    const models = {
+      conversation: ConversationModel,
+      event: registerHarnessEvent(),
+      eventStream: registerHarnessEventStream(),
+      message: MessageModel,
+      span: registerObsSpan(),
+      task: TaskModel,
+      trace: registerObsTrace(),
+    } as unknown as HarnessModels;
+    await commitAbort({
+      error: "Aborted: test",
+      filter: {status: {$in: ["pending", "running"]}},
+      models,
+      span: {name: "abort", output: {}, status: "ok"},
+      task: await TaskModel.findExactlyOne({_id: answering._id}),
+    });
+    hang.resolve();
+
+    expect(await MessageModel.exists({"parts.attachments": {$exists: true}})).toBeNull();
+    expect((await TaskModel.findExactlyOne({_id: answering._id})).status).toBe("aborted");
   });
 
   it("answerClientTool appends the tool result and starts the next turn", async () => {

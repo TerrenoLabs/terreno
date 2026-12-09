@@ -402,26 +402,6 @@ const startAnswerRecords = async ({
 };
 
 /**
- * Drops the files kept beside a turn's tool results (`HarnessToolResultPart.attachments`) once
- * the turn is over: only that turn reads them, so they are not kept at rest after it.
- */
-export const dropTurnAttachments = async ({
-  models,
-  session,
-  turnTaskId,
-}: {
-  models: Pick<HarnessModels, "message">;
-  session?: mongoose.ClientSession;
-  turnTaskId: mongoose.Types.ObjectId | string;
-}): Promise<void> => {
-  await models.message.updateMany(
-    {"parts.attachments": {$exists: true}, role: HARNESS_MESSAGE_ROLES.tool, turnTaskId},
-    {$unset: {"parts.$[].attachments": 1}},
-    session ? {session} : {}
-  );
-};
-
-/**
  * Start the oldest queued submission as a new turn when the conversation is idle. Called
  * whenever a turn ends and after every `send` that queues. Returns the started turn, or
  * null when the conversation is busy or has nothing queued.

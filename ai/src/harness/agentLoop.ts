@@ -57,7 +57,7 @@ import {
   HARNESS_WHEN_BUSY,
 } from "../types/harness";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
-import type {HarnessCommitWrites, HarnessModels} from "./commit";
+import {dropTurnAttachments, type HarnessCommitWrites, type HarnessModels} from "./commit";
 import {
   type CompactionInput,
   type CompactionResult,
@@ -66,7 +66,6 @@ import {
   startConversationCompaction,
 } from "./compaction";
 import {contextThresholds, estimateHistoryTokens} from "./contextBudget";
-import {dropTurnAttachments} from "./conversation";
 import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
 import {ToolControl} from "./defineTool";

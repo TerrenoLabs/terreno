@@ -23,12 +23,13 @@ import {AGENT_TURN_TASK_NAME} from "./agentTaskNames";
 import {
   claimAbortHandler,
   commitAbort,
+  dropTurnAttachments,
   fenceForAbort,
   HarnessCommitConflictError,
   type HarnessModels,
   wakeWaitingTask,
 } from "./commit";
-import {dropTurnAttachments, startNextQueuedTurn} from "./conversation";
+import {startNextQueuedTurn} from "./conversation";
 import {taskDefinitionKey} from "./defineTask";
 import type {HarnessDocRegistry} from "./documents";
 import {errorMessage, harnessError} from "./errors";

@@ -33,6 +33,7 @@ import type {
   HarnessWaitKind,
 } from "../types/harness";
 import {
+  HARNESS_MESSAGE_ROLES,
   HARNESS_RESOLVE_ACTIONS,
   HARNESS_TASK_STATUSES,
   HARNESS_TERMINAL_STATUSES,
@@ -636,8 +637,29 @@ const commitTransition = async ({
 };
 
 /**
- * Free the conversation of a turn that just became terminal, in the same transaction, on
- * every terminal path (answer, failure, abort, interruption, resolution). Fenced on the
+ * Drops the files kept beside a turn's tool results (`HarnessToolResultPart.attachments`) once
+ * the turn is over: only that turn reads them, so they are not kept at rest after it.
+ */
+export const dropTurnAttachments = async ({
+  models,
+  session,
+  turnTaskId,
+}: {
+  models: Pick<HarnessModels, "message">;
+  session?: mongoose.ClientSession;
+  turnTaskId: mongoose.Types.ObjectId | string;
+}): Promise<void> => {
+  await models.message.updateMany(
+    {"parts.attachments": {$exists: true}, role: HARNESS_MESSAGE_ROLES.tool, turnTaskId},
+    {$unset: {"parts.$[].attachments": 1}},
+    session ? {session} : {}
+  );
+};
+
+/**
+ * Free the conversation of a turn that just became terminal, and drop the files kept beside its
+ * tool results, in the same transaction, on every terminal path (answer, failure, abort,
+ * interruption, resolution). Fenced on the
  * turn, so a conversation that already moved on is untouched.
  */
 const releaseTurnConversation = async ({
@@ -661,6 +683,9 @@ const releaseTurnConversation = async ({
     {$set: {status: "idle"}, $unset: {activeTurnTaskId: 1}},
     {session}
   );
+  // In the same transaction as the outcome, so a runner that exits right after an abort or a
+  // failure never leaves a files answer's bytes at rest.
+  await dropTurnAttachments({models, session, turnTaskId: task._id});
 };
 
 /** Fence for every commit made by the run that holds `task`'s current lease. */

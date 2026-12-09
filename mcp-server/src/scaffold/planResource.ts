@@ -49,14 +49,15 @@ const validateSpec = (spec: ResourceSpec): void => {
 /** Plans every file a resource needs as typed entries; writes nothing. */
 export const planResource = ({project, spec}: PlanResourceArgs): ResourcePlan => {
   validateSpec(spec);
+  const warnings: string[] = [];
   const context: PlanContext = {
     backendSrc: `${project.backendDir}/src`,
     camelName: toCamelName(spec.name),
     project,
     resource: toResourceInfo(spec.name),
     spec,
+    warnings,
   };
-  const warnings: string[] = [];
   if (spec.skip?.includes("sync") && !spec.skip.includes("screens")) {
     warnings.push("Screens need a synced collection; skipped.");
   }

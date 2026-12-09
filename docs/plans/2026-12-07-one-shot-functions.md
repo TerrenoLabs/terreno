@@ -794,7 +794,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Delta (Q16, Q17): none.
   - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
 
-- [ ] **T27** — Plan the synced, admin-visible route and its registration (generator IP T2)
+- [x] **T27** — Plan the synced, admin-visible route and its registration (generator IP T2)
   - Depends on: T26, T4, T14
   - Files: mcp-server/src/scaffold/parts/route.ts, mcp-server/src/__tests__/scaffoldRoute.test.ts
   - Spec: `docs/plans/2026-11-13-resource-generator.md` task T2. Its Criteria, Seam, Interface,

@@ -72,6 +72,8 @@ export interface PlanContext {
   backendSrc: string;
   /** camelCase form of the resource name, e.g. todoItem */
   camelName: string;
+  /** Parts push plan-level warnings here; planResource returns them */
+  warnings: string[];
 }
 
 export interface PlanResourceArgs {

@@ -142,12 +142,19 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
   }, []);
 
   const ioCollapsed = Boolean(detail.sensitive || selected?.sensitive);
-  // The root span usually carries the trace's own I/O; skip trace-level sections it already shows.
-  const rootSpan = flat[0]?.span;
-  const showTraceInput = !rootSpan || stringifyIo(detail.input) !== stringifyIo(rootSpan.input);
-  const showTraceOutput = !rootSpan || stringifyIo(detail.output) !== stringifyIo(rootSpan.output);
-  const showTraceMetadata =
-    !rootSpan || stringifyIo(detail.metadata) !== stringifyIo(rootSpan.metadata);
+  // The root span usually carries the trace's own I/O; skip trace-level sections the selected
+  // span's detail already shows, and bring them back when another span is selected.
+  const showTraceField = (traceValue: unknown, spanValue: unknown): boolean => {
+    return (
+      hasDisplayValue(traceValue) &&
+      (!selected || stringifyIo(traceValue) !== stringifyIo(spanValue))
+    );
+  };
+  const showTraceInput = showTraceField(detail.input, selected?.input);
+  const showTraceOutput = showTraceField(detail.output, selected?.output);
+  const showTraceMetadata = showTraceField(detail.metadata, selected?.metadata);
+  const showTraceSection =
+    detail.prompts.length > 0 || showTraceInput || showTraceOutput || showTraceMetadata;
 
   return (
     <Box gap={3} testID="ai-trace-detail">
@@ -179,43 +186,45 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
         </Box>
         <Button onClick={onBack} text="Back to traces" variant="secondary" />
       </Box>
-      <Box gap={2} testID="ai-trace-io">
-        <Heading size="sm">Trace</Heading>
-        {detail.prompts.length > 0 ? (
-          <Box gap={1} testID="ai-trace-prompts">
-            <Text size="sm">Prompts</Text>
-            {detail.prompts.map((prompt) => (
-              <Text color="secondaryDark" key={`${prompt.name}-${prompt.version}`} size="sm">
-                {promptLabel(prompt)}
-              </Text>
-            ))}
-          </Box>
-        ) : undefined}
-        {showTraceInput ? (
-          <JsonSection
-            collapsed={ioCollapsed}
-            testID="ai-trace-input"
-            title="Input"
-            value={detail.input}
-          />
-        ) : undefined}
-        {showTraceOutput ? (
-          <JsonSection
-            collapsed={ioCollapsed}
-            testID="ai-trace-output"
-            title="Output"
-            value={detail.output}
-          />
-        ) : undefined}
-        {showTraceMetadata ? (
-          <JsonSection
-            collapsed={ioCollapsed}
-            testID="ai-trace-metadata"
-            title="Metadata"
-            value={detail.metadata}
-          />
-        ) : undefined}
-      </Box>
+      {showTraceSection ? (
+        <Box gap={2} testID="ai-trace-io">
+          <Heading size="sm">Trace</Heading>
+          {detail.prompts.length > 0 ? (
+            <Box gap={1} testID="ai-trace-prompts">
+              <Text size="sm">Prompts</Text>
+              {detail.prompts.map((prompt) => (
+                <Text color="secondaryDark" key={`${prompt.name}-${prompt.version}`} size="sm">
+                  {promptLabel(prompt)}
+                </Text>
+              ))}
+            </Box>
+          ) : undefined}
+          {showTraceInput ? (
+            <JsonSection
+              collapsed={ioCollapsed}
+              testID="ai-trace-input"
+              title="Input"
+              value={detail.input}
+            />
+          ) : undefined}
+          {showTraceOutput ? (
+            <JsonSection
+              collapsed={ioCollapsed}
+              testID="ai-trace-output"
+              title="Output"
+              value={detail.output}
+            />
+          ) : undefined}
+          {showTraceMetadata ? (
+            <JsonSection
+              collapsed={ioCollapsed}
+              testID="ai-trace-metadata"
+              title="Metadata"
+              value={detail.metadata}
+            />
+          ) : undefined}
+        </Box>
+      ) : undefined}
       <Box direction="row" gap={4} testID="ai-trace-span-columns" wrap={false}>
         <Box
           dangerouslySetInlineStyle={{__style: SPAN_LIST_COLUMN}}

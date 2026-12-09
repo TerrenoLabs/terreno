@@ -628,16 +628,24 @@ thinking aloud, not the answer, so neither the reply row nor the blocks check se
 already handle that rule, and two engines that disagreed on what the answer is would make the
 same chat read differently depending on which one served it.
 
-The ask is the last thing a finalizer writes, and it is skipped once the turn is aborted. The
-ask only works while the conversation records the call it waits on, which happens in the turn's
-fenced terminal commit; an ask written before an abort fenced that commit could never be
-answered, so stopping a turn also clears any ask the conversation does not wait on.
+The ask only works while the conversation records the call it waits on, which happens in the
+turn's fenced terminal commit. So the finalizer does not write the ask itself: it hands the write
+to that commit (`onOutcomeCommit`), and the ask lands with the call or not at all. An ask written
+any earlier could survive an abort or a lost lease that fences the commit, and could then never
+be answered.
+
+An aborted turn's streamed partial reply is recorded by a turn abort handler, which runs before
+the abort commits and frees the conversation. Recording it after the abort, from the request that
+stopped the turn, would race the queued prompt's turn, which starts the moment the conversation
+is free and would read a transcript without the partial reply.
 
 ### Why a chat survives a restart or a second device
 
 The turn is a harness task and its frames come from the conversation's event log, so a crash
 mid-reply resumes on a fresh runner and a client that reconnects with `Last-Event-ID` gets the
-rest once. Every client reads the same log, so a second browser opened mid-reply shows the same
+rest once. One event can send several frames (a tool result and its image; a turn's last text,
+ask and `done`), so frame ids are `seq` for an event's first frame and `seq.k` for the rest: an
+event seq alone could not say which of them a client cut between two of them already has. Every client reads the same log, so a second browser opened mid-reply shows the same
 streaming text. `{view}` frames (opt-in by header) let a client render from one reducer instead
 of rebuilding state from frames. Sending while a turn runs queues on the conversation, and
 `interrupt` aborts the active turn through `harness.abort`, which reaches another instance.

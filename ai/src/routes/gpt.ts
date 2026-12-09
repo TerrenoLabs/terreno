@@ -33,6 +33,7 @@ import {
   runHarnessChatTurn,
 } from "../service/harnessChat";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
+import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {isTurnRunning} from "../service/turnInterrupts";
 import type {GptHistoryDocument, GptRouteOptions} from "../types";
 import {addGptActionRoutes} from "./gptActions";
@@ -76,11 +77,13 @@ const sleep = (ms: number): Promise<void> =>
 /** Writes turn events as server-sent events. Headers go out when the turn opens the sink. */
 const createSseSink = (res: express.Response): SseSink => {
   let isOpen = false;
+  // The durable engine gives each frame its event's seq; the frames of one event get `seq`,
+  // `seq.1`, ... so `Last-Event-ID` names the exact frame a client saw last.
+  const frameIds = createFrameIds();
   return {
     emit: (event, meta) => {
-      res.write(
-        `${meta?.id === undefined ? "" : `id: ${meta.id}\n`}data: ${JSON.stringify(event)}\n\n`
-      );
+      const id = meta?.id === undefined ? undefined : frameIds(meta.id).id;
+      res.write(`${id === undefined ? "" : `id: ${id}\n`}data: ${JSON.stringify(event)}\n\n`);
     },
     isOpen: () => isOpen,
     open: () => {
@@ -378,7 +381,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           {type: "number"},
           {
             description:
-              "Harness engine: resume after this event seq. The Last-Event-ID header wins.",
+              "Harness engine: resume after this frame id (`seq`, or `seq.k` for the k-th later frame of one event). The Last-Event-ID header wins.",
           }
         )
         .withResponse(200, {data: {type: "string"}})
@@ -409,16 +412,15 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         req.on("close", () => {
           isHarnessClosed = true;
         });
-        const lastEventId = Number.parseInt(
-          String(req.header("last-event-id") ?? req.query.lastEventId ?? ""),
-          10
+        const lastEventId = parseEventCursor(
+          String(req.header("last-event-id") ?? req.query.lastEventId ?? "")
         );
         await streamHarnessResume({
           conversationId,
           historyId: history._id,
           isClosed: () => isHarnessClosed,
           isView: req.header(CHAT_VIEW_HEADER) === "1",
-          lastEventId: Number.isFinite(lastEventId) ? lastEventId : undefined,
+          lastEventId,
           offset,
           options,
           ownerId: history.userId,

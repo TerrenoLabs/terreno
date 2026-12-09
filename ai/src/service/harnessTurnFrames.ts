@@ -212,6 +212,42 @@ export const signFrames = async ({
   );
 };
 
+/**
+ * Where a client is in a turn's stream: the event seq and the index of the frame within that
+ * event's frames. One event can send several frames (a tool result and its image, or a turn's
+ * last text, ask and `done`), so the seq alone cannot say which of them the client has.
+ */
+export interface EventCursor {
+  index: number;
+  seq: number;
+}
+
+const EVENT_ID_PATTERN = /^(\d+)(?:\.(\d+))?$/;
+
+/** Reads a `Last-Event-ID`: `seq` is the event's first frame, `seq.k` its frame k. */
+export const parseEventCursor = (text: string | undefined): EventCursor | undefined => {
+  const match = EVENT_ID_PATTERN.exec((text ?? "").trim());
+  if (!match) {
+    return undefined;
+  }
+  return {index: match[2] === undefined ? 0 : Number(match[2]), seq: Number(match[1])};
+};
+
+/**
+ * Numbers the frames a stream writes for each event: the first frame of event `seq` gets the id
+ * `seq`, the next `seq.1`, and so on. Every writer of a turn's frames (the POST stream and the
+ * resume) numbers them this way, so a resume knows exactly which frames of an event a client has.
+ */
+export const createFrameIds = (): ((seq: number) => EventCursor & {id: string}) => {
+  let lastSeq: number | undefined;
+  let index = 0;
+  return (seq) => {
+    index = seq === lastSeq ? index + 1 : 0;
+    lastSeq = seq;
+    return {id: index === 0 ? String(seq) : `${seq}.${index}`, index, seq};
+  };
+};
+
 /** A replayed frame with the seq of the event that made it. */
 export interface ReplayedFrame {
   frame: ChatTurnEvent;

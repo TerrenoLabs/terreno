@@ -40,6 +40,7 @@ import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
+import {CHAT_VIEW_HEADER} from "./gptViewState";
 
 setDefaultTimeout(30_000);
 
@@ -345,6 +346,44 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(textOf(resumed.frames)).toBe("");
   });
 
+  it.each([
+    {headers: {}, kind: "plain"},
+    {headers: {[CHAT_VIEW_HEADER]: "1"}, kind: "view"},
+  ])(
+    "numbers a $kind POST stream's frames as a resume does, so a cut after any of them resumes exactly",
+    async ({headers}) => {
+      const hold = gate();
+      hold.release();
+      const model = gatedModel({deltasBeforeHold: 2, hold});
+      const harness = await openHarness({model});
+      const agent = await authAsUser((await serve(buildApp({harness, model}))).url, "notAdmin");
+      const whole = await read(agent.post("/gpt/prompt").set(headers).send({prompt: "hi"}));
+      const historyId = historyIdOf(whole.frames);
+      const posted = whole.frames.filter((frame) => frame.id);
+      // The `{started}` frame (and a view client's first view) are the POST's own preamble on the
+      // turn's start event; a resume sends a fresh view instead, so only later frames compare.
+      const startSeq = posted[0]?.id;
+      const afterStart = (frames: Frame[]): Frame[] =>
+        frames.filter((frame) => (frame.id as string).split(".")[0] !== startSeq);
+
+      expect(new Set(posted.map((frame) => frame.id)).size).toBe(posted.length);
+      for (let index = 0; index < posted.length - 1; index++) {
+        const resumed = await read(
+          agent
+            .get(`/gpt/histories/${historyId}/stream`)
+            .set(headers)
+            .set("Last-Event-ID", posted[index]?.id as string)
+        );
+        const rest = afterStart(resumed.frames.filter((frame) => frame.id));
+        const expected = afterStart(posted.slice(index + 1));
+        expect(rest.map((frame) => frame.id)).toEqual(expected.map((frame) => frame.id));
+        expect(rest.map((frame) => Object.keys(frame.data)[0])).toEqual(
+          expected.map((frame) => Object.keys(frame.data)[0])
+        );
+      }
+    }
+  );
+
   it("resumes on a second app with Last-Event-ID and sends the rest of the reply exactly once", async () => {
     const hold = gate();
     hungGates.push(hold);
@@ -521,7 +560,16 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     const ownerResume = await read(owner.get(`/gpt/histories/${historyId}/stream?offset=12`));
     expect(shownOf(ownerResume.frames)).toBe(FULL_TEXT);
   });
-  it("replays tool, media and failure events after Last-Event-ID, then ends with done", async () => {
+  /**
+   * Runs one turn, then appends a finished turn whose tool result carries an image (two frames
+   * from one event) and whose failure ends it (error and done from one event).
+   */
+  const seedToolTurn = async (): Promise<{
+    base: number;
+    historyId: string;
+    owner: Awaited<ReturnType<typeof authAsUser>>;
+    turn: string;
+  }> => {
     const hold = gate();
     hold.release();
     const model = gatedModel({deltasBeforeHold: 0, hold});
@@ -580,6 +628,12 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       }))
     );
 
+    return {base, historyId, owner, turn};
+  };
+
+  it("replays tool, media and failure events after Last-Event-ID, then ends with done", async () => {
+    const {base, historyId, owner, turn} = await seedToolTurn();
+
     const resumed = await read(
       owner
         .get(`/gpt/histories/${historyId}/stream?streamId=${turn}`)
@@ -601,6 +655,37 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     });
     expect((resumed.frames[4].data.toolResult as {result: string}).result).toBe("Tool call failed");
     expect(resumed.frames[5].data.error).toBe("boom");
+  });
+
+  it("addresses each frame of a multi-frame event, so a cut between two of them resumes exactly", async () => {
+    const {base, historyId, owner, turn} = await seedToolTurn();
+    const resumeAfter = async (id: string): Promise<Frame[]> =>
+      (
+        await read(
+          owner.get(`/gpt/histories/${historyId}/stream?streamId=${turn}`).set("Last-Event-ID", id)
+        )
+      ).frames.slice(1);
+
+    const whole = await resumeAfter(String(base));
+
+    expect(whole.map((frame) => [Object.keys(frame.data)[0], frame.id])).toEqual([
+      ["toolCall", `${base + 2}`],
+      ["toolResult", `${base + 3}`],
+      ["image", `${base + 3}.1`],
+      ["toolResult", `${base + 4}`],
+      ["error", `${base + 5}`],
+      ["done", `${base + 5}.1`],
+    ]);
+    // Cut after each frame: the resume sends exactly the frames after it, with the same ids.
+    for (let index = 0; index < whole.length - 1; index++) {
+      const rest = await resumeAfter(whole[index]?.id as string);
+      expect(rest.map((frame) => frame.id)).toEqual(
+        whole.slice(index + 1).map((frame) => frame.id)
+      );
+      expect(rest.map((frame) => frame.data)).toEqual(
+        whole.slice(index + 1).map((frame) => frame.data)
+      );
+    }
   });
 
   it("ignores a ?streamId that is not a turn of this conversation and follows the latest turn", async () => {

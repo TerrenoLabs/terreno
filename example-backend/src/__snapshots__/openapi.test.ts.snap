@@ -33271,6 +33271,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             ],
                             "type": "object",
                           },
+                          "closed": {
+                            "description": "Set when the conversation's deletion starts; no turn starts or queues on it after that",
+                            "type": "boolean",
+                          },
                           "compactionTaskId": {
                             "description": "Compaction task holding the conversation's single compaction slot; free once that task has ended",
                             "format": "objectid",
@@ -33626,6 +33630,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                         "name",
                       ],
                       "type": "object",
+                    },
+                    "closed": {
+                      "description": "Set when the conversation's deletion starts; no turn starts or queues on it after that",
+                      "type": "boolean",
                     },
                     "compactionTaskId": {
                       "description": "Compaction task holding the conversation's single compaction slot; free once that task has ended",

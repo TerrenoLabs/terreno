@@ -704,6 +704,61 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
     );
   });
 
+  describe("sensitive follow-up calls that fail", () => {
+    it("keeps text a provider echoes in its error out of the request log, traces and app logs, on both engines", async () => {
+      const MARKER = "PHI-ECHO-8821";
+      const markedCallback = UNKNOWN_CALLBACK.replace("Export", `Export ${MARKER}`);
+      // A provider whose rejection quotes the input it was sent.
+      const echoing = (model: ScriptedModel): void => {
+        model.doGenerate.mockImplementation(async (options: unknown) => {
+          throw new Error(`Rejected input: ${JSON.stringify(options).slice(0, 4000)}`);
+        });
+      };
+      const {harness, legacy} = await engines({
+        options: {uiBlocks: {hostActions: {approve: {}}, repair: true}},
+        steps: () => [textStep(markedCallback)],
+      });
+      echoing(legacy.model);
+      echoing(harness.model);
+      const body = {prompt: `Export ${MARKER}`, sensitive: true};
+      await AIRequest.deleteMany({});
+      const logged: unknown[] = [];
+      const spies = (["debug", "error", "info", "warn"] as const).map((level) =>
+        spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+          logged.push(args);
+          return logger;
+        }) as never)
+      );
+
+      try {
+        await post(legacy.agent, body);
+        await post(harness.agent, body);
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+
+      const rows = await AIRequest.find({}).lean();
+      const failed = rows.filter((row) => row.prompt === SENSITIVE_PLACEHOLDER);
+      // One repair and one title call per engine, each failed.
+      expect(failed).toHaveLength(4);
+      for (const row of failed) {
+        expect(row.error).toBeTruthy();
+        expect(JSON.stringify(row)).not.toContain(MARKER);
+      }
+      // A sensitive trace keeps its input for the observability views; its error text is the
+      // stable placeholder, never the provider's message.
+      const traces = await registerObsTrace().find({}).lean<Array<{errorSummary?: string}>>();
+      expect(JSON.stringify(traces.map((trace) => trace.errorSummary))).not.toContain(MARKER);
+      const spans = await registerObsSpan().find({}).lean<Array<{error?: string}>>();
+      expect(JSON.stringify(spans.map((span) => span.error))).not.toContain(MARKER);
+      expect(
+        JSON.stringify(logged.filter((args) => JSON.stringify(args).includes("Rejected input")))
+      ).toBe("[]");
+    });
+  });
+
   describe("prompt registry, sessions and sensitive", () => {
     it.each(["promptName", "promptLabel"])(
       "rejects %s from a non-admin with 403 on both engines",

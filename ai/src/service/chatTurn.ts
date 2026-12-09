@@ -39,7 +39,7 @@ import type {
   MessageContentPart,
   UiBlocksOptions,
 } from "../types";
-import {AIService, createTraceId} from "./aiService";
+import {AIService, createTraceId, SENSITIVE_ERROR_PLACEHOLDER} from "./aiService";
 import {
   askFilesModelOutput,
   invalidAskResponseError,
@@ -1583,8 +1583,13 @@ export const repairBlockDocument = async ({
     const trimmed = repaired.trim();
     return trimmed.length > 0 ? trimmed : undefined;
   } catch (error) {
+    // A provider's error can quote the document it was sent, so a sensitive chat's is not logged.
     logger.warn("Block document repair failed", {
-      error: error instanceof Error ? error.message : String(error),
+      error: observability?.sensitive
+        ? SENSITIVE_ERROR_PLACEHOLDER
+        : error instanceof Error
+          ? error.message
+          : String(error),
     });
     return undefined;
   }

@@ -159,6 +159,12 @@ const telemetryOf = (
 /** What the request log stores in place of a sensitive call's prompt and response. */
 const SENSITIVE_PLACEHOLDER = "[sensitive]";
 
+/**
+ * What a sensitive call's request log and trace keep of a failure: a provider's error message can
+ * quote the input it rejected, so only this stable text is stored.
+ */
+export const SENSITIVE_ERROR_PLACEHOLDER = "[sensitive] The model call failed";
+
 /** Mints an id a caller can pass as `traceId` before a generate call and return to its client. */
 export const createTraceId = (): string => {
   return new mongoose.Types.ObjectId().toHexString();
@@ -462,11 +468,15 @@ export class AIService {
     // A sensitive call this service made keeps its content out of the request log; the trace
     // marks it sensitive instead. A caller's own record (`recordGenerate`) stays as written.
     const isRedacted = params.observability.sensitive && params.isCallerRecord !== true;
+    const error =
+      isRedacted && params.error !== undefined ? SENSITIVE_ERROR_PLACEHOLDER : params.error;
+    // An error stack starts with the error's message, so it goes with the message.
+    const {errorStack: _errorStack, ...metadataWithoutStack} = params.metadata ?? {};
     await this.logRequest({
       aiModel: getModelId(this.model),
-      error: params.error,
+      error,
       metadata: {
-        ...params.metadata,
+        ...(isRedacted ? metadataWithoutStack : params.metadata),
         ...(params.inputTokens === undefined ? {} : {inputTokens: params.inputTokens}),
         ...(params.outputTokens === undefined ? {} : {outputTokens: params.outputTokens}),
         ...(isRedacted ? {sensitive: true} : {}),
@@ -487,7 +497,7 @@ export class AIService {
 
     const trace = this.buildTraceRecord({
       childSpans: params.childSpans,
-      error: params.error,
+      error,
       inputTokens: params.inputTokens,
       observability: params.observability,
       outputTokens: params.outputTokens,

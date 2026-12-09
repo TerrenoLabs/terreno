@@ -462,8 +462,37 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
     (fetch runtimes)
   - Skills: terreno-backend-api
 
-- [ ] **T9** — Portable app: `terrenoApp.fetch` with a Workers harness
+- [ ] **T35** — Portable fetch core: no Node-only libraries on the `toFetch` import path
   - Depends on: T7, T8, T16, T25
+  - Files: api/src/errors.ts, api/src/logger.ts, api/src/permissions.ts, api/src/http/pipeline.ts,
+    api/src/docLoader.ts, api/src/orgs/orgPermissions.ts, api/src/http/portableImports.test.ts,
+    docs/explanation/deployment-baseline.md
+  - Criteria:
+    - Importing `defineRoutes`, `toFetch`, `APIError`, and `Permissions` loads none of
+      mongoose, mongodb, ioredis, winston file/stream transports, `@sentry/bun`/`@sentry/node`,
+      or better-auth at module evaluation. Those load lazily, on first use, only when the app
+      configures them.
+    - Error capture goes through `@sentry/core` APIs on the fetch path; Bun/Node apps keep
+      today's Sentry behavior unchanged.
+    - The logger works with no Node streams (console transport) and keeps today's Winston
+      output under Express.
+    - Every existing api, ai, admin-backend, and example-backend suite stays green unedited.
+  - Seam: module graph plus HTTP via both adapters.
+  - Interface: unchanged public exports.
+  - Cases:
+    - bundling a db-free `defineRoutes` fixture for workerd (esbuild, `platform: "neutral"`)
+      contains none of the listed packages
+    - an app that uses Mongo routes still loads mongoose on first request and serves them
+    - Sentry capture under Express still records the same event as before
+  - Blast radius: every package importing `@terreno/api` → covered by their unchanged suites
+    and `bun run analyze:full` (no new cycles).
+  - Test skills: terreno-backend-tests
+  - Verify: `bun test api/src/http/portableImports.test.ts && bun run --cwd api test:ci`
+  - Docs: docs/explanation/deployment-baseline.md (what runs on Workers today)
+  - Skills: terreno-backend-api
+
+- [ ] **T9** — Portable app: `terrenoApp.fetch` with a Workers harness
+  - Depends on: T7, T8, T16, T25, T35
   - Files: api/src/terrenoApp.ts, api/src/http/workers.test.ts, api/e2e/fetchSmoke.ts,
     api/package.json (smoke script, miniflare devDependency), docs/how-to/run-on-fetch-runtimes.md
   - Criteria:
@@ -936,7 +965,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Skills: terreno-backend-api
 
 - [ ] **T23** — Run the eval and gate the PR on 5/5
-  - Depends on: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T22, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34
+  - Depends on: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T22, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35
   - Files: none committed (SCORE.md attached to the PR via the shared media gist)
   - Criteria: `bun run eval:oneshot` scores 5/5, where each prompt passes on either branch from
     T22. `bun run prepush`, `bun run smoke:local`, and `bun run frontend:e2e` pass.
@@ -987,6 +1016,7 @@ None.
 | Q15 | Show `<code> · <requestId>` to end users in production? | Show it, and add a user-guide page | T18, G1 |
 | Q16 | The generator IP needs offline-SDK commands that aren't built. How does this PR handle it? | Build the generator IP's tasks as written, with an online SDK step; the offline SDK stays a follow-up | T26–T34 deltas; X8 |
 | Q17 | What breaking changes are included? Close the gaps? | None intended. Added criteria: exported registrars keep their signatures, action ctx keeps `req`/`res`, hook writes to `req` persist, and there are no new boot failures under `toExpress` | Assumptions no-break rule; T1, T4, T10, T11, T19 |
+| Q18 | T9 found the `toFetch` import graph pulls mongoose, winston, @sentry/bun, and better-auth, so the workerd test cannot pass. Add a task, defer workerd, or stub? | Add a portable-core task before T9 (decided 2026-12-09, during build) | T35, T9 |
 
 ## Sign-off
 

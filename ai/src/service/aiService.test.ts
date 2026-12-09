@@ -8,7 +8,9 @@ import {AIRequest} from "../models/aiRequest";
 import {MemoryTraceSink} from "../observability/local/traceStore";
 import {ObservabilityApp, resetObservabilityApp} from "../observability/observabilityApp";
 import type {ObservabilityPlugin, PromptVersionRef} from "../observability/types";
-import {AIService, SENSITIVE_PLACEHOLDER, TemperaturePresets} from "./aiService";
+import {AIService, TemperaturePresets} from "./aiService";
+
+const SENSITIVE_PLACEHOLDER = "[sensitive]";
 
 // Create a mock LanguageModelV2
 const createMockModel = (responseText = "Mock response") => {

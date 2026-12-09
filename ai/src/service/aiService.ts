@@ -157,7 +157,7 @@ const telemetryOf = (
 });
 
 /** What the request log stores in place of a sensitive call's prompt and response. */
-export const SENSITIVE_PLACEHOLDER = "[sensitive]";
+const SENSITIVE_PLACEHOLDER = "[sensitive]";
 
 /** Mints an id a caller can pass as `traceId` before a generate call and return to its client. */
 export const createTraceId = (): string => {

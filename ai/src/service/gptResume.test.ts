@@ -50,7 +50,6 @@ import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
-import {RESUME_FAILED_ERROR} from "./gptResume";
 import {CHAT_VIEW_HEADER} from "./gptViewState";
 
 setDefaultTimeout(30_000);
@@ -66,6 +65,8 @@ const OTHER_USER = {
 const DELTAS = ["Hello ", "durable ", "world, ", "this ", "works"];
 const FULL_TEXT = DELTAS.join("");
 const LEASE_MS = 300;
+/** The `{error}` code a resume stream sends when it cannot read or sign its frames. */
+const RESUME_FAILED_ERROR = "resume-failed";
 
 interface Frame {
   data: Record<string, unknown>;

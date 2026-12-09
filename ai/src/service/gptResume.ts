@@ -26,7 +26,7 @@ import {
 } from "./harnessTurnFrames";
 
 /** The `{error}` code a resume stream sends when reading or signing its frames fails. */
-export const RESUME_FAILED_ERROR = "resume-failed";
+const RESUME_FAILED_ERROR = "resume-failed";
 
 const FIRST_TURN_WAIT = Duration.fromObject({seconds: 10});
 const EVENT_PAGE_SIZE = 200;

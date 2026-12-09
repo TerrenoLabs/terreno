@@ -49,7 +49,7 @@ import {
   terrenoUserModel,
 } from "../tests/helpers";
 import type {GptRouteOptions} from "../types";
-import {AIService, SENSITIVE_PLACEHOLDER} from "./aiService";
+import {AIService} from "./aiService";
 import {DEMO_RESPONSE} from "./chatTurn";
 import {projectGptHistory} from "./gptProjection";
 import {TERRENO_UI_BLOCKS_SYSTEM_PROMPT} from "./prompts";
@@ -62,6 +62,8 @@ const LONG_LEASE_MS = 5000;
 const HEARTBEAT_MS = 50;
 const HOUR_MS = 3_600_000;
 const API_KEY = "k1-secret-key-value";
+/** What the request log stores for a sensitive call's prompt and response. */
+const SENSITIVE_PLACEHOLDER = "[sensitive]";
 const OTHER_API_KEY = "k2-secret-key-value";
 
 const VALID_BLOCKS = `v: 1

@@ -146,15 +146,26 @@ Applied ids live in Mongo collection `terreno_migrations` (lock row `_id: "_lock
 
 ## Move GPT histories to the durable harness
 
-Apps that turn on `harness` in `addGptRoutes` migrate existing chats first. Order:
+Apps that turn on `harness` in `addGptRoutes` move existing chats with a migration. The
+migration runs in the same deploy that turns `harness` on, never before it: the legacy engine
+answers 409 `history-on-durable-engine` for a migrated history, so migrating while the legacy
+engine still serves chats would break every existing chat until the harness is on. Order:
 
-1. Add a wrapper file that calls `migrateGptHistoriesToHarness` and `revertGptHistoryMigration` from
-   `@terreno/ai/migrations/gptHistoryToHarness` (see `example-backend/migrations/20261210120000-gpt-history-to-harness.ts`).
-2. Deploy the new code with `harness` still off; the migration adds conversations and sets each history's `conversationId`.
-3. Run `migrate:up` (dry run first with `--dry`). `up` is safe to rerun.
-4. Turn `harness` on. A history the migration missed is migrated on its first prompt.
+1. Add a wrapper file that calls `migrateGptHistoriesToHarness` and `revertGptHistoryMigration`
+   (see `example-backend/migrations/20261210120000-gpt-history-to-harness.ts`). A compiled
+   backend (`bun build --compile`) ships no `node_modules`, so a migration file it loads from
+   disk cannot import `@terreno/ai`. The backend registers the helpers when it loads
+   `@terreno/ai`, under `globalThis[Symbol.for(GPT_HISTORY_MIGRATION_GLOBAL)]`; the wrapper reads
+   them there and imports `@terreno/ai/migrations/gptHistoryToHarness` only when nothing
+   registered them (the migrate CLI in the workspace). Keep every other import in the file
+   `import type`.
+2. Deploy the new code with `harness` on. Until the migration runs, each unmigrated history is
+   migrated on demand on its first prompt, so no chat is refused in between.
+3. Run `migrate:up` against that deploy (dry run first with `--dry`). `up` is safe to rerun, and
+   a history it migrates while a prompt migrates it on demand is migrated once.
 
-Do not run the legacy engine against a migrated history: it answers 409 `history-on-durable-engine`.
+Rolling back to the legacy engine after this needs `migrate:down` first, or the legacy engine
+answers 409 for every migrated history.
 
 `down` removes only conversations the harness has not written to and unsets their
 `conversationId`. A chat that has had a turn on the harness is kept and reported, because its

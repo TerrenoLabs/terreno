@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, setDefaultTimeout, spyOn} from "bun:test";
 import {GptHistory} from "@terreno/ai";
+import {GPT_HISTORY_MIGRATION_GLOBAL} from "@terreno/ai/migrations/gptHistoryToHarness";
 import mongoose from "mongoose";
 import {down, id, up} from "../migrations/20261210120000-gpt-history-to-harness";
 import {useReplicaSetConnection} from "./tests/harnessTestHelpers";
@@ -79,5 +80,39 @@ describe("example-backend GptHistory to harness migration file", () => {
     });
     await down(warnCtx);
     expect(warnings.join(" ")).toContain("left in place");
+  });
+
+  it("loads with no runtime package import, so a compiled backend without node_modules runs it", async () => {
+    const source = await Bun.file(
+      new URL("../migrations/20261210120000-gpt-history-to-harness.ts", import.meta.url)
+    ).text();
+    const runtimeImports = source
+      .split("\n")
+      .filter((line) => /^import\s/.test(line) && !/^import type\s/.test(line));
+    expect(runtimeImports).toEqual([]);
+  });
+
+  it("runs on the helpers the running backend registered for @terreno/ai", async () => {
+    const key = Symbol.for(GPT_HISTORY_MIGRATION_GLOBAL);
+    const store = globalThis as Record<symbol, unknown>;
+    const registered = store[key];
+    const calls: string[] = [];
+    store[key] = {
+      migrateGptHistoriesToHarness: async () => {
+        calls.push("up");
+        return {dryRun: true, failed: 0, migrated: 0};
+      },
+      revertGptHistoryMigration: async () => {
+        calls.push("down");
+        return {dryRun: true, kept: 0, reverted: 0};
+      },
+    };
+    try {
+      await up(ctx(true));
+      await down(ctx(true));
+    } finally {
+      store[key] = registered;
+    }
+    expect(calls).toEqual(["up", "down"]);
   });
 });

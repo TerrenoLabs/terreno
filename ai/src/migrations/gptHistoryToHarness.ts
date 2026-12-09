@@ -360,3 +360,22 @@ export const revertGptHistoryMigration = async ({
   }
   return result;
 };
+
+/**
+ * Where a backend that loaded `@terreno/ai` keeps this module's migration helpers:
+ * `globalThis[Symbol.for(GPT_HISTORY_MIGRATION_GLOBAL)]`. A compiled backend (`bun build
+ * --compile`) has no `node_modules`, so a migration file it loads from disk cannot import this
+ * package; it reads the helpers the running backend registered here instead.
+ */
+export const GPT_HISTORY_MIGRATION_GLOBAL = "@terreno/ai/migrations/gptHistoryToHarness";
+
+/** The helpers registered under `GPT_HISTORY_MIGRATION_GLOBAL`. */
+export interface GptHistoryMigrationHelpers {
+  migrateGptHistoriesToHarness: typeof migrateGptHistoriesToHarness;
+  revertGptHistoryMigration: typeof revertGptHistoryMigration;
+}
+
+(globalThis as Record<symbol, unknown>)[Symbol.for(GPT_HISTORY_MIGRATION_GLOBAL)] = {
+  migrateGptHistoriesToHarness,
+  revertGptHistoryMigration,
+} satisfies GptHistoryMigrationHelpers;

@@ -384,6 +384,33 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     }
   );
 
+  it("numbers a finished turn's no-cursor resume as a cursor resume does, so a cut after any frame resumes exactly", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 2, hold});
+    const harness = await openHarness({model});
+    const agent = await authAsUser((await serve(buildApp({harness, model}))).url, "notAdmin");
+    const historyId = historyIdOf((await read(startPrompt(agent, "hi"))).frames);
+
+    const joined = await read(agent.get(`/gpt/histories/${historyId}/stream`));
+    const numbered = joined.frames.filter((frame) => frame.id);
+
+    expect(textOf(joined.frames)).toBe(FULL_TEXT);
+    expect(Object.keys(numbered.at(-1)?.data ?? {})).toContain("done");
+    expect(new Set(numbered.map((frame) => frame.id)).size).toBe(numbered.length);
+    for (let index = 0; index < numbered.length - 1; index++) {
+      const resumed = await read(
+        agent
+          .get(`/gpt/histories/${historyId}/stream`)
+          .set("Last-Event-ID", numbered[index]?.id as string)
+      );
+      const rest = resumed.frames.filter((frame) => frame.id);
+      const expected = numbered.slice(index + 1);
+      expect(rest.map((frame) => frame.id)).toEqual(expected.map((frame) => frame.id));
+      expect(rest.map((frame) => frame.data)).toEqual(expected.map((frame) => frame.data));
+    }
+  });
+
   it("resumes on a second app with Last-Event-ID and sends the rest of the reply exactly once", async () => {
     const hold = gate();
     hungGates.push(hold);

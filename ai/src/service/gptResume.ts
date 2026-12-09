@@ -359,17 +359,19 @@ export const streamHarnessResume = async ({
       maxSeq: finished ? finished.seq - 1 : undefined,
       turnTaskId: followed,
     });
-    // A finished turn's stream ends as the original did: the terminal frames read the reply it
-    // finalized (its deltas can have expired), so they replay its `turnFinished` event.
-    const finishedReply =
-      finished && !isHoldingText
-        ? (chatFinalizedOf((finished.payload ?? {}) as TurnEventPayload)?.shown ??
-          (await replyTextOf({conversationId, turnTaskId: followed})))
-        : undefined;
+    // A finished turn's stream ends as the original did, with its `turnFinished` event's frames
+    // computed from the text replayed before it, exactly as a cursor resume computes them: so a
+    // terminal frame id names the same frame on every resume. When the deltas expired, those
+    // frames carry the whole reply the turn finalized.
     cursor = finished ? finished.seq - 1 : known.seq;
-    state = finished ? {...known.state, sentText: ""} : known.state;
+    state = known.state;
     if (tracker) {
       // The first view carries the turn so far (text, tool calls, results), so nothing replays it.
+      const finishedReply =
+        finished && !isHoldingText
+          ? (chatFinalizedOf((finished.payload ?? {}) as TurnEventPayload)?.shown ??
+            (await replyTextOf({conversationId, turnTaskId: followed})))
+          : undefined;
       if (!finished) {
         tracker.markBusy();
         for (const {frame} of known.frames) {
@@ -379,13 +381,11 @@ export const streamHarnessResume = async ({
       state = {...state, sentText: finishedReply ?? state.sentText};
       await tracker.send();
     } else if (!isHoldingText && offset > 0) {
-      // The client can have loaded a stale placeholder before reconnecting: the whole reply so
-      // far replaces it.
-      const text = finishedReply ?? known.state.sentText;
-      writeFrame(res, {replace: true, text});
-      state = {...state, sentText: text};
-    } else if (!finished) {
-      // A client joining mid-turn gets the turn so far: its text, tool calls, results and media,
+      // The client can have loaded a stale placeholder before reconnecting: the reply so far
+      // replaces it, and the terminal frames finish it as they finish any resume.
+      writeFrame(res, {replace: true, text: known.state.sentText});
+    } else {
+      // A client joining without a cursor gets the turn so far: its text, tool calls, results and media,
       // with each run of text in one frame.
       for (const {frame, seq} of coalesceText(known.frames)) {
         const [signed] = await signFrames({

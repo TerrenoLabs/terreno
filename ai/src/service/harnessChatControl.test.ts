@@ -17,6 +17,7 @@ import {
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
@@ -280,11 +281,13 @@ const openHarness = async (model: ScriptedModel): Promise<Harness> => {
 };
 
 const buildApp = ({
+  fileStorageService,
   harness,
   interruptWaitMs,
   model,
   tools,
 }: {
+  fileStorageService?: GptRouteOptions["fileStorageService"];
   harness: Harness;
   interruptWaitMs?: number;
   model: ScriptedModel;
@@ -294,6 +297,7 @@ const buildApp = ({
     configureApp: (router, options) => {
       const chat = {
         aiService: new AIService({model: model as unknown as LanguageModel}),
+        ...(fileStorageService ? {fileStorageService} : {}),
         harness,
         ...(interruptWaitMs === undefined ? {} : {interruptWaitMs}),
         openApiOptions: options,
@@ -504,6 +508,81 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       {status: "complete", text: `${PARTIAL}ld`},
     ]);
     expect(model.doStream.mock.calls).toHaveLength(2);
+  });
+
+  it("runs overlapping copies of one Send now on two instances once: one upload, one interrupt", async () => {
+    const {gates, model, streaming} = createGatedModel();
+    // The provider fetches every URL itself, so the SDK downloads none of the attachments.
+    (model as unknown as {supportedUrls: Record<string, RegExp[]>}).supportedUrls = {"*/*": [/.*/]};
+    const harnessA = await openHarness(model);
+    const harnessB = await openHarness(model);
+    let uploads = 0;
+    const fileStorageService = {
+      getSignedUrl: async (gcsKey: string): Promise<string> => `https://storage.test/${gcsKey}`,
+      upload: async (input: {
+        buffer: Buffer;
+        filename: string;
+        mimeType: string;
+        userId: unknown;
+      }) => {
+        uploads += 1;
+        const gcsKey = `uploads/${uploads}-${input.filename}`;
+        const attachment = await FileAttachment.create({
+          filename: input.filename,
+          gcsKey,
+          mimeType: input.mimeType,
+          size: input.buffer.length,
+          url: `https://storage.test/${gcsKey}`,
+          userId: input.userId as mongoose.Types.ObjectId,
+        });
+        return {gcsKey, id: String(attachment._id), url: `https://storage.test/${gcsKey}`};
+      },
+    } as unknown as GptRouteOptions["fileStorageService"];
+    const servedA = await serve(buildApp({fileStorageService, harness: harnessA, model}));
+    const servedB = await serve(buildApp({fileStorageService, harness: harnessB, model}));
+    const agentA = await authAsUser(servedA.url, "notAdmin");
+    const agentB = await authAsUser(servedB.url, "notAdmin");
+    const first = readLive(agentA.post("/gpt/prompt").send({prompt: FIRST_PROMPT}));
+    await streaming[0].promise;
+    const historyId = await waitUntil(() => first.historyId ?? false, "turn A started");
+
+    const sendNow = (agent: Agent): LiveRead =>
+      readLive(
+        agent
+          .post("/gpt/prompt")
+          .set("x-request-id", "send-now-overlap")
+          .send({
+            attachments: [
+              {mimeType: "image/png", type: "image", url: "data:image/png;base64,iVBORw0KGgo="},
+            ],
+            historyId,
+            interrupt: true,
+            prompt: SECOND_PROMPT,
+          })
+      );
+    const onA = sendNow(agentA);
+    const onB = sendNow(agentB);
+    await streaming[1].promise;
+    await waitUntil(() => (onA.historyId && onB.historyId) || false, "both copies answered");
+    gates[1].resolve();
+    const [resultA, resultB] = await Promise.all([onA.result, onB.result]);
+
+    expect(uploads).toBe(1);
+    for (const result of [resultA, resultB]) {
+      expect(result.frames.at(-1)).toMatchObject({done: true, historyId});
+      expect(keysOf(result.frames)).not.toContain("interrupted");
+      expect(keysOf(result.frames)).not.toContain("error");
+    }
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: `${PARTIAL}ld`},
+    ]);
+    expect(model.doStream.mock.calls).toHaveLength(2);
+    const turns = await registerHarnessTask()
+      .find({requestId: {$regex: "send-now-overlap"}})
+      .lean();
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.status).toBe("completed");
   });
 
   it("lets the hook resend a Send now whose response it lost and finish the turn that Send now started", async () => {

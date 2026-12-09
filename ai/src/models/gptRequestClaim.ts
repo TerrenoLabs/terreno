@@ -1,0 +1,34 @@
+import mongoose from "mongoose";
+
+import type {GptRequestClaimDocument, GptRequestClaimModel} from "../types";
+
+const gptRequestClaimSchema = new mongoose.Schema<GptRequestClaimDocument, GptRequestClaimModel>(
+  {
+    claimedAt: {
+      description: "When the claim was taken or taken over",
+      required: true,
+      type: Date,
+    },
+    expiresAt: {
+      description: "When Mongo removes the claim (TTL)",
+      required: true,
+      type: Date,
+    },
+    key: {
+      description: "The owner, the history and the request id the claim is for",
+      required: true,
+      type: String,
+    },
+  },
+  {strict: "throw"}
+);
+
+gptRequestClaimSchema.index({key: 1}, {unique: true});
+gptRequestClaimSchema.index({expiresAt: 1}, {expireAfterSeconds: 0});
+
+export const GptRequestClaim =
+  (mongoose.models.GptRequestClaim as GptRequestClaimModel | undefined) ??
+  mongoose.model<GptRequestClaimDocument, GptRequestClaimModel>(
+    "GptRequestClaim",
+    gptRequestClaimSchema
+  );

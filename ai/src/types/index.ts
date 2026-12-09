@@ -651,6 +651,21 @@ export interface AIDatasetModel
 
 export type AIDatasetSchema = mongoose.Schema<AIDatasetDocument, AIDatasetModel, AIDatasetMethods>;
 
+/**
+ * The first `/gpt/prompt` with an `x-request-id` on a chat claims it, before it has any effect, so
+ * a retry that overlaps it joins its turn instead of repeating its uploads, key or interrupt.
+ */
+export interface GptRequestClaimDocument extends mongoose.Document<mongoose.Types.ObjectId> {
+  /** When the claim was taken (or taken over); a claim that never led to a turn goes stale. */
+  claimedAt: Date;
+  /** When Mongo removes the claim; by then the request's turn answers a retry on its own. */
+  expiresAt: Date;
+  /** `<userId>:<historyId>:<requestId>`. */
+  key: string;
+}
+
+export type GptRequestClaimModel = mongoose.Model<GptRequestClaimDocument>;
+
 export interface FileAttachmentDocument extends mongoose.Document<mongoose.Types.ObjectId> {
   created: Date;
   deleted: boolean;

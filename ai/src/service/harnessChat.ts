@@ -16,8 +16,6 @@ import type {HarnessConversationHandle} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
-import {registerHarnessTask} from "../harness/models/harnessTask";
-import {turnRequestId} from "../harness/turnRequests";
 import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
 import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions, UiBlocksOptions} from "../types";
@@ -79,6 +77,7 @@ import {
 } from "./harnessChatAsks";
 import {interruptConversation, submitOrQueue} from "./harnessChatControl";
 import {createChatModelInputLoader, storeAnswerFiles} from "./harnessChatInputs";
+import {claimChatRequest} from "./harnessChatRequests";
 import {
   createEventWaiter,
   framesOfEvent,
@@ -423,43 +422,6 @@ const prepareAttachments = async ({
       },
     ];
   });
-};
-
-/**
- * Whether the chat already accepted a request with this id: it started a turn, queued, or steered
- * a running turn. Read before the request has any effect, so a retry repeats none of them.
- */
-const isAcceptedRequest = async ({
-  historyId,
-  requestId,
-  userId,
-}: {
-  historyId: unknown;
-  requestId: string;
-  userId: mongoose.Types.ObjectId | undefined;
-}): Promise<boolean> => {
-  if (typeof historyId !== "string" || !mongoose.isValidObjectId(historyId)) {
-    return false;
-  }
-  const history = await GptHistory.findById(historyId)
-    .select({conversationId: 1, userId: 1})
-    .lean();
-  if (userId && history?.userId && !history.userId.equals(userId)) {
-    return false;
-  }
-  const conversationId = history?.conversationId as mongoose.Types.ObjectId | undefined;
-  if (!conversationId) {
-    return false;
-  }
-  const [started, queued, message] = await Promise.all([
-    registerHarnessTask().exists({
-      deleted: {$in: [false, true]},
-      requestId: turnRequestId(String(conversationId), requestId),
-    }),
-    registerHarnessConversation().exists({_id: conversationId, "queued.requestId": requestId}),
-    registerHarnessMessage().exists({conversationId, requestId}),
-  ]);
-  return Boolean(started || queued || message);
 };
 
 /**
@@ -1080,168 +1042,33 @@ const answerPendingCall = async ({
 };
 
 /**
- * `/gpt/prompt` on the durable harness for a text turn: submit the prompt, then turn the
- * conversation's event log into the SSE frames the legacy engine sends (`started`, `text`,
- * `done`), each with an `id:` line holding the event's seq. `isClosed` reports a client
- * that left; the turn keeps running on the harness either way.
+ * Streams the turn `turnTaskId` from its `turnStarted` event: `{started}`, then the frames each of
+ * its events makes, then how it ended, each with an `id:` line holding the event's seq.
  */
-export const runHarnessChatTurn = async ({
-  body,
-  credentials,
+const streamTurn = async ({
+  conversationId,
+  historyId,
   isClosed,
+  isHoldingText,
+  isView,
   options,
-  req,
+  ownerId,
+  sentRequestId,
   sink,
+  turnTaskId,
 }: {
-  body: Record<string, unknown>;
-  credentials: ConversationCredentials;
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
   isClosed: () => boolean;
+  isHoldingText: boolean;
+  isView: boolean;
   options: GptRouteOptions;
-  req: express.Request;
+  ownerId: mongoose.Types.ObjectId | undefined;
+  sentRequestId: string | undefined;
   sink: ChatTurnSink;
+  turnTaskId: string;
 }): Promise<void> => {
-  const isView = req.header(CHAT_VIEW_HEADER) === "1";
-  const settings = parseTurnSettings({body, req});
-  const {answer, prompt} = assertSupportedBody({body, options});
-  const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
-  const apiKey = req.header("x-ai-api-key") || undefined;
-  const held = apiKey
-    ? {hasConversation: false}
-    : await heldApiKey({body, credentials, options, userId});
-  const aiService = resolveAiService(req, options, body.model as string | undefined, held.apiKey);
-  if (!aiService) {
-    sink.open();
-    // A chat that exists was started with a key this instance no longer holds.
-    if (held.hasConversation) {
-      sink.emit({error: API_KEY_MISSING_ERROR});
-      sink.emit({done: true, historyId: String(body.historyId)});
-      return;
-    }
-    sink.emit({text: DEMO_RESPONSE});
-    sink.emit({done: true});
-    return;
-  }
-  // An unknown `/name` skill is a 400 before anything is saved or uploaded. The conversation's
-  // own model decides the turn's skills later; a new chat runs on the requested or agent model.
-  await resolveTurnSkills({
-    isEnabled: options.skills === true,
-    prompt,
-    supportsTools: !isImageOutputModel(
-      (typeof body.model === "string" && body.model) ||
-        options.harness?.agent(GPT_CHAT_AGENT_NAME)?.model.modelId
-    ),
-    userId,
-  });
-  const sentRequestId = req.header("x-request-id") || undefined;
-  const requestId = sentRequestId ?? randomUUID();
-  // A retry of a request the chat already accepted (the same `x-request-id`) joins the turn that
-  // request started. It repeats none of the request's effects: no upload, no key change, no
-  // interrupt (a repeated Send now would otherwise abort the turn it started) and no ask answer.
-  const isRepeat = sentRequestId
-    ? await isAcceptedRequest({historyId: body.historyId, requestId: sentRequestId, userId})
-    : false;
-  const attachments = isRepeat ? [] : await prepareAttachments({body, options, req, userId});
-  const {conversation, historyId, isNew} = await resolveChat({body, options, userId});
-  const conversationId = conversation.document._id;
   const historyIdText = String(historyId);
-  // The turn this request starts (now or from the queue) keeps the key it came with.
-  const turnKey = apiKey ?? held.apiKey;
-  if (turnKey && !isRepeat) {
-    credentials.bindRequest({apiKey: turnKey, conversationId: String(conversationId), requestId});
-  }
-  if (apiKey && !isRepeat) {
-    credentials.set({apiKey, conversationId: String(conversationId)});
-  }
-  // Sync-enabled models are soft-deleted. A chat whose id the client minted is kept live and
-  // empty: the client retries or resumes with that id, and a soft-deleted id is a 404.
-  const discardNewChat = async (): Promise<void> => {
-    if (isNew && !body.historyId) {
-      await GptHistory.updateOne({_id: historyId}, {$set: {deleted: true}});
-      await registerHarnessConversation().deleteOne({_id: conversationId});
-    }
-  };
-  // Send now: stop the turn the conversation is running, keeping its partial reply, first.
-  if (body.interrupt === true && !isNew && !isRepeat && options.harness) {
-    await interruptConversation({
-      conversationId,
-      harness: options.harness,
-      historyId,
-      userId,
-      waitMs: options.interruptWaitMs,
-    });
-  }
-  let setup: TurnSetup;
-  try {
-    setup = await setupTurn({
-      aiService,
-      body,
-      historyId,
-      modelId: conversation.document.agent?.model?.modelId,
-      options,
-      req,
-      settings,
-      userId,
-    });
-  } catch (error: unknown) {
-    await discardNewChat();
-    throw error;
-  }
-  const turnOptions: TurnSetupOptions = {
-    prompts: setup.prompts,
-    // The key itself stays in this process. The flag, written when this request's turn starts
-    // (never while an earlier turn still runs), lets a runner without the key fail the turn.
-    settings: {...setup.settings, ...(apiKey ? {requiresApiKey: true} : {})},
-    trace: setup.trace,
-  };
-  // With uiBlocks the reply is one document, sent after validation, so no draft is painted.
-  const isHoldingText = setup.uiBlocks !== undefined;
-
-  // An answer or a prompt first resolves the call the conversation waits on. That starts the
-  // turn before the headers go out, so a stale or invalid answer is a status code, not a frame.
-  const resumed = isRepeat
-    ? undefined
-    : await resumePendingCall({
-        answer,
-        attachments,
-        conversation,
-        historyId,
-        options,
-        prompt,
-        requestId,
-        turnOptions,
-        userId,
-      });
-
-  // Headers go out before the submit, so a commit that fails ends the stream with `{error}`.
-  sink.open();
-  let turnTaskId: string;
-  try {
-    for (const frame of resumed?.frames ?? []) {
-      sink.emit(frame);
-    }
-    // A prompt sent while a turn runs queues behind it; its stream attaches when it starts.
-    const startedId = resumed
-      ? String(resumed.turn._id)
-      : await submitOrQueue({
-          conversation,
-          isClosed,
-          submit: {...turnOptions, attachments, content: prompt ?? "", requestId},
-        });
-    if (!startedId) {
-      return;
-    }
-    turnTaskId = startedId;
-    // A queued prompt that started while the previous turn waited on an ask settled that ask
-    // (the projection cleared it from the history in the same commit).
-    const staleAskId = resumed ? undefined : await settledAskOf({conversationId, turnTaskId});
-    if (staleAskId) {
-      sink.emit({askResolved: {action: "cancel", toolCallId: staleAskId}});
-    }
-  } catch (error: unknown) {
-    await discardNewChat();
-    throw error;
-  }
-
   const events = registerHarnessEvent();
   const [startedEvent] = await events
     .find({streamId: conversationId, taskId: turnTaskId, type: HARNESS_EVENT_TYPES.turnStarted})
@@ -1292,7 +1119,7 @@ export const runHarnessChatTurn = async ({
         const frames = await signFrames({
           fileStorageService: options.fileStorageService,
           frames: framesOfEvent({event, state}),
-          ownerId: conversation.document.userId,
+          ownerId,
         });
         for (const frame of frames) {
           emit(frame, {id: event.seq});
@@ -1342,6 +1169,234 @@ export const runHarnessChatTurn = async ({
   } finally {
     waiter.close();
   }
+};
+
+/**
+ * `/gpt/prompt` on the durable harness for a text turn: submit the prompt, then turn the
+ * conversation's event log into the SSE frames the legacy engine sends (`started`, `text`,
+ * `done`), each with an `id:` line holding the event's seq. `isClosed` reports a client
+ * that left; the turn keeps running on the harness either way.
+ */
+export const runHarnessChatTurn = async (args: HarnessChatTurnArgs): Promise<void> => {
+  const claim: ClaimState = {isAccepted: false};
+  try {
+    await runClaimedChatTurn({...args, claim});
+  } catch (error: unknown) {
+    // A request that failed before its turn was accepted frees its id for a retry.
+    if (!claim.isAccepted) {
+      await claim.release?.();
+    }
+    throw error;
+  }
+};
+
+interface HarnessChatTurnArgs {
+  body: Record<string, unknown>;
+  credentials: ConversationCredentials;
+  isClosed: () => boolean;
+  options: GptRouteOptions;
+  req: express.Request;
+  sink: ChatTurnSink;
+}
+
+/** The request's claim on its `x-request-id`, and whether its turn was accepted (started or queued). */
+interface ClaimState {
+  isAccepted: boolean;
+  release?: () => Promise<void>;
+}
+
+const runClaimedChatTurn = async ({
+  body,
+  claim,
+  credentials,
+  isClosed,
+  options,
+  req,
+  sink,
+}: HarnessChatTurnArgs & {claim: ClaimState}): Promise<void> => {
+  const isView = req.header(CHAT_VIEW_HEADER) === "1";
+  const settings = parseTurnSettings({body, req});
+  const {answer, prompt} = assertSupportedBody({body, options});
+  const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+  const apiKey = req.header("x-ai-api-key") || undefined;
+  const held = apiKey
+    ? {hasConversation: false}
+    : await heldApiKey({body, credentials, options, userId});
+  const aiService = resolveAiService(req, options, body.model as string | undefined, held.apiKey);
+  if (!aiService) {
+    sink.open();
+    // A chat that exists was started with a key this instance no longer holds.
+    if (held.hasConversation) {
+      sink.emit({error: API_KEY_MISSING_ERROR});
+      sink.emit({done: true, historyId: String(body.historyId)});
+      return;
+    }
+    sink.emit({text: DEMO_RESPONSE});
+    sink.emit({done: true});
+    return;
+  }
+  // An unknown `/name` skill is a 400 before anything is saved or uploaded. The conversation's
+  // own model decides the turn's skills later; a new chat runs on the requested or agent model.
+  await resolveTurnSkills({
+    isEnabled: options.skills === true,
+    prompt,
+    supportsTools: !isImageOutputModel(
+      (typeof body.model === "string" && body.model) ||
+        options.harness?.agent(GPT_CHAT_AGENT_NAME)?.model.modelId
+    ),
+    userId,
+  });
+  const sentRequestId = req.header("x-request-id") || undefined;
+  const requestId = sentRequestId ?? randomUUID();
+  // A retry of a request (the same `x-request-id`), or one that overlaps it, joins the turn that
+  // request starts. It repeats none of the request's effects: no upload, no key change, no
+  // interrupt (a repeated Send now would otherwise abort the turn it started) and no ask answer.
+  // The claim is taken before any of them, so two overlapping copies never both run them.
+  const claimed = sentRequestId
+    ? await claimChatRequest({
+        historyId: body.historyId,
+        isClosed,
+        requestId: sentRequestId,
+        userId,
+      })
+    : undefined;
+  if (claimed?.kind === "closed") {
+    return;
+  }
+  if (claimed?.kind === "join") {
+    claim.isAccepted = true;
+    sink.open();
+    const joined = await registerHarnessConversation()
+      .findById(claimed.conversationId)
+      .select({userId: 1})
+      .lean();
+    await streamTurn({
+      conversationId: claimed.conversationId,
+      historyId: claimed.historyId,
+      isClosed,
+      isHoldingText: resolveUiBlocks(options.uiBlocks) !== undefined,
+      isView,
+      options,
+      ownerId: joined?.userId ?? undefined,
+      sentRequestId,
+      sink,
+      turnTaskId: claimed.turnTaskId,
+    });
+    return;
+  }
+  claim.release = claimed?.release;
+  const attachments = await prepareAttachments({body, options, req, userId});
+  const {conversation, historyId, isNew} = await resolveChat({body, options, userId});
+  const conversationId = conversation.document._id;
+  // The turn this request starts (now or from the queue) keeps the key it came with.
+  const turnKey = apiKey ?? held.apiKey;
+  if (turnKey) {
+    credentials.bindRequest({apiKey: turnKey, conversationId: String(conversationId), requestId});
+  }
+  if (apiKey) {
+    credentials.set({apiKey, conversationId: String(conversationId)});
+  }
+  // Sync-enabled models are soft-deleted. A chat whose id the client minted is kept live and
+  // empty: the client retries or resumes with that id, and a soft-deleted id is a 404.
+  const discardNewChat = async (): Promise<void> => {
+    if (isNew && !body.historyId) {
+      await GptHistory.updateOne({_id: historyId}, {$set: {deleted: true}});
+      await registerHarnessConversation().deleteOne({_id: conversationId});
+    }
+  };
+  // Send now: stop the turn the conversation is running, keeping its partial reply, first.
+  if (body.interrupt === true && !isNew && options.harness) {
+    await interruptConversation({
+      conversationId,
+      harness: options.harness,
+      historyId,
+      userId,
+      waitMs: options.interruptWaitMs,
+    });
+  }
+  let setup: TurnSetup;
+  try {
+    setup = await setupTurn({
+      aiService,
+      body,
+      historyId,
+      modelId: conversation.document.agent?.model?.modelId,
+      options,
+      req,
+      settings,
+      userId,
+    });
+  } catch (error: unknown) {
+    await discardNewChat();
+    throw error;
+  }
+  const turnOptions: TurnSetupOptions = {
+    prompts: setup.prompts,
+    // The key itself stays in this process. The flag, written when this request's turn starts
+    // (never while an earlier turn still runs), lets a runner without the key fail the turn.
+    settings: {...setup.settings, ...(apiKey ? {requiresApiKey: true} : {})},
+    trace: setup.trace,
+  };
+  // With uiBlocks the reply is one document, sent after validation, so no draft is painted.
+  const isHoldingText = setup.uiBlocks !== undefined;
+
+  // An answer or a prompt first resolves the call the conversation waits on. That starts the
+  // turn before the headers go out, so a stale or invalid answer is a status code, not a frame.
+  const resumed = await resumePendingCall({
+    answer,
+    attachments,
+    conversation,
+    historyId,
+    options,
+    prompt,
+    requestId,
+    turnOptions,
+    userId,
+  });
+
+  // Headers go out before the submit, so a commit that fails ends the stream with `{error}`.
+  sink.open();
+  let turnTaskId: string;
+  try {
+    for (const frame of resumed?.frames ?? []) {
+      sink.emit(frame);
+    }
+    // A prompt sent while a turn runs queues behind it; its stream attaches when it starts.
+    const startedId = resumed
+      ? String(resumed.turn._id)
+      : await submitOrQueue({
+          conversation,
+          isClosed,
+          submit: {...turnOptions, attachments, content: prompt ?? "", requestId},
+        });
+    // Started, or queued behind the running turn: a retry now finds it and joins.
+    claim.isAccepted = true;
+    if (!startedId) {
+      return;
+    }
+    turnTaskId = startedId;
+    // A queued prompt that started while the previous turn waited on an ask settled that ask
+    // (the projection cleared it from the history in the same commit).
+    const staleAskId = resumed ? undefined : await settledAskOf({conversationId, turnTaskId});
+    if (staleAskId) {
+      sink.emit({askResolved: {action: "cancel", toolCallId: staleAskId}});
+    }
+  } catch (error: unknown) {
+    await discardNewChat();
+    throw error;
+  }
+  await streamTurn({
+    conversationId,
+    historyId,
+    isClosed,
+    isHoldingText,
+    isView,
+    options,
+    ownerId: conversation.document.userId,
+    sentRequestId,
+    sink,
+    turnTaskId,
+  });
 };
 
 /** The frames that end a finished turn's stream, and what its `{done}` frame carries. */

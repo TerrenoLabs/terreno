@@ -88,9 +88,14 @@ const collect = (
   res.on("end", () => callback(null, body));
 };
 
-const post = async (agent: Agent, body: Record<string, unknown>): Promise<Streamed> => {
+const post = async (
+  agent: Agent,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {}
+): Promise<Streamed> => {
   const res = await agent
     .post("/gpt/prompt")
+    .set(headers)
     .send(body)
     .buffer(true)
     .parse(collect as never);
@@ -346,6 +351,33 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
     const answer = {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId};
     expect((await post(agent, answer)).status).toBe(200);
     expect((await post(agent, answer)).status).toBe(409);
+    expect(model.doStream).toHaveBeenCalledTimes(2);
+  });
+
+  it("joins the answer's turn when the answer is retried with the same x-request-id", async () => {
+    const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL), textStep("Done.")]});
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+    const paused = await post(agent, {prompt: "Set up my workspace"});
+    const historyId = frameWith(paused, "started").historyId as string;
+    const answer = {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId};
+    const headers = {"x-request-id": "answer-1"};
+
+    const first = await post(agent, answer, headers);
+    const retried = await post(agent, answer, headers);
+    const headless = await agent
+      .post(`/gpt/histories/${historyId}/turn`)
+      .set(headers)
+      .send({askResponse: answer.askResponse});
+
+    expect(first.status).toBe(200);
+    expect(retried.status).toBe(200);
+    expect(kinds(retried)).not.toContain("error");
+    expect(frameWith(retried, "started").streamId).toBe(frameWith(first, "started").streamId);
+    expect(frameWith(retried, "done").done).toBe(true);
+    expect(retried.frames.map((frame) => frame.data.text).join("")).toBe("Done.");
+    expect(headless.status).toBe(200);
+    expect(headless.body.data).toMatchObject({historyId, text: "Done."});
     expect(model.doStream).toHaveBeenCalledTimes(2);
   });
 

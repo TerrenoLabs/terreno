@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
 import {
   GPT_CHAT_AGENT_NAME,
@@ -360,10 +361,28 @@ export interface RevertGptHistoryMigrationResult {
 /**
  * Undoes `migrateGptHistoriesToHarness` for histories nothing has written to since: deletes
  * the conversation and its messages and unsets the history's `conversationId`. A conversation
- * that has a message past the migrated ones, or a later turn, is left and counted in `kept`,
- * because its transcript exists only on the harness.
+ * that has a message past the migrated ones, a task the harness ran for it, a running turn or
+ * compaction, or a queued prompt is left and counted in `kept`, because its transcript exists
+ * only on the harness.
  */
 class RevertFencedSignal extends Error {}
+
+/** The filter for every harness task a conversation owns (its turns and compactions). */
+const ownedByConversation = (conversationId: mongoose.Types.ObjectId): Record<string, unknown> => ({
+  deleted: {$in: [false, true]},
+  "ownership.id": conversationId,
+  "ownership.kind": "conversation",
+});
+
+/** No turn or compaction runs on the conversation and nothing waits in its queue. */
+const isIdleConversation = (conversation: {
+  activeTurnTaskId?: unknown;
+  compactionTaskId?: unknown;
+  queued?: ReadonlyArray<unknown>;
+}): boolean =>
+  !conversation.activeTurnTaskId &&
+  !conversation.compactionTaskId &&
+  (conversation.queued?.length ?? 0) === 0;
 
 export const revertGptHistoryMigration = async ({
   dryRun,
@@ -373,15 +392,31 @@ export const revertGptHistoryMigration = async ({
   const Conversation = registerHarnessConversation();
   const Message = registerHarnessMessage();
   const result: RevertGptHistoryMigrationResult = {dryRun, kept: 0, reverted: 0};
+  const Task = registerHarnessTask();
   const conversations = await Conversation.find({migratedFrom: {$exists: true}})
-    .select({migratedFrom: 1, migratedSeq: 1, seq: 1})
+    .select({
+      activeTurnTaskId: 1,
+      compactionTaskId: 1,
+      migratedFrom: 1,
+      migratedSeq: 1,
+      queued: 1,
+      seq: 1,
+    })
     .lean();
   for (const conversation of conversations) {
     const hasLaterMessage = await Message.exists({
       conversationId: conversation._id,
       seq: {$gt: conversation.migratedSeq ?? 0},
     });
-    if (hasLaterMessage || conversation.seq !== conversation.migratedSeq) {
+    // A task the harness ran for the conversation (an approved call's turn commits its task
+    // before its first message) means its transcript lives on the harness too.
+    const hasTask = await Task.exists(ownedByConversation(conversation._id));
+    if (
+      hasLaterMessage ||
+      hasTask ||
+      !isIdleConversation(conversation) ||
+      conversation.seq !== conversation.migratedSeq
+    ) {
       result.kept += 1;
       continue;
     }
@@ -396,7 +431,13 @@ export const revertGptHistoryMigration = async ({
       await mongoose.connection.transaction(async (session) => {
         fenced = false;
         const deleted = await Conversation.deleteOne(
-          {_id: conversation._id, seq: conversation.migratedSeq},
+          {
+            _id: conversation._id,
+            activeTurnTaskId: null,
+            compactionTaskId: null,
+            "queued.0": {$exists: false},
+            seq: conversation.migratedSeq,
+          },
           {session}
         );
         if (deleted.deletedCount === 0) {
@@ -407,7 +448,8 @@ export const revertGptHistoryMigration = async ({
           conversationId: conversation._id,
           seq: {$gt: conversation.migratedSeq ?? 0},
         }).session(session);
-        if (later) {
+        const task = await Task.exists(ownedByConversation(conversation._id)).session(session);
+        if (later || task) {
           throw new RevertFencedSignal();
         }
         await Message.deleteMany({conversationId: conversation._id}, {session});

@@ -961,6 +961,126 @@ describe("GptHistory to harness migration", () => {
       expect(String(await conversationIdOf(historyId))).toBe(String(conversationId));
     });
 
+    it("revert keeps a conversation whose approved turn committed its task before any message", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateGptHistoriesToHarness({
+        db: mongoose.connection.db as never,
+        dryRun: false,
+      });
+      const conversationId = await conversationIdOf(historyId);
+      // Approving a waiting call commits the turn's task and marks it active, then returns
+      // before the turn allocates its first message seq.
+      const turnTaskId = new mongoose.Types.ObjectId();
+      await TaskModel.collection.insertOne({
+        _id: turnTaskId,
+        deleted: false,
+        name: "harness.turn",
+        ownership: {id: conversationId, kind: "conversation"},
+        phase: "start",
+        status: "pending",
+        version: 1,
+      });
+      await ConversationModel.updateOne(
+        {_id: conversationId},
+        {$set: {activeTurnTaskId: turnTaskId}, $unset: {pendingToolCall: ""}}
+      );
+
+      expect(await revertGptHistoryMigration({dryRun: true})).toEqual({
+        dryRun: true,
+        kept: 1,
+        reverted: 0,
+      });
+      expect(await revertGptHistoryMigration({dryRun: false})).toEqual({
+        dryRun: false,
+        kept: 1,
+        reverted: 0,
+      });
+      expect(String(await conversationIdOf(historyId))).toBe(String(conversationId));
+    });
+
+    it("revert keeps a conversation with a queued prompt", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateGptHistoriesToHarness({
+        db: mongoose.connection.db as never,
+        dryRun: false,
+      });
+      const conversationId = await conversationIdOf(historyId);
+      await ConversationModel.collection.updateOne({_id: conversationId}, {
+        $push: {queued: {content: "later", requestId: "r1"}},
+      } as never);
+
+      const result = await revertGptHistoryMigration({dryRun: false});
+
+      expect(result).toEqual({dryRun: false, kept: 1, reverted: 0});
+      expect(String(await conversationIdOf(historyId))).toBe(String(conversationId));
+    });
+
+    it("revert keeps a conversation whose turn becomes active after the eligibility read", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateGptHistoriesToHarness({
+        db: mongoose.connection.db as never,
+        dryRun: false,
+      });
+      const conversationId = await conversationIdOf(historyId);
+      const realExists = TaskModel.exists.bind(TaskModel);
+      let raced = false;
+      const spy = spyOn(TaskModel, "exists").mockImplementation(((filter: never) => {
+        const query = realExists(filter);
+        if (!raced) {
+          raced = true;
+          return query.then(async (value) => {
+            await ConversationModel.updateOne(
+              {_id: conversationId},
+              {$set: {activeTurnTaskId: new mongoose.Types.ObjectId()}}
+            );
+            return value;
+          }) as never;
+        }
+        return realExists(filter);
+      }) as never);
+
+      const result = await revertGptHistoryMigration({dryRun: false});
+      spy.mockRestore();
+
+      expect(result).toEqual({dryRun: false, kept: 1, reverted: 0});
+      expect(String(await conversationIdOf(historyId))).toBe(String(conversationId));
+    });
+
+    it("revert keeps a conversation whose task commits after the eligibility read", async () => {
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateGptHistoriesToHarness({
+        db: mongoose.connection.db as never,
+        dryRun: false,
+      });
+      const conversationId = await conversationIdOf(historyId);
+      const realExists = TaskModel.exists.bind(TaskModel);
+      let raced = false;
+      const spy = spyOn(TaskModel, "exists").mockImplementation(((filter: never) => {
+        const query = realExists(filter);
+        if (!raced) {
+          raced = true;
+          return query.then(async (value) => {
+            await TaskModel.collection.insertOne({
+              deleted: false,
+              name: "harness.turn",
+              ownership: {id: conversationId, kind: "conversation"},
+              phase: "start",
+              status: "succeeded",
+              version: 1,
+            });
+            return value;
+          }) as never;
+        }
+        return realExists(filter);
+      }) as never);
+
+      const result = await revertGptHistoryMigration({dryRun: false});
+      spy.mockRestore();
+
+      expect(result).toEqual({dryRun: false, kept: 1, reverted: 0});
+      expect(String(await conversationIdOf(historyId))).toBe(String(conversationId));
+    });
+
     it("revert keeps a conversation whose seq moved past the migrated rows", async () => {
       const historyId = await createHistory(TEXT_PROMPTS);
       await migrateGptHistoriesToHarness({

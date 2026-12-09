@@ -9,7 +9,7 @@ import {
   spyOn,
 } from "bun:test";
 import {logger, SyncApp, TerrenoApp, z} from "@terreno/api";
-import {jsonSchema, type LanguageModel, tool} from "ai";
+import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
 
@@ -26,11 +26,13 @@ import {addGptRoutes} from "../routes/gpt";
 import {addGptHistoryRoutes} from "../routes/gptHistories";
 import {
   type Agent,
+  createImageOnlyModel,
   createScriptedModel,
   modelCall,
   type ScriptedModel,
   textStep,
   toolCallStep,
+  toolNamesOf,
 } from "../tests/chatHarness";
 import {
   type AiTestUserDoc,
@@ -40,8 +42,16 @@ import {
   terrenoUserModel,
 } from "../tests/helpers";
 import type {GptRouteOptions} from "../types";
+import {
+  type AnyHarnessToolDefinition,
+  HARNESS_API_KEY_MISSING_ERROR,
+  type HarnessConversationToolSource,
+  type HarnessToolApi,
+} from "../types/harness";
 import {AIService} from "./aiService";
+import {createConversationCredentials} from "./conversationCredentials";
 import {projectGptHistory} from "./gptProjection";
+import {registerHarnessChatTools, toHarnessTools} from "./harnessChatTools";
 
 setDefaultTimeout(30_000);
 
@@ -595,5 +605,383 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
     expect(kinds(streamed).at(-1)).toBe("done");
     const rows = await promptsOf(frameWith(streamed, "started").historyId as string);
     expect(asJson(rows.find((row) => row.type === "tool-result")?.result)).toContain(ownerId);
+  });
+
+  const IMAGE_MODEL_ID = "gemini-3-pro-image";
+
+  it("runs the built-in generate_image in place of a host tool of that name, and keeps the image out of the model's view", async () => {
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({
+          input: {prompt: "A fox"},
+          toolCallId: "call_img",
+          toolName: "generate_image",
+        }),
+        textStep("Here it is"),
+      ],
+    });
+    const {harness} = await openProcess({model});
+    const imageModel = createImageOnlyModel();
+    let hostCalls = 0;
+    const warn = spyOn(logger, "warn");
+    const agent = await authAsUser(
+      buildApp({
+        harness,
+        imageGeneration: {
+          model: () => imageModel as unknown as LanguageModel,
+          modelId: IMAGE_MODEL_ID,
+        },
+        model,
+        tools: {
+          generate_image: tool({
+            description: "Host image tool",
+            execute: async () => {
+              hostCalls += 1;
+              return "host";
+            },
+            inputSchema: NO_ARGS,
+          }),
+        },
+      }),
+      "notAdmin"
+    );
+
+    const streamed = await post(agent, {prompt: "Draw a fox"});
+
+    expect(kinds(streamed)).toEqual(["started", "toolCall", "image", "toolResult", "text", "done"]);
+    expect(hostCalls).toBe(0);
+    expect(imageModel.doGenerate).toHaveBeenCalledTimes(1);
+    expect(frameWith(streamed, "image").image).toEqual({
+      mimeType: "image/png",
+      url: "data:image/png;base64,aGVsbG8=",
+    });
+    // The model's next request holds the tool's result without the stored image.
+    const resultSent = asJson(modelCall(model, 1));
+    expect(resultSent).toContain("images");
+    expect(resultSent).not.toContain("aGVsbG8=");
+    expect(warn.mock.calls.map(([message]) => String(message))).toContain(
+      "Replacing the host tool generate_image with the built-in generate_image tool"
+    );
+    warn.mockRestore();
+  });
+
+  it("keeps a host tool over an MCP tool of the same name, and runs the chat when MCP discovery fails", async () => {
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_1", toolName: "lookup"}),
+        textStep("Found it"),
+        textStep("Still here"),
+      ],
+    });
+    const {harness} = await openProcess({model});
+    let isMcpDown = false;
+    const mcpService = {
+      getTools: async () => {
+        if (isMcpDown) {
+          throw new Error("MCP server unreachable");
+        }
+        return {
+          lookup: tool({
+            description: "MCP lookup",
+            execute: async () => "mcp",
+            inputSchema: NO_ARGS,
+          }),
+        };
+      },
+    };
+    const agent = await authAsUser(
+      buildApp({
+        harness,
+        mcpService: mcpService as unknown as GptRouteOptions["mcpService"],
+        model,
+        tools: {
+          lookup: tool({
+            description: "Host lookup",
+            execute: async () => "host",
+            inputSchema: NO_ARGS,
+          }),
+        },
+      }),
+      "notAdmin"
+    );
+
+    const first = await post(agent, {prompt: "look it up"});
+    expect(frameWith(first, "toolResult").toolResult).toMatchObject({result: "host"});
+
+    isMcpDown = true;
+    const historyId = frameWith(first, "started").historyId as string;
+    const second = await post(agent, {historyId, prompt: "again"});
+    expect(kinds(second).at(-1)).toBe("done");
+    expect(frameWith(second, "text").text).toBe("Still here");
+    expect(toolNamesOf(modelCall(model, 2))).toContain("lookup");
+  });
+
+  describe("the chat tool source", () => {
+    const sourceOf = (
+      options: Partial<GptRouteOptions>,
+      credentials = createConversationCredentials()
+    ): HarnessConversationToolSource => {
+      let source: HarnessConversationToolSource | undefined;
+      const harness = {
+        addConversationTools: (registered: HarnessConversationToolSource) => {
+          source = registered;
+        },
+      } as unknown as Harness;
+      registerHarnessChatTools({credentials, harness, options: options as GptRouteOptions});
+      if (!source) {
+        return expect.unreachable("No tool source registered");
+      }
+      return source;
+    };
+
+    const namesOf = (tools: ReadonlyArray<AnyHarnessToolDefinition>): string[] =>
+      tools.map((candidate) => candidate.name).sort();
+
+    const hostTools = {
+      lookup: tool({description: "Lookup", execute: async () => "host", inputSchema: NO_ARGS}),
+    };
+
+    it("gives no tools to a conversation no chat history projects, or to an image-output model", async () => {
+      const source = sourceOf({tools: hostTools});
+      const conversationId = new mongoose.Types.ObjectId().toString();
+      expect(await source({conversationId})).toEqual([]);
+      expect(
+        await source({
+          conversationId,
+          historyId: new mongoose.Types.ObjectId().toString(),
+          modelId: IMAGE_MODEL_ID,
+        })
+      ).toEqual([]);
+      expect(
+        namesOf(await source({conversationId, historyId: new mongoose.Types.ObjectId().toString()}))
+      ).toEqual(["lookup"]);
+    });
+
+    it("hands createConversationTools the chat's ids and a key lookup that finds no key for an unknown call", async () => {
+      let apiKeyOf: ((toolCallId: string) => Promise<string | undefined>) | undefined;
+      const historyId = new mongoose.Types.ObjectId().toString();
+      const source = sourceOf({
+        createConversationTools: async (scope) => {
+          apiKeyOf = scope.apiKeyOf;
+          expect(scope.historyId).toBe(historyId);
+          expect(scope.userId).toBe(ownerId);
+          return [
+            defineTool({
+              description: "Per user",
+              execute: async () => "mine",
+              name: "per_user",
+              parameters: z.object({}),
+            }) as unknown as AnyHarnessToolDefinition,
+          ];
+        },
+      });
+      const conversationId = new mongoose.Types.ObjectId().toString();
+
+      expect(namesOf(await source({conversationId, historyId, userId: ownerId}))).toEqual([
+        "per_user",
+      ]);
+      expect(await apiKeyOf?.("call_unknown")).toBeUndefined();
+      // Without an owner there is nobody to build per-user tools for.
+      expect(namesOf(await source({conversationId, historyId}))).toEqual([]);
+    });
+
+    it("offers generate_image on a chat that needs a key only while this process holds it, and refuses a call whose turn brought none", async () => {
+      const model = createScriptedModel({steps: []});
+      const {harness} = await openProcess({model});
+      const historyId = new mongoose.Types.ObjectId();
+      const conversation = await harness.createConversation({
+        agent: CHAT_AGENT,
+        historyId,
+        userId: ownerId,
+      });
+      const conversationId = String(conversation.id);
+      await ConversationModel.updateOne({_id: conversationId}, {$set: {requiresApiKey: true}});
+      const credentials = createConversationCredentials();
+      const source = sourceOf(
+        {
+          imageGeneration: {
+            model: () => createImageOnlyModel() as unknown as LanguageModel,
+            modelId: IMAGE_MODEL_ID,
+          },
+        },
+        credentials
+      );
+      const scope = {conversationId, historyId: String(historyId), userId: ownerId};
+
+      expect(namesOf(await source(scope))).not.toContain("generate_image");
+
+      credentials.set({apiKey: "sk-held", conversationId});
+      const image = (await source(scope)).find((candidate) => candidate.name === "generate_image");
+      if (!image?.execute) {
+        return expect.unreachable("No generate_image tool");
+      }
+      const result = await image.execute(
+        {prompt: "A fox"} as never,
+        {
+          signal: new AbortController().signal,
+          taskId: "task-1",
+          toolCallId: "call_without_turn",
+        } as unknown as HarnessToolApi
+      );
+      expect(result).toEqual({error: HARNESS_API_KEY_MISSING_ERROR});
+    });
+  });
+});
+
+describe("toHarnessTools", () => {
+  const api = {
+    signal: new AbortController().signal,
+    taskId: "task-1",
+    toolCallId: "call_1",
+  } as unknown as HarnessToolApi;
+
+  const run = async (
+    tools: Record<string, Tool>,
+    name: string,
+    args: unknown
+  ): Promise<unknown> => {
+    const found = toHarnessTools(tools).find((candidate) => candidate.name === name);
+    if (!found) {
+      return expect.unreachable(`No tool ${name}`);
+    }
+    return found.execute?.(args as never, api);
+  };
+
+  it("keeps a zod schema and defaults to replay never", () => {
+    const [converted] = toHarnessTools({
+      add: tool({
+        description: "Add",
+        execute: async ({a}: {a: number}) => a,
+        inputSchema: z.object({a: z.number()}),
+      }),
+    });
+    expect(converted.replay).toBe("never");
+    expect(converted.parameters.safeParse({a: 1}).success).toBe(true);
+    expect(converted.parameters.safeParse({a: "x"}).success).toBe(false);
+  });
+
+  it("validates a JSON schema with its own validator and passes the model's call id", async () => {
+    const schema = jsonSchema<{n: number}>(
+      {properties: {n: {type: "number"}}, required: ["n"], type: "object"},
+      {
+        validate: (value) =>
+          typeof (value as {n?: unknown}).n === "number"
+            ? {success: true, value: value as {n: number}}
+            : {error: new Error("n must be a number"), success: false},
+      }
+    );
+    const tools = {
+      double: tool({
+        description: "",
+        execute: async ({n}: {n: number}, {toolCallId}) => ({id: toolCallId, n: n * 2}),
+        inputSchema: schema,
+      }),
+    };
+    const [converted] = toHarnessTools(tools);
+    expect(converted.description).toBe("double");
+    expect(converted.parameters.safeParse({n: 2}).success).toBe(true);
+    const bad = converted.parameters.safeParse({n: "2"});
+    expect(bad.success).toBe(false);
+    expect(await run(tools, "double", {n: 2})).toEqual({id: "call_1", n: 4});
+  });
+
+  it("accepts any input for a JSON schema without a validator", () => {
+    const [converted] = toHarnessTools({
+      loose: tool({
+        description: "Loose",
+        execute: async () => "ok",
+        inputSchema: jsonSchema({type: "object"}),
+      }),
+    });
+    expect(converted.parameters.safeParse({anything: true}).success).toBe(true);
+  });
+
+  it("awaits an async validator and hands on the value it returns", async () => {
+    const [converted] = toHarnessTools({
+      parse: tool({
+        description: "Parse",
+        execute: async ({n}: {n: number}) => n,
+        inputSchema: jsonSchema<{n: number}>(
+          {type: "object"},
+          {
+            validate: async (value) =>
+              typeof (value as {n?: unknown}).n === "string"
+                ? {success: true, value: {n: Number((value as {n: string}).n)}}
+                : {error: new Error("n must be a string"), success: false},
+          }
+        ),
+      }),
+    });
+    expect(await converted.parameters.safeParseAsync({n: "3"})).toEqual({
+      data: {n: 3},
+      success: true,
+    });
+    const bad = await converted.parameters.safeParseAsync({n: 3});
+    expect(bad.success).toBe(false);
+    expect(bad.error?.message).toBe("n must be a string");
+    // A caller that cannot wait is refused rather than handed the unchecked input.
+    expect(converted.parameters.safeParse({n: "3"}).success).toBe(false);
+  });
+
+  it("records the last value of a streamed output", async () => {
+    const tools = {
+      stream: tool({
+        description: "Streams",
+        execute: async function* () {
+          yield 1;
+          yield 2;
+        },
+        inputSchema: z.object({}),
+      }),
+    };
+    expect(await run(tools, "stream", {})).toBe(2);
+  });
+
+  it("skips tools without execute, with approval, or with an invalid name", () => {
+    const converted = toHarnessTools({
+      "bad name": tool({description: "x", execute: async () => 1, inputSchema: z.object({})}),
+      client: tool({description: "x", inputSchema: z.object({})}),
+      gated: tool({
+        description: "x",
+        execute: async () => 1,
+        inputSchema: z.object({}),
+        needsApproval: true,
+      }),
+      ok: tool({description: "x", execute: async () => 1, inputSchema: z.object({})}),
+    });
+    expect(converted.map((candidate) => candidate.name)).toEqual(["ok"]);
+  });
+
+  it("keeps a tool that needs approval when asks are on, answering a superseded call as not approved", () => {
+    const [converted] = toHarnessTools(
+      {
+        gated: tool({
+          description: "Gated",
+          execute: async () => 1,
+          inputSchema: z.object({}),
+          needsApproval: true,
+        }),
+      },
+      {isApprovalEnabled: true}
+    );
+    expect(converted.name).toBe("gated");
+    expect(converted.needsApproval).toBe(true);
+    expect(converted.supersededResult).toEqual({approved: false, reason: "one_ask_at_a_time"});
+  });
+
+  it("fails a sync check of a JSON schema whose validator rejects, with the validator's message", () => {
+    const [converted] = toHarnessTools({
+      strict: tool({
+        description: "Strict",
+        execute: async () => 1,
+        inputSchema: jsonSchema(
+          {type: "object"},
+          {validate: () => ({error: undefined as never, success: false})}
+        ),
+      }),
+    });
+    const parsed = converted.parameters.safeParse({});
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.message).toBe("Invalid arguments");
   });
 });

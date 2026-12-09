@@ -8,7 +8,9 @@ import type {
   HarnessFilePart,
   HarnessToolResultPart,
 } from "../types/harness";
+import {GPT_CHAT_AGENT_NAME} from "../types/harness";
 import type {ResolvedAskFile} from "./askFiles";
+import {IMAGE_OUTPUT_PROVIDER_OPTIONS} from "./generateImageTool";
 import {createChatModelInputLoader, storeAnswerFiles} from "./harnessChatInputs";
 
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
@@ -158,6 +160,25 @@ describe("harness chat model inputs", () => {
       expect(loaded).toEqual(BYTES);
     });
 
+    it("loads nothing for an upload the conversation's owner did not make", async () => {
+      await recordUpload({gcsKey: "uploads/theirs.png", userId: new mongoose.Types.ObjectId()});
+      let downloads = 0;
+      const loader = createChatModelInputLoader({
+        fileStorageService: downloadOnly(async () => {
+          downloads += 1;
+          return Buffer.from(BYTES);
+        }),
+      } as GptRouteOptions);
+
+      const loaded = await loader.loadFile?.({
+        ...context(ownerId),
+        part: {gcsKey: "uploads/theirs.png", type: "file"},
+      });
+
+      expect(loaded).toBeUndefined();
+      expect(downloads).toBe(0);
+    });
+
     it("loads nothing when the storage fails", async () => {
       await recordUpload({gcsKey: "uploads/a.png", userId: ownerId});
       const loader = createChatModelInputLoader({
@@ -224,6 +245,135 @@ describe("harness chat model inputs", () => {
         text: `Uploads not loaded here: ${JSON.stringify([missing])}`,
         type: "text",
       });
+    });
+  });
+
+  describe("providerOptions", () => {
+    it("asks for image output only when the chat agent runs on an image-output model", () => {
+      const loader = createChatModelInputLoader({} as GptRouteOptions);
+      const chat = {agent: {name: GPT_CHAT_AGENT_NAME}} as unknown as HarnessConversationDocument;
+      const other = {agent: {name: "billing"}} as unknown as HarnessConversationDocument;
+
+      expect(loader.providerOptions?.({conversation: chat, modelId: "gemini-3-pro-image"})).toEqual(
+        IMAGE_OUTPUT_PROVIDER_OPTIONS
+      );
+      expect(loader.providerOptions?.({conversation: chat, modelId: "gemini-3.8-flash"})).toBe(
+        undefined
+      );
+      expect(
+        loader.providerOptions?.({conversation: other, modelId: "gemini-3-pro-image"})
+      ).toBeUndefined();
+    });
+  });
+
+  describe("storedToolResult", () => {
+    const resultPart = (output: unknown): HarnessToolResultPart => ({
+      isError: false,
+      output,
+      toolCallId: "call_1",
+      toolName: "generate_image",
+      type: "tool-result",
+    });
+
+    it("sends a result that carries a stored image or file without it, and leaves others alone", () => {
+      const loader = createChatModelInputLoader({} as GptRouteOptions);
+      const conversation = conversationOf(ownerId);
+      const image = {mimeType: "image/png", url: "data:image/png;base64,aGVsbG8="};
+      const file = {filename: "report.pdf", mimeType: "application/pdf", url: "https://x/r.pdf"};
+
+      expect(
+        loader.storedToolResult?.({
+          conversation,
+          part: resultPart({images: [{id: "img_1"}], storedImage: image}),
+        })
+      ).toEqual({type: "json", value: {images: [{id: "img_1"}]}});
+      expect(
+        loader.storedToolResult?.({conversation, part: resultPart({ok: true, storedFile: file})})
+      ).toEqual({type: "json", value: {ok: true}});
+      expect(loader.storedToolResult?.({conversation, part: resultPart({ok: true})})).toBe(
+        undefined
+      );
+    });
+  });
+
+  describe("storeOutputFiles", () => {
+    const PNG_BASE64 = Buffer.from(BYTES).toString("base64");
+    const generated = [
+      {base64: PNG_BASE64, mediaType: "image/png"},
+      // The same image twice is kept once.
+      {base64: PNG_BASE64, mediaType: "image/png"},
+    ];
+    const chatOf = (userId?: mongoose.Types.ObjectId): HarnessConversationDocument =>
+      ({agent: {name: GPT_CHAT_AGENT_NAME}, userId}) as unknown as HarnessConversationDocument;
+
+    it("keeps nothing for another agent's conversation", async () => {
+      const loader = createChatModelInputLoader({} as GptRouteOptions);
+      const conversation = {agent: {name: "billing"}} as unknown as HarnessConversationDocument;
+
+      expect(
+        await loader.storeOutputFiles?.({
+          conversation,
+          files: generated as never,
+          signal,
+          turnTaskId: new mongoose.Types.ObjectId(),
+        })
+      ).toBeUndefined();
+    });
+
+    it("keeps a chat's image as a data URL when nothing can store it, once per image", async () => {
+      const loader = createChatModelInputLoader({} as GptRouteOptions);
+
+      for (const conversation of [chatOf(ownerId), chatOf()]) {
+        expect(
+          await loader.storeOutputFiles?.({
+            conversation,
+            files: generated as never,
+            signal,
+            turnTaskId: new mongoose.Types.ObjectId(),
+          })
+        ).toEqual([
+          {mediaType: "image/png", type: "file", url: `data:image/png;base64,${PNG_BASE64}`},
+        ]);
+      }
+    });
+
+    it("uploads the owner's image under generated/ and keeps its key", async () => {
+      const uploads: string[] = [];
+      const loader = createChatModelInputLoader({
+        fileStorageService: {
+          getSignedUrl: async (gcsKey: string) => `https://signed.example/${gcsKey}`,
+          upload: async ({
+            keyPrefix,
+            userId,
+          }: {
+            keyPrefix?: string;
+            userId: mongoose.Types.ObjectId;
+          }) => {
+            const gcsKey = `${keyPrefix}/${String(userId)}/image.png`;
+            uploads.push(gcsKey);
+            return {
+              filename: "image.png",
+              gcsKey,
+              id: "file_1",
+              mimeType: "image/png",
+              url: `https://storage.example/${gcsKey}`,
+            };
+          },
+        } as unknown as FileStorage,
+      } as GptRouteOptions);
+
+      const stored = await loader.storeOutputFiles?.({
+        conversation: chatOf(ownerId),
+        files: generated as never,
+        signal,
+        turnTaskId: new mongoose.Types.ObjectId(),
+      });
+
+      const gcsKey = `generated/${String(ownerId)}/image.png`;
+      expect(uploads).toEqual([gcsKey]);
+      expect(stored).toEqual([
+        {gcsKey, mediaType: "image/png", type: "file", url: `https://storage.example/${gcsKey}`},
+      ]);
     });
   });
 });

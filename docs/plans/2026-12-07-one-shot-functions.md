@@ -920,7 +920,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/bootstrap-loop.md
   - Skills: bootstrap-todo-loop
 
-- [ ] **T24** — Convert comms routes
+- [x] **T24** — Convert comms routes
   - Depends on: T3, T6
   - Files: comms/src/routes/commsDashboard.ts, comms/src/routes/pushTokens.ts
   - Criteria: both files define routes with `defineRoutes`; no `router.*` remains.

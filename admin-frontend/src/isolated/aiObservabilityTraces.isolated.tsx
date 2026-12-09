@@ -233,8 +233,26 @@ describe("AiTraceDetailView", () => {
       // T10 shows score sources as badges ("human" → "Human").
       expect(getByText("Human")).toBeTruthy();
       expect(getByTestId("ai-trace-span-input")).toBeTruthy();
-      expect(getByText("Input (sensitive)")).toBeTruthy();
+      expect(queryByText("Input (sensitive)")).toBeNull();
       expect(queryByText("patient SSN 123-45-6789")).toBeNull();
+    });
+
+    it("shows trace I/O once: hidden when the root span carries the same value", () => {
+      const {getByTestId, queryByTestId} = renderWithTheme(
+        <AiTraceDetailView
+          detail={{
+            ...detail,
+            input: "patient SSN 123-45-6789",
+            metadata: {route: "notes"},
+            output: "a different final answer",
+          }}
+          onBack={() => undefined}
+        />
+      );
+      expect(queryByTestId("ai-trace-input")).toBeNull();
+      expect(getByTestId("ai-trace-output")).toBeTruthy();
+      expect(getByTestId("ai-trace-metadata")).toBeTruthy();
+      expect(getByTestId("ai-trace-span-input")).toBeTruthy();
     });
 
     it("keeps the span list and detail side by side regardless of span content width", () => {

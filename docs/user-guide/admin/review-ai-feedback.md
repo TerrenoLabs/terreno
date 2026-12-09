@@ -32,7 +32,7 @@ comment. Answers that get a thumbs down can also be queued for review automatica
 4. Apply the filters, then select a row to open the answer.
 5. Under **Scores**, each score shows who gave it: **User** for a rating or comment, **Signal**
    for something the person did, and **Human**, **Judge**, or **Code** for reviews. A comment
-   shows under its rating. On an answer marked sensitive, open **Comment (sensitive)** to read it.
+   shows under its rating. On an answer marked sensitive, the comment starts collapsed: open **Comment** to read it.
 
 When your app is set up to queue thumbs-down answers, each one appears in **Review queue** under
 **Pending**, marked **From user feedback**. Choose **Review oldest pending** to work through them.

@@ -142,6 +142,12 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
   }, []);
 
   const ioCollapsed = Boolean(detail.sensitive || selected?.sensitive);
+  // The root span usually carries the trace's own I/O; skip trace-level sections it already shows.
+  const rootSpan = flat[0]?.span;
+  const showTraceInput = !rootSpan || stringifyIo(detail.input) !== stringifyIo(rootSpan.input);
+  const showTraceOutput = !rootSpan || stringifyIo(detail.output) !== stringifyIo(rootSpan.output);
+  const showTraceMetadata =
+    !rootSpan || stringifyIo(detail.metadata) !== stringifyIo(rootSpan.metadata);
 
   return (
     <Box gap={3} testID="ai-trace-detail">
@@ -185,24 +191,30 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
             ))}
           </Box>
         ) : undefined}
-        <JsonSection
-          collapsed={ioCollapsed}
-          testID="ai-trace-input"
-          title={ioCollapsed ? "Input (sensitive)" : "Input"}
-          value={detail.input}
-        />
-        <JsonSection
-          collapsed={ioCollapsed}
-          testID="ai-trace-output"
-          title={ioCollapsed ? "Output (sensitive)" : "Output"}
-          value={detail.output}
-        />
-        <JsonSection
-          collapsed={ioCollapsed}
-          testID="ai-trace-metadata"
-          title={ioCollapsed ? "Metadata (sensitive)" : "Metadata"}
-          value={detail.metadata}
-        />
+        {showTraceInput ? (
+          <JsonSection
+            collapsed={ioCollapsed}
+            testID="ai-trace-input"
+            title="Input"
+            value={detail.input}
+          />
+        ) : undefined}
+        {showTraceOutput ? (
+          <JsonSection
+            collapsed={ioCollapsed}
+            testID="ai-trace-output"
+            title="Output"
+            value={detail.output}
+          />
+        ) : undefined}
+        {showTraceMetadata ? (
+          <JsonSection
+            collapsed={ioCollapsed}
+            testID="ai-trace-metadata"
+            title="Metadata"
+            value={detail.metadata}
+          />
+        ) : undefined}
       </Box>
       <Box direction="row" gap={4} testID="ai-trace-span-columns" wrap={false}>
         <Box
@@ -239,20 +251,12 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
               </Text>
               {selected.error ? <Text color="error">{selected.error}</Text> : undefined}
               {stringifyIo(selected.input) ? (
-                <Accordion
-                  isCollapsed={ioCollapsed}
-                  testID="ai-trace-span-input"
-                  title={ioCollapsed ? "Input (sensitive)" : "Input"}
-                >
+                <Accordion isCollapsed={ioCollapsed} testID="ai-trace-span-input" title="Input">
                   <Text size="sm">{stringifyIo(selected.input)}</Text>
                 </Accordion>
               ) : undefined}
               {stringifyIo(selected.output) ? (
-                <Accordion
-                  isCollapsed={ioCollapsed}
-                  testID="ai-trace-span-output"
-                  title={ioCollapsed ? "Output (sensitive)" : "Output"}
-                >
+                <Accordion isCollapsed={ioCollapsed} testID="ai-trace-span-output" title="Output">
                   <Text size="sm">{stringifyIo(selected.output)}</Text>
                 </Accordion>
               ) : undefined}
@@ -265,7 +269,7 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
               <JsonSection
                 collapsed={ioCollapsed}
                 testID="ai-trace-span-metadata"
-                title={ioCollapsed ? "Metadata (sensitive)" : "Metadata"}
+                title="Metadata"
                 value={selected.metadata}
               />
             </>
@@ -298,7 +302,7 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
                   <Accordion
                     isCollapsed
                     testID={`ai-trace-score-comment-toggle-${index}`}
-                    title="Comment (sensitive)"
+                    title="Comment"
                   >
                     {comment}
                   </Accordion>

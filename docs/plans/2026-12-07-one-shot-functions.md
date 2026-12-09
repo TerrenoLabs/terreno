@@ -804,7 +804,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Delta (Q16, Q17): the planned route uses ctx hooks (`preCreate: (body, ctx) => ({...body, ownerId: ctx.user._id})`) and no casts. Added case: the planned route file contains no ` as ` cast and typechecks against the T4 hook types.
   - Skills: terreno-backend-api, terreno-ui, mongoose-schema-safety, update-docs
 
-- [ ] **T28** — Plan a backend test for the resource (generator IP T3)
+- [x] **T28** — Plan a backend test for the resource (generator IP T3)
   - Depends on: T27, T6
   - Files: mcp-server/src/scaffold/parts/backendTest.ts, mcp-server/src/__tests__/scaffoldBackendTest.test.ts, mcp-server/src/__tests__/scaffoldGeneratedRun.test.ts, mcp-server/src/__tests__/fixtures/scaffoldApp/** (a minimal backend: `src/models/user.ts`, `src/models/modelPlugins.ts`, `src/types/models/userTypes.ts`, a test preload)
   - Spec: `docs/plans/2026-11-13-resource-generator.md` task T3. Its Criteria, Seam, Interface,

@@ -25,3 +25,10 @@ export const toResourceInfo = (name: string): ResourceInfo => {
   const collection = toCollectionName(name);
   return {collection, name, routePath: `/${collection}`};
 };
+
+/** camelCase form of the collection name, used for route and test file names (`todo-items` → `todoItems`). */
+export const toCamelPlural = (collection: string): string =>
+  collection
+    .split("-")
+    .map((word, index) => (index === 0 ? word : `${word.charAt(0).toUpperCase()}${word.slice(1)}`))
+    .join("");

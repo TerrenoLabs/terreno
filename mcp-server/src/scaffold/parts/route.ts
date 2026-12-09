@@ -1,4 +1,5 @@
 import {planFile} from "../entries.js";
+import {toCamelPlural} from "../naming.js";
 import type {PlanContext, PlanEntry} from "../types.js";
 
 const IMPORT_MARKER = "// terreno:router-imports";
@@ -9,12 +10,6 @@ const toWords = (collection: string): string =>
     .split("-")
     .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
     .join(" ");
-
-const toCamelPlural = (collection: string): string =>
-  collection
-    .split("-")
-    .map((word, index) => (index === 0 ? word : `${word.charAt(0).toUpperCase()}${word.slice(1)}`))
-    .join("");
 
 const hasAdminBackend = ({backendDir, read}: PlanContext["project"]): boolean => {
   const raw = read(`${backendDir}/package.json`);

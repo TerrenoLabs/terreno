@@ -11,6 +11,7 @@ interface FetchCall {
   body: Record<string, unknown> | undefined;
   headers: Record<string, string>;
   method: string;
+  signal?: AbortSignal;
   signalAborted: boolean | undefined;
   url: string;
 }
@@ -111,6 +112,7 @@ const installFetch = (): void => {
       body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
       headers,
       method: init?.method ?? "GET",
+      signal: init?.signal ?? undefined,
       signalAborted: init?.signal?.aborted,
       url: String(input),
     });
@@ -1248,6 +1250,77 @@ describe("useGptConversation", () => {
     });
     await waitFor(() => expect(result.current.isStreaming).toBe(false));
     expect(result.current.error).toBeUndefined();
+  }, 8000);
+
+  it("leaves no abort listeners behind from a read that failed or a backoff that ended", async () => {
+    const counts = new Map<AbortSignal, number>();
+    const originalAdd = AbortSignal.prototype.addEventListener;
+    const originalRemove = AbortSignal.prototype.removeEventListener;
+    const track = (signal: AbortSignal, type: string, delta: number): void => {
+      if (type === "abort") {
+        counts.set(signal, (counts.get(signal) ?? 0) + delta);
+      }
+    };
+    AbortSignal.prototype.addEventListener = function (
+      this: AbortSignal,
+      ...args: Parameters<AbortSignal["addEventListener"]>
+    ): void {
+      track(this, args[0], 1);
+      originalAdd.apply(this, args);
+    } as AbortSignal["addEventListener"];
+    AbortSignal.prototype.removeEventListener = function (
+      this: AbortSignal,
+      ...args: Parameters<AbortSignal["removeEventListener"]>
+    ): void {
+      track(this, args[0], -1);
+      originalRemove.apply(this, args);
+    } as AbortSignal["removeEventListener"];
+    try {
+      let failRead: ((reason: unknown) => void) | undefined;
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          controller.enqueue(
+            encoder.encode(
+              frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 2)
+            )
+          );
+          failRead = (reason) => controller.error(reason);
+        },
+      });
+      const second = openStream();
+      responses.push(
+        {
+          response: new Response(body, {
+            headers: {"content-type": "text/event-stream"},
+            status: 200,
+          }),
+        },
+        second
+      );
+      const {result} = renderConversation();
+
+      await act(async () => {
+        void result.current.send({prompt: "long"});
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await act(async () => {
+        failRead?.(new TypeError("network error"));
+      });
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+
+      // Only the live read of the resumed stream still listens on the run's signal.
+      const runSignal = calls[0].signal as AbortSignal;
+      expect(counts.get(runSignal)).toBe(1);
+      await act(async () => {
+        second.handle?.push(frame({done: true}, 3));
+        second.handle?.close();
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(counts.get(runSignal)).toBe(0);
+    } finally {
+      AbortSignal.prototype.addEventListener = originalAdd;
+      AbortSignal.prototype.removeEventListener = originalRemove;
+    }
   }, 8000);
 
   it("does not reconnect on 401 and sets error", async () => {

@@ -613,15 +613,15 @@ const isStartedFor = async (response: Response, requestId: string): Promise<bool
 
 const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      {once: true}
-    );
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, {once: true});
   });
 
 /**
@@ -755,161 +755,168 @@ export const useGptConversation = (
       const responseController = new AbortController();
       const stopResponse = (): void => responseController.abort();
       signal.addEventListener("abort", stopResponse, {once: true});
-      await readSseEvents({
-        body: response.body,
-        onEvent: (event) => {
-          if (state.isForeignResponse) {
-            return;
-          }
-          const isNewEventId = event.id !== undefined && event.id !== state.lastEventId;
-          if (event.id !== undefined) {
-            state.lastEventId = event.id;
-          }
-          let parsed: Record<string, unknown>;
-          try {
-            parsed = JSON.parse(event.data) as Record<string, unknown>;
-          } catch {
-            return;
-          }
-          if (!parsed || typeof parsed !== "object") {
-            return;
-          }
-          let frame = parsed;
-          if (
-            frame.started === true &&
-            state.expectedRequestId !== undefined &&
-            frame.requestId !== state.expectedRequestId
-          ) {
-            state.isForeignResponse = true;
-            stopResponse();
-            return;
-          }
-          if (isNewEventId) {
-            state.progressed = true;
-          }
-          if (
-            (frame.started === true || frame.resumed === true) &&
-            typeof frame.streamId === "string"
-          ) {
-            state.streamId = frame.streamId;
-          }
-          if (frame.resumed === true && !state.sawView) {
-            // A legacy resume streams the reply from its start: the next text replaces the
-            // reply so far, and a saved row of that reply is finished in place.
-            state.replaceNextText = true;
-            const streamId = typeof frame.streamId === "string" ? frame.streamId : undefined;
-            setView((prev) => (prev ? adoptSavedReply(prev, streamId) : prev));
-          }
-          if (typeof frame.text === "string") {
-            const isReplace = frame.replace !== undefined || state.replaceNextText === true;
-            state.replaceNextText = false;
-            if (isReplace && frame.replace === undefined) {
-              frame = {...frame, replace: true};
+      try {
+        await readSseEvents({
+          body: response.body,
+          onEvent: (event) => {
+            if (state.isForeignResponse) {
+              return;
             }
-            const textLength = (frame.text as string).length;
-            if (textLength > 0) {
-              state.responseHadText = true;
+            const isNewEventId = event.id !== undefined && event.id !== state.lastEventId;
+            if (event.id !== undefined) {
+              state.lastEventId = event.id;
             }
-            const nextLength = isReplace ? textLength : state.textLength + textLength;
-            // A resume that only repeats the reply so far made no progress.
-            if (nextLength > state.textLength) {
+            let parsed: Record<string, unknown>;
+            try {
+              parsed = JSON.parse(event.data) as Record<string, unknown>;
+            } catch {
+              return;
+            }
+            if (!parsed || typeof parsed !== "object") {
+              return;
+            }
+            let frame = parsed;
+            if (
+              frame.started === true &&
+              state.expectedRequestId !== undefined &&
+              frame.requestId !== state.expectedRequestId
+            ) {
+              state.isForeignResponse = true;
+              stopResponse();
+              return;
+            }
+            if (isNewEventId) {
               state.progressed = true;
-              state.sawReply = true;
             }
-            state.textLength = nextLength;
-          }
-          const isReplyFrame =
-            frame.toolCall !== undefined ||
-            frame.toolResult !== undefined ||
-            frame.image !== undefined ||
-            frame.file !== undefined ||
-            frame.ask !== undefined ||
-            frame.askResolved !== undefined ||
-            frame.interrupted === true ||
-            typeof frame.error === "string";
-          if (isReplyFrame) {
-            state.sawReply = true;
-            if (!isNewEventId) {
-              state.progressed = isNewReplyItem(frame, state) || state.progressed;
+            if (
+              (frame.started === true || frame.resumed === true) &&
+              typeof frame.streamId === "string"
+            ) {
+              state.streamId = frame.streamId;
             }
-          }
-          if (frame.ask !== undefined || frame.interrupted === true) {
-            state.textLength = 0;
-          }
-          if (typeof frame.historyId === "string") {
-            const nextId = frame.historyId;
-            historyIdRef.current = nextId;
-            setView((prev) =>
-              prev && prev.historyId !== nextId ? {...prev, historyId: nextId} : prev
-            );
-          }
-          if (frame.view && typeof frame.view === "object") {
-            state.sawView = true;
-            const next = frame.view as GptConversationView;
-            if (next.historyId) {
-              historyIdRef.current = next.historyId;
+            if (frame.resumed === true && !state.sawView) {
+              // A legacy resume streams the reply from its start: the next text replaces the
+              // reply so far, and a saved row of that reply is finished in place.
+              state.replaceNextText = true;
+              const streamId = typeof frame.streamId === "string" ? frame.streamId : undefined;
+              setView((prev) => (prev ? adoptSavedReply(prev, streamId) : prev));
             }
-            if (viewShowsReply(next)) {
-              state.sawReply = true;
+            if (typeof frame.text === "string") {
+              const isReplace = frame.replace !== undefined || state.replaceNextText === true;
+              state.replaceNextText = false;
+              if (isReplace && frame.replace === undefined) {
+                frame = {...frame, replace: true};
+              }
+              const textLength = (frame.text as string).length;
+              if (textLength > 0) {
+                state.responseHadText = true;
+              }
+              const nextLength = isReplace ? textLength : state.textLength + textLength;
+              // A resume that only repeats the reply so far made no progress.
+              if (nextLength > state.textLength) {
+                state.progressed = true;
+                state.sawReply = true;
+              }
+              state.textLength = nextLength;
             }
-            state.textLength = next.streaming?.text.length ?? 0;
-            setView(state.lastAsk ? withAskMarker(next, state.lastAsk) : next);
-            return;
-          }
-          if (frame.ask && typeof frame.ask === "object") {
-            // The view that follows names the ask by id only; keep the full ask for it.
-            state.lastAsk = frame.ask as AskFrame;
-            const ask = state.lastAsk;
-            if (state.sawView) {
-              setView((prev) => (prev ? withAskMarker(prev, ask) : prev));
-              return;
-            }
-          }
-          if (typeof frame.error === "string") {
-            // An error frame ends the reply; nothing follows it to resume.
-            isDone = true;
-            state.sawError = true;
-            setError(new GptConversationError({message: frame.error}));
-            setView((prev) => (prev ? finalizeStreaming(prev, "complete") : prev));
-            return;
-          }
-          if (frame.done === true) {
-            isDone = true;
-          }
-          // The server owns the transcript once it has sent a view frame.
-          if (state.sawView) {
-            if (frame.done === true) {
-              setView((prev) => (prev ? {...prev, status: "idle"} : prev));
-              return;
-            }
-            // A view is sent only at boundaries; the live reply arrives as text, tool and
-            // media frames after it, until the next view replaces them.
-            const isLive =
-              typeof frame.text === "string" ||
+            const isReplyFrame =
               frame.toolCall !== undefined ||
               frame.toolResult !== undefined ||
               frame.image !== undefined ||
-              frame.file !== undefined;
-            if (isLive) {
-              const live = frame;
+              frame.file !== undefined ||
+              frame.ask !== undefined ||
+              frame.askResolved !== undefined ||
+              frame.interrupted === true ||
+              typeof frame.error === "string";
+            if (isReplyFrame) {
+              state.sawReply = true;
+              if (!isNewEventId) {
+                state.progressed = isNewReplyItem(frame, state) || state.progressed;
+              }
+            }
+            if (frame.ask !== undefined || frame.interrupted === true) {
+              state.textLength = 0;
+            }
+            if (typeof frame.historyId === "string") {
+              const nextId = frame.historyId;
+              historyIdRef.current = nextId;
               setView((prev) =>
-                applyLegacyFrame(
-                  prev ?? emptyView(historyIdRef.current),
-                  live,
-                  submittedRef.current
-                )
+                prev && prev.historyId !== nextId ? {...prev, historyId: nextId} : prev
               );
             }
-            return;
-          }
-          const legacy = frame;
-          setView((prev) =>
-            applyLegacyFrame(prev ?? emptyView(historyIdRef.current), legacy, submittedRef.current)
-          );
-        },
-        signal: responseController.signal,
-      });
-      signal.removeEventListener("abort", stopResponse);
+            if (frame.view && typeof frame.view === "object") {
+              state.sawView = true;
+              const next = frame.view as GptConversationView;
+              if (next.historyId) {
+                historyIdRef.current = next.historyId;
+              }
+              if (viewShowsReply(next)) {
+                state.sawReply = true;
+              }
+              state.textLength = next.streaming?.text.length ?? 0;
+              setView(state.lastAsk ? withAskMarker(next, state.lastAsk) : next);
+              return;
+            }
+            if (frame.ask && typeof frame.ask === "object") {
+              // The view that follows names the ask by id only; keep the full ask for it.
+              state.lastAsk = frame.ask as AskFrame;
+              const ask = state.lastAsk;
+              if (state.sawView) {
+                setView((prev) => (prev ? withAskMarker(prev, ask) : prev));
+                return;
+              }
+            }
+            if (typeof frame.error === "string") {
+              // An error frame ends the reply; nothing follows it to resume.
+              isDone = true;
+              state.sawError = true;
+              setError(new GptConversationError({message: frame.error}));
+              setView((prev) => (prev ? finalizeStreaming(prev, "complete") : prev));
+              return;
+            }
+            if (frame.done === true) {
+              isDone = true;
+            }
+            // The server owns the transcript once it has sent a view frame.
+            if (state.sawView) {
+              if (frame.done === true) {
+                setView((prev) => (prev ? {...prev, status: "idle"} : prev));
+                return;
+              }
+              // A view is sent only at boundaries; the live reply arrives as text, tool and
+              // media frames after it, until the next view replaces them.
+              const isLive =
+                typeof frame.text === "string" ||
+                frame.toolCall !== undefined ||
+                frame.toolResult !== undefined ||
+                frame.image !== undefined ||
+                frame.file !== undefined;
+              if (isLive) {
+                const live = frame;
+                setView((prev) =>
+                  applyLegacyFrame(
+                    prev ?? emptyView(historyIdRef.current),
+                    live,
+                    submittedRef.current
+                  )
+                );
+              }
+              return;
+            }
+            const legacy = frame;
+            setView((prev) =>
+              applyLegacyFrame(
+                prev ?? emptyView(historyIdRef.current),
+                legacy,
+                submittedRef.current
+              )
+            );
+          },
+          signal: responseController.signal,
+        });
+      } finally {
+        signal.removeEventListener("abort", stopResponse);
+      }
       return !state.isForeignResponse && isDone;
     },
     []

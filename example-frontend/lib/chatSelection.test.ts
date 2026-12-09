@@ -86,6 +86,22 @@ describe("applyToOpenChat", () => {
     expect(applied).toEqual([]);
   });
 
+  it("ignores a refresh that resolves after a newer turn started in the same chat", async () => {
+    let selection: ChatSelection = {historyId: "a", session: 1, turn: 1};
+    const load = deferred<string>();
+    const applied: string[] = [];
+    const pending = applyToOpenChat({
+      apply: (value: string) => applied.push(value),
+      getSelection: () => selection,
+      load: () => load.promise,
+    });
+    // The user answered or sent again: the stale copy must not replace the new turn's reply.
+    selection = {historyId: "a", session: 1, turn: 2};
+    load.resolve("before the new turn");
+    expect(await pending).toBe(false);
+    expect(applied).toEqual([]);
+  });
+
   it("ignores a refresh when the user left and came back while it loaded", async () => {
     let selection: ChatSelection = {historyId: "a", session: 1};
     const load = deferred<string>();

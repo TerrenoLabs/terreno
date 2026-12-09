@@ -5,6 +5,8 @@
 export interface ChatSelection {
   historyId?: string;
   session: number;
+  /** The counter the screen bumps on every turn it starts (a prompt or an answer). */
+  turn?: number;
 }
 
 /** Where a prompt goes once its attachments are read. */
@@ -34,9 +36,9 @@ export const promptTargetFor = ({
 };
 
 /**
- * Loads something for the chat open now and applies it only when that chat is still open when
- * it arrives, so a late result never reopens or overwrites a chat the user has left. Returns
- * whether it was applied.
+ * Loads something for the chat open now and applies it only when that chat is still open, with
+ * no newer turn started in it, when it arrives. A late result never reopens or overwrites a chat
+ * the user has left, nor replaces a newer turn's live reply. Returns whether it was applied.
  */
 export const applyToOpenChat = async <T>({
   apply,
@@ -47,9 +49,10 @@ export const applyToOpenChat = async <T>({
   getSelection: () => ChatSelection;
   load: () => Promise<T>;
 }): Promise<boolean> => {
-  const started = getSelection().session;
+  const started = getSelection();
   const value = await load();
-  if (getSelection().session !== started) {
+  const current = getSelection();
+  if (current.session !== started.session || current.turn !== started.turn) {
     return false;
   }
   apply(value);

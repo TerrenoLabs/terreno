@@ -189,6 +189,9 @@ const AiScreen: React.FC = () => {
   // Bumped whenever the user opens another chat, starts a new one, or deletes the open one, so a
   // prompt still preparing its attachments knows the chat it was sent in is gone.
   const chatSessionRef = useRef(0);
+  // Bumped whenever a turn starts in the open chat (a prompt, an answer, or a reattach), so a
+  // transcript refresh that began before it never replaces that turn's live reply.
+  const turnRef = useRef(0);
   // The open chat's id, read by async steps that must check which chat is open when they finish.
   const openHistoryIdRef = useRef<string | undefined>(undefined);
   // Settles once the latest prompt has gone to the conversation (or was dropped), so a Send now
@@ -221,7 +224,11 @@ const AiScreen: React.FC = () => {
   openHistoryIdRef.current = conversationView?.historyId ?? currentHistoryId;
   /** The chat open right now, for async steps that started in another one. */
   const currentSelection = useCallback(
-    (): ChatSelection => ({historyId: openHistoryIdRef.current, session: chatSessionRef.current}),
+    (): ChatSelection => ({
+      historyId: openHistoryIdRef.current,
+      session: chatSessionRef.current,
+      turn: turnRef.current,
+    }),
     []
   );
   // A failed turn holds the chat's queue. The error and the end of the stream can land in one
@@ -714,6 +721,7 @@ const AiScreen: React.FC = () => {
           }
           return;
         }
+        turnRef.current += 1;
         const sending = sendConversation({attachments: attachmentsBody, interrupt, prompt});
         // The conversation sends requests in order, so the next prompt may follow at once.
         markHandedOff();
@@ -745,6 +753,7 @@ const AiScreen: React.FC = () => {
       setLastTurnFailed(false);
       setNotices([]);
       lastActionRef.current = {kind: "answer", toolCallId};
+      turnRef.current += 1;
       await answerConversationAsk({...response, toolCallId});
     },
     [answerConversationAsk]

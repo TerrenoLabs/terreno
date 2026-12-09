@@ -498,9 +498,12 @@ export interface GptRouteOptions {
   /**
    * Durable-engine tools for one chat, called whenever a turn step resolves tools, on any
    * instance, with the chat owner's id and the history id. Use it instead of
-   * `createRequestTools` when `harness` is set.
+   * `createRequestTools` when `harness` is set. A tool that calls a provider for the user reads
+   * the key of the turn that made its call with `apiKeyOf(toolCallId)` (the `x-ai-api-key` that
+   * turn's request brought, held in this process only); undefined when the turn brought none.
    */
   createConversationTools?: (scope: {
+    apiKeyOf: (toolCallId: string) => Promise<string | undefined>;
     historyId: string;
     userId: string;
   }) =>

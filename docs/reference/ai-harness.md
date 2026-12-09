@@ -1389,7 +1389,7 @@ await harness.start();
 | Settled asks | A tool result for the call `GptHistory.pendingAsk` names clears the pending ask in the same commit (`projectGptHistory`), so a queued prompt that cancels an ask clears it with no client attached. |
 | Errors before the stream | 400 bad body, 404 unknown history, 403 another user's history. |
 | View header | `x-terreno-chat-view: 1` adds `{view}` frames (messages, streaming reply, queued count, pending ask, status) rebuilt from the projection and the turn's events, so two clients on one chat show the same view at a turn boundary. The view's stored attachments are signed as `GET /gpt/histories/:id` signs them. Without the header, no `{view}` frame is sent. |
-| Tools | Route tools, MCP tools and `createConversationTools` resolve from the stored conversation at every step, so a turn resumed on another instance gets the same tools. `createRequestTools` is built from the HTTP request, which a crashed turn cannot rebuild: it is ignored with a warning when `createConversationTools` is set, and otherwise the route fails with 500 `harness-request-tools-unsupported`. |
+| Tools | Route tools, MCP tools and `createConversationTools` resolve from the stored conversation at every step, so a turn resumed on another instance gets the same tools. `createConversationTools({apiKeyOf, historyId, userId})` gets `apiKeyOf(toolCallId)`, which returns the per-request key of the turn that made the call (undefined when it brought none), so a tool that calls a provider for the user uses the pasted key as it would on the legacy engine. `createRequestTools` is built from the HTTP request, which a crashed turn cannot rebuild: it is ignored with a warning when `createConversationTools` is set, and otherwise the route fails with 500 `harness-request-tools-unsupported`. |
 | Queueing | A prompt sent while a turn runs queues on the conversation. A prompt with attachments cannot queue and answers 409. See [Interrupting on the durable engine](ai.md#interrupting-on-the-durable-engine). |
 | Abort | `POST /gpt/histories/:id/abort` (owner only) stops the foreground turn, or with `scope: "all"` its background tasks too. Nothing running answers 409 `harness-conversation-idle`. |
 | Unmigrated history | A history with `prompts` and no `conversationId` is migrated on demand (`migrateGptHistory`, one transaction), then the turn runs on it. |
@@ -1461,7 +1461,8 @@ no source has the key, the turn ends `failed` with `HARNESS_API_KEY_MISSING_ERRO
 (`per-request-api-key-missing`) and compaction fails the same way, before any model is resolved.
 Otherwise the resolver receives `{conversationId, requiresApiKey: true, apiKey}` and the turn's
 finalizers receive `apiKey`. A resolver must build the model from `context.apiKey` and never
-fall back to server credentials when `requiresApiKey` is set. The key never reaches durable
+fall back to server credentials when `requiresApiKey` is set. Deleting the history
+(`DELETE /gpt/histories/:id`) forgets the chat's key and every key its requests brought. The key never reaches durable
 data through an error either: wherever a resolver or provider failure is recorded (each attempt
 on the LLM span, the failed turn's outcome, the finalizer warning log), the key's text is
 replaced with `[redacted api key]`.

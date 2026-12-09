@@ -649,6 +649,10 @@ export const addGptHistoryRoutes = (
         return;
       }
       await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {deleted: true}});
+      // A deleted chat's per-request key (and every key a request of it brought) goes with it.
+      if (chat) {
+        chatCredentialsOf(chat).remove(String(conversationId));
+      }
     },
     preCreate: async (body, req): Promise<GptHistoryDocument> => {
       return {

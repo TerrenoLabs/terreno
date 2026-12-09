@@ -36,6 +36,7 @@ import type {HarnessModelRef} from "../types/harness";
 import {AIService} from "./aiService";
 import {createConversationCredentials} from "./conversationCredentials";
 import {projectGptHistory} from "./gptProjection";
+import {toHarnessTools} from "./harnessChatTools";
 
 setDefaultTimeout(60_000);
 
@@ -521,5 +522,76 @@ describe("per-request API keys on the durable engine", () => {
     const stored = await storedText();
     expect(stored).toContain("Provider rejected key");
     expect(stored).not.toContain(KEY_ONE);
+  });
+
+  it("forgets a deleted chat's key and the keys its requests brought", async () => {
+    const model = createScriptedModel({steps: [textStep("Hi.")]});
+    const process = await openProcess({model, ownerId: "keys-delete"});
+    const credentials = createConversationCredentials();
+    const agent = await authAsUser(
+      buildApp({
+        harness: process.harness,
+        model,
+        routeOptions: {conversationCredentials: credentials},
+      }),
+      "notAdmin"
+    );
+    const frames = await read(
+      agent
+        .post("/gpt/prompt")
+        .set("x-ai-api-key", KEY_ONE)
+        .set("x-request-id", "delete-me")
+        .send({prompt: "hi"})
+    );
+    const historyId = historyIdOf(frames);
+    const history = await GptHistory.findById(historyId).lean();
+    const conversationId = String(history?.conversationId);
+    expect(credentials.get(conversationId)).toBe(KEY_ONE);
+    expect(credentials.getForRequest({conversationId, requestId: "delete-me"})).toBe(KEY_ONE);
+
+    await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+
+    expect(credentials.get(conversationId)).toBeUndefined();
+    expect(credentials.getForRequest({conversationId, requestId: "delete-me"})).toBeUndefined();
+  });
+
+  it("gives a conversation tool the key of the turn that called it", async () => {
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_joke", toolName: "tellJoke"}),
+        textStep("Ha."),
+      ],
+    });
+    const process = await openProcess({model, ownerId: "keys-conversation-tool"});
+    const seenKeys: Array<string | undefined> = [];
+    const createConversationTools: GptRouteOptions["createConversationTools"] = ({apiKeyOf}) =>
+      toHarnessTools({
+        tellJoke: tool({
+          description: "Tell a joke",
+          execute: async (_input, {toolCallId}) => {
+            seenKeys.push(await apiKeyOf(toolCallId));
+            return {joke: "a joke"};
+          },
+          inputSchema: jsonSchema<Record<string, never>>({properties: {}, type: "object"}),
+        }),
+      });
+    const agent = await authAsUser(
+      buildApp({
+        harness: process.harness,
+        model,
+        routeOptions: {
+          conversationCredentials: createConversationCredentials(),
+          createConversationTools,
+        },
+      }),
+      "notAdmin"
+    );
+
+    const frames = await read(
+      agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "joke"})
+    );
+
+    expect(frames.at(-1)?.data.done).toBe(true);
+    expect(seenKeys).toEqual([KEY_ONE]);
   });
 });

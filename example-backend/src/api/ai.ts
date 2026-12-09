@@ -619,9 +619,11 @@ const createPerRequestTools = (req: express.Request): Record<string, Tool> => {
  * process, so they are built from the chat owner's id, never from an HTTP request.
  */
 const createConversationTools = ({
+  apiKeyOf,
   historyId,
   userId,
 }: {
+  apiKeyOf: (toolCallId: string) => Promise<string | undefined>;
   historyId: string;
   userId: string;
 }): ReturnType<typeof toHarnessTools> =>
@@ -630,10 +632,38 @@ const createConversationTools = ({
       ...createTodoTools({userId}),
       ...createTodoStatsTool({historyId, userId}),
       ...createFindPhotosTool(),
-      generate_joke: createJokeGeneratorTool({userId: new Types.ObjectId(userId)}),
+      generate_joke: createConversationJokeTool({apiKeyOf, userId}),
     },
     {isApprovalEnabled: true}
   );
+
+/**
+ * `generate_joke` for a durable chat: each call uses the key of the turn that made it (the
+ * chat's pasted `x-ai-api-key`), as the legacy per-request tool uses its request's key.
+ */
+export const createConversationJokeTool = ({
+  apiKeyOf,
+  buildJokeTool = createJokeGeneratorTool,
+  userId,
+}: {
+  apiKeyOf: (toolCallId: string) => Promise<string | undefined>;
+  buildJokeTool?: typeof createJokeGeneratorTool;
+  userId: string;
+}): Tool => {
+  const owner = new Types.ObjectId(userId);
+  const offered = buildJokeTool({userId: owner});
+  return tool({
+    ...(offered as Tool<{style?: string; topic: string}, unknown>),
+    execute: async (input: {style?: string; topic: string}, callOptions) => {
+      const apiKey = await apiKeyOf(callOptions.toolCallId);
+      const run = buildJokeTool({...(apiKey ? {apiKey} : {}), userId: owner}) as Tool<
+        {style?: string; topic: string},
+        unknown
+      >;
+      return run.execute?.(input, callOptions);
+    },
+  }) as Tool;
+};
 
 const pdfTool = tool({
   description: GENERATE_PDF_DESCRIPTION,

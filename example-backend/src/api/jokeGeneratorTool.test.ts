@@ -9,7 +9,7 @@ import {
 import type {LanguageModel, Tool} from "ai";
 import {assert} from "chai";
 import mongoose from "mongoose";
-import {createJokeGeneratorTool} from "./ai";
+import {createConversationJokeTool, createJokeGeneratorTool} from "./ai";
 
 const JOKE_V1_SYSTEM = "Registry comedian system prompt";
 
@@ -80,5 +80,31 @@ describe("generate_joke tool", () => {
 
     assert.deepEqual(result, {joke: "A registry joke."});
     assert.match(systemSent(model), /witty comedian/);
+  });
+});
+
+describe("generate_joke on the durable engine", () => {
+  it("runs each call with the key of the turn that made it", async () => {
+    const built: Array<{apiKey?: string}> = [];
+    const asked: string[] = [];
+    const jokeTool = createConversationJokeTool({
+      apiKeyOf: async (toolCallId) => {
+        asked.push(toolCallId);
+        return "pasted-key";
+      },
+      buildJokeTool: (options) => {
+        built.push({apiKey: options.apiKey});
+        return createJokeGeneratorTool({
+          aiService: new AIService({model: createMockModel() as unknown as LanguageModel}),
+        });
+      },
+      userId: new mongoose.Types.ObjectId().toHexString(),
+    }) as Tool<{style?: string; topic: string}, {joke: string}>;
+
+    const result = await jokeTool.execute?.({topic: "git"}, {messages: [], toolCallId: "call-7"});
+
+    assert.deepEqual(asked, ["call-7"]);
+    assert.deepEqual(built.at(-1), {apiKey: "pasted-key"});
+    assert.deepEqual(result, {joke: "A registry joke."});
   });
 });

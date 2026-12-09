@@ -468,6 +468,12 @@ const chatTools = async ({
   }
   if (options.createConversationTools && scope.userId) {
     for (const tool of await options.createConversationTools({
+      apiKeyOf: async (toolCallId) =>
+        turnKeyOf({
+          conversationId: scope.conversationId,
+          credentials,
+          turnTaskId: await turnOfCall({conversationId: scope.conversationId, toolCallId}),
+        }),
       historyId: scope.historyId,
       userId: scope.userId,
     })) {

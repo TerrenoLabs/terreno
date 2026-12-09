@@ -43,7 +43,8 @@ const harnessMessageSchema = new mongoose.Schema<HarnessMessageDocument, Harness
       type: Number,
     },
     status: {
-      description: "For tool messages: ok, or error when the call failed or was interrupted",
+      description:
+        "For tool messages: ok, or error when the call failed or was interrupted. For an assistant message: error when it holds the text a failed model request streamed before it failed",
       enum: ["error", "ok"],
       type: String,
     },

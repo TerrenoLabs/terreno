@@ -1578,6 +1578,11 @@ The AI SDK's own retries are off (`maxRetries: 0`). When nothing answers, the ph
 - `Model <provider>/<modelId> could not be resolved: <message>` (the `models` resolver threw)
 - `Model call failed after <n> attempts across <models>: <last message>`
 
+When the last attempt streamed text before it failed, the failed turn's commit keeps that text as
+an assistant message with `status: "error"`, so the transcript holds the reply the user saw and
+the next turn's model request contains it. A chat projects it as a `status: "error"` reply row.
+Text from earlier attempts that were retried is not kept.
+
 `isRetryableModelError(error)` is exported for apps that classify errors the same way.
 
 ## Subagents (rt.runAgent)

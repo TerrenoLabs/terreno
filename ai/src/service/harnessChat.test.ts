@@ -24,6 +24,7 @@ import {
   modelCall,
   type ScriptedModel,
   textStep,
+  textThenFailureStep,
 } from "../tests/chatHarness";
 import {
   type AiTestUserDoc,
@@ -542,6 +543,51 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     expect(sequence).toContain("error");
     expect(sequence.indexOf("error")).toBeLessThan(sequence.length - 1);
   });
+  it("keeps the reply the model started before it failed, in the stream, the history and the next request", async () => {
+    const model = createScriptedModel({
+      steps: [textThenFailureStep("Setting up", "model exploded"), textStep("Done now.")],
+    });
+    const harness = await openHarness({model});
+    const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+    const failed = await post(agent, {prompt: "hi"});
+    const historyId = frameWith(failed, "started").historyId as string;
+
+    const shown = failed.frames.reduce(
+      (text, {data}) =>
+        typeof data.text !== "string"
+          ? text
+          : data.replace === undefined
+            ? text + data.text
+            : data.text,
+      ""
+    );
+    expect(shown).toBe("Setting up");
+    expect(kinds(failed).slice(-2)).toEqual(["error", "done"]);
+    expect(await rowsOf(historyId)).toEqual([
+      {text: "hi", type: "user"},
+      {status: "error", text: "Setting up", type: "assistant"},
+    ]);
+    // The resume stream of the failed turn ends the same way.
+    const resumed = await agent
+      .get(`/gpt/histories/${historyId}/stream`)
+      .buffer(true)
+      .parse(collect as never);
+    const resumedText = parseFrames(resumed.body as string).reduce(
+      (text, {data}) =>
+        typeof data.text !== "string"
+          ? text
+          : data.replace === undefined
+            ? text + data.text
+            : data.text,
+      ""
+    );
+    expect(resumedText).toBe("Setting up");
+
+    await post(agent, {historyId, prompt: "again"});
+    expect(JSON.stringify(modelCall(model, 1).prompt)).toContain("Setting up");
+  });
+
   it("runs every prompt on the model it names, and keeps the chat's model when a prompt names none", async () => {
     const model = createScriptedModel({
       steps: [textStep("one"), textStep("two"), textStep("three")],

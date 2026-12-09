@@ -37,6 +37,7 @@ import {
   systemPromptOf,
   TEAM_ANSWER,
   textStep,
+  textThenFailureStep,
   toolCallStep,
   toolNamesOf,
 } from "../tests/chatHarness";
@@ -430,6 +431,20 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
         }
         return data.replace === undefined ? shown + data.text : data.text;
       }, "");
+
+    it("keeps the text a failed request streamed as an error reply, as the legacy engine does", async () => {
+      const {harness, harnessRows, legacy, legacyRows} = await run({
+        steps: () => [textThenFailureStep("Setting up", "Connection reset")],
+      });
+
+      // The durable engine also keeps the text on screen; the legacy stream drops its unflushed
+      // text when the error ends it, and shows it again only from the history.
+      expect(shownText(harness)).toBe("Setting up");
+      expect(legacy.frames.some(({data}) => "error" in data)).toBe(true);
+      expect(comparableRows(harnessRows)).toEqual(comparableRows(legacyRows));
+      expect(harnessRows.at(-1)).toMatchObject({status: "error", text: "Setting up"});
+      expect(harness.frames.some(({data}) => "error" in data)).toBe(true);
+    });
 
     it("keeps a tool step's text out of the reply, as the legacy engine does", async () => {
       const {harness, harnessRows, legacy, legacyRows} = await run({

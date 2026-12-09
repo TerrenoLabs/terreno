@@ -785,6 +785,7 @@ const streamModelRequest = async ({
   conversationId,
   messages,
   model,
+  onText,
   providerOptions,
   rt,
   sealer,
@@ -801,6 +802,8 @@ const streamModelRequest = async ({
   /** Seals this request's text the moment the turn is stopped. */
   sealer?: HarnessDeltaSealer;
   step: number;
+  /** Receives each piece of text as it streams, so a failure can keep what was shown. */
+  onText?: (text: string) => void;
   system: string | undefined;
   tools: ToolSet | undefined;
 }): Promise<ModelResponse> => {
@@ -826,6 +829,7 @@ const streamModelRequest = async ({
     for await (const part of streamed.fullStream) {
       if (part.type === "text-delta") {
         deltas.push(part.text);
+        onText?.(part.text);
       } else if (part.type === "error") {
         throw part.error;
       } else if (part.type === "abort") {
@@ -1349,6 +1353,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const output = outputSchema
       ? Output.object({schema: jsonSchema(JSON.parse(outputSchema))})
       : undefined;
+    // The text the last attempt streamed before it failed: the reply the user saw, which a
+    // failed turn keeps.
+    let attemptText = "";
     const requestModel = () =>
       callModelWithFallback({
         call: async (model): Promise<ModelResponse> => {
@@ -1358,11 +1365,15 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
             model,
           });
           if (!output) {
+            attemptText = "";
             return streamModelRequest({
               context,
               conversationId,
               messages,
               model,
+              onText: (piece) => {
+                attemptText += piece;
+              },
               providerOptions,
               rt,
               sealer,
@@ -1449,6 +1460,29 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       const last = error.attempts.at(-1);
       await commit({terminal: {error: failure, status: "failed"}}, async (context) => {
         await prompt.write(context);
+        // The reply the model started before it failed stays in the transcript, marked
+        // `status: "error"`, as the legacy engine keeps it on the history's reply row.
+        if (attemptText.trim()) {
+          await insertMessages({
+            messages: [
+              {
+                conversationId: conversation._id,
+                parts: [{text: attemptText, type: "text"}],
+                role: HARNESS_MESSAGE_ROLES.assistant,
+                seq: await allocateSeqs({
+                  conversationId,
+                  count: 1,
+                  models,
+                  session: context.session,
+                }),
+                status: "error",
+                turnTaskId: context.task._id,
+              },
+            ],
+            models,
+            session: context.session,
+          });
+        }
         const endedAt = DateTime.now();
         await models.span.create(
           [

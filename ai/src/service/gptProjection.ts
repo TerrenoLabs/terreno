@@ -132,7 +132,7 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
       rows.push({
         ...(files.length > 0 ? {content: files.map(contentPartOf)} : {}),
         ...(model ? {model} : {}),
-        status: "complete",
+        status: message.status === "error" ? "error" : "complete",
         ...(turnId ? {streamId: turnId} : {}),
         text: replyText,
         ...(traceId ? {traceId} : {}),

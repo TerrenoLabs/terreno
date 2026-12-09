@@ -197,19 +197,52 @@ export const failingTextStep = (text: string, message: string): ModelStreamPart[
   streamFailure(message),
 ];
 
-const streamOf = (parts: ModelStreamPart[]): ReadableStream<ModelStreamPart> =>
-  new ReadableStream<ModelStreamPart>({
-    start(controller) {
-      for (const part of parts) {
-        if (part.type === STREAM_FAILURE) {
-          controller.error(new Error(String(part.message)));
-          return;
-        }
-        controller.enqueue(part);
+const LATE_STREAM_FAILURE = "harness-late-stream-failure";
+
+/**
+ * A step that streams `text` to the reader, then fails: unlike `failingTextStep`, whose error
+ * discards the text still queued, the text reaches the caller before the failure does.
+ */
+export const textThenFailureStep = (text: string, message: string): ModelStreamPart[] => [
+  {id: "text-1", type: "text-start"},
+  {delta: text, id: "text-1", type: "text-delta"},
+  {message, type: LATE_STREAM_FAILURE},
+];
+
+/** Hands out one part per read, so every part before a late failure is read first. */
+const pulledStreamOf = (parts: ModelStreamPart[]): ReadableStream<ModelStreamPart> => {
+  const remaining = [...parts];
+  return new ReadableStream<ModelStreamPart>({
+    pull(controller) {
+      const part = remaining.shift();
+      if (!part) {
+        controller.close();
+        return;
       }
-      controller.close();
+      if (part.type === LATE_STREAM_FAILURE) {
+        controller.error(new Error(String(part.message)));
+        return;
+      }
+      controller.enqueue(part);
     },
   });
+};
+
+const streamOf = (parts: ModelStreamPart[]): ReadableStream<ModelStreamPart> =>
+  parts.some((part) => part.type === LATE_STREAM_FAILURE)
+    ? pulledStreamOf(parts)
+    : new ReadableStream<ModelStreamPart>({
+        start(controller) {
+          for (const part of parts) {
+            if (part.type === STREAM_FAILURE) {
+              controller.error(new Error(String(part.message)));
+              return;
+            }
+            controller.enqueue(part);
+          }
+          controller.close();
+        },
+      });
 
 export interface ModelHold {
   arrived: Deferred;

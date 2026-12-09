@@ -641,6 +641,43 @@ describe("useGptConversation", () => {
     expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
   }, 8000);
 
+  it("sendDetached takes a legacy repeat's resumed frame that names this send as started", async () => {
+    responses.push(
+      lostRequest(),
+      // A legacy server answers a repeated request id with the saved reply, never `{started}`.
+      fixedStream([
+        frame({historyId: "h9", resumed: true, streamId: REQUEST_ID}),
+        frame({text: "Saved reply"}),
+        frame({done: true}),
+      ])
+    );
+    const {result} = renderConversation();
+
+    let failure: unknown;
+    await act(async () => {
+      await result.current.sendDetached({historyId: "h9", prompt: "hi"}).catch((caught) => {
+        failure = caught;
+      });
+    });
+
+    expect(failure).toBeUndefined();
+    expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+  }, 8000);
+
+  it("sendDetached sends again when a resumed frame names another stream", async () => {
+    responses.push(
+      fixedStream([frame({historyId: "h9", resumed: true, streamId: "another-stream"})]),
+      fixedStream([frame({requestId: REQUEST_ID, started: true, streamId: "s2"})])
+    );
+    const {result} = renderConversation();
+
+    await act(async () => {
+      await result.current.sendDetached({historyId: "h9", prompt: "hi"});
+    });
+
+    expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+  }, 8000);
+
   it("sendDetached resolves once its started frame arrives, even if an error follows in the same chunk", async () => {
     responses.push(
       fixedStream([

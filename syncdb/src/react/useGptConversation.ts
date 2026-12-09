@@ -593,7 +593,8 @@ const viewShowsReply = (view: GptConversationView): boolean => {
 
 /**
  * Reads a `/gpt/prompt` response up to its `{started}` frame, then stops. Returns whether that
- * frame echoes `requestId`, the only proof the server started a turn for this send. Rejects
+ * frame echoes `requestId`, the only proof the server started a turn for this send. A legacy
+ * `{resumed}` frame whose stream id is `requestId` proves it too. Rejects
  * with the message of an `{error}` frame that comes first.
  */
 const isStartedFor = async (response: Response, requestId: string): Promise<boolean> => {
@@ -623,11 +624,14 @@ const isStartedFor = async (response: Response, requestId: string): Promise<bool
         controller.abort();
         return;
       }
-      if (parsed?.started !== true) {
+      // A legacy server answers a repeat of a delivered send with its saved reply, opened by a
+      // `{resumed}` frame whose stream id is the send's request id.
+      const isLegacyRepeat = parsed?.resumed === true && typeof parsed.streamId === "string";
+      if (parsed?.started !== true && !isLegacyRepeat) {
         return;
       }
       isDecided = true;
-      isMatch = parsed.requestId === requestId;
+      isMatch = isLegacyRepeat ? parsed.streamId === requestId : parsed.requestId === requestId;
       controller.abort();
     },
     signal: controller.signal,

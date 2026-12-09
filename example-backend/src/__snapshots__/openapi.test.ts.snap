@@ -30399,7 +30399,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
             },
           },
           {
-            "description": "Harness engine: resume after this event seq. The Last-Event-ID header wins.",
+            "description": "Harness engine: resume after this frame id (\`seq\`, or \`seq.k\` for the k-th later frame of one event). The Last-Event-ID header wins.",
             "in": "query",
             "name": "lastEventId",
             "required": false,

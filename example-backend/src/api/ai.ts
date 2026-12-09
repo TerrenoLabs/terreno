@@ -12,6 +12,7 @@ import {
   GptHistory,
   getMCPTools,
   getObservabilityApp,
+  isVertexModelAllowed,
   listEnabledVertexModels,
   listGeminiApiModels,
   MCPService,
@@ -165,6 +166,14 @@ const resolveDefaultVertexModel = (provider: TerrenoVertexProvider): string => {
   }
   return provider.allowedModels?.[0] ?? DEFAULT_MODEL;
 };
+
+/**
+ * Whether `/gpt/prompt` may store a chat's model: a Gemini model id (the picker offers only Gemini
+ * models, from Google's list or the curated fallback) that the Vertex allow-list, when set, names.
+ * Anything else is a 400 before it is saved, so one bad pick cannot break the chat's later turns.
+ */
+export const isExampleChatModelAllowed = (modelId: string): boolean =>
+  modelId.startsWith("gemini-") && isVertexModelAllowed(modelId, getAllowedVertexModels());
 
 /**
  * Verify configured allow-listed Vertex models are enabled/available for the project using the
@@ -871,6 +880,7 @@ export const addAiRoutes = (
         }),
     createServerModelFn: createServerModel,
     defaultSystemPrompt: configurationPromptGetter(AppConfiguration, "ai.systemPrompt"),
+    isModelAllowed: isExampleChatModelAllowed,
     ...(fileStorageService ? {fileStorageService} : {}),
     demoMode: !aiService,
     fileUploadsEnabled: fileUploadsEnabledForRequest,

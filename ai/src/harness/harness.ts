@@ -1,4 +1,5 @@
 import type {RESTMethod, User} from "@terreno/api";
+import type {LanguageModel} from "ai";
 import {DateTime, Duration, type DurationLike} from "luxon";
 import mongoose from "mongoose";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
@@ -19,6 +20,7 @@ import type {
   HarnessModelInputLoader,
   HarnessModelRef,
   HarnessModelResolver,
+  HarnessModelResolverContext,
   HarnessResolveInterruptedOptions,
   HarnessRunner,
   HarnessSendEventOptions,
@@ -367,6 +369,7 @@ export class Harness {
   private readonly apiKeySources: HarnessApiKeySource[];
   private readonly modelInputLoaders: HarnessModelInputLoader[];
   private readonly models: HarnessModels;
+  private readonly modelResolver: HarnessModelResolver | undefined;
   private readonly runner: HarnessRunner;
   private readonly testHooks: HarnessTestHooks | undefined;
   private readonly turnAbortHandlers: HarnessTurnAbortHandler[];
@@ -382,6 +385,7 @@ export class Harness {
     env,
     extensions,
     modelInputLoaders,
+    modelResolver,
     models,
     runner,
     testHooks,
@@ -397,6 +401,7 @@ export class Harness {
     env?: ExecutionEnv;
     extensions: Map<string, HarnessExtensionDefinition>;
     modelInputLoaders: HarnessModelInputLoader[];
+    modelResolver?: HarnessModelResolver;
     models: HarnessModels;
     runner: HarnessRunner;
     testHooks?: HarnessTestHooks;
@@ -411,6 +416,7 @@ export class Harness {
     this.docs = docs;
     this.extensions = extensions;
     this.modelInputLoaders = modelInputLoaders;
+    this.modelResolver = modelResolver;
     this.models = models;
     this.runner = runner;
     this.testHooks = testHooks;
@@ -507,6 +513,7 @@ export class Harness {
       env: options.env,
       extensions,
       modelInputLoaders,
+      modelResolver: options.models,
       models,
       runner: options.runner ?? new InProcessRunner(),
       testHooks: options.testHooks,
@@ -974,6 +981,20 @@ export class Harness {
     options: {reason: string; toSeq: number; userId: string}
   ): Promise<T> {
     return rewindDocument({definition, docs: this.docs, models: this.models, options, scopeId});
+  }
+
+  /**
+   * Resolves a model reference with the `models` resolver the harness was opened with, as a turn
+   * would; throws what the resolver throws. Lets a host check a model id before storing it.
+   */
+  resolveModel(ref: HarnessModelRef, context?: HarnessModelResolverContext): LanguageModel {
+    if (!this.modelResolver) {
+      throw harnessError({
+        detail: "Harness.open was given no models resolver",
+        kind: "invalidRequest",
+      });
+    }
+    return this.modelResolver(ref, context);
   }
 
   /** A registered agent by name, or undefined when the registry does not list it. */

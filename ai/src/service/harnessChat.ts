@@ -1249,6 +1249,50 @@ interface ClaimState {
   release?: () => Promise<void>;
 }
 
+const MODEL_NOT_AVAILABLE = "model is not available";
+
+/**
+ * A requested `model` the app does not allow, or its resolver cannot build, is a 400 before
+ * anything is saved: stored on the conversation, it would fail this turn and every later one.
+ */
+const assertModelAvailable = ({
+  apiKey,
+  body,
+  options,
+}: {
+  apiKey?: string;
+  body: Record<string, unknown>;
+  options: GptRouteOptions;
+}): void => {
+  if (body.model === undefined || body.model === null || body.model === "") {
+    return;
+  }
+  const refuse = (detail: string): never => {
+    throw new APIError({detail, status: 400, title: MODEL_NOT_AVAILABLE});
+  };
+  if (typeof body.model !== "string") {
+    refuse("model must be a string");
+  }
+  const modelId = body.model as string;
+  if (options.isModelAllowed && !options.isModelAllowed(modelId)) {
+    refuse(`The model ${modelId} is not allowed.`);
+  }
+  const harness = options.harness;
+  const agent = harness?.agent(GPT_CHAT_AGENT_NAME);
+  if (!harness || !agent) {
+    return;
+  }
+  try {
+    harness.resolveModel(
+      {modelId, provider: agent.model.provider},
+      // No conversation is loaded yet, so the check names none.
+      {conversationId: "", ...(apiKey ? {apiKey, requiresApiKey: true} : {})}
+    );
+  } catch {
+    refuse(`The model ${modelId} could not be resolved.`);
+  }
+};
+
 const runClaimedChatTurn = async ({
   body,
   claim,
@@ -1280,6 +1324,7 @@ const runClaimedChatTurn = async ({
     sink.emit({done: true});
     return;
   }
+  assertModelAvailable({apiKey: apiKey ?? held.apiKey, body, options});
   // An unknown `/name` skill is a 400 before anything is saved or uploaded. The conversation's
   // own model decides the turn's skills later; a new chat runs on the requested or agent model.
   await resolveTurnSkills({

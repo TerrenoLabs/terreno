@@ -23,7 +23,7 @@ import {User} from "../models/user";
 import {start} from "../server";
 import {useReplicaSetConnection} from "../tests/harnessTestHelpers";
 import {seedBetterAuthUserInProcess} from "../utils/betterAuthUserSeed";
-import {resetVertexProviderForTests, resolveImageModel} from "./ai";
+import {isExampleChatModelAllowed, resetVertexProviderForTests, resolveImageModel} from "./ai";
 
 // Each test seeds and signs in two users while the harness runner polls, which can pass 5s.
 setDefaultTimeout(30_000);
@@ -222,6 +222,46 @@ describe("example-backend AI wiring (default prompt, skills, image generation)",
     expect(String(events[0].actorId)).toBe(
       String((await User.findExactlyOne({email: ADMIN_EMAIL})).id)
     );
+  });
+
+  it("answers 400 for a chat model the picker never offers, and the chat keeps working", async () => {
+    const started = await user
+      .post("/gpt/prompt")
+      .set({"x-ai-api-key": "test-key"})
+      .send({model: "gemini-3.8-flash", prompt: "Hello"})
+      .buffer(true)
+      .parse((response, callback) => {
+        let data = "";
+        response.on("data", (chunk: Buffer) => {
+          data += chunk.toString();
+        });
+        response.on("end", () => callback(null, data));
+      });
+    expect(started.status).toBe(200);
+    const historyId = /"historyId":"([0-9a-f]{24})"/.exec(String(started.body))?.[1];
+    expect(historyId).toBeDefined();
+
+    const refused = await user
+      .post("/gpt/prompt")
+      .set({"x-ai-api-key": "test-key"})
+      .send({historyId, model: "not-a-model", prompt: "Again"});
+    expect(refused.status).toBe(400);
+    expect(refused.body.title).toBe("model is not available");
+    const history = await mongoose.connection
+      .collection("gpthistories")
+      .findOne({_id: new mongoose.Types.ObjectId(historyId)});
+    const conversation = await mongoose.connection
+      .collection("harnessconversations")
+      .findOne({_id: history?.conversationId});
+    expect(conversation?.agent?.model?.modelId).toBe("gemini-3.8-flash");
+  });
+
+  it("allows only Gemini chat models, narrowed by the Vertex allow-list when one is set", () => {
+    expect(isExampleChatModelAllowed("gemini-3.8-flash")).toBe(true);
+    expect(isExampleChatModelAllowed("not-a-model")).toBe(false);
+    process.env.GOOGLE_VERTEX_ALLOWED_MODELS = "gemini-3.8-flash";
+    expect(isExampleChatModelAllowed("gemini-3.8-flash")).toBe(true);
+    expect(isExampleChatModelAllowed("gemini-4-neon")).toBe(false);
   });
 
   it("still lists the curated chat models at /ai/models", async () => {

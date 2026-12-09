@@ -148,14 +148,20 @@ const openHarness = async ({
 }: {
   commitWriters?: Array<(context: never) => Promise<void>>;
   model: ScriptedModel;
-  /** Collects the model id of every model the harness resolves, in order. */
+  /** Collects the model id of every model a turn resolves, in order. */
   resolved?: string[];
 }): Promise<Harness> => {
   // `commitWriters` is the harness seam this task adds.
   const harness = await Harness.open({
     commitWriters,
-    models: (ref: {modelId: string}) => {
-      resolved?.push(ref.modelId);
+    models: (ref: {modelId: string}, context?: {conversationId: string}) => {
+      if (ref.modelId.startsWith("unknown-")) {
+        throw new Error(`No model ${ref.modelId}`);
+      }
+      // The route's request-time check names no conversation; only turns are recorded.
+      if (context?.conversationId) {
+        resolved?.push(ref.modelId);
+      }
       return model as unknown as LanguageModel;
     },
     registry: [CHAT_AGENT],
@@ -169,10 +175,12 @@ const openHarness = async ({
 const buildApp = ({
   harness,
   hasCreateModelFn = false,
+  isModelAllowed,
   model,
 }: {
   harness?: Harness;
   hasCreateModelFn?: boolean;
+  isModelAllowed?: GptRouteOptions["isModelAllowed"];
   model: ScriptedModel;
 }): express.Application =>
   new TerrenoApp({
@@ -182,6 +190,7 @@ const buildApp = ({
         harness,
         openApiOptions: options,
         ...(hasCreateModelFn ? {createModelFn: () => model as unknown as LanguageModel} : {}),
+        ...(isModelAllowed ? {isModelAllowed} : {}),
       } as GptRouteOptions;
       addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
       addGptRoutes(router, chat);
@@ -604,6 +613,34 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     expect(resolved).toEqual(["model-a", "model-b", "model-b"]);
     const conversation = await ConversationModel.findOneOrNone({historyId});
     expect(conversation?.agent.model.modelId).toBe("model-b");
+  });
+
+  it("answers 400 for a model the app cannot resolve or does not allow, and later turns keep the chat's model", async () => {
+    const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
+    const resolved: string[] = [];
+    const harness = await openHarness({model, resolved});
+    const agent = await authAsUser(
+      buildApp({harness, isModelAllowed: (modelId) => modelId !== "blocked-model", model}),
+      "notAdmin"
+    );
+    const first = await post(agent, {model: "model-a", prompt: "one"});
+    const historyId = frameWith(first, "started").historyId as string;
+
+    for (const bad of ["unknown-model", "blocked-model", 42]) {
+      const res = await agent.post("/gpt/prompt").send({historyId, model: bad, prompt: "two"});
+      expect(res.status).toBe(400);
+      expect(res.body.title).toBe("model is not available");
+    }
+    const unknownNew = await agent.post("/gpt/prompt").send({model: "unknown-x", prompt: "hi"});
+    expect(unknownNew.status).toBe(400);
+
+    const next = await post(agent, {historyId, prompt: "two"});
+    expect(next.status).toBe(200);
+    expect(kinds(next)).not.toContain("error");
+    expect(resolved).toEqual(["model-a", "model-a"]);
+    const conversation = await ConversationModel.findOneOrNone({historyId});
+    expect(conversation?.agent.model.modelId).toBe("model-a");
+    expect(await GptHistory.countDocuments({})).toBe(1);
   });
 
   describe("a client-minted history id", () => {

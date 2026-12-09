@@ -464,7 +464,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 | `surface` | `"full"` \| `"compact"`? | Where the user reads and answers. Default `"full"`. `"compact"` is a watch or another small screen: the model gets only button-sized asks and is asked for replies of at most two short sentences. Any other value returns 400. See [Compact surface](agent-ui-asks.md#compact-surface). |
 | `systemPrompt` | string? | System prompt for this turn; the default system prompt, the registry `systemPromptName` prompt, and project context are prepended |
 | `attachments` | array? | `{type: "image" \| "file", url, mimeType, filename?}` items added to the user message |
-| `model` | string? | Model id passed to `createModelFn` or `createServerModelFn` |
+| `model` | string? | Model id passed to `createModelFn` or `createServerModelFn`. On the durable engine a `model` that is not a string, that `isModelAllowed` refuses, or that the harness's `models` resolver throws on answers 400 `model is not available` before anything is stored, so the chat keeps the model it last used. |
 | `projectId` | string? | Project whose context and memories are prepended to the system prompt; saved on a history that has none |
 | `interrupt` | boolean? | Stop the reply this conversation is still streaming before running this prompt. See [Interrupting a reply](#interrupting-a-reply). Ignored when no reply is streaming. |
 
@@ -702,6 +702,7 @@ new AiApp({
 | `asks` | Let the model ask the user typed questions in chat: `true` or `{approvals, kinds, maxFileSizeBytes}`. `approvals` sets the [approval ask](agent-ui-asks.md#approval-asks) for host tools with `needsApproval`. Passed to `addGptRoutes`, and adds the headless `pendingAsks` and `turn` actions to `/gpt/histories`; see [Agent UI Asks](agent-ui-asks.md). `maxFileSizeBytes` also caps `/files/upload`. |
 | `createModelFn` | Build model from per-request `x-ai-api-key` |
 | `createServerModelFn` | Server-side model factory (e.g. Vertex ADC) without per-request key |
+| `isModelAllowed` | `(modelId) => boolean`: the app's model allowlist. A durable-engine `/gpt/prompt` whose `model` it refuses answers 400 `model is not available`; omitted, every model the `models` resolver builds is allowed. |
 | `defaultSystemPrompt` | App-wide default system prompt, put first in every chat turn. A string, or `({req}) => string \| undefined` (sync or async), such as `configurationPromptGetter(AppConfig, "ai.systemPrompt")`. See [Default system prompt](#default-system-prompt) |
 | `demoMode` | Not read. The routes send a canned demo reply whenever no AI service resolves |
 | `fileStorageService` + `gcsBucket` | Enable file upload routes, durable `/gpt/prompt` attachments, and `files` ask answers that name uploads by `fileId` |

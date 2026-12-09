@@ -491,6 +491,11 @@ export interface GptRouteOptions {
    * model resolver, which receives the conversation id.
    */
   conversationCredentials?: import("../service/conversationCredentials").ConversationCredentials;
+  /**
+   * The app's model allowlist: a `/gpt/prompt` whose `model` it refuses answers 400 `model is not
+   * available` before anything is stored. Without it every model the engine can resolve is allowed.
+   */
+  isModelAllowed?: (modelId: string) => boolean;
   /** Factory to create a LanguageModel from a per-request API key (x-ai-api-key header). */
   createModelFn?: (apiKey: string, modelId?: string) => import("ai").LanguageModel;
   /** Factory to create a LanguageModel on the server side without a per-request key (e.g. Vertex AI with ADC). Used for model switching when no x-ai-api-key header is present. Returns undefined if no provider is configured (falls through to demo mode). */

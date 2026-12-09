@@ -151,6 +151,7 @@ The `task` view passed to `run`: `{id, name, version, input, state, phase, attem
 | `approvableApprovals({user})` | Pending, unexpired approvals of live tasks that `user` may approve, oldest first. |
 | `sendEvent(id, event, payload?, {requestId?})` | Store an event in the task's inbox and wake the task when it waits on it. Works without a running runner. See [Events, waits, and sleep](#events-waits-and-sleep). |
 | `agent(name)` | A registered agent by name, or `undefined`. |
+| `resolveModel(ref, context?)` | Build a model with the `models` resolver the harness was opened with, as a turn would; throws what the resolver throws. `/gpt/prompt` calls it with `conversationId: ""` to refuse a model before storing it. |
 | `createConversation({agent, model?, userId?})` | Start a conversation with a registered agent; `model` replaces the agent's model in the conversation's snapshot. See [Conversations](#conversations). |
 | `conversation(id)` | Load a conversation handle. Throws when it does not exist. |
 | `waitForTask(id, {timeout?, pollInterval?})` | Polls Mongo until the task is `completed`, `failed`, or `aborted`. An `interrupted` task is not terminal, so the wait times out unless someone resolves it. Defaults: 30 s timeout, 50 ms poll. Throws on timeout with the current status. |

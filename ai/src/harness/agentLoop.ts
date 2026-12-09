@@ -26,6 +26,7 @@ import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
 import type {
   AnyHarnessToolDefinition,
   HarnessAgentDefinition,
+  HarnessAnswerRestoreWriter,
   HarnessApiKeySource,
   HarnessChildOutcome,
   HarnessConversationDocument,
@@ -133,6 +134,8 @@ export interface AgentLoopContext {
   random?: () => number;
   resolveModel?: HarnessModelResolver;
   streaming: ResolvedStreamingOptions;
+  /** Writers added with `harness.addAnswerRestoreWriter`; run when a failed turn restores a call. */
+  answerRestoreWriters?: HarnessAnswerRestoreWriter[];
   /** Handlers added with `harness.addTurnAbortHandler`; run before a turn's abort commits. */
   turnAbortHandlers?: HarnessTurnAbortHandler[];
   /** Finalizers added with `harness.addTurnFinalizer`; run in a turn's `finalize` phase. */
@@ -140,6 +143,11 @@ export interface AgentLoopContext {
 }
 
 export interface AgentTurnInput {
+  /**
+   * The client call this turn's first message answers (with no new user message). A turn that
+   * fails before any output puts it back, so the answer can be sent again.
+   */
+  answered?: HarnessPendingToolCall;
   conversationId: string;
   /** An approved tool call the turn runs first, before its first model request. */
   resume?: PendingToolCall;
@@ -997,6 +1005,51 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     await dropTurnAttachments({models, session, turnTaskId: task._id});
   };
 
+  /**
+   * Puts back the client call a failed turn answered when the turn left no output: the call
+   * waits on the conversation again, the answer leaves the transcript (soft-deleted), and the
+   * host's restore writers undo what they projected, all in the failure commit. Runs after
+   * `releaseConversationIn`. A turn that made any assistant message keeps its answer.
+   */
+  const restoreAnsweredCall: HarnessCommitWrites = async ({session, task}) => {
+    const {answered, conversationId} = task.input as AgentTurnInput;
+    if (!answered) {
+      return;
+    }
+    const hasOutput = await models.message
+      .exists({conversationId, role: HARNESS_MESSAGE_ROLES.assistant, turnTaskId: task._id})
+      .session(session);
+    if (hasOutput) {
+      return;
+    }
+    const restored = await models.conversation.updateOne(
+      {_id: conversationId, pendingToolCall: null, status: "idle"},
+      {$set: {pendingToolCall: answered}},
+      {session}
+    );
+    if (restored.modifiedCount === 0) {
+      return;
+    }
+    await models.message.updateMany(
+      {
+        conversationId,
+        role: HARNESS_MESSAGE_ROLES.tool,
+        toolCallId: answered.toolCallId,
+        turnTaskId: task._id,
+      },
+      {$set: {deleted: true}},
+      {session}
+    );
+    for (const writer of context.answerRestoreWriters ?? []) {
+      await writer({
+        conversationId: new mongoose.Types.ObjectId(String(conversationId)),
+        pending: answered,
+        session,
+        turnTaskId: task._id,
+      });
+    }
+  };
+
   /** Ends the turn on a call that waits for the client, recording the call on the conversation. */
   const releaseWithPending =
     (pending: HarnessPendingToolCall): HarnessCommitWrites =>
@@ -1519,6 +1572,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           {session: context.session}
         );
         await releaseConversationIn(context);
+        if (!attemptText.trim()) {
+          await restoreAnsweredCall(context);
+        }
       });
       return;
     }

@@ -317,7 +317,22 @@ const startAnswerRecords = async ({
       kind: "invalidRequest",
     });
   }
+  // A plain answer to a client call (no new message) can be sent again when the turn it starts
+  // fails before any output, so the turn carries the call to put back.
+  const isRetryable = pending.kind === "client" && !content;
   const input: AgentTurnInput = {
+    ...(isRetryable
+      ? {
+          answered: {
+            ...(pending.askId ? {askId: pending.askId} : {}),
+            input: pending.input,
+            kind: pending.kind,
+            toolCallId: pending.toolCallId,
+            toolName: pending.toolName,
+            ...(pending.turnTaskId ? {turnTaskId: pending.turnTaskId} : {}),
+          },
+        }
+      : {}),
     conversationId: String(conversationId),
     ...(isApproved
       ? {

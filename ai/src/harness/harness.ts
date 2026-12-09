@@ -7,6 +7,7 @@ import type {ModelPrice} from "../observability/types";
 import type {
   HarnessAbortOptions,
   HarnessAgentDefinition,
+  HarnessAnswerRestoreWriter,
   HarnessApiKeySource,
   HarnessApprovalDocument,
   HarnessCommitWriter,
@@ -105,6 +106,8 @@ export type {
   HarnessAbortRuntime,
   HarnessAgentDefinition,
   HarnessAgentDefinitionInput,
+  HarnessAnswerRestoreContext,
+  HarnessAnswerRestoreWriter,
   HarnessApprovalDocument,
   HarnessApprovalOptions,
   HarnessApprovalPolicy,
@@ -373,10 +376,12 @@ export class Harness {
   private readonly runner: HarnessRunner;
   private readonly testHooks: HarnessTestHooks | undefined;
   private readonly turnAbortHandlers: HarnessTurnAbortHandler[];
+  private readonly answerRestoreWriters: HarnessAnswerRestoreWriter[];
   private readonly turnFinalizers: HarnessTurnFinalizer[];
 
   private constructor({
     agents,
+    answerRestoreWriters,
     agentTasks,
     apiKeySources,
     conversationTools,
@@ -393,6 +398,7 @@ export class Harness {
     turnFinalizers,
   }: {
     agents: Map<string, HarnessAgentDefinition>;
+    answerRestoreWriters: HarnessAnswerRestoreWriter[];
     agentTasks: AgentTasks;
     apiKeySources: HarnessApiKeySource[];
     conversationTools: HarnessConversationToolSource[];
@@ -421,6 +427,7 @@ export class Harness {
     this.runner = runner;
     this.testHooks = testHooks;
     this.turnAbortHandlers = turnAbortHandlers;
+    this.answerRestoreWriters = answerRestoreWriters;
     this.turnFinalizers = turnFinalizers;
     this.engine = {
       agents,
@@ -475,11 +482,13 @@ export class Harness {
     };
     const conversationTools: HarnessConversationToolSource[] = [];
     const turnAbortHandlers: HarnessTurnAbortHandler[] = [];
+    const answerRestoreWriters: HarnessAnswerRestoreWriter[] = [];
     const turnFinalizers: HarnessTurnFinalizer[] = [];
     const modelInputLoaders: HarnessModelInputLoader[] = [];
     const apiKeySources: HarnessApiKeySource[] = [];
     const agentTasks = createAgentTasks({
       agents,
+      answerRestoreWriters,
       apiKeySources,
       conversationTools,
       docs,
@@ -506,6 +515,7 @@ export class Harness {
     return new Harness({
       agents,
       agentTasks,
+      answerRestoreWriters,
       apiKeySources,
       conversationTools,
       definitions,
@@ -924,6 +934,17 @@ export class Harness {
   addTurnAbortHandler(handler: HarnessTurnAbortHandler): void {
     if (!this.turnAbortHandlers.includes(handler)) {
       this.turnAbortHandlers.push(handler);
+    }
+  }
+
+  /**
+   * Run `writer` inside the commit of a turn that failed before any output after an answer to
+   * a client call, when the harness puts that call back on the conversation. Register before
+   * `start`, on every instance; adding the same function twice is a no-op.
+   */
+  addAnswerRestoreWriter(writer: HarnessAnswerRestoreWriter): void {
+    if (!this.answerRestoreWriters.includes(writer)) {
+      this.answerRestoreWriters.push(writer);
     }
   }
 

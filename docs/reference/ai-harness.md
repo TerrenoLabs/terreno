@@ -1523,6 +1523,13 @@ that throws is logged and the turn is still aborted. When the turn was in its `r
 the abort first waits for that request's `sealed` delta, so a handler reads every character the
 model streamed before the stop, even text still inside the `deltaFlushInterval` window. The wait
 ends when the runner's lease expires (plus one second) if the runner died and never seals.
+`harness.addAnswerRestoreWriter(writer)` runs `writer({conversationId, pending, session,
+turnTaskId})` inside the commit of a turn that failed before any output (no assistant message,
+no streamed text) after a plain answer to a `client` call (a `send`/answer with no new user
+message; never an approval). In that commit the harness puts `pending` back as the
+conversation's `pendingToolCall` and soft-deletes the answer's tool-result message, so the same
+answer can be sent again; the writer undoes what the host projected from the answer. The turn
+carries the call as `input.answered`. Register before `start`, on every instance.
 `onOutcomeCommit(write)` hands a `({session}) => Promise<void>` write to the transaction that
 commits the outcome and frees the conversation. It runs only when that commit lands, so a write
 that must agree with the outcome (such as a projected ask) never survives an abort or a lost

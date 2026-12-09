@@ -37,6 +37,7 @@ import {
   type ScriptedModel,
   TEAM_ANSWER,
   textStep,
+  textThenFailureStep,
   toolCallStep,
 } from "../tests/chatHarness";
 import {
@@ -352,6 +353,80 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
     expect((await post(agent, answer)).status).toBe(200);
     expect((await post(agent, answer)).status).toBe(409);
     expect(model.doStream).toHaveBeenCalledTimes(2);
+  });
+
+  describe("an answer whose turn fails", () => {
+    /** A scripted model that throws on every call while `isDown` is set. */
+    const flakyModel = (steps: ReturnType<typeof textStep>[]) => {
+      const model = createScriptedModel({steps});
+      const scripted = model.doStream.getMockImplementation();
+      const state = {isDown: false};
+      model.doStream.mockImplementation((async (options: never) => {
+        if (state.isDown) {
+          throw new Error("provider down");
+        }
+        return scripted?.(options);
+      }) as never);
+      return {model, state};
+    };
+
+    const resultsFor = (call: unknown, toolCallId: string): number =>
+      (call as {prompt: {content: unknown}[]}).prompt
+        .flatMap((message) => (Array.isArray(message.content) ? message.content : []))
+        .filter(
+          (part: {toolCallId?: string; type?: string}) =>
+            part.type === "tool-result" && part.toolCallId === toolCallId
+        ).length;
+
+    it("keeps the ask answerable when the model fails before any output, and the same answer then runs", async () => {
+      const {model, state} = flakyModel([toolCallStep(PLAN_ASK_CALL), textStep("Done.")]);
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+      const paused = await post(agent, {prompt: "Set up my workspace"});
+      const historyId = frameWith(paused, "started").historyId as string;
+      const answer = {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId};
+
+      state.isDown = true;
+      const failed = await post(agent, answer);
+      state.isDown = false;
+
+      expect(failed.status).toBe(200);
+      expect(kinds(failed)).toContain("error");
+      expect(frameWith(failed, "ask").ask).toMatchObject({toolCallId: "call_plan"});
+      expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_plan");
+      const rows = (await GptHistory.findById(historyId).lean())?.prompts ?? [];
+      expect(rows.filter((row) => row.type === "tool-result")).toHaveLength(0);
+      expect(rows.find((row) => row.toolCallId === "call_plan")?.ask?.status).toBe("pending");
+
+      const retried = await post(agent, answer);
+
+      expect(retried.status).toBe(200);
+      expect(kinds(retried)).not.toContain("error");
+      expect(retried.frames.map((frame) => frame.data.text).join("")).toBe("Done.");
+      expect(resultsFor(model.doStream.mock.calls.at(-1)?.[0], "call_plan")).toBe(1);
+      expect(await pendingAskOfHistory(historyId)).toBeUndefined();
+      const settled = (await GptHistory.findById(historyId).lean())?.prompts ?? [];
+      expect(settled.filter((row) => row.type === "tool-result")).toHaveLength(1);
+      expect(settled.find((row) => row.toolCallId === "call_plan")?.ask?.status).toBe("answered");
+    });
+
+    it("keeps the answer settled when the model fails after it started its reply", async () => {
+      const model = createScriptedModel({
+        steps: [toolCallStep(PLAN_ASK_CALL), textThenFailureStep("Setting up", "model exploded")],
+      });
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+      const paused = await post(agent, {prompt: "Set up my workspace"});
+      const historyId = frameWith(paused, "started").historyId as string;
+      const answer = {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId};
+
+      const failed = await post(agent, answer);
+
+      expect(kinds(failed)).toContain("error");
+      expect(kinds(failed)).not.toContain("ask");
+      expect(await pendingAskOfHistory(historyId)).toBeUndefined();
+      expect((await post(agent, answer)).status).toBe(409);
+    });
   });
 
   it("joins the answer's turn when the answer is retried with the same x-request-id", async () => {

@@ -1245,6 +1245,24 @@ export type HarnessTurnFinalizer = (
   context: HarnessTurnFinalizeContext
 ) => Promise<Record<string, unknown> | undefined>;
 
+/** What a restore writer sees: the answered call a failed turn puts back. */
+export interface HarnessAnswerRestoreContext {
+  conversationId: mongoose.Types.ObjectId;
+  /** The call the conversation waits on again, as it was before the answer. */
+  pending: HarnessPendingToolCall;
+  /** The transaction of the failed turn's outcome commit. */
+  session: mongoose.ClientSession;
+  /** The failed turn. */
+  turnTaskId: mongoose.Types.ObjectId;
+}
+
+/**
+ * Runs inside the commit of a turn that failed before any output after an answer to a client
+ * call: the harness puts the call back on the conversation and removes the answer, and the
+ * writer puts back what the host projected from them, so the same answer can be sent again.
+ */
+export type HarnessAnswerRestoreWriter = (context: HarnessAnswerRestoreContext) => Promise<void>;
+
 /** What a turn abort handler sees: the aborted turn, before the abort commits. */
 export interface HarnessTurnAbortContext {
   conversationId: string;

@@ -24,6 +24,7 @@ import type {GptRouteOptions, UiBlocksOptions} from "../types";
 import {
   GPT_CHAT_AGENT_NAME,
   HARNESS_EVENT_TYPES,
+  type HarnessAnswerRestoreWriter,
   type HarnessConversationDocument,
   type HarnessFilePart,
   type HarnessMessageDocument,
@@ -988,11 +989,15 @@ const resumePendingCall = async ({
         toolCallId: pending.toolCallId,
       },
     });
-    await clearPendingAsk({
-      historyId,
-      rowStatus: response.action === "cancel" ? "cancelled" : "answered",
-      toolCallId: askIdOf(pending),
-    });
+    // The answer's commit settles a client call's ask (the projection), and a turn that fails
+    // before any output puts it back; clearing it here again could undo that restore.
+    if (pending.kind !== "client") {
+      await clearPendingAsk({
+        historyId,
+        rowStatus: response.action === "cancel" ? "cancelled" : "answered",
+        toolCallId: askIdOf(pending),
+      });
+    }
     const denied = result as {approved?: boolean; reason?: string};
     return {
       frames: [
@@ -1567,9 +1572,10 @@ export const finishedTurnFrames = async ({
   if (payload.status === "failed") {
     frames.push({error: payload.outcome?.error ?? "The reply failed"});
   }
+  // A failed turn that put its answered ask back waits on that ask again.
   const pendingAsk =
     chat?.ask ??
-    (payload.outcome?.result?.finishReason === "client-tool"
+    (payload.outcome?.result?.finishReason === "client-tool" || payload.status === "failed"
       ? await pendingAskOf({conversationId, options})
       : undefined);
   if (pendingAsk) {
@@ -1635,7 +1641,46 @@ export const registerChatTurnFinalizer = ({
   );
   harness.addTurnFinalizer(createChatTurnFinalizer({options}));
   harness.addTurnAbortHandler(finalizeAbortedChatTurn);
+  harness.addAnswerRestoreWriter(createAnswerRestoreWriter({options}));
 };
+
+/**
+ * Puts a chat's ask back when the turn its answer started failed before any output, in the
+ * failure commit: the answer's result row leaves the history, the ask's row is pending again,
+ * and the history waits on the ask, so the user can answer it again.
+ */
+const createAnswerRestoreWriter =
+  ({options}: {options: GptRouteOptions}): HarnessAnswerRestoreWriter =>
+  async ({conversationId, pending, session}) => {
+    const history = await GptHistory.exists({conversationId}).session(session);
+    if (!history) {
+      return;
+    }
+    const {toolCallId} = pending;
+    await GptHistory.updateOne(
+      {_id: history._id},
+      {$pull: {prompts: {toolCallId, type: "tool-result"}}},
+      {session}
+    );
+    await GptHistory.updateOne(
+      {_id: history._id},
+      {$set: {"prompts.$[row].ask.status": "pending"}},
+      {
+        arrayFilters: [
+          {
+            "row.ask.status": {$in: ["answered", "cancelled"]},
+            "row.toolCallId": askIdOf(pending),
+            "row.type": "tool-call",
+          },
+        ],
+        session,
+      }
+    );
+    const ask = askOfPendingCall({options, pending});
+    if (ask) {
+      await writePendingAsk({ask, historyId: history._id, session});
+    }
+  };
 
 /**
  * Records what an aborted chat turn streamed (and cancels its open tool calls) before the abort

@@ -1908,6 +1908,47 @@ blocks:
     assert.isNull(queryByTestId("gpt-rate-up-3"));
   });
 
+  it("keeps the controls of the reply before an answered ask while the next reply starts", () => {
+    const answeredAsk: GPTChatMessage = {
+      ask: {
+        input: {options: [{id: "pro", label: "Pro"}], prompt: "Which plan?", select: "one"},
+        kind: "choice",
+        response: {action: "accept", content: {selected: "pro"}},
+        status: "answered",
+        toolCallId: "call_plan",
+      },
+      content: "Tool call: ask_choice",
+      role: "tool-call",
+      toolCall: {args: {prompt: "Which plan?"}, toolCallId: "call_plan", toolName: "ask_choice"},
+    };
+    const askResult: GPTChatMessage = {
+      content: "Tool result: ask_choice",
+      role: "tool-result",
+      toolResult: {
+        result: {action: "accept", content: {selected: "pro"}},
+        toolCallId: "call_plan",
+        toolName: "ask_choice",
+      },
+    };
+    for (const uiBlocks of [false, true]) {
+      const {getByTestId, unmount} = renderChat({
+        currentMessages: [
+          {content: "Hi", role: "user"},
+          {content: "Pick a plan", id: "m1", role: "assistant"},
+          answeredAsk,
+          askResult,
+        ],
+        isStreaming: true,
+        onRateFeedback: () => {},
+        uiBlocks,
+      });
+      // The reply before the answered ask is saved; only the next reply is live.
+      assert.isOk(getByTestId("gpt-copy-msg-1"), `uiBlocks=${uiBlocks}`);
+      assert.isOk(getByTestId("gpt-rate-up-1"), `uiBlocks=${uiBlocks}`);
+      unmount();
+    }
+  });
+
   it("shows a plain-text reply as it streams, not a spinner, with or without uiBlocks", async () => {
     for (const uiBlocks of [true, false]) {
       const {findByText, queryByTestId, unmount} = renderChat({

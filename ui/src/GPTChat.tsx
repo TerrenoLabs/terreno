@@ -1442,12 +1442,15 @@ const MessageList = memo(
       if (!isStreaming) {
         return -1;
       }
+      // Only the latest reply can be live: the scan steps over the ask that pauses it, and stops
+      // at any other row, so a reply before an answered ask or a tool row keeps its controls.
       for (let index = currentMessages.length - 1; index >= 0; index -= 1) {
-        const role = currentMessages[index]?.role;
-        if (role === "assistant") {
+        const message = currentMessages[index];
+        if (message?.role === "assistant") {
           return index;
         }
-        if (role === "user") {
+        const isPendingAsk = message?.role === "tool-call" && message.ask?.status === "pending";
+        if (!isPendingAsk) {
           return -1;
         }
       }

@@ -17,6 +17,7 @@ import {defineAgent, defineTool, Harness, InProcessRunner} from "../harness/harn
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {turnRequestId} from "../harness/turnRequests";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
@@ -841,6 +842,53 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
         } as unknown as HarnessToolApi
       );
       expect(result).toEqual({error: HARNESS_API_KEY_MISSING_ERROR});
+    });
+
+    it("builds generate_image with the running turn's key, never one a queued request brought", async () => {
+      const model = createScriptedModel({steps: []});
+      const {harness} = await openProcess({model});
+      const historyId = new mongoose.Types.ObjectId();
+      const conversation = await harness.createConversation({
+        agent: CHAT_AGENT,
+        historyId,
+        userId: ownerId,
+      });
+      const conversationId = String(conversation.id);
+      await ConversationModel.updateOne({_id: conversationId}, {$set: {requiresApiKey: true}});
+      const turnWithKey = new mongoose.Types.ObjectId();
+      const turnWithoutKey = new mongoose.Types.ObjectId();
+      await registerHarnessTask().collection.insertMany([
+        {_id: turnWithKey, deleted: false, requestId: turnRequestId(conversationId, "r1")},
+        {_id: turnWithoutKey, deleted: false, requestId: turnRequestId(conversationId, "r2")},
+      ]);
+      const credentials = createConversationCredentials();
+      credentials.bindRequest({apiKey: "sk-turn", conversationId, requestId: "r1"});
+      // A request queued behind the turn brings another key, which becomes the chat's.
+      credentials.set({apiKey: "sk-queued", conversationId});
+      const keysSeen: Array<string | undefined> = [];
+      const source = sourceOf(
+        {
+          imageGeneration: {
+            model: ({apiKey}: {apiKey?: string}) => {
+              keysSeen.push(apiKey);
+              if (apiKey !== "sk-turn") {
+                throw new Error("This key has no image model");
+              }
+              return createImageOnlyModel() as unknown as LanguageModel;
+            },
+            modelId: IMAGE_MODEL_ID,
+          },
+        },
+        credentials
+      );
+      const scope = {conversationId, historyId: String(historyId), userId: ownerId};
+
+      const running = await source({...scope, turnTaskId: String(turnWithKey)});
+      const keyless = await source({...scope, turnTaskId: String(turnWithoutKey)});
+
+      expect(namesOf(running)).toContain("generate_image");
+      expect(namesOf(keyless)).not.toContain("generate_image");
+      expect(keysSeen).toEqual(["sk-turn"]);
     });
   });
 });

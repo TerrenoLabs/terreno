@@ -319,8 +319,19 @@ const generateImageHarnessTool = async ({
     .select({requiresApiKey: 1})
     .lean();
   const requiresApiKey = Boolean(conversation?.requiresApiKey);
-  // The tool is offered when this process can run it at all; each call then uses its turn's key.
-  const heldKey = requiresApiKey ? credentials?.get(scope.conversationId) : undefined;
+  // A turn offers the tool only when its own request brought a key, and builds it with that key,
+  // so a key a later request brings (queued behind the turn) never changes this turn's tools.
+  // Without a turn, the tool is offered when this process holds the chat's key at all. Each call
+  // then uses its own turn's key.
+  const heldKey = !requiresApiKey
+    ? undefined
+    : scope.turnTaskId
+      ? await turnKeyOf({
+          conversationId: scope.conversationId,
+          credentials,
+          turnTaskId: new mongoose.Types.ObjectId(scope.turnTaskId),
+        })
+      : credentials?.get(scope.conversationId);
   if (requiresApiKey && !heldKey) {
     return undefined;
   }

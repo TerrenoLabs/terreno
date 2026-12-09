@@ -956,7 +956,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
 
   /** Tools the host's sources offer this conversation, resolved from the stored conversation. */
   const conversationToolsOf = async (
-    conversation: HarnessConversationDocument
+    conversation: HarnessConversationDocument,
+    turnTaskId: string | undefined
   ): Promise<AnyHarnessToolDefinition[]> => {
     const sources = context.conversationTools ?? [];
     if (sources.length === 0) {
@@ -967,6 +968,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       historyId: conversation.historyId ? String(conversation.historyId) : undefined,
       modelId: conversation.agent?.model?.modelId,
       surface: conversation.surface,
+      ...(turnTaskId ? {turnTaskId} : {}),
       userId: conversation.userId ? String(conversation.userId) : undefined,
     };
     return (await Promise.all(sources.map((source) => source(scope)))).flat();
@@ -1119,9 +1121,17 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       if (enabled && agent) {
         const conversation = await loadConversation(models, conversationId);
         extensions = conversationExtensions(conversation);
-        tool = resolveTools(agent, extensions, await conversationToolsOf(conversation)).get(
-          toolName
-        );
+        // A tool call task is owned by its turn, so the call resolves the tools its turn saw.
+        const owner = await models.task.findById(rt.taskId).select({ownership: 1}).lean();
+        const turnTaskId =
+          owner?.ownership?.kind === "task" && owner.ownership.id
+            ? String(owner.ownership.id)
+            : undefined;
+        tool = resolveTools(
+          agent,
+          extensions,
+          await conversationToolsOf(conversation, turnTaskId)
+        ).get(toolName);
       }
     } catch (error: unknown) {
       await fail(errorMessage(error));
@@ -1347,7 +1357,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       .find({conversationId, "parts.type": "system-prompt"})
       .sort({seq: -1})
       .limit(1);
-    const dynamicTools = await conversationToolsOf(conversation);
+    const dynamicTools = await conversationToolsOf(conversation, rt.taskId);
     const resolvedTools = resolveTools(agent, extensions, dynamicTools);
     const tools = buildToolSet(resolvedTools, [
       ...conversation.agent.tools,
@@ -1716,7 +1726,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     let available: Map<string, AnyHarnessToolDefinition> | undefined;
     let dynamicNames = new Set<string>();
     try {
-      const dynamicTools = await conversationToolsOf(conversation);
+      const dynamicTools = await conversationToolsOf(conversation, rt.taskId);
       available = resolveTools(agent, conversationExtensions(conversation), dynamicTools);
       dynamicNames = new Set(dynamicTools.map((dynamic) => dynamic.name));
     } catch {

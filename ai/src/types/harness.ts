@@ -718,6 +718,12 @@ export interface HarnessConversationToolScope {
   modelId?: string;
   /** The chat surface the conversation's turns run on; compact trims the ask tools. */
   surface?: "compact" | "full";
+  /**
+   * The turn the tools are resolved for, when a turn resolves them. A tool that depends on what
+   * the turn's own request brought (its per-request key) reads it, so a request queued behind the
+   * turn never changes the running turn's tools.
+   */
+  turnTaskId?: string;
   userId?: string;
 }
 

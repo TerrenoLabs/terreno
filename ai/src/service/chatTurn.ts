@@ -123,6 +123,8 @@ interface ChatTurnBlocksEvent {
 
 interface ChatTurnStartedEvent {
   historyId: string;
+  /** The `x-request-id` of the send that started this turn, so a client can tell its own turn. */
+  requestId?: string;
   started: true;
   streamId: string;
 }
@@ -2277,7 +2279,13 @@ const runRegisteredTurn = async ({
       pausedPromptIndex = earlyRows + 1;
     }
     record.rows = [];
-    sink.emit({historyId: history._id.toString(), started: true, streamId});
+    const sentRequestId = req.header("x-request-id");
+    sink.emit({
+      historyId: history._id.toString(),
+      ...(sentRequestId ? {requestId: sentRequestId} : {}),
+      started: true,
+      streamId,
+    });
     persistTimer = setInterval(() => {
       // A slow database must not pile up ticks: skip this one while the last is still running.
       if (isTickInFlight) {

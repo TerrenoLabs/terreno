@@ -594,4 +594,27 @@ describe("per-request API keys on the durable engine", () => {
     expect(frames.at(-1)?.data.done).toBe(true);
     expect(seenKeys).toEqual([KEY_ONE]);
   });
+
+  it("echoes the send's x-request-id on its {started} frame, also on a repeat", async () => {
+    const model = createScriptedModel({steps: [textStep("Hi."), textStep("Again.")]});
+    const process = await openProcess({model, ownerId: "echo-request-id"});
+    const agent = await authAsUser(buildApp({harness: process.harness, model}), "notAdmin");
+
+    const first = await read(
+      agent.post("/gpt/prompt").set("x-request-id", "send-echo").send({prompt: "hi"})
+    );
+    const historyId = historyIdOf(first);
+    const repeat = await read(
+      agent.post("/gpt/prompt").set("x-request-id", "send-echo").send({historyId, prompt: "hi"})
+    );
+    const unnamed = await read(agent.post("/gpt/prompt").send({historyId, prompt: "again"}));
+
+    const startedOf = (frames: Frame[]) =>
+      frames.find((frame) => frame.data.started === true)?.data;
+    expect(startedOf(first)?.requestId).toBe("send-echo");
+    expect(startedOf(repeat)?.requestId).toBe("send-echo");
+    expect(startedOf(repeat)?.streamId).toBe(startedOf(first)?.streamId);
+    expect(startedOf(unnamed)).toBeDefined();
+    expect(startedOf(unnamed)?.requestId).toBeUndefined();
+  });
 });

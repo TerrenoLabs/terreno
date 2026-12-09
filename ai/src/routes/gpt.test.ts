@@ -1789,6 +1789,38 @@ describe("/gpt/prompt asks", () => {
         expect(history.prompts[1].streamId).toBe("send-1");
       });
 
+      it("echoes the send's x-request-id on its {started} frame", async () => {
+        const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const historyId = mint();
+        const startedOf = async (headers: Record<string, string>, prompt: string) => {
+          const res = await agent
+            .post("/gpt/prompt")
+            .set(headers)
+            .send({historyId, prompt})
+            .buffer(true)
+            .parse((stream, callback) => {
+              let body = "";
+              stream.on("data", (chunk: Buffer) => {
+                body += chunk.toString();
+              });
+              stream.on("end", () => callback(null, body));
+            });
+          return String(res.body)
+            .split("\n\n")
+            .filter((chunk) => chunk.startsWith("data: "))
+            .map((chunk) => JSON.parse(chunk.slice("data: ".length)) as Record<string, unknown>)
+            .find((event) => event.started === true);
+        };
+
+        const sent = await startedOf({"x-request-id": "send-echo"}, "Hi");
+        const unnamed = await startedOf({}, "Again");
+
+        expect(sent?.requestId).toBe("send-echo");
+        expect(unnamed).toBeDefined();
+        expect(unnamed && "requestId" in unnamed).toBe(false);
+      });
+
       it("follows a repeated x-request-id that arrives while the first send still runs", async () => {
         const release = deferred();
         const arrived = deferred();

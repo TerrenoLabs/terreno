@@ -474,7 +474,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 
 | Event | Shape | When |
 |-------|-------|------|
-| `{started}` | `{started: true, historyId, streamId}` | Sent when the model produces its first part and the reply row is saved. A reload can resume this `streamId`. It comes before text from that part. A model that fails before any part sends no `{started}`. The demo reply does not send it. |
+| `{started}` | `{started: true, historyId, streamId, requestId?}` | Sent when the model produces its first part and the reply row is saved. A reload can resume this `streamId`. `requestId` echoes the send's `x-request-id` (on both engines, and on a durable-engine repeat of that send), so a client confirms a send only on its own turn's `{started}`; a send without the header gets none. It comes before text from that part. A model that fails before any part sends no `{started}`. The demo reply does not send it. |
 | `{askResolved}` | `{askResolved: {toolCallId, action}}` | The turn answered the pending ask, or cancelled it because a new `prompt` arrived. Asks only. |
 | `{text}` | `{text: string}` | A step's text, sent when the step ends. Text from a step that calls a tool is dropped, unless that text parses as a block document and the turn has no other text. A trailing JSON `"action"` blob is stripped. With `uiBlocks` on, this is the final document: sent once, after id-fill, repair, and sanitizing, and before `{ask}`. |
 | `{toolCall}` | `{toolCall: {toolCallId, toolName, args}}` | The model called a host tool (route, request, or MCP). Never sent for ask tools. |

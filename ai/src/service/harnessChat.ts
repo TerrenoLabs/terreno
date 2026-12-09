@@ -1249,7 +1249,12 @@ export const runHarnessChatTurn = async ({
     .limit(1)
     .lean();
   sink.emit(
-    {historyId: historyIdText, started: true, streamId: turnTaskId},
+    {
+      historyId: historyIdText,
+      ...(sentRequestId ? {requestId: sentRequestId} : {}),
+      started: true,
+      streamId: turnTaskId,
+    },
     startedEvent ? {id: startedEvent.seq} : undefined
   );
   const tracker = isView

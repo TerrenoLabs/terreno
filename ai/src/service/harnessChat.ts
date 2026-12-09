@@ -16,8 +16,10 @@ import type {HarnessConversationHandle} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessTask} from "../harness/models/harnessTask";
 import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
 import {GptHistory} from "../models/gptHistory";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
 import type {GptRouteOptions, UiBlocksOptions} from "../types";
 import {
   GPT_CHAT_AGENT_NAME,
@@ -625,6 +627,24 @@ const setupTurn = async ({
   };
 };
 
+/** The sensitive flag and session a turn's trace carries, which its follow-up calls keep. */
+interface TurnTracePolicy {
+  sensitive?: boolean;
+  sessionId?: string;
+}
+
+/** Reads the turn's trace policy from the `ObsTrace` its task writes under. */
+const turnTracePolicyOf = async (turnTaskId: string): Promise<TurnTracePolicy> => {
+  const task = await registerHarnessTask().findById(turnTaskId).select({traceId: 1}).lean();
+  const trace = task?.traceId
+    ? await registerObsTrace().findById(task.traceId).select({sensitive: 1, sessionId: 1}).lean()
+    : null;
+  return {
+    ...(trace?.sensitive ? {sensitive: true} : {}),
+    ...(trace?.sessionId ? {sessionId: trace.sessionId} : {}),
+  };
+};
+
 interface FinalizedReply {
   /** The `{blocks}` report, when uiBlocks is on and the reply is not empty. */
   blocks?: {errors: BlockError[]; ok: boolean; warnings: BlockError[]};
@@ -639,11 +659,14 @@ const finalizeReply = async ({
   aiService,
   callbackNames,
   reply,
+  traceOf,
   uiBlocks,
 }: {
   aiService: AIService | undefined;
   callbackNames: BlockCallbackNames;
   reply: string;
+  /** The turn's trace policy, read only when a repair runs. */
+  traceOf: () => Promise<TurnTracePolicy>;
   uiBlocks: UiBlocksOptions | undefined;
 }): Promise<FinalizedReply> => {
   // The legacy engine stores the reply without its surrounding whitespace.
@@ -656,7 +679,12 @@ const finalizeReply = async ({
   let shown = fillMissingActionIds(document) ?? document;
   let check = checkBlockDocument(shown, callbackNames, allowHtml, imageHosts);
   if (!check.ok && uiBlocks.repair === true && aiService) {
-    const next = await repairBlockDocument({aiService, errors: check.errors, text: shown});
+    const next = await repairBlockDocument({
+      aiService,
+      errors: check.errors,
+      observability: await traceOf(),
+      text: shown,
+    });
     if (next !== undefined) {
       shown = next;
       check = checkBlockDocument(shown, callbackNames, allowHtml, imageHosts);
@@ -820,6 +848,7 @@ export const createChatTurnFinalizer =
       aiService,
       callbackNames: blockCallbackNames(uiBlocks),
       reply,
+      traceOf: () => turnTracePolicyOf(turnId),
       uiBlocks,
     });
     await storeReplyText({

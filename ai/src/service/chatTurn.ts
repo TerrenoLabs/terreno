@@ -1551,19 +1551,28 @@ export const storedBlockText = (text: string, errors: BlockError[]): string => {
   return `${text}\n\nBlock validation errors:\n${lines.join("\n")}`;
 };
 
+/**
+ * Asks the model to fix an invalid block document once. The repair sends the chat's reply, so it
+ * runs under the chat's trace policy: `observability` carries the turn's sensitive flag and
+ * session, and the repair's own trace is marked the same.
+ */
 export const repairBlockDocument = async ({
   aiService,
   errors,
+  observability,
   text,
 }: {
   aiService: AIService;
   errors: BlockError[];
+  observability?: {sensitive?: boolean; sessionId?: string};
   text: string;
 }): Promise<string | undefined> => {
   try {
     const errorLines = errors.map((error) => `- ${error.path} ${error.code} ${error.message}`);
     const repaired = await aiService.generateText({
       prompt: `Document:\n${text}\n\nErrors:\n${errorLines.join("\n")}`,
+      ...(observability?.sensitive ? {sensitive: true} : {}),
+      ...(observability?.sessionId ? {sessionId: observability.sessionId} : {}),
       systemPrompt: UI_BLOCKS_REPAIR_SYSTEM_PROMPT,
     });
     const trimmed = repaired.trim();
@@ -2601,6 +2610,7 @@ const runRegisteredTurn = async ({
       const next = await repairBlockDocument({
         aiService,
         errors: blocksCheck.errors,
+        observability: {sensitive: observability.sensitive, sessionId: observability.sessionId},
         text: fullResponse,
       });
       if (next !== undefined) {

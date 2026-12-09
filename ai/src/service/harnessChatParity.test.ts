@@ -552,6 +552,40 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
         legacy.model.doGenerate.mock.calls.length
       );
     });
+
+    it("repairs a sensitive chat's document on a sensitive trace with the chat's session, on both engines", async () => {
+      const repairing = (model: ScriptedModel): void => {
+        model.doGenerate.mockImplementation(async (options: unknown) => {
+          const text = JSON.stringify(options).includes("UNKNOWN_HOST_ACTION")
+            ? VALID_BLOCKS
+            : "Workspace setup";
+          return {
+            content: [{text, type: "text" as const}],
+            finishReason: "stop" as const,
+            usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+          };
+        });
+      };
+      const {harness, legacy} = await engines({
+        options: {uiBlocks: {hostActions: {approve: {}}, repair: true}},
+        steps: () => [textStep(UNKNOWN_CALLBACK)],
+      });
+      repairing(legacy.model);
+      repairing(harness.model);
+      const body = {prompt: "Export", sensitive: true, sessionId: "session-repair"};
+
+      await post(legacy.agent, body);
+      await post(harness.agent, body);
+
+      const repairTraces = (
+        await registerObsTrace().find({}).lean<Array<Record<string, unknown>>>()
+      ).filter((trace) => JSON.stringify(trace.input ?? "").includes("UNKNOWN_HOST_ACTION"));
+      expect(repairTraces).toHaveLength(2);
+      for (const trace of repairTraces) {
+        expect(trace.sensitive).toBe(true);
+        expect(trace.sessionId).toBe("session-repair");
+      }
+    });
   });
 
   describe("prompt registry, sessions and sensitive", () => {

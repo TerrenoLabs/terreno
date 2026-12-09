@@ -809,6 +809,30 @@ describe("partial-mode update and delete", () => {
       ]);
     });
 
+    it("hands each item's postUpdate the request its preUpdate wrote to", async () => {
+      const seen: string[] = [];
+      mountFood({
+        postUpdate: (_doc: Food, _body: Partial<Food>, req: express.Request) => {
+          seen.push(`${(req as unknown as {marker?: string}).marker}`);
+        },
+        preUpdate: (body: Partial<Food>, req: express.Request) => {
+          (req as unknown as {marker?: string}).marker = `pre-${body.calories}`;
+          return body as Food;
+        },
+      } as Partial<RouterOptions>);
+      const agent = await authAsUser(app, "notAdmin");
+      const owner = await userId("notAdmin@example.com");
+      const a = await makeFood({calories: 1, name: "bulk-a", ownerId: owner} as never);
+      const b = await makeFood({calories: 2, name: "bulk-b", ownerId: owner} as never);
+
+      await bulk(agent, "/food", [
+        {body: {calories: 10}, id: a.id, method: "update"},
+        {body: {calories: 20}, id: b.id, method: "update"},
+      ]);
+
+      expect(seen).toEqual(["pre-10", "pre-20"]);
+    });
+
     it("returns the same data a PATCH /food/:id returns for the same body", async () => {
       mountFood();
       const agent = await authAsUser(app, "notAdmin");
@@ -1035,6 +1059,29 @@ describe("partial-mode update and delete", () => {
       expect(await BulkSoftModel.countDocuments({deleted: true})).toBe(2);
       expect(preCalls).toEqual(["bulk-a", "bulk-b"]);
       expect(postCalls).toEqual(["bulk-a", "bulk-b"]);
+    });
+
+    it("hands each item's postDelete the request its preDelete wrote to", async () => {
+      const seen: string[] = [];
+      mountRouter("/soft", BulkSoftModel as never, {
+        postDelete: (req: express.Request) => {
+          seen.push(`${(req as unknown as {marker?: string}).marker}`);
+        },
+        preDelete: (doc: BulkSoft, req: express.Request) => {
+          (req as unknown as {marker?: string}).marker = `pre-${doc.name}`;
+          return doc;
+        },
+      });
+      const agent = await authAsUser(app, "notAdmin");
+      const a = await BulkSoftModel.create({name: "bulk-a"});
+      const b = await BulkSoftModel.create({name: "bulk-b"});
+
+      await bulk(agent, "/soft", [
+        {id: a.id, method: "delete"},
+        {id: b.id, method: "delete"},
+      ]);
+
+      expect(seen).toEqual(["pre-bulk-a", "pre-bulk-b"]);
     });
 
     it("reports an already soft-deleted doc as the 404 DELETE /:id returns, without rerunning postDelete", async () => {

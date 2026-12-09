@@ -846,7 +846,7 @@ const applyClaimedMutationInContext = async ({
             doc: result.doc,
             options: executorOptions,
             prevDoc,
-            request: executorRequest,
+            request: result.request ?? executorRequest,
           });
       } catch (updateError: unknown) {
         // M4 (lease takeover only): a conflict whose serverSeq is EXACTLY
@@ -887,7 +887,11 @@ const applyClaimedMutationInContext = async ({
       });
       doc = result.doc;
       postHook = (): Promise<void> =>
-        runPostDelete({doc: result.doc, options: executorOptions, request: executorRequest});
+        runPostDelete({
+          doc: result.doc,
+          options: executorOptions,
+          request: result.request ?? executorRequest,
+        });
     }
 
     const resultId = String(doc._id);

@@ -405,7 +405,7 @@ const writeUpdateItem = async <T>(
         doc,
         options: ctx.options,
         prevDoc: prevDoc as T,
-        request: itemReq,
+        request: result.request ?? itemReq,
       });
     } catch (error: unknown) {
       return hookErrorResult(
@@ -448,7 +448,7 @@ const writeDeleteItem = async <T>(
 ): Promise<ItemWrite> => {
   const {id} = operation;
   const itemReq = buildItemRequest(ctx.req, {}, id);
-  const {doc, prevDoc} = await ctx.deps.executeDelete<T>({
+  const deleted = await ctx.deps.executeDelete<T>({
     id,
     model: ctx.model,
     options: ctx.options,
@@ -456,6 +456,7 @@ const writeDeleteItem = async <T>(
     skipPostHooks: true,
     user: ctx.req.user,
   });
+  const {doc, prevDoc} = deleted;
   if (!prevDoc) {
     // executeDelete treats an already soft-deleted doc as an idempotent success for the sync
     // channel (and then returns no prevDoc). DELETE /:id answers 404 there, so bulk does too:
@@ -464,7 +465,11 @@ const writeDeleteItem = async <T>(
   }
   const finish = async (): Promise<BulkItemResult> => {
     try {
-      await ctx.deps.runPostDelete({doc, options: ctx.options, request: itemReq});
+      await ctx.deps.runPostDelete({
+        doc,
+        options: ctx.options,
+        request: deleted.request ?? itemReq,
+      });
     } catch (error: unknown) {
       return hookErrorResult(
         error,

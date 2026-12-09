@@ -420,6 +420,24 @@ describe("executeUpdate", () => {
     expect(saved?.name).toBe("changed");
   });
 
+  it("returns the request its preUpdate saw so a deferred postUpdate reads the same object", async () => {
+    const doc = await createDoc();
+    const options = baseOptions();
+    options.preUpdate = (body, req) => {
+      (req as unknown as {marker?: string}).marker = "from-preUpdate";
+      return body as ExecStuff;
+    };
+    const result = await executeUpdate<ExecStuff>({
+      body: {name: "changed"},
+      id: doc._id.toString(),
+      model: ExecStuffModel,
+      options,
+      skipPostHooks: true,
+      user: owner,
+    });
+    expect((result.request as unknown as {marker?: string}).marker).toBe("from-preUpdate");
+  });
+
   it("denies at the method level when update permissions are empty", async () => {
     const doc = await createDoc();
     const options = baseOptions();
@@ -859,6 +877,23 @@ describe("executeDelete", () => {
     expect((deleted as ExecStuff).deleted).toBe(true);
     const tombstones = await ExecStuffModel.find({_id: doc._id, deleted: true});
     expect(tombstones).toHaveLength(1);
+  });
+
+  it("returns the request its preDelete saw so a deferred postDelete reads the same object", async () => {
+    const doc = await createDoc();
+    const options = baseOptions();
+    options.preDelete = (obj, req) => {
+      (req as unknown as {marker?: string}).marker = "from-preDelete";
+      return obj;
+    };
+    const result = await executeDelete<ExecStuff>({
+      id: doc._id.toString(),
+      model: ExecStuffModel,
+      options,
+      skipPostHooks: true,
+      user: owner,
+    });
+    expect((result.request as unknown as {marker?: string}).marker).toBe("from-preDelete");
   });
 
   it("returns prevDoc with deleted not true when skipPostHooks is true", async () => {

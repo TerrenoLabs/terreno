@@ -601,6 +601,55 @@ describe("applySyncMutation", () => {
       expect(row?.status).toBe("applied");
     });
 
+    it("hands a deferred postUpdate and postDelete the request its pre-hook wrote to", async () => {
+      const doc = await MutStuffModel.create({name: "before", ownerId: owner.id});
+      const seen: string[] = [];
+      registerMutStuff({
+        options: {
+          ...ownerOptions,
+          postDelete: (req) => {
+            seen.push(`delete:${(req as unknown as {marker?: string}).marker}`);
+          },
+          postUpdate: (_value, _body, req) => {
+            seen.push(`update:${(req as unknown as {marker?: string}).marker}`);
+          },
+          preDelete: (value, req) => {
+            (req as unknown as {marker?: string}).marker = "from-preDelete";
+            return value;
+          },
+          preUpdate: (value, req) => {
+            (req as unknown as {marker?: string}).marker = "from-preUpdate";
+            return value as MutStuff;
+          },
+        },
+      });
+      expectAck(
+        await applySyncMutation({
+          mutation: {
+            baseVersion: 1,
+            collection: "mutStuff",
+            data: {name: "after"},
+            id: doc._id.toString(),
+            mutationId: "m-prehook-state-update",
+            operation: "update",
+          },
+          user: owner,
+        })
+      );
+      expectAck(
+        await applySyncMutation({
+          mutation: {
+            collection: "mutStuff",
+            id: doc._id.toString(),
+            mutationId: "m-prehook-state-delete",
+            operation: "delete",
+          },
+          user: owner,
+        })
+      );
+      expect(seen).toEqual(["update:from-preUpdate", "delete:from-preDelete"]);
+    });
+
     it("no warning field when the post-hook succeeds", async () => {
       let called = false;
       registerMutStuff({

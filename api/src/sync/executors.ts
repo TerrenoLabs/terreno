@@ -64,6 +64,12 @@ export interface ExecutorResult<T> {
    * `postUpdate` later via `runPostUpdate` and for audit `before` snapshots.
    */
   prevDoc?: T;
+  /**
+   * The request object the `pre*` hooks saw (the per-id copy over sync). Pass it to
+   * `runPostUpdate` / `runPostDelete` so state a `pre*` hook stored on `req` reaches the
+   * deferred `post*` hook.
+   */
+  request?: express.Request;
 }
 
 /**
@@ -786,7 +792,7 @@ export const executeUpdate = async <T>({
     }
   }
 
-  return {cleanedBody: cleanedBody as Partial<T>, doc, prevDoc: prevDoc as T};
+  return {cleanedBody: cleanedBody as Partial<T>, doc, prevDoc: prevDoc as T, request};
 };
 
 /** C5 (FIX 6): run `postUpdate` outside the write/ledger-finalize window — see `runPostCreate`. */
@@ -884,7 +890,7 @@ export const executeDelete = async <T>({
             title: `Access to GET on ${model.modelName}:${id} denied for ${user?.id}`,
           });
         }
-        return {doc: resolved};
+        return {doc: resolved, request};
       }
       throw error;
     }
@@ -971,7 +977,7 @@ export const executeDelete = async <T>({
     }
   }
 
-  return prevDoc ? {doc, prevDoc} : {doc};
+  return prevDoc ? {doc, prevDoc, request} : {doc, request};
 };
 
 /** C5 (FIX 6): run `postDelete` outside the write/ledger-finalize window — see `runPostCreate`. */

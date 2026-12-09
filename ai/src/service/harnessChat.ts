@@ -982,7 +982,11 @@ const resumePendingCall = async ({
         toolCallId: pending.toolCallId,
       },
     });
-    await clearPendingAsk({historyId, toolCallId: askIdOf(pending)});
+    await clearPendingAsk({
+      historyId,
+      rowStatus: response.action === "cancel" ? "cancelled" : "answered",
+      toolCallId: askIdOf(pending),
+    });
     const denied = result as {approved?: boolean; reason?: string};
     return {
       frames: [
@@ -1018,7 +1022,7 @@ const resumePendingCall = async ({
         toolCallId: pending.toolCallId,
       },
     });
-    await clearPendingAsk({historyId, toolCallId: askIdOf(pending)});
+    await clearPendingAsk({historyId, rowStatus: "cancelled", toolCallId: askIdOf(pending)});
     return {
       frames: [{askResolved: {action: "cancel", toolCallId: askIdOf(pending)}}],
       turn,

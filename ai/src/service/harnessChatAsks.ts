@@ -142,17 +142,35 @@ export const writePendingAsk = async ({
 export const askIdOf = (pending: HarnessPendingToolCall): string =>
   pending.askId ?? pending.toolCallId;
 
-/** Clears the pending ask once it is answered or cancelled. */
+/**
+ * Clears the pending ask once it is answered or cancelled. With `rowStatus`, the ask's display row
+ * is settled too: the projection settles the rows of asks the harness made, but not a row the
+ * legacy engine wrote for an ask a migrated conversation answers (an approval, by its approval id).
+ */
 export const clearPendingAsk = async ({
   historyId,
+  rowStatus,
   toolCallId,
 }: {
   historyId: mongoose.Types.ObjectId;
+  rowStatus?: "answered" | "cancelled";
   toolCallId: string;
 }): Promise<void> => {
   await GptHistory.updateOne(
     {_id: historyId, "pendingAsk.toolCallId": toolCallId},
     {$unset: {pendingAsk: 1}}
+  );
+  if (!rowStatus) {
+    return;
+  }
+  await GptHistory.updateOne(
+    {_id: historyId},
+    {$set: {"prompts.$[row].ask.status": rowStatus}},
+    {
+      arrayFilters: [
+        {"row.ask.status": "pending", "row.toolCallId": toolCallId, "row.type": "tool-call"},
+      ],
+    }
   );
 };
 

@@ -769,7 +769,11 @@ describe("GptHistory to harness migration", () => {
         expect(status).toBe(200);
         expect(execute).toHaveBeenCalledTimes(1);
         expect(execute.mock.calls[0]?.[0]).toEqual(DELETE_CALL.input);
-        expect((await GptHistory.findById(historyId))?.pendingAsk?.toolCallId).toBeUndefined();
+        const answered = await GptHistory.findById(historyId);
+        expect(answered?.pendingAsk?.toolCallId).toBeUndefined();
+        // The approval's display row is settled too, so no client shows it as waiting.
+        const askRows = (answered?.prompts ?? []).filter((row) => row.ask);
+        expect(askRows.map((row) => row.ask?.status)).toEqual(["answered"]);
       });
 
       it("is answered on the legacy engine after a rollback", async () => {

@@ -1,4 +1,4 @@
-import {ASK_KINDS} from "@terreno/blocks";
+import {ASK_CANCEL_REASONS, ASK_KINDS} from "@terreno/blocks";
 import type mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
@@ -305,22 +305,50 @@ export const projectGptHistory: HarnessCommitWriter = async ({
   const answeredIds = messages.flatMap((message) =>
     message.parts.flatMap((part) => (part.type === "tool-result" ? [part.toolCallId] : []))
   );
-  if (answeredIds.length > 0) {
+  if (answeredIds.length === 0) {
+    return;
+  }
+  // A legacy approval ask carried over by migration is known by its approval id; its paused
+  // messages name the host call the harness answers. Its display row is settled with it.
+  const [migratedApproval] = await GptHistory.find({
+    _id: history._id,
+    "pendingAsk.origin": "approval",
+    "pendingAsk.responseMessages.content.toolCallId": {$in: answeredIds},
+  })
+    .select({"pendingAsk.toolCallId": 1})
+    .limit(1)
+    .session(session)
+    .lean();
+  const approvalAskId = migratedApproval?.pendingAsk?.toolCallId;
+  if (approvalAskId) {
+    const result = messages
+      .flatMap((message) => message.parts)
+      .find((part) => part.type === "tool-result" && answeredIds.includes(part.toolCallId));
+    const output = (result?.type === "tool-result" ? result.output : undefined) as
+      | {reason?: string}
+      | undefined;
     await GptHistory.updateOne(
+      {_id: history._id},
       {
-        _id: history._id,
-        // A legacy approval ask carried over by migration is known by its approval id; its paused
-        // messages name the host call the harness answers.
-        $or: [
-          {"pendingAsk.toolCallId": {$in: answeredIds}},
-          {
-            "pendingAsk.origin": "approval",
-            "pendingAsk.responseMessages.content.toolCallId": {$in: answeredIds},
-          },
-        ],
+        $set: {
+          "prompts.$[row].ask.status":
+            output?.reason === ASK_CANCEL_REASONS.userSentMessage ? "cancelled" : "answered",
+        },
       },
-      {$unset: {pendingAsk: 1}},
-      {session}
+      {
+        arrayFilters: [
+          {"row.ask.status": "pending", "row.toolCallId": approvalAskId, "row.type": "tool-call"},
+        ],
+        session,
+      }
     );
   }
+  await GptHistory.updateOne(
+    {
+      _id: history._id,
+      "pendingAsk.toolCallId": {$in: [...answeredIds, ...(approvalAskId ? [approvalAskId] : [])]},
+    },
+    {$unset: {pendingAsk: 1}},
+    {session}
+  );
 };

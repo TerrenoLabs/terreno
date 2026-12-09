@@ -28,6 +28,7 @@ import {addGptRoutes} from "../routes/gpt";
 import {addGptHistoryRoutes} from "../routes/gptHistories";
 import {AIService} from "../service/aiService";
 import {projectGptHistory} from "../service/gptProjection";
+import {CHAT_VIEW_HEADER} from "../service/gptViewState";
 import {
   conversationOf,
   createScriptedModel,
@@ -695,6 +696,50 @@ describe("GptHistory to harness migration", () => {
       expect(seen).toContain(PLAN_ASK_ROW.toolCallId);
       expect(seen).toContain("team");
       expect((await GptHistory.findById(historyId))?.pendingAsk?.toolCallId).toBeUndefined();
+    });
+
+    it("a first view of a bulk-migrated history shows its ask as pending", async () => {
+      const historyId = await createPausedHistory();
+      await migrateGptHistoriesToHarness({db: mongoose.connection.db as never, dryRun: false});
+      const model = createScriptedModel({steps: []});
+      const harness = await openHarness(model);
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+
+      const opened = async (
+        headers: Record<string, string>
+      ): Promise<Array<Record<string, unknown>>> => {
+        const res = await agent
+          .get(`/gpt/histories/${historyId}/stream`)
+          .set(headers)
+          .buffer(true)
+          .parse(((stream: NodeJS.ReadableStream, done: (error: null, body: string) => void) => {
+            let body = "";
+            stream.on("data", (chunk: Buffer) => {
+              body += chunk.toString();
+            });
+            stream.on("end", () => done(null, body));
+          }) as never);
+        return (res.body as string)
+          .split("\n\n")
+          .map((block) => block.split("\n").find((line) => line.startsWith("data: ")))
+          .filter((line): line is string => line !== undefined)
+          .map((line) => JSON.parse(line.slice("data: ".length)) as Record<string, unknown>);
+      };
+      const viewed = await opened({[CHAT_VIEW_HEADER]: "1"});
+      const plainStream = await opened({});
+
+      const view = viewed.find((event) => "view" in event)?.view as {
+        pendingAsk?: {toolCallId: string};
+        status: string;
+      };
+      expect(view.status).toBe("idle");
+      expect(view.pendingAsk).toEqual({toolCallId: PLAN_ASK_ROW.toolCallId});
+      for (const events of [viewed, plainStream]) {
+        expect(events.at(-1)).toMatchObject({
+          done: true,
+          pendingAsk: {toolCallId: PLAN_ASK_ROW.toolCallId},
+        });
+      }
     });
 
     it("an on-demand migration answers the pending ask it finds", async () => {

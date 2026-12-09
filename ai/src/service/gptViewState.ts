@@ -149,10 +149,16 @@ const loadViewMessages = async ({
 }: {
   fileStorageService?: GptRouteOptions["fileStorageService"];
   historyId: mongoose.Types.ObjectId;
-}): Promise<GptHistoryPrompt[]> => {
-  const history = await GptHistory.findById(historyId).select({prompts: 1, userId: 1}).lean();
+}): Promise<{messages: GptHistoryPrompt[]; pendingAsk?: {toolCallId: string}}> => {
+  const history = await GptHistory.findById(historyId)
+    .select({"pendingAsk.toolCallId": 1, prompts: 1, userId: 1})
+    .lean();
   const prompts = (history?.prompts ?? []) as GptHistoryPrompt[];
-  return resolveStoredAttachmentUrls(prompts, history?.userId, fileStorageService);
+  const toolCallId = history?.pendingAsk?.toolCallId;
+  return {
+    messages: await resolveStoredAttachmentUrls(prompts, history?.userId, fileStorageService),
+    ...(toolCallId ? {pendingAsk: {toolCallId}} : {}),
+  };
 };
 
 /** How many submissions wait behind the running turn. */
@@ -196,12 +202,15 @@ export const createViewTracker = ({
 }): ViewTracker => {
   let view = createGptChatView(String(historyId));
   const refresh = async (): Promise<void> => {
-    const [messages, queued] = await Promise.all([
+    const [{messages, pendingAsk}, queued] = await Promise.all([
       loadViewMessages({fileStorageService, historyId}),
       loadQueuedCount(conversationId),
     ]);
     view = reduceGptChatView(view, {messages, type: "messages"});
     view = reduceGptChatView(view, {queued, type: "queued"});
+    // The ask the chat waits on is stored on the history (a migrated chat's too), so even a
+    // first view with no turn to replay shows it as pending.
+    view = reduceGptChatView(view, {pendingAsk, type: "pendingAsk"});
   };
   return {
     apply: (frame) => {

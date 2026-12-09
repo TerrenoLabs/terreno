@@ -222,7 +222,16 @@ export const streamHarnessResume = async ({
     }
     if (!turnTaskId) {
       await tracker?.send();
-      writeFrame(res, {done: true, historyId: historyIdText});
+      // A chat with no turn (an untouched migrated chat) can still wait on an ask.
+      const waiting = await GptHistory.findById(historyId)
+        .select({"pendingAsk.toolCallId": 1})
+        .lean();
+      const pendingToolCallId = waiting?.pendingAsk?.toolCallId;
+      writeFrame(res, {
+        done: true,
+        historyId: historyIdText,
+        ...(pendingToolCallId ? {pendingAsk: {toolCallId: pendingToolCallId}} : {}),
+      });
       res.end();
       return;
     }

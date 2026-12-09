@@ -1525,7 +1525,8 @@ model streamed before the stop, even text still inside the `deltaFlushInterval` 
 ends when the runner's lease expires (plus one second) if the runner died and never seals.
 `harness.addAnswerRestoreWriter(writer)` runs `writer({conversationId, pending, session,
 turnTaskId})` inside the commit of a turn that failed before any output (no assistant message,
-no streamed text) after a plain answer to a `client` call (a `send`/answer with no new user
+no streamed text): a failed model call, a missing per-request key, a context overflow, or a phase
+that threw (the runner's failure commit runs the same restore). It applies after a plain answer to a `client` call (a `send`/answer with no new user
 message; never an approval). In that commit the harness puts `pending` back as the
 conversation's `pendingToolCall` and soft-deletes the answer's tool-result message, so the same
 answer can be sent again; the writer undoes what the host projected from the answer. The turn

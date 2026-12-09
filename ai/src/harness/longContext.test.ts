@@ -223,6 +223,26 @@ describe("token budget and automatic compaction", () => {
     expect(prompt).not.toContain("MSG-40 ");
   });
 
+  it("writes no sealed marker when the request phase waits on a compaction", async () => {
+    // A seal tells an abort that everything the request streamed is written; a phase that only
+    // suspended streamed nothing, and a marker left by it would end a later abort's wait early.
+    const {conversation, harness} = await setup({agent: agentWith(windowOptions)});
+    await seedMessages({charsEach: 2000, conversationId: conversation.id, count: 40});
+
+    const turn = await conversation.submit({content: "NEWQUESTION", requestId: "r1"});
+    const done = await harness.waitForTask(turn._id, {timeout: {seconds: 30}});
+
+    expect(done.status).toBe("completed");
+    expect(await compactionTasks()).toHaveLength(1);
+    expect(
+      await EventModel.countDocuments({
+        "payload.sealed": true,
+        "payload.turnTaskId": String(turn._id),
+        streamId: conversation.id,
+      })
+    ).toBe(0);
+  });
+
   it("stops the turn instead of sending a request compaction left over the window", async () => {
     // The turn's own message is not compactable, so a ~12,000-token prompt in a 2,000-token
     // window stays oversized after the (empty) compaction.

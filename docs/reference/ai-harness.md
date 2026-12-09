@@ -991,7 +991,9 @@ commit. So a request's deltas precede its `message.created`. Delta rows get
 is logged and dropped.
 When the turn is stopped (an abort, or a commit an abort fenced), the request writes what is
 buffered at once, takes no more text, and writes a `sealed` delta. The runner hears of the stop
-at once on its own instance and at its next lease heartbeat on another.
+at once on its own instance and at its next lease heartbeat on another. Only a stop seals: a
+request phase that suspends (it waits on a compaction) or fails for any other reason writes no
+`sealed` delta, so a later abort of the same turn waits for the seal of the request it stopped.
 
 The committed message is authoritative. A client concatenates `delta.text` per
 `(turnTaskId, step, requestKey)` and replaces it with the assistant `message.created` of

@@ -61,7 +61,12 @@ import {
   HARNESS_WHEN_BUSY,
 } from "../types/harness";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
-import {dropTurnAttachments, type HarnessCommitWrites, type HarnessModels} from "./commit";
+import {
+  dropTurnAttachments,
+  HarnessCommitConflictError,
+  type HarnessCommitWrites,
+  type HarnessModels,
+} from "./commit";
 import {
   type CompactionInput,
   type CompactionResult,
@@ -1832,17 +1837,19 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       void sealer.seal();
     };
     rt.signal.addEventListener("abort", onAbort, {once: true});
-    let hasThrown = false;
+    let isFenced = false;
     try {
       await requestPhase(task, rt, sealer);
     } catch (error: unknown) {
-      hasThrown = true;
+      isFenced = error instanceof HarnessCommitConflictError;
       throw error;
     } finally {
       rt.signal.removeEventListener("abort", onAbort);
-      // A phase stopped by an abort (or whose commit an abort fenced) seals, so the abort's wait
-      // ends as soon as its text is written.
-      if (rt.signal.aborted || hasThrown) {
+      // Only a phase stopped by an abort (or whose commit an abort fenced before this runner
+      // heard of it) seals, so the abort's wait ends as soon as its text is written. A phase that
+      // suspends (waiting on a compaction) or fails some other way did not stop a stream: a
+      // marker it left would end a later abort's wait before that request's text is written.
+      if (rt.signal.aborted || isFenced) {
         await sealer.seal();
       }
     }

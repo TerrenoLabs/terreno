@@ -105,7 +105,7 @@ import {
   runBeforeTool,
 } from "./extensions";
 import {loadContextHistory} from "./history";
-import {internalRuntime} from "./internalRuntime";
+import {internalRuntime, withFailureWrites} from "./internalRuntime";
 import {
   callModelWithFallback,
   HarnessModelCallError,
@@ -1050,6 +1050,12 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     }
   };
 
+  /** The release for a failed turn: frees the conversation, then restores an answered ask the turn left unused. */
+  const releaseFailedConversationIn: HarnessCommitWrites = async (writeContext) => {
+    await releaseConversationIn(writeContext);
+    await restoreAnsweredCall(writeContext);
+  };
+
   /** Ends the turn on a call that waits for the client, recording the call on the conversation. */
   const releaseWithPending =
     (pending: HarnessPendingToolCall): HarnessCommitWrites =>
@@ -1258,7 +1264,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     if (key.isMissing) {
       await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
         {terminal: {error: HARNESS_API_KEY_MISSING_ERROR, status: "failed"}},
-        releaseConversationIn
+        releaseFailedConversationIn
       );
       return;
     }
@@ -1328,7 +1334,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
                 status: "failed",
               },
             },
-            releaseConversationIn
+            releaseFailedConversationIn
           );
           return;
         }
@@ -2061,6 +2067,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     retry: {maxAttempts: 1},
     version: 1,
   });
+  // A phase that throws fails the turn in the runner's commit, which frees the conversation and
+  // puts back an answered call the turn left unused, like the turn's own failure commits.
+  withFailureWrites(turn, releaseFailedConversationIn);
 
   return {compact: compaction, tool, turn};
 };

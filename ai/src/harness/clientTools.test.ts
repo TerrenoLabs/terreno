@@ -209,6 +209,76 @@ describe("Client-side tools", () => {
     ]);
   });
 
+  describe("an answer whose turn fails before any output", () => {
+    const pauseOnPick = async (
+      model: ScriptedModel
+    ): Promise<{
+      conversation: Awaited<ReturnType<Harness["createConversation"]>>;
+      harness: Harness;
+    }> => {
+      const agent = agentWith([buildPickPlan()]);
+      const harness = await openHarness(model, agent);
+      const conversation = await harness.createConversation({
+        agent,
+        userId: new mongoose.Types.ObjectId(),
+      });
+      const first = await conversation.submit({content: "Set me up", requestId: "r1"});
+      await harness.waitForTask(first._id, {timeout: {seconds: 10}});
+      return {conversation, harness};
+    };
+
+    it("puts the call back when the turn's key is missing", async () => {
+      const model = createScriptedModel({steps: [toolCallStep(PICK_CALL), textStep("Done.")]});
+      const {conversation, harness} = await pauseOnPick(model);
+      await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
+
+      const answered = await conversation.answerClientTool({
+        requestId: "r2",
+        result: {plan: "team"},
+        toolCallId: "call_pick",
+      });
+      const done = await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+
+      expect(done.status).toBe("failed");
+      expect(done.outcome?.error).toBe("per-request-api-key-missing");
+      const stored = await ConversationModel.findById(conversation.id).lean();
+      expect(stored?.pendingToolCall?.toolCallId).toBe("call_pick");
+      expect(stored?.status).toBe("idle");
+    });
+
+    it("puts the call back when the turn throws before the model call", async () => {
+      const model = createScriptedModel({steps: [toolCallStep(PICK_CALL), textStep("Done.")]});
+      const {conversation, harness} = await pauseOnPick(model);
+      const state = {isBroken: true};
+      harness.addConversationTools(async () => {
+        if (state.isBroken) {
+          throw new Error("tool source down");
+        }
+        return [];
+      });
+
+      const answered = await conversation.answerClientTool({
+        requestId: "r2",
+        result: {plan: "team"},
+        toolCallId: "call_pick",
+      });
+      const done = await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+
+      expect(done.status).toBe("failed");
+      const stored = await ConversationModel.findById(conversation.id).lean();
+      expect(stored?.pendingToolCall?.toolCallId).toBe("call_pick");
+      state.isBroken = false;
+      const retried = await conversation.answerClientTool({
+        requestId: "r3",
+        result: {plan: "team"},
+        toolCallId: "call_pick",
+      });
+      expect((await harness.waitForTask(retried._id, {timeout: {seconds: 10}})).status).toBe(
+        "completed"
+      );
+    });
+  });
+
   it("rejects an answer for a tool call that is not pending", async () => {
     const model = createScriptedModel({steps: [toolCallStep(PICK_CALL), textStep("Done.")]});
     const agent = agentWith([buildPickPlan()]);

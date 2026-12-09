@@ -1039,6 +1039,17 @@ describe("/gpt/prompt per-request API key on the harness engine", () => {
     expect(kinds.indexOf("error")).toBeLessThan(kinds.indexOf("done"));
     expect(second.doStream).not.toHaveBeenCalled();
     expect(createModelFn).not.toHaveBeenCalled();
+    // The failed turn made no output, so the answered ask is pending again and the same answer
+    // is not refused with 409.
+    const stored = await GptHistory.findById(historyId).lean();
+    expect(stored?.pendingAsk?.toolCallId).toBe("call_plan");
+    const retriedAnswer = await post(
+      restarted,
+      {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId},
+      {"x-ai-api-key": API_KEY}
+    );
+    expect(retriedAnswer.status).toBe(200);
+    expect(kindsOf(retriedAnswer)).not.toContain("error");
 
     const next = await post(restarted, {historyId, prompt: "Try again"}, {"x-ai-api-key": API_KEY});
 

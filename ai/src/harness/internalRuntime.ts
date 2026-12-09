@@ -32,6 +32,25 @@ export interface HarnessInternalRuntime {
   memoFor: (scopeTaskId: mongoose.Types.ObjectId | string) => HarnessMemo;
 }
 
+/** Engine-only failure writes of built-in task definitions (definitions are frozen). */
+const failureWritesByDefinition = new WeakMap<object, HarnessCommitWrites>();
+
+/**
+ * Run `writes` inside the commit that fails a task for good when its phase throws, so a
+ * built-in task (the agent turn) settles what it owns in the same transaction as the failure.
+ */
+export const withFailureWrites = <Definition extends object>(
+  definition: Definition,
+  writes: HarnessCommitWrites
+): Definition => {
+  failureWritesByDefinition.set(definition, writes);
+  return definition;
+};
+
+/** The failure writes `withFailureWrites` set on `definition`, if any. */
+export const failureWritesOf = (definition: object): HarnessCommitWrites | undefined =>
+  failureWritesByDefinition.get(definition);
+
 type RuntimeWithInternals = HarnessTaskRuntime<unknown, unknown> & {
   [HARNESS_INTERNAL_RUNTIME]?: HarnessInternalRuntime;
 };

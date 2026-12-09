@@ -46,7 +46,11 @@ import {HarnessDefinitionError} from "./definitionError";
 import {applyDocWrites, createDocReader, isDocConflictError, stageDocWrites} from "./documents";
 import {errorMessage, harnessError} from "./errors";
 import {appendTaskEvents} from "./events";
-import {HARNESS_INTERNAL_RUNTIME, type HarnessCommitOptions} from "./internalRuntime";
+import {
+  failureWritesOf,
+  HARNESS_INTERNAL_RUNTIME,
+  type HarnessCommitOptions,
+} from "./internalRuntime";
 import {startTaskHeartbeat} from "./leases";
 import {createMemo} from "./memo";
 import {
@@ -741,6 +745,7 @@ const runPhase = async ({
         phaseStartedAt,
         task,
         testHooks,
+        writes: failureWritesOf(definition),
       });
     } catch (commitError: unknown) {
       logger.error(

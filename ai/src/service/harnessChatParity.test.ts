@@ -842,7 +842,7 @@ describe("/gpt/prompt per-request API key on the harness engine", () => {
 
     await post(agent, {prompt: "Hi"}, {"x-ai-api-key": API_KEY});
 
-    const stored = await registerHarnessConversation().findOne({});
+    const stored = await registerHarnessConversation().findOneOrNone({});
     expect(stored?.requiresApiKey).toBe(true);
     expect(JSON.stringify(stored)).not.toContain(API_KEY);
   });

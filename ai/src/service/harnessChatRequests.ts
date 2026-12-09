@@ -61,14 +61,12 @@ const acceptedRequestOf = async ({
     return {historyId, isQueued: false};
   }
   const [task, message, queued] = await Promise.all([
-    registerHarnessTask()
-      .findOne({
-        deleted: {$in: [false, true]},
-        requestId: turnRequestId(String(conversationId), requestId),
-      })
-      .select({_id: 1})
-      .lean(),
-    registerHarnessMessage().findOne({conversationId, requestId}).select({turnTaskId: 1}).lean(),
+    // Both keys are unique (a task's `requestId`, a message's `conversationId` + `requestId`).
+    registerHarnessTask().findOneOrNone({
+      deleted: {$in: [false, true]},
+      requestId: turnRequestId(String(conversationId), requestId),
+    }),
+    registerHarnessMessage().findOneOrNone({conversationId, requestId}),
     registerHarnessConversation().exists({_id: conversationId, "queued.requestId": requestId}),
   ]);
   const turnTaskId = task?._id ?? message?.turnTaskId;

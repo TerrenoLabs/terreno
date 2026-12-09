@@ -312,8 +312,8 @@ describe("Client-side tools", () => {
     expect(roles[settledAt]).toBe("tool");
     expect(roles[settledAt + 1]).toBe("user");
     expect(asJson(messages[settledAt].parts)).toContain("user_sent_message");
-    const doc = await ConversationModel.findOne({_id: conversation.id}).lean();
-    expect(doc?.pendingToolCall).toBeUndefined();
+    const doc = await ConversationModel.findOneOrNone({_id: conversation.id});
+    expect(doc?.pendingToolCall?.toolCallId).toBeUndefined();
     expect(new Set(messages.map((message) => message.seq)).size).toBe(messages.length);
   });
 

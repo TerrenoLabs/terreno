@@ -328,7 +328,7 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
       const app = buildApp({harness, model});
       const victim = await authAsUserWithCredentials(app, OTHER_USER);
       const victimChat = await post(victim, {prompt: "secret"});
-      const victimConversationId = String((await ConversationModel.findOne({}))?._id);
+      const victimConversationId = String((await ConversationModel.findOneOrNone({}))?._id);
       expect(victimChat.status).toBe(200);
       const agent = await authAsUser(app, "notAdmin");
 
@@ -354,7 +354,7 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
       const app = buildApp({harness, model});
       const victim = await authAsUserWithCredentials(app, OTHER_USER);
       await post(victim, {prompt: "secret"});
-      const victimConversation = await ConversationModel.findOne({});
+      const victimConversation = await ConversationModel.findOneOrNone({});
       const messagesBefore = await MessageModel.countDocuments({});
       // A row written outside the API (or before the rule) that points at the victim's chat.
       const planted = await GptHistory.create({
@@ -602,7 +602,7 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     await post(agent, {historyId, prompt: "three"});
 
     expect(resolved).toEqual(["model-a", "model-b", "model-b"]);
-    const conversation = await ConversationModel.findOne({historyId}).lean();
+    const conversation = await ConversationModel.findOneOrNone({historyId});
     expect(conversation?.agent.model.modelId).toBe("model-b");
   });
 

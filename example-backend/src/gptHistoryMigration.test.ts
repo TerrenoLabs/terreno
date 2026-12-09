@@ -21,7 +21,12 @@ describe("example-backend GptHistory to harness migration file", () => {
       mongoose.models.HarnessConversation?.countDocuments(filter) ?? 0,
     deleteMany: async (filter: object): Promise<unknown> =>
       mongoose.models.HarnessConversation?.deleteMany(filter),
-    findOne: async (filter: object) => mongoose.models.HarnessConversation?.findOne(filter),
+    findOneOrNone: async (filter: object): Promise<{_id: mongoose.Types.ObjectId} | null> =>
+      (
+        mongoose.models.HarnessConversation as unknown as {
+          findOneOrNone: (query: object) => Promise<{_id: mongoose.Types.ObjectId} | null>;
+        }
+      ).findOneOrNone(filter),
   };
 
   beforeEach(async () => {
@@ -89,7 +94,7 @@ describe("example-backend GptHistory to harness migration file", () => {
     await up(ctx());
     const warnings: string[] = [];
     const warnCtx = {...ctx(), logger: {...ctx().logger, warn: (m: string) => warnings.push(m)}};
-    const conversation = await Conversations.findOne({});
+    const conversation = await Conversations.findOneOrNone({});
     await mongoose.models.HarnessMessage.create({
       conversationId: conversation?._id,
       parts: [{text: "later", type: "text"}],
@@ -98,7 +103,7 @@ describe("example-backend GptHistory to harness migration file", () => {
     });
     await down(warnCtx);
     expect(warnings.join(" ")).toContain("left in place");
-    expect(String((await GptHistory.findOne({}))?.get("conversationId"))).toBe(
+    expect(String((await GptHistory.findOneOrNone({}))?.get("conversationId"))).toBe(
       String(conversation?._id)
     );
   });

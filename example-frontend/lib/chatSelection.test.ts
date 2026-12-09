@@ -47,6 +47,28 @@ describe("promptTargetFor", () => {
     ).toBe("dropped");
   });
 
+  it("drops a prompt typed in a chat the user deleted while it was prepared", () => {
+    expect(
+      promptTargetFor({
+        current: {session: 2},
+        deletedHistoryIds: new Set(["a"]),
+        interrupt: false,
+        typedIn: {historyId: "a", session: 1},
+      })
+    ).toBe("dropped");
+  });
+
+  it("still sends a prompt typed in a chat that was not deleted to that chat", () => {
+    expect(
+      promptTargetFor({
+        current: {session: 2},
+        deletedHistoryIds: new Set(["b"]),
+        interrupt: false,
+        typedIn: {historyId: "a", session: 1},
+      })
+    ).toBe("detached");
+  });
+
   it("drops a prompt when another account signed in while it was prepared", () => {
     for (const interrupt of [false, true]) {
       expect(

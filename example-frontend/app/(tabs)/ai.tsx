@@ -204,6 +204,8 @@ const AiScreen: React.FC = () => {
   const [preparingCount, setPreparingCount] = useState<number>(0);
   const [geminiApiKey, setGeminiApiKey] = useStoredState<string>("geminiApiKey", "");
   const [attachments, setAttachments] = useState<SelectedFile[]>([]);
+  // Chats deleted on this screen; a prompt still preparing for one of them is dropped.
+  const deletedHistoryIdsRef = useRef<Set<string>>(new Set());
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_VALUE);
   // The durable conversation: it streams the reply, reattaches after a drop and queues server-side.
   const conversation = useGptConversation({
@@ -460,6 +462,7 @@ const AiScreen: React.FC = () => {
         console.error("Error deleting history:", err);
         return;
       }
+      deletedHistoryIdsRef.current.add(id);
       if (currentHistoryId === id) {
         switchConversation(undefined);
       }
@@ -725,7 +728,12 @@ const AiScreen: React.FC = () => {
         );
         await previous;
         const attachmentsBody = apiAttachments.length > 0 ? apiAttachments : undefined;
-        const target = promptTargetFor({current: currentSelection(), interrupt, typedIn});
+        const target = promptTargetFor({
+          current: currentSelection(),
+          deletedHistoryIds: deletedHistoryIdsRef.current,
+          interrupt,
+          typedIn,
+        });
         if (target !== "conversation") {
           // The user opened another chat while this prompt was being prepared. A plain prompt
           // still goes to the chat it was typed in; a Send now would stop a reply nobody watches.

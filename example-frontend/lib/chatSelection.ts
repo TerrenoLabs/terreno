@@ -16,20 +16,26 @@ export type PromptTarget = "conversation" | "detached" | "dropped";
 
 /**
  * Picks where a prompt typed in `typedIn` goes now that `current` is open. A prompt typed before
- * another account signed in is dropped. The open conversation takes it only when it is still the
+ * another account signed in, or in a chat the user deleted since, is dropped. The open conversation takes it only when it is still the
  * chat it was typed in. Otherwise a plain prompt goes to that chat on its own, and a Send now is
  * dropped, since it would stop a reply nobody watches.
  */
 export const promptTargetFor = ({
   current,
+  deletedHistoryIds,
   interrupt,
   typedIn,
 }: {
   current: ChatSelection;
+  /** Chats the user deleted; a prompt typed in one of them goes nowhere. */
+  deletedHistoryIds?: ReadonlySet<string>;
   interrupt: boolean;
   typedIn: ChatSelection;
 }): PromptTarget => {
   if (current.account !== typedIn.account) {
+    return "dropped";
+  }
+  if (typedIn.historyId !== undefined && deletedHistoryIds?.has(typedIn.historyId)) {
     return "dropped";
   }
   const isSameChat =

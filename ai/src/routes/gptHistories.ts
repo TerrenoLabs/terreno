@@ -378,6 +378,9 @@ const listPendingAsks = async (req: express.Request): Promise<PendingAskListItem
   );
 };
 
+/** How long a durable headless turn is waited on by default (10 minutes). */
+const DEFAULT_HEADLESS_TURN_TIMEOUT_MS = 600_000;
+
 /** The headless turn on the durable engine: the same turn `/gpt/prompt` runs, buffered. */
 const runHarnessHeadlessTurn = async ({
   body,
@@ -413,18 +416,46 @@ const runHarnessHeadlessTurn = async ({
   const turnBody = answer
     ? {askResponse: answer, historyId, surface}
     : {historyId, prompt, surface};
-  return collectBufferedTurn({
+  // A client that left, or a turn that has not ended (or started, when queued) by the deadline,
+  // stops the wait; the turn itself keeps running on the harness either way.
+  let isGone = false;
+  req.res?.on("close", () => {
+    isGone = true;
+  });
+  const deadline = DateTime.now().plus({
+    milliseconds: chat.headlessTurnTimeoutMs ?? DEFAULT_HEADLESS_TURN_TIMEOUT_MS,
+  });
+  const isPastDeadline = (): boolean => DateTime.now() >= deadline;
+  let isDone = false;
+  const result = await collectBufferedTurn({
     fallbackHistoryId: historyId,
     run: (sink) =>
       runHarnessChatTurn({
         body: turnBody,
         credentials: chatCredentialsOf(chat),
-        isClosed: () => false,
+        isClosed: () => isGone || isPastDeadline(),
         options: chat,
         req,
-        sink,
+        sink: {
+          ...sink,
+          emit: (frame, meta) => {
+            if ("done" in frame) {
+              isDone = true;
+            }
+            sink.emit(frame, meta);
+          },
+        },
       }),
   });
+  if (!isDone && isPastDeadline()) {
+    throw new APIError({
+      detail:
+        "The turn keeps running; read its reply from GET /gpt/histories/{id} or resume it with GET /gpt/histories/{id}/stream.",
+      status: 504,
+      title: "The turn did not finish in time",
+    });
+  }
+  return result;
 };
 
 /**
@@ -448,7 +479,8 @@ const runHeadlessTurn = async ({
   }
   const {askResponse, buttonId, prompt, surface, toolCallId} = body;
   const historyId = history._id.toString();
-  if (chat.harness && conversationIdOf(history)) {
+  // With a harness every turn runs on it: an unlinked history is migrated (or linked) first.
+  if (chat.harness) {
     return runHarnessHeadlessTurn({body, chat, history, req});
   }
   if (buttonId === undefined || toolCallId === undefined) {

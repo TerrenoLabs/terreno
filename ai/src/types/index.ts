@@ -576,6 +576,11 @@ export interface GptRouteOptions {
    * saves that reply as interrupted itself and runs. Defaults to 10000ms.
    */
   interruptWaitMs?: number;
+  /**
+   * How long a headless turn (`POST /gpt/histories/:id/turn`) on the durable engine waits for its
+   * turn to start and finish before it answers 504. The turn keeps running. Defaults to 600000ms.
+   */
+  headlessTurnTimeoutMs?: number;
 }
 
 export interface GptHistoryRouteOptions {

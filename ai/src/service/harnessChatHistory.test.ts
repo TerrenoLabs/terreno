@@ -23,6 +23,7 @@ import {addGptHistoryRoutes} from "../routes/gptHistories";
 import {
   type Agent,
   createScriptedModel,
+  deferred,
   PLAN_ASK_CALL,
   type ScriptedModel,
   type ServedApp,
@@ -92,9 +93,11 @@ const openHarness = async (model: ScriptedModel): Promise<Harness> => {
 };
 
 const buildApp = ({
+  chatOptions,
   harness,
   model,
 }: {
+  chatOptions?: Partial<GptRouteOptions>;
   /** Left out for an instance that serves chats on the legacy engine (a rollback or mixed fleet). */
   harness?: Harness;
   model: ScriptedModel;
@@ -106,6 +109,7 @@ const buildApp = ({
         asks: true,
         ...(harness ? {harness} : {}),
         openApiOptions: options,
+        ...chatOptions,
       } as GptRouteOptions;
       addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
       addGptRoutes(router, chat);
@@ -472,6 +476,46 @@ describe("/gpt/histories routes on a harness-backed history", () => {
         "more",
         "headless reply",
       ]);
+    });
+
+    it("runs a history with no conversation on the harness, linking it first", async () => {
+      const created = await agent.post("/gpt/histories").send({title: "Empty"}).expect(201);
+      const historyId = String(created.body.data._id);
+      expect((await GptHistory.findById(historyId))?.get("conversationId")).toBeUndefined();
+
+      const res = await agent.post(`/gpt/histories/${historyId}/turn`).send({prompt: "hi"});
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject({historyId, text: "headless reply"});
+      const conversationId = (await GptHistory.findById(historyId))?.get("conversationId");
+      expect(conversationId).toBeDefined();
+      expect(await TaskModel.countDocuments({"ownership.id": conversationId})).toBe(1);
+      expect(await MessageModel.countDocuments({conversationId})).toBe(2);
+    });
+
+    it("answers 504 when the turn does not finish within headlessTurnTimeoutMs", async () => {
+      await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+      await served.close();
+      const hang = deferred();
+      model = createScriptedModel({steps: []});
+      model.doStream.mockImplementation((async () => {
+        await hang.promise;
+        throw new Error("abandoned");
+      }) as never);
+      const harness = await openHarness(model);
+      served = await serveApp(
+        buildApp({chatOptions: {headlessTurnTimeoutMs: 500}, harness, model})
+      );
+      agent = await authAsUser(served.url, "notAdmin");
+      const {historyId} = await createMigrated();
+
+      try {
+        const res = await agent.post(`/gpt/histories/${historyId}/turn`).send({prompt: "more"});
+
+        expect(res.status).toBe(504);
+      } finally {
+        hang.resolve();
+      }
     });
 
     it("returns the generated title when the history had none", async () => {

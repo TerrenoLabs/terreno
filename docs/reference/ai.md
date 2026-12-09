@@ -602,7 +602,7 @@ Pass `chat`, the options given to `addGptRoutes`, to add two headless actions fo
 | Endpoint | Method | Auth | Description |
 |----------|--------|------|-------------|
 | `/gpt/histories/pendingAsks` | GET | `IsAuthenticated` | The caller's pending asks with their simple cards, newest first |
-| `/gpt/histories/:id/turn` | POST | `IsOwner`; admins who do not own the history get 403 | Runs one chat turn to completion with the `chat` options and returns it as JSON. Body: one of `{prompt}`, `{askResponse}`, or `{toolCallId, buttonId}`, plus `surface`. The turn finishes and saves even if the client disconnects. |
+| `/gpt/histories/:id/turn` | POST | `IsOwner`; admins who do not own the history get 403 | Runs one chat turn to completion with the `chat` options and returns it as JSON. Body: one of `{prompt}`, `{askResponse}`, or `{toolCallId, buttonId}`, plus `surface`. The turn finishes and saves even if the client disconnects. With `harness` every headless turn runs on the durable engine; a history with no `conversationId` is migrated (or linked) first. There the request waits at most `headlessTurnTimeoutMs` (default 10 minutes) for its turn to start and finish, or until the client leaves, and answers 504 when the turn has not finished by then; the turn keeps running and its reply is saved on the history. |
 
 Bodies, results, and errors: [Headless endpoints](agent-ui-asks.md#headless-endpoints).
 

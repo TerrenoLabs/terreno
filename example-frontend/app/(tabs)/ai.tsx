@@ -812,7 +812,12 @@ const AiScreen: React.FC = () => {
       setNotices([]);
       lastActionRef.current = {kind: "answer", toolCallId};
       turnRef.current += 1;
-      await answerConversationAsk({...response, toolCallId});
+      try {
+        await answerConversationAsk({...response, toolCallId});
+      } catch (error) {
+        // An answer delivered after its chat was left can fail there; the open chat shows it.
+        console.error("Error answering the question:", error);
+      }
     },
     [answerConversationAsk]
   );

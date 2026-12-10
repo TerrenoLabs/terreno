@@ -3190,6 +3190,34 @@ describe("useGptConversation", () => {
       });
     });
 
+    it.each([
+      ["an askResolved", {askResolved: {action: "cancel", toolCallId: "a1"}}],
+      ["an interrupted", {interrupted: true}],
+    ])("leaves the view to the server after a view when %s frame arrives", async (_kind, sent) => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "plan"});
+      });
+      const shown = {
+        historyId: "h1",
+        messages: [{text: "plan", type: "user"}, askRow],
+        pendingAsk: {toolCallId: "a1"},
+        queued: 0,
+        status: "busy",
+        streaming: {text: "Thinking", toolCalls: []},
+      };
+      await act(async () => {
+        stream.handle?.push(frame({view: shown}, 1));
+        stream.handle?.push(frame(sent, 2));
+        stream.handle?.push(frame({text: "!"}, 3));
+      });
+      await waitFor(() => expect(result.current.view?.streaming?.text).toBe("Thinking!"));
+      expect(result.current.view?.messages).toEqual(shown.messages);
+      expect(result.current.view?.pendingAsk).toEqual({toolCallId: "a1"});
+    });
+
     it("keeps two calls and their results in the order they arrived", async () => {
       responses.push(
         fixedStream([

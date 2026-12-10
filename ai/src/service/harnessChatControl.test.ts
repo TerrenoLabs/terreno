@@ -48,6 +48,7 @@ import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
+import {CHAT_VIEW_HEADER} from "./gptViewState";
 import {
   finalizeInterruptedTurn,
   interruptConversation,
@@ -534,6 +535,22 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     endsInterrupted(firstResult.frames, historyId);
     expect(textOf(second.frames)).toBe(B_REPLY);
     expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: ""},
+      {status: "complete", text: B_REPLY},
+    ]);
+
+    // A client that reconnects with the view header sees the Stopped reply too.
+    const rejoined = await readFrames(
+      agent.get(`/gpt/histories/${historyId}/stream`).set(CHAT_VIEW_HEADER, "1")
+    );
+    const view = rejoined.frames.find((frame) => "view" in frame)?.view as {
+      messages: Array<{status?: string; text?: string; type: string}>;
+    };
+    expect(
+      view.messages
+        .filter((message) => message.type === "assistant")
+        .map(({status, text}) => ({status, text}))
+    ).toEqual([
       {status: "interrupted", text: ""},
       {status: "complete", text: B_REPLY},
     ]);

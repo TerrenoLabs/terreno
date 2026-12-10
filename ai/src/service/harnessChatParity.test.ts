@@ -11,7 +11,7 @@ import {
   spyOn,
 } from "bun:test";
 import {logger, SyncApp, TerrenoApp, z} from "@terreno/api";
-import {jsonSchema, type LanguageModel, tool} from "ai";
+import {APICallError, jsonSchema, type LanguageModel, tool} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
 
@@ -877,6 +877,38 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       expect(JSON.stringify(tasks.map((task) => (task as {error?: string}).error))).not.toContain(
         MARKER
       );
+    });
+  });
+
+  describe("a sensitive chat whose model call succeeds after a failed attempt", () => {
+    it("keeps the failed attempt's provider text out of the LLM span", async () => {
+      const MARKER = "PHI-RETRY-4417";
+      const {harness} = await engines({steps: () => [textStep("Recovered.")]});
+      const answer = harness.model.doStream.getMockImplementation();
+      let calls = 0;
+      harness.model.doStream.mockImplementation((async (...args: unknown[]) => {
+        calls += 1;
+        if (calls === 1) {
+          throw new APICallError({
+            isRetryable: true,
+            message: `Overloaded while reading ${MARKER}`,
+            requestBodyValues: {},
+            statusCode: 503,
+            url: "https://mock.invalid",
+          });
+        }
+        return (answer as (...callArgs: unknown[]) => unknown)(...args);
+      }) as never);
+
+      const streamed = await post(harness.agent, {prompt: "Hello", sensitive: true});
+
+      expect(frameWith(streamed, "text").text).toBe("Recovered.");
+      const spans = await registerObsSpan().find({kind: "LLM"}).lean();
+      const attempts = spans.flatMap(
+        (span) => ((span.output as {attempts?: unknown[]} | undefined)?.attempts ?? []) as unknown[]
+      );
+      expect(attempts.length).toBeGreaterThan(1);
+      expect(JSON.stringify(spans)).not.toContain(MARKER);
     });
   });
 

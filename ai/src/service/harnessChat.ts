@@ -1388,6 +1388,15 @@ const runClaimedChatTurn = async ({
   assertModelAvailable({apiKey: apiKey ?? held.apiKey, body, options});
   const aiService = resolveAiService(req, options, body.model as string | undefined, held.apiKey);
   if (!aiService) {
+    // Demo mode answers only a request the durable engine would accept (D7): another user's
+    // history is a 403, a deleted one (or an unknown one an answer names) a 404, even with no
+    // model factory to read the history for a held key.
+    await loadHistory({
+      createIfMissing: answer === undefined,
+      historyId: body.historyId,
+      projectId: undefined,
+      userId,
+    });
     sink.open();
     // A chat that exists was started with a key this instance no longer holds.
     if (held.hasConversation) {

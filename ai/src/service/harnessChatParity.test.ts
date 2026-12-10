@@ -1250,6 +1250,63 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
     });
   });
 
+  describe("demo mode history access", () => {
+    /** One demo-mode app per engine (no AI service, no model factory). */
+    const demoAgents = async (): Promise<{harness: Agent; legacy: Agent}> => {
+      const legacyModel = createScriptedModel({steps: []});
+      const harnessModel = createScriptedModel({steps: []});
+      const {harness} = await openProcess({model: harnessModel});
+      return {
+        harness: await authAsUser(
+          buildHarnessApp({harness, model: harnessModel, withService: false}),
+          "notAdmin"
+        ),
+        legacy: await authAsUser(
+          buildLegacyApp({aiService: undefined, model: legacyModel}),
+          "notAdmin"
+        ),
+      };
+    };
+
+    it("refuses another user's history with 403 and a deleted one with 404 on both engines", async () => {
+      const agents = await demoAgents();
+      const foreign = await GptHistory.create({prompts: [], userId: new mongoose.Types.ObjectId()});
+      const deleted = await GptHistory.create({
+        deleted: true,
+        prompts: [],
+        userId: new mongoose.Types.ObjectId(),
+      });
+
+      for (const agent of [agents.legacy, agents.harness]) {
+        expect((await post(agent, {historyId: String(foreign._id), prompt: "Hi"})).status).toBe(
+          403
+        );
+        expect((await post(agent, {historyId: String(deleted._id), prompt: "Hi"})).status).toBe(
+          404
+        );
+        const minted = await post(agent, {
+          historyId: String(new mongoose.Types.ObjectId()),
+          prompt: "Hi",
+        });
+        expect(minted.status).toBe(200);
+        expect(frameWith(minted, "text").text).toBe(DEMO_RESPONSE);
+      }
+    });
+
+    it("refuses a durable chat on the legacy engine in demo mode, as with a model", async () => {
+      const agents = await demoAgents();
+      const linked = await GptHistory.create({
+        conversationId: new mongoose.Types.ObjectId(),
+        prompts: [],
+        userId: ownerId,
+      });
+
+      const res = await post(agents.legacy, {historyId: String(linked._id), prompt: "Hi"});
+
+      expect(res.status).toBe(409);
+    });
+  });
+
   describe("trace parity", () => {
     it("writes a traceId on the assistant row only, and the trace belongs to the user", async () => {
       const {harness, legacy} = await engines({steps: () => [textStep("Hello!")]});

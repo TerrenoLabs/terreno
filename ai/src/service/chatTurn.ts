@@ -537,6 +537,37 @@ export const loadHistory = async ({
   return history;
 };
 
+/**
+ * The history a legacy-engine request names, under D7's rules: another user's history is a 403;
+ * a soft-deleted one, or an unknown one an answer names, a 404; an unknown, well-formed id a
+ * prompt names is a new chat (not saved here). A history that runs on the durable engine is a 409.
+ * Every legacy request checks it before it answers, demo mode included.
+ */
+const loadLegacyTurnHistory = async ({
+  body,
+  isAnswer,
+  userId,
+}: {
+  body: Record<string, unknown>;
+  isAnswer: boolean;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<GptHistoryDocument> => {
+  const loaded = await loadHistory({
+    createIfMissing: !isAnswer,
+    historyId: body.historyId,
+    projectId: body.projectId,
+    userId,
+  });
+  if (loaded.conversationId) {
+    throw new APIError({
+      detail: "This chat runs on the durable engine; the legacy engine cannot answer it.",
+      status: 409,
+      title: "history-on-durable-engine",
+    });
+  }
+  return loaded;
+};
+
 /** Whether a save failed because another request inserted the same `_id` first. */
 export const isDuplicateKeyError = (error: unknown): boolean =>
   typeof error === "object" && error !== null && (error as {code?: unknown}).code === 11000;
@@ -1143,14 +1174,7 @@ const startTurn = async ({
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<TurnStart> => {
   const {attachments, historyId, projectId, prompt} = body;
-  const loaded = await loadHistory({createIfMissing: !askAnswer, historyId, projectId, userId});
-  if (loaded.conversationId) {
-    throw new APIError({
-      detail: "This chat runs on the durable engine; the legacy engine cannot answer it.",
-      status: 409,
-      title: "history-on-durable-engine",
-    });
-  }
+  const loaded = await loadLegacyTurnHistory({body, isAnswer: Boolean(askAnswer), userId});
   const isNewHistory = !historyId || loaded.isNew;
 
   if (askAnswer) {
@@ -2081,6 +2105,8 @@ const runRegisteredTurn = async ({
   });
   const aiService = resolveAiService(req, options, requestModel as string | undefined);
   if (!aiService) {
+    // Demo mode answers only a request the configured engine would accept (D7).
+    await loadLegacyTurnHistory({body, isAnswer: Boolean(askAnswer), userId});
     logger.debug("No AI service available, sending demo response");
     sink.open();
     sink.emit({text: DEMO_RESPONSE});

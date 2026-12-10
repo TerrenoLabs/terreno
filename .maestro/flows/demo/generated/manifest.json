@@ -489,6 +489,39 @@
       "story": "Empty"
     },
     {
+      "component": "ArtifactViewer",
+      "flow": "ArtifactViewer/view-only.yaml",
+      "golden": "ArtifactViewer/view-only.png",
+      "id": "ArtifactViewer / ViewOnly",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Download"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "ViewOnly"
+    },
+    {
+      "component": "ArtifactViewer",
+      "flow": "ArtifactViewer/svg.yaml",
+      "golden": "ArtifactViewer/svg.png",
+      "id": "ArtifactViewer / Svg",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Svg"
+    },
+    {
+      "component": "ArtifactViewer",
+      "flow": "ArtifactViewer/states.yaml",
+      "golden": "ArtifactViewer/states.png",
+      "id": "ArtifactViewer / States",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "States"
+    },
+    {
       "component": "AskCard",
       "flow": "AskCard/answered.yaml",
       "golden": "AskCard/answered.png",

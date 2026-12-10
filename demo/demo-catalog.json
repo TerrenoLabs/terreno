@@ -235,6 +235,42 @@
       "categories": [
         "Pattern"
       ],
+      "description": "One named AI artifact: current image, version strip, what it was made from, and the actions the user's role allows.",
+      "hidden": false,
+      "name": "ArtifactViewer",
+      "route": "/demo/ArtifactViewer",
+      "stories": [
+        {
+          "id": "ArtifactViewer / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ArtifactViewer / ViewOnly",
+          "name": "ViewOnly",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ArtifactViewer / Svg",
+          "name": "Svg",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ArtifactViewer / States",
+          "name": "States",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ArtifactViewer} from \"@terreno/ui\";\n\n<ArtifactViewer\n  artifact={artifact}\n  onDownload={downloadVersion}\n  onRevise={reviseArtifact}\n  onSelectVersion={selectVersion}\n  onShare={openShare}\n  role=\"owner\"\n  versions={versions}\n/>"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
       "description": "A question an AI agent asks in the chat transcript. Pending asks show controls; answered asks collapse to a one-line summary. GPTChat renders it for messages with `ask`.",
       "hidden": false,
       "name": "AskCard",

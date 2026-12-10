@@ -18,6 +18,7 @@ export * from "./AnnouncementNavigator";
 export type * from "./AnnouncementScreen";
 export * from "./AnnouncementScreen";
 export type * from "./AreaChart";
+export type * from "./ArtifactViewer";
 export type * from "./AttachmentPreview";
 export * from "./Avatar";
 export type * from "./asks/AskCard";
@@ -86,6 +87,7 @@ export {
   AIRequestExplorer,
   AiSuggestionBox,
   AreaChart,
+  ArtifactViewer,
   AskCard,
   AttachmentPreview,
   BarChart,

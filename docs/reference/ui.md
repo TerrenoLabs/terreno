@@ -36,7 +36,7 @@ supported and is convenient when startup cost is not material:
 import {Box, DataTable, Icon} from "@terreno/ui";
 ```
 
-Heavy optional widgets (`GPTChat`, `AskCard`, `BlocksView`, `EmojiSelector`, `MarkdownEditor`, consent flows, `ChartCard`, `Scorecard`, `SparklineChart`, `LineChart`, `BarChart`, `AreaChart`, `DonutChart`, and related admin tools) are
+Heavy optional widgets (`GPTChat`, `ArtifactViewer`, `AskCard`, `BlocksView`, `EmojiSelector`, `MarkdownEditor`, consent flows, `ChartCard`, `Scorecard`, `SparklineChart`, `LineChart`, `BarChart`, `AreaChart`, `DonutChart`, and related admin tools) are
 re-exported from the root entry through lazy boundaries. Importing them from `@terreno/ui` stays type-compatible, but
 their implementation modules load on first render instead of during the initial root import. `DashboardGrid` stays eager.
 `MarkdownView` and `DataTable` header info defer `react-native-markdown-display`;
@@ -1101,6 +1101,55 @@ from 0).
 ```tsx
 <HtmlFrame height="md" html="<h1>Invoice</h1>" title="Invoice preview" />
 ```
+
+### ArtifactViewer
+
+`ArtifactViewer` shows one named AI artifact: its name, a kind badge, the current version's
+image, a version strip, the characters and template it was made with, a role line, and the
+actions the user's role allows. It fills its container, so the host decides whether it sits in a
+side panel or a full-screen sheet. It is a lazy heavy export.
+
+```tsx
+<ArtifactViewer
+  artifact={artifact}           // {_id, name, kind, visibility, workspaceName?, currentVersion?, characters?, templateName?}
+  onClose={closePanel}          // optional; shows a Close control
+  onDownload={downloadVersion}  // (version) => void; every role
+  onRevise={reviseArtifact}     // optional; editor and owner
+  onSelectVersion={showVersion} // (version) => void; swap artifact.currentVersion to show it
+  onShare={openShare}           // optional; owner only
+  role="owner"                  // "viewer" | "editor" | "owner"
+  versions={versions}           // oldest first
+/>
+```
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `artifact` | `ArtifactViewerArtifact` | `visibility` is `"workspace"` or `"restricted"` |
+| `versions` | `ArtifactViewerVersion[]` | `{_id, version, mimeType, displayUrl?, svg?}`; the strip shows only with two or more |
+| `role` | `ArtifactViewerRole` | Sets the role line and which actions show |
+| `loading` | `boolean` | Spinner in place of the image |
+| `onDownload` | `(version) => void` | Called with `artifact.currentVersion` |
+| `onSelectVersion` | `(version) => void` | Called with the pressed version |
+| `onRevise` / `onShare` / `onClose` | `() => void` | Each control is hidden when its handler is missing |
+
+Behavior:
+
+- `image/svg+xml` versions with `svg` markup draw with `SvgFrame`; other versions draw
+  `displayUrl` with `Image`. A version with neither shows "Preview unavailable".
+- The characters and template line reads `Characters: Maya, Sam · Template: Event poster` and
+  drops whichever part is missing.
+- The role line reads "You can edit" (editor, owner) or "You can view only" (viewer), then
+  "Visible to everyone in <workspaceName>" or "Only people listed can see it".
+- No `currentVersion` shows "This artifact has no versions" and disables **Download**.
+
+| testID / label | Element |
+| --- | --- |
+| `artifact-viewer` | Root |
+| `artifact-viewer-image` / `artifact-viewer-svg` | Raster image / `SvgFrame` |
+| `artifact-viewer-version-<n>` | Version button, labelled "Version <n>" |
+| `artifact-viewer-download`, `artifact-viewer-revise`, `artifact-viewer-share` | Action buttons |
+| label "Close" | Close control (`DismissButton`) |
+| label "Loading" | Spinner while `loading` |
 
 ### AskCard
 

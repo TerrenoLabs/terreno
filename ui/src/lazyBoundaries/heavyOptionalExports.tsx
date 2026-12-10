@@ -1,6 +1,7 @@
 import type {AIRequestExplorer as AIRequestExplorerComponent} from "../AIRequestExplorer";
 import type {AiSuggestionBox as AiSuggestionBoxComponent} from "../AiSuggestionBox";
 import type {AreaChart as AreaChartComponent} from "../AreaChart";
+import type {ArtifactViewer as ArtifactViewerComponent} from "../ArtifactViewer";
 import type {AttachmentPreview as AttachmentPreviewComponent} from "../AttachmentPreview";
 import type {AskCard as AskCardComponent} from "../asks/AskCard";
 import type {BarChart as BarChartComponent} from "../BarChart";
@@ -28,6 +29,7 @@ export const heavyOptionalModuleFactories = {
   AIRequestExplorer: () => import("../AIRequestExplorer"),
   AiSuggestionBox: () => import("../AiSuggestionBox"),
   AreaChart: () => import("../AreaChart"),
+  ArtifactViewer: () => import("../ArtifactViewer"),
   AskCard: () => import("../asks/AskCard"),
   AttachmentPreview: () => import("../AttachmentPreview"),
   BarChart: () => import("../BarChart"),
@@ -70,6 +72,11 @@ export const AreaChart = createLazyNamedExport(
   heavyOptionalModuleFactories.AreaChart,
   "AreaChart"
 ) as unknown as typeof AreaChartComponent;
+
+export const ArtifactViewer = createLazyNamedExport(
+  heavyOptionalModuleFactories.ArtifactViewer,
+  "ArtifactViewer"
+) as unknown as typeof ArtifactViewerComponent;
 
 export const AiSuggestionBox = createLazyNamedExport(
   heavyOptionalModuleFactories.AiSuggestionBox,

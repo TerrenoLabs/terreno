@@ -293,7 +293,7 @@ components, and its criteria are written in T15.
   - Blast radius: renderers switch on `type` (T12 adds the case; until then the existing `default` case renders nothing, and a renderer test in T12 covers it)
   - Test skills: terreno-backend-tests
 
-- [ ] **T10** — Standalone `ArtifactViewer`
+- [x] **T10** — Standalone `ArtifactViewer`
   - Depends on: none
   - Files: ui/src/ArtifactViewer.tsx, ui/src/ArtifactViewer.test.tsx, ui/src/lazyBoundaries/heavyOptionalExports.tsx, ui/src/index.tsx, demo/stories/ArtifactViewer.stories.tsx, demo/story-config/ArtifactViewer.config.tsx, demo/demoConfig.tsx, docs/reference/ui.md
   - Design: artifact-viewer.html "GPTChat with artifact side panel" (panel contents) and "Mobile: full-screen sheet" (contents)

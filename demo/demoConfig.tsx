@@ -5,6 +5,7 @@ import {AddressFieldConfiguration} from "@story-config/AddressField.config";
 import {AIRequestExplorerConfiguration} from "@story-config/AIRequestExplorer.config";
 import {AiSuggestionBoxConfiguration} from "@story-config/AiSuggestionBox.config";
 import {AreaChartConfiguration} from "@story-config/AreaChart.config";
+import {ArtifactViewerConfiguration} from "@story-config/ArtifactViewer.config";
 import {AskCardConfiguration} from "@story-config/AskCard.config";
 import {AttachmentPreviewConfiguration} from "@story-config/AttachmentPreview.config";
 import {AvatarConfiguration} from "@story-config/Avatar.config";
@@ -313,6 +314,7 @@ const Config: DemoConfigurationBase[] = [
   AIRequestExplorerConfiguration,
   AiSuggestionBoxConfiguration,
   AreaChartConfiguration,
+  ArtifactViewerConfiguration,
   AskCardConfiguration,
   AvatarConfiguration,
   AddressFieldConfiguration,

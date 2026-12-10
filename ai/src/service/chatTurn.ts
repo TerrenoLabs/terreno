@@ -136,7 +136,8 @@ interface ChatTurnTextEvent {
 }
 
 interface ChatTurnReplaceTextEvent {
-  replace: "text";
+  /** `"text"` restarts a reply this stream sent; `true` replaces what a resuming client shows. */
+  replace: "text" | true;
   text: string;
 }
 

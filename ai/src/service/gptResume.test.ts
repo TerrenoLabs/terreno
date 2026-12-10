@@ -1254,6 +1254,39 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     }
   });
 
+  it("replaces a stale placeholder with the whole blocks reply for ?offset, finished or still running", async () => {
+    for (const isRunning of [false, true]) {
+      const hold = gate();
+      hungGates.push(hold);
+      if (!isRunning) {
+        hold.release();
+      }
+      const model = gatedModel({deltasBeforeHold: 2, hold});
+      const harness = await openHarness({model});
+      const owner = await authAsUser(buildApp({harness, model, uiBlocks: true}), "notAdmin");
+      const whole = isRunning
+        ? await read(startPrompt(owner, "hi"), (frames) => hasKey(frames, "started"))
+        : await read(startPrompt(owner, "hi"));
+      const historyId = historyIdOf(whole.frames);
+
+      const resumed = await read(
+        owner.get(`/gpt/histories/${historyId}/stream?offset=5`),
+        (frames) => {
+          if (hasKey(frames, "resumed")) {
+            hold.release();
+          }
+          return false;
+        }
+      );
+
+      // D8: a positive offset gets `{replace: true, text}` with the whole reply, blocks or not.
+      const texts = resumed.frames.filter((frame) => "text" in frame.data);
+      expect(texts).toHaveLength(1);
+      expect(texts[0].data).toEqual({replace: true, text: FULL_TEXT});
+      expect(resumed.frames.at(-1)?.data.done).toBe(true);
+    }
+  });
+
   it("finishes the blocks reply on resume when the sender disconnected before the turn ended", async () => {
     const hold = gate();
     hungGates.push(hold);

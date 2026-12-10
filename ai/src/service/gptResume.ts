@@ -303,6 +303,7 @@ export const streamHarnessResume = async ({
         conversationId,
         historyId,
         isHoldingText,
+        isReplacingShown,
         options,
         payload,
         sentText: state.sentText,
@@ -323,6 +324,9 @@ export const streamHarnessResume = async ({
       );
       return {isLast: true, items};
     };
+
+    /** A non-view resume with `offset > 0` of a held (blocks) reply ends with a whole replace. */
+    let isReplacingShown = false;
 
     /** True for a view client that joined a finished turn: its first view shows the reply. */
     let isReplyInView = false;
@@ -441,6 +445,9 @@ export const streamHarnessResume = async ({
           }
         }
         await tracker.send();
+      } else if (isHoldingText && offset > 0) {
+        // The held reply is sent once, when the turn has validated it, as a whole replace.
+        isReplacingShown = true;
       } else if (!isHoldingText && offset > 0) {
         // The client can have loaded a stale placeholder before reconnecting: the reply so far
         // replaces it, and the terminal frames finish it as they finish any resume.

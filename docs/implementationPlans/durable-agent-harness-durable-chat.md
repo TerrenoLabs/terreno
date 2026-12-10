@@ -313,6 +313,7 @@ The chat screen keeps #1781's Queue and Send now controls.
 | D22 | Review round 7: host tool `toModelOutput` | The durable engine sends the model what a host or MCP tool's own `toModelOutput` returns, without the facade's stored-file fields; an async serializer gets a fixed error text, never the raw result (2026-12-10) | T3 tool parity: a serializer that hides fields must hide them on both engines |
 | D23 | Review round 7: `needsApproval` predicates | Harness tools take `needsApproval` as a per-call predicate; with asks off `/gpt` keeps a predicate host tool and answers a marked call `{approved: false, reason: "approval_unavailable"}` (2026-12-10) | Matches the legacy engine, which evaluates the predicate per call and never drops the tool |
 | D24 | Review round 7: an answer for an unknown history | 404 before any claim, key or conversation is written, whether or not `createModelFn` is set; D7's minted-id creation applies to a prompt only (2026-12-10) | Legacy passes `createIfMissing: !askAnswer`; an answer must not create an empty chat |
+| D25 | Review round 7: `?offset` with `uiBlocks` | D8 holds for held block replies too: the finished reply is sent once as `{replace: true, text}`, even when empty (2026-12-10) | A stale partial placeholder must be replaced, never appended to |
 
 ## Sign-off
 

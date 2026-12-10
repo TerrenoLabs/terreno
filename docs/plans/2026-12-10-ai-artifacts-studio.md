@@ -212,7 +212,7 @@ components, and its criteria are written in T15.
   - Blast radius: none
   - Test skills: terreno-backend-tests
 
-- [ ] **T5** — Character resolution service
+- [x] **T5** — Character resolution service
   - Depends on: T2
   - Files: ai/src/service/artifactCharacters.ts, ai/src/service/artifactCharacters.test.ts
   - Criteria: character names and `@Name` / `@"Two Words"` mentions resolve to character artifacts the user can read, in the same scope. Each one gives its current reference image and appearance text.

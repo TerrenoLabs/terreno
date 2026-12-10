@@ -117,6 +117,14 @@ export {findAgentBlock} from "./service/agentBlocks";
 export type {RegisteredDataset} from "./service/aiDatasets";
 export {configureAiDatasets, registerAiDataset} from "./service/aiDatasets";
 export {AIService, createTraceId, TemperaturePresets} from "./service/aiService";
+export {
+  DEFAULT_MAX_REFERENCES,
+  parseCharacterMentions,
+  type ResolveCharactersOptions,
+  type ResolveCharactersResult,
+  type ResolvedCharacter,
+  resolveCharacters,
+} from "./service/artifactCharacters";
 export {createAskTools} from "./service/asks";
 export type {SeedBuiltInSkillsOptions, SeedBuiltInSkillsResult} from "./service/builtInSkills";
 export {seedBuiltInSkills} from "./service/builtInSkills";

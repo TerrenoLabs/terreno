@@ -54,6 +54,8 @@ export interface ArtifactDocument
     ArtifactMethods {
   _id: mongoose.Types.ObjectId;
   access: ArtifactAccessEntry[];
+  /** What a character looks like; only meaningful for `kind: "character"`. */
+  appearance?: string;
   created: Date;
   currentVersionId?: mongoose.Types.ObjectId;
   deleted: boolean;

@@ -56,6 +56,13 @@ const artifactSchema: ArtifactSchema = new mongoose.Schema<ArtifactDocument, Art
       description: "Users granted access beyond visibility; changed only through the share action",
       type: [artifactAccessSchema],
     },
+    appearance: {
+      description:
+        "What a character looks like, added to prompts that name it; only meaningful for characters",
+      maxlength: 2000,
+      trim: true,
+      type: String,
+    },
     currentVersionId: {
       description: "The latest ArtifactVersion; unset only while the first version is generated",
       ref: "ArtifactVersion",

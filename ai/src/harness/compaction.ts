@@ -34,7 +34,7 @@ import {
   redactModelFailure,
   withoutAttemptErrors,
 } from "./modelCall";
-import {isSensitiveConversation, isSensitiveTask} from "./sensitivity";
+import {isSensitiveModelCall} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
 import {modelOutputText, storedModelOutputOf} from "./toolModelOutput";
 import {inTransaction} from "./transaction";
@@ -405,9 +405,7 @@ export const createCompactionTask = (
     // any sensitive turn wrote keeps no provider text, as that turn's own model calls do.
     let sensitive: boolean | undefined;
     const isSensitive = async (): Promise<boolean> => {
-      sensitive ??=
-        (await isSensitiveTask(models, rt.taskId)) ||
-        (await isSensitiveConversation(models, conversationId));
+      sensitive ??= await isSensitiveModelCall({conversationId, models, taskId: rt.taskId});
       return sensitive;
     };
     const fail = async (error: string): Promise<void> => {

@@ -951,6 +951,95 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
     });
   });
 
+  describe("an unflagged turn after a sensitive turn (D35)", () => {
+    it("keeps the earlier turn's text out of the failure its model call stores", async () => {
+      const MARKER = "PHI-HISTORY-6602";
+      const {harness} = await engines({steps: () => [textStep("First answer")]});
+      const first = await post(harness.agent, {prompt: `Hello ${MARKER}`, sensitive: true});
+      const historyId = historyIdOf(first);
+      harness.model.doStream.mockImplementation(async (options: unknown) => {
+        throw new Error(`Rejected input: ${JSON.stringify(options).slice(0, 8000)}`);
+      });
+
+      const second = await post(harness.agent, {historyId, prompt: "Follow up"});
+
+      expect(frameWith(second, "error").error).toBe("[sensitive] The model call failed");
+      expect(second.body).not.toContain(MARKER);
+      const tasks = await registerHarnessTask().find({}).lean();
+      expect(JSON.stringify(tasks.map((task) => task.outcome))).not.toContain(MARKER);
+      const spans = await registerObsSpan().find({}).lean();
+      expect(JSON.stringify(spans.map((span) => [span.error, span.output]))).not.toContain(MARKER);
+    });
+
+    it("keeps the earlier turn's text out of a failed attempt a fallback answered after", async () => {
+      const MARKER = "PHI-HISTORY-7713";
+      const {harness} = await engines({
+        steps: () => [textStep("First answer"), textStep("Recovered.")],
+      });
+      const first = await post(harness.agent, {prompt: `Hello ${MARKER}`, sensitive: true});
+      const answer = harness.model.doStream.getMockImplementation();
+      let calls = 0;
+      harness.model.doStream.mockImplementation((async (...args: unknown[]) => {
+        calls += 1;
+        if (calls === 1) {
+          throw new APICallError({
+            isRetryable: true,
+            message: `Overloaded while reading ${JSON.stringify(args[0]).slice(0, 8000)}`,
+            requestBodyValues: {},
+            statusCode: 503,
+            url: "https://mock.invalid",
+          });
+        }
+        return (answer as (...callArgs: unknown[]) => unknown)(...args);
+      }) as never);
+
+      const second = await post(harness.agent, {historyId: historyIdOf(first), prompt: "Again"});
+
+      expect(frameWith(second, "text").text).toBe("Recovered.");
+      const spans = await registerObsSpan().find({kind: "LLM"}).lean();
+      expect(JSON.stringify(spans.map((span) => span.output))).not.toContain(MARKER);
+    });
+
+    it("keeps the earlier turn's text out of its failed repair and title calls", async () => {
+      const MARKER = "PHI-HISTORY-8824";
+      const markedCallback = UNKNOWN_CALLBACK.replace("Export", `Export ${MARKER}`);
+      const {harness} = await engines({
+        options: {uiBlocks: {hostActions: {approve: {}}, repair: true}},
+        steps: () => [textStep("First answer"), textStep(markedCallback)],
+      });
+      // A provider whose rejection quotes the input it was sent; the first turn gets no title.
+      harness.model.doGenerate.mockImplementation(async (options: unknown) => {
+        throw new Error(`Rejected input: ${JSON.stringify(options).slice(0, 4000)}`);
+      });
+      const first = await post(harness.agent, {prompt: `Hello ${MARKER}`, sensitive: true});
+      await AIRequest.deleteMany({});
+      const logged: unknown[] = [];
+      const spies = (["debug", "error", "info", "warn"] as const).map((level) =>
+        spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+          logged.push(args);
+          return logger;
+        }) as never)
+      );
+
+      try {
+        await post(harness.agent, {historyId: historyIdOf(first), prompt: "Export it"});
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+
+      const rows = await AIRequest.find({}).lean();
+      // One repair and one title call, each failed and each stored as a sensitive call.
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row.prompt).toBe(SENSITIVE_PLACEHOLDER);
+        expect(JSON.stringify(row)).not.toContain(MARKER);
+      }
+      expect(JSON.stringify(logged)).not.toContain(MARKER);
+    });
+  });
+
   describe("a sensitive chat whose model call succeeds after a failed attempt", () => {
     it("keeps the failed attempt's provider text out of the LLM span", async () => {
       const MARKER = "PHI-RETRY-4417";

@@ -672,18 +672,30 @@ const chatTools = async ({
     }
   }
   if (options.createConversationTools && scope.userId) {
-    for (const tool of await options.createConversationTools({
-      apiKeyOf: async (toolCallId) =>
-        turnKeyOf({
-          conversationId: scope.conversationId,
-          credentials,
-          turnTaskId: await executingTurnOf({scope, toolCallId}),
-        }),
-      historyId: scope.historyId,
-      sessionIdOf: async (toolCallId) =>
-        turnSessionIdOf(await executingTurnOf({scope, toolCallId})),
-      userId: scope.userId,
-    })) {
+    // Every key the factory was handed leaves any error it throws: the resolver stores that error
+    // on a task, and the harness redacts only the key of the turn that resolved the tools.
+    const handedKeys: Array<string | undefined> = [];
+    let conversationTools: ReadonlyArray<AnyHarnessToolDefinition>;
+    try {
+      conversationTools = await options.createConversationTools({
+        apiKeyOf: async (toolCallId) => {
+          const key = await turnKeyOf({
+            conversationId: scope.conversationId,
+            credentials,
+            turnTaskId: await executingTurnOf({scope, toolCallId}),
+          });
+          handedKeys.push(key);
+          return key;
+        },
+        historyId: scope.historyId,
+        sessionIdOf: async (toolCallId) =>
+          turnSessionIdOf(await executingTurnOf({scope, toolCallId})),
+        userId: scope.userId,
+      });
+    } catch (error: unknown) {
+      throw redactCredential(error, handedKeys);
+    }
+    for (const tool of conversationTools) {
       const refusal = unsupportedConversationToolReason(tool);
       if (refusal) {
         logger.warn(`Dropping a conversation tool that ${refusal}`, {tool: tool.name});

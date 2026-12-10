@@ -22,6 +22,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import type {ModelPrice} from "../observability/types";
 import {withStrippedJsonFencesModel} from "../service/jsonFenceModel";
+import {redactCredential} from "../service/keyedModel";
 import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
 import type {
   AnyHarnessToolDefinition,
@@ -115,7 +116,7 @@ import {
   withoutAttemptErrors,
 } from "./modelCall";
 import {queueResetContinue, writeResetBoundary} from "./reset";
-import {isSensitiveTask} from "./sensitivity";
+import {isSensitiveModelCall} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
 import {recordToolModelOutput, replayToolModelOutput, storedModelOutputOf} from "./toolModelOutput";
@@ -1338,13 +1339,79 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       : TOOL_DISPOSITIONS.checked;
   };
 
+  /** The turn a tool call task belongs to: its owner. */
+  const ownerTurnOf = async (taskId: string): Promise<string | undefined> => {
+    const owner = await models.task.findById(taskId).select({ownership: 1}).lean();
+    return owner?.ownership?.kind === "task" && owner.ownership.id
+      ? String(owner.ownership.id)
+      : undefined;
+  };
+
+  /**
+   * `value` with the caller's key of the turn redacted: the one choke point every error of a turn
+   * or tool call passes before it is stored on a task, a span or an event, logged, or streamed. A
+   * host's resolver, tool source, tool, hook or loader that read the key can echo it.
+   */
+  const redactTurnKey = async <T>({
+    conversationId,
+    turnTaskId,
+    value,
+  }: {
+    conversationId: string;
+    turnTaskId: string | undefined;
+    value: T;
+  }): Promise<T> => {
+    const conversation = await models.conversation.findById(conversationId);
+    if (!conversation?.requiresApiKey) {
+      return value;
+    }
+    const {apiKey} = await turnApiKey({conversation, taskId: turnTaskId});
+    return redactCredential(value, apiKey);
+  };
+
+  /** A phase whose thrown error leaves with the turn's key redacted. */
+  const redactingErrors =
+    <Input extends {conversationId: string}, State, Result>(
+      run: (
+        task: HarnessTaskView<Input, State>,
+        rt: HarnessTaskRuntime<State, Result>
+      ) => Promise<void>,
+      turnTaskIdOf: (rt: HarnessTaskRuntime<State, Result>) => Promise<string | undefined>
+    ) =>
+    async (
+      task: HarnessTaskView<Input, State>,
+      rt: HarnessTaskRuntime<State, Result>
+    ): Promise<void> => {
+      try {
+        await run(task, rt);
+      } catch (error: unknown) {
+        if (isHarnessSuspendSignal(error)) {
+          throw error;
+        }
+        throw await redactTurnKey({
+          conversationId: task.input.conversationId,
+          turnTaskId: await turnTaskIdOf(rt),
+          value: error,
+        });
+      }
+    };
+
   const runTool = async (
     task: HarnessTaskView<AgentToolInput, unknown>,
     rt: HarnessTaskRuntime<unknown, AgentToolResult>
   ): Promise<void> => {
     const {agentName, conversationId, disposition, enabled, input, toolCallId, toolName} =
       task.input;
-    const fail = (error: string): Promise<void> => rt.commit({terminal: {error, status: "failed"}});
+    // A tool call task is owned by its turn, so the call passes its turn's gate (the turn's key,
+    // the tools its turn saw) and its errors leave with that turn's key redacted.
+    const turnTaskId = await ownerTurnOf(rt.taskId);
+    const fail = async (error: string): Promise<void> =>
+      rt.commit({
+        terminal: {
+          error: await redactTurnKey({conversationId, turnTaskId, value: error}),
+          status: "failed",
+        },
+      });
     const agent = context.agents.get(agentName);
     let extensions: HarnessExtensionDefinition[] = [];
     let tool: AnyHarnessToolDefinition | undefined;
@@ -1353,13 +1420,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       if (enabled && agent) {
         const conversation = await loadConversation(models, conversationId);
         extensions = conversationExtensions(conversation);
-        // A tool call task is owned by its turn, so the call passes its turn's gate: the turn's
-        // key, and the tools its turn saw. A recovered call checks both again before it runs.
-        const owner = await models.task.findById(rt.taskId).select({ownership: 1}).lean();
-        const turnTaskId =
-          owner?.ownership?.kind === "task" && owner.ownership.id
-            ? String(owner.ownership.id)
-            : undefined;
+        // A recovered call checks the key and its tools again before it runs.
         const gate = await openToolGate({agent, conversation, turnTaskId});
         if (gate.isMissingKey) {
           await fail(HARNESS_API_KEY_MISSING_ERROR);
@@ -1503,8 +1564,11 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     name: AGENT_TOOL_TASK_NAME,
     onInterrupt: "fail",
     phases: {
-      execute: {run: runTool},
-      executeSafe: {replay: "safe", run: runTool},
+      execute: {run: redactingErrors(runTool, (rt) => ownerTurnOf(rt.taskId))},
+      executeSafe: {
+        replay: "safe",
+        run: redactingErrors(runTool, (rt) => ownerTurnOf(rt.taskId)),
+      },
     },
     // A failing tool is reported to the model, not retried.
     retry: {maxAttempts: 1},
@@ -1784,9 +1848,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         );
         return;
       }
-      // A provider's error text can quote the request, so a sensitive turn stores and sends a
-      // fixed text, and the log gets an opaque reference the span also carries.
-      const redacted = (await isSensitiveTask(models, rt.taskId))
+      // A provider's error text can quote the request, so a call on a sensitive conversation (D35)
+      // stores and sends a fixed text, and the log gets an opaque reference the span also carries.
+      const redacted = (await isSensitiveModelCall({conversationId, models, taskId: rt.taskId}))
         ? redactModelFailure({
             attempts: error.attempts,
             cause: error,
@@ -1864,10 +1928,11 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       });
       return;
     }
-    // A fallback that answered after a failed attempt keeps no provider text in a sensitive turn.
+    // A fallback that answered after a failed attempt keeps no provider text on a sensitive
+    // conversation (D35).
     const isSensitiveTurn =
       call.attempts.some((attempt) => attempt.error !== undefined) &&
-      (await isSensitiveTask(models, rt.taskId));
+      (await isSensitiveModelCall({conversationId, models, taskId: rt.taskId}));
     const {result} = call;
     const text = result.text ?? "";
     const toolCalls: PendingToolCall[] = result.toolCalls.map((toolCall) => ({
@@ -2344,6 +2409,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     });
   };
 
+  const turnIdOf = async (rt: {taskId: string}): Promise<string> => rt.taskId;
   const turn = defineTask<AgentTurnInput, AgentTurnState, HarnessTurnResult>({
     abort: async (task, {reason}) => {
       await markUnansweredToolCallsAborted({
@@ -2373,12 +2439,12 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     name: AGENT_TURN_TASK_NAME,
     phases: {
       // Finalizers are idempotent, so a crash while finalizing runs them again.
-      finalize: {replay: "safe", run: finalize},
+      finalize: {replay: "safe", run: redactingErrors(finalize, turnIdOf)},
       // A model request has no side effect, so an interrupted one is simply re-requested.
-      handoff: {replay: "safe", run: handoff},
-      request: {replay: "safe", run: request},
+      handoff: {replay: "safe", run: redactingErrors(handoff, turnIdOf)},
+      request: {replay: "safe", run: redactingErrors(request, turnIdOf)},
       // Tool children are idempotent per phase visit, so re-running the fan-out is safe.
-      tools: {replay: "safe", run: runTools},
+      tools: {replay: "safe", run: redactingErrors(runTools, turnIdOf)},
     },
     // Model retries and fallbacks happen inside `request`; a turn that still fails, fails.
     retry: {maxAttempts: 1},

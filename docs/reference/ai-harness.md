@@ -1265,7 +1265,7 @@ A failing tool is never retried: the error goes to the model, which decides what
 | `fallbackModels` | `Array<{provider, modelId}>` | No | Tried in order after the primary model's retryable failures run out. |
 | `modelRetry` | `{maxAttempts?, backoffMs?, maxBackoffMs?}` | No | Retries per model. Defaults `HARNESS_MODEL_RETRY_DEFAULTS`: 3 attempts, 500 ms base, 8 s cap. |
 | `output` | zod schema | No | The final answer is parsed as JSON (code fences and preamble tolerated) and validated. The turn result carries `output`; a mismatch fails the turn. Also the default `output` of `rt.runAgent`. |
-| `context` | `{contextWindow?, compactionModel?}` | No | Long-conversation settings. `contextWindow` (tokens, default 128,000) sizes the chunks a compaction sends the summarizer. `compactionModel` writes the summaries instead of the agent's model; it must be a provider already approved for the agent's data, because the transcript is sent to it. A tool result reaches the summarizer as its stored `modelOutput` when it has one, so fields a tool's serializer hides stay hidden. A compaction of a conversation any sensitive turn wrote is sensitive too: its failed or retried summarizer calls keep only `[sensitive] The model call failed` and an `errorRef` on the task, its spans and the log, as the turn's own calls do. |
+| `context` | `{contextWindow?, compactionModel?}` | No | Long-conversation settings. `contextWindow` (tokens, default 128,000) sizes the chunks a compaction sends the summarizer. `compactionModel` writes the summaries instead of the agent's model; it must be a provider already approved for the agent's data, because the transcript is sent to it. A tool result reaches the summarizer as its stored `modelOutput` when it has one, so fields a tool's serializer hides stay hidden. Sensitivity belongs to the conversation, not the turn (D35): once any turn that wrote it ran under a sensitive trace, every model call on it is sensitive. A compaction, and a later turn's request (its terminal failure and the failed attempts before a fallback answered), keep only `[sensitive] The model call failed` and an `errorRef` on the task, its spans and the log, whatever the later turn's own flag says. |
 
 ## Conversations
 
@@ -1520,7 +1520,12 @@ fall back to server credentials when `requiresApiKey` is set. Deleting the histo
 (`DELETE /gpt/histories/:id`) forgets the chat's key and every key its requests brought. The key never reaches durable
 data through an error either: wherever a resolver or provider failure is recorded (each attempt
 on the LLM span, the failed turn's outcome, the finalizer warning log), the key's text is
-replaced with `[redacted api key]`. The `/gpt` routes do the same on every other error path of
+replaced with `[redacted api key]`. Every error a turn or a tool call task throws or records
+passes one choke point that redacts the turn's key (a tool call uses its owning turn's): a
+resolver, a conversation tool source, a tool's `execute`, a hook, a wrap or a model-input loader
+that echoes it never reaches the task outcome, its span, its event, the runner's log line or a
+stream. `/gpt`'s `createConversationTools` factory also has every key its `apiKeyOf` handed out
+redacted from what it throws. The `/gpt` routes do the same on every other error path of
 a keyed request, on both engines: a `createModelFn` that throws, a failing title or block-repair
 call (its log line and `AIRequest.error`), a `generate_image` call whose model factory throws,
 and the route's own error log, JSON error body and SSE `{error}` frame. The model `createModelFn`

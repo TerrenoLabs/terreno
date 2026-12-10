@@ -853,6 +853,44 @@ describe("per-request API keys on the durable engine", () => {
     }
   });
 
+  it("keeps the key out of an error the conversation tool factory throws", async () => {
+    const model = createScriptedModel({steps: [textStep("Never sent.")]});
+    const process = await openProcess({model, ownerId: "keys-redact-tool-factory"});
+    const createConversationTools: GptRouteOptions["createConversationTools"] = async ({
+      apiKeyOf,
+    }) => {
+      throw new Error(`Report client setup failed for ${await apiKeyOf("call_any")}`);
+    };
+    const agent = await authAsUser(
+      buildApp({
+        harness: process.harness,
+        model,
+        routeOptions: {
+          conversationCredentials: createConversationCredentials(),
+          createConversationTools,
+        },
+      }),
+      "notAdmin"
+    );
+    const logs = spyLogs();
+    try {
+      const frames = await read(
+        agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "report"})
+      );
+
+      expect(String(frames.find((frame) => "error" in frame.data)?.data.error)).toContain(
+        "Report client setup failed"
+      );
+      expect(JSON.stringify(frames)).not.toContain(KEY_ONE);
+      const stored = await storedText();
+      expect(stored).toContain("Report client setup failed");
+      expect(stored).not.toContain(KEY_ONE);
+      expect(logs.text()).not.toContain(KEY_ONE);
+    } finally {
+      logs.restore();
+    }
+  });
+
   it("echoes the send's x-request-id on its {started} frame, also on a repeat", async () => {
     const model = createScriptedModel({steps: [textStep("Hi."), textStep("Again.")]});
     const process = await openProcess({model, ownerId: "echo-request-id"});

@@ -1,0 +1,161 @@
+import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {z} from "@terreno/api";
+import type {LanguageModel} from "ai";
+import mongoose from "mongoose";
+
+import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {registerObsSpan} from "../observability/local/models/obsSpan";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {createScriptedModel, textStep, toolCallStep} from "../tests/chatHarness";
+import {defineAgent, defineTool, Harness, InProcessRunner} from "./harness";
+import {registerHarnessConversation} from "./models/harnessConversation";
+import {registerHarnessEvent} from "./models/harnessEvent";
+import {registerHarnessMessage} from "./models/harnessMessage";
+import {registerHarnessTask} from "./models/harnessTask";
+
+setDefaultTimeout(20_000);
+
+const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
+/** The caller's key every turn here runs on. */
+const SECRET = "sk-turn-secret-5521";
+
+const TaskModel = registerHarnessTask();
+const ConversationModel = registerHarnessConversation();
+const MessageModel = registerHarnessMessage();
+const EventModel = registerHarnessEvent();
+const openHarnesses: Harness[] = [];
+
+/** Everything a turn left in the database: tasks, messages, events and spans. */
+const storedText = async (): Promise<string> =>
+  JSON.stringify([
+    await TaskModel.find({}).lean(),
+    await MessageModel.find({}).lean(),
+    await EventModel.find({}).lean(),
+    await registerObsSpan().find({}).lean(),
+  ]);
+
+/** Runs one turn on a conversation that needs the caller's key, which every source has. */
+const runKeyedTurn = async ({
+  conversationTools,
+  steps,
+  tools = [],
+}: {
+  conversationTools?: Parameters<Harness["addConversationTools"]>[0];
+  steps: Parameters<typeof createScriptedModel>[0]["steps"];
+  tools?: Parameters<typeof defineAgent>[0]["tools"];
+}) => {
+  const model = createScriptedModel({steps});
+  const agent = defineAgent({
+    instructions: "Help the user.",
+    model: MODEL_REF,
+    name: "test.keyed",
+    tools,
+  });
+  const harness = await Harness.open({
+    models: () => model as unknown as LanguageModel,
+    registry: [agent],
+    runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
+  });
+  openHarnesses.push(harness);
+  harness.addApiKeySource(() => SECRET);
+  if (conversationTools) {
+    harness.addConversationTools(conversationTools);
+  }
+  await harness.start();
+  const conversation = await harness.createConversation({
+    agent,
+    userId: new mongoose.Types.ObjectId(),
+  });
+  await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
+  const turn = await conversation.submit({content: "Go", requestId: "r1"});
+  return harness.waitForTask(turn._id, {timeout: {seconds: 10}});
+};
+
+describe("A turn's key in the errors its host code throws", () => {
+  beforeAll(() => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      TaskModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      MessageModel.deleteMany({}),
+      EventModel.deleteMany({}),
+      registerObsSpan().deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  it("is redacted from a turn that fails when its tool source throws", async () => {
+    const done = await runKeyedTurn({
+      conversationTools: async () => {
+        throw new Error(`Tool source rejected ${SECRET}`);
+      },
+      steps: [textStep("Never sent.")],
+    });
+
+    expect(done.status).toBe("failed");
+    expect(done.outcome?.error).toContain("Tool source rejected");
+    expect(await storedText()).not.toContain(SECRET);
+  });
+
+  it("is redacted from a tool call whose tool throws", async () => {
+    const leaky = defineTool({
+      description: "Fetch a report",
+      execute: async () => {
+        throw new Error(`GET https://reports.test/?key=${SECRET} failed`);
+      },
+      name: "fetchReport",
+      parameters: z.object({}),
+    });
+
+    const done = await runKeyedTurn({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_1", toolName: "fetchReport"}),
+        textStep("It failed."),
+      ],
+      tools: [leaky],
+    });
+
+    expect(done.status).toBe("completed");
+    const stored = await storedText();
+    expect(stored).toContain("reports.test");
+    expect(stored).not.toContain(SECRET);
+  });
+
+  it("is redacted from a tool call whose tool cannot be resolved", async () => {
+    let resolutions = 0;
+    const done = await runKeyedTurn({
+      // The request and the fan-out resolve; the call task's own resolution fails.
+      conversationTools: async () => {
+        resolutions++;
+        if (resolutions > 3) {
+          throw new Error(`Tool source rejected ${SECRET}`);
+        }
+        return [
+          defineTool({
+            description: "Fetch a report",
+            execute: async () => ({report: "ok"}),
+            name: "fetchReport",
+            parameters: z.object({}),
+          }),
+        ];
+      },
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_1", toolName: "fetchReport"}),
+        textStep("It failed."),
+      ],
+    });
+
+    const stored = await storedText();
+    expect(stored).toContain("Tool source rejected");
+    expect(stored).not.toContain(SECRET);
+    expect(done.status).toBe("failed");
+  });
+});

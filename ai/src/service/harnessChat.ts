@@ -17,6 +17,7 @@ import {registerHarnessConversation} from "../harness/models/harnessConversation
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {isSensitiveModelCall} from "../harness/sensitivity";
 import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
 import {GptHistory} from "../models/gptHistory";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
@@ -648,14 +649,33 @@ interface TurnTracePolicy {
   sessionId?: string;
 }
 
-/** Reads the turn's trace policy from the `ObsTrace` its task writes under. */
-const turnTracePolicyOf = async (turnTaskId: string): Promise<TurnTracePolicy> => {
+/**
+ * Reads the turn's trace policy from the `ObsTrace` its task writes under. A turn on a conversation
+ * an earlier sensitive turn wrote is sensitive too (D35), so its repair and title calls keep no
+ * provider text.
+ */
+const turnTracePolicyOf = async ({
+  conversationId,
+  turnTaskId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  turnTaskId: string;
+}): Promise<TurnTracePolicy> => {
   const task = await registerHarnessTask().findById(turnTaskId).select({traceId: 1}).lean();
   const trace = task?.traceId
-    ? await registerObsTrace().findById(task.traceId).select({sensitive: 1, sessionId: 1}).lean()
+    ? await registerObsTrace().findById(task.traceId).select({sessionId: 1}).lean()
     : null;
+  const isSensitive = await isSensitiveModelCall({
+    conversationId,
+    models: {
+      message: registerHarnessMessage(),
+      task: registerHarnessTask(),
+      trace: registerObsTrace(),
+    },
+    taskId: turnTaskId,
+  });
   return {
-    ...(trace?.sensitive ? {sensitive: true} : {}),
+    ...(isSensitive ? {sensitive: true} : {}),
     ...(trace?.sessionId ? {sessionId: trace.sessionId} : {}),
   };
 };
@@ -870,7 +890,7 @@ export const createChatTurnFinalizer =
       aiService,
       callbackNames: blockCallbackNames(uiBlocks),
       reply,
-      traceOf: () => turnTracePolicyOf(turnId),
+      traceOf: () => turnTracePolicyOf({conversationId, turnTaskId: turnId}),
       uiBlocks,
     });
     const ask =
@@ -884,7 +904,7 @@ export const createChatTurnFinalizer =
       options,
       prompt: await promptOfTurn({conversationId, turnTaskId: turnId}),
       reply,
-      traceOf: () => turnTracePolicyOf(turnId),
+      traceOf: () => turnTracePolicyOf({conversationId, turnTaskId: turnId}),
     });
     // Every write the finalizer makes lands in the turn's outcome commit, so it lands with the
     // turn's end or not at all: an abort or a lost lease that fences the turn first (a Stop

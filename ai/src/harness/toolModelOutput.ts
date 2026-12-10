@@ -57,7 +57,7 @@ export const recordToolModelOutput = async ({
  * transcript is built synchronously, so an async serializer's promise is observed (never left to
  * reject unhandled) and the model gets `MODEL_OUTPUT_UNAVAILABLE` instead.
  */
-export const replayToolModelOutput = ({
+const replayToolModelOutput = ({
   call,
   output,
   tool,

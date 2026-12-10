@@ -21,17 +21,15 @@ const isAnyTraceSensitive = async (models: SensitivityModels, taskIds: Id[]): Pr
 };
 
 /** Whether the task's trace is marked sensitive, so its model failures keep no provider text. */
-export const isSensitiveTask = async (
-  models: SensitivityModels,
-  taskId: string
-): Promise<boolean> => isAnyTraceSensitive(models, [taskId]);
+const isSensitiveTask = async (models: SensitivityModels, taskId: string): Promise<boolean> =>
+  isAnyTraceSensitive(models, [taskId]);
 
 /**
  * Whether a conversation holds sensitive content: some turn that wrote one of its messages ran
  * under a sensitive trace. A compaction sends those messages (or a summary of them) to its
  * summarizer, so it is sensitive whatever its own trace says.
  */
-export const isSensitiveConversation = async (
+const isSensitiveConversation = async (
   models: SensitivityModels,
   conversationId: Id
 ): Promise<boolean> =>

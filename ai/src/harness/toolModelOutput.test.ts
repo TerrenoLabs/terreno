@@ -7,12 +7,12 @@ import {createLocalObservabilityPlugin} from "../observability/local/localPlugin
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {createScriptedModel, modelCall, textStep, toolCallStep} from "../tests/chatHarness";
-import type {AnyHarnessToolDefinition} from "../types/harness";
+import type {AnyHarnessToolDefinition, HarnessToolResultPart} from "../types/harness";
 import {defineAgent, defineTool, Harness, InProcessRunner} from "./harness";
 import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessMessage} from "./models/harnessMessage";
 import {registerHarnessTask} from "./models/harnessTask";
-import {modelOutputText, replayToolModelOutput} from "./toolModelOutput";
+import {modelOutputText, toolModelOutputOf} from "./toolModelOutput";
 
 setDefaultTimeout(30_000);
 
@@ -77,6 +77,15 @@ const openWith = async ({
   };
   return {conversation, harness, model, runTurn};
 };
+
+/** A stored result recorded before results kept their `modelOutput`. */
+const olderResult = (toolCallId: string): HarnessToolResultPart => ({
+  isError: false,
+  output: {secret: SECRET},
+  toolCallId,
+  toolName: "lookupAccount",
+  type: "tool-result",
+});
 
 const LOOKUP_STEP = toolCallStep({input: {}, toolCallId: "call_1", toolName: "lookupAccount"});
 
@@ -218,9 +227,9 @@ describe("A tool's model output", () => {
     };
     process.on("unhandledRejection", onUnhandled);
     try {
-      const output = replayToolModelOutput({
-        call: {input: {}, toolCallId: "call_old"},
-        output: {secret: SECRET},
+      const output = toolModelOutputOf({
+        input: {},
+        part: olderResult("call_old"),
         tool: lookupWith(() => Promise.reject(new Error(SECRET))),
       });
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -236,11 +245,11 @@ describe("A tool's model output", () => {
   });
 });
 
-describe("replayToolModelOutput and modelOutputText", () => {
+describe("toolModelOutputOf and modelOutputText", () => {
   it("answers a serializer that throws on replay with the fixed text", () => {
-    const output = replayToolModelOutput({
-      call: {input: {}, toolCallId: "call_throws"},
-      output: {secret: SECRET},
+    const output = toolModelOutputOf({
+      input: {},
+      part: olderResult("call_throws"),
       tool: lookupWith(() => {
         throw new Error(SECRET);
       }),

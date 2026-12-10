@@ -78,7 +78,7 @@ const DEFAULT_MESSAGE: ConsentNotificationMessage = {
 
 /** Atomically claims the oldest pending (or stale processing) event, or returns null. */
 const claimNextEvent = async (claimToken: string): Promise<ConsentFormDocument | null> => {
-  const now = new Date();
+  const now = DateTime.now().toJSDate();
   const staleBefore = DateTime.now().minus({minutes: STALE_CLAIM_MINUTES}).toJSDate();
   return (await ConsentForm.findOneAndUpdate(
     {
@@ -108,7 +108,7 @@ class FormWithdrawnError extends Error {}
 const markDone = async (form: ConsentFormDocument, claimToken: string): Promise<void> => {
   await ConsentForm.updateOne(
     {_id: form._id, "versionEvent.claimToken": claimToken},
-    {$set: {"versionEvent.completedAt": new Date(), "versionEvent.status": "done"}}
+    {$set: {"versionEvent.completedAt": DateTime.now().toJSDate(), "versionEvent.status": "done"}}
   );
 };
 
@@ -119,7 +119,7 @@ const markDone = async (form: ConsentFormDocument, claimToken: string): Promise<
 const checkpoint = async (form: ConsentFormDocument, claimToken: string): Promise<void> => {
   const refreshed = await ConsentForm.updateOne(
     {_id: form._id, "versionEvent.claimToken": claimToken},
-    {$set: {"versionEvent.claimedAt": new Date()}}
+    {$set: {"versionEvent.claimedAt": DateTime.now().toJSDate()}}
   );
   if (refreshed.matchedCount === 0) {
     throw new ClaimLostError("claim lost");
@@ -215,7 +215,7 @@ const withHeartbeat = async (
   const timer = setInterval(() => {
     ConsentForm.updateOne(
       {_id: form._id, "versionEvent.claimToken": claimToken},
-      {$set: {"versionEvent.claimedAt": new Date()}}
+      {$set: {"versionEvent.claimedAt": DateTime.now().toJSDate()}}
     ).catch(() => {
       logger.warn("Consent version heartbeat failed", {reason: "heartbeat_failed"});
     });
@@ -255,7 +255,7 @@ const runDispatch = async (
   // Throttled so a long batch heartbeats without a write per user.
   let lastCheckpoint = 0;
   const guard = async (): Promise<void> => {
-    const now = Date.now();
+    const now = DateTime.now().toMillis();
     if (now - lastCheckpoint < GUARD_INTERVAL_MS) {
       return;
     }
@@ -280,7 +280,7 @@ const runDispatch = async (
     sawBatch = true;
 
     // Every batch rechecks ownership and eligibility before any hook call or send.
-    lastCheckpoint = Date.now();
+    lastCheckpoint = DateTime.now().toMillis();
     await checkpoint(form, claimToken);
 
     if (onConsentVersionPublished) {
@@ -303,11 +303,11 @@ const runDispatch = async (
     }
     if (notify && notifications) {
       // The hook may have run long, so recheck before the first send of the batch.
-      lastCheckpoint = Date.now();
+      lastCheckpoint = DateTime.now().toMillis();
       await checkpoint(form, claimToken);
       await notifyBatch({form, guard, notifications, users});
     }
-    lastCheckpoint = Date.now();
+    lastCheckpoint = DateTime.now().toMillis();
     await checkpoint(form, claimToken);
 
     index += 1;

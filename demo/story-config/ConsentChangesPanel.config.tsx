@@ -30,6 +30,11 @@ export const ConsentChangesPanelConfiguration: DemoConfiguration = {
   },
   stories: {
     "Text and checkbox changes": {
+      interactions: [
+        {action: "expectText", value: "What changed since you last agreed"},
+        {action: "press", targetTestID: "consent-form-changes-toggle"},
+        {action: "expectText", value: "This form changed since you last agreed"},
+      ],
       render: () => <ConsentChangesPanelDemo />,
     },
   },

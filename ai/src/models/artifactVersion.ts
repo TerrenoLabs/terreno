@@ -23,6 +23,11 @@ const artifactVersionSchema: ArtifactVersionSchema = new mongoose.Schema<
       required: true,
       type: mongoose.Schema.Types.ObjectId,
     },
+    characterIds: {
+      default: [],
+      description: "Characters whose reference images and appearance went into this version",
+      type: [{ref: "Artifact", type: mongoose.Schema.Types.ObjectId}],
+    },
     createdBy: {
       description: "The user whose request produced this version; counts toward their hourly cap",
       ref: "User",
@@ -38,11 +43,22 @@ const artifactVersionSchema: ArtifactVersionSchema = new mongoose.Schema<
       required: true,
       type: String,
     },
+    modelCalls: {
+      description:
+        "Paid model calls that produced this version (0 for renders and provided SVG); unset counts as 1",
+      min: 0,
+      type: Number,
+    },
     prompt: {
       description: "The prompt that produced this version",
       maxlength: 4000,
       required: true,
       type: String,
+    },
+    sourceTemplateId: {
+      description: "The template this version was rendered from, when it was rendered",
+      ref: "Artifact",
+      type: mongoose.Schema.Types.ObjectId,
     },
     svg: {
       description: "SVG markup, for versions that are vector rather than raster",

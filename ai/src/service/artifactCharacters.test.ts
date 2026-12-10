@@ -300,7 +300,7 @@ describe("resolveCharacters", () => {
 
 describe("parseCharacterMentions", () => {
   it("keeps non-ASCII letters in an @Name mention", async () => {
-    const {parseCharacterMentions} = await import("./artifactCharacters");
+    const {parseCharacterMentions} = await import("./artifactCharacters.js");
     expect(parseCharacterMentions("poster with @Zoë and @José")).toEqual(["Zoë", "José"]);
   });
 });

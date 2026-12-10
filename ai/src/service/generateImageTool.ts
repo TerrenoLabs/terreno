@@ -70,7 +70,7 @@ type GenerateImageInput = z.infer<typeof generateImageInputSchema>;
 
 type GenerateImageResult = {images: {id: string; mimeType: string}[]} | {error: string};
 
-interface ReferenceImage {
+export interface ReferenceImage {
   bytes: Buffer;
   mimeType: string;
 }
@@ -147,19 +147,39 @@ const resolveStylePrompt = async ({
  * images in; the first image file out, or undefined when the model returned none. Shared by the
  * `generate_image` tool and artifact generation.
  */
-export const generateImageFile = async ({
-  model,
-  prompt,
-  referenceImages = [],
-  req,
-  stylePrompt,
-}: {
+export const generateImageFile = async (
+  options: GenerateImageFilesOptions
+): Promise<{base64: string; mediaType: string} | undefined> => {
+  const {files} = await generateImageFiles(options);
+  const file = files.find((candidate) => isImageType(candidate.mediaType));
+  return file ? {base64: file.base64, mediaType: file.mediaType} : undefined;
+};
+
+export interface GenerateImageFilesOptions {
   model: LanguageModel;
   prompt: string;
+  /** Defaults to `IMAGE_OUTPUT_PROVIDER_OPTIONS`. */
+  providerOptions?: Parameters<typeof generateText>[0]["providerOptions"];
   referenceImages?: ReferenceImage[];
   req: express.Request;
   stylePrompt: ImageGenerationOptions["stylePrompt"];
-}): Promise<{base64: string; mediaType: string} | undefined> => {
+}
+
+/**
+ * One call to an image-output model, returning every file and the text it produced. Callers that
+ * need a particular output (such as SVG) pick from `files` and `text` themselves.
+ */
+export const generateImageFiles = async ({
+  model,
+  prompt,
+  providerOptions = IMAGE_OUTPUT_PROVIDER_OPTIONS,
+  referenceImages = [],
+  req,
+  stylePrompt,
+}: GenerateImageFilesOptions): Promise<{
+  files: {base64: string; mediaType: string}[];
+  text: string;
+}> => {
   const style = await resolveStylePrompt({req, stylePrompt});
   const result = await generateText({
     messages: [
@@ -176,10 +196,12 @@ export const generateImageFile = async ({
       },
     ],
     model,
-    providerOptions: IMAGE_OUTPUT_PROVIDER_OPTIONS,
+    providerOptions,
   });
-  const file = result.files.find((candidate) => isImageType(candidate.mediaType));
-  return file ? {base64: file.base64, mediaType: file.mediaType} : undefined;
+  return {
+    files: result.files.map((file) => ({base64: file.base64, mediaType: file.mediaType})),
+    text: result.text,
+  };
 };
 
 /** Stores the image when storage can upload, so the history keeps a key instead of the bytes. */

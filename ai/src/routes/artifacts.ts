@@ -24,11 +24,16 @@ import {
   resolveArtifactRole,
   shareArtifact,
 } from "../service/artifactAccess";
-import {generateArtifact, reviseArtifact} from "../service/artifactGeneration";
+import {
+  generateArtifact,
+  renderTemplateArtifact,
+  reviseArtifact,
+} from "../service/artifactGeneration";
 import type {FileStorageService} from "../service/fileStorage";
 import type {ArtifactsOptions, ImageGenerationOptions} from "../types";
 import {
   ARTIFACT_ACCESS_ROLES,
+  ARTIFACT_FORMATS,
   ARTIFACT_KINDS,
   ARTIFACT_VISIBILITIES,
   type ArtifactAccessResponse,
@@ -42,6 +47,18 @@ import {
 export const ARTIFACTS_PATH = "/gpt/artifacts";
 
 const MAX_PROMPT_LENGTH = 4000;
+/** Template SVG a caller may send; the blocks allow-list caps rendered output separately. */
+const MAX_SVG_LENGTH = 100_000;
+/** One template value; image values are data URLs, so this is generous. */
+const MAX_VALUE_LENGTH = 1_000_000;
+const MAX_CHARACTERS = 20;
+
+const templateValuesSchema = z
+  .record(z.string(), z.string().max(MAX_VALUE_LENGTH))
+  .describe(
+    "Values by variable name: text, hex colors, PNG/JPEG/WebP data URLs for image slots, and " +
+      "character names (never image data) for character slots"
+  );
 
 export interface ArtifactRouteOptions {
   artifacts: ArtifactsOptions;
@@ -57,17 +74,63 @@ interface ArtifactUser {
 
 const generateBodySchema = z
   .object({
+    appearance: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .optional()
+      .describe("character only (required): what the character looks like"),
+    characters: z
+      .array(z.string().trim().min(1).max(ARTIFACT_NAME_MAX_LENGTH))
+      .max(MAX_CHARACTERS)
+      .optional()
+      .describe("image and design: character names whose reference images and appearance to add"),
     description: z.string().trim().max(2000).optional().describe("What the artifact is for"),
+    format: z
+      .enum(ARTIFACT_FORMATS)
+      .optional()
+      .describe("design only: png (default) or svg; templates are always SVG"),
     kind: z
       .enum(ARTIFACT_KINDS)
-      .describe("image or design (drawn as PNG); template and character are not generated yet"),
+      .describe("image (PNG), design (PNG or SVG), template (SVG with variables), or character"),
     name: z
       .string()
       .trim()
       .min(1)
       .max(ARTIFACT_NAME_MAX_LENGTH)
       .describe("Unique per workspace (or personal library) and kind, ignoring case"),
-    prompt: z.string().min(1).max(MAX_PROMPT_LENGTH).describe("What the artifact should show"),
+    prompt: z
+      .string()
+      .min(1)
+      .max(MAX_PROMPT_LENGTH)
+      .optional()
+      .describe("What the artifact should show; required unless svg or templateId is given"),
+    svg: z
+      .string()
+      .min(1)
+      .max(MAX_SVG_LENGTH)
+      .optional()
+      .describe("template only: the template SVG to store instead of drawing one"),
+    templateId: z
+      .string()
+      .regex(/^[a-f0-9]{24}$/i)
+      .optional()
+      .describe("design only: render this template with values instead of drawing"),
+    values: templateValuesSchema.optional(),
+  })
+  .strict();
+
+const renderBodySchema = z
+  .object({
+    description: z.string().trim().max(2000).optional().describe("What the design is for"),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(ARTIFACT_NAME_MAX_LENGTH)
+      .describe("Name of the new design; unique per workspace and kind, ignoring case"),
+    values: templateValuesSchema.optional(),
   })
   .strict();
 
@@ -97,7 +160,7 @@ const reviseBodySchema = z
       .string()
       .min(1)
       .max(MAX_PROMPT_LENGTH)
-      .describe("How to change the current version; its image is sent as a reference"),
+      .describe("How to change the current version; its image or SVG goes to the model with it"),
   })
   .strict();
 
@@ -106,10 +169,13 @@ const UPDATABLE_FIELDS = new Set(["description", "name"]);
 
 const versionResponseSchema = z.object({
   _id: z.string(),
+  characterIds: z.array(z.string()).optional().describe("Characters used in this version"),
   displayUrl: z.string().optional().describe("Signed URL, valid for an hour; never stored"),
   mimeType: z.string(),
   model: z.string(),
   prompt: z.string(),
+  sourceTemplateId: z.string().optional().describe("The template this version was rendered from"),
+  svg: z.string().optional().describe("SVG markup, for SVG versions"),
   version: z.number(),
 });
 
@@ -125,12 +191,26 @@ const artifactResponseSchema = z.object({
   access: z.array(
     z.object({email: z.string(), role: z.enum(ARTIFACT_ACCESS_ROLES), userId: z.string()})
   ),
+  appearance: z.string().optional().describe("characters: what the character looks like"),
   currentVersion: versionResponseSchema.nullable(),
   description: z.string(),
   kind: z.enum(ARTIFACT_KINDS),
   name: z.string(),
   organizationId: z.string().nullable(),
   ownerId: z.string(),
+  sourceTemplateId: z.string().optional().describe("rendered designs: the source template"),
+  values: z.record(z.string(), z.string()).optional().describe("rendered designs: the values"),
+  variables: z
+    .array(
+      z.object({
+        default: z.string().optional(),
+        kind: z.enum(["text", "color", "image", "character"]),
+        label: z.string(),
+        name: z.string(),
+      })
+    )
+    .optional()
+    .describe("templates: the declared variables"),
   visibility: z.enum(["workspace", "restricted"]),
 });
 
@@ -177,10 +257,13 @@ const serializeVersion = async (
   }
   return {
     _id: String(version._id),
+    ...(version.characterIds?.length ? {characterIds: version.characterIds.map(String)} : {}),
     ...(displayUrl ? {displayUrl} : {}),
     mimeType: version.mimeType,
     model: version.aiModel,
     prompt: version.prompt,
+    ...(version.sourceTemplateId ? {sourceTemplateId: String(version.sourceTemplateId)} : {}),
+    ...(version.svg ? {svg: version.svg} : {}),
     version: version.version,
   };
 };
@@ -208,12 +291,25 @@ const serializeArtifact = (
 ): ArtifactResponse => ({
   _id: String(artifact._id),
   access,
+  ...(artifact.appearance ? {appearance: artifact.appearance} : {}),
   currentVersion,
   description: artifact.description ?? "",
   kind: artifact.kind,
   name: artifact.name,
   organizationId: artifact.organizationId ? String(artifact.organizationId) : null,
   ownerId: String(artifact.ownerId),
+  ...(artifact.sourceTemplateId ? {sourceTemplateId: String(artifact.sourceTemplateId)} : {}),
+  ...(artifact.values?.size ? {values: Object.fromEntries(artifact.values)} : {}),
+  ...(artifact.kind === "template"
+    ? {
+        variables: (artifact.variables ?? []).map((variable) => ({
+          ...(variable.default !== undefined ? {default: variable.default} : {}),
+          kind: variable.kind,
+          label: variable.label,
+          name: variable.name,
+        })),
+      }
+    : {}),
   visibility: artifact.visibility,
 });
 
@@ -245,7 +341,7 @@ const serializeArtifacts = async (
 /**
  * Mounts the artifact library at `/gpt/artifacts`: `POST /generate`, `GET /`, `GET /:id`,
  * `PATCH /:id` (name and description), `DELETE /:id` (soft delete), `POST /:id/share`,
- * `POST /:id/revise`, and `GET /:id/versions`.
+ * `POST /:id/revise`, `POST /:id/render` (templates), and `GET /:id/versions`.
  * Every route needs a signed-in user; `resolveArtifactRole` decides what each caller may do.
  */
 export const addArtifactRoutes = (router: express.Router, options: ArtifactRouteOptions): void => {
@@ -265,8 +361,11 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
       generate: {
         body: generateBodySchema,
         description:
-          "Creates a named artifact and draws its first version with the image model. " +
-          "Counts toward the caller's hourly generation cap.",
+          "Creates a named artifact of any kind. image: PNG. design: PNG, SVG with format svg, " +
+          "or a deterministic render with templateId and values. template: the given svg, or " +
+          "SVG drawn by the model. character: a reference image from prompt and appearance. " +
+          "Image and design add named characters (characters and @mentions). Model-backed " +
+          "calls count toward the caller's hourly generation cap.",
         handler: async ({body, req, user}) => {
           const userId = userObjectId(user as ArtifactUser | undefined);
           if (!userId) {
@@ -279,6 +378,7 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
             options: artifacts,
             organizationId: contextOrganizationId(),
             req,
+            user: user as ArtifactAccessUser | undefined,
             userId,
           });
           return serializeArtifact(
@@ -295,11 +395,45 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
       },
     },
     instanceActions: {
+      render: {
+        body: renderBodySchema,
+        description:
+          "Renders a template with values into a new design artifact in the caller's current " +
+          "workspace, with no model call. Character values are character names, resolved on " +
+          "the server with the same access rules. Viewers of the template may render it.",
+        handler: async ({body, doc, user}) => {
+          const userId = userObjectId(user as ArtifactUser | undefined);
+          if (!userId) {
+            throw new APIError({status: 401, title: "Unauthorized"});
+          }
+          const {artifact, version} = await renderTemplateArtifact({
+            caller: {
+              organizationId: contextOrganizationId(),
+              user: user as ArtifactAccessUser | undefined,
+              userId,
+            },
+            fileStorageService,
+            input: body as z.infer<typeof renderBodySchema>,
+            template: doc as ArtifactDocument,
+          });
+          return serializeArtifact(
+            artifact,
+            await serializeVersion(version, fileStorageService),
+            []
+          ) as unknown as z.infer<typeof artifactResponseSchema>;
+        },
+        method: "POST",
+        permissions: [Permissions.IsAuthenticated, requireArtifactRole("viewer")],
+        response: artifactResponseSchema,
+        status: 201,
+        summary: "Render a template into a new design",
+      },
       revise: {
         body: reviseBodySchema,
         description:
-          "Adds a version to an image artifact: the current version's image goes to the image " +
-          "model as a reference with the prompt, and the new version becomes current once " +
+          "Adds a version to an artifact of any kind. Images and characters send the current " +
+          "image as a reference; SVG designs and templates send the current SVG and store the " +
+          "edited SVG once it passes the allow-list. The new version becomes current once " +
           "stored. Editors only; counts toward the caller's hourly generation cap.",
         handler: async ({body, doc, req, user}) => {
           const userId = userObjectId(user as ArtifactUser | undefined);

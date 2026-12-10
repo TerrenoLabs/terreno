@@ -15,6 +15,8 @@ export interface UploadFileParams {
 
 /** `storeObject` params: `userId` is optional so system writes (built-in skills) need no owner. */
 export interface StoreObjectParams extends Omit<UploadFileParams, "userId"> {
+  /** `Content-Disposition` for the object, such as `attachment` for SVG that must never render inline. */
+  contentDisposition?: string;
   /** Exact storage key; overrides `keyPrefix`. */
   gcsKey?: string;
   /** Owner recorded in the key and object metadata; omitted for system-owned objects. */
@@ -69,6 +71,7 @@ export class FileStorageService {
    */
   async storeObject({
     buffer,
+    contentDisposition,
     filename,
     gcsKey: exactKey,
     keyPrefix = "uploads",
@@ -79,9 +82,13 @@ export class FileStorageService {
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
     const ownerSegment = userId ? `${userId.toString()}/` : "";
     const gcsKey = exactKey ?? `${keyPrefix}/${ownerSegment}${timestamp}-${sanitizedFilename}`;
+    const metadata = {
+      ...(contentDisposition ? {contentDisposition} : {}),
+      ...(userId ? {userId: userId.toString()} : {}),
+    };
     await this.bucket.file(gcsKey).save(buffer, {
       contentType: mimeType,
-      ...(userId ? {metadata: {userId: userId.toString()}} : {}),
+      ...(Object.keys(metadata).length > 0 ? {metadata} : {}),
     });
     return {gcsKey};
   }

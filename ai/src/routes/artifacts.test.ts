@@ -1,4 +1,4 @@
-import {beforeAll, beforeEach, describe, expect, it} from "bun:test";
+import {beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
 import {Membership, Organization, TerrenoApp} from "@terreno/api";
 import {expectAPIError, registerGcsMock} from "@terreno/test";
 import type {LanguageModel} from "ai";
@@ -7,12 +7,13 @@ import mongoose from "mongoose";
 import supertest from "supertest";
 
 import {AiApp} from "../aiApp";
-import {Artifact} from "../models/artifact";
+import {ArtifactVersion} from "../models/artifactVersion";
 import {AIService} from "../service/aiService";
 import {
   createImageOnlyModel,
   createScriptedModel,
   type ImageOnlyModel,
+  type ModelCallOptions,
   textStep,
 } from "../tests/chatHarness";
 import {
@@ -787,7 +788,6 @@ describe("artifact versions: POST /gpt/artifacts/:id/revise, GET /gpt/artifacts/
     m3: {admin: false, email: "m3@example.com", name: "M3", password: "password"},
   };
   const V1_BASE64 = "djEtYnl0ZXM="; // "v1-bytes"; the default mock image is "aGVsbG8=" ("hello")
-  const REVISE_UNSUPPORTED = "Revise isn't supported for this kind yet";
   const ids: Record<string, string> = {};
   let orgId: string;
   let imageModel: ImageOnlyModel;
@@ -893,7 +893,9 @@ describe("artifact versions: POST /gpt/artifacts/:id/revise, GET /gpt/artifacts/
   const filePartsOfCall = (callIndex: number): {data: unknown; mediaType?: string}[] => {
     const options = imageModel.doGenerate.mock.calls[callIndex][0];
     const parts = options.prompt.flatMap((message) =>
-      Array.isArray(message.content) ? (message.content as {type: string}[]) : []
+      Array.isArray(message.content)
+        ? (message.content as {data?: unknown; mediaType?: string; type: string}[])
+        : []
     );
     return parts.filter((part) => part.type === "file") as {data: unknown; mediaType?: string}[];
   };
@@ -1037,19 +1039,7 @@ describe("artifact versions: POST /gpt/artifacts/:id/revise, GET /gpt/artifacts/
     expect(versions.body.data).toHaveLength(1);
   });
 
-  it("revise of a template artifact -> 400 'Revise isn't supported for this kind yet'", async () => {
-    const app = buildApp();
-    const template = await Artifact.create({
-      kind: "template",
-      name: "Flyer",
-      organizationId: orgId,
-      ownerId: ids.m1,
-      visibility: "workspace",
-    } as never);
-    const res = await revise(app, "m1", String(template._id));
-    expectAPIError(res, {status: 400, title: REVISE_UNSUPPORTED});
-    expect(imageModel.doGenerate).not.toHaveBeenCalled();
-  });
+  // T6 replaces the T3 "revise of a template -> 400" case: every kind is revisable now (see "revise for every kind").
 
   const badBodies: [string, Record<string, unknown>][] = [
     ["an empty prompt", {prompt: ""}],
@@ -1087,5 +1077,616 @@ describe("artifact versions: POST /gpt/artifacts/:id/revise, GET /gpt/artifacts/
     const res = await revise(app, "m1", id);
     expectAPIError(res, {status: 429, title: "Generation limit reached, try again later"});
     expect(imageModel.doGenerate.mock.calls.length).toBe(callsBefore);
+  });
+});
+
+describe("artifact kinds: templates, renders, characters, and SVG output", () => {
+  const people = {
+    m1: {admin: false, email: "m1@example.com", name: "M1", password: "password"},
+    m2: {admin: false, email: "m2@example.com", name: "M2", password: "password"},
+    m3: {admin: false, email: "m3@example.com", name: "M3", password: "password"},
+  };
+  const USAGE = {inputTokens: 1, outputTokens: 1, totalTokens: 2};
+  const MAYA_APPEARANCE = "short green coat, curly red hair";
+  // A valid 1x1 PNG, so data-URL image validation accepts it.
+  const MAYA_PNG_BASE64 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const MAYA_BYTES = Buffer.from(MAYA_PNG_BASE64, "base64");
+  const NOT_ALLOWED = "The model returned SVG that isn't allowed";
+  const NO_SVG = "The image model returned no SVG";
+  const ids: Record<string, string> = {};
+  let orgId: string;
+  let imageModel: ImageOnlyModel;
+  let svgModel: ReturnType<typeof createSvgModel>;
+
+  const wrapSvg = (body: string): string =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`;
+  const plainSvg = (marker: string): string =>
+    wrapSvg(`<rect width="50" height="50"/><text x="1" y="9">${marker}</text>`);
+  const buildTemplate = (
+    body: string,
+    variables: {name: string; label: string; kind: string; default?: string}[]
+  ): string =>
+    wrapSvg(`<metadata data-terreno-template>${JSON.stringify({variables})}</metadata>${body}`);
+  const TITLE_TEMPLATE = buildTemplate(`<text x="10" y="20">{{title}}</text>`, [
+    {kind: "text", label: "Title", name: "title"},
+  ]);
+  const HERO_TEMPLATE = buildTemplate(
+    `<image data-var="hero" x="0" y="0" width="10" height="10" href=""/>`,
+    [{kind: "character", label: "Hero", name: "hero"}]
+  );
+
+  // The SVG text sits in the file part (primary path): an `image/svg+xml` file.
+  const svgFileResult = (svg: string) => ({
+    content: [
+      {
+        data: Buffer.from(svg).toString("base64"),
+        mediaType: "image/svg+xml",
+        type: "file" as const,
+      },
+    ],
+    finishReason: "stop" as const,
+    usage: USAGE,
+    warnings: [],
+  });
+
+  // A text model whose doGenerate returns the given SVG as text (the `artifacts.svgModel` fallback).
+  function createSvgModel(text: string) {
+    return {
+      doGenerate: mock(async (_options: ModelCallOptions) => ({
+        content: [{text, type: "text" as const}],
+        finishReason: "stop" as const,
+        usage: USAGE,
+        warnings: [],
+      })),
+      doStream: mock(async (_options: ModelCallOptions) => {
+        throw new Error("svgModel is only called through doGenerate");
+      }),
+      modelId: "svg-text-model",
+      provider: "mock-provider",
+      specificationVersion: "v2" as const,
+      supportedUrls: {},
+    };
+  }
+
+  beforeAll(async () => {
+    FileStorageServiceClass = (await fileStorageModule).FileStorageService;
+    await ensureTestUsers();
+    await ensureTestUsers(Object.values(people));
+  });
+
+  beforeEach(async () => {
+    gcs.reset();
+    imageModel = createImageOnlyModel();
+    svgModel = createSvgModel(plainSvg("FALLBACK"));
+    for (const name of ["artifacts", "artifactversions", "organizations", "memberships"]) {
+      await mongoose.connection.collection(name).deleteMany({});
+    }
+    for (const key of Object.keys(people) as (keyof typeof people)[]) {
+      const user = await UserModel.findOne({email: people[key].email});
+      ids[key] = String(user?._id);
+    }
+    const org = await Organization.create({name: "Org K", ownerId: ids.m1});
+    orgId = String(org._id);
+    for (const key of ["m1", "m2", "m3"]) {
+      await Membership.create({organizationId: org._id, roleName: "member", userId: ids[key]});
+    }
+  });
+
+  const buildApp = ({withSvgModel = true}: {withSvgModel?: boolean} = {}): express.Application => {
+    const aiService = new AIService({
+      model: createScriptedModel({steps: [textStep("unused")]}) as unknown as LanguageModel,
+    });
+    const plugin = new AiApp({
+      aiService,
+      artifacts: {
+        organizations: true,
+        ...(withSvgModel ? {svgModel: svgModel as unknown as LanguageModel} : {}),
+      },
+      fileStorageService: new FileStorageServiceClass({bucketName: BUCKET}),
+      gcsBucket: BUCKET,
+      imageGeneration: {model: () => imageModel as unknown as LanguageModel, modelId: MODEL_ID},
+    } as never);
+    return new TerrenoApp({
+      configureApp: (router) => plugin.register(router as unknown as express.Application),
+      skipListen: true,
+      userModel: terrenoUserModel,
+    }).build();
+  };
+
+  const as = (app: express.Application, key: keyof typeof people) =>
+    authAsUserWithCredentials(app, {email: people[key].email, password: people[key].password});
+
+  const generate = async (
+    app: express.Application,
+    key: keyof typeof people,
+    body: Record<string, unknown>
+  ) =>
+    (await as(app, key))
+      .post("/gpt/artifacts/generate")
+      .set("X-Organization-Id", orgId)
+      .send(generateBody(body));
+
+  const render = async (
+    app: express.Application,
+    key: keyof typeof people,
+    id: string,
+    body: Record<string, unknown>
+  ) =>
+    (await as(app, key))
+      .post(`/gpt/artifacts/${id}/render`)
+      .set("X-Organization-Id", orgId)
+      .send(body);
+
+  const revise = async (
+    app: express.Application,
+    key: keyof typeof people,
+    id: string,
+    body: Record<string, unknown> = {prompt: "Change it"}
+  ) =>
+    (await as(app, key))
+      .post(`/gpt/artifacts/${id}/revise`)
+      .set("X-Organization-Id", orgId)
+      .send(body);
+
+  const createTemplate = async (
+    app: express.Application,
+    svg: string,
+    name = "Flyer"
+  ): Promise<string> => {
+    const res = await generate(app, "m1", {kind: "template", name, svg});
+    expect(res.status).toBe(201);
+    return res.body.data._id;
+  };
+
+  const shareWith = async (
+    app: express.Application,
+    id: string,
+    key: keyof typeof people,
+    role: "viewer" | "editor"
+  ): Promise<void> => {
+    const res = await (await as(app, "m1"))
+      .post(`/gpt/artifacts/${id}/share`)
+      .set("X-Organization-Id", orgId)
+      .send({access: [{email: people[key].email, role}], visibility: "restricted"});
+    expect(res.status).toBe(200);
+  };
+
+  // Seeds a character straight into the DB and GCS so these tests don't depend on the character
+  // generate path.
+  const seedCharacter = async ({
+    name,
+    visibility = "workspace",
+    bytes = MAYA_BYTES,
+    appearance = MAYA_APPEARANCE,
+  }: {
+    appearance?: string;
+    bytes?: Buffer;
+    name: string;
+    visibility?: string;
+  }): Promise<string> => {
+    const storage = new FileStorageServiceClass({bucketName: BUCKET});
+    const _id = new mongoose.Types.ObjectId();
+    const gcsKey = `artifacts/${String(_id)}/v1.png`;
+    await storage.storeObject({buffer: bytes, filename: "v1.png", gcsKey, mimeType: "image/png"});
+    const version = await ArtifactVersion.create({
+      aiModel: "seed",
+      artifactId: _id,
+      createdBy: ids.m1,
+      gcsKey,
+      mimeType: "image/png",
+      prompt: "seed",
+      version: 1,
+    });
+    await mongoose.connection.collection("artifacts").insertOne({
+      _id,
+      access: [],
+      appearance,
+      created: new Date(),
+      currentVersionId: version._id,
+      deleted: false,
+      kind: "character",
+      name,
+      organizationId: new mongoose.Types.ObjectId(orgId),
+      ownerId: new mongoose.Types.ObjectId(ids.m1),
+      scopeKey: `org:${orgId}`,
+      updated: new Date(),
+      visibility,
+    });
+    return String(_id);
+  };
+
+  const countVersions = async (): Promise<number> =>
+    mongoose.connection.collection("artifactversions").countDocuments({});
+  const countArtifacts = async (): Promise<number> =>
+    mongoose.connection.collection("artifacts").countDocuments({});
+
+  const toBase64 = (data: unknown): string => {
+    if (typeof data === "string") {
+      return data.startsWith("data:") ? data.slice(data.indexOf(",") + 1) : data;
+    }
+    if (data instanceof URL) {
+      return data.href.slice(data.href.indexOf(",") + 1);
+    }
+    return Buffer.from(data as Uint8Array).toString("base64");
+  };
+  const partsOfCall = (
+    model: {doGenerate: {mock: {calls: unknown[][]}}},
+    callIndex: number
+  ): {data?: unknown; mediaType?: string; text?: string; type: string}[] => {
+    const options = model.doGenerate.mock.calls[callIndex][0] as ModelCallOptions;
+    return options.prompt.flatMap((message) =>
+      Array.isArray(message.content)
+        ? (message.content as {data?: unknown; text?: string; type: string}[])
+        : []
+    );
+  };
+  const filePartsOfCall = (callIndex: number) =>
+    partsOfCall(imageModel, callIndex).filter((part) => part.type === "file");
+  const promptTextOfCall = (callIndex: number): string =>
+    JSON.stringify((imageModel.doGenerate.mock.calls[callIndex][0] as ModelCallOptions).prompt);
+
+  const versionDocs = async (artifactId: string) =>
+    mongoose.connection
+      .collection("artifactversions")
+      .find({artifactId: new mongoose.Types.ObjectId(artifactId)})
+      .sort({version: 1})
+      .toArray();
+
+  describe("kind: template", () => {
+    it("with svg given -> 201, currentVersion.svg equals the input, variables returned, no model call", async () => {
+      const app = buildApp();
+      const res = await generate(app, "m1", {kind: "template", name: "Flyer", svg: TITLE_TEMPLATE});
+      expect(res.status).toBe(201);
+      expect(res.body.data.kind).toBe("template");
+      expect(res.body.data.currentVersion.mimeType).toBe("image/svg+xml");
+      expect(res.body.data.currentVersion.svg).toBe(TITLE_TEMPLATE);
+      expect(res.body.data.variables).toEqual([
+        expect.objectContaining({kind: "text", label: "Title", name: "title"}),
+      ]);
+      expect(imageModel.doGenerate).not.toHaveBeenCalled();
+      expect(svgModel.doGenerate).not.toHaveBeenCalled();
+    });
+
+    it("with a <script> -> 400 'Template SVG is not allowed' with the issues in detail, nothing saved", async () => {
+      const app = buildApp();
+      const bad = buildTemplate(`<script>alert(1)</script><text x="1" y="1">{{title}}</text>`, [
+        {kind: "text", label: "Title", name: "title"},
+      ]);
+      const res = await generate(app, "m1", {kind: "template", name: "Bad", svg: bad});
+      expectAPIError(res, {status: 400, title: "Template SVG is not allowed"});
+      expect(JSON.stringify(res.body.detail).toLowerCase()).toContain("script");
+      expect(await countArtifacts()).toBe(0);
+      expect(await countVersions()).toBe(0);
+    });
+
+    it("without svg, the model draws it as SVG -> 201 and the drawn SVG is stored (added)", async () => {
+      const app = buildApp();
+      imageModel.doGenerate.mockImplementationOnce(async () => svgFileResult(TITLE_TEMPLATE));
+      const res = await generate(app, "m1", {
+        kind: "template",
+        name: "Drawn",
+        prompt: "A flyer with a title",
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.data.currentVersion.mimeType).toBe("image/svg+xml");
+      expect(res.body.data.currentVersion.svg).toBe(TITLE_TEMPLATE);
+      expect(res.body.data.variables.map((v: {name: string}) => v.name)).toEqual(["title"]);
+    });
+  });
+
+  describe("POST /gpt/artifacts/:id/render", () => {
+    it("as a template viewer -> 201 design with sourceTemplateId and values; no model call; SVG holds the value", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      await shareWith(app, templateId, "m2", "viewer");
+      const res = await render(app, "m2", templateId, {
+        name: "Bake sale flyer",
+        values: {title: "Bake Sale 2026"},
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.data.kind).toBe("design");
+      expect(res.body.data.name).toBe("Bake sale flyer");
+      expect(res.body.data.ownerId).toBe(ids.m2);
+      expect(res.body.data.currentVersion.mimeType).toBe("image/svg+xml");
+      expect(res.body.data.currentVersion.svg).toContain("Bake Sale 2026");
+      expect(res.body.data.currentVersion.svg).not.toContain("{{title}}");
+      expect(imageModel.doGenerate).not.toHaveBeenCalled();
+      expect(svgModel.doGenerate).not.toHaveBeenCalled();
+
+      const doc = await mongoose.connection
+        .collection("artifacts")
+        .findOne({_id: new mongoose.Types.ObjectId(res.body.data._id)});
+      expect(String(doc?.sourceTemplateId)).toBe(templateId);
+      expect(doc?.values).toEqual({title: "Bake Sale 2026"});
+      const [v1] = await versionDocs(res.body.data._id);
+      expect(String(v1.sourceTemplateId)).toBe(templateId);
+    });
+
+    it("the same template and values render the same SVG (deterministic)", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      const body = {values: {title: "Same"}};
+      const a = await render(app, "m1", templateId, {...body, name: "A"});
+      const b = await render(app, "m1", templateId, {...body, name: "B"});
+      expect(a.status).toBe(201);
+      expect(b.body.data.currentVersion.svg).toBe(a.body.data.currentVersion.svg);
+    });
+
+    it("missing required value -> 400 and no design saved", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      const before = await countArtifacts();
+      const res = await render(app, "m1", templateId, {name: "Flyer 1", values: {}});
+      expect(res.status).toBe(400);
+      expect(await countArtifacts()).toBe(before);
+    });
+
+    it("missing name -> 400 (added)", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      const res = await render(app, "m1", templateId, {values: {title: "x"}});
+      expect(res.status).toBe(400);
+    });
+
+    it("on a template the user can't read -> 403", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      // Org templates default to workspace visibility (Q7), so restrict it or m3 could read it.
+      await shareWith(app, templateId, "m2", "viewer");
+      const res = await render(app, "m3", templateId, {name: "Nope", values: {title: "x"}});
+      expect(res.status).toBe(403);
+      expect(await countArtifacts()).toBe(1);
+    });
+
+    it("with no token -> 401 (added)", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      const res = await supertest(app)
+        .post(`/gpt/artifacts/${templateId}/render`)
+        .send({name: "x", values: {title: "x"}});
+      expect(res.status).toBe(401);
+    });
+
+    it("character variable hero: 'Maya' -> the output href holds Maya's reference bytes as a data URL", async () => {
+      const app = buildApp();
+      await seedCharacter({name: "Maya"});
+      const templateId = await createTemplate(app, HERO_TEMPLATE, "Hero card");
+      const res = await render(app, "m1", templateId, {name: "Hero 1", values: {hero: "Maya"}});
+      expect(res.status).toBe(201);
+      expect(res.body.data.currentVersion.svg).toContain(
+        `href="data:image/png;base64,${MAYA_PNG_BASE64}"`
+      );
+      expect(imageModel.doGenerate).not.toHaveBeenCalled();
+    });
+
+    it("character variable naming a restricted character the caller can't read -> 400 'Unknown character: Maya'", async () => {
+      const app = buildApp();
+      await seedCharacter({name: "Maya", visibility: "restricted"});
+      const templateId = await createTemplate(app, HERO_TEMPLATE, "Hero card");
+      await shareWith(app, templateId, "m2", "viewer");
+      const res = await render(app, "m2", templateId, {name: "Hero 2", values: {hero: "Maya"}});
+      expectAPIError(res, {status: 400, title: "Unknown character: Maya"});
+    });
+
+    it("character variable given a data: URL -> 400 'Unknown character: data:...' (names only)", async () => {
+      const app = buildApp();
+      await seedCharacter({name: "Maya"});
+      const templateId = await createTemplate(app, HERO_TEMPLATE, "Hero card");
+      const res = await render(app, "m1", templateId, {
+        name: "Hero 3",
+        values: {hero: `data:image/png;base64,${MAYA_PNG_BASE64}`},
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.title.startsWith("Unknown character: data:")).toBe(true);
+    });
+  });
+
+  describe("characters in generate", () => {
+    it("image with characters: ['Maya'] -> the model gets Maya's reference bytes and appearance; the version stores her id", async () => {
+      const app = buildApp();
+      const mayaId = await seedCharacter({name: "Maya"});
+      const res = await generate(app, "m1", {characters: ["Maya"], name: "Scene"});
+      expect(res.status).toBe(201);
+      expect(imageModel.doGenerate).toHaveBeenCalledTimes(1);
+      const files = filePartsOfCall(0);
+      expect(files).toHaveLength(1);
+      expect(toBase64(files[0].data)).toBe(MAYA_PNG_BASE64);
+      expect(promptTextOfCall(0)).toContain(MAYA_APPEARANCE);
+      const [v1] = await versionDocs(res.body.data._id);
+      expect((v1.characterIds ?? []).map(String)).toEqual([mayaId]);
+    });
+
+    it("@Maya in the prompt resolves the same way", async () => {
+      const app = buildApp();
+      const mayaId = await seedCharacter({name: "Maya"});
+      const res = await generate(app, "m1", {name: "Mention", prompt: "@Maya at the bake sale"});
+      expect(res.status).toBe(201);
+      const files = filePartsOfCall(0);
+      expect(files).toHaveLength(1);
+      expect(toBase64(files[0].data)).toBe(MAYA_PNG_BASE64);
+      expect(promptTextOfCall(0)).toContain(MAYA_APPEARANCE);
+      const [v1] = await versionDocs(res.body.data._id);
+      expect((v1.characterIds ?? []).map(String)).toEqual([mayaId]);
+    });
+
+    it("design generation adds the named characters too (added)", async () => {
+      const app = buildApp();
+      const mayaId = await seedCharacter({name: "Maya"});
+      imageModel.doGenerate.mockImplementationOnce(async () => svgFileResult(plainSvg("D")));
+      const res = await generate(app, "m1", {
+        characters: ["Maya"],
+        format: "svg",
+        kind: "design",
+        name: "Design with Maya",
+      });
+      expect(res.status).toBe(201);
+      expect(toBase64(filePartsOfCall(0)[0].data)).toBe(MAYA_PNG_BASE64);
+      expect(promptTextOfCall(0)).toContain(MAYA_APPEARANCE);
+      const [v1] = await versionDocs(res.body.data._id);
+      expect((v1.characterIds ?? []).map(String)).toEqual([mayaId]);
+    });
+
+    it("unknown character -> 400 'Unknown character: Zed', no model call, nothing saved", async () => {
+      const app = buildApp();
+      const res = await generate(app, "m1", {characters: ["Zed"]});
+      expectAPIError(res, {status: 400, title: "Unknown character: Zed"});
+      expect(imageModel.doGenerate).not.toHaveBeenCalled();
+      expect(await countArtifacts()).toBe(0);
+    });
+
+    it("a restricted character the caller can't read -> 400 'Unknown character: Maya'", async () => {
+      const app = buildApp();
+      await seedCharacter({name: "Maya", visibility: "restricted"});
+      const res = await generate(app, "m2", {characters: ["Maya"]});
+      expectAPIError(res, {status: 400, title: "Unknown character: Maya"});
+      expect(imageModel.doGenerate).not.toHaveBeenCalled();
+    });
+
+    it("more than 4 characters -> 400 'Too many references (max 4)', no model call", async () => {
+      const app = buildApp();
+      const names = ["A1", "B2", "C3", "D4", "E5"];
+      for (const name of names) {
+        await seedCharacter({name});
+      }
+      const res = await generate(app, "m1", {characters: names});
+      expectAPIError(res, {status: 400, title: "Too many references (max 4)"});
+      expect(imageModel.doGenerate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("kind: character", () => {
+    it("with appearance and a prompt -> 201, a reference image version, appearance stored", async () => {
+      const app = buildApp();
+      const res = await generate(app, "m1", {
+        appearance: MAYA_APPEARANCE,
+        kind: "character",
+        name: "Maya",
+        prompt: "A reference portrait of Maya",
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.data.kind).toBe("character");
+      expect(res.body.data.currentVersion.mimeType).toBe("image/png");
+      expect(res.body.data.currentVersion.version).toBe(1);
+      expect(
+        gcs.getObject({bucket: BUCKET, name: `artifacts/${res.body.data._id}/v1.png`})?.contents
+      ).toBeDefined();
+      const doc = await mongoose.connection
+        .collection("artifacts")
+        .findOne({_id: new mongoose.Types.ObjectId(res.body.data._id)});
+      expect(doc?.appearance).toBe(MAYA_APPEARANCE);
+      expect(promptTextOfCall(0)).toContain(MAYA_APPEARANCE);
+    });
+  });
+
+  describe("format: svg", () => {
+    it("the image model returns SVG -> mimeType image/svg+xml and svgModel is not called", async () => {
+      const app = buildApp();
+      imageModel.doGenerate.mockImplementationOnce(async () => svgFileResult(plainSvg("NATIVE")));
+      const res = await generate(app, "m1", {format: "svg", kind: "design", name: "Native"});
+      expect(res.status).toBe(201);
+      expect(res.body.data.currentVersion.mimeType).toBe("image/svg+xml");
+      expect(res.body.data.currentVersion.svg).toContain("NATIVE");
+      expect(svgModel.doGenerate).not.toHaveBeenCalled();
+    });
+
+    it("the image model returns no SVG -> svgModel is called once and its SVG is stored", async () => {
+      const app = buildApp();
+      const res = await generate(app, "m1", {format: "svg", kind: "design", name: "Fallback"});
+      expect(res.status).toBe(201);
+      expect(svgModel.doGenerate).toHaveBeenCalledTimes(1);
+      expect(res.body.data.currentVersion.mimeType).toBe("image/svg+xml");
+      expect(res.body.data.currentVersion.svg).toContain("FALLBACK");
+    });
+
+    it("native SVG with onload= -> 502 'The model returned SVG that isn't allowed', no version saved", async () => {
+      const app = buildApp();
+      imageModel.doGenerate.mockImplementationOnce(async () =>
+        svgFileResult(wrapSvg(`<rect width="5" height="5" onload="alert(1)"/>`))
+      );
+      const res = await generate(app, "m1", {format: "svg", kind: "design", name: "Evil"});
+      expectAPIError(res, {status: 502, title: NOT_ALLOWED});
+      expect(await countVersions()).toBe(0);
+      expect(svgModel.doGenerate).not.toHaveBeenCalled();
+    });
+
+    it("fallback SVG with <script> -> 502 'The model returned SVG that isn't allowed', no version saved", async () => {
+      const app = buildApp();
+      svgModel.doGenerate.mockImplementationOnce(async () => ({
+        content: [{text: wrapSvg(`<script>alert(1)</script>`), type: "text" as const}],
+        finishReason: "stop" as const,
+        usage: USAGE,
+        warnings: [],
+      }));
+      const res = await generate(app, "m1", {format: "svg", kind: "design", name: "Evil 2"});
+      expectAPIError(res, {status: 502, title: NOT_ALLOWED});
+      expect(svgModel.doGenerate).toHaveBeenCalledTimes(1);
+      expect(await countVersions()).toBe(0);
+    });
+
+    it("no SVG and no svgModel -> 502 'The image model returned no SVG'", async () => {
+      const app = buildApp({withSvgModel: false});
+      const res = await generate(app, "m1", {format: "svg", kind: "design", name: "No SVG"});
+      expectAPIError(res, {status: 502, title: NO_SVG});
+      expect(await countVersions()).toBe(0);
+    });
+
+    it("stored SVG objects have contentDisposition 'attachment' (GCS metadata)", async () => {
+      const app = buildApp();
+      imageModel.doGenerate.mockImplementationOnce(async () => svgFileResult(plainSvg("STORED")));
+      const res = await generate(app, "m1", {format: "svg", kind: "design", name: "Stored"});
+      expect(res.status).toBe(201);
+      const svgKeys = gcs
+        .listObjects()
+        .filter((entry: string) => entry.includes(`artifacts/${res.body.data._id}/`))
+        .filter((entry: string) => entry.endsWith(".svg"));
+      expect(svgKeys.length).toBeGreaterThan(0);
+      for (const entry of svgKeys) {
+        const stored = gcs.getObject({bucket: BUCKET, name: entry.slice(BUCKET.length + 1)});
+        expect(stored?.metadata.contentDisposition).toBe("attachment");
+      }
+    });
+  });
+
+  describe("revise for every kind", () => {
+    it("design -> v2 is image/svg+xml and the model received v1's SVG text", async () => {
+      const app = buildApp();
+      imageModel.doGenerate.mockImplementationOnce(async () => svgFileResult(plainSvg("V1MARKER")));
+      const created = await generate(app, "m1", {format: "svg", kind: "design", name: "Logo"});
+      expect(created.status).toBe(201);
+      imageModel.doGenerate.mockImplementationOnce(async () => svgFileResult(plainSvg("V2MARKER")));
+      const res = await revise(app, "m1", created.body.data._id, {prompt: "Make it bolder"});
+      expect(res.status).toBe(201);
+      expect(res.body.data.currentVersion.version).toBe(2);
+      expect(res.body.data.currentVersion.mimeType).toBe("image/svg+xml");
+      expect(res.body.data.currentVersion.svg).toContain("V2MARKER");
+      expect(promptTextOfCall(1)).toContain("V1MARKER");
+    });
+
+    it("template whose new SVG has an undeclared {{foo}} -> 400 with the parse issues, still v1", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      const bad = buildTemplate(`<text x="1" y="1">{{foo}}</text>`, [
+        {kind: "text", label: "Title", name: "title"},
+      ]);
+      imageModel.doGenerate.mockImplementationOnce(async () => svgFileResult(bad));
+      const res = await revise(app, "m1", templateId, {prompt: "Use foo"});
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body.detail)).toContain("foo");
+      const versions = await versionDocs(templateId);
+      expect(versions.map((v) => v.version)).toEqual([1]);
+    });
+
+    it("character -> v2 is an image and the model received v1's image as a reference", async () => {
+      const app = buildApp();
+      const mayaId = await seedCharacter({name: "Maya"});
+      const res = await revise(app, "m1", mayaId, {prompt: "Add glasses"});
+      expect(res.status).toBe(201);
+      expect(res.body.data.currentVersion.version).toBe(2);
+      expect(res.body.data.currentVersion.mimeType).toBe("image/png");
+      const files = filePartsOfCall(0);
+      expect(files).toHaveLength(1);
+      expect(toBase64(files[0].data)).toBe(MAYA_PNG_BASE64);
+    });
   });
 });

@@ -463,16 +463,29 @@ export interface ImageGenerationOptions {
 /** Options for the `/gpt/artifacts` library routes (`AiApp({artifacts})`). */
 export interface ArtifactsOptions {
   /**
-   * Paid model calls one user may make through the artifact routes per rolling hour (generate,
-   * and later revise and model-backed SVG output). Defaults to 60.
+   * Paid model calls one user may make through the artifact routes per rolling hour: generate,
+   * revise, and each SVG fallback call. Template renders and provided SVG make no model call and
+   * do not count. Defaults to 60.
    */
   maxGenerationsPerHour?: number;
+  /**
+   * Reference images one model call may carry: named characters plus explicit references.
+   * Defaults to 4.
+   */
+  maxReferences?: number;
   /**
    * Read `X-Organization-Id` with `orgContextMiddleware`, so artifacts made in an org context
    * belong to that org. Set it when `TerrenoApp` has `organizations` on. Off by default: the
    * header is ignored and every artifact is personal.
    */
   organizations?: boolean;
+  /**
+   * Text model (such as Gemini Flash) asked for SVG markup when the image model returns no SVG
+   * for `format: "svg"`, a template, or a design/template revise. Each fallback call counts
+   * toward `maxGenerationsPerHour`. Without it there is no fallback: 502 `The image model
+   * returned no SVG`.
+   */
+  svgModel?: import("ai").LanguageModel;
 }
 
 export interface GptRouteOptions {

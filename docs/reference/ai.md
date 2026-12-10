@@ -633,7 +633,7 @@ Call the seeder yourself with `seedBuiltInSkills({dirs, fileStorageService?})` â
 
 ### addArtifactRoutes(router, options)
 
-The artifact library at `/gpt/artifacts`: named images kept as immutable versions in GCS. `AiApp` calls it when `artifacts` is set and both `fileStorageService` and `gcsBucket` are present; without `artifacts` the routes are not mounted (404). Options: `artifacts` (`{maxGenerationsPerHour?, organizations?}`), `fileStorageService`, `imageGeneration` (the image model; `generate` is 503 `Image generation is not configured` without it), and `openApiOptions`. Every route needs a signed-in user (401). The path runs `orgContextMiddleware({required: false})`: with `artifacts.organizations: true` an `X-Organization-Id` header puts the artifact in that org; otherwise the header is ignored and the artifact is personal.
+The artifact library at `/gpt/artifacts`: named artifacts of four kinds, kept as immutable versions in GCS. `AiApp` calls it when `artifacts` is set and both `fileStorageService` and `gcsBucket` are present; without `artifacts` the routes are not mounted (404). Options: `artifacts` (`{maxGenerationsPerHour?, maxReferences?, organizations?, svgModel?}`), `fileStorageService`, `imageGeneration` (the image model; `generate` is 503 `Image generation is not configured` without it), and `openApiOptions`. Every route needs a signed-in user (401). The path runs `orgContextMiddleware({required: false})`: with `artifacts.organizations: true` an `X-Organization-Id` header puts the artifact in that org; otherwise the header is ignored and the artifact is personal.
 
 #### Roles
 
@@ -650,13 +650,14 @@ An access entry wins over workspace visibility, so a listed editor stays an edit
 
 | Endpoint | Method | Who | Result |
 |----------|--------|-----|--------|
-| `/gpt/artifacts/generate` | POST | authenticated | Strict body `{name (1-120), kind, prompt (1-4000), description?}`. `kind` is `image` or `design` (both drawn as a PNG by the image model); `template` and `character` are 400 until they ship. 201 `{_id, name, kind, description?, ownerId, organizationId, visibility, access: [], currentVersion: {_id, version: 1, mimeType, displayUrl, prompt, model}}`. |
+| `/gpt/artifacts/generate` | POST | authenticated | Strict body `{name (1-120), kind, prompt? (1-4000), description?, format?, characters?, svg?, appearance?, templateId?, values?}`. See [Artifact kinds](#artifact-kinds). 201 `{_id, name, kind, description?, ownerId, organizationId, visibility, access: [], appearance?, variables?, sourceTemplateId?, values?, currentVersion: {_id, version: 1, mimeType, displayUrl, prompt, model, svg?, characterIds?, sourceTemplateId?}}`. |
 | `/gpt/artifacts` | GET | authenticated | Artifacts whose role is not `none`, same shape, newest first. With an org context, only that org's artifacts that are workspace-visible, owned by the caller, or list the caller (an org admin sees all of them). Without one, only personal artifacts the caller owns or is listed on. Query field: `kind`. |
 | `/gpt/artifacts/:id` | GET | viewer | Same shape. `access` is `[{userId, email, role}]`. Role `none` is 403; unknown or deleted is 404. |
 | `/gpt/artifacts/:id` | PATCH | editor | `name` and `description` only. Any other field (including `access` and `visibility`) is 400 `Field can't be updated`. |
 | `/gpt/artifacts/:id` | DELETE | owner | Soft delete; frees the name. |
 | `/gpt/artifacts/:id/share` | POST | owner | Strict body `{visibility?: "workspace" \| "restricted", access: [{email, role: "viewer" \| "editor"}]}`. Replaces the whole access list (`[]` clears it). 200 with the artifact, including `access: [{userId, email, role}]`. |
-| `/gpt/artifacts/:id/revise` | POST | editor | Strict body `{prompt (1-4000)}`. `image` artifacts only; other kinds are 400 `Revise isn't supported for this kind yet`. Counts toward `maxGenerationsPerHour` (429 before the model call). The current version's image is downloaded from GCS and sent as one reference image with the prompt. 201 with the artifact, `currentVersion.version` incremented. The new version becomes current only after its bytes are stored under `artifacts/<id>/v<n>.<ext>`; 502 `The image model returned no image` (or `Image generation failed`) stores nothing and leaves the current version unchanged. Version numbers are claimed through the unique `{artifactId, version}` index, so concurrent revisions get distinct numbers (409 `Another revision is in progress, try again` after repeated collisions). |
+| `/gpt/artifacts/:id/render` | POST | viewer of the template | Strict body `{name (1-120), values?: Record<string, string>, description?}`. Templates only (400 `Only templates can be rendered`). Renders with no model call into a new `design` in the caller's current scope (name uniqueness applies), with `sourceTemplateId` and `values`. A bad or missing value is 400 `The template could not be rendered` with the issues in `detail`. 201 with the design. |
+| `/gpt/artifacts/:id/revise` | POST | editor | Strict body `{prompt (1-4000)}`. Every kind: `image` and PNG `design` send the current image as a reference; `character` makes a new reference image with the previous one as a reference and its `appearance`; SVG `design` and `template` send the current SVG text to the [SVG path](#svg-output) and store the edited SVG. A revised template whose SVG has template issues (such as an undeclared variable) is 400 `Template SVG is not allowed`, and the current version stays. Counts toward `maxGenerationsPerHour` (429 before the model call). 201 with the artifact, `currentVersion.version` incremented. The new version becomes current only after its bytes are stored under `artifacts/<id>/v<n>.<ext>`; 502 `The image model returned no image` (or `Image generation failed`) stores nothing and leaves the current version unchanged. Version numbers are claimed through the unique `{artifactId, version}` index, so concurrent revisions get distinct numbers (409 `Another revision is in progress, try again` after repeated collisions). |
 | `/gpt/artifacts/:id/versions` | GET | viewer | `{data: [{_id, version, mimeType, displayUrl, prompt, model, createdBy, created}]}`, newest first, each with its own one-hour signed `displayUrl`. Role `none` is 403; unknown is 404. |
 
 Status codes: 401 no token; 403 role too low (object-level); 404 unknown id; 400 bad body; 403 `Not a member of this organization` for an `X-Organization-Id` the caller doesn't belong to (org middleware).
@@ -664,10 +665,29 @@ Status codes: 401 no token; 403 role too low (object-level); 404 unknown id; 400
 Sharing looks up each email, ignoring case. Every email must belong to a registered user, and on an org artifact to an active member of that org. Any failure is the same 400 `Couldn't share with that email`, so the response never reveals which emails are registered. A personal artifact can be shared with any registered user.
 
 - Names are unique per scope (the org, or the owner's personal library) and kind, ignoring case: 409 `That name is already taken`. This applies to artifacts the caller cannot see too; the 409 body holds only the title, never the other artifact's id or owner. A partial unique index on `{kind, name, scopeKey}` (collation strength 2, `deleted: false`) backs the check.
-- Bytes are stored with `FileStorageService.storeObject` under `artifacts/<artifactId>/v<n>.<ext>`. `displayUrl` is a one-hour signed URL made per response, never stored.
-- `artifacts.maxGenerationsPerHour` (default 60) caps each user's versions created in the last hour; past it, 429 `Generation limit reached, try again later` before the model is called.
+- Bytes are stored with `FileStorageService.storeObject` under `artifacts/<artifactId>/v<n>.<ext>`. SVG is stored as `.svg` with `contentDisposition: "attachment"` (so the bucket never serves it inline) and also on the version as `svg` text. `displayUrl` is a one-hour signed URL made per response, never stored.
+- `artifacts.maxGenerationsPerHour` (default 60) caps each user's paid model calls in the last hour: generate, revise, and each `svgModel` fallback call (versions record `modelCalls`; renders and provided SVG record 0). Past it, 429 `Generation limit reached, try again later` before the model is called.
 - A model reply with no image is 502 `The image model returned no image`, and the artifact is removed.
-- Models: `Artifact` (collection `artifacts`; `access: [{userId, role}]`, indexes `{organizationId, visibility}` and `{"access.userId"}` back the list filter) and `ArtifactVersion` (collection `artifactversions`; the model id is stored as `aiModel`).
+- Models: `Artifact` (collection `artifacts`; `access: [{userId, role}]`, indexes `{organizationId, visibility}` and `{"access.userId"}` back the list filter; `appearance` for characters, `variables` for templates, `sourceTemplateId` and `values` for rendered designs) and `ArtifactVersion` (collection `artifactversions`; the model id is stored as `aiModel`; `svg`, `characterIds`, `sourceTemplateId`, and `modelCalls`).
+
+#### Artifact kinds
+
+| Kind | `generate` | Output |
+| --- | --- | --- |
+| `image` | `prompt`, optional `characters` | PNG from the image model |
+| `design` | `prompt` with optional `format: "png" \| "svg"` and `characters`; or `templateId` + `values` (rendered like `render`, no model call) | PNG, or SVG with `format: "svg"` |
+| `template` | `svg` (stored as given, no model call), or `prompt` (drawn as SVG by the model) | SVG with declared variables; the response carries `variables` |
+| `character` | `prompt` + `appearance` (required) | A PNG reference image; `appearance` is stored |
+
+Fields that don't fit the kind are 400 (`svg is only for templates`, `appearance is only for characters`, `format is only for designs`, `templateId is only for designs`, `Characters can only be added to images and designs`); a model kind without `prompt` is 400 `A prompt is required`; a character without `appearance` is 400 `A character needs an appearance`.
+
+**Characters.** Image and design generation add each named character (`characters: ["Maya"]` and `@Maya` / `@"Two Words"` in the prompt) through `resolveCharacters`: its current reference image goes to the model, its appearance is added to the prompt, and the version records `characterIds`. Only characters the caller can read in the current scope resolve; any other name is 400 `Unknown character: <name>`. Characters plus explicit references are capped by `artifacts.maxReferences` (default 4): 400 `Too many references (max 4)`. In `render`, a `character` variable's value is a character name resolved on the server the same way, and its reference bytes fill the `<image>` as a data URL. A value that isn't a readable character name, including a `data:` URL, is 400 `Unknown character: <value>`. `image` variables take PNG, JPEG, or WebP data URLs.
+
+**Templates.** Given `svg` must pass `parseSvgTemplate` (declared variables plus the `@terreno/blocks` allow-list); otherwise 400 `Template SVG is not allowed` with the issues in `detail` and nothing saved.
+
+#### SVG output
+
+`format: "svg"`, model-drawn templates, and SVG revisions ask the image model for SVG (an `image/svg+xml` file, or SVG in its text). The request shape lives in one helper (`svgOutputRequest`), because the Nano Banana 3 parameter for SVG output is not confirmed (D6). When the image model returns no SVG, `artifacts.svgModel` (a text `LanguageModel`, such as Gemini Flash) is called once and the first `<svg>...</svg>` in its reply is used. Without `svgModel`, that is 502 `The image model returned no SVG`. Every SVG version (native, fallback, template, render, revise) passes the `@terreno/blocks` allow-list before storage: model SVG that fails it is 502 `The model returned SVG that isn't allowed`, and no version is saved.
 
 ### addMcpRoutes(router, options)
 
@@ -729,7 +749,7 @@ new AiApp({
 | `builtInSkills` | Skill folder paths seeded as global built-in skills on register ([Built-in skills](#built-in-skills)). Runs in the background; failures are logged |
 | `skills` | `true` mounts [`/gpt/skills`](#addskillroutesrouter-options) and offers skills in chat ([Skills in chat](#skills-in-chat)). Default off |
 | `imageGeneration` | `{model, modelId, stylePrompt?, maxCallsPerTurn?}` adds the built-in `generate_image` tool ([Image generation](#image-generation)). Default off |
-| `artifacts` | `{maxGenerationsPerHour?, organizations?}` mounts the [`/gpt/artifacts`](#addartifactroutesrouter-options) library. Needs `fileStorageService`, `gcsBucket`, and `imageGeneration`. Default off |
+| `artifacts` | `{maxGenerationsPerHour?, maxReferences?, organizations?, svgModel?}` mounts the [`/gpt/artifacts`](#addartifactroutesrouter-options) library. Needs `fileStorageService`, `gcsBucket`, and `imageGeneration`. Default off |
 
 ## Cost and abuse limits
 

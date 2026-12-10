@@ -49,6 +49,32 @@ const artifactAccessSchema = new mongoose.Schema(
   {_id: false, strict: "throw"}
 );
 
+const templateVariableSchema = new mongoose.Schema(
+  {
+    default: {
+      description: "Value used when a render gives none",
+      type: String,
+    },
+    kind: {
+      description: "What the variable fills: text, color, image, or character",
+      enum: ["text", "color", "image", "character"],
+      required: true,
+      type: String,
+    },
+    label: {
+      description: "Human-readable label for the variable's form field",
+      required: true,
+      type: String,
+    },
+    name: {
+      description: "Variable name used in {{name}} placeholders and data-var markers",
+      required: true,
+      type: String,
+    },
+  },
+  {_id: false, strict: "throw"}
+);
+
 const artifactSchema: ArtifactSchema = new mongoose.Schema<ArtifactDocument, ArtifactModel>(
   {
     access: {
@@ -108,6 +134,22 @@ const artifactSchema: ArtifactSchema = new mongoose.Schema<ArtifactDocument, Art
       // pre("validate") hook fills it in.
       required: (): boolean => true,
       type: String,
+    },
+    sourceTemplateId: {
+      description: "The template a rendered design came from; only set on rendered designs",
+      ref: "Artifact",
+      type: mongoose.Schema.Types.ObjectId,
+    },
+    values: {
+      description:
+        "Values a rendered design was filled with, by variable name; character values are names",
+      of: String,
+      type: Map,
+    },
+    variables: {
+      default: undefined,
+      description: "Variables a template declares, read from its current SVG; only for templates",
+      type: [templateVariableSchema],
     },
     visibility: {
       default: "restricted",

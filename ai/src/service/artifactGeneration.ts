@@ -1,4 +1,6 @@
-import {APIError, logger} from "@terreno/api";
+import {APIError, isAPIError, logger} from "@terreno/api";
+import {svgMarkupIssues} from "@terreno/blocks";
+import {generateText, type LanguageModel} from "ai";
 import type express from "express";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
@@ -11,59 +13,175 @@ import {
 } from "../models/artifact";
 import {ArtifactVersion} from "../models/artifactVersion";
 import type {ArtifactsOptions, ImageGenerationOptions} from "../types";
-import type {ArtifactDocument, ArtifactKind, ArtifactVersionDocument} from "../types/artifacts";
-import type {FileStorageService, OwnedObjectStorage} from "./fileStorage";
-import {generateImageFile} from "./generateImageTool";
+import type {
+  ArtifactDocument,
+  ArtifactFormat,
+  ArtifactKind,
+  ArtifactTemplateVariable,
+  ArtifactVersionDocument,
+} from "../types/artifacts";
+import {type ArtifactAccessUser, hasArtifactRole, resolveArtifactRole} from "./artifactAccess";
+import {
+  DEFAULT_MAX_REFERENCES,
+  type ResolvedCharacter,
+  resolveCharacters,
+} from "./artifactCharacters";
+import type {FileStorageService} from "./fileStorage";
+import {
+  generateImageFiles,
+  IMAGE_OUTPUT_PROVIDER_OPTIONS,
+  type ReferenceImage,
+} from "./generateImageTool";
+import {
+  ARTIFACT_SVG_FALLBACK_SYSTEM_PROMPT,
+  ARTIFACT_SVG_OUTPUT_INSTRUCTION,
+  ARTIFACT_TEMPLATE_INSTRUCTION,
+  artifactCharacterPrompt,
+  artifactSvgRevisePrompt,
+} from "./prompts";
+import {
+  parseSvgTemplate,
+  renderSvgTemplate,
+  TemplateError,
+  templateMarkupIssues,
+} from "./svgTemplates";
 
 export const DEFAULT_MAX_GENERATIONS_PER_HOUR = 60;
 
-/** Kinds `generate` draws as a PNG with the image model; the rest arrive with T6. */
-const IMAGE_MODEL_KINDS: ArtifactKind[] = ["image", "design"];
+const SVG_MIME_TYPE = "image/svg+xml";
+
+/** `aiModel` of versions made without a model call. */
+const NO_MODEL = {provided: "provided-svg", render: "template-render"} as const;
+
+/** Stored as the prompt of a template whose SVG the caller gave. */
+const PROVIDED_SVG_PROMPT = "SVG template provided by the caller";
+
+/** Longest piece of a caller's value echoed in an error title. */
+const MAX_ECHOED_VALUE_LENGTH = 60;
 
 const ARTIFACT_ERRORS = {
+  appearanceOnlyForCharacters: "appearance is only for characters",
+  appearanceRequired: "A character needs an appearance",
+  charactersNotForKind: "Characters can only be added to images and designs",
+  formatOnlyForDesigns: "format is only for designs",
   generationFailed: "Image generation failed",
   limitReached: "Generation limit reached, try again later",
   noImage: "The image model returned no image",
+  noSvg: "The image model returned no SVG",
+  notATemplate: "Only templates can be rendered",
   notConfigured: "Image generation is not configured",
-  reviseUnsupported: "Revise isn't supported for this kind yet",
+  promptRequired: "A prompt is required",
+  renderFailed: "The template could not be rendered",
   storeFailed: "Could not store the artifact",
-  unsupportedKind: "This kind cannot be generated yet",
+  svgNotAllowed: "The model returned SVG that isn't allowed",
+  svgOnlyForTemplates: "svg is only for templates",
+  templateHasNoSvg: "The template has no SVG",
+  templateIdOnlyForDesigns: "templateId is only for designs",
+  templateNotAllowed: "Template SVG is not allowed",
+  templateNotFound: "Template not found",
+  unknownCharacter: (name: string): string => `Unknown character: ${truncate(name)}`,
   versionConflict: "Another revision is in progress, try again",
 };
-
-/** Kinds `revise` redraws from the current version's image; the rest arrive with T6. */
-const REVISABLE_KINDS: ArtifactKind[] = ["image"];
 
 /** Attempts to claim the next version number before giving up with 409. */
 const MAX_VERSION_CLAIM_ATTEMPTS = 5;
 
+type ArtifactStorage = Pick<FileStorageService, "delete" | "download" | "storeObject">;
+
+/** What a version holds: raster bytes, or SVG markup (stored as bytes and as text). */
+interface VersionContent {
+  bytes: Buffer;
+  mimeType: string;
+  svg?: string;
+}
+
+/** A model-made version: its content, the model that made it, and how many paid calls it took. */
+interface DrawnContent {
+  aiModel: string;
+  content: VersionContent;
+  modelCalls: number;
+}
+
+export interface GenerateArtifactInput {
+  appearance?: string;
+  characters?: string[];
+  description?: string;
+  format?: ArtifactFormat;
+  kind: ArtifactKind;
+  name: string;
+  prompt?: string;
+  svg?: string;
+  templateId?: string;
+  values?: Record<string, string>;
+}
+
+export interface RenderTemplateInput {
+  description?: string;
+  name: string;
+  values?: Record<string, string>;
+}
+
+interface CallerContext {
+  organizationId: mongoose.Types.ObjectId | null;
+  user: ArtifactAccessUser | undefined;
+  userId: mongoose.Types.ObjectId;
+}
+
+const truncate = (value: string): string =>
+  value.length > MAX_ECHOED_VALUE_LENGTH ? `${value.slice(0, MAX_ECHOED_VALUE_LENGTH)}...` : value;
+
 const isDuplicateKeyError = (error: unknown): boolean =>
   (error as {code?: number} | undefined)?.code === 11000;
 
-export interface GenerateArtifactInput {
-  description?: string;
-  kind: ArtifactKind;
-  name: string;
-  prompt: string;
-}
+const extensionFor = (mimeType: string): string => {
+  if (mimeType === SVG_MIME_TYPE) {
+    return "svg";
+  }
+  return mimeType.split("/")[1]?.replace(/[^a-z0-9]/g, "") || "png";
+};
 
-const extensionFor = (mimeType: string): string =>
-  mimeType.split("/")[1]?.replace(/[^a-z0-9]/g, "") || "png";
+const modelIdOf = (model: LanguageModel): string =>
+  typeof model === "string" ? model : model.modelId;
 
-/** Throws 429 when the user already made `max` versions in the last hour. */
+const svgContent = (svg: string): VersionContent => ({
+  bytes: Buffer.from(svg, "utf8"),
+  mimeType: SVG_MIME_TYPE,
+  svg,
+});
+
+/** The access user for character and template lookups, built from the caller's id. */
+const accessUser = ({
+  user,
+  userId,
+}: Pick<CallerContext, "user" | "userId">): ArtifactAccessUser & {
+  _id: mongoose.Types.ObjectId;
+} => ({_id: userId, admin: user?.admin});
+
+/**
+ * Throws 429 when the user's paid model calls in the last hour plus `pendingCalls` would pass
+ * `max`. Versions record their calls in `modelCalls`; renders and provided SVG record 0.
+ */
 const assertUnderHourlyCap = async ({
   max,
+  pendingCalls = 1,
   userId,
 }: {
   max: number;
+  pendingCalls?: number;
   userId: mongoose.Types.ObjectId;
 }): Promise<void> => {
   const since = DateTime.now().minus({hours: 1}).toJSDate();
-  const count = await ArtifactVersion.countDocuments({created: {$gte: since}, createdBy: userId});
-  if (count >= max) {
+  const [result] = await ArtifactVersion.aggregate<{calls: number}>([
+    {$match: {created: {$gte: since}, createdBy: userId, deleted: false}},
+    {$group: {_id: null, calls: {$sum: {$ifNull: ["$modelCalls", 1]}}}},
+  ]);
+  if ((result?.calls ?? 0) + pendingCalls > max) {
     throw new APIError({status: 429, title: ARTIFACT_ERRORS.limitReached});
   }
 };
+
+const hourlyMax = (options: ArtifactsOptions): number =>
+  options.maxGenerationsPerHour ?? DEFAULT_MAX_GENERATIONS_PER_HOUR;
 
 /** Throws 409 when a live artifact in the same scope and kind has the name, ignoring case. */
 const assertNameFree = async ({
@@ -95,31 +213,13 @@ const discardArtifact = async (artifact: ArtifactDocument): Promise<void> => {
   }
 };
 
-/**
- * Creates a named artifact and its first version from a prompt. Order: kind, hourly cap, name,
- * then the Artifact (reserving the name), the paid model call, storage, and the version. Any
- * failure after the Artifact is saved removes it again.
- */
-export const generateArtifact = async ({
-  fileStorageService,
+const resolveImageModel = ({
   imageGeneration,
-  input,
-  options,
-  organizationId,
   req,
-  userId,
 }: {
-  fileStorageService: OwnedObjectStorage;
   imageGeneration: ImageGenerationOptions | undefined;
-  input: GenerateArtifactInput;
-  options: ArtifactsOptions;
-  organizationId: mongoose.Types.ObjectId | null;
   req: express.Request;
-  userId: mongoose.Types.ObjectId;
-}): Promise<{artifact: ArtifactDocument; version: ArtifactVersionDocument}> => {
-  if (!IMAGE_MODEL_KINDS.includes(input.kind)) {
-    throw new APIError({status: 400, title: ARTIFACT_ERRORS.unsupportedKind});
-  }
+}): {model: LanguageModel; modelId: string; stylePrompt: ImageGenerationOptions["stylePrompt"]} => {
   if (!imageGeneration) {
     throw new APIError({status: 503, title: ARTIFACT_ERRORS.notConfigured});
   }
@@ -127,55 +227,308 @@ export const generateArtifact = async ({
   if (!model) {
     throw new APIError({status: 503, title: ARTIFACT_ERRORS.notConfigured});
   }
+  return {model, modelId: imageGeneration.modelId, stylePrompt: imageGeneration.stylePrompt};
+};
 
-  await assertUnderHourlyCap({
-    max: options.maxGenerationsPerHour ?? DEFAULT_MAX_GENERATIONS_PER_HOUR,
+/** Model failures are 502; our own APIErrors (such as the cap) pass through unchanged. */
+const asModelError = (error: unknown): APIError =>
+  isAPIError(error)
+    ? error
+    : new APIError({cause: error, status: 502, title: ARTIFACT_ERRORS.generationFailed});
+
+/**
+ * Named characters (`characters` plus `@mentions` in the prompt) as reference images and a
+ * prompt addendum. Any name that is not a readable character in the caller's scope is 400.
+ */
+const resolveNamedCharacters = async ({
+  caller,
+  existingReferenceCount = 0,
+  fileStorageService,
+  names,
+  options,
+  prompt,
+}: {
+  caller: CallerContext;
+  existingReferenceCount?: number;
+  fileStorageService: ArtifactStorage;
+  names?: string[];
+  options: ArtifactsOptions;
+  prompt?: string;
+}): Promise<{addendum: string; characterIds: string[]; references: ReferenceImage[]}> => {
+  const resolved = await resolveCharacters({
+    existingReferenceCount,
+    fileStorageService,
+    maxReferences: options.maxReferences ?? DEFAULT_MAX_REFERENCES,
+    names,
+    organizationId: caller.organizationId,
+    prompt,
+    user: accessUser(caller),
+  });
+  const [unknown] = resolved.unknown;
+  if (unknown !== undefined) {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.unknownCharacter(unknown)});
+  }
+  return {
+    addendum: resolved.promptAddendum,
+    characterIds: resolved.characters.map((character) => character.artifactId),
+    references: resolved.characters.map((character) => character.reference),
+  };
+};
+
+const withAddendum = (prompt: string, addendum: string): string =>
+  addendum ? `${prompt}\n\n${addendum}` : prompt;
+
+/** One image-model call for a raster version; an SVG file is not a raster result. */
+const drawRaster = async ({
+  model,
+  modelId,
+  prompt,
+  references,
+  req,
+  stylePrompt,
+}: {
+  model: LanguageModel;
+  modelId: string;
+  prompt: string;
+  references: ReferenceImage[];
+  req: express.Request;
+  stylePrompt: ImageGenerationOptions["stylePrompt"];
+}): Promise<DrawnContent> => {
+  let files: {base64: string; mediaType: string}[];
+  try {
+    ({files} = await generateImageFiles({
+      model,
+      prompt,
+      referenceImages: references,
+      req,
+      stylePrompt,
+    }));
+  } catch (error) {
+    throw asModelError(error);
+  }
+  const file = files.find(
+    (candidate) => candidate.mediaType.startsWith("image/") && candidate.mediaType !== SVG_MIME_TYPE
+  );
+  if (!file) {
+    throw new APIError({status: 502, title: ARTIFACT_ERRORS.noImage});
+  }
+  return {
+    aiModel: modelId,
+    content: {bytes: Buffer.from(file.base64, "base64"), mimeType: file.mediaType},
+    modelCalls: 1,
+  };
+};
+
+/**
+ * The request that asks the image model for SVG output (D6). We have not confirmed Nano Banana
+ * 3's own parameter for SVG output, so the request asks in the prompt and keeps the image-output
+ * provider options; change only this helper once the parameter is known.
+ */
+const svgOutputRequest = (
+  prompt: string
+): {prompt: string; providerOptions: typeof IMAGE_OUTPUT_PROVIDER_OPTIONS} => ({
+  prompt: `${prompt}\n\n${ARTIFACT_SVG_OUTPUT_INSTRUCTION}`,
+  providerOptions: IMAGE_OUTPUT_PROVIDER_OPTIONS,
+});
+
+const SVG_DOCUMENT_PATTERN = /<svg[\s>][\s\S]*<\/svg>/i;
+
+/** The first `<svg>...</svg>` document in model text, or undefined. */
+const extractSvg = (text: string | undefined): string | undefined =>
+  text ? SVG_DOCUMENT_PATTERN.exec(text)?.[0] : undefined;
+
+/**
+ * Draws SVG: the image model first (an `image/svg+xml` file, or SVG in its text), then at most
+ * one `artifacts.svgModel` call when it returned none. Both calls count toward the hourly cap through `modelCalls`.
+ */
+const drawSvg = async ({
+  model,
+  modelId,
+  options,
+  prompt,
+  references,
+  req,
+  stylePrompt,
+}: {
+  model: LanguageModel;
+  modelId: string;
+  options: ArtifactsOptions;
+  prompt: string;
+  references: ReferenceImage[];
+  req: express.Request;
+  stylePrompt: ImageGenerationOptions["stylePrompt"];
+}): Promise<DrawnContent> => {
+  const request = svgOutputRequest(prompt);
+  let native: string | undefined;
+  try {
+    const result = await generateImageFiles({
+      model,
+      prompt: request.prompt,
+      providerOptions: request.providerOptions,
+      referenceImages: references,
+      req,
+      stylePrompt,
+    });
+    const file = result.files.find((candidate) => candidate.mediaType === SVG_MIME_TYPE);
+    native = file ? Buffer.from(file.base64, "base64").toString("utf8") : extractSvg(result.text);
+  } catch (error) {
+    throw asModelError(error);
+  }
+  if (native) {
+    return {aiModel: modelId, content: svgContent(native), modelCalls: 1};
+  }
+
+  const {svgModel} = options;
+  if (!svgModel) {
+    throw new APIError({status: 502, title: ARTIFACT_ERRORS.noSvg});
+  }
+  // The cap was checked before the image-model call. The fallback finishes the same request, so
+  // it is not re-checked: a 429 here would throw away the call the user already paid for. Both
+  // calls still count toward the cap through the version's modelCalls.
+  let fallback: string | undefined;
+  try {
+    const result = await generateText({
+      messages: [
+        {
+          content: [
+            {text: prompt, type: "text"},
+            ...references.map((image) => ({
+              image: image.bytes,
+              mediaType: image.mimeType,
+              type: "image" as const,
+            })),
+          ],
+          role: "user",
+        },
+      ],
+      model: svgModel,
+      system: ARTIFACT_SVG_FALLBACK_SYSTEM_PROMPT,
+    });
+    fallback = extractSvg(result.text);
+  } catch (error) {
+    throw asModelError(error);
+  }
+  if (!fallback) {
+    throw new APIError({status: 502, title: ARTIFACT_ERRORS.noSvg});
+  }
+  logger.info("Image model returned no SVG; used the SVG fallback model", {
+    svgModel: modelIdOf(svgModel),
+  });
+  return {aiModel: modelIdOf(svgModel), content: svgContent(fallback), modelCalls: 2};
+};
+
+const issuesDetail = (issues: string[]): string => issues.join("\n");
+
+/** A caller's template SVG: 400 with every issue when it isn't a valid, allowed template. */
+const parseProvidedTemplate = (svg: string): ArtifactTemplateVariable[] => {
+  const parsed = parseSvgTemplate(svg);
+  if (parsed.issues.length > 0) {
+    throw new APIError({
+      detail: issuesDetail(parsed.issues),
+      meta: {issues: parsed.issues},
+      status: 400,
+      title: ARTIFACT_ERRORS.templateNotAllowed,
+    });
+  }
+  return parsed.variables;
+};
+
+/** Model-made design SVG must pass the blocks allow-list, or it is 502 and never stored. */
+const assertAllowedModelSvg = (svg: string): void => {
+  const issues = svgMarkupIssues(svg, "svg");
+  if (issues.length > 0) {
+    logger.warn("Model SVG failed the allow-list", {
+      issues: issues.map((issue) => issue.message),
+    });
+    throw new APIError({status: 502, title: ARTIFACT_ERRORS.svgNotAllowed});
+  }
+};
+
+/**
+ * Model-made template SVG: unsafe markup is 502 (the model's fault, never stored); a template
+ * that is merely malformed (such as an undeclared variable) is 400 with its issues.
+ */
+const parseModelTemplate = (svg: string): ArtifactTemplateVariable[] => {
+  const unsafe = templateMarkupIssues(svg);
+  if (unsafe.length > 0) {
+    logger.warn("Model template SVG failed the allow-list", {issues: unsafe});
+    throw new APIError({status: 502, title: ARTIFACT_ERRORS.svgNotAllowed});
+  }
+  return parseProvidedTemplate(svg);
+};
+
+/** Stores a version's bytes; SVG is always served as an attachment so it never renders inline. */
+const storeContent = async ({
+  artifactId,
+  content,
+  fileStorageService,
+  userId,
+  version,
+}: {
+  artifactId: mongoose.Types.ObjectId;
+  content: VersionContent;
+  fileStorageService: ArtifactStorage;
+  userId: mongoose.Types.ObjectId;
+  version: number;
+}): Promise<string> => {
+  const extension = extensionFor(content.mimeType);
+  const gcsKey = `artifacts/${artifactId}/v${version}.${extension}`;
+  await fileStorageService.storeObject({
+    buffer: content.bytes,
+    ...(content.mimeType === SVG_MIME_TYPE ? {contentDisposition: "attachment"} : {}),
+    filename: `v${version}.${extension}`,
+    gcsKey,
+    mimeType: content.mimeType,
     userId,
   });
-  await assertNameFree({
-    kind: input.kind,
-    name: input.name.trim(),
-    scopeKey: artifactScopeKey({organizationId, ownerId: userId}),
-  });
+  return gcsKey;
+};
 
+const toObjectIds = (ids: string[] | undefined): mongoose.Types.ObjectId[] =>
+  (ids ?? []).map((id) => new mongoose.Types.ObjectId(id));
+
+/**
+ * Saves a new artifact, runs `produce` for its first version, stores it, and records version 1.
+ * Any failure after the Artifact is saved removes it again, so its name is free.
+ */
+const createWithFirstVersion = async ({
+  fields,
+  fileStorageService,
+  produce,
+  userId,
+}: {
+  fields: Partial<ArtifactDocument> & {kind: ArtifactKind; name: string};
+  fileStorageService: ArtifactStorage;
+  produce: () => Promise<
+    DrawnContent & {characterIds?: string[]; prompt: string; sourceTemplateId?: string}
+  >;
+  userId: mongoose.Types.ObjectId;
+}): Promise<{artifact: ArtifactDocument; version: ArtifactVersionDocument}> => {
   const artifact = new Artifact({
     _id: new mongoose.Types.ObjectId(),
-    description: input.description,
-    kind: input.kind,
-    name: input.name,
-    organizationId,
+    ...fields,
     ownerId: userId,
     // Org artifacts are visible to the workspace by default (Q7); personal ones stay private.
-    visibility: organizationId ? "workspace" : "restricted",
+    visibility: fields.organizationId ? "workspace" : "restricted",
   });
   await artifact.save();
 
-  let file: {base64: string; mediaType: string} | undefined;
+  let produced: Awaited<ReturnType<typeof produce>>;
   try {
-    file = await generateImageFile({
-      model,
-      prompt: input.prompt,
-      req,
-      stylePrompt: imageGeneration.stylePrompt,
-    });
+    produced = await produce();
   } catch (error) {
     await discardArtifact(artifact);
-    throw new APIError({cause: error, status: 502, title: ARTIFACT_ERRORS.generationFailed});
-  }
-  if (!file) {
-    await discardArtifact(artifact);
-    throw new APIError({status: 502, title: ARTIFACT_ERRORS.noImage});
+    throw error;
   }
 
-  const versionNumber = 1;
-  const gcsKey = `artifacts/${artifact._id}/v${versionNumber}.${extensionFor(file.mediaType)}`;
+  let gcsKey: string;
   try {
-    await fileStorageService.storeObject({
-      buffer: Buffer.from(file.base64, "base64"),
-      filename: `v${versionNumber}.${extensionFor(file.mediaType)}`,
-      gcsKey,
-      mimeType: file.mediaType,
+    gcsKey = await storeContent({
+      artifactId: artifact._id,
+      content: produced.content,
+      fileStorageService,
       userId,
+      version: 1,
     });
   } catch (error) {
     await discardArtifact(artifact);
@@ -184,20 +537,26 @@ export const generateArtifact = async ({
 
   try {
     const version = await ArtifactVersion.create({
-      aiModel: imageGeneration.modelId,
+      aiModel: produced.aiModel,
       artifactId: artifact._id,
+      characterIds: toObjectIds(produced.characterIds),
       createdBy: userId,
       gcsKey,
-      mimeType: file.mediaType,
-      prompt: input.prompt,
-      version: versionNumber,
+      mimeType: produced.content.mimeType,
+      modelCalls: produced.modelCalls,
+      prompt: produced.prompt,
+      ...(produced.sourceTemplateId
+        ? {sourceTemplateId: new mongoose.Types.ObjectId(produced.sourceTemplateId)}
+        : {}),
+      ...(produced.content.svg ? {svg: produced.content.svg} : {}),
+      version: 1,
     });
     artifact.currentVersionId = version._id;
     await artifact.save();
     logger.info("Generated artifact", {
       artifactId: String(artifact._id),
       kind: artifact.kind,
-      model: imageGeneration.modelId,
+      model: produced.aiModel,
     });
     return {artifact, version};
   } catch (error) {
@@ -207,6 +566,307 @@ export const generateArtifact = async ({
     });
     throw error;
   }
+};
+
+/** Throws 400 for fields that don't belong to the requested kind. */
+const assertFieldsFitKind = (input: GenerateArtifactInput): void => {
+  const {kind} = input;
+  if (input.svg !== undefined && kind !== "template") {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.svgOnlyForTemplates});
+  }
+  if (input.appearance !== undefined && kind !== "character") {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.appearanceOnlyForCharacters});
+  }
+  if (input.format !== undefined && kind !== "design") {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.formatOnlyForDesigns});
+  }
+  if ((input.templateId !== undefined || input.values !== undefined) && kind !== "design") {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.templateIdOnlyForDesigns});
+  }
+  if (input.characters?.length && kind !== "image" && kind !== "design") {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.charactersNotForKind});
+  }
+  if (kind === "character" && !input.appearance) {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.appearanceRequired});
+  }
+};
+
+/**
+ * Creates a named artifact and its first version.
+ * - `template` with `svg`: the validated SVG is stored; no model call.
+ * - `template` without `svg`: the image model draws it as SVG (with the `svgModel` fallback).
+ * - `design` with `templateId`: renders the template deterministically; no model call.
+ * - `design` with `format: "svg"`: drawn as SVG; otherwise, like `image`, drawn as PNG.
+ * - `character`: a reference image drawn from the prompt and `appearance`.
+ * Image and design calls add named characters (`characters` and `@mentions`) as references.
+ * Order for model kinds: validation, hourly cap, name, characters, then the Artifact (reserving
+ * the name), the paid call, the allow-list check, storage, and the version.
+ */
+export const generateArtifact = async ({
+  fileStorageService,
+  imageGeneration,
+  input,
+  options,
+  organizationId,
+  req,
+  user,
+  userId,
+}: {
+  fileStorageService: ArtifactStorage;
+  imageGeneration: ImageGenerationOptions | undefined;
+  input: GenerateArtifactInput;
+  options: ArtifactsOptions;
+  organizationId: mongoose.Types.ObjectId | null;
+  req: express.Request;
+  user?: ArtifactAccessUser;
+  userId: mongoose.Types.ObjectId;
+}): Promise<{artifact: ArtifactDocument; version: ArtifactVersionDocument}> => {
+  assertFieldsFitKind(input);
+  const caller: CallerContext = {organizationId, user, userId};
+  const name = input.name.trim();
+  const scopeKey = artifactScopeKey({organizationId, ownerId: userId});
+  const baseFields = {description: input.description, kind: input.kind, name, organizationId};
+
+  if (input.kind === "design" && input.templateId) {
+    const template = await Artifact.findOneOrNone({_id: input.templateId, kind: "template"});
+    if (!template) {
+      throw new APIError({status: 404, title: ARTIFACT_ERRORS.templateNotFound});
+    }
+    const role = await resolveArtifactRole({artifact: template, user: accessUser(caller)});
+    if (!hasArtifactRole(role, "viewer")) {
+      throw new APIError({status: 403, title: "Not allowed to use this template"});
+    }
+    return renderTemplateArtifact({
+      caller,
+      fileStorageService,
+      input: {description: input.description, name, values: input.values},
+      template,
+    });
+  }
+
+  if (input.kind === "template" && input.svg !== undefined) {
+    const svg = input.svg;
+    const variables = parseProvidedTemplate(svg);
+    await assertNameFree({kind: input.kind, name, scopeKey});
+    return createWithFirstVersion({
+      fields: {...baseFields, variables},
+      fileStorageService,
+      produce: async () => ({
+        aiModel: NO_MODEL.provided,
+        content: svgContent(svg),
+        modelCalls: 0,
+        prompt: input.prompt ?? PROVIDED_SVG_PROMPT,
+      }),
+      userId,
+    });
+  }
+
+  const prompt = input.prompt;
+  if (!prompt) {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.promptRequired});
+  }
+  const {model, modelId, stylePrompt} = resolveImageModel({imageGeneration, req});
+  await assertUnderHourlyCap({max: hourlyMax(options), userId});
+  await assertNameFree({kind: input.kind, name, scopeKey});
+
+  const named =
+    input.kind === "image" || input.kind === "design"
+      ? await resolveNamedCharacters({
+          caller,
+          fileStorageService,
+          names: input.characters,
+          options,
+          prompt,
+        })
+      : {addendum: "", characterIds: [], references: []};
+  const isSvg = input.kind === "template" || (input.kind === "design" && input.format === "svg");
+  let modelPrompt = withAddendum(prompt, named.addendum);
+  if (input.kind === "template") {
+    modelPrompt = `${modelPrompt}\n\n${ARTIFACT_TEMPLATE_INSTRUCTION}`;
+  }
+  if (input.kind === "character") {
+    modelPrompt = artifactCharacterPrompt({appearance: input.appearance ?? "", prompt});
+  }
+
+  let variables: ArtifactTemplateVariable[] | undefined;
+  const result = await createWithFirstVersion({
+    fields: {
+      ...baseFields,
+      ...(input.kind === "character" ? {appearance: input.appearance} : {}),
+    },
+    fileStorageService,
+    produce: async () => {
+      const drawn = isSvg
+        ? await drawSvg({
+            model,
+            modelId,
+            options,
+            prompt: modelPrompt,
+            references: named.references,
+            req,
+            stylePrompt,
+          })
+        : await drawRaster({
+            model,
+            modelId,
+            prompt: modelPrompt,
+            references: named.references,
+            req,
+            stylePrompt,
+          });
+      if (drawn.content.svg !== undefined) {
+        if (input.kind === "template") {
+          variables = parseModelTemplate(drawn.content.svg);
+        } else {
+          assertAllowedModelSvg(drawn.content.svg);
+        }
+      }
+      return {...drawn, characterIds: named.characterIds, prompt};
+    },
+    userId,
+  });
+  if (variables) {
+    result.artifact.variables = variables;
+    await Artifact.updateOne({_id: result.artifact._id}, {$set: {variables}});
+  }
+  return result;
+};
+
+/**
+ * Character slots take names only: each value resolves on the server, through the same scope and
+ * access rules as `@mentions`, to that character's reference image as a data URL. Anything else
+ * (an unreadable name, a `data:` URL) is 400 `Unknown character: <value>`.
+ */
+const resolveCharacterValues = async ({
+  caller,
+  fileStorageService,
+  values,
+  variables,
+}: {
+  caller: CallerContext;
+  fileStorageService: ArtifactStorage;
+  values: Record<string, string>;
+  variables: ArtifactTemplateVariable[];
+}): Promise<{characterIds: string[]; resolved: Record<string, string>}> => {
+  const slots = variables.flatMap((variable) => {
+    const value = values[variable.name] ?? variable.default;
+    return variable.kind === "character" && value !== undefined
+      ? [{name: variable.name, value}]
+      : [];
+  });
+  if (slots.length === 0) {
+    return {characterIds: [], resolved: values};
+  }
+  const names = slots.map((slot) => slot.value.trim()).filter((value) => value.length > 0);
+  const found: {characters: ResolvedCharacter[]} =
+    names.length > 0
+      ? await resolveCharacters({
+          fileStorageService,
+          // A render makes no model call, so the reference limit doesn't apply.
+          maxReferences: names.length,
+          names,
+          organizationId: caller.organizationId,
+          user: accessUser(caller),
+        })
+      : {characters: []};
+  const byName = new Map<string, ResolvedCharacter>(
+    found.characters.map((character) => [character.name.toLocaleLowerCase("en"), character])
+  );
+  const resolved = {...values};
+  const characterIds: string[] = [];
+  for (const slot of slots) {
+    const character = byName.get(slot.value.trim().toLocaleLowerCase("en"));
+    if (!character) {
+      throw new APIError({status: 400, title: ARTIFACT_ERRORS.unknownCharacter(slot.value)});
+    }
+    resolved[slot.name] =
+      `data:${character.reference.mimeType};base64,${character.reference.bytes.toString("base64")}`;
+    if (!characterIds.includes(character.artifactId)) {
+      characterIds.push(character.artifactId);
+    }
+  }
+  return {characterIds, resolved};
+};
+
+/**
+ * Renders a template into a new `design` artifact in the caller's current scope, with no model
+ * call: the same template and values always give the same SVG. The caller must already be a
+ * viewer of the template (the route checks it). Name uniqueness applies as for `generate`.
+ */
+export const renderTemplateArtifact = async ({
+  caller,
+  fileStorageService,
+  input,
+  template,
+}: {
+  caller: CallerContext;
+  fileStorageService: ArtifactStorage;
+  input: RenderTemplateInput;
+  template: ArtifactDocument;
+}): Promise<{artifact: ArtifactDocument; version: ArtifactVersionDocument}> => {
+  if (template.kind !== "template") {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.notATemplate});
+  }
+  const current = template.currentVersionId
+    ? await ArtifactVersion.findOneOrNone({_id: template.currentVersionId})
+    : null;
+  if (!current?.svg) {
+    throw new APIError({status: 409, title: ARTIFACT_ERRORS.templateHasNoSvg});
+  }
+  const variables = parseProvidedTemplate(current.svg);
+  const declared = new Set(variables.map((variable) => variable.name));
+  // Only declared variables are kept, so stored values never carry unrelated keys.
+  const values = Object.fromEntries(
+    Object.entries(input.values ?? {}).filter(([key]) => declared.has(key))
+  );
+  const {characterIds, resolved} = await resolveCharacterValues({
+    caller,
+    fileStorageService,
+    values,
+    variables,
+  });
+
+  let svg: string;
+  try {
+    ({svg} = renderSvgTemplate({svg: current.svg, values: resolved, variables}));
+  } catch (error) {
+    if (error instanceof TemplateError) {
+      throw new APIError({
+        detail: issuesDetail(error.issues),
+        meta: {issues: error.issues},
+        status: 400,
+        title: ARTIFACT_ERRORS.renderFailed,
+      });
+    }
+    throw error;
+  }
+
+  const name = input.name.trim();
+  await assertNameFree({
+    kind: "design",
+    name,
+    scopeKey: artifactScopeKey({organizationId: caller.organizationId, ownerId: caller.userId}),
+  });
+  return createWithFirstVersion({
+    fields: {
+      description: input.description,
+      kind: "design",
+      name,
+      organizationId: caller.organizationId,
+      sourceTemplateId: template._id,
+      values: new Map(Object.entries(values)),
+    },
+    fileStorageService,
+    produce: async () => ({
+      aiModel: NO_MODEL.render,
+      characterIds,
+      content: svgContent(svg),
+      modelCalls: 0,
+      prompt: `Rendered from template ${template.name}`,
+      sourceTemplateId: String(template._id),
+    }),
+    userId: caller.userId,
+  });
 };
 
 /**
@@ -252,10 +912,83 @@ const claimNextVersion = async ({
 };
 
 /**
- * Adds a version to an image artifact by sending the current version's image as a reference
- * with the prompt. Order: kind, hourly cap, the paid model call, a claimed version number,
- * storage, then the version goes live and becomes current. A failure leaves the current
- * version as it was and stores nothing.
+ * Draws a revision of the current version, by kind:
+ * - `image` and PNG `design`: the current image goes to the image model as a reference.
+ * - `character`: a new reference image, with the previous one as a reference and the appearance.
+ * - SVG `design` and `template`: the current SVG text goes to the SVG path with the change, and
+ *   the result passes the allow-list (templates also the template parser) before storage.
+ */
+const drawRevision = async ({
+  artifact,
+  current,
+  fileStorageService,
+  imageGeneration,
+  options,
+  prompt,
+  req,
+  userId,
+}: {
+  artifact: ArtifactDocument;
+  current: ArtifactVersionDocument;
+  fileStorageService: ArtifactStorage;
+  imageGeneration: ImageGenerationOptions | undefined;
+  options: ArtifactsOptions;
+  prompt: string;
+  req: express.Request;
+  userId: mongoose.Types.ObjectId;
+}): Promise<DrawnContent & {variables?: ArtifactTemplateVariable[]}> => {
+  const {model, modelId, stylePrompt} = resolveImageModel({imageGeneration, req});
+  const isSvgRevision = artifact.kind === "template" || Boolean(current.svg);
+  if (isSvgRevision && !current.svg) {
+    throw new APIError({status: 409, title: "The artifact has no SVG to revise"});
+  }
+  if (!isSvgRevision && !current.gcsKey) {
+    throw new APIError({status: 409, title: "The artifact has no image to revise"});
+  }
+
+  await assertUnderHourlyCap({max: hourlyMax(options), userId});
+
+  if (isSvgRevision && current.svg) {
+    let svgPrompt = artifactSvgRevisePrompt({change: prompt, svg: current.svg});
+    if (artifact.kind === "template") {
+      svgPrompt = `${svgPrompt}\n\n${ARTIFACT_TEMPLATE_INSTRUCTION}`;
+    }
+    const drawn = await drawSvg({
+      model,
+      modelId,
+      options,
+      prompt: svgPrompt,
+      references: [],
+      req,
+      stylePrompt,
+    });
+    const svg = drawn.content.svg ?? "";
+    if (artifact.kind === "template") {
+      return {...drawn, variables: parseModelTemplate(svg)};
+    }
+    assertAllowedModelSvg(svg);
+    return drawn;
+  }
+
+  const referenceBytes = await fileStorageService.download(current.gcsKey ?? "");
+  const rasterPrompt =
+    artifact.kind === "character"
+      ? artifactCharacterPrompt({appearance: artifact.appearance ?? "", prompt})
+      : prompt;
+  return drawRaster({
+    model,
+    modelId,
+    prompt: rasterPrompt,
+    references: [{bytes: referenceBytes, mimeType: current.mimeType}],
+    req,
+    stylePrompt,
+  });
+};
+
+/**
+ * Adds a version to an artifact of any kind (see `drawRevision`). Order: hourly cap, the paid
+ * model call, validation, a claimed version number, storage, then the version goes live and
+ * becomes current. A failure leaves the current version as it was and stores nothing.
  */
 export const reviseArtifact = async ({
   artifact,
@@ -267,68 +1000,46 @@ export const reviseArtifact = async ({
   userId,
 }: {
   artifact: ArtifactDocument;
-  fileStorageService: Pick<FileStorageService, "delete" | "download" | "storeObject">;
+  fileStorageService: ArtifactStorage;
   imageGeneration: ImageGenerationOptions | undefined;
   options: ArtifactsOptions;
   prompt: string;
   req: express.Request;
   userId: mongoose.Types.ObjectId;
 }): Promise<{artifact: ArtifactDocument; version: ArtifactVersionDocument}> => {
-  if (!REVISABLE_KINDS.includes(artifact.kind)) {
-    throw new APIError({status: 400, title: ARTIFACT_ERRORS.reviseUnsupported});
-  }
-  if (!imageGeneration) {
-    throw new APIError({status: 503, title: ARTIFACT_ERRORS.notConfigured});
-  }
-  const model = imageGeneration.model({modelId: imageGeneration.modelId, req});
-  if (!model) {
-    throw new APIError({status: 503, title: ARTIFACT_ERRORS.notConfigured});
-  }
   const current = artifact.currentVersionId
     ? await ArtifactVersion.findOneOrNone({_id: artifact.currentVersionId})
     : null;
-  if (!current?.gcsKey) {
-    throw new APIError({status: 409, title: "The artifact has no image to revise"});
+  if (!current) {
+    throw new APIError({status: 409, title: "The artifact has no version to revise"});
   }
 
-  await assertUnderHourlyCap({
-    max: options.maxGenerationsPerHour ?? DEFAULT_MAX_GENERATIONS_PER_HOUR,
+  const drawn = await drawRevision({
+    artifact,
+    current,
+    fileStorageService,
+    imageGeneration,
+    options,
+    prompt,
+    req,
     userId,
   });
 
-  const referenceBytes = await fileStorageService.download(current.gcsKey);
-  let file: {base64: string; mediaType: string} | undefined;
-  try {
-    file = await generateImageFile({
-      model,
-      prompt,
-      referenceImages: [{bytes: referenceBytes, mimeType: current.mimeType}],
-      req,
-      stylePrompt: imageGeneration.stylePrompt,
-    });
-  } catch (error) {
-    throw new APIError({cause: error, status: 502, title: ARTIFACT_ERRORS.generationFailed});
-  }
-  if (!file) {
-    throw new APIError({status: 502, title: ARTIFACT_ERRORS.noImage});
-  }
-
   const claimed = await claimNextVersion({
-    aiModel: imageGeneration.modelId,
+    aiModel: drawn.aiModel,
     artifactId: artifact._id,
-    mimeType: file.mediaType,
+    mimeType: drawn.content.mimeType,
     prompt,
     userId,
   });
-  const extension = extensionFor(file.mediaType);
-  const gcsKey = `artifacts/${artifact._id}/v${claimed.version}.${extension}`;
+  let gcsKey: string;
   try {
-    await fileStorageService.storeObject({
-      buffer: Buffer.from(file.base64, "base64"),
-      filename: `v${claimed.version}.${extension}`,
-      gcsKey,
-      mimeType: file.mediaType,
+    gcsKey = await storeContent({
+      artifactId: artifact._id,
+      content: drawn.content,
+      fileStorageService,
       userId,
+      version: claimed.version,
     });
   } catch (error) {
     await ArtifactVersion.deleteOne({_id: claimed._id}).catch(() => undefined);
@@ -337,16 +1048,26 @@ export const reviseArtifact = async ({
 
   try {
     claimed.gcsKey = gcsKey;
+    claimed.modelCalls = drawn.modelCalls;
+    if (drawn.content.svg !== undefined) {
+      claimed.svg = drawn.content.svg;
+    }
     claimed.deleted = false;
     await claimed.save();
     // The newest live version becomes current, so a slower, older revision never replaces it.
     const latest =
       (await ArtifactVersion.findOne({artifactId: artifact._id}).sort({version: -1})) ?? claimed;
     artifact.currentVersionId = latest._id;
-    await Artifact.updateOne({_id: artifact._id}, {$set: {currentVersionId: latest._id}});
+    const update: Record<string, unknown> = {currentVersionId: latest._id};
+    if (drawn.variables && latest._id.equals(claimed._id)) {
+      artifact.variables = drawn.variables;
+      update.variables = drawn.variables;
+    }
+    await Artifact.updateOne({_id: artifact._id}, {$set: update});
     logger.info("Revised artifact", {
       artifactId: String(artifact._id),
-      model: imageGeneration.modelId,
+      kind: artifact.kind,
+      model: drawn.aiModel,
       version: claimed.version,
     });
     return {artifact, version: latest};

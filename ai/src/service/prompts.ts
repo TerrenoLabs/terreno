@@ -232,3 +232,41 @@ export const GENERATE_IMAGE_TOOL_DESCRIPTION =
   "made, so do not describe or link it. Pass references (at most 4) to steer the style or " +
   "content: skill file refs such as skill:<name>/<filename>, or attachment:<key> for an image " +
   "the user uploaded. Returns {images: [{id, mimeType}]}, or {error}.";
+
+// Artifact studio prompts. Kept short: the image model gets the user's prompt plus one of these.
+
+/** Added to an image-model prompt that must come back as SVG (D6: native SVG first). */
+export const ARTIFACT_SVG_OUTPUT_INSTRUCTION =
+  "Return the result as one standalone SVG document (image/svg+xml) with xmlns and a viewBox. " +
+  "Use only shapes, paths, text, groups and gradients, plus PNG, JPEG or WebP data-URL images. " +
+  "No scripts, event handlers, foreignObject, external links or web fonts.";
+
+/** System prompt for `artifacts.svgModel`, the text-model fallback when no SVG came back (D6). */
+export const ARTIFACT_SVG_FALLBACK_SYSTEM_PROMPT =
+  "You draw vector graphics as SVG. Reply with exactly one <svg>...</svg> document and nothing " +
+  'else: no prose and no code fences. Include xmlns="http://www.w3.org/2000/svg" and a viewBox. ' +
+  "Use only shapes, paths, text, groups and gradients, plus PNG, JPEG or WebP data-URL images. " +
+  "No scripts, event handlers, foreignObject, external links or web fonts.";
+
+/** Added when the SVG is a template, so the model declares its variables the way T4 parses them. */
+export const ARTIFACT_TEMPLATE_INSTRUCTION =
+  "Make it a reusable template. Put a <metadata data-terreno-template> element first, holding " +
+  'JSON {"variables": [{"name", "label", "kind", "default"?}]} with kind text, color, image or ' +
+  "character. Fill text variables with {{name}} inside text. Mark color and image slots with " +
+  'data-var="name" (fill or stroke for colors, href on an <image> for images and characters). ' +
+  "Declare every variable you use.";
+
+/** The image-model prompt for revising SVG: the change, then the current markup to edit. */
+export const artifactSvgRevisePrompt = ({change, svg}: {change: string; svg: string}): string =>
+  `Edit this SVG: ${change}\nKeep everything else the same.\n\nCurrent SVG:\n${svg}`;
+
+/** The image-model prompt for a character reference image. */
+export const artifactCharacterPrompt = ({
+  appearance,
+  prompt,
+}: {
+  appearance: string;
+  prompt: string;
+}): string =>
+  `${prompt}\n\nDraw a clear character reference: one person, full body, plain background.\n` +
+  `Appearance: ${appearance}`;

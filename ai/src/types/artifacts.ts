@@ -1,7 +1,7 @@
 import type {FindExactlyOnePlugin, FindOneOrNonePlugin} from "@terreno/api";
 import type mongoose from "mongoose";
 
-/** Every artifact kind. `template` and `character` are stored now and generated from T6 on. */
+/** Every artifact kind: raster `image`, `design` (PNG or SVG), SVG `template`, and `character`. */
 export const ARTIFACT_KINDS = ["image", "design", "template", "character"] as const;
 
 export type ArtifactKind = (typeof ARTIFACT_KINDS)[number];
@@ -20,6 +20,19 @@ export type ArtifactAccessRole = (typeof ARTIFACT_ACCESS_ROLES)[number];
 export const ARTIFACT_ROLES = ["none", "viewer", "editor", "owner"] as const;
 
 export type ArtifactRole = (typeof ARTIFACT_ROLES)[number];
+
+/** Output formats a design can be drawn in. Templates are always SVG; images and characters PNG. */
+export const ARTIFACT_FORMATS = ["png", "svg"] as const;
+
+export type ArtifactFormat = (typeof ARTIFACT_FORMATS)[number];
+
+/** A variable a template declares, as stored on the template artifact. */
+export interface ArtifactTemplateVariable {
+  default?: string;
+  kind: "text" | "color" | "image" | "character";
+  label: string;
+  name: string;
+}
 
 /** One entry of an artifact's access list. */
 export interface ArtifactAccessEntry {
@@ -66,7 +79,13 @@ export interface ArtifactDocument
   ownerId: mongoose.Types.ObjectId;
   /** Name-uniqueness scope: `org:<organizationId>` or `user:<ownerId>`; set on validate. */
   scopeKey: string;
+  /** The template a rendered design came from. */
+  sourceTemplateId?: mongoose.Types.ObjectId;
   updated: Date;
+  /** The values a rendered design was filled with; character values are names, never image data. */
+  values?: Map<string, string>;
+  /** The variables a template declares, read from its current SVG. */
+  variables?: ArtifactTemplateVariable[];
   visibility: ArtifactVisibility;
 }
 
@@ -101,8 +120,14 @@ export interface ArtifactVersionDocument
   gcsKey?: string;
   /** Model id that made the version; named `aiModel` because `model` is a Document method. */
   aiModel: string;
+  /** Characters whose reference images and appearance went into this version. */
+  characterIds: mongoose.Types.ObjectId[];
   mimeType: string;
+  /** Paid model calls that produced this version; unset on older versions, which count as 1. */
+  modelCalls?: number;
   prompt: string;
+  /** The template this version was rendered from. */
+  sourceTemplateId?: mongoose.Types.ObjectId;
   svg?: string;
   updated: Date;
   version: number;
@@ -111,21 +136,28 @@ export interface ArtifactVersionDocument
 /** The current version as clients see it; `displayUrl` is signed per response. */
 export interface ArtifactVersionResponse {
   _id: string;
+  characterIds?: string[];
   displayUrl?: string;
   mimeType: string;
   model: string;
   prompt: string;
+  sourceTemplateId?: string;
+  svg?: string;
   version: number;
 }
 
 export interface ArtifactResponse {
   _id: string;
   access: ArtifactAccessResponse[];
+  appearance?: string;
   currentVersion: ArtifactVersionResponse | null;
   description?: string;
   kind: ArtifactKind;
   name: string;
   organizationId: string | null;
   ownerId: string;
+  sourceTemplateId?: string;
+  values?: Record<string, string>;
+  variables?: ArtifactTemplateVariable[];
   visibility: ArtifactVisibility;
 }

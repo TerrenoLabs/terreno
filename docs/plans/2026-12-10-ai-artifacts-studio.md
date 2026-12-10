@@ -227,7 +227,7 @@ components, and its criteria are written in T15.
   - Blast radius: none
   - Test skills: terreno-backend-tests
 
-- [ ] **T6** — Generate from template, characters, and SVG output
+- [x] **T6** — Generate from template, characters, and SVG output
   - Depends on: T3, T4, T5
   - Files: ai/src/service/artifactGeneration.ts, ai/src/routes/artifacts.ts, ai/src/routes/artifacts.test.ts
   - Criteria: `generate` accepts all four kinds. `kind: "template"` stores validated SVG (given, or drawn as SVG by the model). `kind: "design"` with `templateId` + `values` renders deterministically with no model call. `kind: "character"` stores `appearance` plus a reference image. Image and design generation add the named characters. Every SVG version (native, fallback, template, render, revise) passes the T4 validator before it is stored, and SVG objects are stored with `Content-Disposition: attachment`. Character values in a template render are resolved on the server by name through T5, with the same scope and access rules; callers never send image data for them. `revise` (from T3) extends to every kind: `design` and `template` send the current SVG to the SVG path and store the edited SVG; `character` makes a new reference image with the previous one as a reference. `format: "svg"` asks Nano Banana 3 for SVG output and falls back to `artifacts.svgModel` (a `LanguageModel`, such as Gemini Flash) when the image model returns no SVG (D6). Without `svgModel`, there is no fallback.

@@ -300,19 +300,42 @@ const STAND_IN_VALUES: Record<SvgTemplateVariableKind, string> = {
   text: "",
 };
 
+/** Allow-list issues in a template's markup, with each declared slot filled by a stand-in. */
+const markupIssuesOf = ({
+  body,
+  variables,
+}: {
+  body: string;
+  variables: SvgTemplateVariable[];
+}): string[] => {
+  const checkable = fillDataVars({
+    svg: body,
+    valueFor: (variable) => STAND_IN_VALUES[variable.kind],
+    variables,
+  });
+  return svgMarkupIssues(checkable, "svg").map((issue) => `${issue.message} ${issue.fix}`);
+};
+
+/**
+ * Only the `@terreno/blocks` allow-list issues of a template (scripts, handlers, unsafe hrefs),
+ * without its variable-declaration issues. Callers use it to tell unsafe markup apart from a
+ * template that is merely malformed.
+ */
+export const templateMarkupIssues = (svg: string): string[] =>
+  markupIssuesOf({
+    body: svg.replace(ANY_METADATA_PATTERN, ""),
+    variables: readDeclaredVariables(svg).variables,
+  });
+
 /** Returns the declared variables of an SVG template and every problem found in it. */
 export const parseSvgTemplate = (svg: string): ParseSvgTemplateResult => {
   const declared = readDeclaredVariables(svg);
   const body = svg.replace(ANY_METADATA_PATTERN, "");
-  const issues = [...declared.issues, ...usageIssues({body, variables: declared.variables})];
-  const checkable = fillDataVars({
-    svg: body,
-    valueFor: (variable) => STAND_IN_VALUES[variable.kind],
-    variables: declared.variables,
-  });
-  for (const issue of svgMarkupIssues(checkable, "svg")) {
-    issues.push(`${issue.message} ${issue.fix}`);
-  }
+  const issues = [
+    ...declared.issues,
+    ...usageIssues({body, variables: declared.variables}),
+    ...markupIssuesOf({body, variables: declared.variables}),
+  ];
   return {issues, variables: declared.variables};
 };
 

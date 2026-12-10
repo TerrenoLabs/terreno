@@ -843,7 +843,7 @@ const appendTurnRows = async ({
  * Stores the generated title unless another turn titled the conversation first, and returns the
  * title the conversation ends up with.
  */
-export const saveTitle = async ({
+const saveTitle = async ({
   history,
   title,
 }: {

@@ -60,7 +60,6 @@ import {
   repairBlockDocument,
   resolveAiService,
   resolveUiBlocks,
-  saveTitle,
   staleAskError,
   storedBlockText,
   validateAttachments,
@@ -729,15 +728,18 @@ const finalizeReply = async ({
 const storeReplyText = async ({
   historyId,
   model,
+  session,
   stored,
   turnTaskId,
 }: {
   historyId: mongoose.Types.ObjectId;
   model?: string;
+  /** The turn's outcome commit: the reply lands with it, or not at all once the turn is fenced. */
+  session: mongoose.ClientSession;
   stored: string;
   turnTaskId: string;
 }): Promise<void> => {
-  const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
+  const history = await GptHistory.findById(historyId).select({prompts: 1}).session(session).lean();
   const index = (history?.prompts ?? []).findLastIndex(
     (row) => row.type === "assistant" && row.streamId === turnTaskId
   );
@@ -757,7 +759,8 @@ const storeReplyText = async ({
             type: "assistant",
           },
         },
-      }
+      },
+      {session}
     );
     return;
   }
@@ -766,7 +769,8 @@ const storeReplyText = async ({
   }
   await GptHistory.updateOne(
     {_id: historyId, [`prompts.${index}.streamId`]: turnTaskId},
-    {$set: {[`prompts.${index}.text`]: stored}}
+    {$set: {[`prompts.${index}.text`]: stored}},
+    {session}
   );
 };
 
@@ -869,12 +873,6 @@ export const createChatTurnFinalizer =
       traceOf: () => turnTracePolicyOf(turnId),
       uiBlocks,
     });
-    await storeReplyText({
-      historyId,
-      model: conversation.agent?.model?.modelId,
-      stored: finalized.stored,
-      turnTaskId: turnId,
-    });
     const ask =
       finishReason === "client-tool" && pendingToolCall
         ? askOfPendingCall({options, pending: pendingToolCall})
@@ -888,17 +886,34 @@ export const createChatTurnFinalizer =
       reply,
       traceOf: () => turnTracePolicyOf(turnId),
     });
-    // The ask is written in the commit that records the call the conversation waits on, so it
-    // lands with that call or not at all: an abort or a lost lease that fences the turn first
-    // leaves no ask that could not be answered.
-    if (ask) {
-      onOutcomeCommit(({session}) => writePendingAsk({ask, historyId, session}));
-    }
+    // Every write the finalizer makes lands in the turn's outcome commit, so it lands with the
+    // turn's end or not at all: an abort or a lost lease that fences the turn first (a Stop
+    // during repair or titling) leaves the reply as the stop recorded it, no title, and no ask
+    // that could not be answered.
+    onOutcomeCommit(async ({session}) => {
+      await storeReplyText({
+        historyId,
+        model: conversation.agent?.model?.modelId,
+        session,
+        stored: finalized.stored,
+        turnTaskId: turnId,
+      });
+      if (title.generated) {
+        await GptHistory.updateOne(
+          {_id: historyId, title: {$in: [null, ""]}},
+          {$set: {title: title.generated}},
+          {session}
+        );
+      }
+      if (ask) {
+        await writePendingAsk({ask, historyId, session});
+      }
+    });
     const chat: ChatTurnFinalized = {
       ...(ask ? {ask} : {}),
       ...(finalized.blocks ? {blocks: finalized.blocks} : {}),
       shown: finalized.shown,
-      ...(title ? {title} : {}),
+      ...(title.title ? {title: title.title} : {}),
     };
     return {chat: JSON.parse(JSON.stringify(chat)) as Record<string, unknown>};
   };
@@ -1767,7 +1782,10 @@ const finalizeAbortedChatTurn: HarnessTurnAbortHandler = async ({conversationId,
   });
 };
 
-/** The chat's title, generating one after the first reply. */
+/**
+ * The chat's title: the stored one, or one generated after the first reply. Nothing is written
+ * here: the finalizer saves `generated` in the turn's outcome commit.
+ */
 const titleFor = async ({
   aiService,
   apiKey,
@@ -1785,17 +1803,14 @@ const titleFor = async ({
   reply: string;
   /** The turn's trace policy, read only when a title is generated. */
   traceOf: () => Promise<TurnTracePolicy>;
-}): Promise<string | undefined> => {
-  const history = await GptHistory.findById(historyId).select({title: 1});
+}): Promise<{generated?: string; title?: string}> => {
+  const history = await GptHistory.findById(historyId).select({title: 1}).lean();
   if (!history) {
-    return undefined;
+    return {};
   }
   if (history.title || !aiService || !reply) {
-    return history.title ?? undefined;
+    return history.title ? {title: history.title} : {};
   }
   const generated = await generateTitle(prompt, reply, aiService, options, apiKey, await traceOf());
-  if (!generated) {
-    return undefined;
-  }
-  return saveTitle({history, title: generated});
+  return generated ? {generated, title: generated} : {};
 };

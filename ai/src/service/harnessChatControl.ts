@@ -13,6 +13,7 @@ import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
 import {
   HARNESS_EVENT_TYPES,
+  HARNESS_TASK_STATUSES,
   HARNESS_TERMINAL_STATUSES,
   type HarnessMessageDocument,
   type HarnessMessagePart,
@@ -122,6 +123,18 @@ const clearUnanswerableAsk = async ({
   }
   await clearPendingAsk({historyId, toolCallId});
 };
+
+/** Whether the turn's outcome committed `completed`: a stop that lost that race records nothing. */
+const isTurnCompleted = async ({
+  session,
+  turnTaskId,
+}: {
+  session: mongoose.ClientSession;
+  turnTaskId: string;
+}): Promise<boolean> =>
+  (await registerHarnessTask()
+    .exists({_id: turnTaskId, status: HARNESS_TASK_STATUSES.completed})
+    .session(session)) !== null;
 
 /** The request id of the assistant message that holds a stopped turn's partial reply. */
 const interruptedReplyKey = (turnTaskId: string): string => `interrupted:${turnTaskId}`;
@@ -246,68 +259,31 @@ export const finalizeInterruptedTurn = async ({
   const isStreamedCommitted =
     recorded !== undefined ||
     (lastAssistant !== undefined && textOf(lastAssistant.parts) === streamed);
-  const history = await GptHistory.findById(historyId).select({prompts: 1}).lean();
-  const rows = history?.prompts ?? [];
-  const answeredRows = new Set(
-    rows.filter((row) => row.type === "tool-result").map((row) => row.toolCallId)
-  );
-  const openCalls = openToolCallsOf(messages).filter((call) => !answeredRows.has(call.toolCallId));
-  const committedRowIndex = rows.findLastIndex(
-    (row) =>
-      row.type === "assistant" && String(row.streamId) === turnTaskId && row.status === "complete"
-  );
-  const isCommittedCutOff =
-    !recorded && isStreamedCommitted && streamed !== "" && openCalls.length > 0;
-  if (streamed === "" && openCalls.length === 0) {
-    // A turn stopped before it streamed anything still ends with a Stopped reply, as on the
-    // legacy engine, so every client and a reload show how it ended. Only the history gets the
-    // row: an empty assistant message would give the model nothing to read.
-    const hasReplyRow = rows.some(
-      (row) => row.type === "assistant" && String(row.streamId) === turnTaskId
-    );
-    if (!hasReplyRow) {
-      await GptHistory.updateOne(
-        {
-          _id: historyId,
-          prompts: {$not: {$elemMatch: {streamId: turnTaskId, type: "assistant"}}},
-        },
-        {
-          $push: {
-            prompts: {status: "interrupted", streamId: turnTaskId, text: "", type: "assistant"},
-          },
-        }
-      );
-    }
-    return;
-  }
-  // A block reply is committed with no text until the chat finalizer stores it. Stopped before
-  // that, its row ends Stopped and still empty, so the draft never reaches the history.
-  const heldRowIndex = rows.findLastIndex(
-    (row) =>
-      row.type === "assistant" &&
-      String(row.streamId) === turnTaskId &&
-      row.status === "complete" &&
-      !row.text
-  );
-  if (!recorded && isStreamedCommitted && isHeld && openCalls.length === 0 && heldRowIndex >= 0) {
-    await GptHistory.updateOne(
-      {
-        _id: historyId,
-        [`prompts.${heldRowIndex}.streamId`]: turnTaskId,
-        [`prompts.${heldRowIndex}.text`]: "",
-      },
-      {$set: {[`prompts.${heldRowIndex}.status`]: "interrupted"}}
-    );
-    return;
-  }
-  if (isStreamedCommitted && !isCommittedCutOff && openCalls.length === 0) {
-    return;
-  }
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
+      // The stop is fenced on the turn's outcome: a turn whose completion committed first ended
+      // as it finished, so nothing here may mark it stopped.
+      if (await isTurnCompleted({session, turnTaskId})) {
+        return;
+      }
+      const current = await GptHistory.findById(historyId)
+        .select({prompts: 1})
+        .session(session)
+        .lean();
+      const rows = current?.prompts ?? [];
+      const answeredRows = new Set(
+        rows.filter((row) => row.type === "tool-result").map((row) => row.toolCallId)
+      );
+      const openCalls = openToolCallsOf(messages).filter(
+        (call) => !answeredRows.has(call.toolCallId)
+      );
+      const replyRowIndex = rows.findLastIndex(
+        (row) => row.type === "assistant" && String(row.streamId) === turnTaskId
+      );
       const set: Record<string, unknown> = {};
       const push: Array<Record<string, unknown>> = [];
+      let hasReplyRow = replyRowIndex >= 0;
       if (streamed !== "" && !isStreamedCommitted) {
         const conversation = await registerHarnessConversation().findOneAndUpdate(
           {_id: conversationId},
@@ -337,21 +313,14 @@ export const finalizeInterruptedTurn = async ({
           text: isHeld ? "" : streamed,
           type: "assistant",
         });
-      } else if (isCommittedCutOff && committedRowIndex >= 0) {
-        set[`prompts.${committedRowIndex}.status`] = "interrupted";
+        hasReplyRow = true;
+      } else if (replyRowIndex >= 0 && rows[replyRowIndex]?.status === "complete") {
+        // The turn's reply was committed (a block reply the finalizer still held, a reply cut at
+        // a tool call, or a whole reply stopped while it was finalized), and the abort won: it
+        // ends Stopped, keeping whatever text the history already shows.
+        set[`prompts.${replyRowIndex}.status`] = "interrupted";
       }
-      // Read again inside the transaction: another call (or a retry of this one) may have saved
-      // a cancelled result since the read above, and a second one must not be added.
-      const current = await GptHistory.findById(historyId)
-        .select({prompts: 1})
-        .session(session)
-        .lean();
-      const answeredNow = new Set(
-        (current?.prompts ?? [])
-          .filter((row) => row.type === "tool-result")
-          .map((row) => row.toolCallId)
-      );
-      for (const call of openCalls.filter((open) => !answeredNow.has(open.toolCallId))) {
+      for (const call of openCalls) {
         push.push({
           result: INTERRUPTED_TOOL_RESULT,
           text: `Tool result: ${call.toolName}`,
@@ -360,10 +329,11 @@ export const finalizeInterruptedTurn = async ({
           type: "tool-result",
         });
       }
-      // Text beside a tool call is not part of the reply, so the projection gave it no row. As on
-      // the legacy engine, the stopped turn still ends with an interrupted reply, after its tool
-      // rows, holding no text.
-      if (isCommittedCutOff && committedRowIndex < 0) {
+      // Every stopped turn ends with one Stopped reply, as on the legacy engine, so a reload or a
+      // second browser shows how it ended: a turn stopped before any text, or with only tool
+      // calls, gets one with no text, after its tool rows. An empty assistant message would give
+      // the model nothing to read, so only the history gets it.
+      if (!hasReplyRow) {
         push.push({status: "interrupted", streamId: turnTaskId, text: "", type: "assistant"});
       }
       // One update cannot both set a row's field and push to the same array.

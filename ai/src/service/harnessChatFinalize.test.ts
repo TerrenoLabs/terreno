@@ -364,6 +364,39 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     expect(replies[0]).toMatchObject({status: "interrupted", text: ""});
   });
 
+  it("ends a plain reply stopped while its title is generated as interrupted, with no title", async () => {
+    const titling = deferred();
+    const release = deferred();
+    hung.push(release);
+    const model = createScriptedModel({steps: [textStep("The whole reply")]});
+    model.doGenerate.mockImplementation((async () => {
+      titling.resolve();
+      await release.promise;
+      return {
+        content: [{text: "Late title", type: "text" as const}],
+        finishReason: "stop" as const,
+        usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+      };
+    }) as never);
+    const harness = await openHarness({model});
+    registerRoutes({harness, model});
+    const {conversationId, historyId} = await createChat(harness, false);
+    const turnTaskId = await submitUnread({conversationId, harness, prompt: "hi"});
+    await titling.promise;
+
+    await interruptConversation({conversationId, harness, historyId, waitMs: 2000});
+    release.resolve();
+    await harness.waitForTask(turnTaskId);
+
+    const history = await GptHistory.findById(historyId).lean();
+    const replies = (history?.prompts ?? []).filter(
+      (row) => row.type === "assistant" && row.streamId === turnTaskId
+    );
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toMatchObject({status: "interrupted", text: "The whole reply"});
+    expect(history?.title ?? "").not.toBe("Late title");
+  });
+
   it("projects the pending ask of a turn that ends on an ask with no client attached", async () => {
     const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL)]});
     const harness = await openHarness({model});

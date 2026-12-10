@@ -1543,6 +1543,94 @@ describe("harnessChatControl helpers", () => {
     expect(JSON.stringify(reply?.parts)).toContain("steal(5)");
   });
 
+  it("ends a stopped tool-only turn with one Stopped reply after its cancelled tool row", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const turnTaskId = new mongoose.Types.ObjectId();
+    await ConversationModel.collection.insertOne({_id: conversationId, seq: 1});
+    const history = await GptHistory.create({prompts: [], userId: new mongoose.Types.ObjectId()});
+    await MessageModel.collection.insertOne({
+      conversationId,
+      parts: [{input: {}, toolCallId: "call-1", toolName: "lookup", type: "tool-call"}],
+      role: "assistant",
+      seq: 1,
+      turnTaskId,
+    });
+
+    const expected = [
+      ["tool-result", null, "Tool result: lookup"],
+      ["assistant", "interrupted", ""],
+    ];
+    const rowsNow = async () =>
+      ((await GptHistory.findById(history._id).lean())?.prompts ?? []).map((row) => [
+        row.type,
+        row.status ?? null,
+        row.text,
+      ]);
+
+    await finalizeInterruptedTurn({
+      conversationId,
+      historyId: history._id,
+      turnTaskId: String(turnTaskId),
+    });
+
+    expect(await rowsNow()).toEqual(expected);
+    await finalizeInterruptedTurn({
+      conversationId,
+      historyId: history._id,
+      turnTaskId: String(turnTaskId),
+    });
+
+    expect(await rowsNow()).toEqual(expected);
+  });
+
+  it("marks a whole committed reply Stopped, unless the turn's completion committed first", async () => {
+    const seedCommittedReply = async (taskStatus?: string) => {
+      const conversationId = new mongoose.Types.ObjectId();
+      const turnTaskId = new mongoose.Types.ObjectId();
+      await ConversationModel.collection.insertOne({_id: conversationId, seq: 1});
+      if (taskStatus) {
+        await registerHarnessTask().collection.insertOne({_id: turnTaskId, status: taskStatus});
+      }
+      await MessageModel.collection.insertOne({
+        conversationId,
+        parts: [{text: "All done", type: "text"}],
+        role: "assistant",
+        seq: 1,
+        turnTaskId,
+      });
+      await registerHarnessEvent().collection.insertOne({
+        created: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+        payload: {
+          requestKey: "request-1",
+          step: 0,
+          text: "All done",
+          turnTaskId: String(turnTaskId),
+        },
+        seq: 1,
+        streamId: conversationId,
+        type: HARNESS_EVENT_TYPES.delta,
+      });
+      const history = await GptHistory.create({
+        prompts: [
+          {status: "complete", streamId: String(turnTaskId), text: "All done", type: "assistant"},
+        ],
+        userId: new mongoose.Types.ObjectId(),
+      });
+      await finalizeInterruptedTurn({
+        conversationId,
+        historyId: history._id,
+        turnTaskId: String(turnTaskId),
+      });
+      return assistantRows(String(history._id));
+    };
+
+    expect(await seedCommittedReply("running")).toEqual([
+      {status: "interrupted", text: "All done"},
+    ]);
+    expect(await seedCommittedReply("completed")).toEqual([{status: "complete", text: "All done"}]);
+  });
+
   it("records an interrupted reply once when two calls race to record it first", async () => {
     const conversationId = new mongoose.Types.ObjectId();
     const turnTaskId = String(new mongoose.Types.ObjectId());

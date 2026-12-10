@@ -1254,6 +1254,41 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     }
   });
 
+  it("streams a plain chat's deltas on a blocks route, live and resumed", async () => {
+    const hold = gate();
+    hungGates.push(hold);
+    const model = gatedModel({deltasBeforeHold: 2, hold});
+    const harness = await openHarness({model});
+    const owner = await authAsUser(buildApp({harness, model, uiBlocks: true}), "notAdmin");
+    // A chat that started as a plain chat stays one, whatever the route says now.
+    const created = await owner
+      .post("/gpt/histories")
+      .send({prompts: [{text: "earlier", type: "user"}], title: "Plain"})
+      .expect(201);
+    const historyId = String(created.body.data._id);
+    const conversationId = (await GptHistory.findById(historyId))?.get(
+      "conversationId"
+    ) as mongoose.Types.ObjectId;
+    await registerHarnessConversation().collection.updateOne(
+      {_id: conversationId},
+      {$set: {uiBlocks: false}}
+    );
+    const hasText = (frames: Frame[]): boolean => frames.some((frame) => "text" in frame.data);
+    const withinTwoSeconds = (reading: Promise<Read>): Promise<Read | undefined> =>
+      Promise.race([reading, pause(2000).then(() => undefined)]);
+    const live = read(owner.post("/gpt/prompt").send({historyId, prompt: "hi"}), hasText);
+    // While the model is still streaming, the live stream and a resume both show text.
+    const liveSoFar = await withinTwoSeconds(live);
+    const resumedSoFar = await withinTwoSeconds(
+      read(owner.get(`/gpt/histories/${historyId}/stream`), hasText)
+    );
+    hold.release();
+    await live;
+
+    expect(liveSoFar?.aborted).toBe(true);
+    expect(resumedSoFar?.aborted).toBe(true);
+  });
+
   it("replaces a stale placeholder with the whole blocks reply for ?offset, finished or still running", async () => {
     for (const isRunning of [false, true]) {
       const hold = gate();

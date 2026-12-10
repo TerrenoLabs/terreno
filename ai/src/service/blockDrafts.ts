@@ -50,3 +50,16 @@ export const conversationUiBlocksOf = async ({
     .lean();
   return conversation?.uiBlocks ?? undefined;
 };
+
+/**
+ * Whether a chat's streams hold the reply's deltas until the finalizer sends the document: the
+ * route has blocks on and the conversation is not a plain chat, the same rule the finalizer
+ * validates by, so a plain chat served by a blocks route streams its text.
+ */
+export const isHoldingStreamText = async ({
+  conversationId,
+  isRouteBlocks,
+}: {
+  conversationId: mongoose.Types.ObjectId | string;
+  isRouteBlocks: boolean;
+}): Promise<boolean> => isRouteBlocks && (await conversationUiBlocksOf({conversationId})) !== false;

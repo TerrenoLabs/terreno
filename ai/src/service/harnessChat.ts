@@ -38,7 +38,7 @@ import {
 import {AIService} from "./aiService";
 import {resolveAskFiles, storedFilesAnswer} from "./askFiles";
 import {resolveAskKinds, resolveMaxFileSizeBytes} from "./asks";
-import {conversationUiBlocksOf, publicReplyText} from "./blockDrafts";
+import {conversationUiBlocksOf, isHoldingStreamText, publicReplyText} from "./blockDrafts";
 import {
   type AskAnswer,
   type BlockCallbackNames,
@@ -1419,7 +1419,10 @@ const runClaimedChatTurn = async ({
       conversationId: claimed.conversationId,
       historyId: claimed.historyId,
       isClosed,
-      isHoldingText: resolveUiBlocks(options.uiBlocks) !== undefined,
+      isHoldingText: await isHoldingStreamText({
+        conversationId: claimed.conversationId,
+        isRouteBlocks: resolveUiBlocks(options.uiBlocks) !== undefined,
+      }),
       isView,
       options,
       ownerId: joined?.userId ?? undefined,
@@ -1480,7 +1483,10 @@ const runClaimedChatTurn = async ({
     trace: setup.trace,
   };
   // With uiBlocks the reply is one document, sent after validation, so no draft is painted.
-  const isHoldingText = setup.uiBlocks !== undefined;
+  const isHoldingText = await isHoldingStreamText({
+    conversationId: conversation.document._id,
+    isRouteBlocks: setup.uiBlocks !== undefined,
+  });
 
   // An answer or a prompt first resolves the call the conversation waits on. That starts the
   // turn before the headers go out, so a stale or invalid answer is a status code, not a frame.

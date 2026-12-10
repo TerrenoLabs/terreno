@@ -1581,6 +1581,10 @@ describe("harnessChatControl helpers", () => {
     });
 
     expect(await rowsNow()).toEqual(expected);
+    // A resumed stream shows the same Stopped ending.
+    expect(
+      await interruptedTurnFrames({conversationId, sentText: "", turnTaskId: String(turnTaskId)})
+    ).toEqual([{interrupted: true}]);
   });
 
   it("marks a whole committed reply Stopped, unless the turn's completion committed first", async () => {

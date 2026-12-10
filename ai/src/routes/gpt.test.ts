@@ -1847,6 +1847,33 @@ describe("/gpt/prompt asks", () => {
         expect(history.prompts.map((prompt) => prompt.type)).toEqual(["user", "assistant"]);
       });
 
+      it("follows a repeat that spells the running send's history id in upper case", async () => {
+        const release = deferred();
+        const arrived = deferred();
+        const model = createScriptedModel({
+          holds: {0: {arrived, release: release.promise}},
+          steps: [textStep("slow")],
+        });
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const historyId = mint().replace(/[0-9]/, "a");
+        const headers = {"x-request-id": "send-case"};
+
+        const first = streamPrompt(agent, {historyId, prompt: "Hi"}, headers);
+        await arrived.promise;
+        const repeat = streamPrompt(
+          agent,
+          {historyId: historyId.toUpperCase(), prompt: "Hi"},
+          headers
+        );
+        await Bun.sleep(300);
+        release.resolve();
+        await Promise.all([first, repeat]);
+
+        expect(model.doStream).toHaveBeenCalledTimes(1);
+        const history = await loadHistory(historyId);
+        expect(history.prompts.map((prompt) => prompt.type)).toEqual(["user", "assistant"]);
+      });
+
       it("saves a new prompt for a new x-request-id on the same history", async () => {
         const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
         const agent = await authAsUser(buildApp({model}), "notAdmin");

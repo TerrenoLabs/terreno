@@ -343,10 +343,18 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     const hang = deferred();
     hung.push(hang);
     const model = createScriptedModel({steps: [textStep("v: 1\nblocks:\n  - type: nope\n")]});
-    model.doGenerate.mockImplementation((async (options: {abortSignal?: AbortSignal}) => {
+    // The held repair returns a valid document once released, after the stop: the stopped
+    // turn's fenced finalizer must not store it.
+    model.doGenerate.mockImplementation((async () => {
       repairing.resolve();
       await hang.promise;
-      throw new Error(options.abortSignal?.aborted ? "aborted" : "released");
+      return {
+        content: [
+          {text: "v: 1\nblocks:\n  - type: text\n    text: REPAIRED-LATE\n", type: "text" as const},
+        ],
+        finishReason: "stop" as const,
+        usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+      };
     }) as never);
     const harness = await openHarness({model});
     registerRoutes({harness, model, uiBlocks: {repair: true}});
@@ -362,6 +370,7 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     const replies = rows.filter((row) => row.type === "assistant" && row.streamId === turnTaskId);
     expect(replies).toHaveLength(1);
     expect(replies[0]).toMatchObject({status: "interrupted", text: ""});
+    expect(JSON.stringify(rows)).not.toContain("REPAIRED-LATE");
   });
 
   it("ends a plain reply stopped while its title is generated as interrupted, with no title", async () => {

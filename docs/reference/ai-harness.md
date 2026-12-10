@@ -1948,6 +1948,7 @@ Collection `harnessconversations`. Every field has a schema `description`; `stri
 | `historyId` | ObjectId (`GptHistory`) | The chat history that projects this conversation (`/gpt` chats only); tools resolve the chat from it on any instance. |
 | `closed` | Boolean | Set when the chat's deletion starts; no turn starts or queues on the conversation after that. |
 | `requiresApiKey` | Boolean | The chat was started with a per-request API key, which lives in one process only: a runner without it fails the turn instead of using server credentials. |
+| `uiBlocks` | Boolean | Whether the chat's replies are block documents, set from the route's `uiBlocks` when `/gpt/prompt` creates the chat (and at the next prompt of one from before the field). A blocks chat holds raw reply text from the history and every stream until the chat finalizer stores it; a plain chat (`false`) never holds it, and its streams send deltas even on a route with `uiBlocks` on. Unset: only a reply that parses as, or starts as, a block document is held. |
 | `surface` | `full` \| `compact` | Chat surface of the latest turn; the chat's ask tools are built for it on any instance. |
 | `migratedFrom` | ObjectId (`GptHistory`) | The legacy history this conversation was migrated from. Sparse index. |
 | `migratedSeq` | Number | Highest message `seq` the migration wrote; a later message means the harness has run on the conversation. |

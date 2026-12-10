@@ -9,6 +9,7 @@ import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
+import {isHoldingStreamText} from "./blockDrafts";
 import type {ChatTurnEvent} from "./chatTurn";
 import {createViewTracker} from "./gptViewState";
 import {finishedTurnFrames} from "./harnessChat";
@@ -212,7 +213,10 @@ export const streamHarnessResume = async ({
   });
   const isClosed = (): boolean => isResponseClosed || isCallerClosed();
   const historyIdText = String(historyId);
-  const isHoldingText = options.uiBlocks !== undefined && options.uiBlocks !== false;
+  const isHoldingText = await isHoldingStreamText({
+    conversationId,
+    isRouteBlocks: options.uiBlocks !== undefined && options.uiBlocks !== false,
+  });
   let turnTaskId = await findTurn({
     conversationId,
     lastEventId: lastEventId?.seq,

@@ -143,14 +143,19 @@ const interruptedReplyKey = (turnTaskId: string): string => `interrupted:${turnT
  * The frames an aborted turn's stream ends with before `{done}`: the rest of the partial reply the
  * interrupt recorded, when it holds more than the turn's deltas sent (a stop that outlasted the
  * runner's delta writes records what the runner streamed from memory), then `{interrupted}`. The
- * POST stream and every resume send these same frames, so their ids match.
+ * POST stream and every resume send these same frames, so their ids match. A resume whose client
+ * shows a placeholder of unknown text over a held reply (`isReplacingShown`) gets the stopped
+ * reply as one `{replace: true, text}`, empty for a held draft, as a finished turn's does.
  */
 export const interruptedTurnFrames = async ({
   conversationId,
+  isReplacingShown = false,
   sentText,
   turnTaskId,
 }: {
   conversationId: mongoose.Types.ObjectId;
+  /** The client shows a placeholder over a held reply (see `finishedTurnFrames`). */
+  isReplacingShown?: boolean;
   sentText: string;
   turnTaskId: string;
 }): Promise<ChatTurnEvent[]> => {
@@ -165,6 +170,9 @@ export const interruptedTurnFrames = async ({
         uiBlocks: await conversationUiBlocksOf({conversationId}),
       })
     : "";
+  if (isReplacingShown) {
+    return [{replace: true, text: saved}, {interrupted: true}];
+  }
   if (saved === "" || saved === sentText) {
     return [{interrupted: true}];
   }

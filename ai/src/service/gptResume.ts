@@ -293,6 +293,7 @@ export const streamHarnessResume = async ({
       if (payload.status === "aborted") {
         const ending = await interruptedTurnFrames({
           conversationId,
+          isReplacingShown,
           sentText: state.sentText,
           turnTaskId: followed,
         });
@@ -329,7 +330,11 @@ export const streamHarnessResume = async ({
       return {isLast: true, items};
     };
 
-    /** A non-view resume with `offset > 0` of a held (blocks) reply ends with a whole replace. */
+    /**
+     * A non-view resume of a held (blocks) reply whose client may show a placeholder of unknown
+     * text (`offset > 0`, or a cursor whose event expired) ends with one whole replace, whether
+     * the turn finished or was stopped.
+     */
     let isReplacingShown = false;
 
     /** True for a view client that joined a finished turn: its first view shows the reply. */
@@ -405,6 +410,8 @@ export const streamHarnessResume = async ({
         if (cutEvent === undefined && !tracker && !isHoldingText) {
           writeFrame(res, {replace: true, text: state.sentText});
         }
+        // A held reply is sent once, at the turn's end, as a whole replace.
+        isReplacingShown = cutEvent === undefined && !tracker && isHoldingText;
         await tracker?.send();
       } else {
         cursor = cutEvent.seq;

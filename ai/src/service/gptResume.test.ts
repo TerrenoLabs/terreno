@@ -1322,6 +1322,56 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     }
   });
 
+  /** Starts a blocks reply that holds after two deltas, then stops it; returns the history. */
+  const stopHeldReply = async (): Promise<{historyId: string; owner: Agent}> => {
+    const hold = gate();
+    hungGates.push(hold);
+    const model = gatedModel({deltasBeforeHold: 2, hold});
+    const harness = await openHarness({model});
+    const owner = await authAsUser(buildApp({harness, model, uiBlocks: true}), "notAdmin");
+    const first = await read(startPrompt(owner, "hi"), (frames) => hasKey(frames, "started"));
+    const historyId = historyIdOf(first.frames);
+    // Stopped once the model has streamed part of the held reply.
+    for (let i = 0; i < 250 && model.doStream.mock.calls.length === 0; i++) {
+      await pause(20);
+    }
+    await pause(150);
+    await owner.post(`/gpt/histories/${historyId}/abort`).send({}).expect(200);
+    return {historyId, owner};
+  };
+
+  it("replaces a stale placeholder with the stopped held reply for ?offset", async () => {
+    const {historyId, owner} = await stopHeldReply();
+
+    const resumed = await read(owner.get(`/gpt/histories/${historyId}/stream?offset=5`));
+
+    const texts = resumed.frames.filter((frame) => "text" in frame.data);
+    expect(texts.map((frame) => frame.data)).toEqual([{replace: true, text: ""}]);
+    expect(hasKey(resumed.frames, "interrupted")).toBe(true);
+    expect(resumed.frames.at(-1)?.data.done).toBe(true);
+  });
+
+  it("replaces a stale placeholder with the stopped held reply for a cursor whose event expired", async () => {
+    const {historyId, owner} = await stopHeldReply();
+    const conversationId = (await GptHistory.findById(historyId))?.conversationId;
+    const [delta] = await registerHarnessEvent()
+      .find({streamId: conversationId, type: HARNESS_EVENT_TYPES.delta})
+      .sort({seq: -1})
+      .limit(1)
+      .lean();
+    // The client's cursor names a delta that has since expired.
+    await registerHarnessEvent().deleteOne({_id: delta?._id});
+
+    const resumed = await read(
+      owner.get(`/gpt/histories/${historyId}/stream`).set("Last-Event-ID", String(delta?.seq))
+    );
+
+    const texts = resumed.frames.filter((frame) => "text" in frame.data);
+    expect(texts.map((frame) => frame.data)).toEqual([{replace: true, text: ""}]);
+    expect(hasKey(resumed.frames, "interrupted")).toBe(true);
+    expect(resumed.frames.at(-1)?.data.done).toBe(true);
+  });
+
   it("finishes the blocks reply on resume when the sender disconnected before the turn ended", async () => {
     const hold = gate();
     hungGates.push(hold);

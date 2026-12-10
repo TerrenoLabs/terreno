@@ -615,6 +615,23 @@ Upload rules (`parseSkillPackage({buffer, filename})`, exported):
 
 `AIAdminApp` (from `@terreno/ai/admin`) contributes `GptSkill` to the admin panel as **AI → Skills** at `/gpt/skills`: `adminFilter` limits it to `scope: "global"`, and `scope`, `userId`, and `files` are hidden, so an admin create saves a global skill and admins never see users' personal skills. With RBAC `accessControl` on `AdminApp`, the model's resource is `adminGptSkill`; declare it (`adminGptSkill: ADMIN_MODEL_ACCESS`) or the model is hidden.
 
+### addArtifactRoutes(router, options)
+
+The artifact library at `/gpt/artifacts`: named images kept as immutable versions in GCS. `AiApp` calls it when `artifacts` is set and both `fileStorageService` and `gcsBucket` are present; without `artifacts` the routes are not mounted (404). Options: `artifacts` (`{maxGenerationsPerHour?, organizations?}`), `fileStorageService`, `imageGeneration` (the image model; `generate` is 503 `Image generation is not configured` without it), and `openApiOptions`. Every route needs a signed-in user (401). The path runs `orgContextMiddleware({required: false})`: with `artifacts.organizations: true` an `X-Organization-Id` header puts the artifact in that org; otherwise the header is ignored and the artifact is personal.
+
+| Endpoint | Method | Who | Result |
+|----------|--------|-----|--------|
+| `/gpt/artifacts/generate` | POST | authenticated | Strict body `{name (1-120), kind, prompt (1-4000), description?}`. `kind` is `image` or `design` (both drawn as a PNG by the image model); `template` and `character` are 400 until they ship. 201 `{_id, name, kind, description?, ownerId, organizationId, visibility: "restricted", currentVersion: {_id, version: 1, mimeType, displayUrl, prompt, model}}`. |
+| `/gpt/artifacts` | GET | authenticated | The caller's own artifacts in the current scope, same shape, newest first. Query field: `kind`. |
+| `/gpt/artifacts/:id` | GET | owner | Same shape. Another user's artifact is 403; unknown or deleted is 404. |
+| `/gpt/artifacts/:id` | DELETE | owner | Soft delete; frees the name. |
+
+- Names are unique per scope (the org, or the owner's personal library) and kind, ignoring case: 409 `That name is already taken`. A partial unique index on `{kind, name, scopeKey}` (collation strength 2, `deleted: false`) backs the check.
+- Bytes are stored with `FileStorageService.storeObject` under `artifacts/<artifactId>/v<n>.<ext>`. `displayUrl` is a one-hour signed URL made per response, never stored.
+- `artifacts.maxGenerationsPerHour` (default 60) caps each user's versions created in the last hour; past it, 429 `Generation limit reached, try again later` before the model is called.
+- A model reply with no image is 502 `The image model returned no image`, and the artifact is removed.
+- Models: `Artifact` (collection `artifacts`) and `ArtifactVersion` (collection `artifactversions`; the model id is stored as `aiModel`).
+
 ### addMcpRoutes(router, options)
 
 Requires `mcpService` (registered by `AiApp` when set).
@@ -674,6 +691,7 @@ new AiApp({
 | `projects` | Default `true`. `false` skips the `/gpt/projects` routes, so `AiApp` never registers the `Project` model |
 | `skills` | `true` mounts [`/gpt/skills`](#addskillroutesrouter-options) and offers skills in chat ([Skills in chat](#skills-in-chat)). Default off |
 | `imageGeneration` | `{model, modelId, stylePrompt?, maxCallsPerTurn?}` adds the built-in `generate_image` tool ([Image generation](#image-generation)). Default off |
+| `artifacts` | `{maxGenerationsPerHour?, organizations?}` mounts the [`/gpt/artifacts`](#addartifactroutesrouter-options) library. Needs `fileStorageService`, `gcsBucket`, and `imageGeneration`. Default off |
 
 ## Cost and abuse limits
 

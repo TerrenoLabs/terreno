@@ -1,8 +1,9 @@
-import type {TerrenoPlugin} from "@terreno/api";
+import {logger, type TerrenoPlugin} from "@terreno/api";
 import type {LanguageModel, Tool} from "ai";
 import type express from "express";
 
 import {addAiRequestsExplorerRoutes} from "./routes/aiRequestsExplorer";
+import {addArtifactRoutes} from "./routes/artifacts";
 import {addFileRoutes} from "./routes/files";
 import {addGptRoutes} from "./routes/gpt";
 import {addGptHistoryRoutes} from "./routes/gptHistories";
@@ -12,11 +13,21 @@ import {addSkillRoutes} from "./routes/skills";
 import type {AIService} from "./service/aiService";
 import type {FileStorageService} from "./service/fileStorage";
 import type {MCPService} from "./service/mcpService";
-import type {AsksOptions, DefaultSystemPrompt, ImageGenerationOptions} from "./types";
+import type {
+  ArtifactsOptions,
+  AsksOptions,
+  DefaultSystemPrompt,
+  ImageGenerationOptions,
+} from "./types";
 
 export interface AiAppOptions {
   /** Pre-configured AIService instance. Optional when using per-request keys or demo mode. */
   aiService?: AIService;
+  /**
+   * Mount the `/gpt/artifacts` library (named, versioned images stored in GCS). Needs
+   * `fileStorageService` and `gcsBucket`, and `imageGeneration` to generate. Off by default.
+   */
+  artifacts?: ArtifactsOptions;
   /**
    * Let the model ask the user typed questions in chat. Passed through to `addGptRoutes`, and adds
    * the headless `pendingAsks` and `turn` actions to `/gpt/histories`.
@@ -111,6 +122,7 @@ export class AiApp implements TerrenoPlugin {
     const router = app;
     const {
       aiService,
+      artifacts,
       asks,
       createModelFn,
       createServerModelFn,
@@ -173,6 +185,17 @@ export class AiApp implements TerrenoPlugin {
           : {}),
         openApiOptions,
       });
+    }
+
+    if (artifacts && fileStorageService && gcsBucket) {
+      addArtifactRoutes(router, {
+        artifacts,
+        fileStorageService,
+        imageGeneration,
+        openApiOptions,
+      });
+    } else if (artifacts) {
+      logger.warn("AiApp artifacts needs fileStorageService and gcsBucket; routes not mounted");
     }
 
     if (mcpService) {

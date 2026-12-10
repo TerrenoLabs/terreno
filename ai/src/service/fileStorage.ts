@@ -55,18 +55,21 @@ export class FileStorageService {
 
   /**
    * Saves bytes under `<keyPrefix>/<userId>/<timestamp>-<filename>` without a `FileAttachment`.
-   * Use it for objects whose lifetime another record controls (skill files).
+   * Use it for objects whose lifetime another record controls (skill files). Pass `gcsKey` to
+   * store under an exact key instead (artifact versions use `artifacts/<id>/v<n>.<ext>`).
    */
   async storeObject({
     buffer,
     filename,
+    gcsKey: exactKey,
     keyPrefix = "uploads",
     mimeType,
     userId,
-  }: UploadFileParams): Promise<StoreObjectResult> {
+  }: UploadFileParams & {gcsKey?: string}): Promise<StoreObjectResult> {
     const timestamp = DateTime.now().toMillis();
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const gcsKey = `${keyPrefix}/${userId.toString()}/${timestamp}-${sanitizedFilename}`;
+    const gcsKey =
+      exactKey ?? `${keyPrefix}/${userId.toString()}/${timestamp}-${sanitizedFilename}`;
     await this.bucket.file(gcsKey).save(buffer, {
       contentType: mimeType,
       metadata: {userId: userId.toString()},

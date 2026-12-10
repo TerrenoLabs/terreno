@@ -460,6 +460,21 @@ export interface ImageGenerationOptions {
   maxCallsPerTurn?: number;
 }
 
+/** Options for the `/gpt/artifacts` library routes (`AiApp({artifacts})`). */
+export interface ArtifactsOptions {
+  /**
+   * Paid model calls one user may make through the artifact routes per rolling hour (generate,
+   * and later revise and model-backed SVG output). Defaults to 60.
+   */
+  maxGenerationsPerHour?: number;
+  /**
+   * Read `X-Organization-Id` with `orgContextMiddleware`, so artifacts made in an org context
+   * belong to that org. Set it when `TerrenoApp` has `organizations` on. Off by default: the
+   * header is ignored and every artifact is personal.
+   */
+  organizations?: boolean;
+}
+
 export interface GptRouteOptions {
   /** Pre-configured AIService. Optional when using per-request keys or demo mode. */
   aiService?: import("../service/aiService").AIService;

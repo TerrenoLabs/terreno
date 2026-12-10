@@ -142,6 +142,46 @@ const resolveStylePrompt = async ({
   }
 };
 
+/**
+ * One call to an image-output model: the style prompt (if any), the prompt, and reference
+ * images in; the first image file out, or undefined when the model returned none. Shared by the
+ * `generate_image` tool and artifact generation.
+ */
+export const generateImageFile = async ({
+  model,
+  prompt,
+  referenceImages = [],
+  req,
+  stylePrompt,
+}: {
+  model: LanguageModel;
+  prompt: string;
+  referenceImages?: ReferenceImage[];
+  req: express.Request;
+  stylePrompt: ImageGenerationOptions["stylePrompt"];
+}): Promise<{base64: string; mediaType: string} | undefined> => {
+  const style = await resolveStylePrompt({req, stylePrompt});
+  const result = await generateText({
+    messages: [
+      {
+        content: [
+          {text: style ? `${style}\n\n${prompt}` : prompt, type: "text"},
+          ...referenceImages.map((image) => ({
+            image: image.bytes,
+            mediaType: image.mimeType,
+            type: "image" as const,
+          })),
+        ],
+        role: "user",
+      },
+    ],
+    model,
+    providerOptions: IMAGE_OUTPUT_PROVIDER_OPTIONS,
+  });
+  const file = result.files.find((candidate) => isImageType(candidate.mediaType));
+  return file ? {base64: file.base64, mediaType: file.mediaType} : undefined;
+};
+
 /** Stores the image when storage can upload, so the history keeps a key instead of the bytes. */
 const saveImage = async ({
   base64,
@@ -226,25 +266,13 @@ export const createGenerateImageTool = ({
           referenceImages.push(image);
         }
 
-        const style = await resolveStylePrompt({req, stylePrompt: imageGeneration.stylePrompt});
-        const result = await generateText({
-          messages: [
-            {
-              content: [
-                {text: style ? `${style}\n\n${prompt}` : prompt, type: "text"},
-                ...referenceImages.map((image) => ({
-                  image: image.bytes,
-                  mediaType: image.mimeType,
-                  type: "image" as const,
-                })),
-              ],
-              role: "user",
-            },
-          ],
+        const file = await generateImageFile({
           model,
-          providerOptions: IMAGE_OUTPUT_PROVIDER_OPTIONS,
+          prompt,
+          referenceImages,
+          req,
+          stylePrompt: imageGeneration.stylePrompt,
         });
-        const file = result.files.find((candidate) => isImageType(candidate.mediaType));
         if (!file) {
           return {error: IMAGE_ERRORS.noImage};
         }

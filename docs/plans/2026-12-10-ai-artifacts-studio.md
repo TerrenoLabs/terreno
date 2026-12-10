@@ -140,7 +140,7 @@ components, and its criteria are written in T15.
 
 ## Tasks
 
-- [ ] **T1** — Tracer: generate a named image artifact with Nano Banana 3 into GCS
+- [x] **T1** — Tracer: generate a named image artifact with Nano Banana 3 into GCS
   - Depends on: none
   - Files: ai/src/types/artifacts.ts, ai/src/models/artifact.ts, ai/src/models/artifactVersion.ts, ai/src/service/artifactGeneration.ts, ai/src/routes/artifacts.ts, ai/src/routes/artifacts.test.ts, ai/src/aiApp.ts, ai/src/types/index.ts, ai/src/index.ts
   - Criteria: with `AiApp({artifacts: {}, imageGeneration, fileStorageService, gcsBucket})`, an authenticated user can create a named image artifact from a prompt. The bytes are stored in GCS under `artifacts/<artifactId>/v1.<ext>`, and reading the artifact returns a signed `displayUrl`. Without `artifacts`, the routes are not mounted. In this task the owner is the only reader; T2 replaces that. `/gpt/artifacts` mounts `orgContextMiddleware({required: false})` from `@terreno/api`, so `X-Organization-Id` is read when sent and ignored when orgs are off. Paid model calls through these routes are capped per user by `artifacts.maxGenerationsPerHour` (default 60), counting generate, revise and model-backed SVG output.
@@ -410,6 +410,7 @@ components, and its criteria are written in T15.
 | D5 (durable) | Templates with image or character slots can't pass the blocks SVG allow-list. Viewer-only, or widen the allow-list? | Widen the blocks allow-list | New T17: blocks accept PNG/JPEG/WebP data-URL `<image>`; T4 has no template-only allowance; every template works as an `svg` block |
 | D6 | SVG output: native Nano Banana 3 with a text-model fallback, or text model only? | Native, text-model fallback | T6 as written (`artifacts.svgModel`) |
 | D7 | Who can a personal (no-org) artifact be shared with? | Any registered user by email, one generic error | T2, T11 as written |
+| D8 (build) | How does `AiApp` know orgs are on? | `artifacts.organizations: true` (default `false`) mounts the org middleware; off, the header is dropped. Found in T1: the middleware 404s any header when orgs are off, and `AiApp` can't read `TerrenoApp`'s setting | T2, T7 and T14 set the flag; an org app that forgets it files artifacts as personal |
 
 ## Sign-off
 

@@ -15,6 +15,8 @@ export {AiApp} from "./aiApp";
 export {aiConfigurationSchema, configurationPromptGetter} from "./configuration";
 export {AIDataset} from "./models/aiDataset";
 export {AIRequest} from "./models/aiRequest";
+export {Artifact} from "./models/artifact";
+export {ArtifactVersion} from "./models/artifactVersion";
 export {FileAttachment} from "./models/fileAttachment";
 export {GptHistory} from "./models/gptHistory";
 export {GptSkill, setSkillFileStorage} from "./models/gptSkill";
@@ -104,6 +106,7 @@ export {
   validateObservabilityConfig,
 } from "./observability/types";
 export {addAiRequestsExplorerRoutes} from "./routes/aiRequestsExplorer";
+export {type ArtifactRouteOptions, addArtifactRoutes} from "./routes/artifacts";
 export {addFileRoutes, type FileStorageServiceSource} from "./routes/files";
 export {addGptRoutes} from "./routes/gpt";
 export {addGptHistoryRoutes} from "./routes/gptHistories";
@@ -164,6 +167,17 @@ export {
 } from "./service/vertex";
 export type {WebSearchProvider, WebSearchResult} from "./service/webSearchTool";
 export * from "./types";
+export type {
+  ArtifactDocument,
+  ArtifactKind,
+  ArtifactModel,
+  ArtifactResponse,
+  ArtifactVersionDocument,
+  ArtifactVersionModel,
+  ArtifactVersionResponse,
+  ArtifactVisibility,
+} from "./types/artifacts";
+export {ARTIFACT_KINDS, ARTIFACT_VISIBILITIES} from "./types/artifacts";
 export type {
   GptSkillDocument,
   GptSkillFile,

@@ -12,7 +12,7 @@ import {defineAgent, defineTool, Harness, InProcessRunner} from "./harness";
 import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessMessage} from "./models/harnessMessage";
 import {registerHarnessTask} from "./models/harnessTask";
-import {replayToolModelOutput} from "./toolModelOutput";
+import {modelOutputText, replayToolModelOutput} from "./toolModelOutput";
 
 setDefaultTimeout(30_000);
 
@@ -197,5 +197,40 @@ describe("A tool's model output", () => {
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
+  });
+});
+
+describe("replayToolModelOutput and modelOutputText", () => {
+  it("answers a serializer that throws on replay with the fixed text", () => {
+    const output = replayToolModelOutput({
+      call: {input: {}, toolCallId: "call_throws"},
+      output: {secret: SECRET},
+      tool: lookupWith(() => {
+        throw new Error(SECRET);
+      }),
+    });
+
+    expect(output).toEqual({
+      type: "error-text",
+      value: "The tool's result could not be prepared for the model",
+    });
+  });
+
+  it("renders each model output kind as text, naming media instead of inlining it", () => {
+    expect(modelOutputText({type: "text", value: "plain"})).toBe("plain");
+    expect(modelOutputText({type: "error-text", value: "bad"})).toBe("bad");
+    expect(modelOutputText({type: "json", value: {a: 1}})).toBe('{"a":1}');
+    expect(
+      modelOutputText({
+        type: "content",
+        value: [
+          {text: "caption", type: "text"},
+          {data: "aGVsbG8=", mediaType: "image/png", type: "media"},
+        ],
+      } as never)
+    ).toBe("caption\n[media]");
+    expect(modelOutputText({type: "execution-denied"} as never)).toBe(
+      '{"type":"execution-denied"}'
+    );
   });
 });

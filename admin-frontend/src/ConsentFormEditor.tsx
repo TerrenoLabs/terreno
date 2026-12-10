@@ -57,6 +57,11 @@ interface ConsentFormEditorProps {
   apiBase?: string;
   /** Base path used for in-app navigation. Falls back to `baseUrl`. */
   routeBase?: string;
+  /**
+   * Route the header back arrow opens. Defaults to `{routeBase}/consent-forms`. Pass the host's own
+   * list route when it lives elsewhere (for example `/admin/ConsentForm`).
+   */
+  backHref?: string;
   id?: string;
   supportedLocales?: string[];
   hasAiSupport?: boolean;
@@ -179,6 +184,7 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
   baseUrl,
   apiBase,
   routeBase,
+  backHref: backHrefProp,
   id,
   supportedLocales = DEFAULT_SUPPORTED_LOCALES,
   hasAiSupport = false,
@@ -190,6 +196,7 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
     baseUrl,
     routeBase,
   });
+  const backHref = backHrefProp ?? `${resolvedRouteBase}/consent-forms`;
   const isEditMode = Boolean(id);
   const toast = useToast();
 
@@ -493,7 +500,7 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
 
   if (isEditMode && isFormLoading) {
     return (
-      <AdminScreenPage backHref={`${resolvedRouteBase}/consent-forms`}>
+      <AdminScreenPage backHref={backHref}>
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
@@ -508,7 +515,7 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
 
   return (
     <AdminScreenPage
-      backHref={`${resolvedRouteBase}/consent-forms`}
+      backHref={backHref}
       footer={
         <Box direction="row" gap={2} justifyContent="between" padding={2}>
           <Box>

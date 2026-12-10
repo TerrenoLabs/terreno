@@ -518,6 +518,21 @@ Renders reference fields as clickable links.
 />
 ``````
 
+### Consent screen back arrows
+
+`ConsentFormEditor` and `ConsentResponseViewer` assume their lists live at
+`{routeBase}/consent-forms` and `{routeBase}/consent-responses`, as in the example app. A host
+that lists them somewhere else passes `backHref`. Without it, the arrow opens a route the host
+does not have and leaves admin. For example, Flourish renders both under its generic
+`[modelName]` route:
+
+```tsx
+<ConsentFormEditor backHref="/admin/ConsentForm" baseUrl="" id={id} />
+<ConsentResponseViewer backHref="/admin/ConsentResponse" baseUrl="" id={id} />
+```
+
+`backHref` applies to every state, including the loading and not-found pages.
+
 ### Consent records and PDFs
 
 `ConsentResponseViewer` (admin, one `ConsentResponse`) and `ConsentHistory` (the signed-in
@@ -743,7 +758,7 @@ assigned role names without requesting the catalog.
 
 ### Custom screen page chrome
 
-Every admin page except Home uses the same chrome: a `Page` header with a title that matches its sidebar label, plus a back arrow. Top-level pages (model tables, Scripts, Version, custom screens) go back to admin home. Detail pages go back to their parent list: model forms to `{routeBase}/{model}`, `/comms/:id` to `/comms`, and job detail to `/jobs`. Wrap custom screen content in `AdminScreenPage` to get this chrome. The arrow uses `router.push(backHref)`, not `router.back()`, because sidebar clicks do not always leave a history entry on web. Pass the host's `routeBase` as `backHref`; an empty standalone-admin base resolves to `/`. It defaults to `color="transparent"`, `maxWidth="100%"`, and `padding={0}` so cards sit on the admin canvas; pass one of them only to opt out. Pass `backButton={false}` only when the host supplies equivalent navigation.
+Every admin page except Home uses the same chrome: a `Page` header with a title that matches its sidebar label, plus a back arrow. Top-level pages (model tables, Scripts, Version, custom screens) go back to admin home. Detail pages go back to their parent list: model forms to `{routeBase}/{model}`, `/comms/:id` to `/comms`, and job detail to `/jobs`. The consent editor and viewer take a `backHref` for hosts that list consent records elsewhere (see Consent screen back arrows). Wrap custom screen content in `AdminScreenPage` to get this chrome. The arrow uses `router.push(backHref)`, not `router.back()`, because sidebar clicks do not always leave a history entry on web. Pass the host's `routeBase` as `backHref`; an empty standalone-admin base resolves to `/`. It defaults to `color="transparent"`, `maxWidth="100%"`, and `padding={0}` so cards sit on the admin canvas; pass one of them only to opt out. Pass `backButton={false}` only when the host supplies equivalent navigation.
 
 ```typescript
 import {AdminScreenPage} from "@terreno/admin-frontend";

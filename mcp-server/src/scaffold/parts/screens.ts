@@ -631,6 +631,38 @@ const planCollectionListReminder = ({
   if (importsGenerated) {
     return undefined;
   }
+  // A one-line literal list (the `--minimal` scaffold's `[]`) gets the collection added in place.
+  const lines = existing.split("\n");
+  const listIndex = lines.findIndex((line) =>
+    /^export const SYNC_COLLECTIONS(?::\s*string\[\])?\s*=\s*\[[^\]]*\];?\s*$/.test(line)
+  );
+  if (listIndex !== -1) {
+    const line = lines[listIndex];
+    const open = line.indexOf("[", line.indexOf("="));
+    const close = line.lastIndexOf("]");
+    const items = line
+      .slice(open + 1, close)
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const quoted = `"${names.collection}"`;
+    if (items.includes(quoted) || items.includes(`'${names.collection}'`)) {
+      return undefined;
+    }
+    const updated = `${line.slice(0, open + 1)}${[...items, quoted].join(", ")}${line.slice(close)}`;
+    const content = [...lines.slice(0, listIndex), updated, ...lines.slice(listIndex + 1)].join(
+      "\n"
+    );
+    const diff = [
+      `--- a/${path}`,
+      `+++ b/${path}`,
+      `@@ -${listIndex + 1},1 +${listIndex + 1},1 @@`,
+      `-${line}`,
+      `+${updated}`,
+      "",
+    ].join("\n");
+    return {action: "edit", content, diff, path};
+  }
   return {
     action: "manual",
     content: `"${names.collection}"`,

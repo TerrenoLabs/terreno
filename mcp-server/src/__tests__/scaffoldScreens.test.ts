@@ -250,10 +250,46 @@ describe("planResource collection list reminder", () => {
   const manualFor = (plan: {entries: PlanEntry[]}): PlanEntry | undefined =>
     plan.entries.find((entry) => entry.path === SYNCDB_PATH && entry.action === "manual");
 
-  test("adds a manual step when syncdb.ts types the collections by hand", () => {
+  const editFor = (plan: {entries: PlanEntry[]}): PlanEntry | undefined =>
+    plan.entries.find((entry) => entry.path === SYNCDB_PATH && entry.action === "edit");
+
+  test("adds the collection to a hand-typed one-line list", () => {
     const plan = planNote({
       ...NOTE_FILES,
-      [SYNCDB_PATH]: "export const SYNC_COLLECTIONS: string[] = [];\n",
+      [SYNCDB_PATH]: "// synced\nexport const SYNC_COLLECTIONS: string[] = [];\n",
+    });
+
+    expect(manualFor(plan)).toBeUndefined();
+    const entry = editFor(plan);
+    expect(entry?.content).toBe(
+      '// synced\nexport const SYNC_COLLECTIONS: string[] = ["notes"];\n'
+    );
+    expect(entry?.diff).toContain('+export const SYNC_COLLECTIONS: string[] = ["notes"];');
+  });
+
+  test("appends to a list that already has collections, and skips one already listed", () => {
+    const appended = editFor(
+      planNote({
+        ...NOTE_FILES,
+        [SYNCDB_PATH]: 'export const SYNC_COLLECTIONS: string[] = ["todos"];\n',
+      })
+    );
+    expect(appended?.content).toBe(
+      'export const SYNC_COLLECTIONS: string[] = ["todos", "notes"];\n'
+    );
+
+    const listed = planNote({
+      ...NOTE_FILES,
+      [SYNCDB_PATH]: 'export const SYNC_COLLECTIONS: string[] = ["notes"];\n',
+    });
+    expect(editFor(listed)).toBeUndefined();
+    expect(manualFor(listed)).toBeUndefined();
+  });
+
+  test("adds a manual step when the collection list is not a one-line literal", () => {
+    const plan = planNote({
+      ...NOTE_FILES,
+      [SYNCDB_PATH]: "export const SYNC_COLLECTIONS: string[] = [\n  ...extra,\n];\n",
     });
 
     const entry = manualFor(plan);

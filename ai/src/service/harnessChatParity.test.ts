@@ -880,6 +880,77 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
     });
   });
 
+  describe("a sensitive chat's failed model call on the legacy engine", () => {
+    it("keeps text a provider echoes in its error out of the stream, the request log and the logs", async () => {
+      const MARKER = "PHI-LEGACY-6214";
+      const {legacy} = await engines({steps: () => [textStep("unused")]});
+      legacy.model.doStream.mockImplementation(async (options: unknown) => {
+        throw new Error(`Rejected input: ${JSON.stringify(options).slice(0, 4000)}`);
+      });
+      const errorLog = spyOn(logger, "error");
+      await AIRequest.deleteMany({});
+
+      try {
+        const streamed = await post(legacy.agent, {prompt: `Hello ${MARKER}`, sensitive: true});
+
+        const errorFrames = streamed.body.split("\n").filter((line) => line.includes('"error"'));
+        expect(errorFrames.length).toBeGreaterThan(0);
+        expect(errorFrames.join("\n")).not.toContain(MARKER);
+        const rows = await AIRequest.find({}).lean();
+        expect(rows.length).toBeGreaterThan(0);
+        expect(JSON.stringify(rows.map((row) => [row.error, row.metadata]))).not.toContain(MARKER);
+        const logged = JSON.stringify(errorLog.mock.calls);
+        expect(logged).not.toContain(MARKER);
+        expect(logged).toContain("errorRef");
+      } finally {
+        errorLog.mockRestore();
+      }
+    });
+  });
+
+  describe("a sensitive chat's failed block repair", () => {
+    it("logs the failure under an opaque ref with no provider text, on both engines", async () => {
+      const MARKER = "PHI-REPAIR-8810";
+      const markedCallback = UNKNOWN_CALLBACK.replace("Export", `Export ${MARKER}`);
+      const {harness, legacy} = await engines({
+        options: {uiBlocks: {hostActions: {approve: {}}, repair: true}},
+        steps: () => [textStep(markedCallback)],
+      });
+      const failingRepair = async (options: unknown) => {
+        if (JSON.stringify(options).includes("UNKNOWN_HOST_ACTION")) {
+          throw new Error(`Rejected: ${JSON.stringify(options).slice(0, 4000)}`);
+        }
+        return {
+          content: [{text: "Workspace setup", type: "text" as const}],
+          finishReason: "stop" as const,
+          usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+        };
+      };
+      legacy.model.doGenerate.mockImplementation(failingRepair);
+      harness.model.doGenerate.mockImplementation(failingRepair);
+      const errorLog = spyOn(logger, "error");
+      const warnLog = spyOn(logger, "warn");
+
+      try {
+        await post(legacy.agent, {prompt: "Export", sensitive: true});
+        await post(harness.agent, {prompt: "Export", sensitive: true});
+
+        const logged = JSON.stringify([errorLog.mock.calls, warnLog.mock.calls]);
+        expect(logged).not.toContain(MARKER);
+        const repairLines = errorLog.mock.calls.filter((call) =>
+          String(call[0]).includes("block repair")
+        );
+        expect(repairLines).toHaveLength(2);
+        for (const [, fields] of repairLines) {
+          expect(typeof (fields as {errorRef?: string}).errorRef).toBe("string");
+        }
+      } finally {
+        errorLog.mockRestore();
+        warnLog.mockRestore();
+      }
+    });
+  });
+
   describe("a sensitive chat whose model call succeeds after a failed attempt", () => {
     it("keeps the failed attempt's provider text out of the LLM span", async () => {
       const MARKER = "PHI-RETRY-4417";

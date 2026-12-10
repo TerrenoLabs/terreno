@@ -1,5 +1,5 @@
-import {afterEach, beforeEach, describe, expect, it, mock} from "bun:test";
-import {APIError} from "@terreno/api";
+import {afterEach, beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
+import {APIError, logger} from "@terreno/api";
 import {jsonSchema, type LanguageModel} from "ai";
 import {assert} from "chai";
 import mongoose from "mongoose";
@@ -138,6 +138,47 @@ describe("AIService", () => {
       const logs = await AIRequest.find({});
       expect(logs.length).toBe(1);
       expect(logs[0].error).toBe("API error");
+    });
+
+    it("stores a sensitive call's failure as the placeholder with a ref its log line carries", async () => {
+      const model = createMockModel();
+      model.doGenerate = mock(async () => {
+        throw new Error("Rejected input PHI-AISVC-2201");
+      });
+      const service = new AIService({model: model as unknown as LanguageModel});
+      const errorLog = spyOn(logger, "error");
+      try {
+        await expect(
+          service.generateText({prompt: "PHI-AISVC-2201", sensitive: true})
+        ).rejects.toThrow();
+
+        const [log] = await AIRequest.find({}).lean();
+        expect(log.error).toBe("[sensitive] The model call failed");
+        const errorRef = (log.metadata as {errorRef?: string}).errorRef;
+        expect(typeof errorRef).toBe("string");
+        expect(JSON.stringify(log)).not.toContain("PHI-AISVC-2201");
+        expect(JSON.stringify(errorLog.mock.calls)).toContain(String(errorRef));
+        expect(JSON.stringify(errorLog.mock.calls)).not.toContain("PHI-AISVC-2201");
+      } finally {
+        errorLog.mockRestore();
+      }
+    });
+
+    it("keeps a sensitive structured call's prompt and raw reply out of the log when it fails", async () => {
+      const model = createMockModel("not json PHI-JSON-7710");
+      const service = new AIService({model: model as unknown as LanguageModel});
+      const errorLog = spyOn(logger, "error");
+      try {
+        await expect(
+          service.generateJsonValue({prompt: "PHI-JSON-7710", sensitive: true})
+        ).rejects.toThrow();
+
+        expect(JSON.stringify(errorLog.mock.calls)).not.toContain("PHI-JSON-7710");
+        const [log] = await AIRequest.find({}).lean();
+        expect(JSON.stringify(log)).not.toContain("PHI-JSON-7710");
+      } finally {
+        errorLog.mockRestore();
+      }
     });
   });
 

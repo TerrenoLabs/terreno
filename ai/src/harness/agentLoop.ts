@@ -110,11 +110,12 @@ import {
   callModelWithFallback,
   HarnessModelCallError,
   isContextOverflowError,
-  type ModelCallAttempt,
+  redactModelFailure,
   redactSecret,
-  SENSITIVE_ERROR_PLACEHOLDER,
+  withoutAttemptErrors,
 } from "./modelCall";
 import {queueResetContinue, writeResetBoundary} from "./reset";
+import {isSensitiveTask} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
 import {recordToolModelOutput, replayToolModelOutput, storedModelOutputOf} from "./toolModelOutput";
@@ -226,20 +227,6 @@ const toJsonValue = (value: unknown): unknown => {
   }
   return JSON.parse(JSON.stringify(value));
 };
-
-/** Whether the task's trace is marked sensitive, so its model failures keep no provider text. */
-const isSensitiveTask = async (models: HarnessModels, taskId: string): Promise<boolean> => {
-  const found = await models.task.findById(taskId).select({traceId: 1}).lean();
-  if (!found?.traceId) {
-    return false;
-  }
-  const trace = await models.trace.findById(found.traceId).select({sensitive: 1}).lean();
-  return trace?.sensitive === true;
-};
-
-/** Attempt records without the provider's error text, which can quote the request. */
-const withoutAttemptErrors = (attempts: ModelCallAttempt[]): ModelCallAttempt[] =>
-  attempts.map(({error: _error, ...rest}) => rest);
 
 /** Whether a call to a tool with a `needsApproval` rule must wait for the user's approval. */
 const callNeedsApproval = async ({
@@ -1616,24 +1603,18 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         );
         return;
       }
-      const isSensitive = await isSensitiveTask(models, rt.taskId);
       // A provider's error text can quote the request, so a sensitive turn stores and sends a
       // fixed text, and the log gets an opaque reference the span also carries.
-      const errorRef = isSensitive ? randomUUID() : undefined;
-      if (errorRef) {
-        const lastAttempt = error.attempts.at(-1);
-        logger.error("A sensitive turn's model call failed", {
-          attempts: error.attempts.length,
-          errorName: error.cause instanceof Error ? error.cause.name : typeof error.cause,
-          errorRef,
-          modelId: lastAttempt?.modelId,
-          provider: lastAttempt?.provider,
-          statusCode: lastAttempt?.statusCode,
-          turnTaskId: rt.taskId,
-        });
-      }
-      const failure = isSensitive
-        ? SENSITIVE_ERROR_PLACEHOLDER
+      const redacted = (await isSensitiveTask(models, rt.taskId))
+        ? redactModelFailure({
+            attempts: error.attempts,
+            cause: error,
+            context: {turnTaskId: rt.taskId},
+            label: "turn",
+          })
+        : undefined;
+      const failure = redacted
+        ? redacted.error
         : overflowed
           ? errorMessage(
               harnessError({
@@ -1682,8 +1663,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               kind: "LLM",
               name: last ? `${last.provider}/${last.modelId}` : "model",
               output: {
-                attempts: isSensitive ? withoutAttemptErrors(error.attempts) : error.attempts,
-                ...(errorRef ? {errorRef} : {}),
+                attempts: redacted ? redacted.attempts : error.attempts,
+                ...(redacted ? {errorRef: redacted.errorRef} : {}),
                 ...(overflowed ? {code: HARNESS_ERRORS.contextOverflow.code} : {}),
               },
               parentSpanId: context.task.rootSpanId,

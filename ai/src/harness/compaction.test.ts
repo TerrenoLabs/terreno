@@ -1,5 +1,14 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
-import {z} from "@terreno/api";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
+import {logger, z} from "@terreno/api";
 import {APICallError, type LanguageModel} from "ai";
 import mongoose from "mongoose";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
@@ -810,5 +819,99 @@ describe("terreno.conversation.compact", () => {
 
     const all = await conversation.messages();
     expect(all.map((message) => message.seq)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  describe("a conversation a sensitive turn wrote", () => {
+    const MARKER = "PHI-COMPACT-3391";
+
+    /** Runs one sensitive turn whose prompt holds the marker, then compacts with `agent`. */
+    const compactSensitive = async ({
+      agent = compactingAgent(),
+      summarizer,
+    }: {
+      agent?: HarnessAgentDefinition;
+      summarizer: Mock;
+    }) => {
+      const {conversation, harness} = await setup({agent, summarizer});
+      const turn = await conversation.submit({
+        content: `Patient note ${MARKER}`,
+        requestId: "sensitive-1",
+        trace: {sensitive: true},
+      });
+      expect((await harness.waitForTask(turn._id, {timeout: {seconds: 15}})).status).toBe(
+        "completed"
+      );
+      const task = await conversation.compact({});
+      const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+      const spans = await SpanModel.find({kind: "LLM", traceId: done.traceId}).lean();
+      return {done, spans};
+    };
+
+    it("keeps a failed summarizer's provider text out of the task, its spans and the log", async () => {
+      const summarizer = mockModel({
+        modelId: SUMMARIZER.modelId,
+        step: ({call}) => {
+          throw httpError(400, `Rejected input: ${promptText(call)}`);
+        },
+      });
+      const errorLog = spyOn(logger, "error");
+      try {
+        const {done, spans} = await compactSensitive({summarizer});
+
+        expect(done.status).toBe("failed");
+        expect(done.outcome?.error).toBe("[sensitive] The model call failed");
+        expect(spans.length).toBeGreaterThan(0);
+        expect(JSON.stringify(spans.map((span) => [span.error, span.output]))).not.toContain(
+          MARKER
+        );
+        const errorRef = (spans.at(-1)?.output as {errorRef?: string} | undefined)?.errorRef;
+        expect(typeof errorRef).toBe("string");
+        expect(JSON.stringify(errorLog.mock.calls)).not.toContain(MARKER);
+        expect(JSON.stringify(errorLog.mock.calls)).toContain(String(errorRef));
+      } finally {
+        errorLog.mockRestore();
+      }
+    });
+
+    it("keeps a retried attempt's provider text out of the span when the summarizer then answers", async () => {
+      const summarizer = mockModel({
+        modelId: SUMMARIZER.modelId,
+        step: ({call, index}) => {
+          if (index === 0) {
+            throw httpError(503, `Overloaded on ${promptText(call)}`, true);
+          }
+          return "SUMMARY-SAFE";
+        },
+      });
+
+      const {done, spans} = await compactSensitive({summarizer});
+
+      expect(done.status).toBe("completed");
+      const attempts = spans.flatMap(
+        (span) => (span.output as {attempts?: Array<{error?: string}>}).attempts ?? []
+      );
+      expect(attempts.length).toBeGreaterThan(1);
+      expect(JSON.stringify(attempts)).not.toContain(MARKER);
+    });
+
+    it("stores the placeholder when a backend summarizer throws", async () => {
+      const agent = defineAgent({
+        context: {
+          summarize: async ({prompt}) => {
+            throw new Error(`Backend rejected ${prompt}`);
+          },
+        },
+        instructions: "Answer the clinician.",
+        model: PRIMARY,
+        name: "test.compaction.backend-sensitive",
+        tools: [],
+      });
+      const summarizer = mockModel({modelId: SUMMARIZER.modelId, step: () => "unused"});
+
+      const {done} = await compactSensitive({agent, summarizer});
+
+      expect(done.status).toBe("failed");
+      expect(done.outcome?.error).toBe("[sensitive] The model call failed");
+    });
   });
 });

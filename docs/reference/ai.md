@@ -844,7 +844,7 @@ rows. The local score store remains the fallback when no external score sink is 
 | `promptName` | unset | Resolve `PromptRegistry.get({name, label})` **before** the model call, even when `skipTrace` is true |
 | `promptLabel` | `"production"` | Label used with `promptName` |
 | `skipTrace` | `false` | Skip `TraceSink.export` only; prompt resolve and `AIRequest` still run |
-| `sensitive` | inherited | Explicit value wins; otherwise the resolved prompt version's `sensitive` |
+| `sensitive` | inherited | Explicit value wins; otherwise the resolved prompt version's `sensitive`. A sensitive call's `AIRequest` stores `[sensitive]` for its prompt and reply, and a failure as `[sensitive] The model call failed` with `metadata.errorRef`; the log line carries only that ref and the failure's shape (error name, status, model), never the provider's message, which can quote the input |
 | `sessionId` / `userId` | unset | Copied onto the exported trace |
 | `traceId` | generated | Id the trace is stored under. Mint it with `createTraceId()` (24-hex ObjectId string) before the call so the route can return it to the client for feedback. Anything else is **400** `traceId must be an object id`, before the model is called. A second trace with the same id is dropped and logged as a sink failure |
 | `priceMap` | app `priceMap` | Per-call override; `costUsd` is omitted when the model is unpriced |

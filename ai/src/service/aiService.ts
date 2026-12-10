@@ -20,7 +20,7 @@ import {
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
-import {SENSITIVE_ERROR_PLACEHOLDER} from "../harness/modelCall";
+import {redactModelFailure} from "../harness/modelCall";
 import {AIRequest} from "../models/aiRequest";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {ModelPrice, PromptVersionRef, SpanRecord, TraceRecord} from "../observability/types";
@@ -241,15 +241,19 @@ export class AIService {
           : params.error.stack
         : undefined;
 
-    logger.error("AIService structured JSON generation failed", {
-      aiModel: getModelId(this.model),
-      error: errorDescription,
-      finishReason,
-      prompt: params.prompt,
-      requestType: params.requestType,
-      response: rawText ?? "",
-      system: params.system,
-    });
+    // A sensitive call's prompt, raw reply and provider error stay out of the log; the request
+    // log row below carries the placeholder and a ref.
+    if (!params.observability.sensitive) {
+      logger.error("AIService structured JSON generation failed", {
+        aiModel: getModelId(this.model),
+        error: errorDescription,
+        finishReason,
+        prompt: params.prompt,
+        requestType: params.requestType,
+        response: rawText ?? "",
+        system: params.system,
+      });
+    }
 
     await this.logRequestAndTrace({
       error: errorDescription,
@@ -463,8 +467,15 @@ export class AIService {
     // A sensitive call this service made keeps its content out of the request log; the trace
     // marks it sensitive instead. A caller's own record (`recordGenerate`) stays as written.
     const isRedacted = params.observability.sensitive && params.isCallerRecord !== true;
-    const error =
-      isRedacted && params.error !== undefined ? SENSITIVE_ERROR_PLACEHOLDER : params.error;
+    const redacted =
+      isRedacted && params.error !== undefined
+        ? redactModelFailure({
+            cause: undefined,
+            context: {aiModel: getModelId(this.model), requestType: params.requestType},
+            label: "AIService",
+          })
+        : undefined;
+    const error = redacted ? redacted.error : params.error;
     // An error stack starts with the error's message, so it goes with the message.
     const {errorStack: _errorStack, ...metadataWithoutStack} = params.metadata ?? {};
     await this.logRequest({
@@ -475,6 +486,7 @@ export class AIService {
         ...(params.inputTokens === undefined ? {} : {inputTokens: params.inputTokens}),
         ...(params.outputTokens === undefined ? {} : {outputTokens: params.outputTokens}),
         ...(isRedacted ? {sensitive: true} : {}),
+        ...(redacted ? {errorRef: redacted.errorRef} : {}),
       },
       prompt: isRedacted ? SENSITIVE_PLACEHOLDER : params.prompt,
       requestType: params.requestType,

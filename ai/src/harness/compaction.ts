@@ -31,7 +31,10 @@ import {
   HarnessModelCallError,
   isContextOverflowError,
   type ModelCallAttempt,
+  redactModelFailure,
+  withoutAttemptErrors,
 } from "./modelCall";
+import {isSensitiveConversation, isSensitiveTask} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
 import {modelOutputText, storedModelOutputOf} from "./toolModelOutput";
 import {inTransaction} from "./transaction";
@@ -76,6 +79,8 @@ interface SummarizerSpan {
   attempts: ModelCallAttempt[];
   endedAt: DateTime;
   error?: string;
+  /** A sensitive conversation's failure: the ref its log line carries. */
+  errorRef?: string;
   fromSeq: number;
   messageCount: number;
   model: HarnessModelRef;
@@ -329,7 +334,7 @@ export const createCompactionTask = (
           input: {fromSeq: span.fromSeq, messages: span.messageCount, toSeq: span.toSeq},
           kind: "LLM" as const,
           name: `${span.model.provider}/${span.model.modelId}`,
-          output: {attempts: span.attempts},
+          output: {attempts: span.attempts, ...(span.errorRef ? {errorRef: span.errorRef} : {})},
           parentSpanId: task.rootSpanId,
           startedAt: span.startedAt.toJSDate(),
           startOffsetMs: span.startedAt.diff(traceStartedAt).toMillis(),
@@ -396,6 +401,15 @@ export const createCompactionTask = (
       (window - SUMMARIZER_HEADROOM_TOKENS) * CHARS_PER_TOKEN * (1 - ESCAPE_MARGIN) - FRAMING_CHARS
     );
     const spans: SummarizerSpan[] = [];
+    // The summarizer reads the conversation, so a provider's error can quote it: a conversation
+    // any sensitive turn wrote keeps no provider text, as that turn's own model calls do.
+    let sensitive: boolean | undefined;
+    const isSensitive = async (): Promise<boolean> => {
+      sensitive ??=
+        (await isSensitiveTask(models, rt.taskId)) ||
+        (await isSensitiveConversation(models, conversationId));
+      return sensitive;
+    };
     const fail = async (error: string): Promise<void> => {
       await internals.commitWithWrites({terminal: {error, status: "failed"}}, spanWrites(spans));
     };
@@ -494,9 +508,13 @@ export const createCompactionTask = (
                 retry: agent.modelRetry,
                 signal: rt.signal,
               });
+          const hasFailedAttempt = answered.attempts.some((attempt) => attempt.error !== undefined);
           spans.push({
             ...span,
-            attempts: answered.attempts,
+            attempts:
+              hasFailedAttempt && (await isSensitive())
+                ? withoutAttemptErrors(answered.attempts)
+                : answered.attempts,
             endedAt: DateTime.now(),
             model: answered.model,
             usage: answered.result.usage,
@@ -509,22 +527,35 @@ export const createCompactionTask = (
           cursor += chunk.length;
           break;
         } catch (error: unknown) {
-          if (!(error instanceof HarnessModelCallError) || rt.signal.aborted) {
+          if (rt.signal.aborted) {
             throw error;
+          }
+          const redacted = (await isSensitive())
+            ? redactModelFailure({
+                attempts: error instanceof HarnessModelCallError ? error.attempts : [],
+                cause: error,
+                context: {compactionTaskId: rt.taskId, conversationId: String(conversationId)},
+                label: "compaction",
+              })
+            : undefined;
+          if (!(error instanceof HarnessModelCallError)) {
+            // A backend summarizer's own error is stored on the task as it was thrown.
+            throw redacted ? new Error(redacted.error) : error;
           }
           const failed = error.attempts.at(-1);
           spans.push({
             ...span,
-            attempts: error.attempts,
+            attempts: redacted ? redacted.attempts : error.attempts,
             endedAt: DateTime.now(),
-            error: error.message,
+            error: redacted ? redacted.error : error.message,
+            ...(redacted ? {errorRef: redacted.errorRef} : {}),
             model: {
               modelId: failed?.modelId ?? "unknown",
               provider: failed?.provider ?? "unknown",
             },
           });
           if (!isContextOverflowError(error.cause)) {
-            await fail(error.message);
+            await fail(redacted ? redacted.error : error.message);
             return;
           }
           if (isRetry) {

@@ -22,7 +22,7 @@ import {stepCountIs, streamText} from "ai";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-import {SENSITIVE_ERROR_PLACEHOLDER} from "../harness/modelCall";
+import {redactModelFailure} from "../harness/modelCall";
 import {AIRequest} from "../models/aiRequest";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
@@ -1586,12 +1586,12 @@ export const repairBlockDocument = async ({
     return trimmed.length > 0 ? trimmed : undefined;
   } catch (error) {
     // A provider's error can quote the document it was sent, so a sensitive chat's is not logged.
+    if (observability?.sensitive) {
+      redactModelFailure({cause: error, label: "block repair"});
+      return undefined;
+    }
     logger.warn("Block document repair failed", {
-      error: observability?.sensitive
-        ? SENSITIVE_ERROR_PLACEHOLDER
-        : error instanceof Error
-          ? error.message
-          : String(error),
+      error: error instanceof Error ? error.message : String(error),
     });
     return undefined;
   }
@@ -1618,6 +1618,7 @@ const consumeStream = async ({
   askKinds,
   deniedReasons,
   holdAssistantText = false,
+  isSensitive = false,
   onStreamStart,
   record,
   result,
@@ -1633,6 +1634,8 @@ const consumeStream = async ({
    * repair, and sanitizing, so the client never paints a draft that those steps will change.
    */
   holdAssistantText?: boolean;
+  /** A sensitive chat's stream error keeps no provider text: it is logged, stored and sent redacted. */
+  isSensitive?: boolean;
   /** Saves the reply row once the model yields a part, after concurrent turns have loaded history. */
   onStreamStart?: () => Promise<void>;
   record: TurnRecord;
@@ -1705,7 +1708,7 @@ const consumeStream = async ({
         ...(part.type === "file" && isGeneratedImageFile(part.file)
           ? {mediaType: part.file.mediaType}
           : {}),
-        ...(part.type === "error" ? {error: String(part.error ?? part)} : {}),
+        ...(part.type === "error" && !isSensitive ? {error: String(part.error ?? part)} : {}),
       });
     }
 
@@ -1728,11 +1731,14 @@ const consumeStream = async ({
       if (abortSignal?.aborted) {
         continue;
       }
-      const errMsg =
-        part.error instanceof Error
+      const errMsg = isSensitive
+        ? redactModelFailure({cause: part.error, label: "chat stream"}).error
+        : part.error instanceof Error
           ? part.error.message
           : String(part.error ?? "Unknown stream error");
-      logger.error("AI stream error part", {error: errMsg});
+      if (!isSensitive) {
+        logger.error("AI stream error part", {error: errMsg});
+      }
       record.streamError = errMsg;
       sink.emit({error: errMsg});
       continue;
@@ -2589,6 +2595,7 @@ const runRegisteredTurn = async ({
       askKinds: offeredAskKinds,
       deniedReasons: deniedApprovalReasons(messages),
       holdAssistantText: uiBlocks !== undefined,
+      isSensitive: observability.sensitive,
       onStreamStart: beginStreaming,
       record,
       result,
@@ -2814,8 +2821,22 @@ const runRegisteredTurn = async ({
       await endInterruptedTurn();
       return;
     }
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    logger.error("Error in GPT stream", {error: errorMessage});
+    // A sensitive chat's provider error can quote the conversation: it is redacted everywhere.
+    const redacted = observability.sensitive
+      ? redactModelFailure({
+          cause: error,
+          context: {historyId: history._id.toString()},
+          label: "chat turn",
+        })
+      : undefined;
+    const errorMessage = redacted
+      ? redacted.error
+      : error instanceof Error
+        ? error.message
+        : String(error);
+    if (!redacted) {
+      logger.error("Error in GPT stream", {error: errorMessage});
+    }
     try {
       await aiService.recordGenerate({
         childSpans: toolSpansFromRows({rows: record.rows, startTime}),
@@ -2834,7 +2855,11 @@ const runRegisteredTurn = async ({
       });
     }
     await endFailedTurn({
-      errorMessage: error instanceof Error ? error.message : "Unknown error",
+      errorMessage: redacted
+        ? redacted.error
+        : error instanceof Error
+          ? error.message
+          : "Unknown error",
       isErrorSent: false,
     });
   }

@@ -1,3 +1,6 @@
+import {randomUUID} from "node:crypto";
+
+import {logger} from "@terreno/api";
 import {APICallError, type LanguageModel} from "ai";
 
 import type {
@@ -9,13 +12,13 @@ import type {
 import {HARNESS_MODEL_RETRY_DEFAULTS} from "../types/harness";
 import {retryDelayMs} from "./retryBackoff";
 
-/** One try of one model, as recorded on the LLM span. */
 /**
  * What a sensitive call's request log, trace and turn keep of a failure: a provider's error
  * message can quote the input it rejected, so only this stable text is stored.
  */
 export const SENSITIVE_ERROR_PLACEHOLDER = "[sensitive] The model call failed";
 
+/** One try of one model, as recorded on the LLM span. */
 export interface ModelCallAttempt {
   attempt: number;
   error?: string;
@@ -238,4 +241,52 @@ export const callModelWithFallback = async <T>({
     attempts,
     lastError
   );
+};
+
+/** Attempt records without the provider's error text, which can quote the request. */
+export const withoutAttemptErrors = (attempts: ModelCallAttempt[]): ModelCallAttempt[] =>
+  attempts.map(({error: _error, ...rest}) => rest);
+
+/** What a sensitive call keeps of a failure: the placeholder, and a ref its log line carries. */
+export interface RedactedModelFailure {
+  /** Attempts without their provider text. */
+  attempts: ModelCallAttempt[];
+  /** Always `SENSITIVE_ERROR_PLACEHOLDER`. */
+  error: string;
+  /** Opaque id that ties the stored failure to its log line. */
+  errorRef: string;
+}
+
+/**
+ * The one choke point for a failed model call of a sensitive chat (main request, fallback, block
+ * repair, title, compaction, legacy stream): it logs only the failure's shape (error name, status,
+ * model, attempt count) under a new opaque `errorRef`, and returns what every store, stream and
+ * span may keep instead of the provider's text.
+ */
+export const redactModelFailure = ({
+  attempts = [],
+  cause,
+  context = {},
+  label,
+}: {
+  attempts?: ModelCallAttempt[];
+  cause: unknown;
+  /** Non-content ids for the log line, such as the task or history id. */
+  context?: Record<string, string | undefined>;
+  /** What failed, for the log line: "turn", "compaction", "block repair", ... */
+  label: string;
+}): RedactedModelFailure => {
+  const errorRef = randomUUID();
+  const inner = cause instanceof HarnessModelCallError ? cause.cause : cause;
+  const last = attempts.at(-1);
+  logger.error(`A sensitive ${label} model call failed`, {
+    attempts: attempts.length,
+    errorName: inner instanceof Error ? inner.name : typeof inner,
+    errorRef,
+    modelId: last?.modelId,
+    provider: last?.provider,
+    statusCode: last?.statusCode,
+    ...context,
+  });
+  return {attempts: withoutAttemptErrors(attempts), error: SENSITIVE_ERROR_PLACEHOLDER, errorRef};
 };

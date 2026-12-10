@@ -1854,6 +1854,15 @@ export class AdminApp {
       const routerOptions: ModelRouterOptions<any> = {
         ...(openApiMw ? {openApi: openApiMw} : {}),
         ...(this.options.accessControl ? {accessControl: this.options.accessControl} : {}),
+        // Excluded fields are server-owned, so they stay out of the write schemas too.
+        ...(excludeFieldSet.size > 0
+          ? {
+              validation: {
+                excludeFromCreate: [...excludeFieldSet],
+                excludeFromUpdate: [...excludeFieldSet],
+              },
+            }
+          : {}),
         defaultLimit: config.pageSize ?? 100,
         maxLimit: 500,
         permissions: {

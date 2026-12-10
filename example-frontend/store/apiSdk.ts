@@ -7712,12 +7712,6 @@ export type PatchAdminConsentFormsByIdArgs = {
     title?: string;
     type?: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
     version?: number;
-    versionEvent?: {
-      claimedAt?: string;
-      completedAt?: string;
-      notify?: boolean;
-      status?: "pending" | "processing" | "done";
-    };
     _id?: string;
     updated?: string;
     created?: string;
@@ -8978,12 +8972,6 @@ export type PostAdminConsentFormsArgs = {
   title?: string;
   type?: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
   version?: number;
-  versionEvent?: {
-    claimedAt?: string;
-    completedAt?: string;
-    notify?: boolean;
-    status?: "pending" | "processing" | "done";
-  };
   _id?: string;
   updated?: string;
   created?: string;

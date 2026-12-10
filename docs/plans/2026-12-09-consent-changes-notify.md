@@ -427,5 +427,5 @@ Snapshot: docs/specs/consent-changes-notify/design/
 
 ## Sign-off
 
-Status: approved 2026-12-10
+Status: Complete (PR #1811)
 Cut: 2 rounds, 22 findings: 20 fixed, 2 moved to questions (Q1, Q5), both answered at sign-off (D5, D6)

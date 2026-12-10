@@ -5161,34 +5161,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "description": "Version number of this form. Incrementing the version requires users to re-consent",
                     "type": "number",
                   },
-                  "versionEvent": {
-                    "properties": {
-                      "claimedAt": {
-                        "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
-                        "format": "date-time",
-                        "type": "string",
-                      },
-                      "completedAt": {
-                        "description": "Set when every batch ran, or when a newer version superseded this event",
-                        "format": "date-time",
-                        "type": "string",
-                      },
-                      "notify": {
-                        "description": "Whether built-in notifications are sent to affected users",
-                        "type": "boolean",
-                      },
-                      "status": {
-                        "description": "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
-                        "enum": [
-                          "pending",
-                          "processing",
-                          "done",
-                        ],
-                        "type": "string",
-                      },
-                    },
-                    "type": "object",
-                  },
                 },
                 "type": "object",
               },
@@ -5920,34 +5892,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   "version": {
                     "description": "Version number of this form. Incrementing the version requires users to re-consent",
                     "type": "number",
-                  },
-                  "versionEvent": {
-                    "properties": {
-                      "claimedAt": {
-                        "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
-                        "format": "date-time",
-                        "type": "string",
-                      },
-                      "completedAt": {
-                        "description": "Set when every batch ran, or when a newer version superseded this event",
-                        "format": "date-time",
-                        "type": "string",
-                      },
-                      "notify": {
-                        "description": "Whether built-in notifications are sent to affected users",
-                        "type": "boolean",
-                      },
-                      "status": {
-                        "description": "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
-                        "enum": [
-                          "pending",
-                          "processing",
-                          "done",
-                        ],
-                        "type": "string",
-                      },
-                    },
-                    "type": "object",
                   },
                 },
                 "type": "object",

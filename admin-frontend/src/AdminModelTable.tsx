@@ -68,9 +68,10 @@ interface AdminModelTableProps {
   columns?: string[];
   /**
    * Optional pixel widths for individual list columns, keyed by field name. Falls
-   * back to {@link AdminModelConfig.listColumnWidths} from the backend, then to the
-   * built-in column-type defaults. Useful when the default heuristics pick the wrong
-   * width for a given model.
+   * back to {@link AdminModelConfig.listColumnWidths} from the backend. Columns without a
+   * width auto-size from their header and content and are fitted to the table's width
+   * (growing to fill it, or shrinking toward their header width so text wraps). A set
+   * width is kept as is.
    */
   columnWidths?: Record<string, number>;
 }
@@ -178,24 +179,8 @@ const getColumnType = (fieldKey: string, fieldConfig?: AdminFieldConfig): string
   return "text";
 };
 
-const getColumnWidth = (fieldKey: string, columnType: string): number => {
-  if (columnType === "boolean") {
-    return 130;
-  }
-  if (columnType === "number") {
-    return 130;
-  }
-  if (columnType === "date") {
-    return 210;
-  }
-  if (fieldKey === "_id") {
-    return 260;
-  }
-  if (fieldKey.toLowerCase().endsWith("id")) {
-    return 240;
-  }
-  return 200;
-};
+/** Content width of the inline toggle drawn by {@link AdminInlineBoolCell}. */
+const INLINE_BOOL_CONTENT_WIDTH = 24;
 
 const formatCellValue = (value: AdminFieldValue, columnType: string): string => {
   if (value == null) {
@@ -413,7 +398,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     const next: AdminListFilterState = {};
     for (const f of modelConfig.filters ?? []) {
       if (f.kind === "boolean") {
-        next[f.field] = undefined;
+        next[f.field] = f.defaultValue;
       } else if (f.kind === "dateRange") {
         next[`${f.field}_gte`] = "";
         next[`${f.field}_lte`] = "";
@@ -894,15 +879,15 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
       const filter = declaredFilter
         ? toColumnFilter(declaredFilter, modelConfig.fields, modelConfigs)
         : undefined;
+      // Without an override the column auto-sizes from its header (filter icon included) and
+      // content, then DataTable fits every auto column to the table's width.
       return {
         columnType: isInlineBool ? INLINE_BOOL_COLUMN_TYPE : isLink ? LINK_COLUMN_TYPE : columnType,
+        contentWidth: isInlineBool ? INLINE_BOOL_CONTENT_WIDTH : undefined,
         filter,
         sortable,
         title: startCase(fieldKey),
-        width: Math.max(
-          widthOverride ?? getColumnWidth(fieldKey, columnType),
-          declaredFilter ? 180 : 0
-        ),
+        width: widthOverride,
       };
     });
 
@@ -969,6 +954,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
 
         if (isLink) {
           return {
+            text: formatted,
             value: {
               href: `${resolvedRouteBase}/${modelName}/${item._id}`,
               text: formatted,

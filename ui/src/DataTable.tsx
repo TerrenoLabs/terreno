@@ -38,10 +38,12 @@ import {DataTableHeaderInfoMarkdown} from "./DataTableHeaderInfoMarkdown";
 import {
   DATA_TABLE_BORDER_WIDTH,
   DATA_TABLE_CELL_PADDING,
+  DATA_TABLE_DEFAULT_ROW_HEIGHT,
   DATA_TABLE_MORE_COLUMN_WIDTH,
   DATA_TABLE_SORT_BUTTON_MARGIN,
   DATA_TABLE_SORT_BUTTON_SIZE,
   fitDataTableColumnWidths,
+  getDataTableMinWidths,
   getDataTableNaturalWidths,
 } from "./dataTableColumnWidths";
 import {
@@ -987,7 +989,7 @@ const DataTableComponent: FC<DataTableProps> = ({
   moreContentComponent,
   moreContentExtraData,
   customColumnComponentMap,
-  rowHeight = 54,
+  rowHeight = DATA_TABLE_DEFAULT_ROW_HEIGHT,
   headerHeight,
   defaultTextSize = "md",
   testID,
@@ -1100,14 +1102,43 @@ const DataTableComponent: FC<DataTableProps> = ({
       }),
     [columns, customColumnComponentMap, data, defaultTextSize, onFilterValuesChange]
   );
+  // Shrinking wraps cells onto two lines, which only the default row height fits, and only web
+  // measures text exactly; elsewhere overflowing columns keep their natural widths and scroll.
+  const canShrinkColumns = Platform.OS === "web" && rowHeight === DATA_TABLE_DEFAULT_ROW_HEIGHT;
+  const minWidths = useMemo(
+    () =>
+      canShrinkColumns
+        ? getDataTableMinWidths({
+            columns,
+            customColumnTypes: customColumnComponentMap
+              ? new Set(Object.keys(customColumnComponentMap))
+              : undefined,
+            data,
+            defaultTextSize,
+            formatDate: formatDataTableDate,
+            hasFilters: Boolean(onFilterValuesChange),
+            naturalWidths,
+          })
+        : undefined,
+    [
+      canShrinkColumns,
+      columns,
+      customColumnComponentMap,
+      data,
+      defaultTextSize,
+      naturalWidths,
+      onFilterValuesChange,
+    ]
+  );
   const fittedColumnWidths = useMemo(
     () =>
       fitDataTableColumnWidths({
         availableWidth: availableWidth > 0 ? availableWidth - moreColumnWidth : 0,
         columns,
+        minWidths,
         naturalWidths,
       }),
-    [availableWidth, columns, moreColumnWidth, naturalWidths]
+    [availableWidth, columns, minWidths, moreColumnWidth, naturalWidths]
   );
   // New data re-measures the columns but usually lands on the same widths. Keying the array on
   // its values keeps the sized columns and pinned offsets stable, so only changed rows re-render.

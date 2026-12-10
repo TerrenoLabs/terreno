@@ -3060,15 +3060,21 @@ pixels. A column without one is sized automatically:
 1. Its natural width is the wider of its header (title plus the sort, info, and filter icons)
    and its content, plus cell padding, clamped to 80–360px. Content is read from at most 50
    rows, spread evenly across `data`. Dates are measured as formatted; boolean cells are a
-   fixed icon width; custom cells whose value is not a string or number count as 120px.
+   fixed icon width. A custom cell whose value is not a string or number is measured from the
+   cell's `text` when set (for example a link's label), otherwise from the column's
+   `contentWidth` (default 120px; set it for compact cells such as toggles).
 2. When the table body is wider than the sum of all columns, auto-sized columns grow to fill
-   it, in proportion to their natural widths. When the columns are wider than the body, they
-   keep their natural widths and the table scrolls horizontally.
+   it, in proportion to their natural widths.
+3. When the columns are wider than the body, auto-sized columns shrink toward a floor, each in
+   proportion to how far its natural width sits above that floor. The floor is the full header
+   and each sampled cell on at most two lines, wrapped between words (a body row fits two
+   lines). Text wraps instead of the table scrolling. Only a table that is wider than the body
+   even at its floors keeps the floors and scrolls horizontally.
 
 Text is measured with one shared canvas on web and estimated from font size on native, so
 sizing never renders or lays out extra cells. Measurement reruns only when `columns`, `data`,
 `defaultTextSize`, or `customColumnComponentMap` change; a container resize only reruns the
-fill step. Keep `columns` and `data` referentially stable between renders.
+fit step. Keep `columns` and `data` referentially stable between renders.
 
 ```typescript
 const columns: DataTableColumn[] = [

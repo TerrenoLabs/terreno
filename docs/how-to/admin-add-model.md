@@ -47,6 +47,10 @@ Common fields:
   `allowEmpty: true` on required fields when you intentionally want unset matching.
   Empty filters can be combined with toolbar search or concrete choices. The wire
   sentinel is consumed before Mongo receives the query.
+  A `boolean` filter takes an optional `defaultValue` that the list applies when it opens
+  (for example `{field: "archived", kind: "boolean", defaultValue: false}` to hide archived
+  rows); the user can clear it from the filter. A filter on a field that is not in
+  `listFields` still appears in the table's filter menu.
 - `fieldsets`: grouped form sections.
 - `readonlyFields` / `hiddenFields`: display-only or omitted form fields.
 - `adminPermissions`: optional per-action (`list`, `read`, `create`, `update`, `delete`)

@@ -338,6 +338,11 @@ Table view for a specific model with pagination, sorting, and actions.
 
 Features:
 - DataTable with columns from backend `listFields`
+- Columns fit the table's width: each list column auto-sizes from its header and content,
+  grows to fill spare room, and shrinks so text wraps (up to two lines) before the table
+  scrolls horizontally (see [DataTable column widths](ui.md#datatable-column-widths)). A width
+  from the `columnWidths` prop or backend `listColumnWidths` is kept as is; only the row
+  actions column has a built-in fixed width.
 - Toolbar search maps to list `q` (backend partial match + ObjectId lookup)
 - Declared `filters` map to DataTable column filters (`text` contains, `choice`
   multi `$in`, `boolean`, `dateRange`, `ref` via `AdminRefField` in `renderFilter`)

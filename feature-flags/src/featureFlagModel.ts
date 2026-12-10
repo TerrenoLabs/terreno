@@ -196,7 +196,8 @@ export const FeatureFlag = mongoose.model<FeatureFlagDocument, FeatureFlagModel>
  */
 const featureFlagAdminConfigValue = {
   displayName: "Feature Flags",
-  listFields: ["key", "name", "type", "enabled", "archived", "defaultVariant", "created"],
+  filters: [{defaultValue: false, field: "archived", kind: "boolean" as const}],
+  listFields: ["key", "name", "type", "enabled", "defaultVariant", "created"],
   model: FeatureFlag,
   routePath: "/feature-flags",
 };

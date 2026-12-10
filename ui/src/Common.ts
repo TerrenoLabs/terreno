@@ -3300,6 +3300,11 @@ export interface DashboardGridItemProps extends WithTestID {
  */
 export interface DataTableCellData {
   value: unknown;
+  /**
+   * Plain text a custom cell shows, such as a link's label. Auto-sized columns measure it when
+   * `value` is not a string or number.
+   */
+  text?: string;
   highlight?: SurfaceColor;
   textSize?: "sm" | "md" | "lg";
 }
@@ -3343,6 +3348,11 @@ export interface DataTableColumn {
    * content; auto-sized columns then grow to fill the table's container.
    */
   width?: number;
+  /**
+   * Content width in pixels to assume when auto-sizing a custom column whose cell value is not
+   * text. Defaults to 120. Set it for compact custom cells such as toggles or icons.
+   */
+  contentWidth?: number;
   highlight?: SurfaceColor;
   sortable?: boolean;
   infoModalText?: string;

@@ -23,14 +23,20 @@ export const showErrorToast = (error: ApiError, {isDev}: {isDev: boolean}): void
     return;
   }
   const title = error.data.title || error.message;
-  GlobalToast.show(title, {
-    data: {
-      size: "lg",
-      subtitle: subtitleFor(error, isDev),
-      testID: "error-toast",
-      title,
-      variant: "error",
-    },
-    duration: ERROR_TOAST_DURATION_MS,
-  });
+  // Runs inside the request client's onError: a toast that fails to render must not replace the
+  // request's ApiError with its own exception.
+  try {
+    GlobalToast.show(title, {
+      data: {
+        size: "lg",
+        subtitle: subtitleFor(error, isDev),
+        testID: "error-toast",
+        title,
+        variant: "error",
+      },
+      duration: ERROR_TOAST_DURATION_MS,
+    });
+  } catch (toastError) {
+    console.warn("Could not show the error toast", toastError);
+  }
 };

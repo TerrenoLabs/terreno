@@ -1,6 +1,7 @@
-import {afterEach, describe, it} from "bun:test";
+import {afterEach, describe, it, spyOn} from "bun:test";
 import {ApiError, type ApiErrorData} from "@terreno/syncdb/api";
 import {TerrenoProvider} from "@terreno/ui";
+import {GlobalToast} from "@terreno/ui/ToastNotifications";
 import {assert} from "chai";
 import React from "react";
 import TestRenderer, {act} from "react-test-renderer";
@@ -81,5 +82,16 @@ describe("showErrorToast", () => {
     const tree = await show(apiError({code: "not-found", requestId: "r3", status: 404}), true);
     assert.include(tree, "not-found · r3");
     assert.notInclude(tree, "not-found · r3\\n");
+  });
+
+  it("does not throw when the toast fails to render", () => {
+    const spy = spyOn(GlobalToast, "show").mockImplementation(() => {
+      throw new ReferenceError("requestAnimationFrame is not defined");
+    });
+    try {
+      assert.doesNotThrow(() => showErrorToast(apiError({status: 500}), {isDev: false}));
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -1235,7 +1235,7 @@ describe("useGptConversation", () => {
     });
   });
 
-  it("puts a tool call and its result before the reply text", async () => {
+  it("puts a tool call and its result that follow the reply text after it", async () => {
     responses.push(
       fixedStream([
         frame({text: "Checking"}),
@@ -1250,9 +1250,9 @@ describe("useGptConversation", () => {
     });
     expect(result.current.view?.messages.map((row) => row.type)).toEqual([
       "user",
+      "assistant",
       "tool-call",
       "tool-result",
-      "assistant",
     ]);
   });
 
@@ -2596,5 +2596,197 @@ describe("useGptConversation", () => {
     await waitFor(() => expect(first.handle?.isCancelled()).toBe(true));
     expect(result.current.view).toBeUndefined();
     expect(result.current.isStreaming).toBe(false);
+  });
+
+  /** A response whose headers arrive, then whose body fails before its first frame. */
+  const failedBody = (): FakeResponse => ({
+    response: new Response(
+      new ReadableStream<Uint8Array>({
+        pull: (controller) => controller.error(new TypeError("network error")),
+      }),
+      {headers: {"content-type": "text/event-stream"}, status: 200}
+    ),
+  });
+
+  const PRE_ACK_FAILURES: Array<[string, () => FakeResponse]> = [
+    ["its body fails before any frame", failedBody],
+    ["it closes cleanly before any frame", () => fixedStream([])],
+    ["the server answers it with a 5xx", () => jsonResponse(503, {title: "Unavailable"})],
+  ];
+
+  const SEND_KINDS: Array<
+    [string, (conversation: ReturnType<typeof useGptConversation>) => Promise<void>]
+  > = [
+    ["a prompt", (conversation) => conversation.send({prompt: "second"})],
+    ["a Send now", (conversation) => conversation.send({interrupt: true, prompt: "second"})],
+    ["an answer", (conversation) => conversation.answerAsk({action: "accept", toolCallId: "t1"})],
+    [
+      "a detached send",
+      (conversation) => conversation.sendDetached({historyId: "h9", prompt: "elsewhere"}),
+    ],
+  ];
+
+  const PRE_ACK_CASES = SEND_KINDS.flatMap(([kind, sendWith]) =>
+    PRE_ACK_FAILURES.map(([failure, failed]) => [kind, failure, sendWith, failed] as const)
+  );
+
+  it.each(PRE_ACK_CASES)(
+    "sends %s again under its request id when %s",
+    async (_kind, _failure, sendWith, failed) => {
+      responses.push(
+        failed(),
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s2"}),
+          frame({text: "New reply"}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderConversation();
+
+      let rejection: unknown;
+      await act(async () => {
+        await sendWith(result.current).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      expect(rejection).toBeUndefined();
+      expect(result.current.error).toBeUndefined();
+      expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+      expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(calls[1].body).toEqual(calls[0].body);
+    },
+    8000
+  );
+
+  it.each(PRE_ACK_FAILURES)(
+    "resumes a new chat's first prompt by its minted id when %s",
+    async (_failure, failed) => {
+      responses.push(failed(), fixedStream([frame({text: "Hi"}, 1), frame({done: true}, 2)]));
+      const {result} = renderConversation(undefined);
+
+      await act(async () => {
+        void result.current.send({prompt: "hello"});
+      });
+
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      const mintedId = calls[0].body?.historyId;
+      expect(calls[1].method).toBe("GET");
+      expect(calls[1].url).toContain(`/gpt/histories/${mintedId}/stream`);
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.error).toBeUndefined();
+    },
+    8000
+  );
+
+  it("sendDetached rejects with the read error once every retry's body fails", async () => {
+    responses.push(failedBody(), failedBody(), failedBody(), failedBody(), failedBody());
+    const {result} = renderConversation();
+
+    let failure: unknown;
+    await act(async () => {
+      await result.current
+        .sendDetached({historyId: "h9", prompt: "hi"})
+        .catch((caught: unknown) => {
+          failure = caught;
+        });
+    });
+
+    expect(calls).toHaveLength(5);
+    expect(new Set(calls.map((call) => call.headers["x-request-id"])).size).toBe(1);
+    expect(failure).toBeInstanceOf(TypeError);
+  }, 20000);
+
+  it("sendDetached keeps an error frame before its started frame terminal", async () => {
+    responses.push(fixedStream([frame({error: "The prompt is too long"})]));
+    const {result} = renderConversation();
+
+    let failure: unknown;
+    await act(async () => {
+      await result.current
+        .sendDetached({historyId: "h9", prompt: "hi"})
+        .catch((caught: unknown) => {
+          failure = caught;
+        });
+    });
+
+    expect(calls).toHaveLength(1);
+    expect((failure as GptConversationError).message).toBe("The prompt is too long");
+  });
+
+  it("adds a tool result after a reply that already has text, as the legacy chat did", async () => {
+    responses.push(
+      fixedStream([
+        frame({text: "Deleting them now."}),
+        frame({
+          toolResult: {result: {deleted: 2}, toolCallId: "c1", toolName: "deleteCompletedTodos"},
+        }),
+        frame({done: true}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "clean up"});
+    });
+    expect(result.current.view?.messages.map((row) => [row.type, row.text])).toEqual([
+      ["user", "clean up"],
+      ["assistant", "Deleting them now."],
+      ["tool-result", undefined],
+    ]);
+  });
+
+  it("puts a tool result before the reply text its tool call opened", async () => {
+    responses.push(
+      fixedStream([
+        frame({toolCall: {args: {}, toolCallId: "c1", toolName: "todoStats"}}),
+        frame({toolResult: {result: {count: 2}, toolCallId: "c1", toolName: "todoStats"}}),
+        frame({text: "You have 2."}),
+        frame({done: true}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "count"});
+    });
+    expect(result.current.view?.messages.map((row) => row.type)).toEqual([
+      "user",
+      "tool-call",
+      "tool-result",
+      "assistant",
+    ]);
+  });
+
+  it("keeps a reply's text and the tool rows around it in arrival order", async () => {
+    const stream = openStream();
+    responses.push(stream);
+    const {result} = renderConversation();
+    await act(async () => {
+      void result.current.send({prompt: "count"});
+    });
+    await act(async () => {
+      stream.handle?.push(frame({toolCall: {args: {}, toolCallId: "c0", toolName: "first"}}));
+      stream.handle?.push(frame({text: "Checking"}));
+      stream.handle?.push(frame({toolResult: {result: {}, toolCallId: "c0", toolName: "first"}}));
+      stream.handle?.push(frame({toolCall: {args: {}, toolCallId: "c1", toolName: "todoStats"}}));
+    });
+    await waitFor(() =>
+      expect(result.current.view?.streaming?.toolCalls.map((call) => call.toolCallId)).toEqual([
+        "c0",
+        "c1",
+      ])
+    );
+    expect(result.current.view?.streaming?.toolCalls).toMatchObject([
+      {isCallAfterText: false, isResultAfterText: true, toolCallId: "c0"},
+      {isCallAfterText: true, toolCallId: "c1"},
+    ]);
+    await act(async () => {
+      stream.handle?.push(frame({done: true}));
+      stream.handle?.close();
+    });
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(
+      result.current.view?.messages.map((row) => `${row.type}:${String(row.toolCallId ?? "")}`)
+    ).toEqual(["user:", "tool-call:c0", "assistant:", "tool-result:c0", "tool-call:c1"]);
   });
 });

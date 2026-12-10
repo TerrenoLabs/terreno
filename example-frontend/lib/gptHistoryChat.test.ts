@@ -178,6 +178,40 @@ describe("mapViewToChat", () => {
     ]);
   });
 
+  it("shows tool rows that arrived after the reply's text after it, as the legacy chat did", () => {
+    const messages = mapViewToChat({
+      messages: [{text: "clean up", type: "user"}],
+      status: "busy",
+      streaming: {
+        text: "Deleting them now.",
+        toolCalls: [
+          {args: {}, result: {count: 2}, toolCallId: "c0", toolName: "todoStats"},
+          {
+            isResultAfterText: true,
+            isResultOnly: true,
+            result: {deleted: 2},
+            toolCallId: "c1",
+            toolName: "deleteCompletedTodos",
+          },
+          {args: {}, isCallAfterText: true, toolCallId: "c2", toolName: "todoStats"},
+        ],
+      },
+    });
+    expect(
+      messages.map((message) => [
+        message.role,
+        message.toolCall?.toolCallId ?? message.toolResult?.toolCallId,
+      ])
+    ).toEqual([
+      ["user", undefined],
+      ["tool-call", "c0"],
+      ["tool-result", "c0"],
+      ["assistant", undefined],
+      ["tool-result", "c1"],
+      ["tool-call", "c2"],
+    ]);
+  });
+
   it("shows the answer to a resolved ask from its result row", () => {
     const messages = mapViewToChat({
       messages: [

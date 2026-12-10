@@ -89,8 +89,9 @@ export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
 });
 
 /**
- * The transcript of a live chat: the view's saved rows, then the reply in flight (its tool
- * calls, then its text and attachments) so a streaming reply shows as it arrives.
+ * The transcript of a live chat: the view's saved rows, then the reply in flight so a streaming
+ * reply shows as it arrives. Its tool rows that arrived before any text come first, then its
+ * text and attachments, then the tool rows that arrived after text, as the legacy chat showed.
  */
 export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const pendingAsk = view.pendingAsk as unknown as GptHistory["pendingAsk"];
@@ -99,10 +100,11 @@ export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const streaming = view.streaming;
   // A call or result the saved rows already hold (a resumed reply replays them) shows once.
   const known = new Set(saved.map((row) => `${row.type}:${String(row.toolCallId ?? "")}`));
+  const rowsAfterText: HistoryPrompt[] = [];
   for (const call of streaming?.toolCalls ?? []) {
     // A result-only call (a resumed approval) has its call row saved earlier, or none to show.
     if (!call.isResultOnly && !known.has(`tool-call:${call.toolCallId}`)) {
-      rows.push({
+      (call.isCallAfterText ? rowsAfterText : rows).push({
         args: (call.args ?? {}) as Record<string, unknown>,
         toolCallId: call.toolCallId,
         toolName: call.toolName,
@@ -110,7 +112,7 @@ export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
       } as HistoryPrompt);
     }
     if (call.result !== undefined && !known.has(`tool-result:${call.toolCallId}`)) {
-      rows.push({
+      (call.isResultAfterText ? rowsAfterText : rows).push({
         result: call.result,
         toolCallId: call.toolCallId,
         toolName: call.toolName,
@@ -126,6 +128,7 @@ export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
       type: "assistant",
     } as HistoryPrompt);
   }
+  rows.push(...rowsAfterText);
   return rows.map((prompt) => mapPromptToChat({pendingAsk, prompt, rows}));
 };
 

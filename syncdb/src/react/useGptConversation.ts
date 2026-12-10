@@ -21,8 +21,15 @@ export interface GptConversationMessage {
 
 export interface GptConversationToolCall {
   args?: unknown;
+  /**
+   * True when the call arrived after the reply in flight had text. The legacy chat shows rows in
+   * arrival order, so such a call goes after the reply's text rather than before it.
+   */
+  isCallAfterText?: boolean;
   /** True for a result whose call an earlier turn streamed; the transcript gets no call row. */
   isResultOnly?: boolean;
+  /** True when the result arrived after the reply in flight had text; it goes after that text. */
+  isResultAfterText?: boolean;
   result?: unknown;
   toolCallId: string;
   toolName: string;
@@ -182,7 +189,10 @@ const emptyView = (historyId?: string): GptConversationView => ({
   status: "idle",
 });
 
-/** Turns the reply in flight into transcript rows: its tool calls and results, then its text. */
+/**
+ * Turns the reply in flight into transcript rows in the order the legacy chat showed them: tool
+ * calls and results that arrived before the reply had text, then its text, then the rest.
+ */
 const finalizeStreaming = (view: GptConversationView, status: string): GptConversationView => {
   const {streaming, ...rest} = view;
   const hasParts = (streaming?.parts?.length ?? 0) > 0;
@@ -196,9 +206,10 @@ const finalizeStreaming = (view: GptConversationView, status: string): GptConver
     view.messages.map((message) => `${message.type}:${String(message.toolCallId ?? "")}`)
   );
   const rows: GptConversationMessage[] = [];
+  const rowsAfterText: GptConversationMessage[] = [];
   for (const call of streaming.toolCalls) {
     if (!call.isResultOnly && !known.has(`tool-call:${call.toolCallId}`)) {
-      rows.push({
+      (call.isCallAfterText ? rowsAfterText : rows).push({
         args: call.args,
         toolCallId: call.toolCallId,
         toolName: call.toolName,
@@ -206,7 +217,7 @@ const finalizeStreaming = (view: GptConversationView, status: string): GptConver
       });
     }
     if (call.result !== undefined && !known.has(`tool-result:${call.toolCallId}`)) {
-      rows.push({
+      (call.isResultAfterText ? rowsAfterText : rows).push({
         result: call.result,
         toolCallId: call.toolCallId,
         toolName: call.toolName,
@@ -227,6 +238,7 @@ const finalizeStreaming = (view: GptConversationView, status: string): GptConver
       ...view.messages.slice(0, seed.index),
       ...rows,
       reply,
+      ...rowsAfterText,
       ...view.messages.slice(seed.index),
     ];
     return {...rest, messages, status: "idle"};
@@ -239,7 +251,7 @@ const finalizeStreaming = (view: GptConversationView, status: string): GptConver
       type: "assistant",
     });
   }
-  return {...rest, messages: [...view.messages, ...rows], status: "idle"};
+  return {...rest, messages: [...view.messages, ...rows, ...rowsAfterText], status: "idle"};
 };
 
 /** The index of the latest user message, or -1. */
@@ -485,7 +497,12 @@ const applyLegacyFrame = (
   const call = frame.toolCall as GptConversationToolCall | undefined;
   if (call && typeof call === "object") {
     const toolCalls = streaming.toolCalls.filter((c) => c.toolCallId !== call.toolCallId);
-    toolCalls.push({args: call.args, toolCallId: call.toolCallId, toolName: call.toolName});
+    toolCalls.push({
+      args: call.args,
+      isCallAfterText: streaming.text !== "",
+      toolCallId: call.toolCallId,
+      toolName: call.toolName,
+    });
     return {...view, status: "busy", streaming: {...streaming, toolCalls}};
   }
   const outcome = frame.toolResult as
@@ -493,16 +510,20 @@ const applyLegacyFrame = (
     | undefined;
   if (outcome && typeof outcome === "object") {
     const isKnown = streaming.toolCalls.some((c) => c.toolCallId === outcome.toolCallId);
+    const isResultAfterText = streaming.text !== "";
     // A resumed approval streams a result for a call the paused turn made, so there is no
     // call to attach it to; keep the result as a call of its own so it still shows.
     const toolCalls = isKnown
       ? streaming.toolCalls.map((c) =>
-          c.toolCallId === outcome.toolCallId ? {...c, result: outcome.result} : c
+          c.toolCallId === outcome.toolCallId
+            ? {...c, isResultAfterText, result: outcome.result}
+            : c
         )
       : [
           ...streaming.toolCalls,
           {
             args: {},
+            isResultAfterText,
             isResultOnly: true,
             result: outcome.result,
             toolCallId: outcome.toolCallId,
@@ -671,7 +692,7 @@ const isStartedFor = async (response: Response, requestId: string): Promise<bool
   let isMatch = false;
   let isDecided = false;
   let failure: string | undefined;
-  await readSseEvents({
+  const reading = readSseEvents({
     body: response.body,
     onEvent: (event) => {
       // The rest of a chunk still arrives after the abort; the first answer stands.
@@ -702,6 +723,14 @@ const isStartedFor = async (response: Response, requestId: string): Promise<bool
     },
     signal: controller.signal,
   });
+  try {
+    await reading;
+  } catch (readError) {
+    // A read that fails after the first answer changes nothing; before it, the caller retries.
+    if (!isDecided) {
+      throw readError;
+    }
+  }
   if (failure !== undefined) {
     throw new GptConversationError({message: failure});
   }
@@ -1201,6 +1230,14 @@ export const useGptConversation = (
           void response.body?.cancel().catch(noop);
           return;
         }
+        if (startedWithPost && historyIdRef.current && response.status >= 500) {
+          // A server error before any frame is a drop like a lost request: the same request id
+          // goes out again on a chat that exists, and a new chat resumes by its minted id.
+          console.debug("Chat request got a server error before any frame; retrying");
+          void response.body?.cancel().catch(noop);
+          shouldResend = !isNewChat;
+          response = new Response("", {status: 200});
+        }
         for (;;) {
           if (!response.ok) {
             if (response.status === 404 && !startedWithPost && attempts === 0) {
@@ -1505,7 +1542,24 @@ export const useGptConversation = (
           }
           // The server owns the turn once its `{started}` frame names this send; its reply
           // belongs to the other chat. Any other answer is not this send's: send it again.
-          if (await isStartedFor(response, submission.requestId)) {
+          let isStarted: boolean;
+          try {
+            isStarted = await isStartedFor(response, submission.requestId);
+          } catch (readError) {
+            // An `{error}` frame is the server's answer. A body that fails before its first
+            // frame is a drop like a lost request: send it again under the same request id.
+            if (
+              readError instanceof GptConversationError ||
+              controller.signal.aborted ||
+              attempt + 1 >= MAX_RECONNECTS
+            ) {
+              throw readError;
+            }
+            console.debug("Detached chat response failed before its first frame; retrying");
+            await sleep(BACKOFF_SECONDS[attempt] * 1000, controller.signal);
+            continue;
+          }
+          if (isStarted) {
             return;
           }
           if (attempt + 1 >= MAX_RECONNECTS) {

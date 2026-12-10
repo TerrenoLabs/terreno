@@ -254,6 +254,22 @@ export interface SystemPrompt {
 
 export const hashText = (text: string): string => createHash("sha256").update(text).digest("hex");
 
+/** JSON with every object's keys sorted, so two equal inputs give one text. */
+const canonicalJson = (value: unknown): string =>
+  JSON.stringify(value, (_key, item: unknown) =>
+    item !== null && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.entries(item as Record<string, unknown>).sort(([a], [b]) =>
+            a < b ? -1 : a > b ? 1 : 0
+          )
+        )
+      : item
+  ) ?? "undefined";
+
+/** A tool call input's fingerprint: what an approval or a rule's decision was made for. */
+export const hashToolInput = (input: unknown): string =>
+  createHash("sha256").update(canonicalJson(input)).digest("hex");
+
 /** Agent instructions, then each non-empty section in extension and section order. */
 export const buildSystemPrompt = async ({
   api,

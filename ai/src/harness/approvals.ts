@@ -31,7 +31,7 @@ import {taskDefinitionKey} from "./defineTask";
 import {HarnessDefinitionError} from "./definitionError";
 import {errorMessage, HARNESS_ERRORS, harnessError} from "./errors";
 import {appendTaskEvents} from "./events";
-import {defineExtension, hook} from "./extensions";
+import {defineExtension, hashToolInput, hook} from "./extensions";
 import {registerHarnessTask} from "./models/harnessTask";
 import {inTransaction} from "./transaction";
 import {
@@ -608,7 +608,9 @@ export const approvalGate = (options: ApprovalGateOptions): HarnessExtensionDefi
         if (!gated.has(call.toolName)) {
           return undefined;
         }
-        const memoKey = `approvalGate:${name}:${call.toolCallId}`;
+        // Bound to this call's own task and arguments: a later call that reuses the provider's
+        // call id, or arguments an earlier hook changed, never inherits the decision.
+        const memoKey = `approvalGate:${name}:${api.taskId}:${call.toolCallId}:${hashToolInput(call.args)}`;
         let decision = await api.memo<GateDecision>(memoKey);
         if (!decision) {
           const title =

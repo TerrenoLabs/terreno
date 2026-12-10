@@ -421,6 +421,97 @@ describe("The tool-call gate", () => {
     expect(executed[1]).toContain("Second request");
   });
 
+  it("holds a later step's call that reuses the approved call's id, whatever tool it names", async () => {
+    // The same call again (same id, tool and input) on a later step, and one naming another tool.
+    for (const second of [DELETE_CALL, {...DELETE_CALL, toolName: "purgeRecord"}]) {
+      const ran: unknown[] = [];
+      const make = (name: string) =>
+        defineTool({
+          description: name,
+          execute: async (args: {id: string}) => {
+            ran.push({name, ...args});
+            return {done: true};
+          },
+          name,
+          needsApproval: true,
+          parameters: z.object({id: z.string()}),
+        });
+      const {conversation, harness, runTurn} = await openGateHarness({
+        steps: [toolCallStep(DELETE_CALL), toolCallStep(second), textStep("Done.")],
+        tools: [make("deleteRecord"), make("purgeRecord")],
+      });
+      await runTurn("Delete it", "r1");
+      const answered = await conversation.answerClientTool({
+        requestId: "r2",
+        result: {approved: true},
+        toolCallId: "call_1",
+      });
+      await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+
+      expect(ran).toEqual([{id: "a1", name: "deleteRecord"}]);
+      const stored = await ConversationModel.findById(conversation.id).lean();
+      expect(stored?.pendingToolCall?.kind).toBe("approval");
+      await harness.stop();
+      await Promise.all([
+        TaskModel.deleteMany({}),
+        ConversationModel.deleteMany({}),
+        MessageModel.deleteMany({}),
+      ]);
+    }
+  });
+
+  it("fails a step whose calls repeat one id, and runs none of them", async () => {
+    const ran: unknown[] = [];
+    const {conversation, runTurn} = await openGateHarness({
+      steps: [toolCallStep(DELETE_CALL, {...DELETE_CALL, input: {id: "a2"}}), textStep("Done.")],
+      tools: [toolWith(() => false, ran)],
+    });
+
+    const done = await runTurn("Delete both", "r1");
+
+    expect(done.status).toBe("failed");
+    expect(done.outcome?.error).toContain('more than one tool call with the id "call_1"');
+    expect(ran).toEqual([]);
+    expect(await TaskModel.countDocuments({name: "terreno.agent.tool"})).toBe(0);
+    const stored = await ConversationModel.findById(conversation.id).lean();
+    expect(stored?.pendingToolCall?.toolCallId).toBeUndefined();
+  });
+
+  it("refuses a call the gate found no tool for as unknown, though its tool resolves later", async () => {
+    const ran: unknown[] = [];
+    const {harness, runTurn} = await openGateHarness({
+      steps: [toolCallStep({...DELETE_CALL, toolName: "purgeRecord"}), textStep("Done.")],
+      tools: [],
+    });
+    // The tool appears once the turn has stored its decisions, so the call task resolves it.
+    harness.addConversationTools(async () =>
+      !(
+        (await TaskModel.findOne({name: "terreno.agent.turn"}).lean())?.state as
+          | {dispositions?: unknown}
+          | undefined
+      )?.dispositions
+        ? []
+        : [
+            defineTool({
+              description: "Purge a record",
+              execute: async (args: {id: string}) => {
+                ran.push(args);
+                return {purged: args.id};
+              },
+              name: "purgeRecord",
+              needsApproval: true,
+              parameters: z.object({id: z.string()}),
+            }),
+          ]
+    );
+
+    await runTurn("Purge it", "r1");
+
+    expect(ran).toEqual([]);
+    const tool = await TaskModel.findOne({name: "terreno.agent.tool"}).lean();
+    expect(tool?.outcome?.error).toBe('Unknown tool "purgeRecord"');
+  });
+
   it("gives an approved call's tool the transcript its rule saw", async () => {
     const seen: string[] = [];
     const executed: string[] = [];

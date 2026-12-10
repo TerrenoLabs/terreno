@@ -483,8 +483,9 @@ approval is still pending, so a late decision and an expiry can never both apply
 ### Gating tools
 
 `approvalGate` puts the same wait inside a `beforeTool` hook. The tool call's task waits;
-the turn waits on the tool call. The decision is memoized by tool call id in the turn, so
-a replayed call does not ask twice, and a rejection reaches the model as the tool's error
+the turn waits on the tool call. The decision is memoized in the turn under the call's own
+task, id and arguments, so a replayed call does not ask twice and a later call that reuses the
+id asks again, and a rejection reaches the model as the tool's error
 result, like any other block.
 
 API: [Approvals](../reference/ai-harness.md#approvals), [approvalGate](../reference/ai-harness.md#approvalgate), [HarnessApp and HTTP routes](../reference/ai-harness.md#harnessapp-and-http-routes).

@@ -126,3 +126,73 @@ export const modelOutputText = (output: ModelOutput): string => {
       return JSON.stringify(output);
   }
 };
+
+/** One tool call or tool result, in transcript order, for `pairToolParts`. */
+export interface ToolPartRef<Ref> {
+  kind: "call" | "result";
+  ref: Ref;
+  toolCallId: string;
+  /** The turn that wrote the part, when known. */
+  turnTaskId?: string;
+}
+
+/**
+ * Pairs each tool result with the call it answers: the nearest earlier call with its id that no
+ * other result answered, from the result's own turn when one is. A provider can repeat a call id
+ * across turns, so a result is never paired by its id alone. Returns result ref to call ref.
+ */
+export const pairToolParts = <Ref>(parts: ReadonlyArray<ToolPartRef<Ref>>): Map<Ref, Ref> => {
+  const open = new Map<string, Array<ToolPartRef<Ref>>>();
+  const pairs = new Map<Ref, Ref>();
+  for (const part of parts) {
+    const calls = open.get(part.toolCallId) ?? [];
+    if (part.kind === "call") {
+      calls.push(part);
+      open.set(part.toolCallId, calls);
+      continue;
+    }
+    const sameTurn = calls.findLastIndex((call) => call.turnTaskId === part.turnTaskId);
+    const index = sameTurn >= 0 ? sameTurn : calls.length - 1;
+    if (index < 0) {
+      continue;
+    }
+    const [call] = calls.splice(index, 1);
+    pairs.set(part.ref, (call as ToolPartRef<Ref>).ref);
+  }
+  return pairs;
+};
+
+/** A stored message's tool parts, as `pairToolParts` reads them. */
+interface StoredToolMessage {
+  parts: ReadonlyArray<{type: string; toolCallId?: string; input?: unknown}>;
+  turnTaskId?: {toString: () => string} | null;
+}
+
+/**
+ * The input of the call each stored tool result answers, by result part, paired in transcript
+ * order and by turn (`pairToolParts`). A tool's `toModelOutput` replayed for an old result gets
+ * that call's own input, never a later call's that reused its id.
+ */
+export const inputsOfToolResults = (
+  history: ReadonlyArray<StoredToolMessage>
+): Map<object, unknown> => {
+  const refs: Array<ToolPartRef<object>> = [];
+  for (const message of history) {
+    const turnTaskId = message.turnTaskId ? String(message.turnTaskId) : undefined;
+    for (const part of message.parts) {
+      if ((part.type === "tool-call" || part.type === "tool-result") && part.toolCallId) {
+        refs.push({
+          kind: part.type === "tool-call" ? "call" : "result",
+          ref: part,
+          toolCallId: part.toolCallId,
+          ...(turnTaskId ? {turnTaskId} : {}),
+        });
+      }
+    }
+  }
+  const inputs = new Map<object, unknown>();
+  for (const [result, call] of pairToolParts(refs)) {
+    inputs.set(result, (call as {input?: unknown}).input);
+  }
+  return inputs;
+};

@@ -100,6 +100,7 @@ import {
   conversationToolsFor,
   HarnessExtensionError,
   hashText,
+  hashToolInput,
   resolveExtensions,
   resolveTools,
   runAfterTool,
@@ -120,7 +121,13 @@ import {queueResetContinue, writeResetBoundary} from "./reset";
 import {isSensitiveModelCall} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
-import {recordToolModelOutput, toolModelOutputOf} from "./toolModelOutput";
+import {
+  inputsOfToolResults,
+  pairToolParts,
+  recordToolModelOutput,
+  type ToolPartRef,
+  toolModelOutputOf,
+} from "./toolModelOutput";
 import {submittedRequestIdOf} from "./turnRequests";
 
 /** Everything the built-in agent tasks need from their harness. */
@@ -184,10 +191,10 @@ interface AgentTurnState {
   /** Tool calls of the latest assistant message, awaiting results. */
   toolCalls?: PendingToolCall[];
   /**
-   * What the tool-call gate decided for each call in `toolCalls`, stored before any of them runs,
-   * so a replayed fan-out reuses it and never asks an approval rule again.
+   * What the tool-call gate decided for each call in `toolCalls`, by position, stored before any
+   * of them runs, so a replayed fan-out reuses it and never asks an approval rule again.
    */
-  dispositions?: Record<string, ToolDisposition>;
+  dispositions?: ToolCallDecision[];
 }
 
 /** What the tool-call gate decided for one call. */
@@ -215,6 +222,95 @@ const waitingKindOf = (disposition: ToolDisposition): HarnessPendingToolCall["ki
     : undefined;
 
 /**
+ * What the gate decided for one call, bound to that call's exact identity: its turn, its step,
+ * its place in the step, its id, its tool and its input. A provider can repeat a call id, so a
+ * decision never applies to another call that only shares the id.
+ */
+interface ToolCallDecision {
+  disposition: ToolDisposition;
+  index: number;
+  inputHash: string;
+  step: number;
+  toolCallId: string;
+  toolName: string;
+  turnTaskId: string;
+}
+
+/** The identity a decision is bound to, for the call at `index` of a turn's step. */
+const toolCallIdentity = ({
+  call,
+  index,
+  step,
+  turnTaskId,
+}: {
+  call: PendingToolCall;
+  index: number;
+  step: number;
+  turnTaskId: string;
+}): Omit<ToolCallDecision, "disposition"> => ({
+  index,
+  inputHash: hashToolInput(call.input),
+  step,
+  toolCallId: call.toolCallId,
+  toolName: call.toolName,
+  turnTaskId,
+});
+
+/**
+ * The stored decision for a call, only when it was made for that exact call; any other stored
+ * value (another call at that place, or a decision stored by an older format) is `unknown`, which
+ * refuses the call.
+ */
+const decisionFor = ({
+  decisions,
+  identity,
+}: {
+  decisions: unknown;
+  identity: Omit<ToolCallDecision, "disposition">;
+}): ToolDisposition => {
+  const stored = Array.isArray(decisions)
+    ? (decisions[identity.index] as ToolCallDecision | undefined)
+    : undefined;
+  const isSameCall =
+    stored !== undefined &&
+    (Object.keys(identity) as Array<keyof typeof identity>).every(
+      (key) => stored[key] === identity[key]
+    );
+  return isSameCall ? stored.disposition : TOOL_DISPOSITIONS.unknown;
+};
+
+/** Whether a resumed turn's approval covers this call: the seeded call only, as it was approved. */
+const isResumedApproval = ({
+  call,
+  index,
+  resume,
+  step,
+}: {
+  call: PendingToolCall;
+  index: number;
+  resume: PendingToolCall | undefined;
+  step: number;
+}): boolean =>
+  resume !== undefined &&
+  step === 0 &&
+  index === 0 &&
+  resume.toolCallId === call.toolCallId &&
+  resume.toolName === call.toolName &&
+  hashToolInput(resume.input) === hashToolInput(call.input);
+
+/** The first call id a step repeats, when it repeats one. */
+const repeatedCallId = (calls: ReadonlyArray<PendingToolCall>): string | undefined => {
+  const seen = new Set<string>();
+  for (const call of calls) {
+    if (seen.has(call.toolCallId)) {
+      return call.toolCallId;
+    }
+    seen.add(call.toolCallId);
+  }
+  return undefined;
+};
+
+/**
  * Whether a call task may run the tool it resolved, given what its turn's gate decided. Fails
  * closed: a call decided without an approval rule never runs a tool that now declares one, and a
  * call the gate held for approval or refused never runs.
@@ -239,6 +335,8 @@ interface AgentToolInput {
   conversationId: string;
   /** What the turn's tool-call gate decided for this call; the call runs only when it allows. */
   disposition?: ToolDisposition;
+  /** The fingerprint of the input the decision was made for (`hashToolInput`). */
+  inputHash?: string;
   /** Whether the conversation's agent snapshot lists this tool; others are refused. */
   enabled: boolean;
   input: unknown;
@@ -501,20 +599,16 @@ const loadModelInputs = async ({
 
 /** Convert the stored transcript to AI SDK messages. Aborted (partial) messages are skipped. */
 const toModelMessages = (
-  history: ReadonlyArray<Pick<HarnessMessageDocument, "aborted" | "parts" | "role">>,
+  history: ReadonlyArray<
+    Pick<HarnessMessageDocument, "aborted" | "parts" | "role"> &
+      Partial<Pick<HarnessMessageDocument, "turnTaskId">>
+  >,
   tools?: ReadonlyMap<string, AnyHarnessToolDefinition>,
   loaded: LoadedModelInputs = NO_LOADED_INPUTS
 ): ModelMessage[] => {
   const messages: ModelMessage[] = [];
   // A tool's `toModelOutput` sees the input of the call its result answers.
-  const inputOfCall = new Map<string, unknown>();
-  for (const message of history) {
-    for (const part of message.parts) {
-      if (part.type === "tool-call") {
-        inputOfCall.set(part.toolCallId, part.input);
-      }
-    }
-  }
+  const inputOfResult = inputsOfToolResults(history);
   for (const message of history) {
     // Aborted partials and recorded system prompts are never replayed to the model.
     if (message.aborted || isSystemPromptRecord(message)) {
@@ -555,7 +649,7 @@ const toModelMessages = (
               ? {type: "error-text", value: String(part.output)}
               : (loaded.toolResults.get(part) ??
                 toolModelOutputOf({
-                  input: inputOfCall.get(part.toolCallId),
+                  input: inputOfResult.get(part),
                   part,
                   tool: tools?.get(part.toolName),
                 }) ??
@@ -582,32 +676,36 @@ const toModelMessages = (
  * pairs, so the unpaired parts are left out of what the model sees.
  */
 const dropUnpairedToolParts = (messages: ModelMessage[]): ModelMessage[] => {
-  const called = new Set<string>();
-  const answered = new Set<string>();
+  // Paired in order, so a call whose id an earlier, answered call used is still unanswered.
+  const refs: Array<ToolPartRef<object>> = [];
   for (const message of messages) {
     if (!Array.isArray(message.content)) {
       continue;
     }
     for (const part of message.content) {
-      if (part.type === "tool-call") {
-        called.add(part.toolCallId);
-      } else if (part.type === "tool-result") {
-        answered.add(part.toolCallId);
+      if (part.type === "tool-call" || part.type === "tool-result") {
+        refs.push({
+          kind: part.type === "tool-call" ? "call" : "result",
+          ref: part,
+          toolCallId: part.toolCallId,
+        });
       }
     }
   }
+  const pairs = pairToolParts(refs);
+  const paired = new Set<object>([...pairs.keys(), ...pairs.values()]);
   const kept: ModelMessage[] = [];
   for (const message of messages) {
     if (message.role === "assistant" && Array.isArray(message.content)) {
       const content = message.content.filter(
-        (part) => part.type !== "tool-call" || answered.has(part.toolCallId)
+        (part) => part.type !== "tool-call" || paired.has(part)
       );
       if (content.length > 0) {
         kept.push({...message, content});
       }
     } else if (message.role === "tool") {
       const content = message.content.filter(
-        (part) => part.type !== "tool-result" || called.has(part.toolCallId)
+        (part) => part.type !== "tool-result" || paired.has(part)
       );
       if (content.length > 0) {
         kept.push({...message, content});
@@ -1391,8 +1489,16 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     task: HarnessTaskView<AgentToolInput, unknown>,
     rt: HarnessTaskRuntime<unknown, AgentToolResult>
   ): Promise<void> => {
-    const {agentName, conversationId, disposition, enabled, input, toolCallId, toolName} =
-      task.input;
+    const {
+      agentName,
+      conversationId,
+      disposition,
+      enabled,
+      input,
+      inputHash,
+      toolCallId,
+      toolName,
+    } = task.input;
     // A tool call task is owned by its turn, so the call passes its turn's gate (the turn's key,
     // the tools its turn saw) and its errors leave with that turn's key redacted.
     const turnTaskId = await ownerTurnOf(rt.taskId);
@@ -1432,8 +1538,17 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       await fail(errorMessage(error));
       return;
     }
-    if (!tool) {
+    // A call the gate refused for want of a tool stays refused for that reason, even when a tool
+    // of that name resolves now.
+    if (!tool || disposition === TOOL_DISPOSITIONS.unknown) {
       await fail(`Unknown tool "${toolName}"`);
+      return;
+    }
+    // A decision to run covers the input it was made for and no other.
+    const isBound =
+      disposition === TOOL_DISPOSITIONS.approved || disposition === TOOL_DISPOSITIONS.checked;
+    if (isBound && inputHash !== hashToolInput(input)) {
+      await fail(`Tool "${toolName}" was not approved for these arguments`);
       return;
     }
     if (!mayRunDecided({declared: tool, disposition})) {
@@ -1470,6 +1585,25 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       if (!args.success) {
         await fail(
           `Invalid arguments for tool "${toolName}" after beforeTool hooks: ${args.error.message}`
+        );
+        return;
+      }
+      // The decision to run was made for the arguments the gate saw. A hook's rewrite of a call
+      // the user approved runs input nobody approved, so it is refused; a call its tool's rule
+      // let through is asked again with the rewritten arguments, and refused when it needs approval.
+      const isRewritten = hashToolInput(args.data) !== hashToolInput(parsed.data);
+      const refusesRewrite =
+        isRewritten &&
+        (disposition === TOOL_DISPOSITIONS.approved ||
+          (disposition === TOOL_DISPOSITIONS.checked &&
+            (await callNeedsApproval({
+              call: {input: args.data, toolCallId, toolName},
+              declared: tool,
+              loadMessages,
+            }))));
+      if (refusesRewrite) {
+        await fail(
+          `A beforeTool hook changed the arguments of "${toolName}" to ones its approval does not cover`
         );
         return;
       }
@@ -2070,13 +2204,30 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     // decided once and stored before any call runs: a replay reuses it, and never asks a rule
     // that changed since, so a call held for approval stays held and a started sibling keeps its
     // task.
+    // Two calls of one step under one id cannot be told apart by their results, their approval
+    // or a replay, so the step fails before any of them runs.
+    const repeated = repeatedCallId(toolCalls);
+    if (repeated !== undefined) {
+      await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
+        {
+          terminal: {
+            error: `The model made more than one tool call with the id "${repeated}" in one step`,
+            status: "failed",
+          },
+        },
+        releaseFailedConversationIn
+      );
+      return;
+    }
+    const identityOf = (call: PendingToolCall): Omit<ToolCallDecision, "disposition"> =>
+      toolCallIdentity({call, index: toolCalls.indexOf(call), step, turnTaskId: rt.taskId});
     if (!task.state.dispositions) {
-      const dispositions: Record<string, ToolDisposition> = {};
-      for (const call of toolCalls) {
-        dispositions[call.toolCallId] = await decideToolCall({
+      const dispositions: ToolCallDecision[] = [];
+      for (const [index, call] of toolCalls.entries()) {
+        const disposition = await decideToolCall({
           call,
           declared: available.get(call.toolName),
-          isApproved: task.input.resume?.toolCallId === call.toolCallId,
+          isApproved: isResumedApproval({call, index, resume: task.input.resume, step}),
           loadMessages: () =>
             callContextMessages({
               conversation,
@@ -2086,6 +2237,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               turnTaskId: rt.taskId,
             }),
         });
+        dispositions.push({...identityOf(call), disposition});
       }
       await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
         {phase: "tools", state: {...task.state, dispositions}},
@@ -2095,7 +2247,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     }
     const {dispositions} = task.state;
     const dispositionOf = (call: PendingToolCall): ToolDisposition =>
-      dispositions[call.toolCallId] ?? TOOL_DISPOSITIONS.unknown;
+      decisionFor({decisions: dispositions, identity: identityOf(call)});
     const waitingKind = (call: PendingToolCall): HarnessPendingToolCall["kind"] | undefined =>
       waitingKindOf(dispositionOf(call));
     // The first call that waits on the client ends the turn after the step's other calls
@@ -2121,6 +2273,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               Boolean(declared) &&
               (conversation.agent.tools.includes(call.toolName) || dynamicNames.has(call.toolName)),
             input: call.input,
+            inputHash: hashToolInput(call.input),
             replay: declared?.replay ?? "never",
             toolCallId: call.toolCallId,
             toolName: call.toolName,

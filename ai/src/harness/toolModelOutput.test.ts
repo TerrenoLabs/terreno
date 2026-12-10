@@ -194,6 +194,83 @@ describe("A tool's model output", () => {
     expect(summarized).not.toContain(SECRET);
   });
 
+  /**
+   * Two turns whose calls reuse one provider id with different inputs, both results stored
+   * without a `modelOutput` (as rows from before results kept one), so replay and compaction run
+   * the serializer, which reveals the input it was handed.
+   */
+  const reusedIdTranscript = async () => {
+    const echo = defineTool({
+      description: "Look up an account",
+      execute: async () => ({balance: 12}),
+      name: "lookupAccount",
+      parameters: z.object({account: z.string()}),
+      toModelOutput: (_result, call) => ({
+        type: "text",
+        value: `account ${(call?.input as {account?: string} | undefined)?.account}`,
+      }),
+    }) as unknown as AnyHarnessToolDefinition;
+    const opened = await openWith({
+      lookup: echo,
+      steps: [
+        toolCallStep({input: {account: "first"}, toolCallId: "call_1", toolName: "lookupAccount"}),
+        textStep("One."),
+        toolCallStep({input: {account: "second"}, toolCallId: "call_1", toolName: "lookupAccount"}),
+        textStep("Two."),
+        textStep("Three."),
+        textStep("Summary."),
+      ],
+    });
+    await opened.runTurn("First", "r1");
+    await opened.runTurn("Second", "r2");
+    await MessageModel.updateMany(
+      {conversationId: opened.conversation.id, role: "tool"},
+      {$unset: {"parts.$[].modelOutput": 1}}
+    );
+    return opened;
+  };
+
+  it("replays each older result through the input of the call it answers", async () => {
+    const {model, runTurn} = await reusedIdTranscript();
+
+    expect((await runTurn("Third", "r3")).status).toBe("completed");
+
+    const sent = JSON.stringify(modelCall(model, 4).prompt);
+    expect(sent).toContain("account first");
+    expect(sent).toContain("account second");
+  });
+
+  it("summarizes each older result through the input of the call it answers", async () => {
+    const {conversation, harness, model} = await reusedIdTranscript();
+
+    const task = await conversation.compact({});
+    expect((await harness.waitForTask(task._id, {timeout: {seconds: 15}})).status).toBe(
+      "completed"
+    );
+
+    const summarized = JSON.stringify(model.doGenerate.mock.calls.map(([call]) => call.prompt));
+    expect(summarized).toContain("account first");
+    expect(summarized).toContain("account second");
+  });
+
+  it("leaves out a fork's unanswered call whose id an earlier, answered call used", async () => {
+    const {conversation, harness, model} = await reusedIdTranscript();
+    const cut = await MessageModel.findOne({
+      conversationId: conversation.id,
+      "parts.input.account": "second",
+    }).lean();
+    const child = await conversation.fork({atSeq: cut?.seq ?? 0});
+
+    const turn = await child.submit({content: "Third", requestId: "r3"});
+    expect((await harness.waitForTask(turn._id, {timeout: {seconds: 15}})).status).toBe(
+      "completed"
+    );
+
+    const sent = JSON.stringify(modelCall(model, 4).prompt);
+    expect(sent).toContain("account first");
+    expect(sent).not.toContain("second");
+  });
+
   it("answers a rejected async serializer with a fixed text and no unhandled rejection", async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown): void => {

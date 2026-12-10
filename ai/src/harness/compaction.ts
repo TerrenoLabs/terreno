@@ -41,7 +41,12 @@ import {
 import {isSensitiveModelCall} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
-import {modelOutputText, storedModelOutputOf, toolModelOutputOf} from "./toolModelOutput";
+import {
+  inputsOfToolResults,
+  modelOutputText,
+  storedModelOutputOf,
+  toolModelOutputOf,
+} from "./toolModelOutput";
 import {inTransaction} from "./transaction";
 import {turnSubmittedRequestIdOf} from "./turnRequests";
 
@@ -109,13 +114,14 @@ const UNDESCRIBED_RESULT_TEXT = "(result not shown: its tool is not available to
  */
 const toolResultTextOf = ({
   conversation,
-  inputOfCall,
+  inputOfResult,
   loaders,
   part,
   tools,
 }: {
   conversation: HarnessConversationDocument;
-  inputOfCall: ReadonlyMap<string, unknown>;
+  /** The input of the call each result answers (`inputsOfToolResults`). */
+  inputOfResult: ReadonlyMap<object, unknown>;
   loaders: AgentLoopContext["modelInputLoaders"];
   part: Extract<HarnessMessageDocument["parts"][number], {type: "tool-result"}>;
   tools: ReadonlyMap<string, AnyHarnessToolDefinition>;
@@ -125,7 +131,7 @@ const toolResultTextOf = ({
   }
   const tool = tools.get(part.toolName);
   const modelOutput =
-    toolModelOutputOf({input: inputOfCall.get(part.toolCallId), part, tool}) ??
+    toolModelOutputOf({input: inputOfResult.get(part), part, tool}) ??
     (loaders ?? [])
       .map((loader) => loader.storedToolResult?.({conversation, part}))
       .find((output) => output !== undefined);
@@ -464,20 +470,13 @@ export const createCompactionTask = (
         tools = new Map();
       }
     }
-    const inputOfCall = new Map<string, unknown>();
-    for (const message of after) {
-      for (const part of message.parts) {
-        if (part.type === "tool-call") {
-          inputOfCall.set(part.toolCallId, part.input);
-        }
-      }
-    }
+    const inputOfResult = inputsOfToolResults(after);
     const toolResultText = (
       part: Extract<HarnessMessageDocument["parts"][number], {type: "tool-result"}>
     ): string =>
       toolResultTextOf({
         conversation,
-        inputOfCall,
+        inputOfResult,
         loaders: context.modelInputLoaders,
         part,
         tools,

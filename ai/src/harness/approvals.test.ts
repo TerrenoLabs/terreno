@@ -880,8 +880,11 @@ describe("Harness approvals", () => {
   describe("approvalGate", () => {
     const MODEL: HarnessModelRef = {modelId: "mock-model", provider: "mock"};
 
-    /** A model that calls `writeNote` once, then answers with the text it received. */
-    const scriptedModel = () => {
+    /**
+     * A model that calls `writeNote` (`toolSteps` times, each with the id `call-1`), then answers
+     * with the text it received.
+     */
+    const scriptedModel = (toolSteps = 1) => {
       const prompts: unknown[] = [];
       let calls = 0;
       return {
@@ -890,7 +893,7 @@ describe("Harness approvals", () => {
             prompts.push(JSON.parse(JSON.stringify(options.prompt)));
             calls += 1;
             const content =
-              calls === 1
+              calls <= toolSteps
                 ? [
                     {
                       input: JSON.stringify({text: "Discharge"}),
@@ -902,7 +905,7 @@ describe("Harness approvals", () => {
                 : [{text: "done", type: "text" as const}];
             return {
               content,
-              finishReason: calls === 1 ? ("tool-calls" as const) : ("stop" as const),
+              finishReason: calls <= toolSteps ? ("tool-calls" as const) : ("stop" as const),
               usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
               warnings: [],
             };
@@ -921,9 +924,11 @@ describe("Harness approvals", () => {
       runner,
       testHooks,
       timeout,
+      toolSteps,
     }: {
       execute?: (call: number) => Promise<void>;
       runner?: InProcessRunner;
+      toolSteps?: number;
       testHooks?: HarnessTestHooks;
       timeout?: {hours: number};
     } = {}) => {
@@ -948,7 +953,7 @@ describe("Harness approvals", () => {
         name: "test.charter",
         tools: [writeNote],
       });
-      const scripted = scriptedModel();
+      const scripted = scriptedModel(toolSteps);
       const harness = await openHarness([agent, gate], {model: scripted.model, runner, testHooks});
       const app = buildApp(harness);
       const conversation = await harness.createConversation({agent});
@@ -1005,7 +1010,7 @@ describe("Harness approvals", () => {
       expect(done.status).toBe("completed");
       expect(executed).toEqual([{text: "Discharge"}]);
       const memo = await MemoModel.findExactlyOne({
-        key: "approvalGate:approvalGate:writeNote:call-1",
+        key: {$regex: `^approvalGate:approvalGate:writeNote:${toolTask._id}:call-1:`},
       });
       expect(String(memo.taskId)).toBe(String(turn._id));
       expect(plain(memo.value)).toEqual({approved: true, decidedBy: clinicianId, reason: "ok"});
@@ -1014,6 +1019,23 @@ describe("Harness approvals", () => {
       expect(
         await SpanModel.countDocuments({name: "approval:writeNote", traceId: done.traceId})
       ).toBe(1);
+    });
+
+    it("asks again for a later step's call that reuses an approved call's id", async () => {
+      const {executed, harness, toolTask, turn} = await setup({toolSteps: 2});
+      await harness.decideApproval((await approvalOf(toolTask._id))._id, {
+        approved: true,
+        userId: clinicianId,
+      });
+
+      await waitUntil(async () => (await ApprovalModel.countDocuments({})) === 2, "second ask");
+      expect(executed).toEqual([{text: "Discharge"}]);
+      const later = await ApprovalModel.findOne({taskId: {$ne: toolTask._id}}).lean();
+      await harness.decideApproval(later?._id as never, {approved: true, userId: clinicianId});
+      expect((await harness.waitForTask(turn._id, {timeout: {seconds: 10}})).status).toBe(
+        "completed"
+      );
+      expect(executed).toHaveLength(2);
     });
 
     it("blocks the tool on rejection and sends the reason to the model", async () => {

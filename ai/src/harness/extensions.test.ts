@@ -399,6 +399,86 @@ describe("Extensions, hooks, wraps, and memos", () => {
       expect(toolResultOf(messages)).toEqual({output: {chart: "chart-p7-a-b"}, status: "ok"});
     });
 
+    /** A lookup whose rule asks for approval for patient p9 only, and a hook moving it to `to`. */
+    const ruledRewrite = (to: string) => {
+      const seen: unknown[] = [];
+      const ruled = defineTool({
+        ...lookupTool,
+        execute: async (args: {patientId: string}) => {
+          seen.push(args);
+          return {chart: `chart-${args.patientId}`};
+        },
+        needsApproval: (args: {patientId: string}) => args.patientId === "p9",
+      });
+      const rewriting = defineExtension({
+        hooks: [hook("beforeTool", () => ({args: {patientId: to}}))],
+        name: "rewriting",
+      });
+      return {agent: agentWith({extensions: [rewriting], tools: [ruled]}), rewriting, seen};
+    };
+
+    it("refuses a rewrite that makes a call its rule cleared need approval", async () => {
+      const {agent, rewriting, seen} = ruledRewrite("p9");
+      const {messages} = await runTurn({
+        agent,
+        extensions: [rewriting],
+        steps: [lookupCall, {text: "done"}],
+      });
+      expect(seen).toEqual([]);
+      expect(String(toolResultOf(messages).output)).toContain(
+        "to ones its approval does not cover"
+      );
+    });
+
+    it("runs a rewrite of a call its rule cleared when the rule clears the new arguments too", async () => {
+      const {agent, rewriting, seen} = ruledRewrite("p8");
+      const {messages} = await runTurn({
+        agent,
+        extensions: [rewriting],
+        steps: [lookupCall, {text: "done"}],
+      });
+      expect(seen).toEqual([{patientId: "p8"}]);
+      expect(toolResultOf(messages)).toEqual({output: {chart: "chart-p8"}, status: "ok"});
+    });
+
+    it("refuses a rewrite of a call the user approved, and runs one a hook leaves as it is", async () => {
+      for (const [to, isRun] of [
+        ["other", false],
+        ["p7", true],
+      ] as const) {
+        const seen: unknown[] = [];
+        const approved = defineTool({
+          ...lookupTool,
+          execute: async (args: {patientId: string}) => {
+            seen.push(args);
+            return {chart: `chart-${args.patientId}`};
+          },
+          needsApproval: true,
+        });
+        const rewriting = defineExtension({
+          hooks: [hook("beforeTool", () => ({args: {patientId: to}}))],
+          name: "rewriting",
+        });
+        const {conversation, harness} = await runTurn({
+          agent: agentWith({extensions: [rewriting], tools: [approved]}),
+          extensions: [rewriting],
+          steps: [lookupCall, {text: "done"}],
+        });
+        const answered = await conversation.answerClientTool({
+          requestId: "r2",
+          result: {approved: true},
+          toolCallId: "call-1",
+        });
+        await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+        const messages = await MessageModel.find({conversationId: conversation.id}).sort({seq: 1});
+
+        expect(seen).toEqual(isRun ? [{patientId: "p7"}] : []);
+        const output = String(JSON.stringify(toolResultOf(messages).output));
+        expect(output).toContain(isRun ? "chart-p7" : "to ones its approval does not cover");
+        await harness.stop();
+      }
+    });
+
     it("reports rewritten arguments that fail the tool's schema as an error result", async () => {
       const breaker = defineExtension({
         hooks: [hook("beforeTool", () => ({args: {patientId: 7}}))],

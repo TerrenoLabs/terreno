@@ -827,7 +827,7 @@ const harness = await Harness.open({models, registry: [charter, writeGate]});
 
 | Step | Behavior |
 | --- | --- |
-| A gated call arrives | The hook reads the turn memo `approvalGate:<name>:<toolCallId>`. When unset, it calls `api.approval(<toolName>, {title, payload: {toolName, toolCallId, args}})`. The tool call's task waits; its turn waits on it. |
+| A gated call arrives | The hook reads the turn memo `approvalGate:<name>:<tool call task id>:<toolCallId>:<args hash>`, so a later call that reuses the id, or arguments an earlier hook changed, asks again. When unset, it calls `api.approval(<toolName>, {title, payload: {toolName, toolCallId, args}})`. The tool call's task waits; its turn waits on it. |
 | Decided | The call runs again from the top, gets the decision, and stores `{approved, decidedBy?, reason?, expired?}` in the memo. |
 | Approved | The hook returns `undefined`; `execute` runs. |
 | Rejected | `{block: 'Approval to run "<tool>" was rejected: <reason>'}`; the model gets it as the tool's error result. |
@@ -1176,7 +1176,7 @@ const done = await harness.waitForTask(turn._id);
 | `replay` | `"safe" \| "never"` | No | Default `"never"`. What happens when the call is cut off mid-run: see [Replay and interruption](#replay-and-interruption). |
 | `execute` | `(args, api) => Promise<Result>` | No | Runs the call. The return value must be JSON-serializable; `undefined` becomes `null`. Without it the tool is a [client-side tool](#client-side-tools). |
 | `needsApproval` | `boolean \| (args, {loadMessages, toolCallId}) => boolean \| Promise<boolean>` | No | Needs `execute`. The call waits for `answerClientTool({result: {approved: true}})` before it runs; any other answer is the call's result. A function decides per call from the call's parsed arguments (as the AI SDK's `needsApproval` does): `true` pauses the call, `false` runs it. A call whose arguments fail `parameters` does not pause (it fails its own check), and a function that throws pauses it. |
-| `toModelOutput` | `(result, {input, toolCallId}?) => ToolResultOutput \| Promise<ToolResultOutput>` | No | What the model sees of a result. It runs once, when the call's result is recorded (an async one is awaited), and its output is stored on the result as `modelOutput`: every later request and compaction's summarizer read that, even when the tool is no longer offered, so a serializer that leaves fields out keeps them out of every provider call. One that throws or rejects gives the model the fixed `error-text` "The tool's result could not be prepared for the model", never the raw result or the error. A result recorded before `modelOutput` existed runs the offered tool's serializer on replay; an async one there gets the same fixed text. `/gpt` sets it from a host or MCP tool's AI SDK `toModelOutput`. |
+| `toModelOutput` | `(result, {input, toolCallId}?) => ToolResultOutput \| Promise<ToolResultOutput>` | No | What the model sees of a result. It runs once, when the call's result is recorded (an async one is awaited), and its output is stored on the result as `modelOutput`: every later request and compaction's summarizer read that, even when the tool is no longer offered, so a serializer that leaves fields out keeps them out of every provider call. One that throws or rejects gives the model the fixed `error-text` "The tool's result could not be prepared for the model", never the raw result or the error. A result recorded before `modelOutput` existed runs the offered tool's serializer on replay (and in compaction) with the input of the call that result answers: the nearest earlier call with its id in the result's own turn, so a later call that reused the id never lends it its input; an async one there gets the same fixed text. `/gpt` sets it from a host or MCP tool's AI SDK `toModelOutput`. |
 | `supersededResult` | JSON | No | Result recorded when this tool is called a second time in a step that already waits on the client. Default: an error string. |
 
 `api`:
@@ -1202,12 +1202,25 @@ task (a recovered call included) before `execute` runs:
 2. The turn's tools must resolve. A resolution error (a throwing wrap or conversation tool
    source) fails the turn, so no call skips the approval rule its tool declares. A call task
    whose resolution throws fails with that error.
-3. The fan-out decides each call once, stores the decisions on the turn before any call runs,
+3. A step whose calls repeat one call id fails the turn before any of them runs: their results,
+   approvals and replays could not be told apart.
+4. The fan-out decides each call once, stores the decisions on the turn before any call runs,
    and every replay of the fan-out reuses them: an approval predicate is asked once per call,
    a call it held stays held and a call it cleared keeps its task, even when the rule would
-   answer differently later. A call task runs only what its decision allows, and a call decided
-   against a tool with no rule fails if its tool now declares one.
-4. The predicate and `execute` see the transcript the model saw for that step (`loadMessages`).
+   answer differently later. Each decision is bound to the call's exact identity (the turn, the
+   step, its place in the step, its id, its tool and a hash of its input), never to the id
+   alone: a later step's call that reuses an id is decided afresh, and an approval answered by
+   `answerClientTool` covers only the call it resumed, with that tool and that input. A call task
+   runs only what its decision allows; a call decided against a tool with no rule fails if its
+   tool now declares one, and a call the gate found no tool for fails with `Unknown tool "<name>"`
+   even when a tool of that name resolves later.
+5. A decision covers the arguments it was made for. When `beforeTool` hooks rewrite the
+   arguments of a call the user approved, the call fails (`A beforeTool hook changed the
+   arguments of "<name>" to ones its approval does not cover`); for a call a `needsApproval`
+   predicate cleared, the predicate is asked again with the rewritten arguments and the call
+   fails the same way when it now needs approval. A hook that returns the same arguments changes
+   nothing.
+6. The predicate and `execute` see the transcript the model saw for that step (`loadMessages`).
 
 A tool without `execute` (or with `needsApproval`) hands the call to the client. When the model
 calls one, the step's other tool calls run, then the turn ends with
@@ -1740,7 +1753,8 @@ const clinicPolicy = defineExtension({
       if (call.toolName !== "writeNote") {
         return undefined;
       }
-      const key = `allow:${call.toolCallId}`;
+      // The call's own task as well as its id: a provider can reuse an id in a later step.
+      const key = `allow:${api.taskId}:${call.toolCallId}`;
       // Ask the policy service once; a replay reads the stored decision.
       const allowed = (await api.memo<boolean>(key)) ?? (await api.memo(key, await policy.allows(call.args)));
       return allowed ? undefined : {block: "Writing notes needs clinician sign-off"};
@@ -1783,12 +1797,12 @@ Every hook gets an `api`:
 | `conversationId` | The conversation. |
 | `signal` | Aborts with the turn or when the run loses its lease. |
 | `memo` | [Memo](#memos) scoped to the turn task (from tool hooks too). |
-| `approval(key, options)` | `beforeTool` only. `rt.approval` of the tool call's task; approvers come from this hook's extension `approvals[key]`. The call waits until it is decided, then runs again from the top, so memoize the decision by `toolCallId`. See [approvalGate](#approvalgate). |
+| `approval(key, options)` | `beforeTool` only. `rt.approval` of the tool call's task; approvers come from this hook's extension `approvals[key]`. The call waits until it is decided, then runs again from the top, so memoize the decision by the call's task (`api.taskId`) and `toolCallId`, never by `toolCallId` alone: a provider can reuse an id in a later step. See [approvalGate](#approvalgate). |
 
 | Hook | Runs | Returns | Effect |
 | --- | --- | --- | --- |
 | `beforeModelRequest(request, api)` | In `request`, after sections are built, before each model call | `{system, messages}` or `undefined` | Replaces the request. `messages` are AI SDK `ModelMessage`s. The span records `rewrittenBy` (extensions whose hook returned a request) and `messages.hash`. A rewritten system prompt is recorded in the transcript; rewritten messages are not (only their hash), so keep message rewrites deterministic. |
-| `beforeTool(call, api)` | In the tool call's task, after the arguments pass `parameters`, before `execute` | `undefined`, `{block: reason}`, or `{args}` | `{block}` stops the call: `execute` never runs; the tool result is an error whose text is `reason`, verbatim. `{args}` replaces the arguments; the next hook sees them. The final arguments are validated again. |
+| `beforeTool(call, api)` | In the tool call's task, after the arguments pass `parameters`, before `execute` | `undefined`, `{block: reason}`, or `{args}` | `{block}` stops the call: `execute` never runs; the tool result is an error whose text is `reason`, verbatim. `{args}` replaces the arguments; the next hook sees them. The final arguments are validated again, and must still be covered by the call's approval: a rewrite of a user-approved call, or one its tool's `needsApproval` predicate now marks, fails the call (see [Client-side tools](#client-side-tools)). |
 | `afterTool(call, result, api)` | After `execute` returns (not after it throws) | A replacement result, or `undefined` | Replaces the result the model sees (JSON; `undefined` keeps it, return `null` for null). |
 
 `call` is `{toolName, toolCallId, args}`.
@@ -1877,7 +1891,7 @@ const route = await rt.memo("route", await chooseRoute(task.input)); // first ru
 
 | Rule | Detail |
 | --- | --- |
-| Scope | Per task: unique `(taskId, key)`. `rt.memo` uses the running task. Hook `api.memo` uses the turn task, also from tool hooks (which run in the tool call's task), so a decision survives a re-run of the request or of the tool call. One turn shares one scope across all its model requests and tool calls: key tool decisions by `toolCallId`, and per-request decisions in sections or `beforeModelRequest` by `step` (a fixed key keeps the first request's value for the whole turn). |
+| Scope | Per task: unique `(taskId, key)`. `rt.memo` uses the running task. Hook `api.memo` uses the turn task, also from tool hooks (which run in the tool call's task), so a decision survives a re-run of the request or of the tool call. One turn shares one scope across all its model requests and tool calls: key tool decisions by the tool call's task (`api.taskId`) and `toolCallId`, and per-request decisions in sections or `beforeModelRequest` by `step` (a fixed key keeps the first request's value for the whole turn). |
 | Values | Stored as a JSON copy (nested `undefined` is dropped). A BigInt, or a top-level value JSON cannot represent (a function, a symbol), throws `harness-invalid-request`: `memo "<key>": value is not JSON-serializable`. |
 | Keys | Non-empty strings; blank keys throw `harness-invalid-request`: `memo requires a non-empty key`. |
 | Fencing | Each write runs in its own transaction that first renews the running task's lease, fenced on its phase and lease token. A run that lost its lease gets `HarnessCommitConflictError` and writes nothing. |

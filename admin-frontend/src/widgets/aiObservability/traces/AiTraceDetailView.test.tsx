@@ -88,16 +88,10 @@ describe("AiTraceDetailView scores", () => {
     expect(getByText("Missed the point")).toBeTruthy();
   });
 
-  it("hides the comment on a sensitive trace until the disclosure is opened", () => {
-    const {getByTestId, queryByTestId, queryByText, getByText} = renderDetail(
-      buildDetail([thumbsDown], true)
-    );
-    expect(queryByText("Too long")).toBeNull();
-
-    // The disclosure may be an Accordion (toggle child) or a plain button; accept either.
-    const id = "ai-trace-score-comment-toggle-0";
-    fireEvent.press(queryByTestId(`${id}.toggle`) ?? getByTestId(id));
+  it("shows the comment on a sensitive trace without any disclosure", () => {
+    const {queryByTestId, getByText} = renderDetail(buildDetail([thumbsDown], true));
     expect(getByText("Too long")).toBeTruthy();
+    expect(queryByTestId("ai-trace-score-comment-toggle-0")).toBeNull();
   });
 
   it("shows a non-sensitive comment without any disclosure", () => {
@@ -177,19 +171,17 @@ describe("AiTraceDetailView I/O sections", () => {
     expect(next.getByTestId("ai-trace-span-output-value-fields")).toBeTruthy();
   });
 
-  it("does not save toggles made on sensitive I/O for the next trace", () => {
+  it("opens sensitive I/O like any other section", () => {
+    const view = renderDetail(withSpan(buildSpan({input: {a: 1}}), true));
+    expect(view.getByTestId("ai-trace-span-input-value-fields")).toBeTruthy();
+  });
+
+  it("saves toggles made on sensitive I/O for the next trace", () => {
     const sensitive = renderDetail(withSpan(buildSpan({input: {a: 1}}), true));
-    fireEvent.press(sensitive.getByTestId("ai-trace-span-input.toggle"));
     fireEvent.press(sensitive.getByTestId("ai-trace-span-input.toggle"));
     sensitive.unmount();
 
     const next = renderDetail(withSpan(buildSpan({id: "span-2", input: {b: 2}})));
-    expect(next.getByTestId("ai-trace-span-input-value-fields")).toBeTruthy();
-  });
-
-  it("keeps sensitive I/O collapsed even when the user left the section open", () => {
-    const view = renderDetail(withSpan(buildSpan({input: {a: 1}}), true));
-    expect(view.getByTestId("ai-trace-span-input")).toBeTruthy();
-    expect(view.queryByTestId("ai-trace-span-input-value-fields")).toBeNull();
+    expect(next.queryByTestId("ai-trace-span-input-value-fields")).toBeNull();
   });
 });

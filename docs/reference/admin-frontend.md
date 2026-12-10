@@ -936,7 +936,7 @@ an object or array (or a string holding JSON) as bold `key:` fields with nested 
 plain text, and values deeper than 6 levels or over 400 nodes, show as pretty-printed JSON. Every
 section starts open, and the sections a user closes stay closed on the next trace and review item:
 the open/closed map is stored per device under `terreno.aiObservability.collapsedSections`
-(`sectionCollapseStore.ts`). Sensitive I/O always starts collapsed, whatever was saved. The two columns
+(`sectionCollapseStore.ts`). Sensitive traces follow the same saved state. The two columns
 size from the row width rather than their content, so a wide span value (multi-stage LLM spans embed
 `outputSchema` JSON) wraps inside the detail column instead of pushing it below the span list.
 

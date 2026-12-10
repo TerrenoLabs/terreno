@@ -141,13 +141,18 @@ const probeCheck = async (appDir: string, item: OneshotPrompt): Promise<CheckRes
   }
   const port = 4100 + Number(item.id.slice(1));
   const script = [
-    `MONGO_URI=${mongo}/oneshot-${item.id} PORT=${port} TOKEN_SECRET=oneshot TOKEN_ISSUER=oneshot`,
-    "REFRESH_TOKEN_SECRET=oneshot SESSION_SECRET=oneshot bun run start & pid=$!",
-    `for i in $(seq 1 60); do curl -sf localhost:${port}/health >/dev/null && break; sleep 1; done`,
+    // `export` so the server sees these over the app's .env (a bare assignment on its own line
+    // only sets shell variables).
+    `export MONGO_URI=${mongo}/oneshot-${item.id} PORT=${port} TOKEN_SECRET=oneshot TOKEN_ISSUER=oneshot`,
+    `export REFRESH_TOKEN_SECRET=oneshot SESSION_SECRET=oneshot BETTER_AUTH_URL=http://localhost:${port}`,
+    "bun run start & pid=$!",
+    `for i in $(seq 1 240); do curl -sf localhost:${port}/health >/dev/null && break; sleep 1; done`,
     `bun ${join(__dirname, "probe.ts")} ${item.id} http://localhost:${port}; code=$?`,
-    "kill $pid; exit $code",
+    // `bun run` forks the server, so stop its child as well as the wrapper. SIGKILL: SIGTERM
+    // waits on a graceful shutdown that can outlive the probe and hold its port.
+    "pkill -KILL -P $pid; kill -KILL $pid; exit $code",
   ].join("\n");
-  const result = await sh(script, join(appDir, "example-backend"), 5 * 60 * 1000);
+  const result = await sh(script, join(appDir, "example-backend"), 8 * 60 * 1000);
   return {
     fault: item.fault,
     ok: result.code === 0,

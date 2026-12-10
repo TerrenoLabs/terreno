@@ -193,7 +193,7 @@ const waitForFirstTurn = async ({
 export const streamHarnessResume = async ({
   conversationId,
   historyId,
-  isClosed,
+  isClosed: isCallerClosed,
   isView,
   lastEventId,
   offset,
@@ -202,6 +202,15 @@ export const streamHarnessResume = async ({
   res,
   turnTaskId: requestedTurn,
 }: ResumeParams): Promise<void> => {
+  // The stream ends when its response closes (the client went away), whatever the caller's
+  // `isClosed` says, and a wait on the event tail wakes at once.
+  let isResponseClosed = false;
+  let waiter: Awaited<ReturnType<typeof createEventWaiter>> | undefined;
+  res.once("close", () => {
+    isResponseClosed = true;
+    waiter?.close();
+  });
+  const isClosed = (): boolean => isResponseClosed || isCallerClosed();
   const historyIdText = String(historyId);
   const isHoldingText = options.uiBlocks !== undefined && options.uiBlocks !== false;
   let turnTaskId = await findTurn({
@@ -218,7 +227,6 @@ export const streamHarnessResume = async ({
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
-  let waiter: Awaited<ReturnType<typeof createEventWaiter>> | undefined;
   try {
     // Frames of one event are numbered as the POST stream numbers them, so ids match across both.
     const frameIds = createFrameIds();
@@ -452,6 +460,9 @@ export const streamHarnessResume = async ({
     }
 
     waiter = await createEventWaiter(conversationId);
+    if (isResponseClosed) {
+      waiter.close();
+    }
     while (!isClosed()) {
       const page = await events
         .find({seq: {$gt: cursor}, streamId: conversationId})

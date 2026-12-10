@@ -428,8 +428,9 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
           throw new APIError({status: 404, title: "Conversation not found"});
         }
+        // The outgoing response closing is the client going away; the request can end first.
         let isHarnessClosed = false;
-        req.on("close", () => {
+        res.on("close", () => {
           isHarnessClosed = true;
         });
         const lastEventId = parseEventCursor(

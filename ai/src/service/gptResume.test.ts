@@ -8,6 +8,7 @@ import {
   setDefaultTimeout,
   spyOn,
 } from "bun:test";
+import {EventEmitter} from "node:events";
 import {
   configureOpenApiValidator,
   logger,
@@ -21,6 +22,7 @@ import type express from "express";
 import mongoose from "mongoose";
 import supertest from "supertest";
 
+import {HarnessEventHub} from "../harness/eventHub";
 import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
@@ -57,6 +59,7 @@ import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
+import {streamHarnessResume} from "./gptResume";
 import {CHAT_VIEW_HEADER} from "./gptViewState";
 
 setDefaultTimeout(30_000);
@@ -1109,6 +1112,95 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       "done",
     ]);
   });
+  it("stops reading the turn's events when a resume client disconnects, while the turn goes on", async () => {
+    const active = new Set<string>();
+    let subscriptions = 0;
+    const subscribe = HarnessEventHub.prototype.subscribe;
+    const spy = spyOn(HarnessEventHub.prototype, "subscribe").mockImplementation(async function (
+      this: HarnessEventHub,
+      subscriber
+    ) {
+      subscriptions += 1;
+      const id = String(subscriptions);
+      active.add(id);
+      const unsubscribe = await subscribe.call(this, subscriber);
+      return () => {
+        active.delete(id);
+        unsubscribe();
+      };
+    });
+    try {
+      const hold = gate();
+      hungGates.push(hold);
+      const model = gatedModel({deltasBeforeHold: 2, hold});
+      const harness = await openHarness({model});
+      const served = await serve(buildApp({harness, model}));
+      const owner = await authAsUser(served.url, "notAdmin");
+      const first = await read(
+        startPrompt(owner, "hi"),
+        (frames) => textOf(frames).length >= DELTAS[0].length + DELTAS[1].length
+      );
+      const historyId = historyIdOf(first.frames);
+      await waitUntil(() => active.size === 0, "the dropped POST stream stopped reading");
+
+      const resumed = await read(owner.get(`/gpt/histories/${historyId}/stream`), (frames) =>
+        hasKey(frames, "text")
+      );
+      expect(resumed.aborted).toBe(true);
+
+      // The turn is still held, yet the dropped GET no longer reads its events.
+      await waitUntil(() => active.size === 0, "the dropped GET stream stopped reading");
+      hold.release();
+      await waitUntil(
+        async () => (await assistantRows(historyId)).some((row) => row.text === FULL_TEXT),
+        "the turn finished"
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("returns as soon as its response closes, even when the caller's isClosed never turns true", async () => {
+    const hold = gate();
+    hungGates.push(hold);
+    const model = gatedModel({deltasBeforeHold: 2, hold});
+    const harness = await openHarness({model});
+    const owner = await authAsUser(buildApp({harness, model}), "notAdmin");
+    const first = await read(
+      startPrompt(owner, "hi"),
+      (frames) => textOf(frames).length >= DELTAS[0].length + DELTAS[1].length
+    );
+    const history = await GptHistory.findById(historyIdOf(first.frames));
+    if (!history) {
+      return expect.unreachable("No history");
+    }
+    const written: string[] = [];
+    const res = Object.assign(new EventEmitter(), {
+      end: () => {},
+      setHeader: () => {},
+      write: (chunk: string) => {
+        written.push(chunk);
+        return true;
+      },
+    });
+
+    const streaming = streamHarnessResume({
+      conversationId: history.get("conversationId") as mongoose.Types.ObjectId,
+      historyId: history._id,
+      isClosed: () => false,
+      offset: 0,
+      options: {harness} as unknown as GptRouteOptions,
+      ownerId: history.userId,
+      res: res as unknown as express.Response,
+    });
+    await waitUntil(() => written.join("").includes(DELTAS[0]), "the resume sent the text so far");
+    res.emit("close");
+    const ended = await Promise.race([streaming.then(() => true), pause(500).then(() => false)]);
+
+    expect(ended).toBe(true);
+    hold.release();
+  });
+
   it("sends the text so far as a plain text frame when resuming mid-turn without params", async () => {
     const hold = gate();
     hungGates.push(hold);

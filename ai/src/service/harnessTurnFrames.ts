@@ -361,6 +361,8 @@ export const createEventWaiter = async (
     close: () => {
       unsubscribe?.();
       unsubscribe = undefined;
+      // A stream that stops while it waits goes on at once instead of after the wait.
+      wake?.();
     },
     wait: async () => {
       if (hasNews) {

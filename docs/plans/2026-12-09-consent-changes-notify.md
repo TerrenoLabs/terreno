@@ -350,7 +350,7 @@ Snapshot: docs/specs/consent-changes-notify/design/
   - Blast radius: `ConsentForm.versionEvent` (T6 writes it, the admin read shows it); publish and admin-create responses must not wait on dispatch. No other collections are written.
   - Test skills: terreno-backend-tests
 
-- [ ] **T9** — Offer "Notify affected users" when an admin publishes a version
+- [x] **T9** — Offer "Notify affected users" when an admin publishes a version
   - Depends on: T6
   - Files: admin-frontend/src/ConsentFormEditor.tsx, admin-frontend/src/ConsentFormEditor.test.tsx, docs/reference/admin-frontend.md, docs/user-guide/admin/publish-consent-version.md
   - Criteria: Publish opens a confirm modal with a "Notify affected users" checkbox, unchecked by default. Confirming posts `{notify: <checked>}`. Page G2 is written (T10 indexes it).

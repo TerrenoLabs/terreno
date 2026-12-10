@@ -107,25 +107,22 @@ const hasDisplayValue = (value: unknown): boolean => {
 /**
  * A titled I/O section, shown as fields or pretty-printed JSON. Renders nothing when there is no
  * value, so empty model parameters or metadata do not add a blank section. A section starts open
- * unless the user closed it on an earlier trace; a sensitive one always starts collapsed.
+ * unless the user closed it on an earlier trace.
  */
 const JsonSection: React.FC<{
   collapse: SectionCollapse;
   sectionId: string;
-  sensitive: boolean;
   testID: string;
   title: string;
   value: unknown;
-}> = ({collapse, sectionId, sensitive, testID, title, value}) => {
+}> = ({collapse, sectionId, testID, title, value}) => {
   if (!hasDisplayValue(value)) {
     return null;
   }
   return (
     <Accordion
-      isCollapsed={sensitive || collapse.isCollapsed(sectionId)}
-      // Sensitive sections always start collapsed, so opening one to read it must not change the
-      // saved state the next non-sensitive trace opens with.
-      onToggle={sensitive ? undefined : collapse.onToggle(sectionId)}
+      isCollapsed={collapse.isCollapsed(sectionId)}
+      onToggle={collapse.onToggle(sectionId)}
       testID={testID}
       title={title}
     >
@@ -154,7 +151,6 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
   }, []);
 
   const collapse = useSectionCollapse();
-  const isSensitive = Boolean(detail.sensitive || selected?.sensitive);
   // The root span usually carries the trace's own I/O; skip trace-level sections the selected
   // span's detail already shows, and bring them back when another span is selected.
   const showTraceField = (traceValue: unknown, spanValue: unknown): boolean => {
@@ -216,7 +212,6 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
             <JsonSection
               collapse={collapse}
               sectionId="trace.input"
-              sensitive={isSensitive}
               testID="ai-trace-input"
               title="Input"
               value={detail.input}
@@ -226,7 +221,6 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
             <JsonSection
               collapse={collapse}
               sectionId="trace.output"
-              sensitive={isSensitive}
               testID="ai-trace-output"
               title="Output"
               value={detail.output}
@@ -236,7 +230,6 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
             <JsonSection
               collapse={collapse}
               sectionId="trace.metadata"
-              sensitive={isSensitive}
               testID="ai-trace-metadata"
               title="Metadata"
               value={detail.metadata}
@@ -281,7 +274,6 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
               <JsonSection
                 collapse={collapse}
                 sectionId="span.input"
-                sensitive={isSensitive}
                 testID="ai-trace-span-input"
                 title="Input"
                 value={selected.input}
@@ -289,7 +281,6 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
               <JsonSection
                 collapse={collapse}
                 sectionId="span.output"
-                sensitive={isSensitive}
                 testID="ai-trace-span-output"
                 title="Output"
                 value={selected.output}
@@ -297,7 +288,6 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
               <JsonSection
                 collapse={collapse}
                 sectionId="span.modelParameters"
-                sensitive={isSensitive}
                 testID="ai-trace-span-model-parameters"
                 title="Model parameters"
                 value={selected.modelParameters}
@@ -305,7 +295,6 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
               <JsonSection
                 collapse={collapse}
                 sectionId="span.metadata"
-                sensitive={isSensitive}
                 testID="ai-trace-span-metadata"
                 title="Metadata"
                 value={selected.metadata}
@@ -335,18 +324,7 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
                   <Text>{String(score.value)}</Text>
                   <Badge status="neutral" value={scoreSourceLabel(score.source)} />
                 </Box>
-                {comment && detail.sensitive ? (
-                  // A user's comment on a sensitive trace may hold PHI, so it starts collapsed like I/O.
-                  <Accordion
-                    isCollapsed
-                    testID={`ai-trace-score-comment-toggle-${index}`}
-                    title="Comment"
-                  >
-                    {comment}
-                  </Accordion>
-                ) : (
-                  comment
-                )}
+                {comment}
               </Box>
             );
           })

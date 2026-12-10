@@ -19,6 +19,7 @@ pages for features that shipped without one, run the `backfill-user-guide` skill
 | account | [profile.md](account/profile.md) | user | Update your profile |
 | account | [notification-preferences.md](account/notification-preferences.md) | user | Choose how you get notifications |
 | account | [connect-ai-assistant.md](account/connect-ai-assistant.md) | user | Connect an AI assistant to your account |
+| account | [error-codes.md](account/error-codes.md) | user | Error codes |
 | admin | [manage-records.md](admin/manage-records.md) | admin | Browse and edit records in the admin panel |
 | admin | [ai-assistant-settings.md](admin/ai-assistant-settings.md) | admin | Set the AI assistant's default prompt and skills for everyone |
 | admin | [review-ai-feedback.md](admin/review-ai-feedback.md) | admin | Find what users said about AI answers |

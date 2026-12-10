@@ -305,7 +305,7 @@ export class InternalServerError extends APIError {
 export const errorsPlugin = (schema: MongooseTypes.Schema): void => {
   const mongoose = loadMongoose();
   if (!mongoose) {
-    throw new Error("errorsPlugin needs mongoose");
+    throw new APIError({status: 500, title: "errorsPlugin needs mongoose"});
   }
   const {Schema} = mongoose;
   const errorSchema = new Schema(

@@ -964,7 +964,7 @@ None. No new screen. T18 adds one detail line to the existing ui Toast.
   - Docs: docs/reference/comms.md
   - Skills: terreno-backend-api
 
-- [ ] **T23** — Run the eval and gate the PR on 5/5
+- [x] **T23** — Run the eval and gate the PR on 5/5
   - Depends on: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13, T14, T15, T16, T17, T18, T19, T22, T24, T25, T26, T27, T28, T29, T30, T31, T32, T33, T34, T35
   - Files: none committed (SCORE.md attached to the PR via the shared media gist)
   - Criteria: `bun run eval:oneshot` scores 5/5, where each prompt passes on either branch from

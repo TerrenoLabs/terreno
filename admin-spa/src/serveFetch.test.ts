@@ -2,6 +2,7 @@ import {afterAll, beforeAll, describe, expect, it} from "bun:test";
 import http from "node:http";
 import {generateTokens, TerrenoApp, toFetch, type UserModel as UserModelType} from "@terreno/api";
 import {UserModel} from "@terreno/api/testing";
+import mongoose from "mongoose";
 import request from "supertest";
 import {DEFAULT_APP_CONFIG} from "./appConfig";
 import {AdminSpaServeApp} from "./serve";
@@ -89,7 +90,17 @@ describe("AdminSpaServeApp over toFetch", () => {
       process.env.TOKEN_ISSUER ??= "admin-spa-fetch-test";
       process.env.REFRESH_TOKEN_SECRET ??= "admin-spa-fetch-test-refresh";
       process.env.SESSION_SECRET ??= "admin-spa-fetch-test-session";
-      const stubModel = {findById: async () => admin};
+      // The default app still builds its Express side, so the stub is a real (unconnected) model
+      // with the Passport statics; only `findById` is replaced to skip Mongo.
+      const stubSchema = new mongoose.Schema({admin: Boolean, email: String});
+      stubSchema.statics = {
+        createStrategy: () => ({authenticate: () => undefined, name: "local"}),
+        deserializeUser: () => undefined,
+        serializeUser: () => undefined,
+      };
+      const stubModel =
+        mongoose.models.AdminSpaFetchStub ?? mongoose.model("AdminSpaFetchStub", stubSchema);
+      stubModel.findById = (async () => admin) as never;
       const token = (await generateTokens(admin as never)).token as string;
       const app = new TerrenoApp({
         rateLimit: false,

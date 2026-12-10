@@ -43,7 +43,11 @@ const parseBodyLimit = (limit: number | string | undefined): number => {
   }
   const match = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i.exec(limit.trim());
   if (!match) {
-    throw new Error(`Invalid bodyLimit: ${limit}`);
+    throw new APIError({
+      detail: `Invalid bodyLimit: ${limit}`,
+      status: 500,
+      title: "Invalid bodyLimit",
+    });
   }
   return Math.floor(Number(match[1]) * SIZE_UNITS[(match[2] ?? "b").toLowerCase()]);
 };
@@ -233,12 +237,12 @@ const rateLimitStage = (options: RateLimitOptions): StackStage => {
 
 const loggingStage = (): StackStage => {
   return async (ctx, next) => {
-    const start = Date.now();
+    const start = DateTime.now().toMillis();
     const {method, url} = ctx.request;
     const path = new URL(url).pathname;
     const log = (status: number): void => {
       logger.info(
-        `[fetch] ${method} ${path} ${status} ${Date.now() - start}ms requestId=${ctx.requestId}`
+        `[fetch] ${method} ${path} ${status} ${DateTime.now().toMillis() - start}ms requestId=${ctx.requestId}`
       );
     };
     try {

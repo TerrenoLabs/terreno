@@ -102,7 +102,7 @@ describe("generate and validate commands", () => {
         io
       )
     ).toBe(0);
-    expect(io.stdoutLines.join("\n")).toContain("TodoList");
+    expect(io.stdoutLines.join("\n")).toContain("TodosScreen");
     io.stdoutLines.length = 0;
     expect(
       await runCli(["generate", "form", "--field", "title:text:required:label=Title"], io)

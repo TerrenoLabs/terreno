@@ -9,6 +9,7 @@
   "backend/.env": "a55fd4e3f016c4a89a57660b3acb9ccf33f8c793f35c0524ef6689e1feee4498",
   "backend/.env.example": "e5209669752dd5f97a7b270dd951d12051ca5e7195465361739d24d68efd9efb",
   "backend/biome.jsonc": "f14413e98aff80096fc0c6109c08fbbed0960d30827577c259bd32aacc2e50e7",
+  "backend/bunfig.toml": "851a9d1571edcc77444c3aaacf25b4882f2f2d709094ee64f3f27902c5551564",
   "backend/package.json": "77ec347255d9e8d345d644a5855e21de899a7979acce049c2af195630f8dc15d",
   "backend/src/access.ts": "7b246636778eccde4bbc7dd4d185080a53036542a61a61dffea7af58a7078fd7",
   "backend/src/api/todos.test.ts": "e85fe75dc17521e5150d9673c8a1317b4eb247f83cbf7d62cb1b62995c86c166",
@@ -36,13 +37,13 @@
   "backend/src/utils/database.test.ts": "f311ae74376495f2acc66954f5a25a76efb6803c29d05cebe55dba6069432dcc",
   "backend/src/utils/database.ts": "e54fc29fd55d0c69e56e179b1e509cc6e37e02c75ad2c63528c12959b0b57383",
   "backend/tsconfig.json": "63b4821d8393523fbe13d92d45ed32ad05465ce6ae09d9074ebd9a867b2615a0",
-  "CLAUDE.md": "98904a253afb663a8f1fbe9f63a384e6b53ed5ecd291095a7124220e95fdaeea",
+  "CLAUDE.md": "899b6b6b42550de3aa29974be6a433488e8924abc9c06cc110510bd8abbb59d4",
   "Dockerfile": "59b077f47c5ad4c513059cf2673a66aa6388295ba47d6ae8a552b9245507396e",
   "frontend/.env": "0d0bd9a49ae7750d88a453235c5f37542cecc67de942f65a95bf25bdb6842f50",
   "frontend/.env.example": "5ff27b83626585776ead5de6424d2569a7d2312710e887e8d43d58317a3b6ce7",
   "frontend/app.json": "74e495ef54d0583cd1549ad6b4cf86b4075ef65f8ed68d35b6fc823aaa792879",
   "frontend/app/_layout.tsx": "e5000fcfca4b2dffea4bdd3e93225f7e12ba355202d33fdb9fd496e2a627bc06",
-  "frontend/app/(tabs)/_layout.tsx": "f650e7671456b7d08adaaf89a0abc1ef17190526db569bb69c00451e9bca7ef7",
+  "frontend/app/(tabs)/_layout.tsx": "2d1dc6fd672db7bb55913d5b9e197f7a8cf9c5da79586a5793922eb068376c60",
   "frontend/app/(tabs)/admin/_layout.tsx": "93dfef69304902e12f451ae500c8b49bfc8e6d326f4652040a087d0121b62342",
   "frontend/app/(tabs)/admin/configuration.tsx": "0cbae66de7d2decc6ae7e96028bd2694e64d3242248ea9be65ee8deb3d06a949",
   "frontend/app/(tabs)/admin/index.tsx": "0e1faec92c54be8d51602934e719a573d88489f35819e515429876ddc57fce27",
@@ -74,5 +75,5 @@
   "frontend/utils/errorReporting.ts": "91f310bc715fca93ff3c3a707e9c31e80f3b20e0696a6c22af3b9675a8140268",
   "package.json": "11c5229727a7d99a3b87b11d13b18aeab1efe4e9c54944b9fa69b19f83d6e7d6",
   "pier.toml": "7c4371b5c789f1e5494db1375f3c776a56b4f40d1733c5589257a9a3f4da11ea",
-  "README.md": "54424741ccc6e33e4a8cd5e051b30c854c90a78a6b68f0ddbb8032c74597e298"
+  "README.md": "2f4425bbaec84205924a931f3e337484b424f57ab48a1c7474847be8930bcf2f"
 }

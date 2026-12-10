@@ -2,6 +2,7 @@ import type express from "express";
 
 import type {ModelRouterOptions} from "../api";
 import {changeUserPassword} from "../authRecovery";
+import {APIError} from "../errors";
 import {type Food, UserModel} from "../tests";
 import type {HookContext} from "./context";
 
@@ -127,7 +128,7 @@ export const CHANGED_PASSWORD = "ctx-changed-password-123";
 export const changePasswordPreCreate: PreCreate = async (body, ctx) => {
   const user = await UserModel.findById(ctx.user?._id);
   if (!user) {
-    throw new Error("hook ran without a user");
+    throw new APIError({status: 401, title: "hook ran without a user"});
   }
   await changeUserPassword(user as never, CHANGED_PASSWORD, {app: ctx.app});
   return body as Food;
@@ -141,7 +142,7 @@ export const changePasswordOptions: Pick<ModelRouterOptions<Food>, "preCreate"> 
 export const changePasswordDirect = async (ctx: HookContext, userId: unknown): Promise<void> => {
   const user = await UserModel.findById(userId);
   if (!user) {
-    throw new Error("no user");
+    throw new APIError({status: 401, title: "no user"});
   }
   await changeUserPassword(user as never, CHANGED_PASSWORD, {app: ctx.app});
 };

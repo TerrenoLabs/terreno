@@ -252,7 +252,7 @@ Snapshot: docs/specs/consent-changes-notify/design/
   - Blast radius: none (new component; the type change is additive)
   - Test skills: terreno-frontend-tests
 
-- [ ] **T4** — Show the changes panel in ConsentFormScreen with a showChanges prop
+- [x] **T4** — Show the changes panel in ConsentFormScreen with a showChanges prop
   - Depends on: T3
   - Files: ui/src/ConsentFormScreen.tsx, ui/src/ConsentFormScreen.test.tsx, ui/src/ConsentNavigator.tsx, ui/src/ConsentNavigator.test.tsx, docs/reference/ui.md
   - Design: changes-panel.html (expanded default, no panel)

@@ -349,3 +349,35 @@ describe("ConsentNavigator", () => {
     expect(queryByText("App Content")).toBeNull();
   });
 });
+
+describe("ConsentNavigator showChanges", () => {
+  const previousVersion = {
+    agreed: true,
+    checkboxes: [],
+    content: {en: "Old terms"},
+    defaultLocale: "en",
+    respondedAt: "2026-06-01T12:00:00.000Z",
+    version: 1,
+  };
+
+  it("shows the changes panel by default when the server sends previousVersion", async () => {
+    const {client} = createConsentClient([makeForm({previousVersion, version: 2})]);
+    const {getByTestId} = await renderNavigator(
+      <ConsentNavigator client={client}>
+        <Text>App Content</Text>
+      </ConsentNavigator>
+    );
+    expect(getByTestId("consent-form-changes-panel")).toBeTruthy();
+  });
+
+  it("renders a screen without the panel when showChanges is false", async () => {
+    const {client} = createConsentClient([makeForm({previousVersion, version: 2})]);
+    const {getByTestId, queryByTestId} = await renderNavigator(
+      <ConsentNavigator client={client} showChanges={false}>
+        <Text>App Content</Text>
+      </ConsentNavigator>
+    );
+    expect(getByTestId("consent-form-agree-button")).toBeTruthy();
+    expect(queryByTestId("consent-form-changes-panel")).toBeNull();
+  });
+});

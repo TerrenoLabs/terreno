@@ -25,7 +25,7 @@ export interface ConsentAudienceUser {
 
 export interface ListConsentAudienceOptions {
   form: ConsentFormDocument;
-  // Wide on purpose: apps pass their own user model, and PassportUserModel is not assignable to Model<User>.
+  // noExplicitAny: apps pass their own user model, and PassportUserModel is not assignable to Model<User>.
   // biome-ignore lint/suspicious/noExplicitAny: accepts any app user model
   userModel: Model<any>;
   resolveConsentForms?: ResolveConsentForms;

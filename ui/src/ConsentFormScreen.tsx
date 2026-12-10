@@ -14,6 +14,7 @@ import {
 import {Box} from "./Box";
 import {Button} from "./Button";
 import {CheckBox} from "./CheckBox";
+import {ConsentChangesPanel} from "./ConsentChangesPanel";
 import {MarkdownView} from "./MarkdownView";
 import {Modal} from "./Modal";
 import {Page} from "./Page";
@@ -28,6 +29,8 @@ interface ConsentFormScreenProps {
   locale: string;
   onAgree: (data: {checkboxValues: Record<string, boolean>; signature?: string}) => void;
   onDecline?: () => void;
+  /** Show what changed since the version the user last answered; defaults to true. */
+  showChanges?: boolean;
   variables?: Record<string, string>;
 }
 
@@ -69,6 +72,7 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
   locale,
   onAgree,
   onDecline,
+  showChanges = true,
   variables,
 }) => {
   const [checkboxValues, setCheckboxValues] = useState<Record<string, boolean>>({});
@@ -85,6 +89,16 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
 
   const rawContent = form.content[locale] ?? form.content[form.defaultLocale] ?? "";
   const content = applyConsentVariables(rawContent, variables);
+
+  // The previous text must come from the same locale entry as the current text, or the diff is noise.
+  const contentLocaleKey = form.content[locale] !== undefined ? locale : form.defaultLocale;
+  const previousRawContent = form.previousVersion?.content[contentLocaleKey];
+  const previousContent =
+    previousRawContent === undefined
+      ? undefined
+      : applyConsentVariables(previousRawContent, variables);
+  const shouldShowChanges =
+    showChanges && form.previousVersion !== undefined && previousContent !== undefined;
 
   // Staff may have signed provisionally; the user still reads and answers the form.
   const provisionalSignedAt = form.provisionalSignature
@@ -301,6 +315,16 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
                 {provisionalNotice}
               </Text>
             </Box>
+          )}
+          {shouldShowChanges && form.previousVersion && previousContent !== undefined && (
+            <ConsentChangesPanel
+              currentCheckboxes={form.checkboxes}
+              currentContent={content}
+              currentVersion={form.version}
+              locale={locale}
+              previousContent={previousContent}
+              previousVersion={form.previousVersion}
+            />
           )}
           <MarkdownView onLoad={handleMarkdownLoad}>{content}</MarkdownView>
 

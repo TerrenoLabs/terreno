@@ -1521,6 +1521,9 @@ any other error shows a **Retry** screen and calls `onError`.
 | `extraScreens` | `ReactNode[]` | Shown in order after the forms; each element receives an `onNext` prop. |
 | `onError` | `(error: unknown) => void` | Called for non-auth load errors and failed submissions. |
 | `variables` | `Record<string, string>` | Substituted into consent form markdown. |
+| `showChanges` | `boolean` | Default `true`. Passed to `ConsentFormScreen`; shows the `ConsentChangesPanel` when a form has a `previousVersion`. |
+
+`ConsentFormScreen` takes the same `showChanges` prop (default `true`). When a form carries `previousVersion`, it renders `ConsentChangesPanel` above the text, diffing against the earlier version's content in the same locale. Pass `showChanges={false}` to hide it.
 
 ### `ConsentChangesPanel`
 

@@ -575,7 +575,9 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   a turn running on another instance. The reply it was streaming is saved as an `interrupted`
   row with its partial text, and also added to the conversation so the new turn's model
   request contains it. Each tool call the turn left unanswered gets a
-  `{cancelled: true, reason: "interrupted"}` result. The stopped stream ends `{interrupted: true}`,
+  `{cancelled: true, reason: "interrupted"}` result. A turn stopped before it streamed any text
+  or made a tool call still gets an empty `interrupted` row (history only, so a reload or another
+  browser shows it as Stopped). The stopped stream ends `{interrupted: true}`,
   `{done}`. A turn whose abort does not return within `interruptWaitMs` (default 10 s), because
   its runner has not stopped yet or an abort handler is still running, is ended at that deadline:
   the reply it streamed so far is saved as its `interrupted` row, the turn task is committed

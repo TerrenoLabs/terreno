@@ -247,6 +247,25 @@ export const finalizeInterruptedTurn = async ({
   const isCommittedCutOff =
     !recorded && isStreamedCommitted && streamed !== "" && openCalls.length > 0;
   if (streamed === "" && openCalls.length === 0) {
+    // A turn stopped before it streamed anything still ends with a Stopped reply, as on the
+    // legacy engine, so every client and a reload show how it ended. Only the history gets the
+    // row: an empty assistant message would give the model nothing to read.
+    const hasReplyRow = rows.some(
+      (row) => row.type === "assistant" && String(row.streamId) === turnTaskId
+    );
+    if (!hasReplyRow) {
+      await GptHistory.updateOne(
+        {
+          _id: historyId,
+          prompts: {$not: {$elemMatch: {streamId: turnTaskId, type: "assistant"}}},
+        },
+        {
+          $push: {
+            prompts: {status: "interrupted", streamId: turnTaskId, text: "", type: "assistant"},
+          },
+        }
+      );
+    }
     return;
   }
   if (isStreamedCommitted && !isCommittedCutOff && openCalls.length === 0) {

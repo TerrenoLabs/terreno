@@ -493,6 +493,52 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(promptText(model.doStream.mock.calls[1][0])).toContain(SECOND_PROMPT);
   });
 
+  it("records a Stopped reply for a turn stopped before its first delta or tool call", async () => {
+    const arrived = deferred();
+    const model = createScriptedModel({steps: []});
+    let calls = 0;
+    model.doStream.mockImplementation((async (options: ModelCallOptions) => {
+      calls += 1;
+      if (calls > 1) {
+        return {
+          stream: new ReadableStream({
+            start(controller) {
+              for (const part of textStep(B_REPLY)) {
+                controller.enqueue(part);
+              }
+              controller.close();
+            },
+          }),
+        };
+      }
+      // The first request sends nothing until it is aborted.
+      arrived.resolve();
+      const signal = (options as {abortSignal?: AbortSignal}).abortSignal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => {
+          const error = new Error("The operation was aborted");
+          error.name = "AbortError";
+          reject(error);
+        });
+      });
+    }) as never);
+    const harness = await openHarness(model);
+    const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+    const first = readLive(agent.post("/gpt/prompt").send({prompt: FIRST_PROMPT}));
+    await arrived.promise;
+    const historyId = await waitUntil(() => first.historyId || false, "turn A started");
+
+    const second = await postPrompt(agent, {historyId, interrupt: true, prompt: SECOND_PROMPT});
+    const firstResult = await first.result;
+
+    endsInterrupted(firstResult.frames, historyId);
+    expect(textOf(second.frames)).toBe(B_REPLY);
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: ""},
+      {status: "complete", text: B_REPLY},
+    ]);
+  });
+
   it("lets a repeated Send now with the same request id join the turn it started instead of aborting it", async () => {
     const {gates, model, streaming} = createGatedModel();
     const harness = await openHarness(model);

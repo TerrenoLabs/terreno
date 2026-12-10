@@ -1737,6 +1737,12 @@
           "name": "ToolRows",
           "showInDemo": true,
           "stability": "stable"
+        },
+        {
+          "id": "GPTChat / Artifacts",
+          "name": "Artifacts",
+          "showInDemo": true,
+          "stability": "stable"
         }
       ],
       "usageExample": "import {GPTChat} from \"@terreno/ui\";\n\n<GPTChat />"

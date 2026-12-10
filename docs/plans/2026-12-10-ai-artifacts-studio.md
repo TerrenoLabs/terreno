@@ -113,7 +113,7 @@ Snapshot: docs/specs/ai-artifacts-studio/design/
 | --- | --- | --- | --- |
 | artifact-viewer.html — "GPTChat with artifact side panel" | card in reply, panel open, version selected, role line, actions by role | T10, T12 | Side panel chosen in chat (D4) |
 | artifact-viewer.html — "Share artifact" | visibility toggle, add by email + role, remove, save | T11 | Owner and org admin only |
-| artifact-viewer.html — "Mobile: full-screen sheet" | sheet with back, viewer-only actions | T12 | Below the `md` breakpoint |
+| artifact-viewer.html — "Mobile: full-screen sheet" | sheet with back, viewer-only actions | T12 | Below the desktop floor (1024pt) |
 
 The Studio tab (T15) has no artboard. It is a plain list using `@terreno/ui` list and tab
 components, and its criteria are written in T15.
@@ -315,11 +315,11 @@ components, and its criteria are written in T15.
   - Blast radius: none
   - Test skills: terreno-frontend-tests
 
-- [ ] **T12** — GPTChat side panel and artifact cards
+- [x] **T12** — GPTChat side panel and artifact cards
   - Depends on: T9, T11
   - Files: ui/src/GPTChat.tsx, ui/src/GPTChat.test.tsx, ui/src/blocks/blockRenderers.tsx, ui/src/blocks/BlocksView.test.tsx, demo/stories/GPTChat.stories.tsx, docs/reference/ui.md
   - Design: artifact-viewer.html "GPTChat with artifact side panel" (card, panel open) and "Mobile: full-screen sheet"
-  - Criteria: an `artifact` content part or an `artifact` block renders an artifact card (thumbnail, name, kind, version). Pressing it opens `ArtifactViewer` in a right side panel at the `md` breakpoint and above, or in a full-screen sheet below it. New props: `resolveArtifact(ref) => Promise<{artifact, versions, role}>`, `onArtifactShare`, `onArtifactRevise`, and `artifactViewer?: "panel" | "none"` (default `"panel"`; `"none"` calls `onOpenArtifact` instead). **Revise** puts `Revise "<name>": ` in the composer. Without `resolveArtifact`, the viewer is still on by default: the card and panel are built from the content part alone (name, kind, and the live turn's `displayUrl`). They show no version strip, **Share** or **Revise**, and show "Preview unavailable" when there is no `displayUrl`, such as after a reload.
+  - Criteria: an `artifact` content part or an `artifact` block renders an artifact card (thumbnail, name, kind, version). Pressing it opens `ArtifactViewer` in a right side panel at the desktop floor (`isSupportedDesktopWidth`, 1024pt) and above, or in a full-screen sheet below it (changed in build: `md` is 375pt, which the responsive rules treat as mobile). New props: `resolveArtifact(ref) => Promise<{artifact, versions, role}>`, `onArtifactShare`, `onArtifactRevise`, and `artifactViewer?: "panel" | "none"` (default `"panel"`; `"none"` calls `onOpenArtifact` instead). **Revise** puts `Revise "<name>": ` in the composer. Without `resolveArtifact`, the viewer is still on by default: the card and panel are built from the content part alone (name, kind, and the live turn's `displayUrl`). They show no version strip, **Share** or **Revise**, and show "Preview unavailable" when there is no `displayUrl`, such as after a reload.
   - Seam: rendered component
   - Interface: testIDs `gpt-artifact-card-<artifactId>`, `gpt-artifact-panel`, `gpt-artifact-sheet`
   - Cases: no `resolveArtifact`, part with `displayUrl` → press → panel shows the image and name, with no `artifact-viewer-share`, `artifact-viewer-revise` or version strip; same without `displayUrl` → panel text "Preview unavailable"; a message part with an unknown `type: "widget"` → renders nothing and does not throw; message with an artifact part → card visible; press at width 1280 → panel; at width 375 → sheet; `artifactViewer="none"` → `onOpenArtifact` called, no panel; `resolveArtifact` rejects → panel shows "Couldn't load this artifact"; an artifact block inside a blocks reply → card; Revise → composer text set

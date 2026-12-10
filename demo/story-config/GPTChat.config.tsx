@@ -1,5 +1,6 @@
 import type {DemoConfiguration} from "@config";
 import {
+  GPTChatArtifacts,
   GPTChatBlocks,
   GPTChatDemo,
   GPTChatEmpty,
@@ -106,6 +107,15 @@ export const GPTChatConfiguration: DemoConfiguration = {
       ],
       description: "Tool rows labelled with toolLabel, including a failed tool result.",
       render: () => <GPTChatToolRows />,
+    },
+    Artifacts: {
+      interactions: [
+        {action: "expectText", value: "Artifacts"},
+        {action: "expectText", value: "Bake sale poster"},
+      ],
+      description:
+        "An artifact card in a reply. Pressing it opens ArtifactViewer in a side panel or a full-screen sheet.",
+      render: () => <GPTChatArtifacts />,
     },
   },
 };

@@ -2709,3 +2709,194 @@ describe("GPTChat tool row labels and status", () => {
     assert.isOk(getByTestId("gpt-message-image-1-1"));
   });
 });
+
+describe("GPTChat artifacts", () => {
+  const ARTIFACT_ID = "6710c2a4f1a2b3c4d5e6f701";
+  const VERSION_ID = "6710c2a4f1a2b3c4d5e6f702";
+  const CARD_ID = `gpt-artifact-card-${ARTIFACT_ID}`;
+
+  const artifactPart = (overrides: Record<string, unknown> = {}): MessageContentPart =>
+    ({
+      artifactId: ARTIFACT_ID,
+      displayUrl: "https://cdn.example/maya.png",
+      kind: "image",
+      name: "Maya portrait",
+      type: "artifact",
+      versionId: VERSION_ID,
+      ...overrides,
+    }) as unknown as MessageContentPart;
+
+  const artifactMessages = (part: MessageContentPart = artifactPart()): GPTChatMessage[] => [
+    {content: "Here you go", contentParts: [part], id: "m1", role: "assistant"},
+  ];
+
+  const resolved = (role: "viewer" | "editor" | "owner" = "owner") => ({
+    artifact: {
+      _id: ARTIFACT_ID,
+      kind: "image",
+      name: "Maya portrait",
+      visibility: "restricted" as const,
+    },
+    role,
+    versions: [
+      {_id: "v1", displayUrl: "https://cdn.example/v1.png", mimeType: "image/png", version: 1},
+      {_id: "v2", displayUrl: "https://cdn.example/v2.png", mimeType: "image/png", version: 2},
+    ],
+  });
+
+  // Width comes from the global useWindowDimensions mock (375 by default).
+  const withWidth = async (width: number, run: () => Promise<void>): Promise<void> => {
+    const setWindow = useWindowDimensions as (() => ScaledSize) & {
+      mockImplementation: (impl: () => ScaledSize) => void;
+    };
+    setWindow.mockImplementation(() => ({fontScale: 1, height: 900, scale: 2, width}));
+    try {
+      await run();
+    } finally {
+      setWindow.mockImplementation(() => ({fontScale: 1, height: 812, scale: 2, width: 375}));
+    }
+  };
+
+  it("shows a card with name, kind and version for an artifact part", () => {
+    const {getByTestId} = renderChat({
+      currentMessages: artifactMessages(artifactPart({version: 2})),
+    });
+    const card = getByTestId(CARD_ID);
+    assert.isOk(within(card).getByText("Maya portrait"));
+    assert.isOk(within(card).getByText(/image/));
+    assert.isOk(within(card).getByText(/v2/));
+  });
+
+  it("renders a part with unknown type widget as nothing without throwing", () => {
+    const widget = {type: "widget", whatever: 1} as unknown as MessageContentPart;
+    const {getByText, queryByTestId} = renderChat({
+      currentMessages: [
+        {content: "Hello there", contentParts: [widget], id: "m1", role: "assistant"},
+      ],
+    });
+    assert.isOk(getByText("Hello there"));
+    assert.isNull(queryByTestId(CARD_ID));
+  });
+
+  it("without resolveArtifact, opens a panel with the image and name and no actions", async () => {
+    await withWidth(1280, async () => {
+      const {getByTestId, queryByTestId} = renderChat({currentMessages: artifactMessages()});
+      await press(getByTestId(CARD_ID));
+      const panel = getByTestId("gpt-artifact-panel");
+      assert.isOk(within(panel).getByText("Maya portrait"));
+      assert.isOk(within(panel).getByTestId("artifact-viewer-image"));
+      assert.isNull(queryByTestId("artifact-viewer-share"));
+      assert.isNull(queryByTestId("artifact-viewer-revise"));
+      assert.isNull(queryByTestId("artifact-viewer-version-1"));
+    });
+  });
+
+  it("without resolveArtifact and without displayUrl, says Preview unavailable", async () => {
+    await withWidth(1280, async () => {
+      const {getByTestId} = renderChat({
+        currentMessages: artifactMessages(artifactPart({displayUrl: undefined})),
+      });
+      await press(getByTestId(CARD_ID));
+      assert.isOk(within(getByTestId("gpt-artifact-panel")).getByText("Preview unavailable"));
+    });
+  });
+
+  it("opens the side panel at width 1280", async () => {
+    await withWidth(1280, async () => {
+      const {getByTestId, queryByTestId} = renderChat({currentMessages: artifactMessages()});
+      await press(getByTestId(CARD_ID));
+      assert.isOk(getByTestId("gpt-artifact-panel"));
+      assert.isNull(queryByTestId("gpt-artifact-sheet"));
+    });
+  });
+
+  it("opens a full-screen sheet at width 375", async () => {
+    await withWidth(375, async () => {
+      const {getByTestId, queryByTestId} = renderChat({currentMessages: artifactMessages()});
+      await press(getByTestId(CARD_ID));
+      assert.isOk(getByTestId("gpt-artifact-sheet"));
+      assert.isNull(queryByTestId("gpt-artifact-panel"));
+    });
+  });
+
+  it('artifactViewer="none" calls onOpenArtifact and opens no panel', async () => {
+    await withWidth(1280, async () => {
+      const onOpenArtifact = mock(() => {});
+      const {getByTestId, queryByTestId} = renderChat({
+        artifactViewer: "none",
+        currentMessages: artifactMessages(),
+        onOpenArtifact,
+      });
+      await press(getByTestId(CARD_ID));
+      assert.equal(onOpenArtifact.mock.calls.length, 1);
+      assert.isNull(queryByTestId("gpt-artifact-panel"));
+      assert.isNull(queryByTestId("gpt-artifact-sheet"));
+    });
+  });
+
+  it("shows Couldn't load this artifact when resolveArtifact rejects", async () => {
+    await withWidth(1280, async () => {
+      const resolveArtifact = mock(async () => {
+        throw new Error("offline");
+      });
+      const {getByTestId} = renderChat({
+        currentMessages: artifactMessages(),
+        resolveArtifact,
+      });
+      await press(getByTestId(CARD_ID));
+      await waitFor(() => {
+        assert.isOk(
+          within(getByTestId("gpt-artifact-panel")).getByText("Couldn't load this artifact")
+        );
+      });
+    });
+  });
+
+  it("with resolveArtifact, shows the version strip and Share for an owner", async () => {
+    await withWidth(1280, async () => {
+      const resolveArtifact = mock(async () => resolved("owner"));
+      const {getByTestId} = renderChat({
+        currentMessages: artifactMessages(),
+        onArtifactShare: mock(async () => {}),
+        resolveArtifact,
+      });
+      await press(getByTestId(CARD_ID));
+      await waitFor(() => {
+        assert.isOk(getByTestId("artifact-viewer-share"));
+      });
+      assert.isOk(getByTestId("artifact-viewer-version-1"));
+      assert.isOk(getByTestId("artifact-viewer-version-2"));
+    });
+  });
+
+  it('Revise puts Revise "<name>": in the composer', async () => {
+    await withWidth(1280, async () => {
+      const onArtifactRevise = mock(() => {});
+      const {getByTestId} = renderChat({
+        currentMessages: artifactMessages(),
+        onArtifactRevise,
+        resolveArtifact: mock(async () => resolved("editor")),
+      });
+      await press(getByTestId(CARD_ID));
+      await waitFor(() => {
+        assert.isOk(getByTestId("artifact-viewer-revise"));
+      });
+      await press(getByTestId("artifact-viewer-revise"));
+      assert.equal(getByTestId("gpt-input").props.value, 'Revise "Maya portrait": ');
+    });
+  });
+
+  it("shows a card for an artifact block inside a blocks reply", () => {
+    const {getByTestId} = renderChat({
+      currentMessages: [
+        {
+          content: `v: 1\nblocks:\n  - type: artifact\n    ref: ${ARTIFACT_ID}\n    alt: Maya portrait\n`,
+          id: "m1",
+          role: "assistant",
+        },
+      ],
+      uiBlocks: true,
+    });
+    assert.isOk(getByTestId(CARD_ID));
+  });
+});

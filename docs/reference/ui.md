@@ -956,6 +956,49 @@ the ask's `tool-call` message and pass `onAskSubmit`:
 The example AI screen, `example-frontend/app/(tabs)/ai.tsx`, handles the stream events, saved
 rows, answers, and errors. Steps: [Add agent asks to a chat](../how-to/agent-ui-asks.md).
 
+#### Artifacts
+
+An `artifact` content part (`ArtifactContentPart`) and an `artifact` block both render an
+artifact card (`gpt-artifact-card-{artifactId}`): a thumbnail when a `displayUrl` is known, the
+name, the kind, and `v<version>`. A block's card uses `alt` as the name and the version pinned in
+`ref` (`id@2`); the testID uses the bare id. Pressing a card opens `ArtifactViewer`:
+
+- At the desktop width (`isSupportedDesktopWidth`) and above, in a 360px right side panel
+  (`gpt-artifact-panel`) with a close control. The chat stays usable beside it.
+- Below it, in a full-screen sheet over the chat (`gpt-artifact-sheet`) with a **Back** control
+  (`gpt-artifact-sheet-back`). Revise closes the sheet so the composer shows.
+
+```tsx
+<GPTChat
+  {...chatProps}
+  onArtifactRevise={({artifactId}) => setRevising(artifactId)}
+  onArtifactShare={({artifactId, access, visibility}) =>
+    shareArtifact({access, id: artifactId, visibility}).unwrap()
+  }
+  resolveArtifact={async (ref) => loadArtifactForViewer(ref.artifactId)}
+/>
+```
+
+Without `resolveArtifact`, the viewer is built from the card alone: name, kind, and the part's
+`displayUrl`. It has no version strip, **Share** or **Revise**, and shows "Preview unavailable"
+when there is no `displayUrl` (signed URLs are not stored, so reloaded history has none). With
+it, the viewer shows a spinner, then the resolved artifact, its version strip, and its role line.
+A rejection shows "Couldn't load this artifact" with **Retry**. **Revise** (editors and owners)
+puts `Revise "<name>": ` in the composer. **Share** (owners, when `onArtifactShare` is set) opens
+`ShareArtifactModal`; a rejection keeps the modal open with the error.
+
+| Prop or field | Type | Description |
+| --- | --- | --- |
+| `ArtifactContentPart` | `{type: "artifact", artifactId, name, kind, displayUrl?, mimeType?, version?, versionId?}` | A saved artifact in `GPTChatMessage.contentParts`. A part with an unknown `type` renders nothing. |
+| `resolveArtifact` | `(ref: GPTChatArtifactRef) => Promise<{artifact, versions, role}>` | Loads the pressed artifact for the viewer. `artifact` and `versions` use the `ArtifactViewer` types. The version shown is the card's `versionId` or `version`, else `artifact.currentVersion`, else the latest. |
+| `onArtifactShare` | `(share: {artifactId, visibility, access}) => Promise<void>` | Saves the share dialog. Reject to show the error in the dialog. |
+| `onArtifactRevise` | `(ref: GPTChatArtifactRef) => void` | Called after **Revise** fills the composer. |
+| `artifactViewer` | `"panel" \| "none"` | Default `"panel"`. `"none"` opens no viewer and calls `onOpenArtifact`. |
+| `onOpenArtifact` | `(ref: GPTChatArtifactRef) => void` | Called with the pressed card when `artifactViewer` is `"none"`. |
+
+`BlocksView` takes `onOpenArtifact(artifact: {artifactId, name, version?})` for standalone use.
+Without it the card renders but is not pressable. Demo story: `GPTChat` → `Artifacts`.
+
 ### BlocksView
 
 `BlocksView` paints a whole-reply document from `@terreno/blocks`. Pass the assistant text

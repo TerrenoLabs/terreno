@@ -1545,6 +1545,15 @@
       "story": "ToolRows"
     },
     {
+      "component": "GPTChat",
+      "flow": "GPTChat/artifacts.yaml",
+      "golden": "GPTChat/artifacts.png",
+      "id": "GPTChat / Artifacts",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Artifacts"
+    },
+    {
       "component": "GPTMemoryModal",
       "flow": "GPTMemoryModal/empty.yaml",
       "golden": "GPTMemoryModal/empty.png",

@@ -2337,6 +2337,14 @@ export type BannerProps =
   | (BannerPropsBase & {buttonOnClick?: undefined})
   | (BannerPropsBase & {buttonOnClick: () => void | Promise<void>} & BannerButtonProps);
 
+/** The artifact an `artifact` block points at, from its `ref` (`id` or `id@version`) and `alt`. */
+export interface BlocksArtifactRef {
+  artifactId: string;
+  name: string;
+  /** Set when the ref pins a version (`id@2`). */
+  version?: number;
+}
+
 export interface BlocksViewProps extends WithTestID {
   /** When true, an `html` block renders in a sandboxed frame. Otherwise it stays a placeholder. */
   allowHtml?: boolean;
@@ -2351,6 +2359,11 @@ export interface BlocksViewProps extends WithTestID {
    * A copy button writes the clipboard itself and never calls this.
    */
   onAction?: (event: {action: BlockAction; blockId: string; elementId: string}) => void;
+  /**
+   * Called when an `artifact` block's card is pressed. Without it the card still renders but is
+   * not pressable.
+   */
+  onOpenArtifact?: (artifact: BlocksArtifactRef) => void;
   /** Block ids replaced in place. The key is the original block id. */
   overrides?: Record<string, Block>;
   /** Element ids whose buttons show a loading state. */

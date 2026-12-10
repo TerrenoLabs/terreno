@@ -1778,4 +1778,19 @@ ${STEPPER.split("blocks:\n")[1]}  - type: checklist
       expect(source.includes('from "react-native"')).toBe(false);
     }
   });
+
+  it("renders an artifact block as a card with its alt text", () => {
+    const view = renderWithTheme(
+      <BlocksView
+        document={`v: 1
+blocks:
+  - type: artifact
+    ref: 6710c2a4f1a2b3c4d5e6f701@2
+    alt: Maya portrait
+`}
+      />
+    );
+    expect(view.getByTestId("gpt-artifact-card-6710c2a4f1a2b3c4d5e6f701")).toBeTruthy();
+    expect(view.getByText("Maya portrait")).toBeTruthy();
+  });
 });

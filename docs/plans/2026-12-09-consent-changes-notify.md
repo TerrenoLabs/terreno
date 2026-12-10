@@ -208,7 +208,7 @@ Snapshot: docs/specs/consent-changes-notify/design/
   - Blast radius: `/consents/pending` feeds `useConsentForms`/`ConsentNavigator`. The new field is additive, and existing pending tests must still pass unchanged.
   - Test skills: terreno-backend-tests
 
-- [ ] **T2** — Add computeConsentDiff block and word diff utility
+- [x] **T2** — Add computeConsentDiff block and word diff utility
   - Depends on: none
   - Files: ui/src/consentDiff.ts, ui/src/consentDiff.test.ts, ui/package.json, package.json, bun.lock
   - Criteria: a pure function turns two markdown strings and two checkbox lists into display blocks. It uses the `diff` (jsdiff) package through the root catalog.

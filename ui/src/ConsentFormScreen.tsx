@@ -85,6 +85,8 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
   const [layoutHeight, setLayoutHeight] = useState(0);
   const [isMarkdownLoaded, setIsMarkdownLoaded] = useState(false);
   const lastContentHeightRef = useRef(0);
+  // Growth from the reader toggling the changes panel is not unread form content.
+  const changesToggledRef = useRef(false);
   const scrollViewRef = useRef<ScrollViewInstance>(null);
 
   const rawContent = form.content[locale] ?? form.content[form.defaultLocale] ?? "";
@@ -155,6 +157,8 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
     (_w: number, h: number): void => {
       const previousContentH = lastContentHeightRef.current;
       lastContentHeightRef.current = h;
+      const wasChangesToggle = changesToggledRef.current;
+      changesToggledRef.current = false;
       setContentHeight(h);
       if (!form.requireScrollToBottom || !isMarkdownLoaded || layoutHeight <= 0 || h <= 0) {
         return;
@@ -163,12 +167,16 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
         setHasScrolledToBottom(true);
         return;
       }
-      if (previousContentH > 0 && h > previousContentH) {
+      if (previousContentH > 0 && h > previousContentH && !wasChangesToggle) {
         setHasScrolledToBottom(false);
       }
     },
     [form.requireScrollToBottom, isMarkdownLoaded, layoutHeight]
   );
+
+  const handleChangesToggle = useCallback((): void => {
+    changesToggledRef.current = true;
+  }, []);
 
   const handleLayout = useCallback(
     (event: LayoutChangeEvent): void => {
@@ -323,6 +331,7 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
               currentVersion={form.version}
               key={`${form.id}-${form.version}`}
               locale={locale}
+              onToggle={handleChangesToggle}
               previousContent={previousContent}
               previousVersion={form.previousVersion}
             />

@@ -164,4 +164,45 @@ describe("ConsentFormScreen changes panel", () => {
     });
     expect(queryByTestId("consent-footer-scroll-hint")).toBeNull();
   });
+
+  it("keeps Agree unlocked when the reader expands the changes panel after reaching the bottom", async () => {
+    const {getByTestId, queryByTestId, getByText} = renderWithTheme(
+      <ConsentFormScreen
+        form={{...baseForm, requireScrollToBottom: true}}
+        locale="en"
+        onAgree={() => {}}
+      />
+    );
+    await waitFor(() => expect(getByText("Current body text")).toBeTruthy());
+    const scroll = getByTestId("consent-form-scroll-view");
+    act(() => {
+      fireEvent(scroll, "layout", {nativeEvent: {layout: {height: 500}}});
+    });
+    act(() => {
+      fireEvent(scroll, "contentSizeChange", 0, 2000);
+    });
+    act(() => {
+      fireEvent.press(getByTestId("consent-form-changes-toggle"));
+    });
+    act(() => {
+      fireEvent(scroll, "contentSizeChange", 0, 1800);
+    });
+    act(() => {
+      fireEvent(scroll, "scroll", {
+        nativeEvent: {
+          contentOffset: {y: 1280},
+          contentSize: {height: 1800},
+          layoutMeasurement: {height: 500},
+        },
+      });
+    });
+    expect(queryByTestId("consent-footer-scroll-hint")).toBeNull();
+    act(() => {
+      fireEvent.press(getByTestId("consent-form-changes-toggle"));
+    });
+    act(() => {
+      fireEvent(scroll, "contentSizeChange", 0, 2000);
+    });
+    expect(queryByTestId("consent-footer-scroll-hint")).toBeNull();
+  });
 });

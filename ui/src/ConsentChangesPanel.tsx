@@ -19,6 +19,8 @@ export interface ConsentChangesPanelProps {
   currentContent: string;
   currentVersion: number;
   locale: string;
+  /** Called after the reader shows or hides the list of changes. */
+  onToggle?: () => void;
   previousContent: string;
   previousVersion: NonNullable<ConsentFormPublic["previousVersion"]>;
   testID?: string;
@@ -72,8 +74,10 @@ const stripMarkdown = (markdown: string): string => {
       const withoutMarker = /^\s{0,3}#{1,6}\s+/.test(line)
         ? line.replace(/^\s{0,3}#{1,6}\s+/, "")
         : line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "");
+      // Negated classes keep bold stripping linear: a lazy ".*?" rescans from every marker.
       return withoutMarker
-        .replace(/(\*\*|__)(.*?)\1/g, "$2")
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/__([^_]+)__/g, "$1")
         .replace(/\*(\S(?:.*?\S)?)\*/g, "$1")
         .replace(/(^|\W)_(\S(?:.*?\S)?)_(?=\W|$)/g, "$1$2");
     })
@@ -139,6 +143,7 @@ export const ConsentChangesPanel: React.FC<ConsentChangesPanelProps> = ({
   currentContent,
   currentVersion,
   locale,
+  onToggle,
   previousContent,
   previousVersion,
   testID = "consent-form-changes-panel",
@@ -147,7 +152,8 @@ export const ConsentChangesPanel: React.FC<ConsentChangesPanelProps> = ({
 
   const handleToggle = useCallback((): void => {
     setIsExpanded((value) => !value);
-  }, []);
+    onToggle?.();
+  }, [onToggle]);
 
   const diff = useMemo(
     () =>

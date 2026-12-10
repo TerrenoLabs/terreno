@@ -134,7 +134,8 @@ export const generateArtifact = async ({
     name: input.name,
     organizationId,
     ownerId: userId,
-    visibility: "restricted",
+    // Org artifacts are visible to the workspace by default (Q7); personal ones stay private.
+    visibility: organizationId ? "workspace" : "restricted",
   });
   await artifact.save();
 

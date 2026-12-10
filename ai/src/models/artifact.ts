@@ -8,6 +8,7 @@ import {
 import mongoose from "mongoose";
 
 import {
+  ARTIFACT_ACCESS_ROLES,
   ARTIFACT_KINDS,
   ARTIFACT_VISIBILITIES,
   type ArtifactDocument,
@@ -30,8 +31,31 @@ export const artifactScopeKey = ({
   ownerId: mongoose.Types.ObjectId | string;
 }): string => (organizationId ? `org:${String(organizationId)}` : `user:${String(ownerId)}`);
 
+const artifactAccessSchema = new mongoose.Schema(
+  {
+    role: {
+      description: "What the listed user may do: viewer reads, editor also renames and revises",
+      enum: ARTIFACT_ACCESS_ROLES,
+      required: true,
+      type: String,
+    },
+    userId: {
+      description: "The user this entry grants access to",
+      ref: "User",
+      required: true,
+      type: mongoose.Schema.Types.ObjectId,
+    },
+  },
+  {_id: false, strict: "throw"}
+);
+
 const artifactSchema: ArtifactSchema = new mongoose.Schema<ArtifactDocument, ArtifactModel>(
   {
+    access: {
+      default: [],
+      description: "Users granted access beyond visibility; changed only through the share action",
+      type: [artifactAccessSchema],
+    },
     currentVersionId: {
       description: "The latest ArtifactVersion; unset only while the first version is generated",
       ref: "ArtifactVersion",
@@ -102,6 +126,10 @@ artifactSchema.index(
     unique: true,
   }
 );
+
+// Back the list filter: workspace-visible artifacts in an org, and artifacts shared with a user.
+artifactSchema.index({organizationId: 1, visibility: 1});
+artifactSchema.index({"access.userId": 1});
 
 artifactSchema.pre("validate", function (this: ArtifactDocument) {
   if (this.ownerId) {

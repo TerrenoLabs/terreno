@@ -16,13 +16,25 @@ import mongoose from "mongoose";
 
 import {ARTIFACT_NAME_MAX_LENGTH, Artifact} from "../models/artifact";
 import {ArtifactVersion} from "../models/artifactVersion";
+import {
+  type ArtifactAccessUser,
+  artifactListFilter,
+  hasArtifactRole,
+  loadAccessResponses,
+  resolveArtifactRole,
+  shareArtifact,
+} from "../service/artifactAccess";
 import {generateArtifact} from "../service/artifactGeneration";
 import type {FileStorageService} from "../service/fileStorage";
 import type {ArtifactsOptions, ImageGenerationOptions} from "../types";
 import {
+  ARTIFACT_ACCESS_ROLES,
   ARTIFACT_KINDS,
+  ARTIFACT_VISIBILITIES,
+  type ArtifactAccessResponse,
   type ArtifactDocument,
   type ArtifactResponse,
+  type ArtifactRole,
   type ArtifactVersionDocument,
   type ArtifactVersionResponse,
 } from "../types/artifacts";
@@ -59,6 +71,29 @@ const generateBodySchema = z
   })
   .strict();
 
+const shareBodySchema = z
+  .object({
+    access: z
+      .array(
+        z
+          .object({
+            email: z.string().trim().email().max(320).describe("Email of a registered user"),
+            role: z.enum(ARTIFACT_ACCESS_ROLES).describe("viewer reads; editor also renames"),
+          })
+          .strict()
+      )
+      .max(100)
+      .describe("The full access list; replaces the current one. Empty clears it."),
+    visibility: z
+      .enum(ARTIFACT_VISIBILITIES)
+      .optional()
+      .describe("workspace: every org member can view; restricted: only listed users"),
+  })
+  .strict();
+
+/** Fields a plain PATCH may change; access and visibility change only through `share`. */
+const UPDATABLE_FIELDS = new Set(["description", "name"]);
+
 const versionResponseSchema = z.object({
   _id: z.string(),
   displayUrl: z.string().optional().describe("Signed URL, valid for an hour; never stored"),
@@ -70,6 +105,9 @@ const versionResponseSchema = z.object({
 
 const artifactResponseSchema = z.object({
   _id: z.string(),
+  access: z.array(
+    z.object({email: z.string(), role: z.enum(ARTIFACT_ACCESS_ROLES), userId: z.string()})
+  ),
   currentVersion: versionResponseSchema.nullable(),
   description: z.string(),
   kind: z.enum(ARTIFACT_KINDS),
@@ -88,13 +126,22 @@ const userObjectId = (user: ArtifactUser | undefined): mongoose.Types.ObjectId |
 const contextOrganizationId = (): mongoose.Types.ObjectId | null =>
   getOrgContext()?.organization?._id ?? null;
 
-/** T1: only the owner reads or deletes an artifact. T2 replaces this with resolveArtifactRole. */
-const isArtifactOwner: PermissionMethod<ArtifactDocument> = (_method, user, artifact) => {
-  if (!artifact) {
-    return true;
-  }
-  return Boolean(user?.id && String(artifact.ownerId) === String(user.id));
-};
+/**
+ * Object-level permission: the caller's role on the artifact must be at least `minimum`. Without
+ * an object (the method-level check) it allows, so denial is 403, not 405.
+ */
+const requireArtifactRole =
+  (minimum: ArtifactRole): PermissionMethod<unknown> =>
+  async (_method, user, artifact) => {
+    if (!artifact) {
+      return true;
+    }
+    const role = await resolveArtifactRole({
+      artifact: artifact as ArtifactDocument,
+      user: user as ArtifactAccessUser | undefined,
+    });
+    return hasArtifactRole(role, minimum);
+  };
 
 const serializeVersion = async (
   version: ArtifactVersionDocument,
@@ -123,9 +170,11 @@ const serializeVersion = async (
 
 const serializeArtifact = (
   artifact: ArtifactDocument,
-  currentVersion: ArtifactVersionResponse | null
+  currentVersion: ArtifactVersionResponse | null,
+  access: ArtifactAccessResponse[]
 ): ArtifactResponse => ({
   _id: String(artifact._id),
+  access,
   currentVersion,
   description: artifact.description ?? "",
   kind: artifact.kind,
@@ -145,22 +194,25 @@ const serializeArtifacts = async (
     .filter((id): id is mongoose.Types.ObjectId => Boolean(id));
   const versions = versionIds.length ? await ArtifactVersion.find({_id: {$in: versionIds}}) : [];
   const versionsById = new Map(versions.map((version) => [String(version._id), version]));
+  const accessLists = await loadAccessResponses(artifacts);
   return Promise.all(
-    artifacts.map(async (artifact) => {
+    artifacts.map(async (artifact, index) => {
       const version = artifact.currentVersionId
         ? versionsById.get(String(artifact.currentVersionId))
         : undefined;
       return serializeArtifact(
         artifact,
-        version ? await serializeVersion(version, fileStorageService) : null
+        version ? await serializeVersion(version, fileStorageService) : null,
+        accessLists[index] ?? []
       );
     })
   );
 };
 
 /**
- * Mounts the artifact library at `/gpt/artifacts`: `POST /generate`, `GET /`, `GET /:id`, and
- * `DELETE /:id` (soft delete). Every route needs a signed-in user.
+ * Mounts the artifact library at `/gpt/artifacts`: `POST /generate`, `GET /`, `GET /:id`,
+ * `PATCH /:id` (name and description), `DELETE /:id` (soft delete), and `POST /:id/share`.
+ * Every route needs a signed-in user; `resolveArtifactRole` decides what each caller may do.
  */
 export const addArtifactRoutes = (router: express.Router, options: ArtifactRouteOptions): void => {
   const {artifacts, fileStorageService, imageGeneration, openApiOptions} = options;
@@ -197,7 +249,8 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
           });
           return serializeArtifact(
             artifact,
-            await serializeVersion(version, fileStorageService)
+            await serializeVersion(version, fileStorageService),
+            []
           ) as unknown as z.infer<typeof artifactResponseSchema>;
         },
         method: "POST",
@@ -207,18 +260,49 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
         summary: "Generate a named artifact from a prompt",
       },
     },
+    instanceActions: {
+      share: {
+        body: shareBodySchema,
+        description:
+          "Replaces the artifact's access list and optionally its visibility. Only the owner or " +
+          "an org admin can share. Every email must belong to a registered user (on an org " +
+          "artifact, an active member); any failure is one generic 400.",
+        handler: async ({body, doc}) => {
+          const input = body as z.infer<typeof shareBodySchema>;
+          const artifact = await shareArtifact({
+            access: input.access,
+            artifact: doc as ArtifactDocument,
+            visibility: input.visibility,
+          });
+          const [serialized] = await serializeArtifacts([artifact], fileStorageService);
+          return serialized as unknown as z.infer<typeof artifactResponseSchema>;
+        },
+        method: "POST",
+        permissions: [Permissions.IsAuthenticated, requireArtifactRole("owner")],
+        response: artifactResponseSchema,
+        summary: "Share an artifact by email",
+      },
+    },
     permissions: {
       create: [],
-      delete: [Permissions.IsAuthenticated, isArtifactOwner],
+      delete: [Permissions.IsAuthenticated, requireArtifactRole("owner")],
       list: [Permissions.IsAuthenticated],
-      read: [Permissions.IsAuthenticated, isArtifactOwner],
-      update: [],
+      read: [Permissions.IsAuthenticated, requireArtifactRole("viewer")],
+      update: [Permissions.IsAuthenticated, requireArtifactRole("editor")],
+    },
+    preUpdate: (body) => {
+      const blocked = Object.keys(body ?? {}).filter((key) => !UPDATABLE_FIELDS.has(key));
+      if (blocked.length > 0) {
+        throw new APIError({
+          detail: "Only name and description can be updated; use share for access and visibility",
+          status: 400,
+          title: "Field can't be updated",
+        });
+      }
+      return body as ArtifactDocument;
     },
     queryFields: ["kind"],
-    queryFilter: (user) => ({
-      organizationId: contextOrganizationId(),
-      ownerId: user?.id,
-    }),
+    queryFilter: (user) => artifactListFilter(user as ArtifactAccessUser | undefined),
     responseHandler: async (value) => {
       if (Array.isArray(value)) {
         return (await serializeArtifacts(value, fileStorageService)) as unknown as JSONValue;

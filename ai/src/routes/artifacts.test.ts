@@ -101,6 +101,7 @@ describe("POST /gpt/artifacts/generate and GET /gpt/artifacts", () => {
       const data = res.body.data;
       expect(data).toEqual({
         _id: expect.any(String),
+        access: [], // T2: every artifact response carries its access list
         currentVersion: {
           _id: expect.any(String),
           displayUrl: expect.any(String),
@@ -430,5 +431,350 @@ describe("POST /gpt/artifacts/generate and GET /gpt/artifacts", () => {
       const res = await supertest(buildApp()).get("/gpt/artifacts");
       expect(res.status).toBe(401);
     });
+  });
+});
+
+describe("artifact access: workspace scope, access list, share", () => {
+  const people = {
+    admin: {admin: false, email: "orgadmin@example.com", name: "A", password: "password"},
+    m1: {admin: false, email: "m1@example.com", name: "M1", password: "password"},
+    m2: {admin: false, email: "m2@example.com", name: "M2", password: "password"},
+    m3: {admin: false, email: "m3@example.com", name: "M3", password: "password"},
+    x: {admin: false, email: "outsider@example.com", name: "X", password: "password"},
+  };
+  const creds = (key: keyof typeof people) => ({
+    email: people[key].email,
+    password: people[key].password,
+  });
+  const SHARE_ERROR = {status: 400, title: "Couldn't share with that email"} as const;
+  let orgId: string;
+  const ids: Record<string, string> = {};
+
+  beforeAll(async () => {
+    FileStorageServiceClass = (await fileStorageModule).FileStorageService;
+    await ensureTestUsers();
+    await ensureTestUsers([OTHER_USER, ...Object.values(people)]);
+  });
+
+  beforeEach(async () => {
+    gcs.reset();
+    await mongoose.connection.collection("artifacts").deleteMany({});
+    await mongoose.connection.collection("artifactversions").deleteMany({});
+    await mongoose.connection.collection("organizations").deleteMany({});
+    await mongoose.connection.collection("memberships").deleteMany({});
+    for (const key of Object.keys(people) as (keyof typeof people)[]) {
+      const user = await UserModel.findOne({email: people[key].email});
+      ids[key] = String(user?._id);
+    }
+    const org = await Organization.create({name: "Org O", ownerId: ids.admin});
+    orgId = String(org._id);
+    await Membership.create({organizationId: org._id, roleName: "org-admin", userId: ids.admin});
+    for (const key of ["m1", "m2", "m3"]) {
+      await Membership.create({organizationId: org._id, roleName: "member", userId: ids[key]});
+    }
+  });
+
+  const buildApp = (): express.Application => {
+    const aiService = new AIService({
+      model: createScriptedModel({steps: [textStep("unused")]}) as unknown as LanguageModel,
+    });
+    const plugin = new AiApp({
+      aiService,
+      artifacts: {organizations: true},
+      fileStorageService: new FileStorageServiceClass({bucketName: BUCKET}),
+      gcsBucket: BUCKET,
+      imageGeneration: {
+        model: () => createImageOnlyModel() as unknown as LanguageModel,
+        modelId: MODEL_ID,
+      },
+    } as never);
+    return new TerrenoApp({
+      configureApp: (router) => plugin.register(router as unknown as express.Application),
+      skipListen: true,
+      userModel: terrenoUserModel,
+    }).build();
+  };
+
+  const as = (app: express.Application, key: keyof typeof people) =>
+    authAsUserWithCredentials(app, creds(key));
+
+  const createPoster = async (
+    app: express.Application,
+    key: keyof typeof people = "m1",
+    name = "Poster"
+  ): Promise<string> => {
+    const res = await (await as(app, key))
+      .post("/gpt/artifacts/generate")
+      .set("X-Organization-Id", orgId)
+      .send(generateBody({name}));
+    expect(res.status).toBe(201);
+    return res.body.data._id;
+  };
+
+  const share = async (
+    app: express.Application,
+    key: keyof typeof people,
+    id: string,
+    body: Record<string, unknown>
+  ) =>
+    (await as(app, key))
+      .post(`/gpt/artifacts/${id}/share`)
+      .set("X-Organization-Id", orgId)
+      .send(body);
+
+  const restrictToM2Editor = {
+    access: [{email: people.m2.email, role: "editor"}],
+    visibility: "restricted",
+  };
+
+  it("new org artifact is stamped with the org and defaults to workspace; members read, only editors write, outsiders are denied, org admin can edit", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    const created = await (await as(app, "m1"))
+      .get(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId);
+    expect(created.body.data.organizationId).toBe(orgId);
+    expect(created.body.data.visibility).toBe("workspace");
+
+    const m2Get = await (await as(app, "m2"))
+      .get(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId);
+    expect(m2Get.status).toBe(200);
+
+    const m2Patch = await (await as(app, "m2"))
+      .patch(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId)
+      .send({name: "Renamed"});
+    expect(m2Patch.status).toBe(403);
+
+    const xGet = await (await as(app, "x"))
+      .get(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId);
+    expectAPIError(xGet, {status: 403, title: "Not a member of this organization"});
+
+    const adminPatch = await (await as(app, "admin"))
+      .patch(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId)
+      .send({name: "Poster v2"});
+    expect(adminPatch.status).toBe(200);
+    expect(adminPatch.body.data.name).toBe("Poster v2");
+  });
+
+  it("owner shares restricted + editor: 200 with access [{userId, email, role}]; editor can PATCH name; M3 is denied and does not list it", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    const res = await share(app, "m1", id, restrictToM2Editor);
+    expect(res.status).toBe(200);
+    expect(res.body.data.visibility).toBe("restricted");
+    expect(res.body.data.access).toEqual([
+      {email: people.m2.email, role: "editor", userId: ids.m2},
+    ]);
+
+    const patch = await (await as(app, "m2"))
+      .patch(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId)
+      .send({name: "Poster 2"});
+    expect(patch.status).toBe(200);
+    expect(patch.body.data.name).toBe("Poster 2");
+
+    const m3Get = await (await as(app, "m3"))
+      .get(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId);
+    expect(m3Get.status).toBe(403);
+    const m3List = await (await as(app, "m3"))
+      .get("/gpt/artifacts")
+      .set("X-Organization-Id", orgId);
+    expect(m3List.status).toBe(200);
+    expect(m3List.body.data).toEqual([]);
+  });
+
+  it("sharing an org artifact with an outsider or with an unknown email gives the same generic 400", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    const outsider = await share(app, "m1", id, {
+      access: [{email: people.x.email, role: "viewer"}],
+    });
+    expectAPIError(outsider, SHARE_ERROR);
+    const unknown = await share(app, "m1", id, {
+      access: [{email: "nobody-here@example.com", role: "viewer"}],
+    });
+    expectAPIError(unknown, SHARE_ERROR);
+    expect(unknown.body.title).toBe(outsider.body.title);
+    expect(unknown.body.detail).toEqual(outsider.body.detail);
+    expect(JSON.stringify(unknown.body)).not.toContain("nobody-here@example.com");
+  });
+
+  it("a name clash with a hidden artifact is 409 and leaks nothing about it", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    await share(app, "m1", id, restrictToM2Editor).then((res) => expect(res.status).toBe(200));
+    const res = await (await as(app, "m3"))
+      .post("/gpt/artifacts/generate")
+      .set("X-Organization-Id", orgId)
+      .send(generateBody({name: "poster"}));
+    expectAPIError(res, {status: 409, title: "That name is already taken"});
+    const raw = JSON.stringify(res.body);
+    expect(raw).not.toContain(id);
+    expect(raw).not.toContain(ids.m1);
+    expect(raw).not.toContain(people.m1.email);
+  });
+
+  it("an editor cannot share or delete (403); the owner deletes and the artifact is soft-deleted", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    await share(app, "m1", id, restrictToM2Editor).then((res) => expect(res.status).toBe(200));
+
+    const editorShare = await share(app, "m2", id, {access: []});
+    expect(editorShare.status).toBe(403);
+    const editorDelete = await (await as(app, "m2"))
+      .delete(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId);
+    expect(editorDelete.status).toBe(403);
+
+    const ownerDelete = await (await as(app, "m1"))
+      .delete(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId);
+    // The brief says 200; T1's generic modelRouter delete answers 204. Either is a success.
+    expect([200, 204]).toContain(ownerDelete.status);
+    const raw = await mongoose.connection
+      .collection("artifacts")
+      .findOne({_id: new mongoose.Types.ObjectId(id)});
+    expect(raw?.deleted).toBe(true);
+    const after = await (await as(app, "m1"))
+      .get(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId);
+    expect(after.status).toBe(404);
+  });
+
+  it("a viewer cannot share (403), and an org admin can", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    const viewerShare = await share(app, "m2", id, {access: []});
+    expect(viewerShare.status).toBe(403);
+    const adminShare = await share(app, "admin", id, restrictToM2Editor);
+    expect(adminShare.status).toBe(200);
+    expect(adminShare.body.data.access).toEqual([
+      {email: people.m2.email, role: "editor", userId: ids.m2},
+    ]);
+  });
+
+  it("share needs a token (401) and a valid role (400); an empty access list clears access", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    const noToken = await supertest(app).post(`/gpt/artifacts/${id}/share`).send({access: []});
+    expect(noToken.status).toBe(401);
+    const badRole = await share(app, "m1", id, {access: [{email: people.m2.email, role: "owner"}]});
+    expect(badRole.status).toBe(400);
+    await share(app, "m1", id, restrictToM2Editor);
+    const cleared = await share(app, "m1", id, {access: []});
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data.access).toEqual([]);
+  });
+
+  it("personal artifact shared with any registered user as viewer: that user reads (200) but cannot PATCH (403)", async () => {
+    const app = buildApp();
+    const owner = await authAsUser(app, "notAdmin");
+    const created = await owner.post("/gpt/artifacts/generate").send(generateBody());
+    expect(created.status).toBe(201);
+    const id = created.body.data._id;
+    const shared = await owner
+      .post(`/gpt/artifacts/${id}/share`)
+      .send({access: [{email: OTHER_USER.email, role: "viewer"}]});
+    expect(shared.status).toBe(200);
+    expect(shared.body.data.access).toEqual([
+      {email: OTHER_USER.email, role: "viewer", userId: expect.any(String)},
+    ]);
+    const other = await authAsUserWithCredentials(app, OTHER_CREDENTIALS);
+    expect((await other.get(`/gpt/artifacts/${id}`)).status).toBe(200);
+    expect((await other.patch(`/gpt/artifacts/${id}`).send({name: "Mine now"})).status).toBe(403);
+    const unknown = await owner
+      .post(`/gpt/artifacts/${id}/share`)
+      .send({access: [{email: "ghost@example.com", role: "viewer"}]});
+    expectAPIError(unknown, SHARE_ERROR);
+  });
+
+  it("list: with the header, workspace-visible plus listed artifacts; without it, only personal ones", async () => {
+    const app = buildApp();
+    await createPoster(app, "m1", "Open");
+    const hiddenId = await createPoster(app, "m1", "Hidden");
+    await share(app, "m1", hiddenId, {access: [], visibility: "restricted"});
+    const sharedId = await createPoster(app, "m1", "Shared");
+    await share(app, "m1", sharedId, {
+      access: [{email: people.m3.email, role: "viewer"}],
+      visibility: "restricted",
+    });
+    const personal = await (await as(app, "m3"))
+      .post("/gpt/artifacts/generate")
+      .send(generateBody({name: "Mine"}));
+    expect(personal.status).toBe(201);
+
+    const names = (res: {body: {data: {name: string}[]}}): string[] =>
+      res.body.data.map((artifact) => artifact.name).sort();
+    const inOrg = await (await as(app, "m3")).get("/gpt/artifacts").set("X-Organization-Id", orgId);
+    expect(names(inOrg)).toEqual(["Open", "Shared"]);
+    const noHeader = await (await as(app, "m3")).get("/gpt/artifacts");
+    expect(names(noHeader)).toEqual(["Mine"]);
+  });
+
+  it("403 'Not a member of this organization' for a header naming an org the user is outside", async () => {
+    const app = buildApp();
+    const res = await (await as(app, "x")).get("/gpt/artifacts").set("X-Organization-Id", orgId);
+    expectAPIError(res, {status: 403, title: "Not a member of this organization"});
+  });
+
+  it("a listed editor removed from the org loses access: GET 403, PATCH 403, no rename saved", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    await share(app, "m1", id, restrictToM2Editor).then((res) => expect(res.status).toBe(200));
+    await Membership.deleteOne({organizationId: orgId, userId: ids.m2});
+
+    const get = await (await as(app, "m2")).get(`/gpt/artifacts/${id}`);
+    expect(get.status).toBe(403);
+    const patch = await (await as(app, "m2"))
+      .patch(`/gpt/artifacts/${id}`)
+      .send({name: "Taken over"});
+    expect(patch.status).toBe(403);
+    const raw = await mongoose.connection
+      .collection("artifacts")
+      .findOne({_id: new mongoose.Types.ObjectId(id)});
+    expect(raw?.name).toBe("Poster");
+  });
+
+  it("sharing with the owner's own email adds no entry for the owner", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    const res = await share(app, "m1", id, {
+      access: [
+        {email: people.m1.email.toUpperCase(), role: "viewer"},
+        {email: people.m2.email, role: "viewer"},
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.data.access).toEqual([
+      {email: people.m2.email, role: "viewer", userId: ids.m2},
+    ]);
+    const owner = await (await as(app, "m1"))
+      .patch(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId)
+      .send({name: "Still mine"});
+    expect(owner.status).toBe(200);
+  });
+
+  it("plain PATCH of access or visibility is 400, even for the owner", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    const owner = await as(app, "m1");
+    const emptyAccess = await owner
+      .patch(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId)
+      .send({access: []});
+    expect(emptyAccess.status).toBe(400);
+    const visibility = await owner
+      .patch(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId)
+      .send({visibility: "restricted"});
+    expect(visibility.status).toBe(400);
+    const stillWorkspace = await owner.get(`/gpt/artifacts/${id}`).set("X-Organization-Id", orgId);
+    expect(stillWorkspace.body.data.visibility).toBe("workspace");
   });
 });

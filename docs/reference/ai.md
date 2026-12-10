@@ -635,18 +635,37 @@ Call the seeder yourself with `seedBuiltInSkills({dirs, fileStorageService?})` â
 
 The artifact library at `/gpt/artifacts`: named images kept as immutable versions in GCS. `AiApp` calls it when `artifacts` is set and both `fileStorageService` and `gcsBucket` are present; without `artifacts` the routes are not mounted (404). Options: `artifacts` (`{maxGenerationsPerHour?, organizations?}`), `fileStorageService`, `imageGeneration` (the image model; `generate` is 503 `Image generation is not configured` without it), and `openApiOptions`. Every route needs a signed-in user (401). The path runs `orgContextMiddleware({required: false})`: with `artifacts.organizations: true` an `X-Organization-Id` header puts the artifact in that org; otherwise the header is ignored and the artifact is personal.
 
+#### Roles
+
+`resolveArtifactRole({user, artifact})` (exported from `ai/src/service/artifactAccess.ts`) gives every caller one role. Every artifact route and the list filter use it.
+
+| Role | Who gets it | Can |
+|------|-------------|-----|
+| `owner` | The creator; a superadmin (`admin: true`); an active org admin of the artifact's org | Everything, including share and delete |
+| `editor` | An `access` entry with `role: "editor"` | Read, rename, edit the description |
+| `viewer` | An `access` entry with `role: "viewer"`; an active member of the artifact's org when `visibility: "workspace"` | Read |
+| `none` | Everyone else (an org admin has no special role on a personal artifact) | Nothing: 403 |
+
+An access entry wins over workspace visibility, so a listed editor stays an editor. With an org context, a new artifact gets that `organizationId` and `visibility: "workspace"`. Without one it is personal and `restricted`.
+
 | Endpoint | Method | Who | Result |
 |----------|--------|-----|--------|
-| `/gpt/artifacts/generate` | POST | authenticated | Strict body `{name (1-120), kind, prompt (1-4000), description?}`. `kind` is `image` or `design` (both drawn as a PNG by the image model); `template` and `character` are 400 until they ship. 201 `{_id, name, kind, description?, ownerId, organizationId, visibility: "restricted", currentVersion: {_id, version: 1, mimeType, displayUrl, prompt, model}}`. |
-| `/gpt/artifacts` | GET | authenticated | The caller's own artifacts in the current scope, same shape, newest first. Query field: `kind`. |
-| `/gpt/artifacts/:id` | GET | owner | Same shape. Another user's artifact is 403; unknown or deleted is 404. |
+| `/gpt/artifacts/generate` | POST | authenticated | Strict body `{name (1-120), kind, prompt (1-4000), description?}`. `kind` is `image` or `design` (both drawn as a PNG by the image model); `template` and `character` are 400 until they ship. 201 `{_id, name, kind, description?, ownerId, organizationId, visibility, access: [], currentVersion: {_id, version: 1, mimeType, displayUrl, prompt, model}}`. |
+| `/gpt/artifacts` | GET | authenticated | Artifacts whose role is not `none`, same shape, newest first. With an org context, only that org's artifacts that are workspace-visible, owned by the caller, or list the caller (an org admin sees all of them). Without one, only personal artifacts the caller owns or is listed on. Query field: `kind`. |
+| `/gpt/artifacts/:id` | GET | viewer | Same shape. `access` is `[{userId, email, role}]`. Role `none` is 403; unknown or deleted is 404. |
+| `/gpt/artifacts/:id` | PATCH | editor | `name` and `description` only. Any other field (including `access` and `visibility`) is 400 `Field can't be updated`. |
 | `/gpt/artifacts/:id` | DELETE | owner | Soft delete; frees the name. |
+| `/gpt/artifacts/:id/share` | POST | owner | Strict body `{visibility?: "workspace" \| "restricted", access: [{email, role: "viewer" \| "editor"}]}`. Replaces the whole access list (`[]` clears it). 200 with the artifact, including `access: [{userId, email, role}]`. |
 
-- Names are unique per scope (the org, or the owner's personal library) and kind, ignoring case: 409 `That name is already taken`. A partial unique index on `{kind, name, scopeKey}` (collation strength 2, `deleted: false`) backs the check.
+Status codes: 401 no token; 403 role too low (object-level); 404 unknown id; 400 bad body; 403 `Not a member of this organization` for an `X-Organization-Id` the caller doesn't belong to (org middleware).
+
+Sharing looks up each email, ignoring case. Every email must belong to a registered user, and on an org artifact to an active member of that org. Any failure is the same 400 `Couldn't share with that email`, so the response never reveals which emails are registered. A personal artifact can be shared with any registered user.
+
+- Names are unique per scope (the org, or the owner's personal library) and kind, ignoring case: 409 `That name is already taken`. This applies to artifacts the caller cannot see too; the 409 body holds only the title, never the other artifact's id or owner. A partial unique index on `{kind, name, scopeKey}` (collation strength 2, `deleted: false`) backs the check.
 - Bytes are stored with `FileStorageService.storeObject` under `artifacts/<artifactId>/v<n>.<ext>`. `displayUrl` is a one-hour signed URL made per response, never stored.
 - `artifacts.maxGenerationsPerHour` (default 60) caps each user's versions created in the last hour; past it, 429 `Generation limit reached, try again later` before the model is called.
 - A model reply with no image is 502 `The image model returned no image`, and the artifact is removed.
-- Models: `Artifact` (collection `artifacts`) and `ArtifactVersion` (collection `artifactversions`; the model id is stored as `aiModel`).
+- Models: `Artifact` (collection `artifacts`; `access: [{userId, role}]`, indexes `{organizationId, visibility}` and `{"access.userId"}` back the list filter) and `ArtifactVersion` (collection `artifactversions`; the model id is stored as `aiModel`).
 
 ### addMcpRoutes(router, options)
 
@@ -705,6 +724,7 @@ new AiApp({
 | `systemPromptLabel` | Registry label read for `systemPromptName` (default `production`) |
 | `openApiOptions` | Passed to route OpenAPI builders. Defaults to the OpenAPI instance `TerrenoApp` passes to `register` |
 | `projects` | Default `true`. `false` skips the `/gpt/projects` routes, so `AiApp` never registers the `Project` model |
+| `builtInSkills` | Skill folder paths seeded as global built-in skills on register ([Built-in skills](#built-in-skills)). Runs in the background; failures are logged |
 | `skills` | `true` mounts [`/gpt/skills`](#addskillroutesrouter-options) and offers skills in chat ([Skills in chat](#skills-in-chat)). Default off |
 | `imageGeneration` | `{model, modelId, stylePrompt?, maxCallsPerTurn?}` adds the built-in `generate_image` tool ([Image generation](#image-generation)). Default off |
 | `artifacts` | `{maxGenerationsPerHour?, organizations?}` mounts the [`/gpt/artifacts`](#addartifactroutesrouter-options) library. Needs `fileStorageService`, `gcsBucket`, and `imageGeneration`. Default off |
@@ -724,7 +744,6 @@ does not stop the model call or its cost.
 Before exposing AI routes to users, do both:
 
 1. Enable HTTP rate limiting on `TerrenoApp`. It is off unless you pass `rateLimit`. AI routes
-| `builtInSkills` | Skill folder paths seeded as global built-in skills on register ([Built-in skills](#built-in-skills)). Runs in the background; failures are logged |
    fall in the `api` bucket, which counts requests, not tokens:
 
    ```typescript

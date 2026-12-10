@@ -160,7 +160,7 @@ components, and its criteria are written in T15.
   - Test skills: terreno-backend-tests, backend-test-env, mongoose-schema-safety
   - Supporting skills: model-router-actions, ai-prompt-governance
 
-- [ ] **T2** — Per-artifact access list, workspace scope, share action
+- [x] **T2** — Per-artifact access list, workspace scope, share action
   - Depends on: T1
   - Files: ai/src/service/artifactAccess.ts, ai/src/service/artifactAccess.test.ts, ai/src/models/artifact.ts, ai/src/routes/artifacts.ts, ai/src/routes/artifacts.test.ts
   - Criteria: `resolveArtifactRole({user, artifact})` returns `owner` for the owner, superadmins and org admins of the artifact's org. It returns the listed role for access entries, and `viewer` for an org member when `visibility: "workspace"`. Everyone else gets `none`. List, read, update, delete and every action use it. With an org context, a new artifact is stamped with `organizationId` and defaults to `visibility: "workspace"`. Without one it is personal and `restricted`. Only the owner or an org admin can change `visibility` and `access`, and only through `share`. Plain PATCH of those fields returns 400.

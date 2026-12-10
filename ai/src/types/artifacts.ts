@@ -11,6 +11,29 @@ export const ARTIFACT_VISIBILITIES = ["workspace", "restricted"] as const;
 
 export type ArtifactVisibility = (typeof ARTIFACT_VISIBILITIES)[number];
 
+/** Roles an access entry can grant. Ownership is never granted through the list. */
+export const ARTIFACT_ACCESS_ROLES = ["viewer", "editor"] as const;
+
+export type ArtifactAccessRole = (typeof ARTIFACT_ACCESS_ROLES)[number];
+
+/** What a user may do with an artifact, from least to most. */
+export const ARTIFACT_ROLES = ["none", "viewer", "editor", "owner"] as const;
+
+export type ArtifactRole = (typeof ARTIFACT_ROLES)[number];
+
+/** One entry of an artifact's access list. */
+export interface ArtifactAccessEntry {
+  role: ArtifactAccessRole;
+  userId: mongoose.Types.ObjectId;
+}
+
+/** An access entry as clients see it, with the user's email filled in. */
+export interface ArtifactAccessResponse {
+  email: string;
+  role: ArtifactAccessRole;
+  userId: string;
+}
+
 // Artifact
 
 // biome-ignore lint/complexity/noBannedTypes: No methods.
@@ -30,6 +53,7 @@ export interface ArtifactDocument
   extends mongoose.Document<mongoose.Types.ObjectId>,
     ArtifactMethods {
   _id: mongoose.Types.ObjectId;
+  access: ArtifactAccessEntry[];
   created: Date;
   currentVersionId?: mongoose.Types.ObjectId;
   deleted: boolean;
@@ -94,6 +118,7 @@ export interface ArtifactVersionResponse {
 
 export interface ArtifactResponse {
   _id: string;
+  access: ArtifactAccessResponse[];
   currentVersion: ArtifactVersionResponse | null;
   description?: string;
   kind: ArtifactKind;

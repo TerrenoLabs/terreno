@@ -128,7 +128,8 @@ export const claimChatRequest = async ({
     return unclaimed;
   }
   const chatId = new mongoose.Types.ObjectId(historyId);
-  const key = `${userId ? String(userId) : ""}:${historyId}:${requestId}`;
+  // Keyed by the normalized id, so two spellings of one history (hex letter case) share a claim.
+  const key = `${userId ? String(userId) : ""}:${chatId.toHexString()}:${requestId}`;
   while (!isClosed()) {
     const accepted = await acceptedRequestOf({historyId: chatId, requestId, userId});
     if (accepted.turnTaskId && accepted.conversationId) {

@@ -95,9 +95,12 @@ const openHarness = async (model: ScriptedModel): Promise<Harness> => {
 const buildApp = ({
   chatOptions,
   harness,
+  historyOptions,
   model,
 }: {
   chatOptions?: Partial<GptRouteOptions>;
+  /** Host options for the history router, such as a refusing `preUpdate`. */
+  historyOptions?: Record<string, unknown>;
   /** Left out for an instance that serves chats on the legacy engine (a rollback or mixed fleet). */
   harness?: Harness;
   model: ScriptedModel;
@@ -111,7 +114,7 @@ const buildApp = ({
         openApiOptions: options,
         ...chatOptions,
       } as GptRouteOptions;
-      addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
+      addGptHistoryRoutes(router, {...historyRouterOptions(options), ...historyOptions, chat});
       addGptRoutes(router, chat);
     },
     skipListen: true,
@@ -376,6 +379,79 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       } finally {
         await client.stop();
       }
+    });
+  });
+
+  describe("a rejected transcript push", () => {
+    const stateOf = async (
+      historyId: string,
+      via: Agent
+    ): Promise<{seq: number; updated: string}> => {
+      const userId = String((await GptHistory.findById(historyId))?.userId);
+      const snapshot = await via
+        .get(`/sync/snapshot?stream=${encodeURIComponent(`gpt/histories|owner:${userId}`)}`)
+        .expect(200);
+      const seq = (snapshot.body.entities as Array<{id: string; seq: number}>).find(
+        (entity) => entity.id === historyId
+      )?.seq as number;
+      const updated = String(
+        (await GptHistory.collection.findOne({_id: new mongoose.Types.ObjectId(historyId)}))
+          ?.updated
+      );
+      return {seq, updated};
+    };
+    const transcriptPush = (historyId: string, baseVersion: number) => ({
+      baseVersion,
+      collection: "gpt/histories",
+      data: {prompts: [{text: "client edit", type: "user"}, TWO_PROMPTS[1]]},
+      id: historyId,
+      mutationId: `edit-${historyId}-${baseVersion}`,
+      operation: "update",
+    });
+
+    it("leaves the history's updated time and sync seq alone when a host preUpdate refuses it", async () => {
+      const refusing = await serveApp(
+        buildApp({
+          harness: openHarnesses[0],
+          historyOptions: {preUpdate: () => null},
+          model,
+        })
+      );
+      try {
+        const refusingAgent = await authAsUser(refusing.url, "notAdmin");
+        const {historyId} = await createMigrated();
+        const before = await stateOf(historyId, refusingAgent);
+
+        const patched = await refusingAgent
+          .patch(`/gpt/histories/${historyId}`)
+          .send({prompts: [{text: "rewritten", type: "user"}, TWO_PROMPTS[1]]});
+        const pushed = await refusingAgent
+          .post("/sync/mutate")
+          .send(transcriptPush(historyId, before.seq));
+
+        expect(patched.status).toBe(403);
+        expect(pushed.body.type ?? pushed.status).not.toBe("ack");
+        expect(await stateOf(historyId, refusingAgent)).toEqual(before);
+      } finally {
+        await refusing.close();
+      }
+    });
+
+    it("leaves them alone when the push's base is stale, and corrects an accepted push", async () => {
+      const {historyId} = await createMigrated();
+      const first = await stateOf(historyId, agent);
+      await agent.patch(`/gpt/histories/${historyId}`).send({title: "Renamed"}).expect(200);
+      const before = await stateOf(historyId, agent);
+
+      const stale = await agent.post("/sync/mutate").send(transcriptPush(historyId, first.seq));
+
+      expect(stale.status === 409 || stale.body.type === "conflict").toBe(true);
+      expect(await stateOf(historyId, agent)).toEqual(before);
+
+      const accepted = await agent.post("/sync/mutate").send(transcriptPush(historyId, before.seq));
+      expect(accepted.status).toBe(200);
+      expect((await stateOf(historyId, agent)).seq).toBeGreaterThan(before.seq);
+      expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
     });
   });
 

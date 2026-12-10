@@ -95,8 +95,8 @@ const createSseSink = (res: express.Response): SseSink => {
 
 /**
  * A `/gpt/prompt` body with its `historyId` checked once for both engines: absent (or `null`)
- * starts a new chat; anything else must be an ObjectId's hex string. A falsy value such as `""`,
- * `0` or `false` is malformed (400), never read as "no history".
+ * starts a new chat; anything else must be an ObjectId's hex string, which is lowercased. A
+ * falsy value such as `""`, `0` or `false` is malformed (400), never read as "no history".
  */
 const chatPromptBodyOf = (raw: unknown): Record<string, unknown> => {
   const body = {...((raw ?? {}) as Record<string, unknown>)};
@@ -108,6 +108,10 @@ const chatPromptBodyOf = (raw: unknown): Record<string, unknown> => {
     (typeof body.historyId !== "string" || !OBJECT_ID_PATTERN.test(body.historyId))
   ) {
     throw new APIError({status: 400, title: "historyId is not valid"});
+  }
+  // One spelling from here on: every claim, lookup and in-process registry keys on lowercase hex.
+  if (typeof body.historyId === "string") {
+    body.historyId = body.historyId.toLowerCase();
   }
   return body;
 };

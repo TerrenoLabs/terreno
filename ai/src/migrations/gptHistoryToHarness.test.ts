@@ -584,6 +584,20 @@ describe("GptHistory to harness migration", () => {
       expect((await GptHistory.findById(historyId))?.get("conversationId")).toBeUndefined();
     });
 
+    it("refuses a database other than the one the models use, before it reads or writes", async () => {
+      await createHistory(TEXT_PROMPTS);
+      const other = mongoose.connection.getClient().db("terreno-ai-test-other-db");
+      const options = {batchSize: 10, db: other as never};
+
+      await expect(migrateGptHistoriesToHarness({...options, dryRun: true})).rejects.toThrow(
+        "needs the database the GptHistory model is connected to"
+      );
+      await expect(migrateGptHistoriesToHarness({...options, dryRun: false})).rejects.toThrow(
+        "needs the database the GptHistory model is connected to"
+      );
+      expect(await ConversationModel.countDocuments({})).toBe(0);
+    });
+
     it("leaves a history with no prompts alone", async () => {
       await createHistory([]);
 

@@ -408,14 +408,17 @@ export const streamHarnessResume = async ({
         // The view's turn end is a frame only for a view client.
         const sendable = items.filter((item) => tracker || !("turnEnd" in item));
         const seenCount = Math.min(lastEventId.index + 1, sendable.length);
-        // The items the client has are folded into the view it is sent, and keep their ids.
+        // The items the client has are folded into the view it is sent, and keep their ids. A
+        // committed message's frames are already in the history the view shows, as when the
+        // prefix is folded, so a model's inline image is not shown twice.
+        const isCutInHistory = cutEvent.type === HARNESS_EVENT_TYPES.messageCreated;
         let turnEnd: {pendingAsk?: {toolCallId: string}} | undefined;
         let lastSeenId: string | undefined;
         for (const item of sendable.slice(0, seenCount)) {
           lastSeenId = frameIds(cutEvent.seq).id;
           if ("turnEnd" in item) {
             turnEnd = item.turnEnd;
-          } else {
+          } else if (!isCutInHistory) {
             tracker?.apply(item.frame);
           }
         }

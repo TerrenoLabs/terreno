@@ -309,7 +309,8 @@ export interface MigrateGptHistoriesResult {
 /**
  * Migrates every history that has a transcript and no conversation, `batchSize` at a time,
  * each in its own transaction. A history that fails is logged and counted, and the rest go on.
- * `dryRun` counts and writes nothing. Safe to rerun.
+ * `dryRun` counts and writes nothing. Safe to rerun. `db` must be the database the GptHistory
+ * model is connected to; any other one throws before anything is read.
  */
 export const migrateGptHistoriesToHarness = async ({
   batchSize = DEFAULT_BATCH_SIZE,
@@ -320,6 +321,15 @@ export const migrateGptHistoriesToHarness = async ({
   db: Db;
   dryRun: boolean;
 }): Promise<MigrateGptHistoriesResult> => {
+  // Each history migrates through the GptHistory model and the harness models on their own
+  // connection, so the scan must read that same database: a scan of any other one would count
+  // rows it never migrates, or migrate a same-id row it did not scan.
+  const owned = GptHistory.db.db;
+  if (!owned || db.client !== owned.client || db.databaseName !== owned.databaseName) {
+    throw new Error(
+      "migrateGptHistoriesToHarness needs the database the GptHistory model is connected to"
+    );
+  }
   const histories = db.collection<{_id: mongoose.Types.ObjectId}>(GptHistory.collection.name);
   const result: MigrateGptHistoriesResult = {dryRun, failed: 0, migrated: 0};
   let after: mongoose.Types.ObjectId | undefined;

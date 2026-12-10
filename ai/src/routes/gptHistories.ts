@@ -610,6 +610,13 @@ const abortActions = ({
   },
 });
 
+/**
+ * Requests whose transcript writes `preUpdate` dropped: an accepted one gets the correction
+ * write in `postUpdate`, so the pushing client hears back. Keyed by the request object the
+ * hooks share (REST and the sync executor alike).
+ */
+const transcriptCorrections = new WeakSet<express.Request>();
+
 export const addGptHistoryRoutes = (
   router: express.Router,
   options?: HistoryRouterOptions & GptHistoryRouteOptions
@@ -706,6 +713,17 @@ export const addGptHistoryRoutes = (
         chatCredentialsOf(chat).remove(String(conversationId));
       }
     },
+    postUpdate: async (value, cleanedBody, req, prevValue): Promise<void> => {
+      if (transcriptCorrections.delete(req)) {
+        // A query write bumps the entity's sync seq (a save with only `updated` changed is a
+        // no-op), so the pushing client gets the server's transcript back as a delta.
+        await GptHistory.updateOne(
+          {_id: req.params.id ?? value._id},
+          {$set: {updated: DateTime.now().toJSDate()}}
+        );
+      }
+      await routerOptions.postUpdate?.(value, cleanedBody, req, prevValue);
+    },
     preCreate: async (body, req): Promise<GptHistoryDocument> => {
       return {
         ...(await withoutClientTraceIds(await withoutClientGcsKeys(withoutPendingAsk(body)))),
@@ -725,13 +743,10 @@ export const addGptHistoryRoutes = (
             fields: dropped,
             historyId: req.params.id,
           });
-          // A query write bumps the entity's sync seq (a save with only `updated` changed is a
-          // no-op), so the pushing client gets the server's transcript back as a delta.
           update = kept;
-          await GptHistory.updateOne(
-            {_id: req.params.id},
-            {$set: {updated: DateTime.now().toJSDate()}}
-          );
+          // The correction waits for postUpdate: an update a host hook refuses or a stale base
+          // rejects must not move the history's order or sync seq.
+          transcriptCorrections.add(req);
         }
       }
       // A host hook that returns null still refuses the update; modelRouter checks the value.

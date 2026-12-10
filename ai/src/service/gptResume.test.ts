@@ -1414,7 +1414,11 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(textOf(joined.frames)).toBe("Three plans");
   });
 
-  it("signs a late view's stored media and shows a model's inline image once", async () => {
+  /**
+   * A view client joins a finished turn with a model's inline image; `cursorOffset` names the
+   * event (counted from the turn's start) whose first frame the client already has.
+   */
+  const joinLateViewWithImage = async (cursorOffset?: number): Promise<void> => {
     const TOOL_KEY = "uploads/late-view-tool.png";
     const MODEL_KEY = "uploads/late-view-model.png";
     const hold = gate();
@@ -1505,8 +1509,11 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       }))
     );
 
+    const request = owner.get(`/gpt/histories/${historyId}/stream`).set("x-terreno-chat-view", "1");
     const joined = await read(
-      owner.get(`/gpt/histories/${historyId}/stream`).set("x-terreno-chat-view", "1"),
+      cursorOffset === undefined
+        ? request
+        : request.set("last-event-id", String(last.seq + 1 + cursorOffset)),
       (frames) => hasKey(frames, "view")
     );
 
@@ -1515,7 +1522,8 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       streaming?: {media?: Array<{image?: {url: string}}>};
     };
     const media = (view.streaming?.media ?? []).map((item) => item.image?.url);
-    expect(media).toEqual([`https://signed.test/${TOOL_KEY}`]);
+    // A client resuming at the image's frame gets the tool's image in a later frame.
+    expect(media).toEqual(cursorOffset === undefined ? [`https://signed.test/${TOOL_KEY}`] : []);
     const shown = [
       ...view.messages.flatMap((message) => (message.content ?? []).map((part) => part.url)),
       ...media,
@@ -1525,6 +1533,14 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     ]);
     expect(JSON.stringify(view)).not.toContain("https://storage.test/");
     await FileAttachment.deleteMany({gcsKey: {$in: [TOOL_KEY, MODEL_KEY]}});
+  };
+
+  it("signs a late view's stored media and shows a model's inline image once", async () => {
+    await joinLateViewWithImage();
+  });
+
+  it("shows a model's inline image once to a view client resuming at the image's own frame", async () => {
+    await joinLateViewWithImage(1);
   });
 
   it("seeds a view client that joins mid-turn with the turn's tool calls", async () => {

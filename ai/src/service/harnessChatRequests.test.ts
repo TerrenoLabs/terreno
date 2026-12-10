@@ -66,6 +66,31 @@ describe("claimChatRequest", () => {
     expect(await GptRequestClaim.countDocuments({})).toBe(1);
   });
 
+  it("gives one claim to two spellings of the same history id", async () => {
+    const historyId = new mongoose.Types.ObjectId().toHexString().replace(/[0-9]/, "a");
+    const first = await claimChatRequest({
+      historyId: historyId.toUpperCase(),
+      isClosed: open,
+      requestId: "r1",
+      userId,
+    });
+    let checks = 0;
+
+    const second = await claimChatRequest({
+      historyId,
+      isClosed: () => {
+        checks += 1;
+        return checks > 2;
+      },
+      requestId: "r1",
+      userId,
+    });
+
+    expect(first.kind).toBe("first");
+    expect(second.kind).toBe("closed");
+    expect(await GptRequestClaim.countDocuments({})).toBe(1);
+  });
+
   it("stops waiting when the client leaves", async () => {
     const historyId = new mongoose.Types.ObjectId().toHexString();
     await claimChatRequest({historyId, isClosed: open, requestId: "r1", userId});

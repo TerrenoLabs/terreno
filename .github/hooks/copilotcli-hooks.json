@@ -1,18 +1,18 @@
 {
   "version": 1,
   "hooks": {
-    "agentStop": [
-      {
-        "type": "command",
-        "command": ".rulesync/hooks/quality-check.sh copilotcli",
-        "timeoutSec": 300
-      }
-    ],
     "postToolUse": [
       {
         "type": "command",
         "command": "bun run analyze:fast",
         "timeoutSec": 30
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "command": ".rulesync/hooks/quality-check.sh copilotcli",
+        "timeoutSec": 3600
       }
     ]
   }

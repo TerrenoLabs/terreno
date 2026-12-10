@@ -26,8 +26,8 @@ repository-wide correctness checks with a partial changed-file scan.
 | Biome | `bun run analyze:fast` | Changed and untracked analyzable files | Agent post-edit hooks |
 | Biome | `bun run analyze:staged` | Staged analyzable files | Git pre-commit |
 | Knip | `bun run check:knip` | Both development and production module graphs | Dedicated GitHub workflow |
-| Knip | `bun run analyze:full` | Both development and production module graphs | Agent stop hooks and CircleCI |
-| dependency-cruiser | `bun run analyze:full` | Workspace source dependency graph | Agent stop hooks and CI |
+| Knip | `bun run analyze:full` | Both development and production module graphs | Pre-PR hook (`prepush`) and CircleCI |
+| dependency-cruiser | `bun run analyze:full` | Workspace source dependency graph | Pre-PR hook (`prepush`) and CI |
 
 Biome runs from the nearest workspace configuration. Knip finds unused files, exports,
 types, dependencies, binaries, and duplicate exports. dependency-cruiser rejects new
@@ -114,9 +114,10 @@ can remove runtime-loaded code.
 native configuration for Cursor, Claude Code, Codex CLI, GitHub Copilot, Copilot CLI,
 Google Antigravity CLI, and Devin.
 
-Post-edit events run the changed-file Biome command. Stop events run both repository-wide
-ratchets. `analyze:full` retries Knip without `--cache` when a concurrent stop-hook and
-prepush run corrupt or lock the cache, so the stop hook does not fail with empty JSON.
+Post-edit events run the changed-file Biome command. Before `gh pr create` or `brewery forge pr create`, a pre-tool hook
+runs `bun run prepush`, which includes both repository-wide ratchets when the change triggers
+repo policies. `analyze:full` retries Knip without `--cache` when concurrent runs corrupt or
+lock the cache.
 Hook failure and retry behavior differs by host, so CircleCI remains the merge
 gate and the real Git pre-commit hook covers commits made outside an agent.
 

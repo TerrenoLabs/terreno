@@ -528,6 +528,21 @@ box toasts "New version published. Affected users will be notified."; otherwise 
 published". Cancel sends nothing, and a failed request toasts "Failed to publish consent
 form".
 
+### Consent screen back arrows
+
+`ConsentFormEditor` and `ConsentResponseViewer` assume their lists live at
+`{routeBase}/consent-forms` and `{routeBase}/consent-responses`, as in the example app. A host
+that lists them somewhere else passes `backHref`. Without it, the arrow opens a route the host
+does not have and leaves admin. For example, Flourish renders both under its generic
+`[modelName]` route:
+
+```tsx
+<ConsentFormEditor backHref="/admin/ConsentForm" baseUrl="" id={id} />
+<ConsentResponseViewer backHref="/admin/ConsentResponse" baseUrl="" id={id} />
+```
+
+`backHref` applies to every state, including the loading and not-found pages.
+
 ### Consent records and PDFs
 
 `ConsentResponseViewer` (admin, one `ConsentResponse`) and `ConsentHistory` (the signed-in
@@ -753,7 +768,7 @@ assigned role names without requesting the catalog.
 
 ### Custom screen page chrome
 
-Every admin page except Home uses the same chrome: a `Page` header with a title that matches its sidebar label, plus a back arrow. Top-level pages (model tables, Scripts, Version, custom screens) go back to admin home. Detail pages go back to their parent list: model forms to `{routeBase}/{model}`, `/comms/:id` to `/comms`, and job detail to `/jobs`. Wrap custom screen content in `AdminScreenPage` to get this chrome. The arrow uses `router.push(backHref)`, not `router.back()`, because sidebar clicks do not always leave a history entry on web. Pass the host's `routeBase` as `backHref`; an empty standalone-admin base resolves to `/`. It defaults to `color="transparent"`, `maxWidth="100%"`, and `padding={0}` so cards sit on the admin canvas; pass one of them only to opt out. Pass `backButton={false}` only when the host supplies equivalent navigation.
+Every admin page except Home uses the same chrome: a `Page` header with a title that matches its sidebar label, plus a back arrow. Top-level pages (model tables, Scripts, Version, custom screens) go back to admin home. Detail pages go back to their parent list: model forms to `{routeBase}/{model}`, `/comms/:id` to `/comms`, and job detail to `/jobs`. The consent editor and viewer take a `backHref` for hosts that list consent records elsewhere (see Consent screen back arrows). Wrap custom screen content in `AdminScreenPage` to get this chrome. The arrow uses `router.push(backHref)`, not `router.back()`, because sidebar clicks do not always leave a history entry on web. Pass the host's `routeBase` as `backHref`; an empty standalone-admin base resolves to `/`. It defaults to `color="transparent"`, `maxWidth="100%"`, and `padding={0}` so cards sit on the admin canvas; pass one of them only to opt out. Pass `backButton={false}` only when the host supplies equivalent navigation.
 
 ```typescript
 import {AdminScreenPage} from "@terreno/admin-frontend";
@@ -881,9 +896,9 @@ includes an optional **Description** (saved on the prompt record and shown on th
 **Experiments** tabs. Versions shows optional description, folder, tags, latest vs production
 badges, and the version editor on one screen. System and template fields include helper text.
 Traces and Experiments render bounded relationship rows from
-`GET /ai/observability/prompts/:name?promptVersion=` (the hub pins the selected version, defaulting
-to latest after the first load, so related traces and experiments are filtered server-side while the
-full immutable version list stays on the detail payload). The **Versions** screen
+`GET /ai/observability/prompts/:name`. The hub never sends `promptVersion`: the Traces tab lists
+traces from every version (each row shows its version), so a new latest version that production does
+not run yet does not empty the tab. The endpoint still accepts `promptVersion` for other callers. The **Versions** screen
 hosts the versioned editor under that metadata: full-width version history rows show `vN`, every label attached to
 that version, and its creation time on one line. The selected row is highlighted. Editor /
 Playground tabs appear on Versions when allowed; **Save as vN+1**, **Set vN as production…**, and
@@ -926,7 +941,12 @@ Trace cell (click to open) shows the name, a **Sensitive** badge, and a subline;
 shared status badge and the error line for failed runs; then tokens, latency, cost, and score
 count. Pagination uses `page` / `limit` / `more` / `total`.
 `ai-trace-detail?id=` shows the header, left span list (kind badge, indent, duration bar),
-right span detail with **collapsed** sensitive I/O, and scores (value + source). The two columns
+right span detail, and scores (value + source). Input, Output, Model parameters and Metadata show
+an object or array (or a string holding JSON) as bold `key:` fields with nested values indented;
+plain text, and values deeper than 6 levels or over 400 nodes, show as pretty-printed JSON. Every
+section starts open, and the sections a user closes stay closed on the next trace and review item:
+the open/closed map is stored per device under `terreno.aiObservability.collapsedSections`
+(`sectionCollapseStore.ts`). Sensitive traces follow the same saved state. The two columns
 size from the row width rather than their content, so a wide span value (multi-stage LLM spans embed
 `outputSchema` JSON) wraps inside the detail column instead of pushing it below the span list.
 
@@ -946,8 +966,8 @@ chosen judge, and **Which judge matches people?** with an `AgreementMeter` per j
 source badges under the title and outline **Previous** / **Next** in the header. **What the AI was
 given** and **What the AI wrote** are headings above equal columns; each card holds the field
 labels and values, and the model output card uses the `ai` surface.
-Long fields start collapsed with a word count; reviewer notes and a collapsed Raw JSON disclosure
-stay available. Every question is on one screen: the segmented **Yes** / **No** control (or a
+Long fields show a word count in an accordion, with reviewer notes and a Raw JSON disclosure.
+They start open and remember the open/closed state the same way trace detail sections do. Every question is on one screen: the segmented **Yes** / **No** control (or a
 numeric slider or categorical pills) is a fixed-width column on the left and the question is on
 the right. A numeric or categorical score with no `question` spans the full row under its
 humanized key (for example `tone_rating` reads "Tone rating"). On web, `Y` / `N` answer the highlighted question as soon as the item opens, including

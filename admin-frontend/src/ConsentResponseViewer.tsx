@@ -26,6 +26,11 @@ interface ConsentResponseViewerProps {
   apiBase?: string;
   /** Base path used for in-app navigation. Falls back to `baseUrl`. */
   routeBase?: string;
+  /**
+   * Route the header back arrow opens. Defaults to `{routeBase}/consent-responses`. Pass the host's own
+   * list route when it lives elsewhere (for example `/admin/ConsentResponse`).
+   */
+  backHref?: string;
   id: string;
 }
 
@@ -44,6 +49,7 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
   baseUrl,
   apiBase,
   routeBase,
+  backHref: backHrefProp,
   id,
 }) => {
   const {apiBase: resolvedApiBase, routeBase: resolvedRouteBase} = resolveAdminBases({
@@ -51,6 +57,7 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
     baseUrl,
     routeBase,
   });
+  const backHref = backHrefProp ?? `${resolvedRouteBase}/consent-responses`;
   const routePath = `${resolvedApiBase}/consent-responses`;
   const {useReadQuery} = useAdminModelApi(routePath, "ConsentResponse");
 
@@ -93,7 +100,7 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
 
   if (isLoading) {
     return (
-      <AdminScreenPage backHref={`${resolvedRouteBase}/consent-responses`}>
+      <AdminScreenPage backHref={backHref}>
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
@@ -103,7 +110,7 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
 
   if (!response) {
     return (
-      <AdminScreenPage backHref={`${resolvedRouteBase}/consent-responses`}>
+      <AdminScreenPage backHref={backHref}>
         <Box alignItems="center" padding={6}>
           <Text color="secondaryDark">Response not found.</Text>
         </Box>
@@ -143,11 +150,7 @@ export const ConsentResponseViewer: React.FC<ConsentResponseViewerProps> = ({
     response.formVersionSnapshot;
 
   return (
-    <AdminScreenPage
-      backHref={`${resolvedRouteBase}/consent-responses`}
-      scroll
-      title="Consent Response"
-    >
+    <AdminScreenPage backHref={backHref} scroll title="Consent Response">
       <Box gap={4} padding={4}>
         <Box alignItems="center" direction="row" justifyContent="end">
           <Box direction="row" gap={2}>

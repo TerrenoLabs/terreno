@@ -2,7 +2,7 @@ import {describe, expect, it} from "bun:test";
 
 import type {GptHistory} from "@/types/gptHistory";
 
-import {isReplyLive, mapHistoryToChat, mapViewToChat} from "./gptHistoryChat";
+import {isReplyLive, leftChatSendFailure, mapHistoryToChat, mapViewToChat} from "./gptHistoryChat";
 
 const historyWith = (prompts: GptHistory["prompts"]): GptHistory =>
   ({
@@ -269,5 +269,17 @@ describe("isReplyLive", () => {
   it("marks the reply live while a turn runs", () => {
     expect(isReplyLive({isStreaming: true, view: view("busy")})).toBe(true);
     expect(isReplyLive({isStreaming: false, view: view("busy")})).toBe(false);
+  });
+});
+
+describe("leftChatSendFailure", () => {
+  it("quotes the prompt that did not reach the chat the user left", () => {
+    expect(leftChatSendFailure("  plan a trip ")).toBe(
+      'Your message "plan a trip" did not reach the chat you sent it in. Open that chat and send it again.'
+    );
+  });
+
+  it("shortens a long prompt", () => {
+    expect(leftChatSendFailure("x".repeat(80))).toContain(`"${"x".repeat(60)}…"`);
   });
 });

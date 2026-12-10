@@ -52,7 +52,13 @@ import {
   createAskFileUploader,
   errorDetailFromBody,
 } from "@/lib/gptAsks";
-import {historyIdOf, isReplyLive, mapHistoryToChat, mapViewToChat} from "@/lib/gptHistoryChat";
+import {
+  historyIdOf,
+  isReplyLive,
+  leftChatSendFailure,
+  mapHistoryToChat,
+  mapViewToChat,
+} from "@/lib/gptHistoryChat";
 import {selectGptMascotIndex} from "@/lib/gptMascot";
 import {createPhotoImageResolver} from "@/lib/photoLibraryImages";
 import {
@@ -202,6 +208,8 @@ const AiScreen: React.FC = () => {
   const [attachments, setAttachments] = useState<SelectedFile[]>([]);
   // Why the last prompt in the open chat did not go out (an attachment that could not be read).
   const [sendError, setSendError] = useState<string | undefined>(undefined);
+  // A prompt that failed to reach a chat the user had already left; shown until dismissed.
+  const [leftChatError, setLeftChatError] = useState<string | undefined>(undefined);
   // Chats deleted on this screen; a prompt still preparing for one of them is dropped.
   const deletedHistoryIdsRef = useRef<Set<string>>(new Set());
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_VALUE);
@@ -758,6 +766,7 @@ const AiScreen: React.FC = () => {
             });
           } catch (error) {
             console.warn("Could not send the prompt to the chat it was typed in:", error);
+            setLeftChatError(leftChatSendFailure(prompt));
           }
           return;
         }
@@ -770,7 +779,16 @@ const AiScreen: React.FC = () => {
         });
         // The conversation sends requests in order, so the next prompt may follow at once.
         markHandedOff();
-        await sending;
+        try {
+          await sending;
+        } catch (error) {
+          // The hook shows a failure in the chat that is open; one in a chat the user left
+          // shows here, since that chat's transcript is no longer on screen.
+          if (chatSessionRef.current !== chatSession) {
+            setLeftChatError(leftChatSendFailure(prompt));
+          }
+          throw error;
+        }
       } finally {
         markHandedOff();
       }
@@ -812,11 +830,17 @@ const AiScreen: React.FC = () => {
       setNotices([]);
       lastActionRef.current = {kind: "answer", toolCallId};
       turnRef.current += 1;
+      const chatSession = chatSessionRef.current;
       try {
         await answerConversationAsk({...response, toolCallId});
       } catch (error) {
         // An answer delivered after its chat was left can fail there; the open chat shows it.
         console.error("Error answering the question:", error);
+        if (chatSessionRef.current !== chatSession) {
+          setLeftChatError(
+            "Your answer did not reach the chat you gave it in. Open that chat and answer again."
+          );
+        }
       }
     },
     [answerConversationAsk]
@@ -898,6 +922,21 @@ const AiScreen: React.FC = () => {
           variant="muted"
         />
       </Box>
+      {leftChatError ? (
+        <Box alignItems="center" direction="row" gap={2} paddingX={3} paddingY={1}>
+          <Box flex="grow">
+            <Text color="error" testID="ai-left-chat-send-error">
+              {leftChatError}
+            </Text>
+          </Box>
+          <Button
+            onClick={() => setLeftChatError(undefined)}
+            testID="ai-left-chat-send-error-dismiss"
+            text="Dismiss"
+            variant="muted"
+          />
+        </Box>
+      ) : null}
       {sendError ? (
         <Box paddingX={3} paddingY={1}>
           <Text color="error" testID="ai-send-error">

@@ -111,3 +111,19 @@ export const isReplyLive = ({
   isStreaming: boolean;
   view: Pick<GptConversationView, "status"> | undefined;
 }): boolean => isStreaming && view?.status === "busy";
+
+/** The longest part of a prompt quoted in a failure notice. */
+const QUOTED_PROMPT_LENGTH = 60;
+
+/**
+ * What the screen says when a prompt never reached a chat the user had already left, so they
+ * know which message to send again there.
+ */
+export const leftChatSendFailure = (prompt: string): string => {
+  const trimmed = prompt.trim();
+  const quoted =
+    trimmed.length > QUOTED_PROMPT_LENGTH
+      ? `${trimmed.slice(0, QUOTED_PROMPT_LENGTH).trimEnd()}…`
+      : trimmed;
+  return `Your message "${quoted}" did not reach the chat you sent it in. Open that chat and send it again.`;
+};

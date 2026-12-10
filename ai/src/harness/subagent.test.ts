@@ -660,6 +660,27 @@ describe("rt.runAgent (subagents)", () => {
     expect(second.outcome?.error).toContain("expected number, received string");
   });
 
+  it("keeps a sensitive subagent's answer out of its schema diagnostics", async () => {
+    const MARKER = "PHI-SUBAGENT-8812";
+    const agent = summarizerWith();
+    const notJson = parentTask({agent, name: "test.notJson", output: SummarySchema});
+    const wrongType = parentTask({agent, name: "test.wrongType", output: SummarySchema});
+    const {model} = scriptedModel([
+      {text: `The patient is ${MARKER}.`},
+      {text: `{"summary": "stable", "risk": "${MARKER}"}`},
+    ]);
+    const {harness} = await openProcess({model, registry: [agent, notJson, wrongType]});
+
+    for (const definition of [notJson, wrongType]) {
+      const created = await harness.createTask(definition, {}, {trace: {sensitive: true}});
+      const done = await harness.waitForTask(created._id, {timeout: {seconds: 10}});
+
+      expect(done.status).toBe("failed");
+      expect(done.outcome?.error).toContain("[sensitive] The model call failed");
+      expect(done.outcome?.error).not.toContain(MARKER);
+    }
+  });
+
   it("gives two runAgent calls in one phase distinct child conversations", async () => {
     const agent = summarizerWith();
     const parent = parentTask({agent, inputs: ["first chart", "second chart"]});

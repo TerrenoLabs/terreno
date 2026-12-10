@@ -1458,6 +1458,31 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     return redactCredential(value, apiKey);
   };
 
+  /**
+   * What a turn stores for an answer that failed its structured output (the SDK's schema check, a
+   * JSON parse, or the agent's own schema): these diagnostics quote the model's answer, so a
+   * sensitive conversation (D35) gets the fixed placeholder, logged under an opaque ref, as a
+   * failed model call does; any other gets the diagnostic with the turn's key redacted.
+   */
+  const structuredOutputFailure = async ({
+    conversationId,
+    diagnostic,
+    turnTaskId,
+  }: {
+    conversationId: string;
+    diagnostic: string;
+    turnTaskId: string;
+  }): Promise<string> => {
+    if (await isSensitiveModelCall({conversationId, models, taskId: turnTaskId})) {
+      return redactModelFailure({
+        cause: undefined,
+        context: {turnTaskId},
+        label: "structured output",
+      }).error;
+    }
+    return redactTurnKey({conversationId, turnTaskId, value: diagnostic});
+  };
+
   /** A phase whose thrown error leaves with the turn's key redacted. */
   const redactingErrors =
     <Input extends {conversationId: string}, State, Result>(
@@ -2149,7 +2174,19 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       ? {error: result.invalidOutput, output: result.output}
       : parseStructuredOutput(agent, text);
     if (structured.error) {
-      await commit({terminal: {error: structured.error, status: "failed"}}, finalWrites);
+      await commit(
+        {
+          terminal: {
+            error: await structuredOutputFailure({
+              conversationId,
+              diagnostic: structured.error,
+              turnTaskId: rt.taskId,
+            }),
+            status: "failed",
+          },
+        },
+        finalWrites
+      );
       return;
     }
     if (hasFinalizers()) {

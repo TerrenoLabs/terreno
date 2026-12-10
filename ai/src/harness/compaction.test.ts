@@ -919,6 +919,33 @@ describe("terreno.conversation.compact", () => {
       expect(JSON.stringify(attempts)).not.toContain(MARKER);
     });
 
+    it("redacts a fork's failed summarizer when the text it inherits came from a sensitive turn", async () => {
+      const summarizer = mockModel({
+        modelId: SUMMARIZER.modelId,
+        step: ({call}) => {
+          throw httpError(400, `Rejected input: ${promptText(call)}`);
+        },
+      });
+      const {conversation, harness} = await setup({agent: compactingAgent(), summarizer});
+      const turn = await conversation.submit({
+        content: `Patient note ${MARKER}`,
+        requestId: "sensitive-1",
+        trace: {sensitive: true},
+      });
+      expect((await harness.waitForTask(turn._id, {timeout: {seconds: 15}})).status).toBe(
+        "completed"
+      );
+      const parent = await conversation.messages();
+      const child = await conversation.fork({atSeq: parent.at(-1)?.seq ?? 1});
+
+      const task = await child.compact({});
+      const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+
+      expect(done.status).toBe("failed");
+      expect(done.outcome?.error).toBe("[sensitive] The model call failed");
+      expect(JSON.stringify(done.outcome)).not.toContain(MARKER);
+    });
+
     it("stores the placeholder when a backend summarizer throws", async () => {
       const agent = defineAgent({
         context: {

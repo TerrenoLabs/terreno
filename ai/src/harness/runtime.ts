@@ -64,6 +64,7 @@ import {
   toTaskView,
 } from "./ownership";
 import {nextRetryAt, resolveRetryPolicy} from "./retryBackoff";
+import {isSensitiveModelCall} from "./sensitivity";
 import {
   serializeOutputSchema,
   startSubagentTurn,
@@ -704,6 +705,11 @@ const runPhase = async ({
     return subagentResult({
       agent,
       conversationId,
+      // Read only when there is an answer to check against a schema.
+      isSensitive:
+        schema !== undefined &&
+        outcome?.status === "completed" &&
+        (await isSensitiveModelCall({conversationId, models, taskId: String(turnTask._id)})),
       outcome: outcome as HarnessChildOutcome,
       schema,
     });

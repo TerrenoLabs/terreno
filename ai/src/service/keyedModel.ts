@@ -23,41 +23,65 @@ const redactValue = ({
     return value;
   }
   seen.add(value);
-  // A field that cannot be written (a frozen object, a getter) is left as it is.
-  const write = (key: string | number, next: unknown): void => {
-    try {
-      (value as Record<string | number, unknown>)[key] = next;
-    } catch {
-      // Not writable.
-    }
-  };
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => {
-      write(index, redactValue({depth: depth + 1, secret, seen, value: item}));
-    });
-    return value;
-  }
-  const keys = new Set<string>(Object.getOwnPropertyNames(value));
-  if (value instanceof Error) {
+  const isError = value instanceof Error;
+  const record = value as Record<PropertyKey, unknown>;
+  // Symbol keys too: AI SDK errors are recognized by symbol markers a copy must keep.
+  const keys = new Set<PropertyKey>(
+    Array.isArray(value) ? value.map((_item, index) => String(index)) : Reflect.ownKeys(value)
+  );
+  if (isError) {
     // `stack` captured the message when the error was built, so both need redacting.
     keys.add("message");
     keys.add("stack");
     keys.add("cause");
   }
+  const changes = new Map<PropertyKey, unknown>();
   for (const key of keys) {
-    const current = (value as Record<string, unknown>)[key];
+    const current = record[key];
     const next = redactValue({depth: depth + 1, secret, seen, value: current});
     if (next !== current) {
-      write(key, next);
+      changes.set(key, next);
     }
   }
-  return value;
+  let isImmutable = false;
+  for (const [key, next] of changes) {
+    try {
+      record[key] = next;
+    } catch {
+      // A frozen object in strict mode, or a getter with no setter.
+    }
+    // A frozen object or a getter ignores the write, or throws, and keeps the secret.
+    isImmutable ||= record[key] !== next;
+  }
+  if (!isImmutable) {
+    return value;
+  }
+  // The original cannot be cleaned, so a new value with the redacted fields stands in for it,
+  // with the original's prototype (an error stays an instance of its class).
+  const copy = (Array.isArray(value) ? [] : Object.create(Object.getPrototypeOf(value))) as Record<
+    PropertyKey,
+    unknown
+  >;
+  for (const key of keys) {
+    if (!changes.has(key) && !Object.hasOwn(value, key)) {
+      continue;
+    }
+    Object.defineProperty(copy, key, {
+      configurable: true,
+      enumerable: Object.getOwnPropertyDescriptor(value, key)?.enumerable ?? false,
+      value: changes.has(key) ? changes.get(key) : record[key],
+      writable: true,
+    });
+  }
+  return copy;
 };
 
 /**
- * Removes every per-request credential in `secrets` from `value` in place: an error's message,
- * stack, cause and every string field it carries (a provider error's url, request body, response
- * body and headers), or a plain string. Use it on every error path of a request that holds a
+ * Removes every per-request credential in `secrets` from `value`: an error's message, stack,
+ * cause and every string field it carries (a provider error's url, request body, response body
+ * and headers), or a plain string. A value that can be written is cleaned in place; one that
+ * cannot (a frozen error, a getter) is replaced by a new, redacted value with its prototype, so
+ * callers must use the value this returns. Use it on every error path of a request that holds a
  * caller's key, before the error is logged, stored, traced or returned.
  */
 export const redactCredential = <T>(

@@ -51,13 +51,33 @@ describe("redactCredential", () => {
     cyclic.self = cyclic;
     const value = {cyclic, frozen: Object.freeze({text: KEY}), list: [KEY, {nested: KEY}]};
 
-    redactCredential(value, KEY);
+    const cleaned = redactCredential(value, KEY);
 
     expect(value.list[0]).not.toContain(KEY);
     expect(JSON.stringify((value.list[1] as {nested: string}).nested)).not.toContain(KEY);
     expect(cyclic.text).not.toContain(KEY);
-    // A frozen object cannot be changed; it is left as it is.
-    expect(value.frozen.text).toBe(KEY);
+    // A frozen object cannot be cleaned, so a clean copy replaces it.
+    expect(cleaned.frozen.text).not.toContain(KEY);
+  });
+
+  it("returns a clean copy of an immutable error", () => {
+    const frozen = Object.freeze(new Error(`bad key ${KEY}`, {cause: `inner ${KEY}`}));
+    const cleaned = redactCredential(frozen, KEY);
+
+    expect(cleaned).not.toBe(frozen);
+    expect(cleaned).toBeInstanceOf(Error);
+    expect(cleaned.message).not.toContain(KEY);
+    expect(String(cleaned.stack)).not.toContain(KEY);
+    expect(String((cleaned as {cause?: unknown}).cause)).not.toContain(KEY);
+  });
+
+  it("keeps a frozen provider error's type in the clean copy", () => {
+    const frozen = Object.freeze(providerError());
+    const cleaned = redactCredential(frozen, KEY);
+
+    expect(cleaned).not.toBe(frozen);
+    expect(APICallError.isInstance(cleaned)).toBe(true);
+    expect(JSON.stringify({...cleaned, message: cleaned.message})).not.toContain(KEY);
   });
 });
 

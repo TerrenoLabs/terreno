@@ -25,6 +25,7 @@ import {conversationAgentSnapshot} from "./conversation";
 import {HarnessDefinitionError} from "./definitionError";
 import {errorMessage} from "./errors";
 import {insertMessages} from "./events";
+import {redactModelFailure} from "./modelCall";
 
 /** A subagent run by `rt.runAgent` did not produce a usable answer. */
 export class HarnessSubagentError extends Error {
@@ -198,11 +199,14 @@ export const startSubagentTurn = async ({
 export const subagentResult = <Result>({
   agent,
   conversationId,
+  isSensitive = false,
   outcome,
   schema,
 }: {
   agent: HarnessAgentDefinition;
   conversationId: string;
+  /** Whether the subagent's conversation is sensitive (D35): a schema diagnostic quotes its answer. */
+  isSensitive?: boolean;
   outcome: HarnessChildOutcome;
   schema?: z.ZodType<Result>;
 }): Result => {
@@ -226,9 +230,14 @@ export const subagentResult = <Result>({
   }
   const parsed = schema.safeParse(result.output);
   if (!parsed.success) {
-    throw fail(
-      `Subagent "${agent.name}" output does not match its schema: ${parsed.error.message}`
-    );
+    const diagnostic = isSensitive
+      ? redactModelFailure({
+          cause: undefined,
+          context: {conversationId},
+          label: "subagent output",
+        }).error
+      : parsed.error.message;
+    throw fail(`Subagent "${agent.name}" output does not match its schema: ${diagnostic}`);
   }
   return parsed.data;
 };

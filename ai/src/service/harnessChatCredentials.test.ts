@@ -587,6 +587,35 @@ describe("per-request API keys on the durable engine", () => {
     }
   });
 
+  it("keeps the key out of logs and the JSON error when the factory throws a frozen error", async () => {
+    const model = createScriptedModel({steps: [textStep("Hi.")]});
+    const process = await openProcess({model, ownerId: "keys-redact-frozen"});
+    const agent = await authAsUser(
+      buildApp({
+        createModelFn: (apiKey) => {
+          const error = new Error(`Factory rejected key ${apiKey}`, {cause: `inner ${apiKey}`});
+          Object.assign(error, {responseBody: `{"key":"${apiKey}"}`});
+          throw Object.freeze(error);
+        },
+        harness: process.harness,
+        model,
+      }),
+      "notAdmin"
+    );
+    const logs = spyLogs();
+    try {
+      const res = await agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "hi"});
+
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(res.body)).toContain("Factory rejected key");
+      expect(JSON.stringify(res.body)).not.toContain(KEY_ONE);
+      expect(logs.text()).toContain("Factory rejected key");
+      expect(logs.text()).not.toContain(KEY_ONE);
+    } finally {
+      logs.restore();
+    }
+  });
+
   it("keeps the key out of logs and request records when a follow-up call fails", async () => {
     const model = createScriptedModel({steps: [textStep("not: [a valid document")]});
     const failing = createScriptedModel({steps: []});

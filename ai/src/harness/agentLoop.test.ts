@@ -467,6 +467,39 @@ describe("Agent turns", () => {
     expect(toolSpans.map(({status}) => status)).toEqual(["error", "error", "error"]);
   });
 
+  it("stores a placeholder, not the answer, when a sensitive conversation's output fails its schema", async () => {
+    const MARKER = "PHI-OUTPUT-5521";
+    const primary = scriptedModel("primary-model", [
+      {text: `{"summary": "${MARKER}", "risk": 2,`},
+      {text: `{"summary": "ok", "risk": "${MARKER}"}`},
+    ]);
+    const agent = agentWith({
+      name: "test.structured-sensitive",
+      output: z.object({risk: z.enum(["low", "high"]), summary: z.string()}),
+      tools: [],
+    });
+    const harness = await openHarness({
+      models: {"primary-model": primary.model},
+      registry: [agent],
+    });
+    const conversation = await harness.createConversation({agent});
+    // Not JSON, then JSON the agent's schema rejects: both diagnostics quote the answer.
+    for (const requestId of ["r1", "r2"]) {
+      const done = await harness.waitForTask(
+        (
+          await conversation.submit({
+            content: "Summarize",
+            requestId,
+            ...(requestId === "r1" ? {trace: {sensitive: true}} : {}),
+          })
+        )._id,
+        {timeout: {seconds: 10}}
+      );
+      expect(done.status).toBe("failed");
+      expect(done.outcome?.error).toBe("[sensitive] The model call failed");
+    }
+  });
+
   it("parses structured output when the agent declares an output schema", async () => {
     const primary = scriptedModel("primary-model", [
       {text: '```json\n{"summary": "stable", "risk": 2}\n```'},

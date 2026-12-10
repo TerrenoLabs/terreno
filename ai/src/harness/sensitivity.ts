@@ -1,11 +1,12 @@
 import type mongoose from "mongoose";
 
 import type {HarnessModels} from "./commit";
+import {loadConversationChain} from "./history";
 
 type Id = mongoose.Types.ObjectId | string;
 
 /** The models a sensitivity check reads. */
-type SensitivityModels = Pick<HarnessModels, "message" | "task" | "trace">;
+type SensitivityModels = Pick<HarnessModels, "conversation" | "message" | "task" | "trace">;
 
 /** Whether any of these tasks writes under a trace marked sensitive. */
 const isAnyTraceSensitive = async (models: SensitivityModels, taskIds: Id[]): Promise<boolean> => {
@@ -25,26 +26,36 @@ const isSensitiveTask = async (models: SensitivityModels, taskId: string): Promi
   isAnyTraceSensitive(models, [taskId]);
 
 /**
- * Whether a conversation holds sensitive content: some turn that wrote one of its messages ran
- * under a sensitive trace. A compaction sends those messages (or a summary of them) to its
- * summarizer, so it is sensitive whatever its own trace says.
+ * Whether a conversation holds sensitive content: some turn that wrote one of its messages, or one
+ * of the messages a fork inherits from its ancestors (each up to its fork seq), ran under a
+ * sensitive trace. Every model call on the conversation sends those messages (or a summary of
+ * them), so it is sensitive whatever its own trace says.
  */
 const isSensitiveConversation = async (
   models: SensitivityModels,
   conversationId: Id
-): Promise<boolean> =>
-  isAnyTraceSensitive(
-    models,
-    ((await models.message.distinct("turnTaskId", {conversationId})) as unknown[]).filter(
-      (taskId): taskId is Id => Boolean(taskId)
-    )
-  );
+): Promise<boolean> => {
+  const chain = await loadConversationChain({
+    conversationId: String(conversationId),
+    conversationModel: models.conversation,
+  });
+  const turnTaskIds: Id[] = [];
+  for (const link of chain) {
+    const found = (await models.message.distinct("turnTaskId", {
+      conversationId: link.conversationId,
+      ...(link.maxSeq === undefined ? {} : {seq: {$lte: link.maxSeq}}),
+    })) as unknown[];
+    turnTaskIds.push(...found.filter((taskId): taskId is Id => Boolean(taskId)));
+  }
+  return isAnyTraceSensitive(models, turnTaskIds);
+};
 
 /**
  * Whether a model call keeps no provider text when it fails (D35): sensitivity is the
  * conversation's, not the turn's. The call is sensitive when its own task's trace is, or when any
- * turn that wrote the conversation ran under a sensitive trace, since every call on it (turn
- * request and fallback, block repair, title, compaction) sends or summarizes that turn's text.
+ * turn that wrote the conversation, or wrote the messages a fork inherits from its ancestors, ran
+ * under a sensitive trace, since every call on it (turn request and fallback, block repair, title,
+ * compaction) sends or summarizes that turn's text (D41).
  */
 export const isSensitiveModelCall = async ({
   conversationId,

@@ -668,6 +668,7 @@ const turnTracePolicyOf = async ({
   const isSensitive = await isSensitiveModelCall({
     conversationId,
     models: {
+      conversation: registerHarnessConversation(),
       message: registerHarnessMessage(),
       task: registerHarnessTask(),
       trace: registerObsTrace(),

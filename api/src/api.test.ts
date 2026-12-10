@@ -932,7 +932,7 @@ describe("@terreno/api", () => {
           },
           preUpdate: (body, req) => {
             (req as unknown as {marker?: string}).marker = "from-preUpdate";
-            return body;
+            return body as Food;
           },
         })
       );

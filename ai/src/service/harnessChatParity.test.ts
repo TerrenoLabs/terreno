@@ -21,6 +21,7 @@ import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
+import {GptRequestClaim} from "../models/gptRequestClaim";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
@@ -1148,6 +1149,50 @@ describe("/gpt/prompt per-request API key on the harness engine", () => {
     setSystemTime();
     resetObservabilityApp();
     await Promise.all(processes.splice(0).map(({harness}) => harness.stop()));
+  });
+
+  describe("an answer for a history that does not exist", () => {
+    const answerBody = (): Record<string, unknown> => ({
+      askResponse: {action: "accept", content: {confirmed: true}, toolCallId: "call_missing"},
+      historyId: new mongoose.Types.ObjectId().toHexString(),
+    });
+    const expectNothingWritten = async (): Promise<void> => {
+      expect(await GptHistory.countDocuments({})).toBe(0);
+      expect(await ConversationModel.countDocuments({})).toBe(0);
+      expect(await GptRequestClaim.countDocuments({})).toBe(0);
+    };
+
+    beforeEach(async () => {
+      await GptRequestClaim.deleteMany({});
+    });
+
+    it("is a 404 that writes nothing without a model factory", async () => {
+      const model = createScriptedModel({steps: [textStep("unused")]});
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildHarnessApp({asks: true, harness, model}), "notAdmin");
+
+      expect((await post(agent, answerBody())).status).toBe(404);
+      expect((await post(agent, answerBody(), {"x-request-id": "answer-1"})).status).toBe(404);
+      await expectNothingWritten();
+      expect(model.doStream).not.toHaveBeenCalled();
+    });
+
+    it("is a 404 that writes nothing with a model factory, with or without a key", async () => {
+      const model = createScriptedModel({steps: [textStep("unused")]});
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(
+        keyOnlyApp({createModelFn: modelFactory(model), harness, model}),
+        "notAdmin"
+      );
+
+      expect((await post(agent, answerBody())).status).toBe(404);
+      expect((await post(agent, answerBody(), {"x-ai-api-key": API_KEY})).status).toBe(404);
+      expect(
+        (await post(agent, answerBody(), {"x-ai-api-key": API_KEY, "x-request-id": "answer-2"}))
+          .status
+      ).toBe(404);
+      await expectNothingWritten();
+    });
   });
 
   it("hands the header key to the model factory and answers", async () => {

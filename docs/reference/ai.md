@@ -246,7 +246,7 @@ Assistant replies from `/gpt/prompt` carry `streamId` and `status`: `streaming` 
 
 #### GptHistory ids
 
-`GptHistory` keeps Mongoose's default ObjectId `_id`, so 57.x histories need no migration. The server makes the id for histories created by `/gpt/prompt` and REST. A syncdb client that creates histories through `useMutate("gpt/histories")` must mint ObjectIds: pass `idFormats: {"gpt/histories": "objectId"}` to `createSyncDb` (see [syncdb client-minted ObjectIds](syncdb.md#client-minted-objectids)). A non-hex id is rejected with an `invalid_id` validation nack. History ids reach clients as 24-character hex strings; `/gpt/prompt` and `/gpt/actions` answer 400 `historyId is not valid` for anything else. `/gpt/prompt` accepts an unknown well-formed id as a new chat (see its `historyId` field).
+`GptHistory` keeps Mongoose's default ObjectId `_id`, so 57.x histories need no migration. The server makes the id for histories created by `/gpt/prompt` and REST. A syncdb client that creates histories through `useMutate("gpt/histories")` must mint ObjectIds: pass `idFormats: {"gpt/histories": "objectId"}` to `createSyncDb` (see [syncdb client-minted ObjectIds](syncdb.md#client-minted-objectids)). A non-hex id is rejected with an `invalid_id` validation nack. History ids reach clients as 24-character hex strings; `/gpt/prompt` and `/gpt/actions` answer 400 `historyId is not valid` for anything else. `/gpt/prompt` accepts an unknown well-formed id as a new chat (see its `historyId` field) only for a `prompt`: an `askResponse` for an unknown id is a 404 on both engines, and the durable engine writes no claim, key or conversation for it, with or without `createModelFn`.
 
 ### FileAttachment
 

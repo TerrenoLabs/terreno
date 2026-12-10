@@ -239,7 +239,7 @@ const resolveChat = async ({
   }
   const loaded = body.historyId
     ? await loadHistory({
-        createIfMissing: true,
+        createIfMissing: body.askResponse === undefined,
         historyId: body.historyId,
         projectId: body.projectId,
         userId,
@@ -1305,6 +1305,16 @@ const runClaimedChatTurn = async ({
   const settings = parseTurnSettings({body, req});
   const {answer, prompt} = assertSupportedBody({body, options});
   const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+  // Only a prompt may start a chat under an id the client minted. An answer names a chat that
+  // must exist already, so an unknown id is a 404 before any claim, key or conversation is written.
+  if (answer !== undefined && body.historyId !== undefined) {
+    await loadHistory({
+      createIfMissing: false,
+      historyId: body.historyId,
+      projectId: undefined,
+      userId,
+    });
+  }
   const apiKey = req.header("x-ai-api-key") || undefined;
   const held = apiKey
     ? {hasConversation: false}

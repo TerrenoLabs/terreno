@@ -340,7 +340,8 @@ export const sendReplyToExpress = async (
       } catch (error) {
         // Headers are out, so a failure can only be reported as a last frame.
         logger.error("Stream reply failed", {
-          error: isAPIError(error) ? error.title : "iterator error",
+          // The log keeps the real message for debugging; only the client frame is generic.
+          error: error instanceof Error ? error.message : String(error),
         });
         if (!isClosed && value.format !== "sse-raw") {
           try {

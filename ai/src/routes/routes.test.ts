@@ -2262,7 +2262,9 @@ describe("AI Routes", () => {
         .parse(sseCollect);
 
       assert.equal(res.status, 200);
-      assert.include((res as SseResponse).body, "error event write failed");
+      // The client gets a generic error frame; the internal message stays in the server log.
+      assert.include((res as SseResponse).body, '"error":"Stream failed"');
+      assert.notInclude((res as SseResponse).body, "error event write failed");
     });
 
     it("catches errors thrown mid-stream iteration and sends SSE error", async () => {

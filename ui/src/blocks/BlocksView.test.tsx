@@ -808,6 +808,36 @@ blocks:
     expect(view.getAllByText(/SVG_UNSAFE|outside reference/).length).toBeGreaterThan(0);
   });
 
+  it("draws an svg block that holds a PNG data-URL image, with no error placeholder", () => {
+    const block: Record<string, string> = {};
+    block.type = "svg";
+    block.alt = "A framed photo";
+    block.svg =
+      '<svg viewBox="0 0 10 10"><image href="data:image/png;base64,iVBORw0KGgo=" width="10" height="10"/></svg>';
+    const fields: Record<string, unknown> = {};
+    fields.v = 1;
+    fields.blocks = [block];
+
+    const view = renderWithTheme(<BlocksView document={untypedDocument(fields)} />);
+    expect(view.getByTestId("blocks-0-drawing").props.xml).toBe(block.svg);
+    expect(view.queryByText(/outside reference|not drawing/)).toBeNull();
+  });
+
+  it("never draws an svg block whose image loads from the network", () => {
+    const block: Record<string, string> = {};
+    block.type = "svg";
+    block.alt = "A remote photo";
+    block.svg =
+      '<svg viewBox="0 0 10 10"><image href="https://example.com/a.png" width="10" height="10"/></svg>';
+    const fields: Record<string, unknown> = {};
+    fields.v = 1;
+    fields.blocks = [block];
+
+    const view = renderWithTheme(<BlocksView document={untypedDocument(fields)} />);
+    expect(view.queryByTestId("blocks-0-drawing")).toBeNull();
+    expect(view.getAllByText(/outside reference/).length).toBeGreaterThan(0);
+  });
+
   it("keeps html as a placeholder until the host allows it and the reply finishes", () => {
     const block: Record<string, string> = {};
     block.type = "html";

@@ -58,3 +58,26 @@ describe("SvgFrame", () => {
     });
   });
 });
+
+describe("SvgFrame with a PNG data-URL image", () => {
+  const svg =
+    '<svg viewBox="0 0 10 10"><image href="data:image/png;base64,iVBORw0KGgo=" width="10" height="10"/></svg>';
+
+  it("keeps the image element in the data URL on web", () => {
+    withPlatform("web", () => {
+      const view = renderWithTheme(<SvgFrame alt="Photo" svg={svg} testID="photo" />);
+      const img = view.UNSAFE_getByType("img" as never);
+      const decoded = decodeURIComponent(
+        img.props.src.replace("data:image/svg+xml;charset=utf-8,", "")
+      );
+      expect(decoded).toContain('<image href="data:image/png;base64,iVBORw0KGgo="');
+    });
+  });
+
+  it("passes the image markup to SvgXml unchanged on native", () => {
+    withPlatform("ios", () => {
+      const view = renderWithTheme(<SvgFrame alt="Photo" svg={svg} testID="photo" />);
+      expect(view.getByTestId("photo-drawing").props.xml).toBe(svg);
+    });
+  });
+});

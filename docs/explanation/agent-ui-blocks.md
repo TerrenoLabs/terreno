@@ -36,6 +36,19 @@ The same pure functions run wherever a document is checked. `parseBlocks` and
 `validateBlocks` live in `@terreno/blocks`, which has no React and no Express. The renderer,
 the chat route, and the `terreno-blocks` CLI all call them; none grows a second grammar.
 
+## Why an svg block embeds pictures only as raster data
+
+An `svg` block may hold an `<image>`, so a template can frame a photo or a character portrait.
+Its `href` must be a base64 PNG, JPEG, or WebP data URL, inside the same 100,000-byte limit as
+the rest of the markup. Every other `href` is refused:
+
+- **No network fetch.** An `https` or relative `href` would make the drawing load something the
+  validator never saw, track the reader, and break offline. The picture travels inside the block.
+- **No nested SVG.** A `data:image/svg+xml` URL is a second document that the drawing allowlist
+  never checked, so it could carry the script or outside references the allowlist removes.
+- **Raster only.** PNG, JPEG, and WebP pixels cannot run code or point anywhere, so on web
+  (an `<img>` data URL) and on native (`SvgXml`) they draw and do nothing else.
+
 ## Why interactive blocks call the server
 
 A stepper that rescales a shopping list, or a checklist that remembers ticks, needs logic.

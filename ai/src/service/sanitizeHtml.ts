@@ -43,10 +43,13 @@ allowedAttributes.a = (allowedAttributes.a ?? []).filter((attribute) => attribut
 allowedAttributes.img = ["alt", "height", "src", "width"];
 
 /** Drops attribute values that point outside the drawing: `href` not `#id`, `url()` not `url(#id)`. */
-const safeSvgAttributes = (attribs: Record<string, string>): Record<string, string> => {
+const safeSvgAttributes = (
+  tagName: string,
+  attribs: Record<string, string>
+): Record<string, string> => {
   const next: Record<string, string> = {};
   for (const [name, value] of Object.entries(attribs)) {
-    if (isSafeSvgAttributeValue(name, value)) {
+    if (isSafeSvgAttributeValue(name, value, tagName)) {
       next[name] = value;
     }
   }
@@ -58,7 +61,7 @@ const svgTransforms = (names: readonly string[]): Record<string, SvgTransform> =
     names.map((name) => [
       name,
       (tagName: string, attribs: Record<string, string>) => ({
-        attribs: safeSvgAttributes(attribs),
+        attribs: safeSvgAttributes(tagName, attribs),
         tagName,
       }),
     ])
@@ -91,7 +94,7 @@ export const sanitizeHtmlFragment = (html: string): string =>
   sanitizeHtml(html, {
     allowedAttributes,
     allowedSchemes: ["data"],
-    allowedSchemesByTag: {img: ["data"]},
+    allowedSchemesByTag: {image: ["data"], img: ["data"]},
     allowedTags: [...allowedTags, ...htmlSvgElements],
     allowProtocolRelative: false,
     disallowedTagsMode: "discard",
@@ -123,6 +126,8 @@ export const sanitizeSvgMarkup = (svg: string): string =>
       SVG_ALLOWED_ELEMENTS.map((name) => [name, [...SVG_ALLOWED_ATTRIBUTES]])
     ),
     allowedSchemes: [],
+    // Raster data URLs only; isSafeSvgAttributeValue refuses every other <image> href.
+    allowedSchemesByTag: {image: ["data"]},
     allowedTags: [...SVG_ALLOWED_ELEMENTS],
     allowProtocolRelative: false,
     disallowedTagsMode: "discard",

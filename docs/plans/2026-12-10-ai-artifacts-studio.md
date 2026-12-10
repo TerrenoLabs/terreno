@@ -362,7 +362,7 @@ components, and its criteria are written in T15.
   - Cases: none (untestable: prose). The repo docs checks (`bun run lint`, docs link check) pass.
   - Test skills: none
 
-- [ ] **T17** — Widen the blocks SVG allow-list for data-URL images
+- [x] **T17** — Widen the blocks SVG allow-list for data-URL images
   - Depends on: none
   - Files: blocks/src/svg.ts, blocks/src/svg.test.ts, ui/src/SvgFrame.tsx, ui/src/SvgFrame.test.tsx, ui/src/blocks/BlocksView.test.tsx, blocks/src/cli.test.ts, docs/reference/blocks.md, docs/explanation/agent-ui-blocks.md
   - Criteria: `svgMarkupIssues` accepts `<image>` whose `href` (or `xlink:href`) is a `data:image/png`, `data:image/jpeg` or `data:image/webp` base64 URL, within the existing SVG size limit. Every other `<image>` href (http(s), `data:image/svg+xml`, `data:text/html`, `javascript:`, relative paths) is still refused. `SvgFrame` draws such an SVG on web and native, and the `svg` block renders it. Docs explain the boundary: raster data only, never nested SVG, never a network fetch.

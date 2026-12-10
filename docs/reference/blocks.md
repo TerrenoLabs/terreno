@@ -62,11 +62,16 @@ a browser frame. The prompt offers it only with `blocksPromptSection({svg: true}
 - Over 100,000 bytes (`BLOCK_LIMITS.svgMaxBytes`) is `SVG_TOO_LARGE`.
 - Markup that does not start with `<svg` and end with `</svg>` is `SVG_INVALID`.
 - Each of these is one `SVG_UNSAFE` error, with a `fix` naming the element or attribute:
-  - an element outside `SVG_ALLOWED_ELEMENTS` (shapes, text, gradients, `defs`, `use`, `symbol`, `marker`, `mask`, `pattern`, `clipPath`);
+  - an element outside `SVG_ALLOWED_ELEMENTS` (shapes, text, gradients, `defs`, `use`, `symbol`, `marker`, `mask`, `pattern`, `clipPath`, `image`);
   - an attribute outside `SVG_ALLOWED_ATTRIBUTES`, such as `style` or `class`;
   - an element or attribute in the wrong case, such as `lineargradient` or `viewbox` (names are case-sensitive; the `fix` gives the right spelling);
   - an `on…` event handler;
-  - an `href` or `xlink:href` that does not start with `#`;
+  - an `href` or `xlink:href` that does not start with `#`, except on `<image>`;
+  - an `<image>` `href` or `xlink:href` that is not a base64 PNG, JPEG, or WebP data URL
+    (`data:image/png;base64,...`, `image/jpeg`, `image/webp`). An `https` URL, a relative path,
+    `#id`, `javascript:`, a `data:image/svg+xml` URL, or any other data URL is refused, so an svg
+    block never fetches from the network and never nests a second SVG document. The data URL counts
+    toward the 100,000-byte limit;
   - a `url(...)` that is not `url(#id)`;
   - a DOCTYPE, ENTITY, or CDATA section.
 
@@ -461,5 +466,5 @@ heuristics and does not fail `ok`.
 | `STEPPER_ROUNDING` | `nearest`, `up`. `StepperBlock`, `StepperItem`, and `StepperCallback` are type exports. |
 | `SVG_ALLOWED_ELEMENTS`, `SVG_ALLOWED_ATTRIBUTES` | The drawing allowlist the lint and host sanitizers share. `SvgBlock` is a type export |
 | `svgMarkupIssues(svg, path)` | The `SVG_TOO_LARGE`, `SVG_INVALID`, and `SVG_UNSAFE` errors for one svg field |
-| `isSafeSvgAttributeValue(name, value)` | `false` for an `href` or `xlink:href` not starting with `#`, or a `url(...)` that is not `url(#id)` |
+| `isSafeSvgAttributeValue(name, value, element?)` | True when an attribute value passes the svg rules. Pass the owning `element`; on `image`, `href` must be a raster data URL. Without it, `href` must be `#id` |
 | `HTML_HEIGHTS`, `CALLOUT_STATUSES` | Allowed `html` heights and `callout` statuses. `HtmlBlock`, `CalloutBlock`, `ImageBlock`, and `DetailsBlock` are type exports. |

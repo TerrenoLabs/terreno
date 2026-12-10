@@ -54,11 +54,12 @@ const askMarkerOf = ({
 };
 
 /**
- * Whether a reply is (or starts as) a block document: one that parses, or one a client would
- * render as blocks while it is incomplete (it has a `blocks:` line).
+ * Whether a reply is (or starts as) a block document: one that parses, or an incomplete one
+ * whose `blocks:` line opens the list (bare, or a flow list). Prose such as `blocks: three` is
+ * not a draft, so a plain chat's failed reply keeps its text.
  */
 const isBlockDocumentDraft = (text: string): boolean =>
-  parseBlocks(text).ok || /^blocks:/m.test(text);
+  parseBlocks(text).ok || /^blocks:[ \t]*(\[|$)/m.test(text);
 
 /**
  * Answer rows whose block document the projection held back for the chat finalizer, which

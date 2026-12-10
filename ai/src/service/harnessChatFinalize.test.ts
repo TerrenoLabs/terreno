@@ -237,6 +237,22 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     }
   });
 
+  it("keeps the text a plain reply streamed before its request failed, even with a blocks: line", async () => {
+    const PROSE = "Here:\nblocks: three of them\n";
+    const model = createScriptedModel({steps: [textThenFailureStep(PROSE, "provider dropped")]});
+    const harness = await openHarness({model});
+    registerRoutes({harness, model});
+    const {conversationId, historyId} = await createChat(harness);
+    const turnTaskId = await submitUnread({conversationId, harness, prompt: "hi"});
+    await harness.waitForTask(turnTaskId);
+
+    const row = await waitFor(async () => {
+      const history = await GptHistory.findById(historyId).lean();
+      return history?.prompts.find((candidate) => candidate.type === "assistant");
+    }, "the failed reply row");
+    expect(row).toMatchObject({status: "error", text: PROSE});
+  });
+
   it("never writes the draft of a block reply whose request failed to the history", async () => {
     const DRAFT = 'v: 1\nblocks:\n  - type: html\n    html: "<p>Hi</p><script>steal(2)</script>"\n';
     const model = createScriptedModel({steps: [textThenFailureStep(DRAFT, "provider dropped")]});

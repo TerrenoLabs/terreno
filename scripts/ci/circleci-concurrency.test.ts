@@ -22,6 +22,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "org-admin-security",
     "admin-user-security",
     "admin-ai-configuration",
+    "adminConsentPublishNotify",
   ],
   "admin-table": [
     "admin-table-search-filter",

@@ -591,7 +591,7 @@ commands:
               app-todos) specs="todos todo-windows todo-browser" ;;
               app-shell) specs="profile realtime pdf notifications socket-flags" ;;
               app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent ai-image-generation gpt-skills" ;;
-              admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security admin-ai-configuration" ;;
+              admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security admin-ai-configuration adminConsentPublishNotify" ;;
               admin-table) specs="admin-table-search-filter admin-table-bulk-actions admin-custom-screens admin-comms-back harness-approvals harness-intake harness-runs" ;;
               syncdb) specs="syncdb-load-delta syncdb-offline syncdb-conflicts syncdb-storage syncdb-chaos syncdb-cross-tab" ;;
               *) specs="$shard" ;;

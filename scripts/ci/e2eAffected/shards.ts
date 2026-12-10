@@ -120,6 +120,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "org-admin-security",
       "admin-user-security",
       "admin-ai-configuration",
+      "adminConsentPublishNotify",
     ],
   },
   {

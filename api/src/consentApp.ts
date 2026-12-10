@@ -308,7 +308,10 @@ export interface ConsentAppOptions {
    */
   showChanges?: boolean;
   supportedLocales?: string[];
-  /** Called once per audience batch for every new consent version (see `eventId` to dedupe). */
+  /**
+   * Called once per audience batch for every new consent version (see `eventId` to dedupe).
+   * It runs for every version, so check `event.notify` before contacting users.
+   */
   onConsentVersionPublished?: (event: ConsentVersionPublishedEvent) => void | Promise<void>;
   /** Built-in email and push, sent only when the version event has `notify` set. */
   notifications?: ConsentNotificationsOptions;

@@ -30,6 +30,11 @@ shows **What changed since you last agreed**, so you can read only what is new.
 If the box says **The text of this form has not changed.**, only the form's settings were
 updated.
 
+## Updates by email or push
+
+You may get an email or push saying a consent form was updated. It does not name the form.
+Open the app to see what changed.
+
 ## Intended use
 
 The box is a reading aid. The full form below it is what you agree to. If you skipped

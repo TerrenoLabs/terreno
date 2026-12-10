@@ -365,7 +365,7 @@ Snapshot: docs/specs/consent-changes-notify/design/
   - Blast radius: existing editor tests that click Publish need the modal step
   - Test skills: terreno-frontend-tests
 
-- [ ] **T10** — Wire consent notifications into the example backend and document them
+- [x] **T10** — Wire consent notifications into the example backend and document them
   - Depends on: T5, T8, T9
   - Files: docs/regression/consents.md, example-frontend/e2e/adminConsentPublishNotify.spec.ts, example-frontend/e2e/helpers/consentForms.ts, scripts/ci/e2eAffected/shards.ts, .circleci/continue-config.yml, docs/user-guide/consents/review-changes.md, docs/user-guide/README.md, example-backend/src/server.ts, example-backend/src/consentDefinitions.ts, example-backend/src/consentNotifications.ts, example-backend/src/consentNotifications.test.ts, docs/how-to/notify-users-of-consent-changes.md, changelog/unreleased/consent-changes-notify.md
   - Criteria: the example registers `notifications: {sendMail: getCommsService().sendMail, sendPushToUser: getCommsService().sendPushToUser}` (console providers in dev) and an `onConsentVersionPublished` hook that returns early unless `event.notify`, then logs form slug, version, batch index, and user count (no emails). The how-to and the option's TSDoc say: the hook runs for every new version; check `event.notify` before contacting users. E2 passes. G3 updates the user page, and G2 is added to the index. The how-to shows both the hook (with a push-in-your-own-system example) and the built-in path, and states that batches can repeat. A `changelog/unreleased/consent-changes-notify.md` entry passes `bun run check:changelog`.

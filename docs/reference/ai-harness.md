@@ -1944,9 +1944,31 @@ Collection `harnessconversations`. Every field has a schema `description`; `stri
 | `queued` | `[{content, requestId, submittedAt, whenBusy}]` | Submissions waiting on the active turn, oldest first: `whenBusy: "queue"` runs later as its own turn, `"steer"` joins the active turn's next model request. See [send](#send-queue-and-steer). |
 | `userId` | ObjectId | Turns run as this user. |
 | `seq` | Number | Highest message `seq` handed out. Default 0. |
+| `pendingToolCall` | `{toolCallId, toolName, input, kind: client \| approval, turnTaskId, askId?}` | The call the conversation waits on after a turn ended with `finishReason: "client-tool"`. `askId` is the id clients answer by when it differs from `toolCallId` (an approval migrated from a legacy chat). See [Client-side tools](#client-side-tools). |
+| `historyId` | ObjectId (`GptHistory`) | The chat history that projects this conversation (`/gpt` chats only); tools resolve the chat from it on any instance. |
+| `closed` | Boolean | Set when the chat's deletion starts; no turn starts or queues on the conversation after that. |
+| `requiresApiKey` | Boolean | The chat was started with a per-request API key, which lives in one process only: a runner without it fails the turn instead of using server credentials. |
+| `surface` | `full` \| `compact` | Chat surface of the latest turn; the chat's ask tools are built for it on any instance. |
+| `migratedFrom` | ObjectId (`GptHistory`) | The legacy history this conversation was migrated from. Sparse index. |
+| `migratedSeq` | Number | Highest message `seq` the migration wrote; a later message means the harness has run on the conversation. |
 | `created`, `updated`, `deleted` | | Plugins. |
 
 Indexes: `{userId, created}`, `{ownership.id, ownership.kind}`, `{ownership.id, ownerKey}` unique (partial: `ownerKey` set), `{queued.requestId, status}` (partial: a queued submission exists; the queue sweep), `{status, activeTurnTaskId}` (the sweep for conversations busy on a finished turn).
+
+## HarnessAttachmentPiece model
+
+Collection `harnessattachmentpieces`. Every field has a schema `description`; `strict: "throw"`.
+Holds the bytes of a `files` ask answer that nothing can store, in 4 MiB pieces, until the
+answering turn ends (see [Chat on the harness](#chat-on-the-harness)).
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `fileKey` | String | The kept file the piece belongs to. |
+| `index` | Number | The piece's place in the file, from 0. |
+| `data` | Buffer | The piece's bytes. |
+| `expiresAt` | Date | When Mongo removes a piece whose answer never committed (TTL index, `expireAfterSeconds: 0`). |
+
+Indexes: `{fileKey, index}` unique, `{expiresAt}` TTL.
 
 ## HarnessMessage model
 

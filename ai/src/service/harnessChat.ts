@@ -154,7 +154,7 @@ const adoptRegistryAgent = async ({
   );
 };
 
-/** Records the history on a conversation that predates `historyId`, once. */
+/** Throws 404 when the conversation is not the caller's, or does not project this history. */
 const assertConversationBelongsTo = async (params: {
   conversationId: mongoose.Types.ObjectId;
   historyId: mongoose.Types.ObjectId;
@@ -165,6 +165,7 @@ const assertConversationBelongsTo = async (params: {
   }
 };
 
+/** Records the history on a conversation that predates `historyId`, once. */
 export const linkHistory = async ({
   conversationId,
   historyId,

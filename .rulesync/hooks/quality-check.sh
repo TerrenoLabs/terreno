@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
+# Runs before an agent's shell command. Only opening a PR (`gh pr create`, `brewery forge pr create`) is gated: the branch has to pass
+# `bun run prepush` (the checks CI would run for the changed files) before a PR is opened.
+# Every other command passes straight through. Exit 2 blocks the command.
 
 set -uo pipefail
 
-hook_host="${1:-}"
 hook_input="$(cat)"
+pr_create_pattern='\\?"(command|CommandLine)\\?"[[:space:]]*:[[:space:]]*\\?"(([^"\\]|\\.)*(;|&|\||\(|\\n))?[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]"\\]*[[:space:]]+)*(gh|(brewery[[:space:]]+)?forge)[[:space:]]+pr[[:space:]]+create'
+if ! grep -Eq "$pr_create_pattern" <<<"$hook_input"; then
+  exit 0
+fi
+
 repository_root="$(git rev-parse --show-toplevel)"
 cd "$repository_root"
 
@@ -12,23 +19,9 @@ if ! command -v bun >/dev/null 2>&1 && [[ -x "${HOME}/.bun/bin/bun" ]]; then
 fi
 
 if ! command -v bun >/dev/null 2>&1; then
-  echo "Quality checks failed: bun not found on PATH (install: https://bun.sh)" >&2
-  if [[ "$hook_host" == "cursor" ]]; then
-    printf '{"followup_message":"Quality checks failed because bun is not installed or not on PATH. Run bun bootstrap from the repo root, then retry."}\n'
-    exit 0
-  fi
-  printf '{"decision":"block","reason":"Quality checks failed because bun is not installed or not on PATH."}\n'
-  exit 0
+  echo "PR blocked: bun not found on PATH (install: https://bun.sh)" >&2
+  exit 2
 fi
-
-if [[ "$hook_host" != "cursor" ]] && grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true' <<<"$hook_input"; then
-  printf '{}\n'
-  exit 0
-fi
-
-lint_status=0
-typecheck_status=0
-analysis_status=0
 
 list_workspace_dirs() {
   local repo_root="$1"
@@ -65,38 +58,23 @@ workspace_deps_ready() {
   return 0
 }
 
-# Cloud agents may run this hook before workspace install finishes. Typecheck
-# needs linked workspace packages, not only node_modules/typescript: a partial
-# install still fails on unresolved @terreno/* imports (lint=0, typecheck=2).
+# Cloud agents may reach this before workspace install finishes. Typecheck needs linked
+# workspace packages, not only node_modules/typescript.
 deps_root="${QUALITY_CHECK_DEPS_ROOT:-$repository_root}"
 if ! workspace_deps_ready "$repository_root" "$deps_root"; then
   echo "Quality checks: installing workspace dependencies..." >&2
   bun install --frozen-lockfile >&2 || {
-    echo "Quality checks failed: bun install --frozen-lockfile" >&2
-    if [[ "$hook_host" == "cursor" ]]; then
-      printf '{"followup_message":"Quality checks failed because workspace dependencies are not installed. Run bun install --frozen-lockfile from the repo root, then retry."}\n'
-      exit 0
-    fi
-    printf '{"decision":"block","reason":"Quality checks failed because workspace dependencies are not installed."}\n'
-    exit 0
+    echo "PR blocked: bun install --frozen-lockfile failed" >&2
+    exit 2
   }
 fi
 
-bun run lint >&2 || lint_status=$?
-bun run compile >&2 || typecheck_status=$?
-bun run analyze:full >&2 || analysis_status=$?
-
-if ((lint_status == 0 && typecheck_status == 0 && analysis_status == 0)); then
-  printf '{}\n'
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+if bun run prepush >"$log" 2>&1; then
   exit 0
 fi
 
-echo "Quality checks failed: lint=$lint_status typecheck=$typecheck_status analysis=$analysis_status" >&2
-if [[ "$hook_host" == "cursor" ]]; then
-  printf '{"followup_message":"Quality checks failed (lint=%d, typecheck=%d, analysis=%d). Fix the reported errors before stopping."}\n' \
-    "$lint_status" "$typecheck_status" "$analysis_status"
-  exit 0
-fi
-
-printf '{"decision":"block","reason":"Quality checks failed (lint=%d, typecheck=%d, analysis=%d). Fix the reported errors before stopping."}\n' \
-  "$lint_status" "$typecheck_status" "$analysis_status"
+tail -n 150 "$log" >&2
+echo "PR blocked: bun run prepush failed. Fix every failing step, then create the PR again." >&2
+exit 2

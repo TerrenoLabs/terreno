@@ -103,7 +103,8 @@ describe("stream replies", () => {
     expect((await supertest(app).get("/s/ndjson")).text).toBe('{"n":1}\n{"n":2}\n');
     expect((await supertest(app).get("/s/raw")).text).toBe("data: hi\n\n");
     const boom = await supertest(app).get("/s/boom");
-    expect(boom.text).toContain("mid-stream failure");
+    // The raw error text stays out of the stream; only a generic last frame is sent.
+    expect(boom.text).toContain("Stream failed");
     const boomRaw = await supertest(app).get("/s/boom-raw");
     expect(boomRaw.text).toBe("data: 1\n\n");
   });

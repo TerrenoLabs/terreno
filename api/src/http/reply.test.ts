@@ -1,4 +1,5 @@
 import {afterAll, beforeAll, beforeEach, describe, expect, it} from "bun:test";
+import http from "node:http";
 import express from "express";
 import mongoose, {model, Schema} from "mongoose";
 import supertest from "supertest";
@@ -347,5 +348,53 @@ describe("replies over Express", () => {
       .set("Authorization", `Bearer ${token}`)
       .attach("doc", Buffer.from("x".repeat(4096)), "big.txt");
     expect(res.status).toBe(413);
+  });
+
+  it("answers 413 for a chunked over-limit upload and keeps serving", async () => {
+    const boundary = "----terrenoboundary";
+    const head = `--${boundary}\r\nContent-Disposition: form-data; name="doc"; filename="big.txt"\r\nContent-Type: text/plain\r\n\r\n`;
+    const tail = `\r\n--${boundary}--\r\n`;
+    const server = http.createServer(
+      new TerrenoApp({skipListen: true, userModel: UserModel as never})
+        .register(replyRouter)
+        .build()
+    );
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const {port} = server.address() as {port: number};
+    try {
+      // No Content-Length: Node sends the body chunked, so the size is unknown up front.
+      const status = await new Promise<number>((resolve, reject) => {
+        const req = http.request(
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": `multipart/form-data; boundary=${boundary}`,
+              "Transfer-Encoding": "chunked",
+            },
+            host: "127.0.0.1",
+            method: "POST",
+            path: "/replydocs/upload",
+            port,
+          },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          }
+        );
+        req.on("error", reject);
+        req.write(head);
+        for (let i = 0; i < 8; i++) {
+          req.write("x".repeat(1024));
+        }
+        req.end(tail);
+      });
+      expect(status).toBe(413);
+      const next = await fetch(`http://127.0.0.1:${port}/replydocs/teapot`, {
+        headers: {Authorization: `Bearer ${token}`},
+      });
+      expect(next.status).toBe(418);
+    } finally {
+      server.close();
+    }
   });
 });

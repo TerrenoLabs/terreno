@@ -15,12 +15,16 @@ import {
 } from "../requestContext";
 import {getSentry} from "../sentryRuntime";
 import type {RegisteredUser} from "../types/register";
-import type {RawExpress} from "./context";
+import type {RawExpress, TerrenoAppHandle} from "./context";
 import type {RouteDef, RouteInput, RouteTable} from "./defineRoutes";
 import {isReply, parseMultipartRequest, replyToResponse} from "./reply";
 import {runStack, type StackContext, type StackStage} from "./stack";
 
 export interface FetchPipelineOptions {
+  /** The app a handler reads `locals` and settings from (`ctx.app`). */
+  app?: TerrenoAppHandle;
+  /** The client address of a request, as the app's trust-proxy setting defines it. */
+  ip?: (request: Request) => string | undefined;
   /** Better Auth instance. A session cookie or bearer on the request resolves to the app user. */
   betterAuth?: Pick<BetterAuthInstance, "api">;
   /** Legacy Passport/JWT auth. `false` stops the pipeline from verifying `TOKEN_SECRET` bearers. */
@@ -137,6 +141,15 @@ export const resolveUser = async ({
   if (!betterAuthSetup) {
     return undefined;
   }
+  // A cookie session on a cross-site write is a forged request, as under Express: anonymous.
+  const isForged = await betterAuthSetup.isUntrustedCookieWrite(
+    options.betterAuth as unknown as Parameters<typeof betterAuthSetup.isUntrustedCookieWrite>[0],
+    {headers: Object.fromEntries(request.headers.entries()), method: request.method},
+    String((session as {session?: {token?: unknown}}).session?.token ?? "")
+  );
+  if (isForged) {
+    return undefined;
+  }
   const resolved = await betterAuthSetup.resolveBetterAuthAppUser({
     betterAuthUser: session.user as never,
     userModel,
@@ -227,7 +240,7 @@ export const errorPayload = (
 
 /** Reports a failure nobody handled, with the request id so the report joins the log lines. */
 const reportError = ({error, requestId}: {error: unknown; requestId: string}): void => {
-  if (isAPIError(error) && error.status < 500) {
+  if (isAPIError(error) && (error.status < 500 || error.disableExternalErrorTracking)) {
     return;
   }
   getSentry().captureException(error, {tags: {request_id: requestId}});
@@ -308,6 +321,7 @@ export const executeRoute = async ({
   params,
   raw,
   request,
+  requestId,
   route,
   trustRawUser = false,
   userPromise,
@@ -316,6 +330,7 @@ export const executeRoute = async ({
   params: Record<string, string>;
   raw?: RawExpress;
   request: Request;
+  requestId?: string;
   route: RouteDef;
   /** The Express auth middleware already ran: `raw.req.user` is the caller, anonymous if unset. */
   trustRawUser?: boolean;
@@ -346,8 +361,10 @@ export const executeRoute = async ({
     ? (raw?.req.rawBody ?? Buffer.from(await request.clone().arrayBuffer()))
     : undefined;
   const input: RouteInput = {
+    app: raw ? (raw.req.app as TerrenoAppHandle) : options.app,
     body: await readParsedBody(),
     headers: headersToObject(request.headers),
+    ip: raw ? raw.req.ip : options.ip?.(request),
     loadUpload: multipart
       ? () =>
           parseMultipartRequest({
@@ -360,6 +377,10 @@ export const executeRoute = async ({
     query: raw ? raw.req.query : Object.fromEntries(new URL(request.url).searchParams),
     raw,
     rawBody,
+    request,
+    requestId:
+      requestId ?? raw?.req.requestId ?? request.headers.get(REQUEST_ID_HEADER) ?? undefined,
+    transport: raw ? "rest" : "fetch",
     url: request.url,
     user,
   };
@@ -490,6 +511,7 @@ export const handleFetchRequest = async ({
             options,
             params,
             request: ctx.request,
+            requestId,
             route,
             userPromise: route.allowAnonymous && !userPromise ? undefined : ctx.resolveUser(),
           });

@@ -1,6 +1,7 @@
 import {spawn} from "node:child_process";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {errorCatalog} from "../../../api/src/errorCatalog";
 
 import {builderEnv, runBuilder, UNATTENDED_NOTE} from "../agent";
 import {ONESHOT_PROMPTS, type OneshotPrompt} from "./prompts";
@@ -125,7 +126,8 @@ export const realAgent = async (input: AgentInput): Promise<AgentResult> => {
 const lastErrorCheck = async (appDir: string): Promise<LastError> => {
   const result = await sh("terreno logs last-error", appDir, 60_000);
   const text = result.output;
-  const code = text.match(/\b([a-z]+(?:-[a-z]+)+)\b/)?.[1];
+  // Only a code the error catalog knows counts; any other kebab-case word is prose.
+  const code = text.match(/\b[a-z]+(?:-[a-z]+)+\b/g)?.find((word) => word in errorCatalog);
   const hint = text.match(/hint[:=]\s*(.+)/i)?.[1] ?? text;
   return {code, hint, output: text};
 };

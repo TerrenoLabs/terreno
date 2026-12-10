@@ -61,10 +61,30 @@ const webRequestBody = (req: express.Request): ReadableStream<Uint8Array> | unde
     return undefined;
   }
   let isStarted = false;
+  let onData: ((chunk: Buffer) => void) | undefined;
+  let onEnd: (() => void) | undefined;
+  let onError: ((error: Error) => void) | undefined;
   return new ReadableStream<Uint8Array>(
     {
+      cancel: () => {
+        // The reader gave up (an over-limit upload): stop touching the closed controller and
+        // discard the rest of the body so Express can still answer.
+        if (onData) {
+          req.off("data", onData);
+        }
+        if (onEnd) {
+          req.off("end", onEnd);
+        }
+        if (onError) {
+          req.off("error", onError);
+        }
+        req.on("error", () => undefined);
+        req.resume();
+      },
       pull: (controller) => {
         if (isStarted) {
+          // The consumer is reading again: let the socket flow.
+          req.resume();
           return;
         }
         isStarted = true;
@@ -77,9 +97,22 @@ const webRequestBody = (req: express.Request): ReadableStream<Uint8Array> | unde
           controller.close();
           return;
         }
-        req.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
-        req.on("end", () => controller.close());
-        req.on("error", (error) => controller.error(error));
+        onData = (chunk: Buffer): void => {
+          controller.enqueue(new Uint8Array(chunk));
+          // Stop reading from the socket until the consumer catches up.
+          if ((controller.desiredSize ?? 1) <= 0) {
+            req.pause();
+          }
+        };
+        onEnd = (): void => {
+          controller.close();
+        };
+        onError = (error: Error): void => {
+          controller.error(error);
+        };
+        req.on("data", onData);
+        req.on("end", onEnd);
+        req.on("error", onError);
       },
     },
     // Zero keeps the stream from pulling before someone reads it.
@@ -132,6 +165,7 @@ export const routeToExpressHandler = (
           params: flattenParams(req.params),
           raw: {req, res},
           request: expressToWebRequest(req),
+          requestId,
           route,
           trustRawUser,
         });

@@ -232,6 +232,14 @@ const toApiError = ({
  * retries, or unwrapping — {@link createApiClient} layers those on. Exported for
  * hosts (admin-frontend) that bind their own auth headers.
  */
+const safeRoute = (url: string): string => {
+  try {
+    return new URL(url, "http://local").pathname;
+  } catch {
+    return url.split("?")[0] ?? "";
+  }
+};
+
 export const apiFetch = async ({
   body,
   credentials,
@@ -306,11 +314,13 @@ export const apiFetch = async ({
     reportRequestFailure({
       code: apiError.code,
       hint: apiError.hint,
-      message: apiError.message,
+      // Server error text and query strings can carry personal data, so only the route, status,
+      // request id and catalog diagnostics (code, hint) reach the logs.
+      message: `HTTP ${apiError.status}`,
       method,
       requestId: apiError.requestId ?? requestId,
       status: apiError.status,
-      url: fullUrl,
+      url: safeRoute(fullUrl),
     });
     throw apiError;
   } finally {

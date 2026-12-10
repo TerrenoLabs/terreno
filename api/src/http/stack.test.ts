@@ -4,6 +4,7 @@ import supertest from "supertest";
 import {modelRouter} from "../api";
 import type {UserModel as AuthUserModel} from "../auth";
 import {generateTokens} from "../auth";
+import {APIError} from "../errors";
 import {Permissions} from "../permissions";
 import {createMemoryRateLimitStore} from "../rateLimit/memoryStore";
 import type {RateLimitConsumeArgs, RateLimitStore} from "../rateLimit/types";
@@ -11,7 +12,7 @@ import {TerrenoApp} from "../terrenoApp";
 import {FoodModel, setupDb, UserModel} from "../tests";
 import {z} from "../zodOpenApi";
 import {defineRoutes} from "./defineRoutes";
-import {createStack, fetchStackWarnings} from "./stack";
+import {createStack, fetchStackWarnings, forwardedIp} from "./stack";
 import {toFetch} from "./toFetch";
 
 const captureExceptionMock = Sentry.captureException as unknown as ReturnType<typeof mock>;
@@ -30,6 +31,13 @@ const table = defineRoutes("/api", {
   "GET /me": {
     handler: ({user}) => ({id: String(user?._id)}),
     permissions: [Permissions.IsAuthenticated],
+  },
+  "GET /quiet-boom": {
+    allowAnonymous: true,
+    handler: () => {
+      throw new APIError({disableExternalErrorTracking: true, status: 500, title: "Quiet"});
+    },
+    permissions: [Permissions.IsAny],
   },
   "POST /auth/sign-in/email": {
     allowAnonymous: true,
@@ -220,6 +228,12 @@ describe("app middleware stack under toFetch", () => {
     expect(JSON.stringify(captureExceptionMock.mock.calls)).toContain(REQUEST_ID);
   });
 
+  it("does not capture a 5xx that opts out of external error tracking", async () => {
+    const res = await fetch(`${baseUrl}/api/quiet-boom`);
+    expect(res.status).toBe(500);
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+
   it("does not capture a 4xx in Sentry", async () => {
     const res = await fetch(`${baseUrl}/api/me`);
     expect(res.status).toBe(401);
@@ -283,5 +297,20 @@ describe("app middleware stack under toExpress", () => {
     const res = await supertest(app).get("/food");
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("forwardedIp", () => {
+  const req = (xff: string): Request =>
+    new Request("http://localhost/x", {headers: {"x-forwarded-for": xff}});
+
+  it("takes the entry trustProxy hops from the right, ignoring a spoofed left entry", () => {
+    expect(forwardedIp({request: req("6.6.6.6, 1.2.3.4"), trustProxy: 1})).toBe("1.2.3.4");
+    expect(forwardedIp({request: req("7.7.7.7, 1.2.3.4"), trustProxy: 1})).toBe("1.2.3.4");
+  });
+
+  it("takes the leftmost entry for true and ignores the header when untrusted", () => {
+    expect(forwardedIp({request: req("6.6.6.6, 1.2.3.4"), trustProxy: true})).toBe("6.6.6.6");
+    expect(forwardedIp({request: req("6.6.6.6"), trustProxy: undefined})).toBeUndefined();
   });
 });

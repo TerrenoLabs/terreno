@@ -714,7 +714,12 @@ export const extractBearerToken = (header: string | undefined): string | undefin
   return token || undefined;
 };
 
-const isBearerSession = (req: Request, sessionToken: string): boolean => {
+interface HeaderBag {
+  headers: Record<string, string | string[] | undefined>;
+  method: string;
+}
+
+const isBearerSession = (req: HeaderBag, sessionToken: string): boolean => {
   const token = extractBearerToken(headerValue(req.headers.authorization));
   if (!token || !sessionToken) {
     return false;
@@ -735,9 +740,9 @@ const isBearerSession = (req: Request, sessionToken: string): boolean => {
  * by another site. A request with no Origin, Referer, or cross-site Fetch Metadata did not come
  * from a browser page, so it is not a cross-site forgery.
  */
-const isUntrustedCookieWrite = async (
-  auth: BetterAuthInstance,
-  req: Request,
+export const isUntrustedCookieWrite = async (
+  auth: Pick<BetterAuthInstance, "$context">,
+  req: HeaderBag,
   sessionToken: string
 ): Promise<boolean> => {
   if (!UNSAFE_METHODS.has(req.method) || !req.headers.cookie) {

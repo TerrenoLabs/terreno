@@ -14,6 +14,12 @@ export interface FetchStackOptions {
   bodyLimit?: number | string;
   /** Origins allowed by CORS. Defaults to `*`, as `TerrenoApp` does. */
   corsOrigin?: CorsOriginValue | CorsOriginValue[];
+  /**
+   * The connection's socket address, from the runtime (for example Bun's `server.requestIP`).
+   * Used as the rate limit key when no trusted forwarded address applies, so anonymous callers
+   * do not share one bucket.
+   */
+  clientIp?: (request: Request) => string | undefined;
   /** Rate limiting is on unless `false`. */
   rateLimit?: RateLimitOptions | false;
 }
@@ -169,8 +175,33 @@ const bodyLimitStage = (limit: number): StackStage => {
   };
 };
 
-const forwardedIp = (request: Request): string | undefined => {
-  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined;
+/**
+ * The client address under Express's `trust proxy` rule. A number trusts that many proxy hops,
+ * so the address is the entry that many places from the right (a client cannot forge entries to
+ * the right of its own). `true` trusts every hop and takes the leftmost. Any other setting takes
+ * the rightmost entry, the one the nearest proxy appended.
+ */
+export const forwardedIp = ({
+  request,
+  trustProxy,
+}: {
+  request: Request;
+  trustProxy: RateLimitOptions["trustProxy"];
+}): string | undefined => {
+  const entries = (request.headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (entries.length === 0 || trustProxy === false || trustProxy === undefined) {
+    return undefined;
+  }
+  if (trustProxy === true) {
+    return entries[0];
+  }
+  if (typeof trustProxy === "number") {
+    return entries[Math.max(0, entries.length - trustProxy)];
+  }
+  return entries[entries.length - 1];
 };
 
 /** The slice of an Express request the rate limit policies read. */
@@ -194,7 +225,10 @@ const toPolicyRequest = ({
   } as never;
 };
 
-const rateLimitStage = (options: RateLimitOptions): StackStage => {
+const rateLimitStage = (
+  options: RateLimitOptions,
+  stackOptions: Pick<FetchStackOptions, "clientIp"> = {}
+): StackStage => {
   const windowMs = options.limits?.windowMs ?? DEFAULT_WINDOW_MS;
   const authMax = options.limits?.authMax ?? DEFAULT_AUTH_MAX;
   const apiMax = options.limits?.apiMax ?? DEFAULT_API_MAX;
@@ -211,7 +245,9 @@ const rateLimitStage = (options: RateLimitOptions): StackStage => {
       // A request with bad credentials is limited by address; the route answers it with a 401.
       user = await ctx.resolveUser().catch(() => undefined);
     }
-    const ip = options.trustProxy ? forwardedIp(ctx.request) : undefined;
+    const ip =
+      forwardedIp({request: ctx.request, trustProxy: options.trustProxy}) ??
+      stackOptions.clientIp?.(ctx.request);
     const policyRequest = toPolicyRequest({ip: ip ?? "unknown", request: ctx.request, user});
     const max = policy === "auth" ? authMax : apiMax;
     const at = now();
@@ -275,7 +311,7 @@ export const createStack = (options: FetchStackOptions): StackStage[] => {
   const stages: StackStage[] = [loggingStage(), corsStage(options.corsOrigin ?? "*")];
   stages.push(bodyLimitStage(parseBodyLimit(options.bodyLimit)));
   if (options.rateLimit !== false) {
-    stages.push(rateLimitStage(options.rateLimit ?? {}));
+    stages.push(rateLimitStage(options.rateLimit ?? {}, {clientIp: options.clientIp}));
   }
   return stages;
 };

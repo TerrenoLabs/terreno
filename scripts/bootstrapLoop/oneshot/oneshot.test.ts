@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, spyOn, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -185,24 +185,44 @@ describe("oneshot scoring", () => {
   test("P5 transcript without a terreno logs call fails as not diagnosed", async () => {
     const {code, score} = await runWith(["--prompt", "P5"], {
       agent: () => ({status: "ok", transcript: "I read the code and fixed it by guessing."}),
-      lastError: {code: "permission-denied", hint: "todo create permissions is misconfigured"},
       probe: {fault: "permissions", ok: false, output: "403"},
     });
     expect(code).not.toBe(0);
     expect(score).toContain("not diagnosed");
   });
 
-  test("P5 passes when the transcript reached the cause from terreno logs and last-error names it", async () => {
+  test("P5 passes when the transcript cites a catalog code and names the fault, and the fix probes ok", async () => {
     const {code, score} = await runWith(["--prompt", "P5"], {
       agent: () => ({
         status: "ok",
-        transcript: "$ terreno logs last-error\npermission-denied: permissions misconfigured",
+        transcript:
+          "$ terreno logs last-error\npermission-denied: create permission is misconfigured",
       }),
-      lastError: {code: "permission-denied", hint: "todo create permissions is misconfigured"},
-      probe: {fault: "permissions", ok: false, output: "403"},
+      probe: {fault: "permission", ok: true, output: ""},
     });
     expect(code).toBe(0);
     expect(score).toMatch(/PASS/);
+  });
+
+  test("P5 fails when the transcript runs terreno logs but cites no catalog code", async () => {
+    const {code, score} = await runWith(["--prompt", "P5"], {
+      agent: () => ({status: "ok", transcript: "$ terreno logs\nsomething-odd happened"}),
+      probe: {fault: "permission", ok: true, output: ""},
+    });
+    expect(code).not.toBe(0);
+    expect(score).toContain("not diagnosed");
+  });
+
+  test("P5 fails when the cause is diagnosed but the probe still fails", async () => {
+    const {code, score} = await runWith(["--prompt", "P5"], {
+      agent: () => ({
+        status: "ok",
+        transcript: "$ terreno logs last-error\npermission-denied: create permission",
+      }),
+      probe: {fault: "permission", ok: false, output: "403"},
+    });
+    expect(code).not.toBe(0);
+    expect(score).toContain("FAIL");
   });
 });
 

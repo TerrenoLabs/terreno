@@ -603,3 +603,17 @@ describe("hook context over sync mutations", () => {
     expect(seen.prevTitle).toBe("a");
   });
 });
+
+describe("raw access records", () => {
+  it("keeps one record however many requests read the same member", () => {
+    clearRawAccessRecords();
+    for (let i = 0; i < 50; i++) {
+      const ctx = createContext({
+        req: {app: {}, get: () => undefined, headers: {}, res: {}},
+        source: "hook",
+      } as never);
+      void (ctx as unknown as {baseUrl: string}).baseUrl;
+    }
+    expect(getRawAccessRecords().filter((r) => r.member === "baseUrl")).toHaveLength(1);
+  });
+});

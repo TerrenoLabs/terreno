@@ -9,6 +9,8 @@ import {scrubAdminFields, stripAdminBodyFields} from "./scrubAdminFields";
 import type {TerrenoApp} from "./terrenoApp";
 
 export interface ModelRouterBuildContext {
+  /** The Express app being built; actions on fetch and MCP read auth options from its locals. */
+  app?: import("./http/context").TerrenoAppHandle;
   accessControl?: AnyTerrenoAccess;
   openApi?: ModelRouterOptions<unknown>["openApi"];
   routePath?: string;

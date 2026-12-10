@@ -40,7 +40,7 @@ import {addGitHubAuthRoutes, type GitHubAuthOptions, setupGitHubAuth} from "./gi
 import {mcpFetchRoutes, meFetchRoutes, openApiFetchRoutes} from "./http/appRoutes";
 import type {RouteTable} from "./http/defineRoutes";
 import type {FetchPipelineOptions} from "./http/pipeline";
-import type {FetchStackOptions} from "./http/stack";
+import {type FetchStackOptions, forwardedIp} from "./http/stack";
 import {toFetch} from "./http/toFetch";
 import {type LoggingOptions, logger, setupLogging} from "./logger";
 import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adminTracking";
@@ -652,6 +652,7 @@ export class TerrenoApp {
       if (this.isModelRouterRegistration(registration)) {
         const router = registration._buildWithContext({
           accessControl: options.accessControl,
+          app,
           openApi: oapi,
           routePath: registration.path,
           terrenoApp: this,
@@ -847,7 +848,14 @@ export class TerrenoApp {
           };
     return {
       boot: () => this.fetchBoot(),
-      pipeline: {betterAuth, legacyAuth, userModel: options.userModel},
+      pipeline: {
+        app: this.builtApp?.app,
+        betterAuth,
+        ip: (request) =>
+          forwardedIp({request, trustProxy: (options.rateLimit || undefined)?.trustProxy}),
+        legacyAuth,
+        userModel: options.userModel,
+      },
       stack: {corsOrigin: options.corsOrigin as FetchStackOptions["corsOrigin"], rateLimit},
       table: {routes},
     };

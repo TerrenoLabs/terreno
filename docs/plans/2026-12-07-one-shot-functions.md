@@ -1017,6 +1017,7 @@ None.
 | Q16 | The generator IP needs offline-SDK commands that aren't built. How does this PR handle it? | Build the generator IP's tasks as written, with an online SDK step; the offline SDK stays a follow-up | T26–T34 deltas; X8 |
 | Q17 | What breaking changes are included? Close the gaps? | None intended. Added criteria: exported registrars keep their signatures, action ctx keeps `req`/`res`, hook writes to `req` persist, and there are no new boot failures under `toExpress` | Assumptions no-break rule; T1, T4, T10, T11, T19 |
 | Q18 | T9 found the `toFetch` import graph pulls mongoose, winston, @sentry/bun, and better-auth, so the workerd test cannot pass. Add a task, defer workerd, or stub? | Add a portable-core task before T9 (decided 2026-12-09, during build) | T35, T9 |
+| Q19 | `legacyAuth` is on by default and cannot run on the fetch core. Does `legacy-auth-node-only` block a `toFetch` boot? | Block only when `legacyAuth: true` is set explicitly; a default (unset) app logs the doctor warning and boots without legacy login routes (decided 2026-12-10, during build) | T19 |
 
 ## Sign-off
 

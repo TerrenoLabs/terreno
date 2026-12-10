@@ -20,6 +20,7 @@ import {
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
+import {SENSITIVE_ERROR_PLACEHOLDER} from "../harness/modelCall";
 import {AIRequest} from "../models/aiRequest";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {ModelPrice, PromptVersionRef, SpanRecord, TraceRecord} from "../observability/types";
@@ -158,12 +159,6 @@ const telemetryOf = (
 
 /** What the request log stores in place of a sensitive call's prompt and response. */
 const SENSITIVE_PLACEHOLDER = "[sensitive]";
-
-/**
- * What a sensitive call's request log and trace keep of a failure: a provider's error message can
- * quote the input it rejected, so only this stable text is stored.
- */
-export const SENSITIVE_ERROR_PLACEHOLDER = "[sensitive] The model call failed";
 
 /** Mints an id a caller can pass as `traceId` before a generate call and return to its client. */
 export const createTraceId = (): string => {

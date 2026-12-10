@@ -110,7 +110,9 @@ import {
   callModelWithFallback,
   HarnessModelCallError,
   isContextOverflowError,
+  type ModelCallAttempt,
   redactSecret,
+  SENSITIVE_ERROR_PLACEHOLDER,
 } from "./modelCall";
 import {queueResetContinue, writeResetBoundary} from "./reset";
 import {allocateSeqs} from "./seqs";
@@ -220,6 +222,47 @@ const toJsonValue = (value: unknown): unknown => {
     return null;
   }
   return JSON.parse(JSON.stringify(value));
+};
+
+/** Whether the task's trace is marked sensitive, so its model failures keep no provider text. */
+const isSensitiveTask = async (models: HarnessModels, taskId: string): Promise<boolean> => {
+  const found = await models.task.findById(taskId).select({traceId: 1}).lean();
+  if (!found?.traceId) {
+    return false;
+  }
+  const trace = await models.trace.findById(found.traceId).select({sensitive: 1}).lean();
+  return trace?.sensitive === true;
+};
+
+/** Attempt records without the provider's error text, which can quote the request. */
+const withoutAttemptErrors = (attempts: ModelCallAttempt[]): ModelCallAttempt[] =>
+  attempts.map(({error: _error, ...rest}) => rest);
+
+/** Whether a call to a tool with a `needsApproval` rule must wait for the user's approval. */
+const callNeedsApproval = async ({
+  call,
+  declared,
+  loadMessages,
+}: {
+  call: PendingToolCall;
+  declared: AnyHarnessToolDefinition;
+  loadMessages: () => Promise<ModelMessage[]>;
+}): Promise<boolean> => {
+  const rule = declared.needsApproval;
+  if (typeof rule !== "function") {
+    return rule === true;
+  }
+  try {
+    const parsed = await parseToolArgs(declared.parameters, call.input);
+    // The call fails its own argument check when it runs, so there is nothing to approve.
+    if (!parsed.success) {
+      return false;
+    }
+    return (await rule(parsed.data as never, {loadMessages, toolCallId: call.toolCallId})) === true;
+  } catch {
+    // A rule that cannot decide keeps the call waiting for the user rather than running it.
+    return true;
+  }
 };
 
 const requireAgent = (context: AgentLoopContext, name: string): HarnessAgentDefinition => {
@@ -420,6 +463,15 @@ const toModelMessages = (
   loaded: LoadedModelInputs = NO_LOADED_INPUTS
 ): ModelMessage[] => {
   const messages: ModelMessage[] = [];
+  // A tool's `toModelOutput` sees the input of the call its result answers.
+  const inputOfCall = new Map<string, unknown>();
+  for (const message of history) {
+    for (const part of message.parts) {
+      if (part.type === "tool-call") {
+        inputOfCall.set(part.toolCallId, part.input);
+      }
+    }
+  }
   for (const message of history) {
     // Aborted partials and recorded system prompts are never replayed to the model.
     if (message.aborted || isSystemPromptRecord(message)) {
@@ -459,7 +511,10 @@ const toModelMessages = (
             output: part.isError
               ? {type: "error-text", value: String(part.output)}
               : (loaded.toolResults.get(part) ??
-                tools?.get(part.toolName)?.toModelOutput?.(part.output) ??
+                tools?.get(part.toolName)?.toModelOutput?.(part.output, {
+                  input: inputOfCall.get(part.toolCallId),
+                  toolCallId: part.toolCallId,
+                }) ??
                 loaded.storedToolResults.get(part) ?? {
                   type: "json",
                   value: (part.output ?? null) as JSONValue,
@@ -1547,16 +1602,34 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         );
         return;
       }
-      const failure = overflowed
-        ? errorMessage(
-            harnessError({
-              cause: error,
-              detail:
-                "The conversation is too long for the model even after compaction, so the turn was stopped",
-              kind: "contextOverflow",
-            })
-          )
-        : error.message;
+      const isSensitive = await isSensitiveTask(models, rt.taskId);
+      // A provider's error text can quote the request, so a sensitive turn stores and sends a
+      // fixed text, and the log gets an opaque reference the span also carries.
+      const errorRef = isSensitive ? randomUUID() : undefined;
+      if (errorRef) {
+        const lastAttempt = error.attempts.at(-1);
+        logger.error("A sensitive turn's model call failed", {
+          attempts: error.attempts.length,
+          errorName: error.cause instanceof Error ? error.cause.name : typeof error.cause,
+          errorRef,
+          modelId: lastAttempt?.modelId,
+          provider: lastAttempt?.provider,
+          statusCode: lastAttempt?.statusCode,
+          turnTaskId: rt.taskId,
+        });
+      }
+      const failure = isSensitive
+        ? SENSITIVE_ERROR_PLACEHOLDER
+        : overflowed
+          ? errorMessage(
+              harnessError({
+                cause: error,
+                detail:
+                  "The conversation is too long for the model even after compaction, so the turn was stopped",
+                kind: "contextOverflow",
+              })
+            )
+          : error.message;
       // Record every failed attempt on an error LLM span with the failed outcome.
       const last = error.attempts.at(-1);
       await commit({terminal: {error: failure, status: "failed"}}, async (context) => {
@@ -1595,7 +1668,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               kind: "LLM",
               name: last ? `${last.provider}/${last.modelId}` : "model",
               output: {
-                attempts: error.attempts,
+                attempts: isSensitive ? withoutAttemptErrors(error.attempts) : error.attempts,
+                ...(errorRef ? {errorRef} : {}),
                 ...(overflowed ? {code: HARNESS_ERRORS.contextOverflow.code} : {}),
               },
               parentSpanId: context.task.rootSpanId,
@@ -1614,6 +1688,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       });
       return;
     }
+    // A fallback that answered after a failed attempt keeps no provider text in a sensitive turn.
+    const isSensitiveTurn =
+      call.attempts.some((attempt) => attempt.error !== undefined) &&
+      (await isSensitiveTask(models, rt.taskId));
     const {result} = call;
     const text = result.text ?? "";
     const toolCalls: PendingToolCall[] = result.toolCalls.map((toolCall) => ({
@@ -1666,7 +1744,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
             kind: "LLM",
             name: `${call.model.provider}/${call.model.modelId}`,
             output: {
-              attempts: call.attempts,
+              attempts: isSensitiveTurn ? withoutAttemptErrors(call.attempts) : call.attempts,
               finishReason: result.finishReason,
               text,
               toolCalls,
@@ -1754,6 +1832,25 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     }
     // The first call that waits on the client ends the turn after the step's other calls
     // finish; later waiting calls get their tool's `supersededResult` and never run.
+    // A tool's approval rule can depend on the call's arguments, so each call's is decided once.
+    const approvalNeeded = new Map<string, boolean>();
+    for (const call of toolCalls) {
+      const declared = available?.get(call.toolName);
+      if (
+        declared?.execute &&
+        declared.needsApproval &&
+        task.input.resume?.toolCallId !== call.toolCallId
+      ) {
+        approvalNeeded.set(
+          call.toolCallId,
+          await callNeedsApproval({
+            call,
+            declared,
+            loadMessages: () => callContextMessages({conversationId, toolCallId: call.toolCallId}),
+          })
+        );
+      }
+    }
     const waitingKind = (call: PendingToolCall): HarnessPendingToolCall["kind"] | undefined => {
       const declared = available?.get(call.toolName);
       // The client approved this call, so it runs now.
@@ -1763,7 +1860,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       if (!declared.execute) {
         return "client";
       }
-      return declared.needsApproval ? "approval" : undefined;
+      return approvalNeeded.get(call.toolCallId) ? "approval" : undefined;
     };
     const firstWaitingIndex = toolCalls.findIndex((call) => waitingKind(call) !== undefined);
     const waitingCall = firstWaitingIndex >= 0 ? toolCalls[firstWaitingIndex] : undefined;

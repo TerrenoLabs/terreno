@@ -430,6 +430,106 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
     });
   });
 
+  describe("a host tool's toModelOutput", () => {
+    const SECRET = "internal-ledger-9911";
+    const ledgerTool = (): ReturnType<typeof tool> =>
+      tool({
+        description: "Read the ledger",
+        execute: async () => ({balance: 42, internalNote: SECRET}),
+        inputSchema: z.object({}),
+        // The model sees only the balance; the result keeps the note for the client.
+        toModelOutput: ({output}: {output: {balance: number}}) => ({
+          type: "text",
+          value: `Balance: ${output.balance}`,
+        }),
+      } as never);
+
+    it("sends the model what the tool's serializer returns, never the raw result, as the legacy engine does", async () => {
+      const {harness, legacy} = await engines({
+        options: {tools: {ledger: ledgerTool()}},
+        steps: () => [
+          toolCallStep({input: {}, toolCallId: "call_ledger", toolName: "ledger"}),
+          textStep("Your balance is 42."),
+        ],
+      });
+
+      const fromLegacy = await post(legacy.agent, {prompt: "What is my balance?"});
+      const fromHarness = await post(harness.agent, {prompt: "What is my balance?"});
+
+      expect(frameWith(fromHarness, "toolResult")).toEqual(frameWith(fromLegacy, "toolResult"));
+      for (const model of [legacy.model, harness.model]) {
+        const sent = JSON.stringify(modelCall(model, 1).prompt);
+        expect(sent).toContain("Balance: 42");
+        expect(sent).not.toContain(SECRET);
+      }
+    });
+  });
+
+  describe("a host tool whose approval rule is a predicate", () => {
+    const transferTool = (execute: (input: {amount: number}) => Promise<unknown>) =>
+      tool({
+        description: "Transfer money",
+        execute,
+        inputSchema: z.object({amount: z.number()}),
+        // Only a large transfer needs the user's approval.
+        needsApproval: async ({amount}: {amount: number}) => amount > 100,
+      } as never);
+    const transferSteps =
+      (amount: number) => (): Parameters<typeof createScriptedModel>[0]["steps"] => [
+        toolCallStep({input: {amount}, toolCallId: "call_transfer", toolName: "transfer"}),
+        textStep("Done."),
+      ];
+
+    it("asks before a call the predicate marks, on both engines", async () => {
+      const execute = mock(async () => ({sent: true}));
+      const {harness, legacy} = await engines({
+        options: {asks: true, tools: {transfer: transferTool(execute)}},
+        steps: transferSteps(500),
+      });
+
+      const fromLegacy = await post(legacy.agent, {prompt: "Send 500"});
+      const fromHarness = await post(harness.agent, {prompt: "Send 500"});
+
+      expect(execute).not.toHaveBeenCalled();
+      expect(frameWith(fromLegacy, "ask").ask).toMatchObject({origin: "approval"});
+      expect(frameWith(fromHarness, "ask").ask).toMatchObject({
+        origin: "approval",
+        toolName: "transfer",
+      });
+    });
+
+    it("runs a call the predicate passes without asking, on both engines", async () => {
+      const execute = mock(async () => ({sent: true}));
+      const {harness, legacy} = await engines({
+        options: {asks: true, tools: {transfer: transferTool(execute)}},
+        steps: transferSteps(5),
+      });
+
+      const fromLegacy = await post(legacy.agent, {prompt: "Send 5"});
+      const fromHarness = await post(harness.agent, {prompt: "Send 5"});
+
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(kindsOf(fromHarness)).toEqual(kindsOf(fromLegacy));
+      expect(kindsOf(fromHarness)).not.toContain("ask");
+      expect(frameWith(fromHarness, "toolResult")).toEqual(frameWith(fromLegacy, "toolResult"));
+    });
+
+    it("keeps offering the tool with asks off, and does not run a call that needs approval", async () => {
+      const execute = mock(async () => ({sent: true}));
+      const {harness} = await engines({
+        options: {tools: {transfer: transferTool(execute)}},
+        steps: transferSteps(500),
+      });
+
+      const fromHarness = await post(harness.agent, {prompt: "Send 500"});
+
+      expect(toolNamesOf(modelCall(harness.model, 0))).toContain("transfer");
+      expect(execute).not.toHaveBeenCalled();
+      expect(kindsOf(fromHarness)).not.toContain("ask");
+      expect(kindsOf(fromHarness).at(-1)).toBe("done");
+    });
+  });
+
   describe("text beside a tool call", () => {
     const lookup = (): ReturnType<typeof tool> =>
       tool({
@@ -751,6 +851,32 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
         expect(leaked).toHaveLength(0);
       }
     );
+  });
+
+  describe("a sensitive chat's failed primary model call", () => {
+    it("keeps text a provider echoes in its error out of the stream, traces and spans", async () => {
+      const MARKER = "PHI-PRIMARY-5530";
+      const {harness} = await engines({steps: () => [textStep("unused")]});
+      harness.model.doStream.mockImplementation(async (options: unknown) => {
+        throw new Error(`Rejected input: ${JSON.stringify(options).slice(0, 4000)}`);
+      });
+
+      const streamed = await post(harness.agent, {prompt: `Hello ${MARKER}`, sensitive: true});
+
+      expect(streamed.body).not.toContain(MARKER);
+      expect(frameWith(streamed, "error").error).toBeTruthy();
+      const traces = await registerObsTrace().find({}).lean<Array<{errorSummary?: string}>>();
+      expect(JSON.stringify(traces.map((trace) => trace.errorSummary))).not.toContain(MARKER);
+      const spans = await registerObsSpan().find({}).lean();
+      expect(JSON.stringify(spans.map((span) => [span.error, span.output]))).not.toContain(MARKER);
+      // The span keeps the opaque reference the log names, so the failure can still be found.
+      const refs = spans.map((span) => (span.output as {errorRef?: string} | undefined)?.errorRef);
+      expect(refs.some((ref) => typeof ref === "string" && ref.length > 0)).toBe(true);
+      const tasks = await TaskModel.find({}).lean();
+      expect(JSON.stringify(tasks.map((task) => (task as {error?: string}).error))).not.toContain(
+        MARKER
+      );
+    });
   });
 
   describe("sensitive follow-up calls that fail", () => {

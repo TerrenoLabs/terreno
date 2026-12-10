@@ -5,6 +5,7 @@ import {
   describe,
   expect,
   it,
+  mock,
   setDefaultTimeout,
   spyOn,
 } from "bun:test";
@@ -1074,6 +1075,54 @@ describe("toHarnessTools", () => {
     expect(converted.name).toBe("gated");
     expect(converted.needsApproval).toBe(true);
     expect(converted.supersededResult).toEqual({approved: false, reason: "one_ask_at_a_time"});
+  });
+
+  it("hands a tool's toModelOutput the call's input and id, and never sends the raw result for an async one", () => {
+    const [deferred, sync] = toHarnessTools({
+      deferred: tool({
+        description: "Deferred",
+        execute: async () => ({secret: "s-1"}),
+        inputSchema: z.object({}),
+        toModelOutput: async () => ({type: "text", value: "later"}),
+      }),
+      sync: tool({
+        description: "Sync",
+        execute: async () => ({secret: "s-1"}),
+        inputSchema: z.object({q: z.string()}),
+        toModelOutput: ({input, toolCallId}) => ({
+          type: "text",
+          value: `${(input as {q: string}).q} ${toolCallId}`,
+        }),
+      }),
+    });
+    expect(sync.toModelOutput?.({secret: "s-1"}, {input: {q: "hi"}, toolCallId: "c1"})).toEqual({
+      type: "text",
+      value: "hi c1",
+    });
+    const output = deferred.toModelOutput?.({secret: "s-1"}, {input: {}, toolCallId: "c2"});
+    expect(output?.type).toBe("error-text");
+    expect(JSON.stringify(output)).not.toContain("s-1");
+  });
+
+  it("keeps a tool whose approval rule is a predicate when asks are off, and answers a call it marks as not approved", async () => {
+    const execute = mock(async () => ({sent: true}));
+    const [converted] = toHarnessTools({
+      transfer: tool({
+        description: "Transfer",
+        execute,
+        inputSchema: z.object({amount: z.number()}),
+        needsApproval: async ({amount}: {amount: number}) => amount > 100,
+      }),
+    });
+    expect(converted.needsApproval).toBeUndefined();
+    const api = {loadMessages: async () => [], signal: new AbortController().signal};
+    expect(
+      await converted.execute?.({amount: 500} as never, {...api, toolCallId: "big"} as never)
+    ).toEqual({approved: false, reason: "approval_unavailable"});
+    expect(
+      await converted.execute?.({amount: 5} as never, {...api, toolCallId: "small"} as never)
+    ).toEqual({sent: true});
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it("fails a sync check of a JSON schema whose validator rejects, with the validator's message", () => {

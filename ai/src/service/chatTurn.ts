@@ -22,6 +22,7 @@ import {stepCountIs, streamText} from "ai";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
+import {SENSITIVE_ERROR_PLACEHOLDER} from "../harness/modelCall";
 import {AIRequest} from "../models/aiRequest";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
@@ -39,7 +40,7 @@ import type {
   MessageContentPart,
   UiBlocksOptions,
 } from "../types";
-import {AIService, createTraceId, SENSITIVE_ERROR_PLACEHOLDER} from "./aiService";
+import {AIService, createTraceId} from "./aiService";
 import {
   askFilesModelOutput,
   invalidAskResponseError,

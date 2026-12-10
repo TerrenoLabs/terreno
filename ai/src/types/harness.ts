@@ -671,6 +671,17 @@ export interface HarnessToolApi {
   toolCallId: string;
 }
 
+/**
+ * A tool's per-call approval rule. Declared as a method so a tool typed with its own arguments
+ * still fits where any tool is accepted, as `execute` does.
+ */
+export type HarnessApprovalRule<Args> = {
+  rule(
+    args: Args,
+    call: {loadMessages: () => Promise<ModelMessage[]>; toolCallId: string}
+  ): boolean | Promise<boolean>;
+}["rule"];
+
 export interface HarnessToolDefinitionInput<Args, Result> {
   description: string;
   /**
@@ -683,8 +694,11 @@ export interface HarnessToolDefinitionInput<Args, Result> {
   /**
    * With `execute`: the call pauses the turn like a client tool, and runs only once
    * `answerClientTool` answers `{approved: true}`. Any other answer is the call's result.
+   * A function decides per call, from the call's checked arguments: it returns whether this call
+   * needs approval. A call whose arguments fail the schema does not pause, and a function that
+   * throws pauses the call.
    */
-  needsApproval?: boolean;
+  needsApproval?: boolean | HarnessApprovalRule<Args>;
   /** Zod schema for the arguments. Sent to the model and checked before `execute`. */
   parameters: z.ZodType<Args>;
   /** Default `never`: an interrupted call is reported to the model, not re-run. */
@@ -698,7 +712,10 @@ export interface HarnessToolDefinitionInput<Args, Result> {
    * Turns a stored result into what the model sees when the transcript is replayed, for results
    * the model should see as content (files, images) while the transcript keeps plain JSON.
    */
-  toModelOutput?(result: unknown): ToolResultPart["output"];
+  toModelOutput?(
+    result: unknown,
+    call?: {input: unknown; toolCallId: string}
+  ): ToolResultPart["output"];
 }
 
 export interface HarnessToolDefinition<Args = unknown, Result = unknown>

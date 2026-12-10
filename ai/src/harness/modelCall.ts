@@ -10,6 +10,12 @@ import {HARNESS_MODEL_RETRY_DEFAULTS} from "../types/harness";
 import {retryDelayMs} from "./retryBackoff";
 
 /** One try of one model, as recorded on the LLM span. */
+/**
+ * What a sensitive call's request log, trace and turn keep of a failure: a provider's error
+ * message can quote the input it rejected, so only this stable text is stored.
+ */
+export const SENSITIVE_ERROR_PLACEHOLDER = "[sensitive] The model call failed";
+
 export interface ModelCallAttempt {
   attempt: number;
   error?: string;

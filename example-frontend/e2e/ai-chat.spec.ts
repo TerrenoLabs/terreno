@@ -879,7 +879,7 @@ test.describe("AI Chat", () => {
   });
 
   test("queued message waits when the reply fails", async ({page, consoleGuard}) => {
-    consoleGuard.allow("SSE error: The model is unavailable");
+    consoleGuard.allow("The reply ended with an error frame");
     const gpt = await holdGptStream(page);
     const historyId = "mock-history-failed-queue";
     await startConversation(page, gpt, historyId);

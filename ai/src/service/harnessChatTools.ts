@@ -1,6 +1,14 @@
 import {APIError, logger} from "@terreno/api";
 import {ASK_CANCEL_REASONS, type AskKind, type AskSurface} from "@terreno/blocks";
-import {asSchema, type JSONValue, jsonSchema, type Tool, tool} from "ai";
+import {
+  asSchema,
+  type JSONValue,
+  jsonSchema,
+  type ModelMessage,
+  type Tool,
+  type ToolResultPart,
+  tool,
+} from "ai";
 import mongoose from "mongoose";
 
 import {defineTool} from "../harness/defineTool";
@@ -109,6 +117,36 @@ const finalOutput = async (returned: unknown): Promise<unknown> => {
   return last;
 };
 
+/** The result of a call that needed approval while approvals were off. */
+const APPROVAL_UNAVAILABLE_REASON = "approval_unavailable";
+
+/** What the model sees of a result whose tool converts it with an async `toModelOutput`. */
+const ASYNC_MODEL_OUTPUT_UNSUPPORTED = "The tool's result could not be prepared for the model";
+
+/** What the model sees of a result: the tool's own `toModelOutput`, else the result as JSON. */
+const modelOutputOf =
+  (aiTool: Tool) =>
+  (result: unknown, call?: {input: unknown; toolCallId: string}): ToolResultPart["output"] => {
+    const converted = aiTool.toModelOutput?.({
+      input: call?.input,
+      output: result,
+      toolCallId: call?.toolCallId ?? "",
+    });
+    if (converted === undefined) {
+      return {type: "json", value: (result ?? null) as JSONValue};
+    }
+    // The harness builds the model's transcript synchronously. An async serializer cannot run
+    // there, and the raw result can hold fields the serializer leaves out, so the model gets a
+    // fixed text instead.
+    if (typeof (converted as PromiseLike<unknown>).then === "function") {
+      logger.warn("A tool's async toModelOutput is not supported on the durable engine", {
+        toolCallId: call?.toolCallId,
+      });
+      return {type: "error-text", value: ASYNC_MODEL_OUTPUT_UNSUPPORTED};
+    }
+    return converted as ToolResultPart["output"];
+  };
+
 /** A tool's call, once the harness stops on it for the client. */
 const ONE_ASK_AT_A_TIME = {action: "cancel", reason: ASK_CANCEL_REASONS.oneAskAtATime};
 
@@ -132,30 +170,64 @@ const convertTool = ({
     logger.warn("Skipping a tool without execute on the durable engine", {tool: name});
     return undefined;
   }
-  const needsApproval = Boolean(aiTool.needsApproval);
-  if (needsApproval && !isApprovalEnabled) {
+  const rule = aiTool.needsApproval;
+  // A rule is a predicate of the call's arguments (and context), as the AI SDK evaluates it.
+  const needsApproval =
+    typeof rule === "function"
+      ? async (
+          args: unknown,
+          call: {loadMessages: () => Promise<ModelMessage[]>; toolCallId: string}
+        ): Promise<boolean> =>
+          Boolean(
+            await rule(args as never, {
+              messages: await call.loadMessages(),
+              toolCallId: call.toolCallId,
+            })
+          )
+      : rule === true
+        ? true
+        : undefined;
+  const runCall = async (args: unknown, api: HarnessToolApi): Promise<unknown> =>
+    finalOutput(
+      await execute(args as never, {
+        abortSignal: api.signal,
+        messages: await api.loadMessages(),
+        toolCallId: api.toolCallId,
+      })
+    );
+  // With approvals off a call that needs one cannot be shown to anyone, so it does not run.
+  const isUnavailable = needsApproval !== undefined && !isApprovalEnabled;
+  if (needsApproval === true && isUnavailable) {
     logger.warn("Skipping a tool that needs approval on the durable engine", {tool: name});
     return undefined;
   }
   try {
     return defineTool({
       description: aiTool.description?.trim() || name,
-      execute: async (args: unknown, api) =>
-        finalOutput(
-          await execute(args as never, {
-            abortSignal: api.signal,
-            messages: await api.loadMessages(),
+      execute: async (args: unknown, api) => {
+        if (isUnavailable && typeof needsApproval === "function") {
+          const isApprovalNeeded = await needsApproval(args, {
+            loadMessages: api.loadMessages,
             toolCallId: api.toolCallId,
-          })
-        ),
+          });
+          if (isApprovalNeeded) {
+            logger.warn("A host tool needs approval, but asks are off, so it did not run", {
+              toolName: name,
+            });
+            return {approved: false, reason: APPROVAL_UNAVAILABLE_REASON};
+          }
+        }
+        return runCall(args, api);
+      },
       name,
       parameters: parametersOf(aiTool.inputSchema) as never,
-      ...(needsApproval
+      ...(needsApproval !== undefined && !isUnavailable
         ? {
-            needsApproval: true,
+            needsApproval: needsApproval as never,
             supersededResult: {approved: false, reason: ASK_CANCEL_REASONS.oneAskAtATime},
           }
         : {}),
+      ...(aiTool.toModelOutput ? {toModelOutput: modelOutputOf(aiTool)} : {}),
     }) as unknown as AnyHarnessToolDefinition;
   } catch (error: unknown) {
     logger.warn("Skipping a tool the durable engine cannot define", {
@@ -475,10 +547,13 @@ const withToolFiles = ({
         result: withoutStoredFile(withoutStoredImage(await execute(args, api))),
         userId,
       }),
-    toModelOutput: (result: unknown) => ({
-      type: "json" as const,
-      value: (withoutStoredFile(result) ?? null) as JSONValue,
-    }),
+    // The tool's own serializer sees its result without the facade's stored-file metadata.
+    toModelOutput: (result: unknown, call?: {input: unknown; toolCallId: string}) => {
+      const stripped = withoutStoredFile(result);
+      return harnessTool.toModelOutput
+        ? harnessTool.toModelOutput(stripped, call)
+        : {type: "json" as const, value: (stripped ?? null) as JSONValue};
+    },
   } as AnyHarnessToolDefinition;
 };
 

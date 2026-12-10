@@ -619,8 +619,9 @@ const AiScreen: React.FC = () => {
     setLastTurnFailed(true);
     let content = "Failed to get response. Please try again.";
     if (status === undefined && failure instanceof GptConversationError) {
-      // An `{error}` frame the server streamed.
-      console.error("SSE error:", failure.message);
+      // An `{error}` frame the server streamed. Its text can describe the chat, so the console
+      // gets only that one arrived; the screen shows the text to the chat's own user.
+      console.error("The reply ended with an error frame");
       content = `Error: ${failure.message}`;
     } else if (kind === "resume") {
       console.error("Error resuming reply:", failure);

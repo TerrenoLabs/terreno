@@ -309,6 +309,9 @@ The chat screen keeps #1781's Queue and Send now controls.
 | D18 | Review round 6: turn-bound tool scope | `HarnessConversationToolScope.turnTaskId`; tools read the running turn's key, and `sessionIdOf` its session (2026-12-09) | A queued request must not change the running turn's tools |
 | D19 | Review round 6: conversation-tool filtering | `/gpt` drops a conversation tool with no `execute`, an `ask_` name, or approval while asks are off (2026-12-09) | Such a call would pause the turn with nothing for a client to answer |
 | D20 | Review round 6: tool context and media | `HarnessToolApi.loadMessages()` feeds adapted tools' `messages`; the `{view}` carries tool media and the transcript keeps a stored or linked tool file (2026-12-09) | Parity with the legacy engine's tool contract, and late-joining views |
+| D21 | Review round 7: a sensitive chat's failed model call | The turn stores, streams and spans `[sensitive] The model call failed`, its attempts keep no provider text, and the log gets an opaque `errorRef` the span also carries (2026-12-10) | A provider error can quote the request; D11 covered only follow-up calls |
+| D22 | Review round 7: host tool `toModelOutput` | The durable engine sends the model what a host or MCP tool's own `toModelOutput` returns, without the facade's stored-file fields; an async serializer gets a fixed error text, never the raw result (2026-12-10) | T3 tool parity: a serializer that hides fields must hide them on both engines |
+| D23 | Review round 7: `needsApproval` predicates | Harness tools take `needsApproval` as a per-call predicate; with asks off `/gpt` keeps a predicate host tool and answers a marked call `{approved: false, reason: "approval_unavailable"}` (2026-12-10) | Matches the legacy engine, which evaluates the predicate per call and never drops the tool |
 
 ## Sign-off
 

@@ -526,7 +526,7 @@ and the `GptConversationError` class.
 - `reset(historyId?, initial?)` drops the view and any stream and points the hook at another chat; `initial` seeds the view with saved rows the screen already holds.
 - `view` (`GptConversationView`: `{historyId, messages, pendingAsk?, queued, status, streaming?}`) comes from `{view}` frames. Against a server that sends none (the legacy engine), the
   hook builds it from `text`, `toolCall`, `toolResult`, `interrupted`, and `done` frames.
-- `error` is a `GptConversationError` for a refused request (`status`, `message` from the body's `title`, parsed `body`) or an `{error}` frame (no `status`), else a plain `Error`. An `{error}` frame ends the reply (nothing resumes it, even if the connection drops after it), but the hook keeps applying the frames that follow it until `{done}`: a failed answer's restored `{ask}` and its final `{view}` show at once, with no reload.
+- `error` is a `GptConversationError` for a refused request (`status`, `message` from the body's `title`, parsed `body`) or an `{error}` frame (no `status`), else a plain `Error`. An `{error}` frame marks the reply failed, but the hook keeps applying the frames that follow it until `{done}`, and resumes the stream if it drops before `{done}`: a failed answer's restored `{ask}` and its final `{view}` show at once, with no reload.
 - A stream that drops before `done` resumes with `Last-Event-ID` (waits 1, 2, 4 s; at most 5
   tries), and with `?streamId=` once the server's `{started}` frame named the reply, so the
   resume follows that reply rather than the chat's latest turn. Only a resume that shows something new (a new event id, longer text, a new tool call,

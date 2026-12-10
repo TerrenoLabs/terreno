@@ -1,10 +1,13 @@
 import {Accordion, Box, Card, Heading, type SurfaceColor, Text} from "@terreno/ui";
 import React, {memo} from "react";
+import {useSectionCollapse} from "../shell/sectionCollapseStore";
 import {displayReviewValue, type ReviewPanelField, wordCount} from "./reviewTypes";
 
 const LONG_FIELD_WORDS = 40;
 
 const FieldValue: React.FC<{field: ReviewPanelField}> = ({field}) => {
+  const collapse = useSectionCollapse();
+  const sectionId = `review.field.${field.key}`;
   const value = displayReviewValue(field.value);
   const words = wordCount(field.value);
   const body = (
@@ -27,7 +30,8 @@ const FieldValue: React.FC<{field: ReviewPanelField}> = ({field}) => {
   }
   return (
     <Accordion
-      isCollapsed
+      isCollapsed={collapse.isCollapsed(sectionId)}
+      onToggle={collapse.onToggle(sectionId)}
       subtitle={`${words} words`}
       testID={`ai-review-field-${field.key}`}
       title={field.label}

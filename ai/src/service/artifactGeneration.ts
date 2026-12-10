@@ -12,7 +12,7 @@ import {
 import {ArtifactVersion} from "../models/artifactVersion";
 import type {ArtifactsOptions, ImageGenerationOptions} from "../types";
 import type {ArtifactDocument, ArtifactKind, ArtifactVersionDocument} from "../types/artifacts";
-import type {OwnedObjectStorage} from "./fileStorage";
+import type {FileStorageService, OwnedObjectStorage} from "./fileStorage";
 import {generateImageFile} from "./generateImageTool";
 
 export const DEFAULT_MAX_GENERATIONS_PER_HOUR = 60;
@@ -25,9 +25,20 @@ const ARTIFACT_ERRORS = {
   limitReached: "Generation limit reached, try again later",
   noImage: "The image model returned no image",
   notConfigured: "Image generation is not configured",
+  reviseUnsupported: "Revise isn't supported for this kind yet",
   storeFailed: "Could not store the artifact",
   unsupportedKind: "This kind cannot be generated yet",
+  versionConflict: "Another revision is in progress, try again",
 };
+
+/** Kinds `revise` redraws from the current version's image; the rest arrive with T6. */
+const REVISABLE_KINDS: ArtifactKind[] = ["image"];
+
+/** Attempts to claim the next version number before giving up with 409. */
+const MAX_VERSION_CLAIM_ATTEMPTS = 5;
+
+const isDuplicateKeyError = (error: unknown): boolean =>
+  (error as {code?: number} | undefined)?.code === 11000;
 
 export interface GenerateArtifactInput {
   description?: string;
@@ -191,6 +202,156 @@ export const generateArtifact = async ({
     return {artifact, version};
   } catch (error) {
     await discardArtifact(artifact);
+    await fileStorageService.delete(gcsKey).catch((deleteError: unknown) => {
+      logger.warn(`Failed to delete artifact file ${gcsKey}: ${String(deleteError)}`);
+    });
+    throw error;
+  }
+};
+
+/**
+ * Claims the next version number for an artifact by inserting a hidden (`deleted: true`)
+ * placeholder. The unique `{artifactId, version}` index makes concurrent claims safe: a loser
+ * retries with the next number, so two revisions never share a number or a storage key.
+ */
+const claimNextVersion = async ({
+  aiModel,
+  artifactId,
+  mimeType,
+  prompt,
+  userId,
+}: {
+  aiModel: string;
+  artifactId: mongoose.Types.ObjectId;
+  mimeType: string;
+  prompt: string;
+  userId: mongoose.Types.ObjectId;
+}): Promise<ArtifactVersionDocument> => {
+  for (let attempt = 0; attempt < MAX_VERSION_CLAIM_ATTEMPTS; attempt++) {
+    // Placeholders count too, so the numbering skips numbers already claimed.
+    const latest = await ArtifactVersion.findOne({artifactId, deleted: {$in: [true, false]}})
+      .sort({version: -1})
+      .select({version: 1});
+    try {
+      return await ArtifactVersion.create({
+        aiModel,
+        artifactId,
+        createdBy: userId,
+        deleted: true,
+        mimeType,
+        prompt,
+        version: (latest?.version ?? 0) + 1,
+      });
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) {
+        throw error;
+      }
+    }
+  }
+  throw new APIError({status: 409, title: ARTIFACT_ERRORS.versionConflict});
+};
+
+/**
+ * Adds a version to an image artifact by sending the current version's image as a reference
+ * with the prompt. Order: kind, hourly cap, the paid model call, a claimed version number,
+ * storage, then the version goes live and becomes current. A failure leaves the current
+ * version as it was and stores nothing.
+ */
+export const reviseArtifact = async ({
+  artifact,
+  fileStorageService,
+  imageGeneration,
+  options,
+  prompt,
+  req,
+  userId,
+}: {
+  artifact: ArtifactDocument;
+  fileStorageService: Pick<FileStorageService, "delete" | "download" | "storeObject">;
+  imageGeneration: ImageGenerationOptions | undefined;
+  options: ArtifactsOptions;
+  prompt: string;
+  req: express.Request;
+  userId: mongoose.Types.ObjectId;
+}): Promise<{artifact: ArtifactDocument; version: ArtifactVersionDocument}> => {
+  if (!REVISABLE_KINDS.includes(artifact.kind)) {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.reviseUnsupported});
+  }
+  if (!imageGeneration) {
+    throw new APIError({status: 503, title: ARTIFACT_ERRORS.notConfigured});
+  }
+  const model = imageGeneration.model({modelId: imageGeneration.modelId, req});
+  if (!model) {
+    throw new APIError({status: 503, title: ARTIFACT_ERRORS.notConfigured});
+  }
+  const current = artifact.currentVersionId
+    ? await ArtifactVersion.findOneOrNone({_id: artifact.currentVersionId})
+    : null;
+  if (!current?.gcsKey) {
+    throw new APIError({status: 409, title: "The artifact has no image to revise"});
+  }
+
+  await assertUnderHourlyCap({
+    max: options.maxGenerationsPerHour ?? DEFAULT_MAX_GENERATIONS_PER_HOUR,
+    userId,
+  });
+
+  const referenceBytes = await fileStorageService.download(current.gcsKey);
+  let file: {base64: string; mediaType: string} | undefined;
+  try {
+    file = await generateImageFile({
+      model,
+      prompt,
+      referenceImages: [{bytes: referenceBytes, mimeType: current.mimeType}],
+      req,
+      stylePrompt: imageGeneration.stylePrompt,
+    });
+  } catch (error) {
+    throw new APIError({cause: error, status: 502, title: ARTIFACT_ERRORS.generationFailed});
+  }
+  if (!file) {
+    throw new APIError({status: 502, title: ARTIFACT_ERRORS.noImage});
+  }
+
+  const claimed = await claimNextVersion({
+    aiModel: imageGeneration.modelId,
+    artifactId: artifact._id,
+    mimeType: file.mediaType,
+    prompt,
+    userId,
+  });
+  const extension = extensionFor(file.mediaType);
+  const gcsKey = `artifacts/${artifact._id}/v${claimed.version}.${extension}`;
+  try {
+    await fileStorageService.storeObject({
+      buffer: Buffer.from(file.base64, "base64"),
+      filename: `v${claimed.version}.${extension}`,
+      gcsKey,
+      mimeType: file.mediaType,
+      userId,
+    });
+  } catch (error) {
+    await ArtifactVersion.deleteOne({_id: claimed._id}).catch(() => undefined);
+    throw new APIError({cause: error, status: 500, title: ARTIFACT_ERRORS.storeFailed});
+  }
+
+  try {
+    claimed.gcsKey = gcsKey;
+    claimed.deleted = false;
+    await claimed.save();
+    // The newest live version becomes current, so a slower, older revision never replaces it.
+    const latest =
+      (await ArtifactVersion.findOne({artifactId: artifact._id}).sort({version: -1})) ?? claimed;
+    artifact.currentVersionId = latest._id;
+    await Artifact.updateOne({_id: artifact._id}, {$set: {currentVersionId: latest._id}});
+    logger.info("Revised artifact", {
+      artifactId: String(artifact._id),
+      model: imageGeneration.modelId,
+      version: claimed.version,
+    });
+    return {artifact, version: latest};
+  } catch (error) {
+    await ArtifactVersion.deleteOne({_id: claimed._id}).catch(() => undefined);
     await fileStorageService.delete(gcsKey).catch((deleteError: unknown) => {
       logger.warn(`Failed to delete artifact file ${gcsKey}: ${String(deleteError)}`);
     });

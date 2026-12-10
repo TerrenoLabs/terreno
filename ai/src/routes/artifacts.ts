@@ -24,7 +24,7 @@ import {
   resolveArtifactRole,
   shareArtifact,
 } from "../service/artifactAccess";
-import {generateArtifact} from "../service/artifactGeneration";
+import {generateArtifact, reviseArtifact} from "../service/artifactGeneration";
 import type {FileStorageService} from "../service/fileStorage";
 import type {ArtifactsOptions, ImageGenerationOptions} from "../types";
 import {
@@ -91,6 +91,16 @@ const shareBodySchema = z
   })
   .strict();
 
+const reviseBodySchema = z
+  .object({
+    prompt: z
+      .string()
+      .min(1)
+      .max(MAX_PROMPT_LENGTH)
+      .describe("How to change the current version; its image is sent as a reference"),
+  })
+  .strict();
+
 /** Fields a plain PATCH may change; access and visibility change only through `share`. */
 const UPDATABLE_FIELDS = new Set(["description", "name"]);
 
@@ -102,6 +112,13 @@ const versionResponseSchema = z.object({
   prompt: z.string(),
   version: z.number(),
 });
+
+const versionListEntrySchema = versionResponseSchema.extend({
+  created: z.string().describe("ISO timestamp"),
+  createdBy: z.string().describe("The user whose request produced the version"),
+});
+
+const versionListResponseSchema = z.object({data: z.array(versionListEntrySchema)});
 
 const artifactResponseSchema = z.object({
   _id: z.string(),
@@ -168,6 +185,22 @@ const serializeVersion = async (
   };
 };
 
+/** Every live version of an artifact, newest first, each with its own signed URL. */
+const listVersions = async (
+  artifact: ArtifactDocument,
+  fileStorageService: FileStorageService
+): Promise<z.infer<typeof versionListResponseSchema>> => {
+  const versions = await ArtifactVersion.find({artifactId: artifact._id}).sort({version: -1});
+  const data = await Promise.all(
+    versions.map(async (version) => ({
+      ...(await serializeVersion(version, fileStorageService)),
+      created: version.created.toISOString(),
+      createdBy: String(version.createdBy),
+    }))
+  );
+  return {data};
+};
+
 const serializeArtifact = (
   artifact: ArtifactDocument,
   currentVersion: ArtifactVersionResponse | null,
@@ -211,7 +244,8 @@ const serializeArtifacts = async (
 
 /**
  * Mounts the artifact library at `/gpt/artifacts`: `POST /generate`, `GET /`, `GET /:id`,
- * `PATCH /:id` (name and description), `DELETE /:id` (soft delete), and `POST /:id/share`.
+ * `PATCH /:id` (name and description), `DELETE /:id` (soft delete), `POST /:id/share`,
+ * `POST /:id/revise`, and `GET /:id/versions`.
  * Every route needs a signed-in user; `resolveArtifactRole` decides what each caller may do.
  */
 export const addArtifactRoutes = (router: express.Router, options: ArtifactRouteOptions): void => {
@@ -261,6 +295,35 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
       },
     },
     instanceActions: {
+      revise: {
+        body: reviseBodySchema,
+        description:
+          "Adds a version to an image artifact: the current version's image goes to the image " +
+          "model as a reference with the prompt, and the new version becomes current once " +
+          "stored. Editors only; counts toward the caller's hourly generation cap.",
+        handler: async ({body, doc, req, user}) => {
+          const userId = userObjectId(user as ArtifactUser | undefined);
+          if (!userId) {
+            throw new APIError({status: 401, title: "Unauthorized"});
+          }
+          const {artifact} = await reviseArtifact({
+            artifact: doc as ArtifactDocument,
+            fileStorageService,
+            imageGeneration,
+            options: artifacts,
+            prompt: (body as z.infer<typeof reviseBodySchema>).prompt,
+            req,
+            userId,
+          });
+          const [serialized] = await serializeArtifacts([artifact], fileStorageService);
+          return serialized as unknown as z.infer<typeof artifactResponseSchema>;
+        },
+        method: "POST",
+        permissions: [Permissions.IsAuthenticated, requireArtifactRole("editor")],
+        response: artifactResponseSchema,
+        status: 201,
+        summary: "Revise an artifact with a prompt",
+      },
       share: {
         body: shareBodySchema,
         description:
@@ -281,6 +344,16 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
         permissions: [Permissions.IsAuthenticated, requireArtifactRole("owner")],
         response: artifactResponseSchema,
         summary: "Share an artifact by email",
+      },
+      versions: {
+        description:
+          "Every version of the artifact, newest first, each with a one-hour signed displayUrl.",
+        handler: async ({doc}) => listVersions(doc as ArtifactDocument, fileStorageService),
+        method: "GET",
+        permissions: [Permissions.IsAuthenticated, requireArtifactRole("viewer")],
+        response: versionListResponseSchema,
+        summary: "List an artifact's versions",
+        unwrapResponse: true,
       },
     },
     permissions: {

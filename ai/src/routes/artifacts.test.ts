@@ -7,6 +7,7 @@ import mongoose from "mongoose";
 import supertest from "supertest";
 
 import {AiApp} from "../aiApp";
+import {Artifact} from "../models/artifact";
 import {AIService} from "../service/aiService";
 import {
   createImageOnlyModel,
@@ -776,5 +777,315 @@ describe("artifact access: workspace scope, access list, share", () => {
     expect(visibility.status).toBe(400);
     const stillWorkspace = await owner.get(`/gpt/artifacts/${id}`).set("X-Organization-Id", orgId);
     expect(stillWorkspace.body.data.visibility).toBe("workspace");
+  });
+});
+
+describe("artifact versions: POST /gpt/artifacts/:id/revise, GET /gpt/artifacts/:id/versions", () => {
+  const people = {
+    m1: {admin: false, email: "m1@example.com", name: "M1", password: "password"},
+    m2: {admin: false, email: "m2@example.com", name: "M2", password: "password"},
+    m3: {admin: false, email: "m3@example.com", name: "M3", password: "password"},
+  };
+  const V1_BASE64 = "djEtYnl0ZXM="; // "v1-bytes"; the default mock image is "aGVsbG8=" ("hello")
+  const REVISE_UNSUPPORTED = "Revise isn't supported for this kind yet";
+  const ids: Record<string, string> = {};
+  let orgId: string;
+  let imageModel: ImageOnlyModel;
+
+  beforeAll(async () => {
+    FileStorageServiceClass = (await fileStorageModule).FileStorageService;
+    await ensureTestUsers();
+    await ensureTestUsers(Object.values(people));
+  });
+
+  beforeEach(async () => {
+    gcs.reset();
+    imageModel = createImageOnlyModel();
+    await mongoose.connection.collection("artifacts").deleteMany({});
+    await mongoose.connection.collection("artifactversions").deleteMany({});
+    await mongoose.connection.collection("organizations").deleteMany({});
+    await mongoose.connection.collection("memberships").deleteMany({});
+    for (const key of Object.keys(people) as (keyof typeof people)[]) {
+      const user = await UserModel.findOne({email: people[key].email});
+      ids[key] = String(user?._id);
+    }
+    const org = await Organization.create({name: "Org V", ownerId: ids.m1});
+    orgId = String(org._id);
+    for (const key of ["m1", "m2", "m3"]) {
+      await Membership.create({organizationId: org._id, roleName: "member", userId: ids[key]});
+    }
+  });
+
+  const buildApp = (artifacts: Record<string, unknown> = {}): express.Application => {
+    const aiService = new AIService({
+      model: createScriptedModel({steps: [textStep("unused")]}) as unknown as LanguageModel,
+    });
+    const plugin = new AiApp({
+      aiService,
+      artifacts: {organizations: true, ...artifacts},
+      fileStorageService: new FileStorageServiceClass({bucketName: BUCKET}),
+      gcsBucket: BUCKET,
+      imageGeneration: {model: () => imageModel as unknown as LanguageModel, modelId: MODEL_ID},
+    } as never);
+    return new TerrenoApp({
+      configureApp: (router) => plugin.register(router as unknown as express.Application),
+      skipListen: true,
+      userModel: terrenoUserModel,
+    }).build();
+  };
+
+  const as = (app: express.Application, key: keyof typeof people) =>
+    authAsUserWithCredentials(app, {email: people[key].email, password: people[key].password});
+
+  // Generates v1 with distinct bytes so a reference can be traced back to it.
+  const createPoster = async (app: express.Application): Promise<string> => {
+    imageModel.doGenerate.mockImplementationOnce(async () => ({
+      content: [{data: V1_BASE64, mediaType: "image/png", type: "file" as const}],
+      finishReason: "stop" as const,
+      usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+      warnings: [],
+    }));
+    const res = await (await as(app, "m1"))
+      .post("/gpt/artifacts/generate")
+      .set("X-Organization-Id", orgId)
+      .send(generateBody());
+    expect(res.status).toBe(201);
+    return res.body.data._id;
+  };
+
+  const share = async (
+    app: express.Application,
+    id: string,
+    access: {email: string; role: string}[]
+  ): Promise<void> => {
+    const res = await (await as(app, "m1"))
+      .post(`/gpt/artifacts/${id}/share`)
+      .set("X-Organization-Id", orgId)
+      .send({access, visibility: "restricted"});
+    expect(res.status).toBe(200);
+  };
+
+  const revise = async (
+    app: express.Application,
+    key: keyof typeof people,
+    id: string,
+    body: Record<string, unknown> = {prompt: "Make it blue"}
+  ) =>
+    (await as(app, key))
+      .post(`/gpt/artifacts/${id}/revise`)
+      .set("X-Organization-Id", orgId)
+      .send(body);
+
+  const getVersions = async (app: express.Application, key: keyof typeof people, id: string) =>
+    (await as(app, key)).get(`/gpt/artifacts/${id}/versions`).set("X-Organization-Id", orgId);
+
+  const toBase64 = (data: unknown): string => {
+    if (typeof data === "string") {
+      return data.startsWith("data:") ? data.slice(data.indexOf(",") + 1) : data;
+    }
+    if (data instanceof URL) {
+      return data.href.slice(data.href.indexOf(",") + 1);
+    }
+    return Buffer.from(data as Uint8Array).toString("base64");
+  };
+
+  // Every file part in the prompt messages of one doGenerate call.
+  const filePartsOfCall = (callIndex: number): {data: unknown; mediaType?: string}[] => {
+    const options = imageModel.doGenerate.mock.calls[callIndex][0];
+    const parts = options.prompt.flatMap((message) =>
+      Array.isArray(message.content) ? (message.content as {type: string}[]) : []
+    );
+    return parts.filter((part) => part.type === "file") as {data: unknown; mediaType?: string}[];
+  };
+
+  it("revise v1 -> v2: 201, currentVersion.version 2, one reference image equal to v1's bytes, v2.png in GCS, v1 still listed", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    const res = await revise(app, "m1", id, {prompt: "Make it blue"});
+
+    expect(res.status).toBe(201);
+    expect(res.body.data._id).toBe(id);
+    expect(res.body.data.currentVersion.version).toBe(2);
+    expect(res.body.data.currentVersion.prompt).toBe("Make it blue");
+    expect(res.body.data.currentVersion.mimeType).toBe("image/png");
+
+    expect(imageModel.doGenerate).toHaveBeenCalledTimes(2);
+    const files = filePartsOfCall(1);
+    expect(files).toHaveLength(1);
+    expect(toBase64(files[0].data)).toBe(V1_BASE64);
+
+    const v2 = gcs.getObject({bucket: BUCKET, name: `artifacts/${id}/v2.png`});
+    expect(v2?.contents.toString("base64")).toBe("aGVsbG8=");
+    const v1 = gcs.getObject({bucket: BUCKET, name: `artifacts/${id}/v1.png`});
+    expect(v1?.contents.toString("base64")).toBe(V1_BASE64);
+
+    const versions = await getVersions(app, "m1", id);
+    expect(versions.body.data.map((v: {version: number}) => v.version)).toEqual([2, 1]);
+    const get = await (await as(app, "m1"))
+      .get(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId);
+    expect(get.body.data.currentVersion.version).toBe(2);
+  });
+
+  it("an editor can revise (201)", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    await share(app, id, [{email: people.m2.email, role: "editor"}]);
+    const res = await revise(app, "m2", id);
+    expect(res.status).toBe(201);
+    expect(res.body.data.currentVersion.version).toBe(2);
+  });
+
+  it("viewer revise -> 403 with no model call and no v2", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    await share(app, id, [{email: people.m2.email, role: "viewer"}]);
+    const callsBefore = imageModel.doGenerate.mock.calls.length;
+    const res = await revise(app, "m2", id);
+    expect(res.status).toBe(403);
+    expect(imageModel.doGenerate.mock.calls.length).toBe(callsBefore);
+    expect(gcs.getObject({bucket: BUCKET, name: `artifacts/${id}/v2.png`})).toBeUndefined();
+    // The route exists: the owner's revise on the same artifact is accepted.
+    expect((await revise(app, "m1", id)).status).toBe(201);
+  });
+
+  it("revise with no token -> 401", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    const res = await supertest(app).post(`/gpt/artifacts/${id}/revise`).send({prompt: "x"});
+    expect(res.status).toBe(401);
+    expect((await revise(app, "m1", id)).status).toBe(201);
+  });
+
+  it("versions as a viewer -> 200 with exactly the documented keys, newest first (v2, v1)", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    await revise(app, "m1", id).then((res) => expect(res.status).toBe(201));
+    await share(app, id, [{email: people.m2.email, role: "viewer"}]);
+
+    const res = await getVersions(app, "m2", id);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(2);
+    expect(res.body.data.map((v: {version: number}) => v.version)).toEqual([2, 1]);
+    for (const entry of res.body.data) {
+      expect(Object.keys(entry).sort()).toEqual(
+        [
+          "_id",
+          "created",
+          "createdBy",
+          "displayUrl",
+          "mimeType",
+          "model",
+          "prompt",
+          "version",
+        ].sort()
+      );
+    }
+    expect(res.body.data[0]).toEqual({
+      _id: expect.any(String),
+      created: expect.any(String),
+      createdBy: ids.m1,
+      displayUrl: expect.stringContaining(`${SIGNED_URL_PREFIX}${id}/v2.png`),
+      mimeType: "image/png",
+      model: MODEL_ID,
+      prompt: "Make it blue",
+      version: 2,
+    });
+    expect(res.body.data[1].prompt).toBe("A bake sale poster");
+    expect(res.body.data[1].displayUrl).toContain(`${SIGNED_URL_PREFIX}${id}/v1.png`);
+  });
+
+  it("versions with role none -> 403; with no token -> 401; unknown id -> 404", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    await share(app, id, [{email: people.m2.email, role: "viewer"}]);
+    const none = await getVersions(app, "m3", id);
+    expect(none.status).toBe(403);
+    const noToken = await supertest(app).get(`/gpt/artifacts/${id}/versions`);
+    expect(noToken.status).toBe(401);
+    const unknown = await getVersions(app, "m1", "6710c2a4f1c0de0000000009");
+    expect(unknown.status).toBe(404);
+  });
+
+  it("revise of an unknown id -> 404 with no model call beyond generate", async () => {
+    const app = buildApp();
+    const res = await revise(app, "m1", "6710c2a4f1c0de0000000009");
+    expect(res.status).toBe(404);
+    expect(imageModel.doGenerate).not.toHaveBeenCalled();
+    const id = await createPoster(app);
+    expect((await revise(app, "m1", id)).status).toBe(201);
+  });
+
+  it("model failure -> 502 'The image model returned no image', currentVersion still v1, no v2 in GCS", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    imageModel.doGenerate.mockImplementationOnce(async () => ({
+      content: [],
+      finishReason: "stop" as const,
+      usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+      warnings: [],
+    }));
+    const res = await revise(app, "m1", id);
+    expectAPIError(res, {status: 502, title: "The image model returned no image"});
+
+    const get = await (await as(app, "m1"))
+      .get(`/gpt/artifacts/${id}`)
+      .set("X-Organization-Id", orgId);
+    expect(get.body.data.currentVersion.version).toBe(1);
+    expect(gcs.getObject({bucket: BUCKET, name: `artifacts/${id}/v2.png`})).toBeUndefined();
+    const versions = await getVersions(app, "m1", id);
+    expect(versions.body.data).toHaveLength(1);
+  });
+
+  it("revise of a template artifact -> 400 'Revise isn't supported for this kind yet'", async () => {
+    const app = buildApp();
+    const template = await Artifact.create({
+      kind: "template",
+      name: "Flyer",
+      organizationId: orgId,
+      ownerId: ids.m1,
+      visibility: "workspace",
+    } as never);
+    const res = await revise(app, "m1", String(template._id));
+    expectAPIError(res, {status: 400, title: REVISE_UNSUPPORTED});
+    expect(imageModel.doGenerate).not.toHaveBeenCalled();
+  });
+
+  const badBodies: [string, Record<string, unknown>][] = [
+    ["an empty prompt", {prompt: ""}],
+    ["a 4001-character prompt", {prompt: "x".repeat(4001)}],
+    ["an unknown body field", {extra: true, prompt: "ok"}],
+    ["a missing prompt", {}],
+  ];
+  for (const [label, body] of badBodies) {
+    it(`revise 400 for ${label}, with no extra model call and no v2`, async () => {
+      const app = buildApp();
+      const id = await createPoster(app);
+      const callsBefore = imageModel.doGenerate.mock.calls.length;
+      const res = await revise(app, "m1", id, body);
+      expect(res.status).toBe(400);
+      expect(imageModel.doGenerate.mock.calls.length).toBe(callsBefore);
+      expect(gcs.getObject({bucket: BUCKET, name: `artifacts/${id}/v2.png`})).toBeUndefined();
+      // The route exists and validates: a good body on the same artifact is accepted.
+      const ok = await revise(app, "m1", id, {prompt: "valid"});
+      expect(ok.status).toBe(201);
+    });
+  }
+
+  it("accepts a 4000-character revise prompt", async () => {
+    const app = buildApp();
+    const id = await createPoster(app);
+    const res = await revise(app, "m1", id, {prompt: "x".repeat(4000)});
+    expect(res.status).toBe(201);
+  });
+
+  it("revise counts toward maxGenerationsPerHour: 2 (generate + revise ok, second revise 429)", async () => {
+    const app = buildApp({maxGenerationsPerHour: 2});
+    const id = await createPoster(app);
+    await revise(app, "m1", id).then((res) => expect(res.status).toBe(201));
+    const callsBefore = imageModel.doGenerate.mock.calls.length;
+    const res = await revise(app, "m1", id);
+    expectAPIError(res, {status: 429, title: "Generation limit reached, try again later"});
+    expect(imageModel.doGenerate.mock.calls.length).toBe(callsBefore);
   });
 });

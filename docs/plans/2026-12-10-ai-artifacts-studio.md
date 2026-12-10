@@ -179,7 +179,7 @@ components, and its criteria are written in T15.
   - Blast radius: T3, T5, T6 and T7 read `resolveArtifactRole`; the list filter needs an index on `{organizationId, visibility}` and `{"access.userId"}`. Cases live in artifactAccess.test.ts and artifacts.test.ts.
   - Test skills: terreno-backend-tests
 
-- [ ] **T3** — Versions list and revise action
+- [x] **T3** — Versions list and revise action
   - Depends on: T2
   - Files: ai/src/routes/artifacts.ts, ai/src/routes/artifacts.test.ts, ai/src/service/artifactGeneration.ts
   - Criteria: an editor can revise an `image` artifact with a prompt (other kinds return 400 `{title: "Revise isn't supported for this kind yet"}` until T6). The new version sends the current version's image as a reference and becomes current, and older versions stay readable. Anyone who can read the artifact can list its versions.

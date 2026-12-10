@@ -321,4 +321,6 @@ The chat screen keeps #1781's Queue and Send now controls.
 ## Sign-off
 
 Status: approved 2026-12-02 (chat)
+Scope additions D9–D20: approved 2026-12-10 (chat)
+Scope additions D21–D28: review round 7 fixes, awaiting approval
 Cut: 2 rounds, 19 findings: 19 fixed, 0 moved, 0 rebutted

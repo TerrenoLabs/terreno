@@ -1983,6 +1983,61 @@ blocks:
     }
   });
 
+  it("hides the controls of a live reply that ordinary tool rows follow, and keeps an earlier reply's", () => {
+    for (const uiBlocks of [false, true]) {
+      const {getByTestId, queryByTestId, unmount} = renderChat({
+        currentMessages: [
+          {content: "Hi", role: "user"},
+          {content: "Hello", id: "m1", role: "assistant"},
+          {content: "Count them", role: "user"},
+          {content: "Checking", id: "m3", role: "assistant"},
+          {
+            content: "Tool call: todoStats",
+            role: "tool-call",
+            toolCall: {args: {}, toolCallId: "c1", toolName: "todoStats"},
+          },
+          {
+            content: "Tool result: todoStats",
+            role: "tool-result",
+            toolResult: {result: {count: 2}, toolCallId: "c1", toolName: "todoStats"},
+          },
+        ],
+        isStreaming: true,
+        onRateFeedback: () => {},
+        uiBlocks,
+      });
+      assert.isOk(getByTestId("gpt-rate-up-1"), `uiBlocks=${uiBlocks}`);
+      assert.isNull(queryByTestId("gpt-copy-msg-3"), `uiBlocks=${uiBlocks}`);
+      assert.isNull(queryByTestId("gpt-rate-up-3"), `uiBlocks=${uiBlocks}`);
+      unmount();
+    }
+  });
+
+  it("hides the controls of every part of a live reply split by a tool", () => {
+    const {queryByTestId} = renderChat({
+      currentMessages: [
+        {content: "Count them", role: "user"},
+        {content: "Checking.", id: "m1", role: "assistant"},
+        {
+          content: "Tool call: todoStats",
+          role: "tool-call",
+          toolCall: {args: {}, toolCallId: "c1", toolName: "todoStats"},
+        },
+        {
+          content: "Tool result: todoStats",
+          role: "tool-result",
+          toolResult: {result: {count: 2}, toolCallId: "c1", toolName: "todoStats"},
+        },
+        {content: "You have 2.", id: "m4", role: "assistant"},
+      ],
+      isStreaming: true,
+      onRateFeedback: () => {},
+    });
+    assert.isNull(queryByTestId("gpt-copy-msg-1"));
+    assert.isNull(queryByTestId("gpt-rate-up-1"));
+    assert.isNull(queryByTestId("gpt-copy-msg-4"));
+  });
+
   it("shows a plain-text reply as it streams, not a spinner, with or without uiBlocks", async () => {
     for (const uiBlocks of [true, false]) {
       const {findByText, queryByTestId, unmount} = renderChat({

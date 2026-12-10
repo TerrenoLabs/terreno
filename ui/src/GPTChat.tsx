@@ -1257,8 +1257,13 @@ interface ChatMessageRowProps {
   handleCopyMessage: (message: GPTChatMessage, index: number) => void;
   hostActions?: readonly string[];
   imageHosts?: readonly string[];
-  /** True for the assistant reply still streaming in a `uiBlocks` chat. */
+  /** True for the latest assistant row of the reply still being written: it renders partial. */
   isLive: boolean;
+  /**
+   * True for every assistant row of the reply still being written, including text a tool split
+   * off it: its copy and rating controls wait until the reply is done.
+   */
+  isReplyLive: boolean;
   message: GPTChatMessage;
   messageId: string;
   onBlockEvent: (event: BlockChatEvent) => void;
@@ -1283,6 +1288,7 @@ const ChatMessageRow = memo(
     hostActions,
     imageHosts,
     isLive,
+    isReplyLive,
     message,
     messageId,
     onBlockEvent,
@@ -1340,7 +1346,7 @@ const ChatMessageRow = memo(
             Stopped
           </Text>
         ) : null}
-        {isLive ? null : (
+        {isReplyLive ? null : (
           <AssistantActions
             handleCopyMessage={handleCopyMessage}
             index={sourceIndex}
@@ -1368,6 +1374,48 @@ const ChatMessageRow = memo(
   }
 );
 ChatMessageRow.displayName = "ChatMessageRow";
+
+/**
+ * The assistant rows of the reply still being written, the one source of which replies are live.
+ * The reply runs from its turn's last boundary (a user message, or an ask that was answered or
+ * cancelled, since its answer starts the next reply) to the end, whatever tool rows or pending
+ * ask follow its text. Every assistant row in it waits for its copy and rating controls; the
+ * latest renders partial, so a draft document does not validate as a finished message.
+ */
+const liveReplyRows = ({
+  isReplyLive,
+  messages,
+}: {
+  isReplyLive: boolean;
+  messages: GPTChatMessage[];
+}): {latest: number; rows: Set<number>} => {
+  const rows = new Set<number>();
+  if (!isReplyLive) {
+    return {latest: -1, rows};
+  }
+  const resolvedAskIds = new Set(
+    messages
+      .filter((message) => message.role === "tool-call" && message.ask?.status !== "pending")
+      .map((message) => message.ask?.toolCallId)
+      .filter((id): id is string => id !== undefined)
+  );
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    const isResolvedAsk =
+      message?.role === "tool-call" &&
+      message.ask !== undefined &&
+      message.ask.status !== "pending";
+    const isResolvedAskResult =
+      message?.role === "tool-result" && resolvedAskIds.has(message.toolResult?.toolCallId ?? "");
+    if (!message || message.role === "user" || isResolvedAsk || isResolvedAskResult) {
+      break;
+    }
+    if (message.role === "assistant") {
+      rows.add(index);
+    }
+  }
+  return {latest: rows.size > 0 ? Math.max(...rows) : -1, rows};
+};
 
 interface MessageListProps {
   allowHtml?: boolean;
@@ -1445,27 +1493,7 @@ const MessageList = memo(
       pairedResultIndexes.add(index);
     });
 
-    // The live reply stays partial after an ask is appended, so a draft document does not
-    // validate as a finished message while the turn is still streaming, and its copy and
-    // rating controls wait until it finishes.
-    const liveAssistantIndex = ((): number => {
-      if (!isStreaming) {
-        return -1;
-      }
-      // Only the latest reply can be live: the scan steps over the ask that pauses it, and stops
-      // at any other row, so a reply before an answered ask or a tool row keeps its controls.
-      for (let index = currentMessages.length - 1; index >= 0; index -= 1) {
-        const message = currentMessages[index];
-        if (message?.role === "assistant") {
-          return index;
-        }
-        const isPendingAsk = message?.role === "tool-call" && message.ask?.status === "pending";
-        if (!isPendingAsk) {
-          return -1;
-        }
-      }
-      return -1;
-    })();
+    const live = liveReplyRows({isReplyLive: isStreaming, messages: currentMessages});
     const rows = currentMessages.flatMap((message, sourceIndex) => {
       const messageKey = message.id ?? `msg-${sourceIndex}`;
       const extras = appendedByMessage[messageKey] ?? [];
@@ -1529,7 +1557,8 @@ const MessageList = memo(
               handleCopyMessage={handleCopyMessage}
               hostActions={hostActions}
               imageHosts={imageHosts}
-              isLive={liveAssistantIndex >= 0 && sourceIndex === liveAssistantIndex}
+              isLive={sourceIndex >= 0 && sourceIndex === live.latest}
+              isReplyLive={sourceIndex >= 0 && live.rows.has(sourceIndex)}
               key={messageKey}
               message={message}
               messageId={messageKey}

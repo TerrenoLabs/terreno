@@ -27,13 +27,11 @@ shows **What changed since you last agreed**, so you can read only what is new.
 3. Tap **Hide changes** to collapse the list, or **Show changes** to open it again.
 4. Scroll through the full form below, then tap **Agree**.
 
-If the box says **The text of this form has not changed.**, only the form's settings were
-updated.
-
-## Updates by email or push
-
 You may get an email or push saying a consent form was updated. It does not name the form.
 Open the app to see what changed.
+
+If the box says **The text of this form has not changed.**, only the form's settings were
+updated.
 
 ## Intended use
 

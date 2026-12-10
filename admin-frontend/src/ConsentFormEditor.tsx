@@ -805,6 +805,7 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
             accessibilityLabel="Notify affected users"
             accessibilityRole="checkbox"
             accessibilityState={{checked: notifyOnPublish}}
+            aria-checked={notifyOnPublish}
             onPress={handleToggleNotify}
             style={{alignItems: "center", flexDirection: "row", gap: 8}}
             testID="consent-form-publish-notify-checkbox"

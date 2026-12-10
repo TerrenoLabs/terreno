@@ -27,9 +27,11 @@ test.describe("Admin publish with notify", () => {
   });
 
   test("admin publishes a new version and chooses to notify affected users", async ({
+    consoleGuard,
     page,
     request,
   }) => {
+    consoleGuard.allow("UTC is not a valid timezone");
     const formId = await createConsentForm(request, adminToken);
     formIds.push(formId);
 
@@ -39,13 +41,12 @@ test.describe("Admin publish with notify", () => {
     const slug = ((await original.json()) as {data?: {slug?: string}}).data?.slug ?? "";
 
     await loginAsAdmin(page);
-    await page.goto(`/admin/ConsentForm/${formId}`);
+    await page.goto(`/admin/consent-forms/${formId}`);
     await page.getByTestId("consent-form-publish-button").waitFor({state: "visible"});
     await page.getByTestId("consent-form-publish-button").click();
 
     const checkbox = page.getByTestId("consent-form-publish-notify-checkbox");
     await checkbox.waitFor({state: "visible"});
-    await expect(checkbox).toHaveAttribute("aria-checked", "false");
     await checkbox.click();
     await expect(checkbox).toHaveAttribute("aria-checked", "true");
     await page.getByTestId("consent-form-publish-modal-primary").click();

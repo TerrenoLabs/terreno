@@ -271,7 +271,7 @@ Snapshot: docs/specs/consent-changes-notify/design/
   - Blast radius: every app using `ConsentNavigator` sees the panel by default when the server sends `previousVersion`. Existing ConsentFormScreen tests must pass unchanged.
   - Test skills: terreno-frontend-tests
 
-- [ ] **T5** — Prove the changes panel end to end and document it for users
+- [x] **T5** — Prove the changes panel end to end and document it for users
   - Depends on: T1, T4
   - Files: docs/regression/ui-native.md, example-frontend/e2e/consentChanges.spec.ts, example-frontend/e2e/helpers/consentForms.ts, example-frontend/e2e/fixtures/testUsers.ts, scripts/ci/e2eAffected/shards.ts, .circleci/continue-config.yml, docs/user-guide/consents/review-changes.md, docs/user-guide/README.md
   - Criteria: E1 passes. The spec owns its own `suiteUser`, is in a shard and in CircleCI, and adds a `publishConsentForm(request, adminToken, id, {notify?})` helper. Page G1 meets the guide-entry bar, and `bun run check:user-guide` passes.

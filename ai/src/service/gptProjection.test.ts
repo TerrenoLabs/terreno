@@ -1,6 +1,7 @@
 import {afterEach, beforeAll, describe, expect, it} from "bun:test";
 import mongoose from "mongoose";
 
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {GptHistory} from "../models/gptHistory";
 import {projectGptHistory} from "./gptProjection";
@@ -60,7 +61,11 @@ describe("projectGptHistory", () => {
   });
 
   afterEach(async () => {
-    await Promise.all([GptHistory.collection.deleteMany({}), MessageModel.deleteMany({})]);
+    await Promise.all([
+      GptHistory.collection.deleteMany({}),
+      MessageModel.deleteMany({}),
+      registerHarnessConversation().collection.deleteMany({}),
+    ]);
   });
 
   const seedHistory = async (): Promise<{
@@ -86,6 +91,38 @@ describe("projectGptHistory", () => {
     expect(await projectedRows(historyId)).toEqual([
       {status: undefined, text: "hi", type: "user"},
       {status: "complete", text: "hello there", type: "assistant"},
+    ]);
+  });
+
+  it("holds a reply's text by the conversation's uiBlocks flag, not by how the text looks", async () => {
+    const seedChat = async (uiBlocks: boolean) => {
+      const seeded = await seedHistory();
+      await registerHarnessConversation().collection.insertOne({
+        _id: seeded.conversationId,
+        seq: 0,
+        uiBlocks,
+      });
+      return seeded;
+    };
+    const plain = await seedChat(false);
+    const blocks = await seedChat(true);
+    const FORMAT = "The format is:\nblocks:\n  - type: text\n";
+    const PROSE = "Hello <script>steal(6)</script>";
+
+    await commit({
+      conversationId: plain.conversationId,
+      messages: [{parts: text(FORMAT), role: "assistant", seq: 1}],
+    });
+    await commit({
+      conversationId: blocks.conversationId,
+      messages: [{parts: text(PROSE), role: "assistant", seq: 1}],
+    });
+
+    expect(await projectedRows(plain.historyId)).toEqual([
+      {status: "complete", text: FORMAT, type: "assistant"},
+    ]);
+    expect(await projectedRows(blocks.historyId)).toEqual([
+      {status: "complete", text: "", type: "assistant"},
     ]);
   });
 

@@ -38,6 +38,7 @@ import {
 import {AIService} from "./aiService";
 import {resolveAskFiles, storedFilesAnswer} from "./askFiles";
 import {resolveAskKinds, resolveMaxFileSizeBytes} from "./asks";
+import {conversationUiBlocksOf, publicReplyText} from "./blockDrafts";
 import {
   type AskAnswer,
   type BlockCallbackNames,
@@ -225,6 +226,28 @@ export const migrateOnDemand = async ({
  * points at it before the first message is committed, because the commit's projection
  * finds the history by `conversationId`.
  */
+/** Whether the route makes this chat's replies block documents. */
+const isBlocksChat = (options: GptRouteOptions): boolean =>
+  resolveUiBlocks(options.uiBlocks) !== undefined;
+
+/**
+ * Records the route's `uiBlocks` on a conversation from before the flag (a migrated chat, or one
+ * started before it shipped), so its draft rule stops guessing from the reply's text. A flag
+ * already set is the chat's own and is kept.
+ */
+const adoptUiBlocks = async ({
+  conversationId,
+  options,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  options: GptRouteOptions;
+}): Promise<void> => {
+  await registerHarnessConversation().updateOne(
+    {_id: conversationId, uiBlocks: {$exists: false}},
+    {$set: {uiBlocks: isBlocksChat(options)}}
+  );
+};
+
 const resolveChat = async ({
   body,
   options,
@@ -259,6 +282,7 @@ const resolveChat = async ({
       userId,
     });
     await adoptRegistryAgent({conversationId: existingConversationId, harness});
+    await adoptUiBlocks({conversationId: existingConversationId, options});
     await linkHistory({conversationId: existingConversationId, historyId: existing._id});
     return {
       conversation: await harness.conversation(existingConversationId),
@@ -269,6 +293,7 @@ const resolveChat = async ({
   if (existing && existing.prompts.length > 0) {
     const migrated = await migrateOnDemand({harness, historyId: existing._id});
     if (migrated) {
+      await adoptUiBlocks({conversationId: migrated, options});
       await linkHistory({conversationId: migrated, historyId: existing._id});
       return {
         conversation: await harness.conversation(migrated),
@@ -292,6 +317,7 @@ const resolveChat = async ({
     agent,
     historyId: newHistoryId,
     ...(modelId ? {model: {modelId, provider: agent.model.provider}} : {}),
+    uiBlocks: isBlocksChat(options),
     userId,
   });
   if (existing) {
@@ -833,7 +859,9 @@ export const createChatTurnFinalizer =
     const turnId = String(turnTaskId);
     const aiService = followUpAiService({apiKey, conversation, options});
     const reply = await replyTextOf({conversationId, turnTaskId: turnId});
-    const uiBlocks = resolveUiBlocks(options.uiBlocks);
+    // A chat started without blocks stays a plain chat, whatever the route says now.
+    const uiBlocks =
+      conversation.uiBlocks === false ? undefined : resolveUiBlocks(options.uiBlocks);
     const finalized = await finalizeReply({
       aiService,
       callbackNames: blockCallbackNames(uiBlocks),
@@ -1552,7 +1580,13 @@ export const finishedTurnFrames = async ({
   turnTaskId: string;
 }): Promise<FinishedTurnFrames> => {
   const chat = chatFinalizedOf(payload);
-  const shown = chat?.shown ?? (await replyTextOf({conversationId, turnTaskId}));
+  // A turn that ended unfinalized (it failed) shows its raw reply only when nothing holds it.
+  const shown =
+    chat?.shown ??
+    publicReplyText({
+      text: await replyTextOf({conversationId, turnTaskId}),
+      uiBlocks: await conversationUiBlocksOf({conversationId}),
+    });
   const frames: ChatTurnEvent[] = [];
   // A turn whose only text sat beside a tool call ends with an empty reply, which replaces the
   // text it streamed.

@@ -1515,6 +1515,34 @@ describe("harnessChatControl helpers", () => {
     ]);
   });
 
+  it("keeps a blocks chat's stopped draft out of the history and the stream, however it grows", async () => {
+    const DRAFT = "Draft <script>steal(4)</script>";
+    const conversationId = new mongoose.Types.ObjectId();
+    const turnTaskId = String(new mongoose.Types.ObjectId());
+    await ConversationModel.collection.insertOne({_id: conversationId, seq: 0, uiBlocks: true});
+    const history = await GptHistory.create({prompts: [], userId: new mongoose.Types.ObjectId()});
+    const delta = (seq: number, text: string) => ({
+      created: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+      payload: {requestKey: "request-1", step: 0, text, turnTaskId},
+      seq,
+      streamId: conversationId,
+      type: HARNESS_EVENT_TYPES.delta,
+    });
+    await registerHarnessEvent().collection.insertOne(delta(1, DRAFT));
+
+    await finalizeInterruptedTurn({conversationId, historyId: history._id, turnTaskId});
+    await registerHarnessEvent().collection.insertOne(delta(2, " more steal(5)"));
+    await finalizeInterruptedTurn({conversationId, historyId: history._id, turnTaskId});
+    const frames = await interruptedTurnFrames({conversationId, sentText: "", turnTaskId});
+
+    expect(await assistantRows(String(history._id))).toEqual([{status: "interrupted", text: ""}]);
+    expect(frames).toEqual([{interrupted: true}]);
+    // The model still reads what it said before the stop.
+    const [reply] = await MessageModel.find({conversationId, role: "assistant"}).lean();
+    expect(JSON.stringify(reply?.parts)).toContain("steal(5)");
+  });
+
   it("records an interrupted reply once when two calls race to record it first", async () => {
     const conversationId = new mongoose.Types.ObjectId();
     const turnTaskId = String(new mongoose.Types.ObjectId());

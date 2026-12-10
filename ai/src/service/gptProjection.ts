@@ -1,4 +1,4 @@
-import {ASK_CANCEL_REASONS, ASK_KINDS, parseBlocks} from "@terreno/blocks";
+import {ASK_CANCEL_REASONS, ASK_KINDS} from "@terreno/blocks";
 import type mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
@@ -6,6 +6,7 @@ import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
 import type {HarnessCommitWriter, HarnessFilePart, HarnessMessageDocument} from "../types/harness";
 import type {GptHistoryPrompt, MessageContentPart} from "../types/index";
+import {isHeldReplyText} from "./blockDrafts";
 import {storedImageOf, withoutStoredImage} from "./generateImageTool";
 import {storedFileOf, withoutStoredFile} from "./toolFiles";
 
@@ -54,14 +55,6 @@ const askMarkerOf = ({
 };
 
 /**
- * Whether a reply is (or starts as) a block document: one that parses, or an incomplete one
- * whose `blocks:` line opens the list (bare, or a flow list). Prose such as `blocks: three` is
- * not a draft, so a plain chat's failed reply keeps its text.
- */
-const isBlockDocumentDraft = (text: string): boolean =>
-  parseBlocks(text).ok || /^blocks:[ \t]*(\[|$)/m.test(text);
-
-/**
  * Answer rows whose block document the projection held back for the chat finalizer, which
  * validates and sanitizes it before it stores the text. They still fill a turn's image row.
  */
@@ -71,6 +64,8 @@ interface ProjectOptions {
   messages: ReadonlyArray<HarnessMessageDocument>;
   model?: string;
   traceIds: ReadonlyMap<string, string>;
+  /** The conversation's `uiBlocks` flag, which decides which reply text the finalizer holds. */
+  uiBlocks: boolean | undefined;
 }
 
 /**
@@ -78,7 +73,7 @@ interface ProjectOptions {
  * prompts are not projected, so a row's index never moves when the model's history is
  * compacted or reset.
  */
-const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[] => {
+const rowsFor = ({messages, model, traceIds, uiBlocks}: ProjectOptions): GptHistoryPrompt[] => {
   const rows: GptHistoryPrompt[] = [];
   const results = new Map<string, unknown>();
   for (const message of messages) {
@@ -151,7 +146,7 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
     // A block document reaches the history only once the chat finalizer has validated it and
     // sanitized its html: until then its row holds no text, so no sync client reads the draft.
     // A failed request's draft is never finalized, so its error row keeps no text either.
-    const isHeld = replyText !== "" && isBlockDocumentDraft(replyText);
+    const isHeld = isHeldReplyText({text: replyText, uiBlocks});
     if (replyText || files.length > 0) {
       const row: GptHistoryPrompt = {
         ...(files.length > 0 ? {content: files.map(contentPartOf)} : {}),
@@ -283,11 +278,16 @@ export const projectGptHistory: HarnessCommitWriter = async ({
   const conversation = messages.some((message) => message.role === "assistant")
     ? await registerHarnessConversation()
         .findById(conversationId)
-        .select({"agent.model": 1})
+        .select({"agent.model": 1, uiBlocks: 1})
         .session(session)
         .lean()
     : null;
-  const rows = rowsFor({messages, model: conversation?.agent?.model?.modelId, traceIds});
+  const rows = rowsFor({
+    messages,
+    model: conversation?.agent?.model?.modelId,
+    traceIds,
+    uiBlocks: conversation?.uiBlocks ?? undefined,
+  });
   if (rows.length === 0) {
     return;
   }

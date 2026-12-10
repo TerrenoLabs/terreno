@@ -33,7 +33,7 @@ import {
   type HarnessTurnOutcomeWrite,
 } from "../types/harness";
 import {projectGptHistory} from "./gptProjection";
-import {createChatTurnFinalizer} from "./harnessChat";
+import {createChatTurnFinalizer, finishedTurnFrames} from "./harnessChat";
 import {interruptConversation} from "./harnessChatControl";
 import type {TurnEventPayload} from "./harnessTurnFrames";
 
@@ -103,11 +103,17 @@ const registerRoutes = ({
 
 /** A chat the way `/gpt/prompt` makes one: a conversation and the history that projects it. */
 const createChat = async (
-  harness: Harness
+  harness: Harness,
+  uiBlocks?: boolean
 ): Promise<{conversationId: mongoose.Types.ObjectId; historyId: mongoose.Types.ObjectId}> => {
   const historyId = new mongoose.Types.ObjectId();
   const userId = new mongoose.Types.ObjectId();
-  const conversation = await harness.createConversation({agent: CHAT_AGENT, historyId, userId});
+  const conversation = await harness.createConversation({
+    agent: CHAT_AGENT,
+    historyId,
+    ...(uiBlocks === undefined ? {} : {uiBlocks}),
+    userId,
+  });
   await GptHistory.create({
     _id: historyId,
     conversationId: conversation.id,
@@ -283,6 +289,53 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     } finally {
       await watch.close();
     }
+  });
+
+  it("keeps a plain chat's failed reply, even when it holds a bare blocks: line", async () => {
+    const FORMAT = "The format is:\nblocks:\n  - type: text\n";
+    const model = createScriptedModel({steps: [textThenFailureStep(FORMAT, "provider dropped")]});
+    const harness = await openHarness({model});
+    registerRoutes({harness, model});
+    const {conversationId, historyId} = await createChat(harness, false);
+    const turnTaskId = await submitUnread({conversationId, harness, prompt: "hi"});
+    await harness.waitForTask(turnTaskId);
+
+    const row = await waitFor(async () => {
+      const history = await GptHistory.findById(historyId).lean();
+      return history?.prompts.find((candidate) => candidate.type === "assistant");
+    }, "the failed reply row");
+    expect(row).toMatchObject({status: "error", text: FORMAT});
+  });
+
+  it("replays a failed blocks chat's reply with nothing the finalizer did not sanitize", async () => {
+    const PROSE = "Hello <script>steal(7)</script>";
+    const model = createScriptedModel({steps: [textThenFailureStep(PROSE, "provider dropped")]});
+    const harness = await openHarness({model});
+    const options = {uiBlocks: {html: true}} as Partial<GptRouteOptions>;
+    registerRoutes({harness, model, ...options});
+    const {conversationId, historyId} = await createChat(harness, true);
+    const turnTaskId = await submitUnread({conversationId, harness, prompt: "hi"});
+    expect((await harness.waitForTask(turnTaskId)).status).toBe("failed");
+    const [finished] = await registerHarnessEvent()
+      .find({"payload.turnTaskId": turnTaskId, type: HARNESS_EVENT_TYPES.turnFinished})
+      .lean();
+
+    const {frames} = await finishedTurnFrames({
+      conversationId,
+      historyId,
+      isHoldingText: true,
+      options: options as GptRouteOptions,
+      payload: (finished?.payload ?? {}) as TurnEventPayload,
+      sentText: "",
+      turnTaskId,
+    });
+
+    expect(JSON.stringify(frames)).not.toContain("steal(7)");
+    expect(frames.some((frame) => "error" in frame)).toBe(true);
+    const row = (await GptHistory.findById(historyId).lean())?.prompts.find(
+      (candidate) => candidate.type === "assistant"
+    );
+    expect(row).toMatchObject({status: "error", text: ""});
   });
 
   it("marks a block reply stopped while it is being repaired as interrupted, never as a blank complete reply", async () => {

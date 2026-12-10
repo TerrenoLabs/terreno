@@ -18,6 +18,7 @@ import {
   type HarnessMessagePart,
   type HarnessSubmitOptions,
 } from "../types/harness";
+import {conversationUiBlocksOf, isHeldReplyText, publicReplyText} from "./blockDrafts";
 import type {ChatTurnEvent} from "./chatTurn";
 import {askIdOf, clearPendingAsk, loadPendingCall} from "./harnessChatAsks";
 import {INTERRUPTED_TOOL_RESULT} from "./turnInterrupts";
@@ -144,7 +145,13 @@ export const interruptedTurnFrames = async ({
     conversationId,
     requestId: interruptedReplyKey(turnTaskId),
   });
-  const saved = recorded ? textOf(recorded.parts) : "";
+  // A held block draft is never streamed: the stopped reply's row keeps no text either.
+  const saved = recorded
+    ? publicReplyText({
+        text: textOf(recorded.parts),
+        uiBlocks: await conversationUiBlocksOf({conversationId}),
+      })
+    : "";
   if (saved === "" || saved === sentText) {
     return [{interrupted: true}];
   }
@@ -167,11 +174,13 @@ const growRecordedReply = async ({
   recorded,
   streamed,
   turnTaskId,
+  uiBlocks,
 }: {
   historyId: mongoose.Types.ObjectId;
   recorded: HarnessMessageDocument;
   streamed: string;
   turnTaskId: string;
+  uiBlocks: boolean | undefined;
 }): Promise<void> => {
   if (streamed.length <= textOf(recorded.parts).length) {
     return;
@@ -186,7 +195,7 @@ const growRecordedReply = async ({
       );
       await GptHistory.updateOne(
         {_id: historyId},
-        {$set: {"prompts.$[row].text": streamed}},
+        {$set: {"prompts.$[row].text": publicReplyText({text: streamed, uiBlocks})}},
         {
           arrayFilters: [
             {"row.status": "interrupted", "row.streamId": turnTaskId, "row.type": "assistant"},
@@ -224,9 +233,12 @@ export const finalizeInterruptedTurn = async ({
   const replyKey = interruptedReplyKey(turnTaskId);
   const messages = await messageModel.find({conversationId, turnTaskId}).sort({seq: 1});
   const streamed = await streamedTextOf({conversationId, turnTaskId});
+  const uiBlocks = await conversationUiBlocksOf({conversationId});
+  // What the history may show of the streamed reply: a held block draft shows nothing.
+  const isHeld = isHeldReplyText({text: streamed, uiBlocks});
   const recorded = messages.find((message) => message.requestId === replyKey);
   if (recorded) {
-    await growRecordedReply({historyId, recorded, streamed, turnTaskId});
+    await growRecordedReply({historyId, recorded, streamed, turnTaskId, uiBlocks});
   }
   const lastAssistant = messages
     .filter((message) => message.role === "assistant" && message.requestId !== replyKey)
@@ -277,13 +289,7 @@ export const finalizeInterruptedTurn = async ({
       row.status === "complete" &&
       !row.text
   );
-  if (
-    !recorded &&
-    isStreamedCommitted &&
-    streamed !== "" &&
-    openCalls.length === 0 &&
-    heldRowIndex >= 0
-  ) {
+  if (!recorded && isStreamedCommitted && isHeld && openCalls.length === 0 && heldRowIndex >= 0) {
     await GptHistory.updateOne(
       {
         _id: historyId,
@@ -325,7 +331,12 @@ export const finalizeInterruptedTurn = async ({
           ],
           {session}
         );
-        push.push({status: "interrupted", streamId: turnTaskId, text: streamed, type: "assistant"});
+        push.push({
+          status: "interrupted",
+          streamId: turnTaskId,
+          text: isHeld ? "" : streamed,
+          type: "assistant",
+        });
       } else if (isCommittedCutOff && committedRowIndex >= 0) {
         set[`prompts.${committedRowIndex}.status`] = "interrupted";
       }

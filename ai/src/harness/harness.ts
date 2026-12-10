@@ -859,6 +859,7 @@ export class Harness {
     extensions,
     historyId,
     model,
+    uiBlocks,
     userId,
   }: {
     agent: HarnessAgentDefinition;
@@ -867,6 +868,8 @@ export class Harness {
     historyId?: mongoose.Types.ObjectId;
     /** Replaces the agent's model in this conversation's snapshot. */
     model?: HarnessModelRef;
+    /** Whether the chat's replies are block documents (`HarnessConversationDocument.uiBlocks`). */
+    uiBlocks?: boolean;
     userId?: mongoose.Types.ObjectId | string;
   }): Promise<HarnessConversationHandle> {
     if (this.agents.get(agent?.name) !== agent) {
@@ -901,6 +904,7 @@ export class Harness {
         : snapshot,
       ...(historyId ? {historyId} : {}),
       ownership: {kind: "root"},
+      ...(uiBlocks === undefined ? {} : {uiBlocks}),
       userId,
     });
     return new HarnessConversationHandle(this.conversationContext(), document);

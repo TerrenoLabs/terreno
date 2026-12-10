@@ -195,6 +195,11 @@ const harnessConversationSchema = new mongoose.Schema<
       enum: ["compact", "full"],
       type: String,
     },
+    uiBlocks: {
+      description:
+        "Whether the /gpt chat's replies are block documents (its route had uiBlocks on when the chat started). Their text reaches the history only after the chat finalizer validates and sanitizes it. Unset on a conversation from before the field: only a reply that looks like a block document is held",
+      type: Boolean,
+    },
     userId: {
       description: "User the conversation belongs to; turn tasks run as this user",
       ref: "User",

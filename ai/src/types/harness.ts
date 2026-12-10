@@ -1136,6 +1136,11 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
   requiresApiKey?: boolean;
   /** The chat surface of the latest turn; the ask tools are built for it on any instance. */
   surface?: "compact" | "full";
+  /**
+   * Whether the `/gpt` chat's replies are block documents, set when the chat starts from its
+   * route's `uiBlocks`. Unset on a conversation from before the field.
+   */
+  uiBlocks?: boolean;
   /** The `GptHistory` this conversation was migrated from, when it came from the legacy engine. */
   migratedFrom?: mongoose.Types.ObjectId;
   /** Highest message `seq` the migration wrote; later messages mean the harness has run on it. */

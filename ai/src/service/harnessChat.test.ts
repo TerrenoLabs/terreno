@@ -272,6 +272,22 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     expect(history?.prompts[1].traceId).toBeTruthy();
   });
 
+  it("stores the route's uiBlocks on a new chat, and on a chat from before the flag at its next prompt", async () => {
+    const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
+    const harness = await openHarness({model});
+    const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+    const first = await post(agent, {prompt: "hi"});
+    const historyId = frameWith(first, "started").historyId as string;
+    const conversationId = (await GptHistory.findById(historyId))?.get("conversationId");
+    expect((await ConversationModel.findById(conversationId).lean())?.uiBlocks).toBe(false);
+    // A conversation from before the flag (a bulk migration writes none).
+    await ConversationModel.collection.updateOne({_id: conversationId}, {$unset: {uiBlocks: 1}});
+
+    await post(agent, {historyId, prompt: "again"});
+
+    expect((await ConversationModel.findById(conversationId).lean())?.uiBlocks).toBe(false);
+  });
+
   it("puts an id line holding the event seq on every frame", async () => {
     const model = createScriptedModel({steps: [textStep("ids please")]});
     const harness = await openHarness({model});

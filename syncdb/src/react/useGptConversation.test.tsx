@@ -1522,6 +1522,84 @@ describe("useGptConversation", () => {
     expect(calls[0].body?.askResponse).toEqual(response);
   });
 
+  describe("an answer whose turn fails and puts its ask back", () => {
+    const ASK = {
+      input: {options: [{label: "Team", value: "team"}], prompt: "Which plan?"},
+      kind: "choice",
+      toolCallId: "call_plan",
+    };
+    const PLAN_ROWS = [
+      {text: "Set up my workspace", type: "user"},
+      {args: {}, toolCallId: "call_plan", toolName: "ask_choice", type: "tool-call"},
+    ];
+
+    it("shows the restored ask and the final view after the error frame, without a reload", async () => {
+      responses.push(
+        fixedStream([
+          frame({askResolved: {action: "accept", toolCallId: "call_plan"}}, 7),
+          frame({error: "The model is unavailable"}, 9),
+          frame({ask: ASK, historyId: "h1"}, 9),
+          frame(
+            {
+              view: {
+                historyId: "h1",
+                messages: PLAN_ROWS,
+                pendingAsk: {toolCallId: "call_plan"},
+                queued: 0,
+                status: "idle",
+              },
+            },
+            9
+          ),
+          frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "call_plan"}}, 9),
+        ])
+      );
+      const {result} = renderConversation();
+
+      await act(async () => {
+        await result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
+      });
+
+      expect(result.current.error?.message).toBe("The model is unavailable");
+      expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
+      const row = result.current.view?.messages.find((m) => m.toolCallId === "call_plan");
+      expect(row?.ask).toMatchObject({kind: "choice", status: "pending"});
+      // The error ended the reply: nothing resumes it.
+      expect(calls).toHaveLength(1);
+    });
+
+    it("shows the restored ask from legacy frames after the error frame", async () => {
+      responses.push(
+        fixedStream([
+          frame({error: "The model is unavailable"}),
+          frame({ask: ASK, historyId: "h1"}),
+          frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "call_plan"}}),
+        ])
+      );
+      const {result} = renderConversation();
+
+      await act(async () => {
+        await result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
+      });
+
+      expect(result.current.error?.message).toBe("The model is unavailable");
+      expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
+      expect(calls).toHaveLength(1);
+    });
+
+    it("does not resume when the stream drops after the error frame", async () => {
+      responses.push(fixedStream([frame({error: "The model is unavailable"}), frame({ask: ASK})]));
+      const {result} = renderConversation();
+
+      await act(async () => {
+        await result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
+      });
+
+      expect(result.current.error?.message).toBe("The model is unavailable");
+      expect(calls).toHaveLength(1);
+    });
+  });
+
   it("reconnect() re-attaches to the history stream", async () => {
     responses.push(fixedStream([frame({text: "Back"}, 4), frame({done: true}, 5)]));
     const {result} = renderConversation();

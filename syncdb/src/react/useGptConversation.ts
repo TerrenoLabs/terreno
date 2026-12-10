@@ -919,8 +919,8 @@ export const useGptConversation = (
             }
           }
           if (typeof frame.error === "string") {
-            // An error frame ends the reply; nothing follows it to resume.
-            isDone = true;
+            // An error frame ends the reply, so nothing resumes it, but the frames after it still
+            // apply until `done`: a failed answer puts its ask back and sends the final view.
             state.sawError = true;
             setError(new GptConversationError({message: frame.error}));
             setView((prev) => (prev ? finalizeStreaming(prev, "complete") : prev));
@@ -977,7 +977,7 @@ export const useGptConversation = (
       } finally {
         signal.removeEventListener("abort", stopResponse);
       }
-      return !state.isForeignResponse && isDone;
+      return !state.isForeignResponse && (isDone || state.sawError === true);
     },
     []
   );
@@ -1136,11 +1136,15 @@ export const useGptConversation = (
             isDone = await consume(response, controller.signal, state, isCurrent);
           } catch (readError) {
             // A connection that errors mid-stream (offline, reset) is a drop to resume, like a
-            // clean close before `done`; the reconnect budget below decides when to give up.
+            // clean close before `done`; the reconnect budget below decides when to give up. A
+            // reply that already sent its error is over, so a drop after it resumes nothing.
             if (!isCurrent()) {
               return;
             }
-            console.debug("Chat stream read failed; resuming", readError);
+            isDone = state.sawError === true;
+            if (!isDone) {
+              console.debug("Chat stream read failed; resuming", readError);
+            }
           }
           if (!isCurrent()) {
             return;

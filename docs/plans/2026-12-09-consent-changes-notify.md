@@ -304,7 +304,7 @@ Snapshot: docs/specs/consent-changes-notify/design/
   - Blast radius: T8 reads `versionEvent`. The admin form must not show it as editable, so check the admin config fields list and add it to the hidden fields if needed.
   - Test skills: terreno-backend-tests, mongoose-schema-safety
 
-- [ ] **T7** — Add listConsentAudience batched enumerator
+- [x] **T7** — Add listConsentAudience batched enumerator
   - Depends on: none
   - Files: api/src/consentAudience.ts, api/src/consentAudience.test.ts
   - Criteria: yields, in batches, every non-disabled, non-deleted user for whom `resolveConsentForms` includes the form and who has no own non-provisional response to this form's version. Each user carries their last own answer to any version of the slug.

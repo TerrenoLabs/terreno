@@ -106,6 +106,7 @@ export {
   MarkdownEditorField,
   ProvisionalConsentSigner,
   Scorecard,
+  ShareArtifactModal,
   SparklineChart,
   UpgradeRequiredScreen,
 } from "./lazyBoundaries/heavyOptionalExports";
@@ -154,6 +155,7 @@ export * from "./SectionDivider";
 export * from "./SegmentedControl";
 export * from "./SelectBadge";
 export * from "./SelectField";
+export type * from "./ShareArtifactModal";
 export * from "./SidebarNavigation";
 export * from "./SideDrawer";
 export * from "./Signature";

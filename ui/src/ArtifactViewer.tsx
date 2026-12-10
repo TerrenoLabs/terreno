@@ -1,5 +1,5 @@
 import type React from "react";
-import {useCallback} from "react";
+import {useCallback, useState} from "react";
 
 import {Badge} from "./Badge";
 import {Box} from "./Box";
@@ -7,6 +7,11 @@ import {Button} from "./Button";
 import {DismissButton} from "./DismissButton";
 import {Heading} from "./Heading";
 import {Image} from "./Image";
+import {
+  type ShareArtifactAccessEntry,
+  ShareArtifactModal,
+  type ShareArtifactPayload,
+} from "./ShareArtifactModal";
 import {Spinner} from "./Spinner";
 import {SvgFrame} from "./SvgFrame";
 import {Text} from "./Text";
@@ -32,12 +37,16 @@ export interface ArtifactViewerVersion {
 /** The artifact shown in the viewer. */
 export interface ArtifactViewerArtifact {
   _id: string;
+  /** People the artifact is shared with, shown and edited in the share modal. */
+  access?: ShareArtifactAccessEntry[];
   /** Names of the characters the artifact was made with. */
   characters?: string[];
   /** The version on screen. Missing when the artifact has no versions. */
   currentVersion?: ArtifactViewerVersion;
   kind: string;
   name: string;
+  /** Set for workspace artifacts; personal artifacts have none and hide the visibility choice. */
+  organizationId?: string | null;
   /** Name of the SVG template the artifact was rendered from. */
   templateName?: string;
   visibility: ArtifactViewerVisibility;
@@ -57,8 +66,11 @@ export interface ArtifactViewerProps {
   onRevise?: () => void;
   /** Called with the pressed version from the version strip. */
   onSelectVersion: (version: ArtifactViewerVersion) => void;
-  /** Shows **Share** for owners when set. */
-  onShare?: () => void;
+  /**
+   * Shows **Share** for owners when set. Share opens the share modal; Save calls this with the
+   * visibility and access list. Reject to show the error in the modal and keep it open.
+   */
+  onShare?: (payload: ShareArtifactPayload) => Promise<void>;
   role: ArtifactViewerRole;
   /** Every version, oldest first. The strip shows when there is more than one. */
   versions: ArtifactViewerVersion[];
@@ -173,9 +185,22 @@ export const ArtifactViewer: React.FC<ArtifactViewerProps> = ({
     onRevise?.();
   }, [onRevise]);
 
+  const [isShareOpen, setIsShareOpen] = useState(false);
+
   const handleShare = useCallback((): void => {
-    onShare?.();
-  }, [onShare]);
+    setIsShareOpen(true);
+  }, []);
+
+  const handleShareDismiss = useCallback((): void => {
+    setIsShareOpen(false);
+  }, []);
+
+  const handleShareSave = useCallback(
+    async (payload: ShareArtifactPayload): Promise<void> => {
+      await onShare?.(payload);
+    },
+    [onShare]
+  );
 
   const renderBody = (): React.ReactElement => {
     if (loading) {
@@ -252,6 +277,14 @@ export const ArtifactViewer: React.FC<ArtifactViewerProps> = ({
           />
         ) : null}
       </Box>
+      {canShare ? (
+        <ShareArtifactModal
+          artifact={artifact}
+          onDismiss={handleShareDismiss}
+          onSave={handleShareSave}
+          visible={isShareOpen}
+        />
+      ) : null}
     </Box>
   );
 };

@@ -2463,6 +2463,21 @@
       "story": "Searchable dropdown"
     },
     {
+      "component": "ShareArtifactModal",
+      "flow": "ShareArtifactModal/save-error.yaml",
+      "golden": "ShareArtifactModal/save-error.png",
+      "id": "ShareArtifactModal / SaveError",
+      "roleChecks": [
+        {
+          "className": "android.widget.Button",
+          "role": "button",
+          "name": "Share"
+        }
+      ],
+      "roleWarnings": [],
+      "story": "SaveError"
+    },
+    {
       "component": "Side drawer",
       "flow": "Side drawer/left.yaml",
       "golden": "Side drawer/left.png",

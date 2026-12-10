@@ -1,5 +1,11 @@
-import type {ArtifactViewerArtifact, ArtifactViewerRole, ArtifactViewerVersion} from "@terreno/ui";
-import {ArtifactViewer, Box, Text} from "@terreno/ui";
+import type {
+  ArtifactViewerArtifact,
+  ArtifactViewerRole,
+  ArtifactViewerVersion,
+  ShareArtifactModalArtifact,
+  ShareArtifactPayload,
+} from "@terreno/ui";
+import {ArtifactViewer, Box, Button, ShareArtifactModal, Text} from "@terreno/ui";
 import type React from "react";
 import {useCallback, useState} from "react";
 
@@ -16,13 +22,30 @@ const VERSIONS: ArtifactViewerVersion[] = [1, 2, 3].map((version) => ({
 
 const POSTER: ArtifactViewerArtifact = {
   _id: "poster",
+  access: [
+    {email: "alex@example.com", role: "editor", userId: "u1"},
+    {email: "sam@example.com", role: "viewer", userId: "u2"},
+  ],
   characters: ["Maya"],
   currentVersion: VERSIONS[2],
   kind: "image",
   name: "Bake sale poster",
+  organizationId: "org1",
   templateName: "Event poster",
   visibility: "workspace",
   workspaceName: "Acme Studio",
+};
+
+const PERSONAL_POSTER: ShareArtifactModalArtifact = {
+  _id: "personal-poster",
+  access: [],
+  name: "Bake sale poster",
+  visibility: "restricted",
+};
+
+const describeShare = (payload: ShareArtifactPayload): string => {
+  const people = payload.access.map((entry) => `${entry.email} (${entry.role})`).join(", ");
+  return `Shared (${payload.visibility}) with ${people || "no one"}.`;
 };
 
 const LOGO_VERSION: ArtifactViewerVersion = {
@@ -57,7 +80,9 @@ export const ArtifactViewerDemo: React.FC = (): React.ReactElement => {
     setLastAction(`Download version ${version.version}.`);
   }, []);
   const onRevise = useCallback((): void => setLastAction("Revise pressed."), []);
-  const onShare = useCallback((): void => setLastAction("Share pressed."), []);
+  const onShare = useCallback(async (payload: ShareArtifactPayload): Promise<void> => {
+    setLastAction(describeShare(payload));
+  }, []);
   const onClose = useCallback((): void => setLastAction("Close pressed."), []);
   return (
     <Box gap={3}>
@@ -86,7 +111,6 @@ export const ArtifactViewerViewOnly: React.FC = (): React.ReactElement => (
       onDownload={noop}
       onRevise={noop}
       onSelectVersion={noop}
-      onShare={noop}
       role={VIEWER}
       versions={VERSIONS}
     />
@@ -138,3 +162,53 @@ export const ArtifactViewerStates: React.FC = (): React.ReactElement => (
     </Panel>
   </Box>
 );
+
+/** The share modal on its own: a workspace artifact, and a personal one with no visibility choice. */
+export const ShareArtifactModalDemo: React.FC = (): React.ReactElement => {
+  const [open, setOpen] = useState<"workspace" | "personal" | undefined>(undefined);
+  const [lastAction, setLastAction] = useState("Nothing saved yet.");
+  const onSave = useCallback(async (payload: ShareArtifactPayload): Promise<void> => {
+    setLastAction(describeShare(payload));
+  }, []);
+  const onDismiss = useCallback((): void => setOpen(undefined), []);
+  const openWorkspace = useCallback((): void => setOpen("workspace"), []);
+  const openPersonal = useCallback((): void => setOpen("personal"), []);
+  return (
+    <Box gap={3}>
+      <Box direction="row" gap={2} wrap>
+        <Button onClick={openWorkspace} text="Share workspace artifact" variant="primary" />
+        <Button onClick={openPersonal} text="Share personal artifact" variant="secondary" />
+      </Box>
+      <Text>{lastAction}</Text>
+      <ShareArtifactModal
+        artifact={open === "personal" ? PERSONAL_POSTER : POSTER}
+        onDismiss={onDismiss}
+        onSave={onSave}
+        visible={open !== undefined}
+      />
+    </Box>
+  );
+};
+
+/** A save the server rejects: the error shows in the modal and the modal stays open. */
+export const ShareArtifactModalError: React.FC = (): React.ReactElement => {
+  const [isOpen, setIsOpen] = useState(false);
+  const onSave = useCallback(async (): Promise<void> => {
+    throw Object.assign(new Error("Request failed"), {
+      data: {title: "Couldn't share with that email"},
+    });
+  }, []);
+  const onDismiss = useCallback((): void => setIsOpen(false), []);
+  const onOpen = useCallback((): void => setIsOpen(true), []);
+  return (
+    <Box gap={3}>
+      <Button onClick={onOpen} text="Share" variant="primary" />
+      <ShareArtifactModal
+        artifact={POSTER}
+        onDismiss={onDismiss}
+        onSave={onSave}
+        visible={isOpen}
+      />
+    </Box>
+  );
+};

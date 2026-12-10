@@ -85,6 +85,7 @@ import {SegmentedControlConfiguration} from "@story-config/SegmentedControl.conf
 import {SelectBadgeConfiguration} from "@story-config/SelectBadge.config";
 import {SelectFieldConfiguration} from "@story-config/SelectField.config";
 import {SessionsCardConfiguration} from "@story-config/SessionsCard.config";
+import {ShareArtifactModalConfiguration} from "@story-config/ShareArtifactModal.config";
 import {
   SidebarNavigationConfiguration,
   SidebarNavigationExpoRouterConfiguration,
@@ -399,6 +400,7 @@ const Config: DemoConfigurationBase[] = [
   SelectBadgeConfiguration,
   SelectFieldConfiguration,
   SessionsCardConfiguration,
+  ShareArtifactModalConfiguration,
   SidebarNavigationConfiguration,
   SidebarNavigationExpoRouterConfiguration,
   SideDrawerConfiguration,

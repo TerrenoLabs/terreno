@@ -36,7 +36,7 @@ supported and is convenient when startup cost is not material:
 import {Box, DataTable, Icon} from "@terreno/ui";
 ```
 
-Heavy optional widgets (`GPTChat`, `ArtifactViewer`, `AskCard`, `BlocksView`, `EmojiSelector`, `MarkdownEditor`, consent flows, `ChartCard`, `Scorecard`, `SparklineChart`, `LineChart`, `BarChart`, `AreaChart`, `DonutChart`, and related admin tools) are
+Heavy optional widgets (`GPTChat`, `ArtifactViewer`, `ShareArtifactModal`, `AskCard`, `BlocksView`, `EmojiSelector`, `MarkdownEditor`, consent flows, `ChartCard`, `Scorecard`, `SparklineChart`, `LineChart`, `BarChart`, `AreaChart`, `DonutChart`, and related admin tools) are
 re-exported from the root entry through lazy boundaries. Importing them from `@terreno/ui` stays type-compatible, but
 their implementation modules load on first render instead of during the initial root import. `DashboardGrid` stays eager.
 `MarkdownView` and `DataTable` header info defer `react-native-markdown-display`;
@@ -1111,12 +1111,12 @@ side panel or a full-screen sheet. It is a lazy heavy export.
 
 ```tsx
 <ArtifactViewer
-  artifact={artifact}           // {_id, name, kind, visibility, workspaceName?, currentVersion?, characters?, templateName?}
+  artifact={artifact}           // {_id, name, kind, visibility, access?, organizationId?, workspaceName?, currentVersion?, characters?, templateName?}
   onClose={closePanel}          // optional; shows a Close control
   onDownload={downloadVersion}  // (version) => void; every role
   onRevise={reviseArtifact}     // optional; editor and owner
   onSelectVersion={showVersion} // (version) => void; swap artifact.currentVersion to show it
-  onShare={openShare}           // optional; owner only
+  onShare={shareArtifact}       // optional; owner only; ({visibility, access}) => Promise<void>
   role="owner"                  // "viewer" | "editor" | "owner"
   versions={versions}           // oldest first
 />
@@ -1130,7 +1130,8 @@ side panel or a full-screen sheet. It is a lazy heavy export.
 | `loading` | `boolean` | Spinner in place of the image |
 | `onDownload` | `(version) => void` | Called with `artifact.currentVersion` |
 | `onSelectVersion` | `(version) => void` | Called with the pressed version |
-| `onRevise` / `onShare` / `onClose` | `() => void` | Each control is hidden when its handler is missing |
+| `onRevise` / `onClose` | `() => void` | Each control is hidden when its handler is missing |
+| `onShare` | `(payload: ShareArtifactPayload) => Promise<void>` | Hidden when missing. **Share** opens `ShareArtifactModal`; its **Save** calls this. Reject to keep the modal open with the error |
 
 Behavior:
 
@@ -1150,6 +1151,48 @@ Behavior:
 | `artifact-viewer-download`, `artifact-viewer-revise`, `artifact-viewer-share` | Action buttons |
 | label "Close" | Close control (`DismissButton`) |
 | label "Loading" | Spinner while `loading` |
+
+### ShareArtifactModal
+
+`ShareArtifactModal` edits who can see an artifact. `ArtifactViewer` opens it from **Share**;
+render it directly to share from another screen. It is a lazy heavy export built on `Modal`.
+
+```tsx
+<ShareArtifactModal
+  artifact={artifact}     // {_id, name, visibility, access?, organizationId?, workspaceName?}
+  onDismiss={closeShare}  // Cancel, close, and after a successful save
+  onSave={async ({visibility, access}) => {
+    await shareArtifact({id: artifact._id, visibility, access}); // POST /gpt/artifacts/:id/share
+  }}
+  visible={isShareOpen}
+/>
+```
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `artifact` | `ShareArtifactModalArtifact` | `access` is `[{email, role, userId?}]`, `role` `"editor"` or `"viewer"` |
+| `onSave` | `(payload: ShareArtifactPayload) => Promise<void>` | Gets `{visibility, access: [{email, role}]}`: the whole list, not a diff |
+| `onDismiss` | `() => void` | |
+| `visible` | `boolean` | The draft resets each time the modal opens |
+
+Behavior:
+
+- "Who can see it" ("Everyone in workspace" / "Only people listed") shows only for workspace
+  artifacts: those with `organizationId` or `workspaceName`. A personal artifact keeps its
+  `visibility` and shows only the people list.
+- **Add** stays disabled until the email is valid and not already listed. Emails are trimmed and
+  lowercased. New people get the role picked in the role field, Editor by default.
+- **Save** sends the list. If `onSave` rejects, the modal shows the error's `data.title` (an
+  `ApiError` from the request client), else its `message`, and stays open. On success it calls
+  `onDismiss`.
+
+| testID | Element |
+| --- | --- |
+| `share-visibility` | Visibility `SegmentedControl` |
+| `share-email`, `share-role`, `share-add` | Email field, role `SelectField`, Add button |
+| `share-remove-<email>` | Remove button, labelled "Remove <email>" |
+| `share-save`, `share-cancel` | Modal buttons |
+| `share-error` | Inline save error |
 
 ### AskCard
 

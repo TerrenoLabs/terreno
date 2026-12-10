@@ -304,7 +304,7 @@ components, and its criteria are written in T15.
   - Blast radius: none
   - Test skills: terreno-frontend-tests
 
-- [ ] **T11** — Share dialog in the viewer
+- [x] **T11** — Share dialog in the viewer
   - Depends on: T10 (also orders the shared registry files)
   - Files: ui/src/ShareArtifactModal.tsx, ui/src/ShareArtifactModal.test.tsx, ui/src/ArtifactViewer.tsx, ui/src/lazyBoundaries/heavyOptionalExports.tsx, ui/src/index.tsx, demo/stories/ArtifactViewer.stories.tsx, docs/reference/ui.md
   - Design: artifact-viewer.html "Share artifact"

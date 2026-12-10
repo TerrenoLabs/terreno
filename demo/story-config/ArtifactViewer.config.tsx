@@ -15,12 +15,13 @@ export const ArtifactViewerConfiguration: DemoConfiguration = {
   onDownload={downloadVersion}
   onRevise={reviseArtifact}
   onSelectVersion={selectVersion}
-  onShare={openShare}
+  onShare={({visibility, access}) => shareArtifact({id: artifact._id, visibility, access})}
   role="owner"
   versions={versions}
 />`,
   a11yNotes: [
     "Version, Download, Revise, and Share are buttons; versions are labelled \"Version <n>\".",
+    "Share opens ShareArtifactModal; its fields and Remove buttons are labelled.",
     "The image is labelled with the artifact name.",
   ],
   additionalDocumentation: [],
@@ -33,7 +34,7 @@ export const ArtifactViewerConfiguration: DemoConfiguration = {
   interfaceName: "ArtifactViewerProps",
   name: "ArtifactViewer",
   props: {},
-  related: ["GPTChat", "Image"],
+  related: ["GPTChat", "Image", "ShareArtifactModal"],
   status: {
     android: "ready",
     documentation: "ready",
@@ -65,6 +66,7 @@ export const ArtifactViewerConfiguration: DemoConfiguration = {
     do: [
       "Pass the role the server resolved; the viewer hides Revise and Share to match it.",
       "Swap artifact.currentVersion in onSelectVersion to show another version.",
+      "Reject from onShare with the server error to keep the share modal open and show it.",
     ],
     doNot: ["Do not show Share to non-owners by passing onShare with role=\"owner\" for everyone."],
   },

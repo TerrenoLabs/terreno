@@ -147,14 +147,15 @@ describe("ArtifactViewer", () => {
     expect(view.getByTestId("artifact-viewer-share")).toBeTruthy();
   });
 
-  it("calls onRevise and onShare when pressed", async () => {
+  it("calls onRevise when pressed, and Share opens the modal instead of calling onShare", async () => {
+    // T11: Share now opens ShareArtifactModal; onShare fires on the modal's Save (tested below).
     const {onRevise, onShare, view} = setup({}, "owner");
     fireEvent.press(view.getByTestId("artifact-viewer-revise"));
     fireEvent.press(view.getByTestId("artifact-viewer-share"));
     // Button awaits its haptic before onClick, so the calls land a tick after the press.
-    await waitFor(() => expect(onShare).toHaveBeenCalledTimes(1));
-    expect(onRevise).toHaveBeenCalledTimes(1);
-    expect(onShare).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onRevise).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(view.getByTestId("share-save")).toBeTruthy());
+    expect(onShare).not.toHaveBeenCalled();
   });
 
   it("hides revise and share for an owner when the handlers are not given", () => {
@@ -209,5 +210,35 @@ describe("ArtifactViewer", () => {
     const {view} = setup({onClose});
     fireEvent.press(view.getByLabelText("Close"));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ArtifactViewer share modal (T11)", () => {
+  // The viewer now opens the share modal itself; onShare receives {visibility, access}.
+  const sharedArtifact = {
+    ...baseArtifact,
+    access: [{email: "alex@example.com", role: "editor", userId: "u1"}],
+    organizationId: "org1",
+  };
+
+  it("opens the share modal when Share is pressed, without calling onShare yet", async () => {
+    const {onShare, view} = setup({artifact: sharedArtifact});
+    expect(view.queryByTestId("share-save")).toBeNull();
+    fireEvent.press(view.getByTestId("artifact-viewer-share"));
+    await waitFor(() => expect(view.getByTestId("share-save")).toBeTruthy());
+    expect(onShare).not.toHaveBeenCalled();
+  });
+
+  it("calls onShare with {visibility, access} when the modal is saved", async () => {
+    const {onShare, view} = setup({artifact: sharedArtifact});
+    fireEvent.press(view.getByTestId("artifact-viewer-share"));
+    await waitFor(() => expect(view.getByTestId("share-save")).toBeTruthy());
+    fireEvent.press(view.getByTestId("share-save"));
+    await waitFor(() => expect(onShare).toHaveBeenCalledTimes(1));
+    expect(onShare).toHaveBeenCalledWith({
+      access: [{email: "alex@example.com", role: "editor"}],
+      visibility: "workspace",
+    });
+    await waitFor(() => expect(view.queryByTestId("share-save")).toBeNull());
   });
 });

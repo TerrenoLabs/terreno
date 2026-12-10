@@ -265,7 +265,7 @@
           "stability": "stable"
         }
       ],
-      "usageExample": "import {ArtifactViewer} from \"@terreno/ui\";\n\n<ArtifactViewer\n  artifact={artifact}\n  onDownload={downloadVersion}\n  onRevise={reviseArtifact}\n  onSelectVersion={selectVersion}\n  onShare={openShare}\n  role=\"owner\"\n  versions={versions}\n/>"
+      "usageExample": "import {ArtifactViewer} from \"@terreno/ui\";\n\n<ArtifactViewer\n  artifact={artifact}\n  onDownload={downloadVersion}\n  onRevise={reviseArtifact}\n  onSelectVersion={selectVersion}\n  onShare={({visibility, access}) => shareArtifact({id: artifact._id, visibility, access})}\n  role=\"owner\"\n  versions={versions}\n/>"
     },
     {
       "categories": [
@@ -3206,6 +3206,30 @@
         }
       ],
       "usageExample": "import {SessionsCard} from \"@terreno/ui\";\n\n// The Better Auth client resolves {data, error} rather than throwing; throw so the card shows it.\n<SessionsCard\n  sessions={sessions}\n  currentSessionId={session.id}\n  onRevoke={async (revoked) => {\n    if (!revoked.token) {\n      throw new Error(\"This session can't be signed out.\");\n    }\n    const {error} = await authClient.revokeSession({token: revoked.token});\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't sign out that session.\");\n    }\n  }}\n  onRevokeOthers={async () => {\n    const {error} = await authClient.revokeOtherSessions();\n    if (error) {\n      throw new Error(error.message ?? \"Couldn't sign out your other sessions.\");\n    }\n  }}\n/>"
+    },
+    {
+      "categories": [
+        "Pattern"
+      ],
+      "description": "Share an AI artifact: who can see it (workspace artifacts only), people added by email as Editor or Viewer, and Remove per person. ArtifactViewer opens it from Share.",
+      "hidden": false,
+      "name": "ShareArtifactModal",
+      "route": "/demo/ShareArtifactModal",
+      "stories": [
+        {
+          "id": "ShareArtifactModal / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ShareArtifactModal / SaveError",
+          "name": "SaveError",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ShareArtifactModal} from \"@terreno/ui\";\n\n<ShareArtifactModal\n  artifact={artifact}\n  onDismiss={closeShare}\n  onSave={({visibility, access}) => shareArtifact({id: artifact._id, visibility, access})}\n  visible={isShareOpen}\n/>"
     },
     {
       "categories": [

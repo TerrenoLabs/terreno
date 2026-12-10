@@ -1,4 +1,4 @@
-import {ASK_CANCEL_REASONS, ASK_KINDS} from "@terreno/blocks";
+import {ASK_CANCEL_REASONS, ASK_KINDS, parseBlocks} from "@terreno/blocks";
 import type mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
@@ -52,6 +52,19 @@ const askMarkerOf = ({
   const output = results.get(toolCallId) as {action?: string} | undefined;
   return {kind, status: output?.action === "cancel" ? "cancelled" : "answered"};
 };
+
+/**
+ * Whether a reply is (or starts as) a block document: one that parses, or one a client would
+ * render as blocks while it is incomplete (it has a `blocks:` line).
+ */
+const isBlockDocumentDraft = (text: string): boolean =>
+  parseBlocks(text).ok || /^blocks:/m.test(text);
+
+/**
+ * Answer rows whose block document the projection held back for the chat finalizer, which
+ * validates and sanitizes it before it stores the text. They still fill a turn's image row.
+ */
+const heldReplyRows = new WeakSet<GptHistoryPrompt>();
 
 interface ProjectOptions {
   messages: ReadonlyArray<HarnessMessageDocument>;
@@ -134,16 +147,24 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
     // Text beside a tool call is the model thinking aloud: the legacy engine keeps it out of the
     // reply, and the finalizer stores a tool step's block document when it is the whole reply.
     const replyText = message.parts.some((part) => part.type === "tool-call") ? "" : text;
+    // A block document reaches the history only once the chat finalizer has validated it and
+    // sanitized its html: until then its row holds no text, so no sync client reads the draft.
+    const isHeld =
+      message.status !== "error" && replyText !== "" && isBlockDocumentDraft(replyText);
     if (replyText || files.length > 0) {
-      rows.push({
+      const row: GptHistoryPrompt = {
         ...(files.length > 0 ? {content: files.map(contentPartOf)} : {}),
         ...(model ? {model} : {}),
         status: message.status === "error" ? "error" : "complete",
         ...(turnId ? {streamId: turnId} : {}),
-        text: replyText,
+        text: isHeld ? "" : replyText,
         ...(traceId ? {traceId} : {}),
         type: "assistant",
-      });
+      };
+      if (isHeld) {
+        heldReplyRows.add(row);
+      }
+      rows.push(row);
     }
     for (const part of message.parts) {
       if (part.type === "tool-call") {
@@ -216,7 +237,7 @@ const fillImageReplyRow = async ({
   session: mongoose.ClientSession;
 }): Promise<GptHistoryPrompt[]> => {
   const [first, ...rest] = rows;
-  if (first?.type !== "assistant" || !first.text || !first.streamId) {
+  if (first?.type !== "assistant" || !(first.text || heldReplyRows.has(first)) || !first.streamId) {
     return rows;
   }
   const [tail] = await GptHistory.aggregate<{count: number; last?: GptHistoryPrompt}>([

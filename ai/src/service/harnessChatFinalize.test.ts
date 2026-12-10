@@ -201,6 +201,40 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     expect(chat?.title).toBe("Workspace setup");
   });
 
+  it("never writes a block reply's draft to the history before it is validated and sanitized", async () => {
+    const DRAFT = 'v: 1\nblocks:\n  - type: html\n    html: "<p>Hi</p><script>steal(1)</script>"\n';
+    const model = createScriptedModel({steps: [textStep(DRAFT)]});
+    const harness = await openHarness({model});
+    registerRoutes({harness, model, uiBlocks: {html: true}});
+    const {conversationId, historyId} = await createChat(harness);
+    // Every write to the history is what a sync client could read.
+    const changes: string[] = [];
+    const watch = GptHistory.collection.watch([], {fullDocument: "updateLookup"});
+    watch.on("change", (change) => {
+      changes.push(JSON.stringify(change));
+    });
+    try {
+      const turnTaskId = await submitUnread({conversationId, harness, prompt: "hi"});
+      await harness.waitForTask(turnTaskId);
+      const reply = await waitFor(async () => {
+        const history = await GptHistory.findById(historyId).lean();
+        const row = history?.prompts.find((candidate) => candidate.type === "assistant");
+        return row?.text ? row : undefined;
+      }, "the finalized reply");
+      await waitFor(
+        async () => (changes.some((change) => change.includes("Hi")) ? true : undefined),
+        "the change stream saw the reply"
+      );
+
+      expect(reply.text).toContain("<p>Hi</p>");
+      expect(reply.text).not.toContain("<script>");
+      expect(reply.streamId).toBe(turnTaskId);
+      expect(changes.join("\n")).not.toContain("steal(1)");
+    } finally {
+      await watch.close();
+    }
+  });
+
   it("projects the pending ask of a turn that ends on an ask with no client attached", async () => {
     const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL)]});
     const harness = await openHarness({model});

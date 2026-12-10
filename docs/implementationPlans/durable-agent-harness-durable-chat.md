@@ -314,6 +314,7 @@ The chat screen keeps #1781's Queue and Send now controls.
 | D23 | Review round 7: `needsApproval` predicates | Harness tools take `needsApproval` as a per-call predicate; with asks off `/gpt` keeps a predicate host tool and answers a marked call `{approved: false, reason: "approval_unavailable"}` (2026-12-10) | Matches the legacy engine, which evaluates the predicate per call and never drops the tool |
 | D24 | Review round 7: an answer for an unknown history | 404 before any claim, key or conversation is written, whether or not `createModelFn` is set; D7's minted-id creation applies to a prompt only (2026-12-10) | Legacy passes `createIfMissing: !askAnswer`; an answer must not create an empty chat |
 | D25 | Review round 7: `?offset` with `uiBlocks` | D8 holds for held block replies too: the finished reply is sent once as `{replace: true, text}`, even when empty (2026-12-10) | A stale partial placeholder must be replaced, never appended to |
+| D26 | Review round 7: block drafts in the projection | The projection writes a block reply's row with empty text; only the finalizer stores the validated, sanitized document (2026-12-10) | The reference promises html is sanitized before storage, and the history is a sync collection |
 
 ## Sign-off
 

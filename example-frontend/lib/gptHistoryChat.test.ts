@@ -178,37 +178,42 @@ describe("mapViewToChat", () => {
     ]);
   });
 
-  it("shows tool rows that arrived after the reply's text after it, as the legacy chat did", () => {
+  it("shows the reply in flight's rows in the order they arrived, around its text", () => {
     const messages = mapViewToChat({
       messages: [{text: "clean up", type: "user"}],
       status: "busy",
       streaming: {
-        text: "Deleting them now.",
-        toolCalls: [
-          {args: {}, result: {count: 2}, toolCallId: "c0", toolName: "todoStats"},
+        parts: [{type: "image", url: "http://x/after.png"}],
+        rows: [
+          {status: "complete", text: "Deleting them now.", type: "assistant"},
+          {args: {}, toolCallId: "c1", toolName: "deleteCompletedTodos", type: "tool-call"},
+          {args: {}, toolCallId: "c2", toolName: "todoStats", type: "tool-call"},
           {
-            isResultAfterText: true,
-            isResultOnly: true,
             result: {deleted: 2},
             toolCallId: "c1",
             toolName: "deleteCompletedTodos",
+            type: "tool-result",
           },
-          {args: {}, isCallAfterText: true, toolCallId: "c2", toolName: "todoStats"},
         ],
+        text: "Done.",
+        toolCalls: [],
       },
     });
     expect(
       messages.map((message) => [
         message.role,
-        message.toolCall?.toolCallId ?? message.toolResult?.toolCallId,
+        message.toolCall?.toolCallId ?? message.toolResult?.toolCallId ?? message.content,
       ])
     ).toEqual([
-      ["user", undefined],
-      ["tool-call", "c0"],
-      ["tool-result", "c0"],
-      ["assistant", undefined],
-      ["tool-result", "c1"],
+      ["user", "clean up"],
+      ["assistant", "Deleting them now."],
+      ["tool-call", "c1"],
       ["tool-call", "c2"],
+      ["tool-result", "c1"],
+      ["assistant", "Done."],
+    ]);
+    expect(messages.at(-1)?.contentParts).toEqual([
+      {mimeType: undefined, type: "image", url: "http://x/after.png"},
     ]);
   });
 

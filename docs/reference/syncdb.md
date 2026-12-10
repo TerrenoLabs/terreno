@@ -509,8 +509,8 @@ One durable GPT chat over `POST /gpt/prompt` and `GET /gpt/histories/:id/stream`
 Exported types: `UseGptConversationOptions`, `UseGptConversationResult`,
 `GptConversationView`, `GptConversationMessage`, `GptConversationToolCall`,
 `GptConversationSendInput`, `GptConversationDetachedSendInput`, `GptConversationSendBinding`,
-`GptConversationAskResponse`,
-and the `GptConversationError` class.
+`GptConversationAskResponse`, `GptConversationViewMedia`,
+the `GptConversationError` class, and `streamingRows(view)`.
 
 | `UseGptConversationOptions` | Description |
 |-----------------------------|-------------|
@@ -520,15 +520,28 @@ and the `GptConversationError` class.
 | `body` | JSON fields merged into every `/gpt/prompt` body, such as `model`; read when a send starts |
 | `headers` | Headers on every request, such as `x-ai-api-key`; read when a send starts |
 
-- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`. Each send (and each `answerAsk`) also carries one `x-request-id` on every attempt; both engines save a repeated request id once. Until a `{started}` frame echoes the send's `x-request-id` as `requestId`, the send is unconfirmed; a `{started}` frame with another `requestId` is another send's turn, so the hook stops reading that response and sends again with the same id. On a chat that already existed, an unconfirmed send (cut before any response, a response that closed before its first frame, or a resend that was lost too) is sent again with the same body and request id, never resumed from the history stream, which could show an earlier reply or another tab's turn. On a new chat, a 404 (the server never saw the send) sends it again the same way, and a stream that ends with no reply loads `GET /gpt/histories/:id` and shows the saved reply, or sends again when there is none. Requests go out in the order they were sent: a send made while the previous request is still going out follows it. A request that a later send or `reset` supersedes is never aborted before the server answers it; it is then let go unread, so a prompt sent just before Send now or a chat switch still reaches the server.
+- `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`. Each send (and each `answerAsk`) also carries one `x-request-id` on every attempt; both engines save a repeated request id once. Until a `{started}` frame echoes the send's `x-request-id` as `requestId`, the send is unconfirmed; a `{started}` frame with another `requestId` is another send's turn, so the hook stops reading that response and sends again with the same id. On a chat that already existed, an unconfirmed send (cut before any response, a response that closed before its first frame, or a resend that was lost too) is sent again with the same body and request id, never resumed from the history stream, which could show an earlier reply or another tab's turn. On a new chat, a 404 (the server never saw the send) sends it again the same way, and a stream that ends with no reply loads `GET /gpt/histories/:id` and shows the saved reply, or sends again when there is none. Requests go out in the order they were sent: a send made while the previous request is still going out follows it.
+- A send the server has not confirmed survives whatever lets its run go: a chat switch (`reset` or a new `historyId`), Send now, a second send, `answerAsk`, `reconnect()`, and unmount. The run stops reading and never touches the view again, but the send keeps its requests (only a change of signed-in user aborts them): its own response is read until its first frame, and a send whose last try was lost, or whose response named another send, is sent again under the same request id and body until a `{started}` frame names it (up to 5 tries, waits 1, 2, 4 s). A later send to the same chat waits while it goes out again, so the server still receives them in order. `abort()` stops the server's turn, not this send. When delivery fails for good, the send's promise rejects, and `error` is set if its chat is still open.
 - `sendDetached({prompt, historyId?, attachments?})` sends a prompt to a chat other than the one on screen (for example the chat the user typed it in before switching chats). It uses the same request building as `send` (`body`, `headers`, one `x-request-id`), retries a POST cut before any response, answered with a 5xx, whose body fails or closes before its first frame, or whose `{started}` frame does not echo that id, under that id (an `{error}` frame before `{started}` rejects at once), resolves once the server's `{started}` frame names it, and rejects with a `GptConversationError` when the server refuses it. It never touches `view`, `isStreaming` or `error`, and stops reading the reply once the server accepts the prompt. Without `historyId` it starts a new chat. Sends to one chat go out in order: a `sendDetached` or `send` to a chat posts only after the previous send to that chat (detached or not) has gone out.
 - `abort({scope?})` posts to `/gpt/histories/:id/abort`; `answerAsk(response)` posts `askResponse`. An `{askResolved}` frame shows the answer this client sent only on the ask it answered; any other ask (cancelled by a new prompt or answered on another device) shows its own resolution.
 - `reset(historyId?, initial?)` drops the view and any stream and points the hook at another chat; `initial` seeds the view with saved rows the screen already holds.
 - `view` (`GptConversationView`: `{historyId, messages, pendingAsk?, queued, status, streaming?}`) comes from `{view}` frames. Against a server that sends none (the legacy engine), the
-  hook builds it from `text`, `toolCall`, `toolResult`, `interrupted`, and `done` frames. Rows
-  keep the legacy chat's order: a tool call or result that arrives before the reply has text goes
-  before the reply, and one that arrives after it goes after it (`isCallAfterText` /
-  `isResultAfterText` on `streaming.toolCalls`).
+  hook builds it from `text`, `toolCall`, `toolResult`, `image`, `file`, `ask`, `askResolved`,
+  `interrupted`, and `done` frames. Every frame, live, on a late join, or replayed after a
+  reconnect, goes through one reducer:
+  - A taken `{view}` has its `streaming.toolCalls` turned into `streaming.rows` and its
+    `streaming.media` into `streaming.parts`, the parts `{image}` and `{file}` frames make, so a
+    late join shows the reply's files and images. A frame the reply already shows (a replay) is
+    not added again.
+  - The pending ask keeps the validated `input` and `simple` card of the `{ask}` frame, whether
+    that frame comes before or after the view and whether or not the view already marks the row.
+    A view that names the same ask by id only keeps the ones the hook already holds.
+  - The reply in flight keeps the legacy chat's arrival order: each tool call and result is a row
+    in `streaming.rows` in the order it arrived, and a tool frame closes the text before it, so
+    text after a tool is a new assistant row. A `replace` frame carries the whole reply, so it
+    folds the closed text segments into one. Read the reply's rows with
+    `streamingRows(view)`; the reply finishes into exactly those rows. A server view has no
+    order between its text and its tool calls, so its tool rows come first.
 - `error` is a `GptConversationError` for a refused request (`status`, `message` from the body's `title`, parsed `body`) or an `{error}` frame (no `status`), else a plain `Error`. An `{error}` frame marks the reply failed, but the hook keeps applying the frames that follow it until `{done}`, and resumes the stream if it drops before `{done}`: a failed answer's restored `{ask}` and its final `{view}` show at once, with no reload.
 - A stream that drops before `done` resumes with `Last-Event-ID` (waits 1, 2, 4 s; at most 5
   tries), and with `?streamId=` once the server's `{started}` frame named the reply, so the
@@ -547,7 +560,7 @@ and the `GptConversationError` class.
   send, for a send that goes out later, such as after its attachments are read. Pass the result
   as `binding` to one `send` or `sendDetached`: it never goes out under an account that signed in
   in between, and uses the model and key chosen at the press.
-  Unmounting closes the reader.
+  Unmounting closes the reader; a send not yet confirmed is still delivered.
 - A legacy resume (`{resumed: true}`) streams its reply from the start. The hook takes the saved
   assistant row of that reply (same `streamId`, or the trailing `status: "streaming"` row) out of
   the transcript while it streams and writes it back at the same index, keeping its other

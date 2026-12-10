@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it} from "bun:test";
 import {act, renderHook, waitFor} from "@testing-library/react-native";
 
 import type {AuthProvider} from "../types";
-import {GptConversationError, useGptConversation} from "./useGptConversation";
+import {GptConversationError, streamingRows, useGptConversation} from "./useGptConversation";
 
 const BASE_URL = "http://api.test";
 const encoder = new TextEncoder();
@@ -353,13 +353,11 @@ describe("useGptConversation", () => {
       );
     });
 
-    await waitFor(() => expect(result.current.view?.streaming?.toolCalls).toHaveLength(1));
-    expect(result.current.view?.streaming?.toolCalls[0]).toMatchObject({
-      args: {city: "Oslo"},
-      result: {tempC: 3},
-      toolCallId: "c1",
-      toolName: "weather",
-    });
+    await waitFor(() => expect(result.current.view?.streaming?.rows).toHaveLength(2));
+    expect(result.current.view?.streaming?.rows).toEqual([
+      {args: {city: "Oslo"}, toolCallId: "c1", toolName: "weather", type: "tool-call"},
+      {result: {tempC: 3}, toolCallId: "c1", toolName: "weather", type: "tool-result"},
+    ]);
 
     await act(async () => {
       stream.handle?.push(frame({text: "It is 3C"}));
@@ -1414,7 +1412,7 @@ describe("useGptConversation", () => {
       await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
 
       // Only the live read of the resumed stream still listens on the run's signal.
-      const runSignal = calls[0].signal as AbortSignal;
+      const runSignal = calls[1].signal as AbortSignal;
       expect(counts.get(runSignal)).toBe(1);
       await act(async () => {
         second.handle?.push(frame({done: true}, 3));
@@ -2575,8 +2573,13 @@ describe("useGptConversation", () => {
     expect(calls[0].signalAborted).toBe(false);
     expect(calls[1].body).toMatchObject({interrupt: true, prompt: "now"});
     await waitFor(() => expect(result.current.isStreaming).toBe(false));
-    // The stopped turn's stream is let go once it answers, unread.
-    expect(first.handle?.isCancelled()).toBe(true);
+    // The stopped turn's stream is read only until it shows the server has the send.
+    expect(first.handle?.isCancelled()).toBe(false);
+    first.handle?.push(
+      frame({requestId: calls[0].headers["x-request-id"], started: true, streamId: "s1"})
+    );
+    await waitFor(() => expect(first.handle?.isCancelled()).toBe(true));
+    expect(calls).toHaveLength(2);
     const texts = (result.current.view?.messages ?? []).map((row) => row.text);
     expect(texts).toContain("Only the total");
   });
@@ -2592,8 +2595,13 @@ describe("useGptConversation", () => {
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].signalAborted).toBe(false);
     expect(calls[0].body).toMatchObject({historyId: "h1", prompt: "left chat"});
-    // The left chat's stream is let go once it answers, unread.
+    // The left chat's stream is read only until it shows the server has the send.
+    first.handle?.push(
+      frame({requestId: calls[0].headers["x-request-id"], started: true, streamId: "s1"})
+    );
+    first.handle?.push(frame({text: "Not shown"}));
     await waitFor(() => expect(first.handle?.isCancelled()).toBe(true));
+    expect(calls).toHaveLength(1);
     expect(result.current.view).toBeUndefined();
     expect(result.current.isStreaming).toBe(false);
   });
@@ -2799,16 +2807,13 @@ describe("useGptConversation", () => {
       stream.handle?.push(frame({toolResult: {result: {}, toolCallId: "c0", toolName: "first"}}));
       stream.handle?.push(frame({toolCall: {args: {}, toolCallId: "c1", toolName: "todoStats"}}));
     });
+    const liveRows = (): string[] =>
+      (result.current.view ? streamingRows(result.current.view) : []).map(
+        (row) => `${row.type}:${String(row.toolCallId ?? "")}`
+      );
     await waitFor(() =>
-      expect(result.current.view?.streaming?.toolCalls.map((call) => call.toolCallId)).toEqual([
-        "c0",
-        "c1",
-      ])
+      expect(liveRows()).toEqual(["tool-call:c0", "assistant:", "tool-result:c0", "tool-call:c1"])
     );
-    expect(result.current.view?.streaming?.toolCalls).toMatchObject([
-      {isCallAfterText: false, isResultAfterText: true, toolCallId: "c0"},
-      {isCallAfterText: true, toolCallId: "c1"},
-    ]);
     await act(async () => {
       stream.handle?.push(frame({done: true}));
       stream.handle?.close();
@@ -2817,5 +2822,464 @@ describe("useGptConversation", () => {
     expect(
       result.current.view?.messages.map((row) => `${row.type}:${String(row.toolCallId ?? "")}`)
     ).toEqual(["user:", "tool-call:c0", "assistant:", "tool-result:c0", "tool-call:c1"]);
+  });
+
+  describe("a send not yet confirmed survives what happens while it waits to go out again", () => {
+    /** The answer to a resend: its turn starts under the send's request id and replies. */
+    const startedReply = (text: string): FakeResponse =>
+      fixedStream([
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s-new"}),
+        frame({text}),
+        frame({done: true}),
+      ]);
+
+    /** Sends "left behind", whose first request is lost, and waits until it backs off. */
+    const sendIntoBackoff = async (
+      result: {current: ReturnType<typeof useGptConversation>},
+      send?: Promise<void>[]
+    ): Promise<void> => {
+      await act(async () => {
+        const sending = result.current.send({prompt: "left behind"});
+        send?.push(sending);
+        void sending.catch(() => {});
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      // The lost request settles, and the run waits out its first backoff.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+    };
+
+    const promptCalls = (): FetchCall[] =>
+      calls.filter((call) => call.url === `${BASE_URL}/gpt/prompt`);
+
+    it("sends it again under its request id after a chat switch, without touching the new chat", async () => {
+      responses.push(lostRequest(), startedReply("Left reply"));
+      const {result} = renderConversation();
+      await sendIntoBackoff(result);
+
+      await act(async () => {
+        result.current.reset("h2");
+      });
+
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      expect(calls[1].method).toBe("POST");
+      expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(calls[1].body).toEqual(calls[0].body);
+      expect(calls[1].body?.historyId).toBe("h1");
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(result.current.view).toBeUndefined();
+      expect(result.current.isStreaming).toBe(false);
+      expect(result.current.error).toBeUndefined();
+    }, 8000);
+
+    it.each([
+      ["a Send now", true],
+      ["a second send", false],
+    ])(
+      "sends it again before %s that follows it",
+      async (_kind, interrupt) => {
+        responses.push(
+          lostRequest(),
+          startedReply("Left reply"),
+          fixedStream([
+            frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s3"}),
+            frame({text: "Next reply"}),
+            frame({done: true}),
+          ])
+        );
+        const {result} = renderConversation();
+        await sendIntoBackoff(result);
+
+        await act(async () => {
+          void result.current.send({interrupt, prompt: "next"});
+        });
+
+        await waitFor(() => expect(calls).toHaveLength(3), {timeout: 4000});
+        expect(calls.map((call) => call.body?.prompt)).toEqual([
+          "left behind",
+          "left behind",
+          "next",
+        ]);
+        expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+        expect(calls[2].headers["x-request-id"]).not.toBe(calls[0].headers["x-request-id"]);
+        await waitFor(() => expect(result.current.isStreaming).toBe(false));
+        expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Next reply"});
+      },
+      8000
+    );
+
+    it("sends it again after stop, which stops the server's turn and not this send", async () => {
+      responses.push(lostRequest(), jsonResponse(200), startedReply("Reply"));
+      const {result} = renderConversation();
+      await sendIntoBackoff(result);
+
+      await act(async () => {
+        await result.current.abort();
+      });
+
+      await waitFor(() => expect(promptCalls()).toHaveLength(2), {timeout: 4000});
+      expect(calls[1].url).toBe(`${BASE_URL}/gpt/histories/h1/abort`);
+      expect(promptCalls()[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Reply"});
+    }, 8000);
+
+    it("sends it again after the screen unmounts", async () => {
+      responses.push(lostRequest(), startedReply("Reply"));
+      const {result, unmount} = renderConversation();
+      await sendIntoBackoff(result);
+
+      unmount();
+
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(calls[1].body).toEqual(calls[0].body);
+    }, 8000);
+
+    it("keeps its request going out when the screen unmounts before any frame", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result, unmount} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "left behind"});
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+
+      unmount();
+
+      expect(calls[0].signal?.aborted).toBe(false);
+      stream.handle?.push(
+        frame({historyId: "h1", requestId: calls[0].headers["x-request-id"], started: true})
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(calls).toHaveLength(1);
+    });
+
+    it("sends it again when reconnect() follows the chat during its backoff", async () => {
+      responses.push(lostRequest(), fixedStream([frame({done: true})]), startedReply("Reply"));
+      const {result} = renderConversation();
+      await sendIntoBackoff(result);
+
+      await act(async () => {
+        void result.current.reconnect();
+      });
+
+      await waitFor(() => expect(promptCalls()).toHaveLength(2), {timeout: 4000});
+      expect(promptCalls()[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(promptCalls()[1].body).toEqual(calls[0].body);
+    }, 8000);
+
+    it("rejects the send when every try after a chat switch is lost", async () => {
+      const sends: Promise<void>[] = [];
+      const {result} = renderConversation();
+      await sendIntoBackoff(result, sends);
+
+      await act(async () => {
+        result.current.reset("h2");
+      });
+
+      let failure: unknown;
+      await act(async () => {
+        await (sends[0] as Promise<void>).catch((caught: unknown) => {
+          failure = caught;
+        });
+      });
+      expect(failure).toBeInstanceOf(Error);
+      expect(new Set(calls.map((call) => call.headers["x-request-id"])).size).toBe(1);
+      expect(calls.length).toBeGreaterThan(2);
+      expect(result.current.view).toBeUndefined();
+    }, 20000);
+  });
+
+  describe("every frame goes through one reducer, whichever way it arrives", () => {
+    const image = {mimeType: "image/png", url: "http://x/cat.png"};
+    const file = {filename: "report.csv", mimeType: "text/csv", url: "http://x/report.csv"};
+    const askRow = {
+      args: {options: [{id: "pro", label: "Pro"}], prompt: "Which plan?"},
+      ask: {kind: "choice", status: "pending"},
+      toolCallId: "a1",
+      toolName: "ask_choice",
+      type: "tool-call",
+    };
+    const askFrame = {
+      ask: {
+        input: {options: [{id: "pro", label: "Pro"}], prompt: "Which plan?", select: "one"},
+        kind: "choice",
+        simple: {buttons: [{id: "pro", label: "Pro"}], title: "Which plan?"},
+        toolCallId: "a1",
+      },
+      historyId: "h1",
+    };
+
+    it("shows the images and files of a reply in flight when the chat joins it late", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.reconnect();
+      });
+      await act(async () => {
+        stream.handle?.push(
+          frame(
+            {
+              view: {
+                historyId: "h1",
+                messages: [{text: "draw", type: "user"}],
+                queued: 0,
+                status: "busy",
+                streaming: {media: [{image}, {file}], text: "Here", toolCalls: []},
+              },
+            },
+            4
+          )
+        );
+      });
+      await waitFor(() => expect(result.current.view?.streaming?.text).toBe("Here"));
+      expect(result.current.view?.streaming?.parts).toEqual([
+        {...image, type: "image"},
+        {...file, type: "file"},
+      ]);
+    });
+
+    it("keeps a streamed image once when a reconnect's view and replay both carry it", async () => {
+      const first = openStream();
+      const second = openStream();
+      responses.push(first, second);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "draw"});
+      });
+      const busy = {historyId: "h1", messages: [{text: "draw", type: "user"}], queued: 0};
+      await act(async () => {
+        first.handle?.push(
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 1)
+        );
+        first.handle?.push(frame({view: {...busy, status: "busy"}}, 1));
+        first.handle?.push(frame({image}, 2));
+        first.handle?.close();
+      });
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      expect(calls[1].headers["last-event-id"]).toBe("2");
+      await act(async () => {
+        second.handle?.push(
+          frame(
+            {
+              view: {
+                ...busy,
+                status: "busy",
+                streaming: {media: [{image}], text: "A cat", toolCalls: []},
+              },
+            },
+            2
+          )
+        );
+      });
+      await waitFor(() => expect(result.current.view?.streaming?.text).toBe("A cat"));
+      expect(result.current.view?.streaming?.parts).toEqual([{...image, type: "image"}]);
+      await act(async () => {
+        second.handle?.push(frame({image}, 2));
+        second.handle?.push(frame({text: "!"}, 3));
+      });
+      await waitFor(() => expect(result.current.view?.streaming?.text).toBe("A cat!"));
+      expect(result.current.view?.streaming?.parts).toEqual([{...image, type: "image"}]);
+      second.handle?.close();
+    }, 8000);
+
+    it("keeps an ask's input and card when the view already marks its row", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "plan"});
+      });
+      await act(async () => {
+        stream.handle?.push(
+          frame(
+            {
+              view: {
+                historyId: "h1",
+                messages: [{text: "plan", type: "user"}, askRow],
+                pendingAsk: {toolCallId: "a1"},
+                queued: 0,
+                status: "busy",
+              },
+            },
+            3
+          )
+        );
+        stream.handle?.push(frame(askFrame, 4));
+      });
+      await waitFor(() => expect(result.current.view?.pendingAsk?.input).toBeDefined());
+      expect(result.current.view?.pendingAsk).toEqual({
+        input: askFrame.ask.input,
+        simple: askFrame.ask.simple,
+        toolCallId: "a1",
+      });
+    });
+
+    it("keeps an ask's input and card when its frame comes before a view that marks its row", async () => {
+      responses.push(
+        fixedStream([
+          frame(askFrame, 3),
+          frame(
+            {
+              view: {
+                historyId: "h1",
+                messages: [{text: "plan", type: "user"}, askRow],
+                pendingAsk: {toolCallId: "a1"},
+                queued: 0,
+                status: "idle",
+              },
+            },
+            4
+          ),
+          frame({done: true, pendingAsk: {toolCallId: "a1"}}, 4),
+        ])
+      );
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.reconnect();
+      });
+      expect(result.current.view?.pendingAsk).toEqual({
+        input: askFrame.ask.input,
+        simple: askFrame.ask.simple,
+        toolCallId: "a1",
+      });
+      expect(result.current.view?.messages.filter((row) => row.toolCallId === "a1")).toHaveLength(
+        1
+      );
+    });
+
+    it("keeps the ask it already holds when a reconnect's view names that ask by id", async () => {
+      responses.push(
+        fixedStream([
+          frame(
+            {
+              view: {
+                historyId: "h1",
+                messages: [{text: "plan", type: "user"}, askRow],
+                pendingAsk: {toolCallId: "a1"},
+                queued: 0,
+                status: "idle",
+              },
+            },
+            4
+          ),
+          frame({done: true, pendingAsk: {toolCallId: "a1"}}, 4),
+        ])
+      );
+      const {result} = renderConversation();
+      await act(async () => {
+        result.current.reset("h1", {
+          messages: [{text: "plan", type: "user"}, askRow],
+          pendingAsk: {input: askFrame.ask.input, simple: askFrame.ask.simple, toolCallId: "a1"},
+        });
+      });
+      await act(async () => {
+        await result.current.reconnect();
+      });
+      expect(result.current.view?.pendingAsk).toEqual({
+        input: askFrame.ask.input,
+        simple: askFrame.ask.simple,
+        toolCallId: "a1",
+      });
+    });
+
+    it("keeps two calls and their results in the order they arrived", async () => {
+      responses.push(
+        fixedStream([
+          frame({toolCall: {args: {}, toolCallId: "c1", toolName: "first"}}),
+          frame({toolCall: {args: {}, toolCallId: "c2", toolName: "second"}}),
+          frame({toolResult: {result: 1, toolCallId: "c1", toolName: "first"}}),
+          frame({toolResult: {result: 2, toolCallId: "c2", toolName: "second"}}),
+          frame({text: "Both done."}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.send({prompt: "go"});
+      });
+      expect(
+        result.current.view?.messages.map((row) => `${row.type}:${String(row.toolCallId ?? "")}`)
+      ).toEqual([
+        "user:",
+        "tool-call:c1",
+        "tool-call:c2",
+        "tool-result:c1",
+        "tool-result:c2",
+        "assistant:",
+      ]);
+    });
+
+    it.each([
+      ["legacy frames", false],
+      ["frames after a view", true],
+    ])(
+      "keeps the text before and after a tool as separate replies, live and finished, from %s",
+      async (_path, hasView) => {
+        const stream = openStream();
+        responses.push(stream);
+        const {result} = renderConversation();
+        await act(async () => {
+          void result.current.send({prompt: "count"});
+        });
+        await act(async () => {
+          if (hasView) {
+            stream.handle?.push(
+              frame(
+                {
+                  view: {
+                    historyId: "h1",
+                    messages: [{text: "count", type: "user"}],
+                    queued: 0,
+                    status: "busy",
+                  },
+                },
+                1
+              )
+            );
+          }
+          stream.handle?.push(frame({text: "Checking."}, 2));
+          stream.handle?.push(
+            frame({toolCall: {args: {}, toolCallId: "c1", toolName: "stats"}}, 3)
+          );
+          stream.handle?.push(
+            frame({toolResult: {result: {count: 2}, toolCallId: "c1", toolName: "stats"}}, 4)
+          );
+          stream.handle?.push(frame({text: "You have 2."}, 5));
+        });
+        const shape = (rows: Array<Record<string, unknown>>): string[] =>
+          rows.map((row) => `${row.type}:${String(row.toolCallId ?? row.text ?? "")}`);
+        await waitFor(() =>
+          expect(shape(result.current.view ? streamingRows(result.current.view) : [])).toEqual([
+            "assistant:Checking.",
+            "tool-call:c1",
+            "tool-result:c1",
+            "assistant:You have 2.",
+          ])
+        );
+        if (hasView) {
+          return;
+        }
+        await act(async () => {
+          stream.handle?.push(frame({done: true}, 6));
+          stream.handle?.close();
+        });
+        await waitFor(() => expect(result.current.isStreaming).toBe(false));
+        expect(shape(result.current.view?.messages ?? [])).toEqual([
+          "user:count",
+          "assistant:Checking.",
+          "tool-call:c1",
+          "tool-result:c1",
+          "assistant:You have 2.",
+        ]);
+      }
+    );
   });
 });

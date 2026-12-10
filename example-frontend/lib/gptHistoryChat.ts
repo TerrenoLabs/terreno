@@ -1,5 +1,5 @@
 import {parseBlocks} from "@terreno/blocks";
-import type {GptConversationView} from "@terreno/syncdb/react";
+import {type GptConversationView, streamingRows} from "@terreno/syncdb/react";
 import type {GPTChatHistory, GPTChatMessage, MessageContentPart} from "@terreno/ui";
 
 import {askFromHistoryPrompt} from "@/lib/gptAsks";
@@ -90,45 +90,12 @@ export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
 
 /**
  * The transcript of a live chat: the view's saved rows, then the reply in flight so a streaming
- * reply shows as it arrives. Its tool rows that arrived before any text come first, then its
- * text and attachments, then the tool rows that arrived after text, as the legacy chat showed.
+ * reply shows as it arrives. The reply's rows come from `streamingRows`, in the order its frames
+ * arrived, the order the hook saves them in when the reply finishes.
  */
 export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const pendingAsk = view.pendingAsk as unknown as GptHistory["pendingAsk"];
-  const saved = view.messages as unknown as HistoryPrompt[];
-  const rows: HistoryPrompt[] = [...saved];
-  const streaming = view.streaming;
-  // A call or result the saved rows already hold (a resumed reply replays them) shows once.
-  const known = new Set(saved.map((row) => `${row.type}:${String(row.toolCallId ?? "")}`));
-  const rowsAfterText: HistoryPrompt[] = [];
-  for (const call of streaming?.toolCalls ?? []) {
-    // A result-only call (a resumed approval) has its call row saved earlier, or none to show.
-    if (!call.isResultOnly && !known.has(`tool-call:${call.toolCallId}`)) {
-      (call.isCallAfterText ? rowsAfterText : rows).push({
-        args: (call.args ?? {}) as Record<string, unknown>,
-        toolCallId: call.toolCallId,
-        toolName: call.toolName,
-        type: "tool-call",
-      } as HistoryPrompt);
-    }
-    if (call.result !== undefined && !known.has(`tool-result:${call.toolCallId}`)) {
-      (call.isResultAfterText ? rowsAfterText : rows).push({
-        result: call.result,
-        toolCallId: call.toolCallId,
-        toolName: call.toolName,
-        type: "tool-result",
-      } as HistoryPrompt);
-    }
-  }
-  if (streaming && (streaming.text || (streaming.parts?.length ?? 0) > 0)) {
-    rows.push({
-      content: streaming.parts as HistoryPrompt["content"],
-      status: "streaming",
-      text: streaming.text,
-      type: "assistant",
-    } as HistoryPrompt);
-  }
-  rows.push(...rowsAfterText);
+  const rows = [...view.messages, ...streamingRows(view)] as unknown as HistoryPrompt[];
   return rows.map((prompt) => mapPromptToChat({pendingAsk, prompt, rows}));
 };
 

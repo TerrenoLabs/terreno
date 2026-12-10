@@ -155,8 +155,9 @@ bun run jobs:worker             # Example-backend standalone jobs worker
 
 ### Static analysis
 
-Agent post-edit hooks run `bun run analyze:fast`; agent stop hooks run
-`bun run analyze:full`. `.rulesync/hooks.json` is the canonical hook configuration.
+Agent post-edit hooks run `bun run analyze:fast`. Nothing runs when an agent stops; the full
+gate is `bun run prepush`, which a pre-tool hook runs before `gh pr create` or `brewery forge pr create`.
+`.rulesync/hooks.json` is the canonical hook configuration.
 Knip has no baseline: every finding must be fixed or documented as a narrow exception in
 `knip.jsonc`, and `bun run check:knip` enforces zero findings in CI. dependency-cruiser
 keeps a ratcheted baseline; run `bun run analyze:dependency-baseline` only after reviewing

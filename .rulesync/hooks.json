@@ -3,14 +3,6 @@
   "hooks": {},
   "antigravity-cli": {
     "hooks": {
-      "stop": [
-        {
-          "command": ".rulesync/hooks/quality-check.sh antigravity-cli",
-          "description": "Run repository lint, typecheck, and static analysis before the agent stops",
-          "name": "quality-checks",
-          "timeout": 300
-        }
-      ],
       "postToolUse": [
         {
           "command": "bun run analyze:fast",
@@ -18,19 +10,19 @@
           "timeout": 30,
           "type": "command"
         }
+      ],
+      "preToolUse": [
+        {
+          "type": "command",
+          "command": ".rulesync/hooks/quality-check.sh antigravity-cli",
+          "timeout": 3600,
+          "matcher": "run_command"
+        }
       ]
     }
   },
   "claudecode": {
     "hooks": {
-      "stop": [
-        {
-          "command": ".rulesync/hooks/quality-check.sh claudecode",
-          "description": "Run repository lint, typecheck, and static analysis before the agent stops",
-          "name": "quality-checks",
-          "timeout": 300
-        }
-      ],
       "postToolUse": [
         {
           "command": "bun run analyze:fast",
@@ -38,19 +30,19 @@
           "timeout": 30,
           "type": "command"
         }
+      ],
+      "preToolUse": [
+        {
+          "type": "command",
+          "command": ".rulesync/hooks/quality-check.sh claudecode",
+          "timeout": 3600,
+          "matcher": "Bash"
+        }
       ]
     }
   },
   "codexcli": {
     "hooks": {
-      "stop": [
-        {
-          "command": ".rulesync/hooks/quality-check.sh codexcli",
-          "description": "Run repository lint, typecheck, and static analysis before the agent stops",
-          "name": "quality-checks",
-          "timeout": 300
-        }
-      ],
       "postToolUse": [
         {
           "command": "bun run analyze:fast",
@@ -58,84 +50,87 @@
           "timeout": 30,
           "type": "command"
         }
+      ],
+      "preToolUse": [
+        {
+          "type": "command",
+          "command": ".rulesync/hooks/quality-check.sh codexcli",
+          "timeout": 3600,
+          "matcher": "Bash"
+        }
       ]
     }
   },
   "copilot": {
     "hooks": {
-      "stop": [
-        {
-          "command": ".rulesync/hooks/quality-check.sh copilot",
-          "description": "Run repository lint, typecheck, and static analysis before the agent stops",
-          "name": "quality-checks",
-          "timeout": 300
-        }
-      ],
       "postToolUse": [
         {
           "command": "bun run analyze:fast",
           "timeout": 30,
           "type": "command"
+        }
+      ],
+      "preToolUse": [
+        {
+          "type": "command",
+          "command": ".rulesync/hooks/quality-check.sh copilot",
+          "timeout": 3600
         }
       ]
     }
   },
   "copilotcli": {
     "hooks": {
-      "stop": [
-        {
-          "command": ".rulesync/hooks/quality-check.sh copilotcli",
-          "description": "Run repository lint, typecheck, and static analysis before the agent stops",
-          "name": "quality-checks",
-          "timeout": 300
-        }
-      ],
       "postToolUse": [
         {
           "command": "bun run analyze:fast",
           "timeout": 30,
           "type": "command"
+        }
+      ],
+      "preToolUse": [
+        {
+          "type": "command",
+          "command": ".rulesync/hooks/quality-check.sh copilotcli",
+          "timeout": 3600
         }
       ]
     }
   },
   "cursor": {
     "hooks": {
-      "stop": [
-        {
-          "command": ".rulesync/hooks/quality-check.sh cursor",
-          "description": "Run repository lint, typecheck, and static analysis before the agent stops",
-          "failClosed": true,
-          "loop_limit": 1,
-          "name": "quality-checks",
-          "timeout": 300
-        }
-      ],
       "afterFileEdit": [
         {
           "command": "bun run analyze:fast",
           "timeout": 30,
           "type": "command"
         }
+      ],
+      "preToolUse": [
+        {
+          "type": "command",
+          "command": ".rulesync/hooks/quality-check.sh cursor",
+          "timeout": 3600
+        }
       ]
     }
   },
   "devin": {
     "hooks": {
-      "stop": [
-        {
-          "command": ".rulesync/hooks/quality-check.sh devin",
-          "description": "Run repository lint, typecheck, and static analysis before the agent stops",
-          "name": "quality-checks",
-          "timeout": 300
-        }
-      ],
       "postToolUse": [
         {
           "command": "bun run analyze:fast",
           "matcher": "Edit|Write",
           "timeout": 30,
           "type": "command"
+        }
+      ],
+      "preToolUse": [
+        {
+          "type": "command",
+          "command": ".rulesync/hooks/quality-check.sh devin",
+          "timeout": 3600,
+          "matcher": "Bash"
         }
       ]
     }

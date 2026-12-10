@@ -103,6 +103,16 @@ export type HookTransport = "direct" | "fetch" | "mcp" | "rest" | "sync";
 /** What `req.app` was used for in hooks: `locals` and `get` (auth options). */
 export type TerrenoAppHandle = Pick<import("express").Application, "get" | "locals">;
 
+const appByOptions = new WeakMap<object, TerrenoAppHandle>();
+
+/** Remembers the real app a router's options run on, for transports that have no `req.app`. */
+export const bindOptionsApp = (options: object, app: TerrenoAppHandle): void => {
+  appByOptions.set(options, app);
+};
+
+export const appForOptions = (options: object): TerrenoAppHandle | undefined =>
+  appByOptions.get(options);
+
 /** The app handle for a transport with no Express app behind it: empty `locals`, `get` is a no-op. */
 export const createAppStub = (): TerrenoAppHandle =>
   ({get: () => undefined, locals: {}}) as unknown as TerrenoAppHandle;
@@ -239,13 +249,22 @@ export interface RawAccessRecord {
   unavailable?: boolean;
 }
 
-const rawAccessRecords: RawAccessRecord[] = [];
+// Keyed by source, member and availability so a long-running server records each distinct read
+// once instead of growing by one entry per request.
+const rawAccessRecords = new Map<string, RawAccessRecord>();
+
+const recordRawAccess = (record: RawAccessRecord): void => {
+  const key = `${record.source ?? ""}:${record.member}:${record.unavailable ? 1 : 0}`;
+  if (!rawAccessRecords.has(key)) {
+    rawAccessRecords.set(key, record);
+  }
+};
 
 /** Express-only reads seen under `toExpress`, for the doctor's `express-only-member` warning. */
-export const getRawAccessRecords = (): RawAccessRecord[] => [...rawAccessRecords];
+export const getRawAccessRecords = (): RawAccessRecord[] => [...rawAccessRecords.values()];
 
 export const clearRawAccessRecords = (): void => {
-  rawAccessRecords.length = 0;
+  rawAccessRecords.clear();
 };
 
 const rawMemberUnavailable = (member: string): APIError => {
@@ -301,7 +320,7 @@ const createRestContext = (req: Request, initialSource?: string): HookContext =>
         return "rest";
       }
       if (property === "raw") {
-        rawAccessRecords.push({member: "raw", source});
+        recordRawAccess({member: "raw", source});
         return createHookRaw(target);
       }
       if (property === "log") {
@@ -314,7 +333,7 @@ const createRestContext = (req: Request, initialSource?: string): HookContext =>
         return target.requestId ?? getCurrentRequestContext()?.requestId;
       }
       if (!HOOK_CONTEXT_KEYS.has(property) && !isFrameworkKey(property)) {
-        rawAccessRecords.push({member: property, source});
+        recordRawAccess({member: property, source});
       }
       const value = Reflect.get(target, property, target);
       // The Express app is itself a function; binding it would hide `locals` and `get`.
@@ -365,13 +384,13 @@ const createPlainContext = (
         return Reflect.get(target, property);
       }
       if (property === "raw" && transport === "fetch") {
-        rawAccessRecords.push({member: "raw", source: hookSource, unavailable: true});
+        recordRawAccess({member: "raw", source: hookSource, unavailable: true});
         throw rawMemberUnavailable("raw");
       }
       if (property in target || HOOK_CONTEXT_KEYS.has(property) || isFrameworkKey(property)) {
         return target[property];
       }
-      rawAccessRecords.push({member: property, source: hookSource, unavailable: true});
+      recordRawAccess({member: property, source: hookSource, unavailable: true});
       throw rawMemberUnavailable(property);
     },
     // The one shared object carries writes from one hook to the next in the same operation.

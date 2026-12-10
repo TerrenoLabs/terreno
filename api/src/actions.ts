@@ -8,6 +8,7 @@ import {authenticateMiddleware} from "./authGuards";
 import {loadDocOr404} from "./docLoader";
 import {APIError, ForbiddenError, ValidationError} from "./errors";
 import {
+  appForOptions,
   createAppStub,
   createPlainRequest,
   createRawUnavailableResponse,
@@ -678,7 +679,7 @@ export const runActionDirect = async <T>({
   }
   const {body, query} = validateActionInput({action, body: req.body, query: req.query});
   const ctx = {
-    app: req.app ?? createAppStub(),
+    app: req.app ?? appForOptions(options) ?? createAppStub(),
     body,
     doc,
     files: upload?.files ?? input.files ?? [],

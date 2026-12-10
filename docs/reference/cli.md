@@ -103,7 +103,7 @@ exports `app` or a default `TerrenoApp`) it runs `runDoctor(app, options)` from 
 | `public-app-url-missing` | warning | Mail is configured without `authOptions.publicAppUrl` |
 | `express-only-member` | warning | Under Express, a hook read `ctx.raw` or another Express-only member |
 | `raw-unavailable` | warning | Under `toFetch`, a hook read `ctx.raw` |
-| `realtime-node-only`, `express-only-hook`, `express-only-endpoints`, `express-only-plugin` | error | `--transport fetch` only: a piece `toFetch` cannot serve |
+| `realtime-node-only`, `express-only-hook`, `express-only-endpoints`, `express-only-plugin` | error | `--transport fetch` only: a piece `toFetch` cannot serve, including `mcpOAuth` and `mcpServiceTokens` |
 | `legacy-auth-node-only` | error or warning | `--transport fetch` only: error when `legacyAuth: true` is set, warning when `legacyAuth` is unset |
 | `rate-limit-store-per-instance` | warning | `--transport fetch` only: the rate-limit store is `memory` |
 

@@ -28,7 +28,12 @@ import {
 } from "./bulk";
 import {registerCollection, replaceCollectionOptions} from "./collectionRegistry";
 import {apiErrorMiddleware} from "./errors";
-import {type HookContext, registerHookOwner} from "./http/context";
+import {
+  bindOptionsApp,
+  type HookContext,
+  registerHookOwner,
+  type TerrenoAppHandle,
+} from "./http/context";
 import type {RouteDef, RouteTable} from "./http/defineRoutes";
 import {routeToExpressHandler} from "./http/toExpress";
 import {logger} from "./logger";
@@ -682,6 +687,17 @@ const buildPathRegistration = <T>({
         accessControl: enrichedOptions.accessControl ?? context.accessControl,
       };
       replaceCollectionOptions(path, runtimeOptions as unknown as ModelRouterOptions<unknown>);
+      if (context.app) {
+        bindOptionsApp(options, context.app);
+        bindOptionsApp(runtimeOptions, context.app);
+      }
+      // The fetch table must see the same enriched options (inherited access control) as Express.
+      fetchTable = buildFetchRoutes({
+        app: context.app,
+        model,
+        options: runtimeOptions as ModelRouterOptions<T>,
+        path,
+      });
       return _buildModelRouter(model, runtimeOptions, path);
     },
     actions: createDirectActions(model, options),
@@ -951,15 +967,20 @@ const mountModelRoute = <T>({
 
 // Every route of a modelRouter in match order: actions, bulk, then CRUD and array routes.
 const buildFetchRoutes = <T>({
+  app,
   model,
   options,
   path,
 }: {
+  app?: TerrenoAppHandle;
   model: ModelLike<T>;
   options: ModelRouterOptions<T>;
   path: string;
 }): RouteTable => {
   const resolved = resolveRouterOptions(options);
+  if (app) {
+    bindOptionsApp(resolved, app);
+  }
   registerHookOwner(options, path);
   registerHookOwner(resolved, path);
   const {bulk, crud} = compileModelRoutes({model, options: resolved, path});

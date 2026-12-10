@@ -29,7 +29,10 @@ import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
 import {GptHistory} from "../models/gptHistory";
-import {mountObservabilityRoutes} from "../observability/routes/observabilityRouteAccess";
+import {
+  mountModelRegistration,
+  mountObservabilityRoutes,
+} from "../observability/routes/observabilityRouteAccess";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {resolveStoredAttachmentUrls, runBufferedChatTurn, staleAskError} from "../service/chatTurn";
 import type {
@@ -554,5 +557,5 @@ export const addGptHistoryRoutes = (
     sync: {scope: {field: "userId", type: "owner"}},
     validation: withCallerUserId(routerOptions.validation),
   });
-  router.use(registration.path, registration.router);
+  mountModelRegistration(router, registration);
 };

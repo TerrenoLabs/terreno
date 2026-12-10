@@ -169,3 +169,19 @@ describe("browser log reporter request id", () => {
     expect(serialized).toContain("Check the todo id.");
   });
 });
+
+describe("apiFetch failure reporting privacy", () => {
+  it("reports the route without its query string or the server's error text", async (): Promise<void> => {
+    const {setRequestFailureReporter} = await import("./requestFailureReporter");
+    const seen: {message: string; url: string}[] = [];
+    setRequestFailureReporter((failure) => seen.push({message: failure.message, url: failure.url}));
+    const fetchImpl: FetchLike = async () => jsonResponse(400, {title: "No user jane@example.com"});
+    await apiFetch({fetchImpl, url: "http://api.test/users?email=jane@example.com"}).catch(
+      () => undefined
+    );
+    setRequestFailureReporter(undefined);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.url).toBe("/users");
+    expect(JSON.stringify(seen)).not.toContain("jane@example.com");
+  });
+});

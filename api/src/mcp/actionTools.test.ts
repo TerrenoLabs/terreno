@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it} from "bun:test";
+import {beforeEach, describe, expect, it, spyOn} from "bun:test";
 import type express from "express";
 import mongoose, {model, Schema} from "mongoose";
 import supertest from "supertest";
@@ -10,6 +10,7 @@ import {Permissions} from "../permissions";
 import {createdUpdatedPlugin} from "../plugins";
 import {createAccess} from "../rbac/access";
 import {terrenoStatements} from "../rbac/statements";
+import * as userWriteGuards from "../rbac/userWriteGuards";
 import {getCurrentRequestContext} from "../requestContext";
 import {TerrenoApp} from "../terrenoApp";
 import {authAsUser, setupDb, UserModel} from "../tests";
@@ -291,6 +292,22 @@ describe("modelRouter actions as MCP tools", () => {
     expect(mcpResult.isError).toBe(true);
     expect(toolJson(mcpResult).error).toBe("Access denied");
     expect(restResult.status).toBe(405);
+  });
+
+  it("applies the target-user and identity write guards to a mutating instance action, not a GET", async () => {
+    const widget = await WidgetModel.create({name: "Guarded", ownerId});
+    const target = spyOn(userWriteGuards, "assertCanWriteTargetUser");
+    const identity = spyOn(userWriteGuards, "assertCanWriteUserIdentity");
+    try {
+      await callTool(ownerAgent, "widgets_peek", {id: String(widget._id)});
+      expect(target).not.toHaveBeenCalled();
+      await callTool(ownerAgent, "widgets_star", {amount: 1, id: String(widget._id)});
+      expect(target).toHaveBeenCalledTimes(1);
+      expect(identity).toHaveBeenCalledTimes(1);
+    } finally {
+      target.mockRestore();
+      identity.mockRestore();
+    }
   });
 
   it("rejects an MCP call without credentials", async () => {

@@ -256,6 +256,10 @@ describe("fetch core: Better Auth session", () => {
   let seenHeaders: Headers | undefined;
 
   const betterAuth = {
+    $context: Promise.resolve({
+      isTrustedOrigin: (origin: string) => origin === "https://app.example.com",
+      options: {},
+    }),
     api: {
       getSession: async ({headers}: {headers: Headers}) => {
         seenHeaders = headers;
@@ -303,6 +307,22 @@ describe("fetch core: Better Auth session", () => {
       data: {matched: 0, modified: 0},
     });
     expect(seenHeaders?.get("cookie")).toContain("better-auth.session_token=abc");
+  });
+
+  it("ignores a session cookie on a cross-site write and accepts a same-origin one", async () => {
+    sessionUser = {email: "ba-session-user@example.com", id: "ba-user-1", name: "Session User"};
+    const send = (origin: string): Promise<Response> =>
+      fetch(`${baseUrl}/todos/bulkComplete`, {
+        body: JSON.stringify({ids: [String(new mongoose.Types.ObjectId())]}),
+        headers: {
+          "content-type": "application/json",
+          cookie: "better-auth.session_token=abc",
+          origin,
+        },
+        method: "POST",
+      });
+    expect((await send("https://evil.example.com")).status).toBe(401);
+    expect((await send("https://app.example.com")).status).toBe(200);
   });
 
   it("returns 401 when Better Auth has no session", async () => {

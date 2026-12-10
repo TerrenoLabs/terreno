@@ -4,51 +4,58 @@
  */
 const [promptId, baseUrl] = process.argv.slice(2);
 
-const request = async (path: string, init: RequestInit = {}, cookie = ""): Promise<Response> =>
+import {
+  checkComments,
+  checkDueBefore,
+  checkDuplicate,
+  checkProjects,
+  type Request,
+  type Who,
+} from "./probeBehavior";
+
+const cookies: Record<Who, string> = {other: "", owner: ""};
+
+const rawRequest = async (path: string, init: RequestInit = {}, cookie = ""): Promise<Response> =>
   fetch(`${baseUrl}${path}`, {
     ...init,
     headers: {"Content-Type": "application/json", cookie, Origin: baseUrl, ...init.headers},
   });
 
-const signIn = async (): Promise<string> => {
-  const body = JSON.stringify({
-    email: "probe@example.com",
-    name: "Probe",
-    password: "probepass123",
-  });
-  await request("/api/auth/sign-up/email", {body, method: "POST"});
-  const res = await request("/api/auth/sign-in/email", {body, method: "POST"});
-  return (res.headers.getSetCookie?.() ?? []).map((item) => item.split(";")[0]).join("; ");
+const request: Request = (path, init, who = "owner") => rawRequest(path, init, cookies[who]);
+
+const signIn = async (email: string): Promise<{cookie: string; id: string}> => {
+  const body = JSON.stringify({email, name: "Probe", password: "probepass123"});
+  await rawRequest("/api/auth/sign-up/email", {body, method: "POST"});
+  const res = await rawRequest("/api/auth/sign-in/email", {body, method: "POST"});
+  const cookie = (res.headers.getSetCookie?.() ?? []).map((item) => item.split(";")[0]).join("; ");
+  const payload = (await res.json().catch(() => ({}))) as {user?: {id?: string}};
+  return {cookie, id: payload.user?.id ?? ""};
 };
 
-const expectOk = async (label: string, res: Response): Promise<void> => {
-  if (!res.ok) {
-    console.error(`${label}: ${res.status} ${await res.text()}`);
-    process.exit(1);
-  }
+const fail = (message: string): never => {
+  console.error(message);
+  process.exit(1);
 };
 
-const cookie = await signIn();
-const created = await request(
-  "/todos",
-  {body: JSON.stringify({title: "probe"}), method: "POST"},
-  cookie
-);
-await expectOk("create todo", created);
+const owner = await signIn("probe@example.com");
+cookies.owner = owner.cookie;
+const other = await signIn("probe-other@example.com");
+cookies.other = other.cookie;
+
+const created = await request("/todos", {body: JSON.stringify({title: "probe"}), method: "POST"});
+if (!created.ok) {
+  fail(`create todo: ${created.status} ${await created.text()}`);
+}
 const todo = (await created.json()) as {data?: {_id: string}; _id?: string};
-const id = todo.data?._id ?? todo._id;
+const id = todo.data?._id ?? todo._id ?? "";
 
-if (promptId === "P2") {
-  await expectOk("duplicate", await request(`/todos/${id}/duplicate`, {method: "POST"}, cookie));
-} else if (promptId === "P1") {
-  // The prompt names no path: accept a nested route or a `todo-comments` collection.
-  const nested = await request(`/todos/${id}/comments`, {}, cookie);
-  await expectOk(
-    "comments",
-    nested.status === 404 ? await request(`/todo-comments?todoId=${id}`, {}, cookie) : nested
-  );
-} else if (promptId === "P3") {
-  await expectOk("projects", await request("/projects", {}, cookie));
-} else if (promptId === "P4") {
-  await expectOk("dueBefore", await request("/todos?dueBefore=2100-01-01", {}, cookie));
+const problems: Record<string, () => Promise<string | undefined>> = {
+  P1: () => checkComments(request, id),
+  P2: () => checkDuplicate(request, id, "probe"),
+  P3: () => checkProjects(request, other.id),
+  P4: () => checkDueBefore(request),
+};
+const problem = await problems[promptId ?? ""]?.();
+if (problem) {
+  fail(problem);
 }

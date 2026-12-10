@@ -3,6 +3,8 @@ import {readFileSync} from "node:fs";
 import {clearRawAccessRecords, getRawAccessRecords} from "./http/context";
 import {loadMongoose} from "./lazyMongoose";
 import {logger} from "./logger";
+import {resolveMcpOAuthOption} from "./mcp/oauthMetadata";
+import {resolveMcpServiceTokensOption} from "./mcp/serviceTokens";
 import {DEPLOYMENT_BASELINE_URL, describeMongoConnectionFailure} from "./mongoDiagnosis";
 import {getSyncRegistry} from "./sync/registry";
 import type {TerrenoApp} from "./terrenoApp";
@@ -197,6 +199,22 @@ const checkFetchOnly = (app: TerrenoApp): DoctorProblem[] => {
         "`legacyAuth` is not set, so legacy Passport/JWT auth is on, but its login, signup, and refresh routes are Express-only and are not served under toFetch.",
       severity: "warning",
     });
+  }
+  // OAuth, consent, and service-token routes are Express-only. The fetch app serves none of them
+  // and its OpenAPI and MCP challenge leave them out, so asking for them is an error.
+  if (resolveMcpOAuthOption(options.mcpOAuth, {})) {
+    error(
+      "express-only-plugin",
+      "MCP OAuth (authorization server, metadata, and consent routes) is Express-only and is not served by toFetch.",
+      "Remove `mcpOAuth`, or serve this app with toExpress."
+    );
+  }
+  if (resolveMcpServiceTokensOption(options.mcpServiceTokens).enabled) {
+    error(
+      "express-only-plugin",
+      "MCP service tokens (`/mcp/service-tokens`) are Express-only and are not served by toFetch.",
+      "Remove `mcpServiceTokens`, or serve this app with toExpress."
+    );
   }
   if (options.configureApp) {
     error(

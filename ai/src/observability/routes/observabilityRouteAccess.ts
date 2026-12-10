@@ -102,6 +102,44 @@ const compareSpecificity = (a: string[], b: string[]): number => {
   return 0;
 };
 
+let captured: RouteTable["routes"][number][] | undefined;
+
+const stubRouter = (): express.Router => {
+  const noop = (): void => undefined;
+  return new Proxy({}, {get: () => noop}) as unknown as express.Router;
+};
+
+/**
+ * Runs `register` against a throwaway router and returns every route table the registrars mounted.
+ * `fetchRoutes()` of the AI plugins uses it, so `toFetch` serves the same tables Express mounts.
+ */
+export const captureRoutes = (register: (router: express.Router) => void): RouteTable => {
+  const previous = captured;
+  const collected: RouteTable["routes"][number][] = [];
+  captured = collected;
+  try {
+    register(stubRouter());
+  } finally {
+    captured = previous;
+  }
+  return {routes: collected};
+};
+
+/**
+ * Mounts a path-first `modelRouter` registration on an Express router. While `captureRoutes`
+ * runs, its fetch routes are collected instead.
+ */
+export const mountModelRegistration = (
+  router: express.IRouter,
+  registration: {fetchRoutes: RouteTable; path: string; router: express.Router}
+): void => {
+  if (captured) {
+    captured.push(...registration.fetchRoutes.routes);
+    return;
+  }
+  router.use(registration.path, registration.router);
+};
+
 /**
  * Mounts a route table on an Express app or router one route at a time, each behind
  * `authenticateMiddleware`, so a path that matches no route is never authenticated. Literal
@@ -119,6 +157,10 @@ export const mountObservabilityRoutes = (
    */
   docs: Record<string, express.RequestHandler> = {}
 ): void => {
+  if (captured) {
+    captured.push(...table.routes);
+    return;
+  }
   for (const {handler, path} of bodyParsers) {
     router.use(path, handler);
   }

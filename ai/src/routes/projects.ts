@@ -3,7 +3,10 @@ import type express from "express";
 import type mongoose from "mongoose";
 
 import {getProjectModel} from "../models/project";
-import {mountObservabilityRoutes} from "../observability/routes/observabilityRouteAccess";
+import {
+  mountModelRegistration,
+  mountObservabilityRoutes,
+} from "../observability/routes/observabilityRouteAccess";
 import type {ProjectDocument} from "../types";
 
 export const addProjectRoutes = (
@@ -82,9 +85,9 @@ export const addProjectRoutes = (
       .build(),
   });
 
-  router.use(
-    "/gpt/projects",
-    modelRouter(getProjectModel(), {
+  mountModelRegistration(
+    router,
+    modelRouter("/gpt/projects", getProjectModel(), {
       ...options?.openApiOptions,
       permissions: {
         create: [Permissions.IsAuthenticated],

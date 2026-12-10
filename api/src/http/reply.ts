@@ -1,5 +1,5 @@
 import type {Response as ExpressResponse} from "express";
-import {APIError} from "../errors";
+import {APIError, isAPIError} from "../errors";
 import {logger} from "../logger";
 
 /**
@@ -340,12 +340,12 @@ export const sendReplyToExpress = async (
       } catch (error) {
         // Headers are out, so a failure can only be reported as a last frame.
         logger.error("Stream reply failed", {
-          error: error instanceof Error ? error.message : error,
+          error: isAPIError(error) ? error.title : "iterator error",
         });
         if (!isClosed && value.format !== "sse-raw") {
           try {
             res.write(
-              frame(value.format, {error: error instanceof Error ? error.message : String(error)})
+              frame(value.format, {error: isAPIError(error) ? error.title : "Stream failed"})
             );
           } catch {
             // The connection is already gone.

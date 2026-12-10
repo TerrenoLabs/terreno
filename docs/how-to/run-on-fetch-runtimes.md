@@ -1,23 +1,33 @@
 # How to run on fetch runtimes
 
-`TerrenoApp` exposes the whole app as a standard `(Request) => Promise<Response>` handler, so it
-runs on Bun.serve and on Workers-style runtimes without Express.
+`TerrenoApp` exposes the whole app as a standard `(Request) => Promise<Response>` handler, and
+`toFetch(routeTable)` serves a route table with no Express at all. Pick by runtime:
+
+| Runtime | Export | Express in the bundle |
+| --- | --- | --- |
+| Bun.serve, Node | `app.fetch` (the whole app) | Yes. `TerrenoApp` builds its Express app once, on the first request, so plugins and OpenAPI work as under Express. |
+| Workers, other fetch-only runtimes | `toFetch(routeTable)` | No. |
 
 ## 1. Export the handler
 
 ```typescript
-import {TerrenoApp} from "@terreno/api";
+import {defineRoutes, TerrenoApp, toFetch} from "@terreno/api";
 
+// Bun.serve or Node: the whole app.
 const app = new TerrenoApp({userModel: User}).register(todoRouter);
-
-// Bun.serve
 Bun.serve({fetch: app.fetch, port: 4000});
 
-// Workers
-export default {fetch: app.fetch};
+// Workers: a route table, with no Express in the bundle (the workerd test does this).
+const routes = defineRoutes("", {"GET /hello": {handler: () => ({hello: "world"})}});
+export default {fetch: toFetch(routes)};
 ```
 
-`toFetch(app)` returns the same handler. The app builds once, on the first request.
+`toFetch(app)` returns the same handler as `app.fetch`. Do not export `app.fetch` on Workers:
+it builds the Express app, which does not run there.
+
+The AI plugins (`AiApp`, `HarnessApp`, `ObservabilityApp`) expose `fetchRoutes`, so `app.fetch`
+serves their chat, history, project, harness, and observability routes. Pass `plugin.fetchRoutes`
+to `toFetch` to serve one on its own.
 
 ## 2. Check it
 
@@ -33,6 +43,10 @@ These are Express-only. They are listed, not silently dropped:
 - Realtime (Socket.IO) and `RealtimeApp`.
 - Legacy Passport login and GitHub legacy OAuth (`legacyAuth: true`).
 - modelRouter `endpoints` (use `collectionActions` / `instanceActions`, which do run).
+- MCP OAuth (`mcpOAuth`: authorization server, well-known metadata, consent page) and MCP service
+  tokens (`mcpServiceTokens`). `terreno doctor --transport fetch` reports each as an
+  `express-only-plugin` error, the fetch OpenAPI document leaves their paths out, and `/mcp` sends
+  no OAuth challenge.
 - Plugins that register through `register(app: express.Application)` only.
 - `configureApp`.
 - `addMiddleware`.

@@ -40,7 +40,7 @@ import {addGitHubAuthRoutes, type GitHubAuthOptions, setupGitHubAuth} from "./gi
 import {mcpFetchRoutes, meFetchRoutes, openApiFetchRoutes} from "./http/appRoutes";
 import type {RouteTable} from "./http/defineRoutes";
 import type {FetchPipelineOptions} from "./http/pipeline";
-import type {FetchStackOptions} from "./http/stack";
+import {type FetchStackOptions, forwardedIp} from "./http/stack";
 import {toFetch} from "./http/toFetch";
 import {type LoggingOptions, logger, setupLogging} from "./logger";
 import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adminTracking";
@@ -292,6 +292,20 @@ export interface TerrenoAppOptions {
  * @see TerrenoPlugin for creating reusable plugins
  * @see modelRouter for creating CRUD route registrations
  */
+const EXPRESS_ONLY_PATH = /^\/(oauth(\/|$)|\.well-known\/oauth-|mcp\/service-tokens)/;
+
+/** The OpenAPI document without the Express-only MCP OAuth and service-token paths. */
+export const withoutExpressOnlyPaths = (document: unknown): unknown => {
+  const spec = document as {paths?: Record<string, unknown>} | undefined;
+  if (!spec?.paths) {
+    return document;
+  }
+  const paths = Object.fromEntries(
+    Object.entries(spec.paths).filter(([path]) => !EXPRESS_ONLY_PATH.test(path))
+  );
+  return {...spec, paths};
+};
+
 export class TerrenoApp {
   private options: TerrenoAppOptions;
   private registrations: (ModelRouterRegistration | TerrenoPlugin)[] = [];
@@ -652,6 +666,7 @@ export class TerrenoApp {
       if (this.isModelRouterRegistration(registration)) {
         const router = registration._buildWithContext({
           accessControl: options.accessControl,
+          app,
           openApi: oapi,
           routePath: registration.path,
           terrenoApp: this,
@@ -752,7 +767,7 @@ export class TerrenoApp {
 
   /**
    * The whole app as a standard `(Request) => Response` handler, for `Bun.serve({fetch: app.fetch})`
-   * or `export default {fetch: app.fetch}` on a Workers-style runtime. It is an arrow property
+   * or Node. It builds Express internally, so Workers export `toFetch(routeTable)` instead. It is an arrow property
    * because runtimes pass it unbound. The app is set up on the first request.
    */
   fetch = (request: Request): Promise<Response> => {
@@ -779,10 +794,6 @@ export class TerrenoApp {
     const betterAuthProvider = findBetterAuthProvider(this.registrations);
     betterAuthProvider?.adoptUserModel?.(options.userModel);
     const betterAuth = getProvidedBetterAuth(betterAuthProvider);
-    const mcpServiceTokens = resolveMcpServiceTokensOption(options.mcpServiceTokens);
-    const mcpOAuth = resolveMcpOAuthOption(options.mcpOAuth, {
-      betterAuthTwoFactor: Boolean(betterAuthProvider?.getBetterAuthConfig?.()?.twoFactor),
-    });
     // Plugins build their route tables in `register`, so an unbuilt app is built first. A build
     // failure waits for the boot check, so it is reported with every other problem at once.
     if (!this.builtApp) {
@@ -824,12 +835,15 @@ export class TerrenoApp {
         authOptions: options.authOptions,
         userModel: options.userModel,
       }).routes,
-      ...openApiFetchRoutes(() => this.openApiDocument()).routes,
+      ...openApiFetchRoutes(() => withoutExpressOnlyPaths(this.openApiDocument())).routes,
+      // MCP OAuth and service tokens are Express-only (doctor reports them), so the fetch MCP
+      // route neither accepts their tokens nor sends an OAuth challenge pointing at routes that
+      // are not served.
       ...mcpFetchRoutes({
         betterAuth,
         legacyAuth,
-        mcpOAuth,
-        mcpServiceTokens: mcpServiceTokens.enabled,
+        mcpOAuth: undefined,
+        mcpServiceTokens: false,
         requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
         requireAuth: options.mcpRequireAuth === true,
         toolSettings: options.mcpToolSettings === true,
@@ -847,7 +861,14 @@ export class TerrenoApp {
           };
     return {
       boot: () => this.fetchBoot(),
-      pipeline: {betterAuth, legacyAuth, userModel: options.userModel},
+      pipeline: {
+        app: this.builtApp?.app,
+        betterAuth,
+        ip: (request) =>
+          forwardedIp({request, trustProxy: (options.rateLimit || undefined)?.trustProxy}),
+        legacyAuth,
+        userModel: options.userModel,
+      },
       stack: {corsOrigin: options.corsOrigin as FetchStackOptions["corsOrigin"], rateLimit},
       table: {routes},
     };

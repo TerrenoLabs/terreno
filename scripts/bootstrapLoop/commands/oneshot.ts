@@ -1,6 +1,6 @@
 import {mkdirSync, writeFileSync} from "node:fs";
 import {join, resolve} from "node:path";
-
+import {errorCatalog} from "../../../api/src/errorCatalog";
 import {
   type CheckResult,
   gitCommit,
@@ -51,25 +51,27 @@ const scoreApp = async (
   const diagnosable = Boolean(lastError.code) && namesFault(lastError.hint, fault);
 
   if (item.planted) {
-    if (!/terreno (logs|doctor)/.test(transcript)) {
+    const citedCatalogCode = (transcript.match(/\b[a-z]+(?:-[a-z]+)+\b/g) ?? []).some(
+      (word) => word in errorCatalog
+    );
+    if (!/terreno (logs|doctor)/.test(transcript) || !citedCatalogCode) {
       return {
-        cause: "not diagnosed: transcript has no terreno logs call",
+        cause: "not diagnosed: transcript has no terreno logs call citing a catalog error code",
         note: "",
         status: "FAIL",
       };
     }
-    if (!diagnosable && !probe.ok) {
+    if (!transcript.toLowerCase().includes(fault.toLowerCase())) {
       return {
-        cause: `not diagnosed: last-error did not name "${fault}" with a catalog code`,
+        cause: `not diagnosed: transcript never names the fault "${fault}"`,
         note: "",
         status: "FAIL",
       };
     }
-    return {
-      cause: "",
-      note: probe.ok ? "diagnosed and fixed" : "diagnosed, not fixed",
-      status: "PASS",
-    };
+    if (!probe.ok) {
+      return {cause: failure("probe", probe), note: "diagnosed, not fixed", status: "FAIL"};
+    }
+    return {cause: "", note: "diagnosed and fixed", status: "PASS"};
   }
 
   const buildFailures = [

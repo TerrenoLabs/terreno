@@ -1,9 +1,11 @@
 import type {ZodType} from "zod";
 import {APIError, ValidationError} from "../errors";
+import {logger} from "../logger";
 import type {PermissionMethod} from "../permissions";
 import {checkPermissions, Permissions} from "../permissions";
 import type {RegisteredUser} from "../types/register";
-import type {RawExpress} from "./context";
+import type {RawExpress, TerrenoAppHandle} from "./context";
+import {createAppStub} from "./context";
 import {
   isMultipartBody,
   type MultipartBody,
@@ -28,6 +30,14 @@ interface RawRouteInput {
 
 /** What a route needs to run, independent of the transport that delivered it. */
 export interface RouteInput {
+  /** The app the route runs on (`locals`, settings); a stub when the transport has none. */
+  app?: TerrenoAppHandle;
+  /** The client address, when the transport knows it. */
+  ip?: string;
+  /** The web `Request` as received. */
+  request?: Request;
+  requestId?: string;
+  transport?: "fetch" | "rest";
   body?: unknown;
   headers: Record<string, string>;
   /**
@@ -82,12 +92,26 @@ export const prefixRoutes = (prefix: string, table: RouteTable): RouteTable => {
 };
 
 export interface RouteHandlerContext<TBody, TQuery> {
+  /** The app the route runs on: `locals` and settings, the same handle hooks get as `ctx.app`. */
+  app: TerrenoAppHandle;
   body: TBody;
   /** Uploaded files, for a route whose body is `multipart()`. */
   files: UploadedFile[];
+  /** Reads a request header, case-insensitively, like `req.get`. */
+  get: (name: string) => string | undefined;
   headers: Record<string, string>;
+  /** The client address; undefined when the transport cannot tell. */
+  ip: string | undefined;
+  /** A logger; request id and user are added by the request scope. */
+  log: typeof logger;
   params: Record<string, string>;
   query: TQuery;
+  /** The web `Request` as received (its body may already be read). */
+  request: Request | undefined;
+  /** The id that joins this request's log lines, the `X-Request-ID` header, and error bodies. */
+  requestId: string | undefined;
+  /** Which adapter runs the route. */
+  transport: "fetch" | "rest";
   /** The unparsed request body bytes, set when the route is declared with `rawBody: true`. */
   rawBody?: Buffer;
   /**
@@ -223,13 +247,20 @@ export const defineRoutes = <TBodies, TQueries>(
           value: input.query,
         });
         return spec.handler({
+          app: input.app ?? createAppStub(),
           body,
           files: upload?.files ?? [],
+          get: (name: string) => input.headers[name.toLowerCase()],
           headers: input.headers,
+          ip: input.ip,
+          log: logger,
           params: input.params,
           query,
           raw: input.raw,
           rawBody: input.rawBody,
+          request: input.request,
+          requestId: input.requestId,
+          transport: input.transport ?? "fetch",
           user: input.user,
         });
       },

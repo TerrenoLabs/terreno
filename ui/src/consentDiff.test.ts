@@ -54,6 +54,43 @@ describe("computeConsentDiff", () => {
     ]);
   });
 
+  it("pairs an edited paragraph with its match when a new paragraph is inserted before it", () => {
+    const result = computeConsentDiff({
+      current: "Intro.\n\nBrand new zebra clause.\n\nData kept 90 days.",
+      previous: "Intro.\n\nData kept 30 days.",
+    });
+    expect(result.blocks).toHaveLength(2);
+    expect(result.blocks).toContainEqual({
+      kind: "changed",
+      parts: [
+        {text: "Data kept ", type: "same"},
+        {text: "30", type: "removed"},
+        {text: "90", type: "added"},
+        {text: " days.", type: "same"},
+      ],
+    });
+    expect(result.blocks).toContainEqual({kind: "added", text: "Brand new zebra clause."});
+    expect(result.unchangedCount).toBe(1);
+  });
+
+  it("pairs each removed paragraph with the most alike added paragraph", () => {
+    const result = computeConsentDiff({
+      current: "Data kept 60 weeks.\n\nData kept 90 days.",
+      previous: "Data kept 30 days.",
+    });
+    expect(result.blocks).toHaveLength(2);
+    expect(result.blocks).toContainEqual({
+      kind: "changed",
+      parts: [
+        {text: "Data kept ", type: "same"},
+        {text: "30", type: "removed"},
+        {text: "90", type: "added"},
+        {text: " days.", type: "same"},
+      ],
+    });
+    expect(result.blocks).toContainEqual({kind: "added", text: "Data kept 60 weeks."});
+  });
+
   it("ignores CRLF and trailing whitespace differences", () => {
     const result = computeConsentDiff({
       current: "P1\n\nP2",

@@ -1522,6 +1522,27 @@ any other error shows a **Retry** screen and calls `onError`.
 | `onError` | `(error: unknown) => void` | Called for non-auth load errors and failed submissions. |
 | `variables` | `Record<string, string>` | Substituted into consent form markdown. |
 
+### `ConsentChangesPanel`
+
+Shows what changed in a consent form since the user last answered it. `ConsentFormPublic.previousVersion`
+(`version`, `agreed`, `respondedAt`, `defaultLocale`, `content`, `checkboxes`) carries the earlier
+answer. The panel diffs paragraphs with `computeConsentDiff` after stripping markdown markers, and
+labels each block **Added**, **Removed**, **Changed**, **New checkbox**, or **Removed checkbox**.
+Removed words in a changed block are struck through, so color is never the only cue.
+
+| Prop | Type | Description |
+|------|------|-------------|
+| `currentContent` | `string` | Markdown the user is about to read. |
+| `currentCheckboxes` | `ConsentFormPublic["checkboxes"]` | The form's checkboxes now. |
+| `currentVersion` | `number` | Version shown in the subline. |
+| `previousVersion` | `NonNullable<ConsentFormPublic["previousVersion"]>` | The user's earlier answer. |
+| `previousContent` | `string` | Markdown of the earlier version in the same locale. |
+| `locale` | `string` | Formats the answer date (Luxon `DATE_MED`). |
+| `testID` | `string` | Defaults to `consent-form-changes-panel`. |
+
+"Hide changes" / "Show changes" collapses the list to a one-line count. With no text or checkbox
+changes the panel says so and shows no toggle.
+
 ### `AnnouncementNavigator` props
 
 | Prop | Type | Description |

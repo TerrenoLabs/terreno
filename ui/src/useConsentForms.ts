@@ -22,6 +22,15 @@ export interface ConsentFormPublic {
   required: boolean;
   /** Set when staff signed this form provisionally for the user; the user still signs it. */
   provisionalSignature?: {signedAt: string; signedByName: string};
+  /** The user's latest earlier answer to this form's slug, for showing what changed. */
+  previousVersion?: {
+    version: number;
+    agreed: boolean;
+    respondedAt: string;
+    defaultLocale: string;
+    content: Record<string, string>;
+    checkboxes: Array<{label: string; required?: boolean}>;
+  };
 }
 
 /** Replace `{{name}}` placeholders in consent content; unknown placeholders stay as written. */

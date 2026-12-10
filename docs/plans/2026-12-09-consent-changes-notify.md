@@ -226,7 +226,7 @@ Snapshot: docs/specs/consent-changes-notify/design/
   - Blast radius: none
   - Test skills: terreno-frontend-tests
 
-- [ ] **T3** — Add ConsentChangesPanel component with demo story
+- [x] **T3** — Add ConsentChangesPanel component with demo story
   - Depends on: T2
   - Files: ui/src/ConsentChangesPanel.tsx, ui/src/ConsentChangesPanel.test.tsx, ui/src/useConsentForms.ts, ui/src/index.tsx, demo/stories/ConsentChangesPanel.stories.tsx, demo/story-config/ConsentChangesPanel.config.tsx, demo/demoConfig.tsx, docs/reference/ui.md
   - Design: changes-panel.html (expanded, collapsed, text unchanged)

@@ -76,28 +76,37 @@ const diffParagraphWords = (previous: string, current: string): ConsentDiffPart[
   }));
 };
 
-// Pairs each removed paragraph with the added paragraph in the same position when they are alike.
+// Pairs each removed paragraph with its most alike unpaired added paragraph. Paragraphs that
+// moved within the replaced span still pair, so reordered inserts do not hide a real edit.
 const resolveReplacement = (removed: string[], added: string[]): ConsentDiffBlock[] => {
   const blocks: ConsentDiffBlock[] = [];
-  const length = Math.max(removed.length, added.length);
-  for (let i = 0; i < length; i++) {
-    const removedText = removed[i];
-    const addedText = added[i];
-    if (
-      removedText !== undefined &&
-      addedText !== undefined &&
-      wordOverlap(removedText, addedText) >= CHANGED_OVERLAP_THRESHOLD
-    ) {
-      blocks.push({kind: "changed", parts: diffParagraphWords(removedText, addedText)});
-      continue;
-    }
-    if (removedText !== undefined) {
+  const pairedAdded = new Set<number>();
+  removed.forEach((removedText) => {
+    let bestIndex = -1;
+    let bestOverlap = CHANGED_OVERLAP_THRESHOLD;
+    added.forEach((addedText, addedIndex) => {
+      if (pairedAdded.has(addedIndex)) {
+        return;
+      }
+      const overlap = wordOverlap(removedText, addedText);
+      if (overlap >= bestOverlap) {
+        bestIndex = addedIndex;
+        bestOverlap = overlap;
+      }
+    });
+    const bestAdded = added[bestIndex];
+    if (bestAdded === undefined) {
       blocks.push({kind: "removed", text: removedText});
+      return;
     }
-    if (addedText !== undefined) {
+    pairedAdded.add(bestIndex);
+    blocks.push({kind: "changed", parts: diffParagraphWords(removedText, bestAdded)});
+  });
+  added.forEach((addedText, addedIndex) => {
+    if (!pairedAdded.has(addedIndex)) {
       blocks.push({kind: "added", text: addedText});
     }
-  }
+  });
   return blocks;
 };
 

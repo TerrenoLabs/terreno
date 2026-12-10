@@ -1414,6 +1414,119 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(textOf(joined.frames)).toBe("Three plans");
   });
 
+  it("signs a late view's stored media and shows a model's inline image once", async () => {
+    const TOOL_KEY = "uploads/late-view-tool.png";
+    const MODEL_KEY = "uploads/late-view-model.png";
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 0, hold});
+    const harness = await openHarness({model});
+    const fileStorageService = {
+      getSignedUrl: async (gcsKey: string): Promise<string> => `https://signed.test/${gcsKey}`,
+    } as unknown as GptRouteOptions["fileStorageService"];
+    const owner = await authAsUser(buildApp({fileStorageService, harness, model}), "notAdmin");
+    const whole = await read(startPrompt(owner, "hi"));
+    const historyId = historyIdOf(whole.frames);
+    const history = await GptHistory.findById(historyId);
+    const conversationId = history?.get("conversationId") as mongoose.Types.ObjectId;
+    await FileAttachment.deleteMany({gcsKey: {$in: [TOOL_KEY, MODEL_KEY]}});
+    for (const gcsKey of [TOOL_KEY, MODEL_KEY]) {
+      await FileAttachment.create({
+        filename: "image.png",
+        gcsKey,
+        mimeType: "image/png",
+        size: 1,
+        url: `https://storage.test/${gcsKey}`,
+        userId: history?.get("userId"),
+      });
+    }
+    const turnTaskId = new mongoose.Types.ObjectId();
+    const turn = String(turnTaskId);
+    const modelImage = {
+      gcsKey: MODEL_KEY,
+      mediaType: "image/png",
+      type: "file",
+      url: `https://storage.test/${MODEL_KEY}`,
+    };
+    // The turn's answer with an inline image was committed, so its row is in the history too.
+    await GptHistory.updateOne(
+      {_id: historyId},
+      {
+        $push: {
+          prompts: {
+            content: [
+              {gcsKey: MODEL_KEY, mimeType: "image/png", type: "image", url: modelImage.url},
+            ],
+            status: "complete",
+            streamId: turn,
+            text: "",
+            type: "assistant",
+          },
+        },
+      }
+    );
+    const events = registerHarnessEvent();
+    const [last] = await events.find({streamId: conversationId}).sort({seq: -1}).limit(1).lean();
+    const rows = [
+      {payload: {turnTaskId: turn}, type: HARNESS_EVENT_TYPES.turnStarted},
+      {
+        payload: {message: {parts: [modelImage], role: "assistant", turnTaskId}},
+        type: HARNESS_EVENT_TYPES.messageCreated,
+      },
+      {
+        payload: {
+          outcome: {
+            result: {
+              value: {
+                storedImage: {
+                  gcsKey: TOOL_KEY,
+                  mimeType: "image/png",
+                  url: `https://storage.test/${TOOL_KEY}`,
+                },
+              },
+            },
+            status: "completed",
+          },
+          toolCallId: "c1",
+          toolName: "generate_image",
+          turnTaskId: turn,
+        },
+        type: HARNESS_EVENT_TYPES.toolFinished,
+      },
+    ];
+    await events.insertMany(
+      rows.map((row, index) => ({
+        ...row,
+        created: new Date(),
+        seq: last.seq + 1 + index,
+        streamId: conversationId,
+        taskId: turnTaskId,
+        taskPath: [],
+      }))
+    );
+
+    const joined = await read(
+      owner.get(`/gpt/histories/${historyId}/stream`).set("x-terreno-chat-view", "1"),
+      (frames) => hasKey(frames, "view")
+    );
+
+    const view = joined.frames[0].data.view as {
+      messages: Array<{content?: Array<{url: string}>}>;
+      streaming?: {media?: Array<{image?: {url: string}}>};
+    };
+    const media = (view.streaming?.media ?? []).map((item) => item.image?.url);
+    expect(media).toEqual([`https://signed.test/${TOOL_KEY}`]);
+    const shown = [
+      ...view.messages.flatMap((message) => (message.content ?? []).map((part) => part.url)),
+      ...media,
+    ];
+    expect(shown.filter((url) => url?.includes(MODEL_KEY))).toEqual([
+      `https://signed.test/${MODEL_KEY}`,
+    ]);
+    expect(JSON.stringify(view)).not.toContain("https://storage.test/");
+    await FileAttachment.deleteMany({gcsKey: {$in: [TOOL_KEY, MODEL_KEY]}});
+  });
+
   it("seeds a view client that joins mid-turn with the turn's tool calls", async () => {
     const release = deferred();
     hungGates.push({promise: release.promise, release: release.resolve});

@@ -251,6 +251,11 @@ export const createFrameIds = (): ((seq: number) => EventCursor & {id: string}) 
 /** A replayed frame with the seq of the event that made it. */
 export interface ReplayedFrame {
   frame: ChatTurnEvent;
+  /**
+   * The frame shows media of a committed message (a model's inline image), which the history
+   * already holds, so a view built from the history does not add it again.
+   */
+  isInHistory?: boolean;
   seq: number;
 }
 
@@ -305,8 +310,9 @@ export const replayTurn = async ({
       break;
     }
     seq = event.seq;
+    const isInHistory = event.type === HARNESS_EVENT_TYPES.messageCreated;
     for (const frame of framesOfEvent({event, state})) {
-      frames.push({frame, seq: event.seq});
+      frames.push({frame, ...(isInHistory ? {isInHistory} : {}), seq: event.seq});
     }
   }
   return {frames, seq, state};

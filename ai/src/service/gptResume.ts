@@ -331,6 +331,28 @@ export const streamHarnessResume = async ({
     /** True for a view client that joined a finished turn: its first view shows the reply. */
     let isReplyInView = false;
 
+    /**
+     * Folds replayed frames into the view a client joins with: stored media gets signed URLs
+     * (the view keeps only the URL), and a model's inline image, already in the history the view
+     * shows, is not added again.
+     */
+    const foldIntoView = async ({
+      frames,
+      tracker: view,
+    }: {
+      frames: ReplayedFrame[];
+      tracker: NonNullable<typeof tracker>;
+    }): Promise<void> => {
+      const signed = await signFrames({
+        fileStorageService: options.fileStorageService,
+        frames: frames.filter((replayed) => !replayed.isInHistory).map(({frame}) => frame),
+        ownerId,
+      });
+      for (const frame of signed) {
+        view.apply(frame);
+      }
+    };
+
     /** Sends one event's items under its seq, updating the view as they go. */
     const deliver = async (items: OutgoingItem[], seq: number): Promise<void> => {
       for (const item of items) {
@@ -360,9 +382,9 @@ export const streamHarnessResume = async ({
       });
       cursor = lastEventId.seq - 1;
       state = known.state;
-      tracker?.markBusy();
-      for (const {frame} of known.frames) {
-        tracker?.apply(frame);
+      if (tracker) {
+        tracker.markBusy();
+        await foldIntoView({frames: known.frames, tracker});
       }
       const [cutEvent] = await events
         .find({seq: lastEventId.seq, streamId: conversationId})
@@ -440,9 +462,7 @@ export const streamHarnessResume = async ({
         isReplyInView = Boolean(finished) && !isHoldingText;
         if (!finished) {
           tracker.markBusy();
-          for (const {frame} of known.frames) {
-            tracker.apply(frame);
-          }
+          await foldIntoView({frames: known.frames, tracker});
         }
         await tracker.send();
       } else if (isHoldingText && offset > 0) {

@@ -913,6 +913,11 @@ clears both, so the end of the reply sends nothing more. The host stops the runn
 `@terreno/ai`, post the prompt with `interrupt: true`) and marks the partial reply
 `isInterrupted`. Without `onSendNow`, messages typed during a reply only queue.
 
+Each user and assistant row that renders carries `gpt-message-{role}-{index}` (for example
+`gpt-message-user-0`, `gpt-message-assistant-1`), where `index` is the row's position in the
+rendered transcript. An assistant message with no body renders no row, so tests can count the
+replies on screen by these ids.
+
 An assistant message with `isInterrupted: true` shows a **Stopped** caption under it
 (`gpt-message-stopped-{index}`, where `index` is the message's position in `currentMessages`),
 even when the partial reply has no text.

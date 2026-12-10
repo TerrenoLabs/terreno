@@ -1353,14 +1353,18 @@ const ChatMessageRow = memo(
     );
     if (isUser) {
       return (
-        <Box alignItems="end" width="100%">
+        <Box alignItems="end" testID={`gpt-message-user-${rowIndex}`} width="100%">
           <Box color="neutralLight" maxWidth="80%" paddingX={3} paddingY={2} rounding="xl">
             {body}
           </Box>
         </Box>
       );
     }
-    return <Box width="100%">{body}</Box>;
+    return (
+      <Box testID={`gpt-message-${message.role}-${rowIndex}`} width="100%">
+        {body}
+      </Box>
+    );
   }
 );
 ChatMessageRow.displayName = "ChatMessageRow";

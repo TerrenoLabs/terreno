@@ -40,6 +40,45 @@ test.describe("AI chat on the durable engine", () => {
   // The live reply: the last assistant row, which renders as a block document.
   const replyOf = (page: Page) => page.locator('[data-testid^="gpt-blocks-"]').last();
 
+  // Every assistant row on screen, in transcript order; an empty reply renders no row.
+  const assistantRowsOf = (page: Page) => page.locator('[data-testid^="gpt-message-assistant-"]');
+
+  // Every user and assistant row on screen, in transcript order.
+  const transcriptRowsOf = (page: Page) =>
+    page.locator('[data-testid^="gpt-message-user-"], [data-testid^="gpt-message-assistant-"]');
+
+  /**
+   * Records, in the page, the order in which the slow reply first shows in full and the hello
+   * reply first shows, so a test can prove which finished first however fast the next turn is.
+   */
+  const recordReplyOrder = async (page: Page): Promise<void> => {
+    await page.evaluate(
+      ({hello, slow}) => {
+        const order: string[] = [];
+        (window as unknown as {__replyOrder: string[]}).__replyOrder = order;
+        const check = (): void => {
+          const texts = Array.from(
+            document.querySelectorAll('[data-testid^="gpt-message-assistant-"]'),
+            (row) => row.textContent ?? ""
+          );
+          if (!order.includes("slow") && texts.some((text) => text.includes(slow))) {
+            order.push("slow");
+          }
+          if (!order.includes("hello") && texts.some((text) => text.includes(hello))) {
+            order.push("hello");
+          }
+        };
+        new MutationObserver(check).observe(document.body, {
+          characterData: true,
+          childList: true,
+          subtree: true,
+        });
+        check();
+      },
+      {hello: HELLO, slow: SLOW_REPLY}
+    );
+  };
+
   // The slow reply part-written: its start is on screen, its last chunk is not, and the reply is
   // still in flight.
   const expectPartialSlowReply = async (page: Page): Promise<void> => {
@@ -147,12 +186,30 @@ test.describe("AI chat on the durable engine", () => {
   test("queued message sends after the reply", async ({page}) => {
     await send(page, "Write something slow");
     await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Queue");
+    await recordReplyOrder(page);
     await send(page, "and then say hello");
     await expect(page.getByTestId("gpt-queue-item-0")).toHaveText("and then say hello");
 
     await expect(page.getByText(HELLO)).toBeVisible({timeout: 20_000});
+    await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
     await expect(page.getByTestId("gpt-queue")).toHaveCount(0);
     await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(0);
+    // The slow reply finished in full before the queued turn's reply first showed.
+    expect(
+      await page.evaluate(() => (window as unknown as {__replyOrder: string[]}).__replyOrder)
+    ).toEqual(["slow", "hello"]);
+    // Both turns, in order: the slow prompt, its whole reply, the queued prompt, then its reply.
+    const rows = transcriptRowsOf(page);
+    await expect(rows).toHaveCount(4);
+    await expect(assistantRowsOf(page)).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveAttribute("data-testid", /^gpt-message-user-/);
+    await expect(rows.nth(0)).toContainText("Write something slow");
+    await expect(rows.nth(1)).toHaveAttribute("data-testid", /^gpt-message-assistant-/);
+    await expect(rows.nth(1)).toContainText(SLOW_REPLY);
+    await expect(rows.nth(2)).toHaveAttribute("data-testid", /^gpt-message-user-/);
+    await expect(rows.nth(2)).toContainText("and then say hello");
+    await expect(rows.nth(3)).toHaveAttribute("data-testid", /^gpt-message-assistant-/);
+    await expect(rows.nth(3)).toContainText(HELLO);
   });
 
   test("Send now stops the reply and starts the new turn", async ({page}) => {
@@ -207,11 +264,14 @@ test.describe("AI chat on the durable engine", () => {
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
     await resumed;
 
-    // The same reply finishes, once: no second copy of the text and no stopped or error row.
+    // The same reply finishes, once: no second copy of the text, no stale part-written reply
+    // beside it, and no stopped or error row.
     await expect(page.getByText(SLOW_REPLY, {exact: true})).toBeVisible({timeout: 30_000});
-    await expect(page.getByText(SLOW_REPLY, {exact: true})).toHaveCount(1);
-    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(0);
     await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+    await expect(page.getByText(SLOW_REPLY, {exact: true})).toHaveCount(1);
+    await expect(assistantRowsOf(page)).toHaveCount(1);
+    await expect(assistantRowsOf(page).first()).toContainText(SLOW_REPLY);
+    await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(0);
   });
 
   test("two browsers see the same chat", async ({browser, page}) => {
@@ -258,6 +318,12 @@ test.describe("AI chat on the durable engine", () => {
       await expect(page.getByText(SLOW_REPLY, {exact: true})).toBeVisible({timeout: 30_000});
       await expect(second.getByText(SLOW_REPLY, {exact: true})).toHaveCount(1);
       await expect(page.getByText(SLOW_REPLY, {exact: true})).toHaveCount(1);
+      // Each browser shows the one reply, whole, and no stale part-written copy beside it.
+      for (const shown of [page, second]) {
+        await expect(shown.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+        await expect(assistantRowsOf(shown)).toHaveCount(1);
+        await expect(assistantRowsOf(shown).first()).toContainText(SLOW_REPLY);
+      }
     } finally {
       await secondContext.close();
     }

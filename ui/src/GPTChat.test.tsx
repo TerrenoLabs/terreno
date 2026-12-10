@@ -157,6 +157,22 @@ describe("GPTChat", () => {
     assert.isOk(getByTestId("gpt-chat"));
   });
 
+  it("names each user and assistant row by its role and position, and skips empty replies", () => {
+    const {getByTestId, queryByTestId} = renderChat({
+      currentMessages: [
+        {content: "hi", role: "user"},
+        {content: "Hello", role: "assistant"},
+        {content: "", role: "assistant"},
+        {content: "again", role: "user"},
+      ],
+    });
+
+    assert.isOk(getByTestId("gpt-message-user-0"));
+    assert.isOk(getByTestId("gpt-message-assistant-1"));
+    assert.isNull(queryByTestId("gpt-message-assistant-2"));
+    assert.isOk(getByTestId("gpt-message-user-3"));
+  });
+
   it("selects, creates, and deletes histories", async () => {
     const onSelectHistory = mock((_id: string) => {});
     const onCreateHistory = mock(() => {});

@@ -1769,6 +1769,25 @@ describe("useGptConversation", () => {
       expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
     }, 12000);
 
+    it("takes a legacy resumed frame that names this send as its answer", async () => {
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", resumed: true, streamId: REQUEST_ID}),
+          frame({text: "Hi"}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderConversation();
+
+      await act(async () => {
+        await result.current.send({prompt: "hello"});
+      });
+
+      expect(calls).toHaveLength(1);
+      expect(result.current.error).toBeUndefined();
+      expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+    });
+
     it("sends it again when a legacy resumed frame names another stream", async () => {
       responses.push(
         fixedStream([frame({historyId: "h1", resumed: true, streamId: "another-send"})]),

@@ -317,10 +317,13 @@ The chat screen keeps #1781's Queue and Send now controls.
 | D26 | Review round 7: block drafts in the projection | The projection writes a block reply's row with empty text; only the finalizer stores the validated, sanitized document; a failed request's block reply keeps an `error` row with empty text. A draft is a reply that parses or has a bare `blocks:` (or `blocks: [`) line, so a plain chat's prose keeps its text (2026-12-10) | The reference promises html is sanitized before storage, and the history is a sync collection |
 | D27 | Review round 7: a turn stopped before its first delta | Send now or Stop before the model sent any text or tool call saves one empty `interrupted` row for that turn; a block reply stopped while the finalizer holds it ends `interrupted` with empty text (2026-12-10) | A reload or a second browser must show how the turn ended, and a held draft must never become a blank complete reply |
 | D28 | Review round 7: `useGptConversation` after an error frame | The hook marks the reply failed but keeps applying frames until `done`, so a restored ask or final view after the error reaches the client (2026-12-10) | A failed answer sends its restored ask and view after the error frame |
+| D29 | Review round 8: where a tool's `toModelOutput` applies | It runs once when the result is recorded, awaited when async; its output is stored on the result (`modelOutput`) and every later request and compaction's summarizer read it, even when the tool is no longer offered. A serializer that throws or rejects gives the fixed error text (2026-12-10) | D22 held only while the tool was offered and never for compaction; an async serializer now works instead of always giving the fixed text |
+| D30 | Review round 8: `createConversationTools` predicates with asks off | D23 applies to harness-native conversation tools too: a predicate tool is kept, and a marked call (or a throwing predicate) answers `approval_unavailable`; only `needsApproval: true` is dropped (2026-12-10) | One rule for every kind of tool |
 
 ## Sign-off
 
 Status: approved 2026-12-02 (chat)
 Scope additions D9–D20: approved 2026-12-10 (chat)
 Scope additions D21–D28: review round 7 fixes, awaiting approval
+Scope additions D29 and later: review round 8 fixes, awaiting approval
 Cut: 2 rounds, 19 findings: 19 fixed, 0 moved, 0 rebutted

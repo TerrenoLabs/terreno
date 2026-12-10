@@ -33,6 +33,7 @@ import {
   type ModelCallAttempt,
 } from "./modelCall";
 import {allocateSeqs} from "./seqs";
+import {modelOutputText, storedModelOutputOf} from "./toolModelOutput";
 import {inTransaction} from "./transaction";
 import {turnSubmittedRequestIdOf} from "./turnRequests";
 
@@ -94,7 +95,13 @@ const renderMessage = (message: HarnessMessageDocument, maxChars: number): strin
     } else if (part.type === "tool-call") {
       lines.push(`[tool call ${part.toolName}] ${JSON.stringify(part.input)}`);
     } else if (part.type === "tool-result") {
-      lines.push(`[tool result ${part.toolName}] ${JSON.stringify(part.output)}`);
+      // The summarizer reads what the model saw of the result, never fields its tool hid.
+      const modelOutput = storedModelOutputOf(part);
+      lines.push(
+        `[tool result ${part.toolName}] ${
+          modelOutput ? modelOutputText(modelOutput) : JSON.stringify(part.output)
+        }`
+      );
     } else if (part.type === "boundary") {
       lines.push(part.text);
     }

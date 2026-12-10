@@ -1,0 +1,106 @@
+import {logger} from "@terreno/api";
+import type {ToolResultPart} from "ai";
+
+import type {AnyHarnessToolDefinition, HarnessToolResultPart} from "../types/harness";
+
+type ModelOutput = ToolResultPart["output"];
+
+/** What the model sees of a result whose tool's `toModelOutput` threw or rejected. */
+export const MODEL_OUTPUT_UNAVAILABLE: ModelOutput = {
+  type: "error-text",
+  value: "The tool's result could not be prepared for the model",
+};
+
+interface ToolCallRef {
+  input: unknown;
+  toolCallId: string;
+}
+
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  typeof (value as PromiseLike<unknown> | null | undefined)?.then === "function";
+
+/** Logs a serializer failure by tool and call only: its message can quote the result. */
+const logSerializerFailure = (tool: AnyHarnessToolDefinition, call: ToolCallRef): void => {
+  logger.warn("A tool's toModelOutput failed, so the model gets a fixed text", {
+    toolCallId: call.toolCallId,
+    toolName: tool.name,
+  });
+};
+
+/**
+ * Runs a tool's `toModelOutput` once, when its result is recorded, awaiting an async one. A
+ * serializer that throws or rejects yields `MODEL_OUTPUT_UNAVAILABLE`, so neither the raw result
+ * nor the error reaches the model. Undefined when the tool has no serializer.
+ */
+export const recordToolModelOutput = async ({
+  call,
+  output,
+  tool,
+}: {
+  call: ToolCallRef;
+  output: unknown;
+  tool: AnyHarnessToolDefinition;
+}): Promise<ModelOutput | undefined> => {
+  if (!tool.toModelOutput) {
+    return undefined;
+  }
+  try {
+    return (await tool.toModelOutput(output, call)) ?? undefined;
+  } catch {
+    logSerializerFailure(tool, call);
+    return MODEL_OUTPUT_UNAVAILABLE;
+  }
+};
+
+/**
+ * A tool's `toModelOutput` for a result recorded before results kept their `modelOutput`. The
+ * transcript is built synchronously, so an async serializer's promise is observed (never left to
+ * reject unhandled) and the model gets `MODEL_OUTPUT_UNAVAILABLE` instead.
+ */
+export const replayToolModelOutput = ({
+  call,
+  output,
+  tool,
+}: {
+  call: ToolCallRef;
+  output: unknown;
+  tool: AnyHarnessToolDefinition | undefined;
+}): ModelOutput | undefined => {
+  if (!tool?.toModelOutput) {
+    return undefined;
+  }
+  let converted: ModelOutput | PromiseLike<ModelOutput>;
+  try {
+    converted = tool.toModelOutput(output, call);
+  } catch {
+    logSerializerFailure(tool, call);
+    return MODEL_OUTPUT_UNAVAILABLE;
+  }
+  if (isThenable(converted)) {
+    converted.then(undefined, () => logSerializerFailure(tool, call));
+    return MODEL_OUTPUT_UNAVAILABLE;
+  }
+  return converted ?? undefined;
+};
+
+/** A successful result's stored model output: what replay and compaction send for it. */
+export const storedModelOutputOf = (part: HarnessToolResultPart): ModelOutput | undefined =>
+  part.isError ? undefined : part.modelOutput;
+
+/** A model output as compaction's summarizer reads it: text, with media named, not inlined. */
+export const modelOutputText = (output: ModelOutput): string => {
+  switch (output.type) {
+    case "text":
+    case "error-text":
+      return output.value;
+    case "json":
+    case "error-json":
+      return JSON.stringify(output.value);
+    case "content":
+      return output.value
+        .map((item) => (item.type === "text" ? item.text : `[${item.type}]`))
+        .join("\n");
+    default:
+      return JSON.stringify(output);
+  }
+};

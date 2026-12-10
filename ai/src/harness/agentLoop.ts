@@ -117,6 +117,7 @@ import {
 import {queueResetContinue, writeResetBoundary} from "./reset";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
+import {recordToolModelOutput, replayToolModelOutput, storedModelOutputOf} from "./toolModelOutput";
 import {submittedRequestIdOf} from "./turnRequests";
 
 /** Everything the built-in agent tasks need from their harness. */
@@ -197,6 +198,8 @@ interface AgentToolResult {
   docs?: StagedDocWrite[];
   /** Note the tool handed off with (`toolControl`); the turn then resets the context. */
   handoff?: string;
+  /** What the model sees of `value`, from the tool's `toModelOutput`, when it has one. */
+  modelOutput?: ToolResultPart["output"];
   /** Text the tool sent through `api.output`, when any. */
   streamedOutput?: string;
   value: unknown;
@@ -511,9 +514,11 @@ const toModelMessages = (
             output: part.isError
               ? {type: "error-text", value: String(part.output)}
               : (loaded.toolResults.get(part) ??
-                tools?.get(part.toolName)?.toModelOutput?.(part.output, {
-                  input: inputOfCall.get(part.toolCallId),
-                  toolCallId: part.toolCallId,
+                storedModelOutputOf(part) ??
+                replayToolModelOutput({
+                  call: {input: inputOfCall.get(part.toolCallId), toolCallId: part.toolCallId},
+                  output: part.output,
+                  tool: tools?.get(part.toolName),
                 }) ??
                 loaded.storedToolResults.get(part) ?? {
                   type: "json",
@@ -1294,6 +1299,14 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       return;
     }
     const result: AgentToolResult = {value};
+    const modelOutput = await recordToolModelOutput({
+      call: {input, toolCallId},
+      output: value,
+      tool,
+    });
+    if (modelOutput !== undefined) {
+      result.modelOutput = modelOutput;
+    }
     const docWrites = stager.writes();
     if (docWrites.length > 0) {
       result.docs = docWrites;
@@ -1308,6 +1321,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     // stored outcome only, since they may hold data the trace should not carry.
     const traced: AgentToolResult = {...result};
     delete traced.docs;
+    delete traced.modelOutput;
     await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
       {terminal: {result, status: "completed"}},
       undefined,
@@ -1896,8 +1910,12 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const runResults = runCalls.map((call, index): HarnessToolResultPart => {
       const outcome = outcomes[index] as HarnessChildOutcome;
       const isError = outcome.status !== "completed";
+      const modelOutput = isError
+        ? undefined
+        : (outcome.result as AgentToolResult | undefined)?.modelOutput;
       return {
         isError,
+        ...(modelOutput !== undefined ? {modelOutput} : {}),
         output: isError
           ? (outcome.error ?? `Tool call ${outcome.status}`)
           : ((outcome.result as AgentToolResult | undefined)?.value ?? null),
@@ -1936,8 +1954,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           continue;
         }
         if ((await findStaleDocWrites({models, session, writes: staged.docs})).length > 0) {
+          const {modelOutput: _modelOutput, ...conflicted} = parts[index] as HarnessToolResultPart;
           parts[index] = {
-            ...(parts[index] as HarnessToolResultPart),
+            ...conflicted,
             isError: true,
             output: `${HARNESS_ERRORS.docConflict.code}: a document this tool changed was changed by another call since the tool read it, so nothing it wrote was saved; call it again`,
           };

@@ -844,6 +844,49 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
       ).toBeUndefined();
     });
 
+    it("keeps a conversation tool with an approval predicate when asks are off, answering a marked call as not approved", async () => {
+      const ran: unknown[] = [];
+      const predicateTool = (name: string, rule: (args: {amount: number}) => boolean) =>
+        ({
+          description: name,
+          execute: async (args: unknown) => {
+            ran.push(args);
+            return {sent: true};
+          },
+          name,
+          needsApproval: rule,
+          parameters: z.object({amount: z.number()}),
+        }) as unknown as AnyHarnessToolDefinition;
+      const scope = {
+        conversationId: new mongoose.Types.ObjectId().toString(),
+        historyId: new mongoose.Types.ObjectId().toString(),
+        userId: ownerId,
+      };
+      const tools = await sourceOf({
+        createConversationTools: async () => [
+          predicateTool("transfer", ({amount}) => amount > 100),
+          predicateTool("undecided", () => {
+            throw new Error("cannot decide");
+          }),
+        ],
+      })(scope);
+      const api = {loadMessages: async () => [], signal: new AbortController().signal};
+      const run = (name: string, amount: number) =>
+        tools
+          .find((candidate) => candidate.name === name)
+          ?.execute?.({amount} as never, {...api, toolCallId: `${name}-${amount}`} as never);
+
+      expect(namesOf(tools)).toEqual(["transfer", "undecided"]);
+      expect(tools.every((candidate) => candidate.needsApproval === undefined)).toBe(true);
+      expect(await run("transfer", 500)).toEqual({approved: false, reason: "approval_unavailable"});
+      expect(await run("transfer", 5)).toEqual({sent: true});
+      expect(await run("undecided", 5)).toEqual({
+        approved: false,
+        reason: "approval_unavailable",
+      });
+      expect(ran).toEqual([{amount: 5}]);
+    });
+
     it("offers generate_image on a chat that needs a key only while this process holds it, and refuses a call whose turn brought none", async () => {
       const model = createScriptedModel({steps: []});
       const {harness} = await openProcess({model});
@@ -1077,7 +1120,7 @@ describe("toHarnessTools", () => {
     expect(converted.supersededResult).toEqual({approved: false, reason: "one_ask_at_a_time"});
   });
 
-  it("hands a tool's toModelOutput the call's input and id, and never sends the raw result for an async one", () => {
+  it("hands a tool's toModelOutput the call's input and id, and hands an async one's promise to the harness", async () => {
     const [deferred, sync] = toHarnessTools({
       deferred: tool({
         description: "Deferred",
@@ -1099,9 +1142,11 @@ describe("toHarnessTools", () => {
       type: "text",
       value: "hi c1",
     });
-    const output = deferred.toModelOutput?.({secret: "s-1"}, {input: {}, toolCallId: "c2"});
-    expect(output?.type).toBe("error-text");
-    expect(JSON.stringify(output)).not.toContain("s-1");
+    // The harness awaits it when the result is recorded (toolModelOutput.test.ts).
+    expect(await deferred.toModelOutput?.({secret: "s-1"}, {input: {}, toolCallId: "c2"})).toEqual({
+      type: "text",
+      value: "later",
+    });
   });
 
   it("keeps a tool whose approval rule is a predicate when asks are off, and answers a call it marks as not approved", async () => {

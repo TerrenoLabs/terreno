@@ -120,13 +120,16 @@ const finalOutput = async (returned: unknown): Promise<unknown> => {
 /** The result of a call that needed approval while approvals were off. */
 const APPROVAL_UNAVAILABLE_REASON = "approval_unavailable";
 
-/** What the model sees of a result whose tool converts it with an async `toModelOutput`. */
-const ASYNC_MODEL_OUTPUT_UNSUPPORTED = "The tool's result could not be prepared for the model";
-
-/** What the model sees of a result: the tool's own `toModelOutput`, else the result as JSON. */
+/**
+ * What the model sees of a result: the tool's own `toModelOutput` (sync or async), else the
+ * result as JSON. The harness runs it once when the result is recorded and handles a failure.
+ */
 const modelOutputOf =
   (aiTool: Tool) =>
-  (result: unknown, call?: {input: unknown; toolCallId: string}): ToolResultPart["output"] => {
+  (
+    result: unknown,
+    call?: {input: unknown; toolCallId: string}
+  ): ToolResultPart["output"] | PromiseLike<ToolResultPart["output"]> => {
     const converted = aiTool.toModelOutput?.({
       input: call?.input,
       output: result,
@@ -135,17 +138,50 @@ const modelOutputOf =
     if (converted === undefined) {
       return {type: "json", value: (result ?? null) as JSONValue};
     }
-    // The harness builds the model's transcript synchronously. An async serializer cannot run
-    // there, and the raw result can hold fields the serializer leaves out, so the model gets a
-    // fixed text instead.
-    if (typeof (converted as PromiseLike<unknown>).then === "function") {
-      logger.warn("A tool's async toModelOutput is not supported on the durable engine", {
-        toolCallId: call?.toolCallId,
-      });
-      return {type: "error-text", value: ASYNC_MODEL_OUTPUT_UNSUPPORTED};
-    }
-    return converted as ToolResultPart["output"];
+    return converted as ToolResultPart["output"] | PromiseLike<ToolResultPart["output"]>;
   };
+
+/**
+ * A tool with a `needsApproval` rule, for a chat with asks off (D19, D23). No client is shown an
+ * approval, so a tool that always needs one is dropped (undefined). A per-call rule keeps the
+ * tool: a call the rule marks (or a rule that throws) does not run and answers
+ * `{approved: false, reason: "approval_unavailable"}`, and any other call runs. AI SDK, MCP and
+ * harness-native (`createConversationTools`) tools all go through here.
+ */
+const withApprovalUnavailable = (
+  tool: AnyHarnessToolDefinition
+): AnyHarnessToolDefinition | undefined => {
+  const rule = tool.needsApproval;
+  const execute = tool.execute;
+  if (!rule || !execute) {
+    return tool;
+  }
+  if (typeof rule !== "function") {
+    logger.warn("Skipping a tool that needs approval while asks are off", {tool: tool.name});
+    return undefined;
+  }
+  const {needsApproval: _needsApproval, ...rest} = tool;
+  return {
+    ...rest,
+    execute: async (args: never, api: HarnessToolApi) => {
+      let isApprovalNeeded: boolean;
+      try {
+        isApprovalNeeded =
+          (await rule(args, {loadMessages: api.loadMessages, toolCallId: api.toolCallId})) === true;
+      } catch {
+        // A rule that cannot decide does not let the call run, as with asks on.
+        isApprovalNeeded = true;
+      }
+      if (isApprovalNeeded) {
+        logger.warn("A tool call needs approval, but asks are off, so it did not run", {
+          toolName: tool.name,
+        });
+        return {approved: false, reason: APPROVAL_UNAVAILABLE_REASON};
+      }
+      return execute(args, api);
+    },
+  } as AnyHarnessToolDefinition;
+};
 
 /** A tool's call, once the harness stops on it for the client. */
 const ONE_ASK_AT_A_TIME = {action: "cancel", reason: ASK_CANCEL_REASONS.oneAskAtATime};
@@ -195,33 +231,13 @@ const convertTool = ({
         toolCallId: api.toolCallId,
       })
     );
-  // With approvals off a call that needs one cannot be shown to anyone, so it does not run.
-  const isUnavailable = needsApproval !== undefined && !isApprovalEnabled;
-  if (needsApproval === true && isUnavailable) {
-    logger.warn("Skipping a tool that needs approval on the durable engine", {tool: name});
-    return undefined;
-  }
   try {
-    return defineTool({
+    const defined = defineTool({
       description: aiTool.description?.trim() || name,
-      execute: async (args: unknown, api) => {
-        if (isUnavailable && typeof needsApproval === "function") {
-          const isApprovalNeeded = await needsApproval(args, {
-            loadMessages: api.loadMessages,
-            toolCallId: api.toolCallId,
-          });
-          if (isApprovalNeeded) {
-            logger.warn("A host tool needs approval, but asks are off, so it did not run", {
-              toolName: name,
-            });
-            return {approved: false, reason: APPROVAL_UNAVAILABLE_REASON};
-          }
-        }
-        return runCall(args, api);
-      },
+      execute: runCall,
       name,
       parameters: parametersOf(aiTool.inputSchema) as never,
-      ...(needsApproval !== undefined && !isUnavailable
+      ...(needsApproval !== undefined
         ? {
             needsApproval: needsApproval as never,
             supersededResult: {approved: false, reason: ASK_CANCEL_REASONS.oneAskAtATime},
@@ -229,6 +245,8 @@ const convertTool = ({
         : {}),
       ...(aiTool.toModelOutput ? {toModelOutput: modelOutputOf(aiTool)} : {}),
     }) as unknown as AnyHarnessToolDefinition;
+    // With approvals off a call that needs one cannot be shown to anyone, so it does not run.
+    return isApprovalEnabled ? defined : withApprovalUnavailable(defined);
   } catch (error: unknown) {
     logger.warn("Skipping a tool the durable engine cannot define", {
       error: error instanceof Error ? error.message : String(error),
@@ -666,12 +684,15 @@ const chatTools = async ({
         turnSessionIdOf(await executingTurnOf({scope, toolCallId})),
       userId: scope.userId,
     })) {
-      const refusal = unsupportedConversationToolReason({isApprovalEnabled, tool});
+      const refusal = unsupportedConversationToolReason(tool);
       if (refusal) {
         logger.warn(`Dropping a conversation tool that ${refusal}`, {tool: tool.name});
         continue;
       }
-      byName.set(tool.name, withRedactedErrors({credentials, scope, tool}));
+      const offered = isApprovalEnabled ? tool : withApprovalUnavailable(tool);
+      if (offered) {
+        byName.set(tool.name, withRedactedErrors({credentials, scope, tool: offered}));
+      }
     }
   }
   // Built-in tools are part of a feature's contract, so a host tool of the same name gives way.
@@ -692,25 +713,15 @@ const chatTools = async ({
 /**
  * Why `/gpt` cannot offer a tool `createConversationTools` returned, or undefined when it can. The
  * facade can show and answer only its own asks and, with asks on, approval asks: a tool with no
- * `execute` would pause the turn on a call no client can answer, an `ask_` name would replace a
- * reserved ask tool, and a tool that needs approval with asks off would wait on an approval no
- * client is shown.
+ * `execute` would pause the turn on a call no client can answer, and an `ask_` name would replace
+ * a reserved ask tool. Approval with asks off is `withApprovalUnavailable`'s.
  */
-const unsupportedConversationToolReason = ({
-  isApprovalEnabled,
-  tool,
-}: {
-  isApprovalEnabled: boolean;
-  tool: AnyHarnessToolDefinition;
-}): string | undefined => {
+const unsupportedConversationToolReason = (tool: AnyHarnessToolDefinition): string | undefined => {
   if (tool.name.startsWith(ASK_TOOL_PREFIX)) {
     return "uses a name reserved for asks";
   }
   if (!tool.execute) {
     return "has no execute, so its call could not be answered through /gpt";
-  }
-  if (tool.needsApproval && !isApprovalEnabled) {
-    return "needs approval while asks are off";
   }
   return undefined;
 };

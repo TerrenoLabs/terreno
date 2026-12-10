@@ -1,0 +1,198 @@
+import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {z} from "@terreno/api";
+import type {LanguageModel} from "ai";
+import mongoose from "mongoose";
+
+import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {registerObsSpan} from "../observability/local/models/obsSpan";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {createScriptedModel, modelCall, textStep, toolCallStep} from "../tests/chatHarness";
+import type {AnyHarnessToolDefinition} from "../types/harness";
+import {defineAgent, defineTool, Harness, InProcessRunner} from "./harness";
+import {registerHarnessConversation} from "./models/harnessConversation";
+import {registerHarnessMessage} from "./models/harnessMessage";
+import {registerHarnessTask} from "./models/harnessTask";
+import {MODEL_OUTPUT_UNAVAILABLE, replayToolModelOutput} from "./toolModelOutput";
+
+setDefaultTimeout(30_000);
+
+const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
+const SECRET = "SECRET-FIELD-7731";
+
+const TaskModel = registerHarnessTask();
+const ConversationModel = registerHarnessConversation();
+const MessageModel = registerHarnessMessage();
+const openHarnesses: Harness[] = [];
+
+type Serializer = NonNullable<AnyHarnessToolDefinition["toModelOutput"]>;
+
+/** A tool whose result holds a field its serializer leaves out of the model's input. */
+const lookupWith = (toModelOutput: Serializer): AnyHarnessToolDefinition =>
+  defineTool({
+    description: "Look up an account",
+    execute: async () => ({balance: 12, secret: SECRET}),
+    name: "lookupAccount",
+    parameters: z.object({}),
+    toModelOutput,
+  }) as unknown as AnyHarnessToolDefinition;
+
+const hideSecret: Serializer = (result) => ({
+  type: "json",
+  value: {balance: (result as {balance: number}).balance},
+});
+
+/** Opens a harness whose turn offers `lookup` only while `isOffered()` holds. */
+const openWith = async ({
+  isOffered = () => true,
+  lookup,
+  steps,
+}: {
+  isOffered?: () => boolean;
+  lookup: AnyHarnessToolDefinition;
+  steps: Parameters<typeof createScriptedModel>[0]["steps"];
+}) => {
+  const model = createScriptedModel({steps});
+  const agent = defineAgent({
+    context: {compactionModel: MODEL_REF},
+    instructions: "Help the user.",
+    model: MODEL_REF,
+    name: "test.tool-model-output",
+    tools: [],
+  });
+  const harness = await Harness.open({
+    models: () => model as unknown as LanguageModel,
+    registry: [agent],
+    runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
+  });
+  openHarnesses.push(harness);
+  harness.addConversationTools(async () => (isOffered() ? [lookup] : []));
+  await harness.start();
+  const conversation = await harness.createConversation({
+    agent,
+    userId: new mongoose.Types.ObjectId(),
+  });
+  const runTurn = async (content: string, requestId: string) => {
+    const turn = await conversation.submit({content, requestId});
+    return harness.waitForTask(turn._id, {timeout: {seconds: 15}});
+  };
+  return {conversation, harness, model, runTurn};
+};
+
+const LOOKUP_STEP = toolCallStep({input: {}, toolCallId: "call_1", toolName: "lookupAccount"});
+
+describe("A tool's model output", () => {
+  beforeAll(() => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      TaskModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      MessageModel.deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  it("sends an async serializer's output on the call's own next request", async () => {
+    const {model, runTurn} = await openWith({
+      lookup: lookupWith(async (result) => hideSecret(result)),
+      steps: [LOOKUP_STEP, textStep("Your balance is 12.")],
+    });
+
+    expect((await runTurn("Balance?", "r1")).status).toBe("completed");
+
+    const sent = JSON.stringify(modelCall(model, 1).prompt);
+    expect(sent).toContain('"balance":12');
+    expect(sent).not.toContain(SECRET);
+    expect(sent).not.toContain("could not be prepared");
+  });
+
+  it("replays the serializer's output after the tool is no longer offered", async () => {
+    let isOffered = true;
+    const {model, runTurn} = await openWith({
+      isOffered: () => isOffered,
+      lookup: lookupWith(hideSecret),
+      steps: [LOOKUP_STEP, textStep("Your balance is 12."), textStep("Anything else?")],
+    });
+    await runTurn("Balance?", "r1");
+
+    // A later turn whose tool source no longer has the tool (MCP discovery failed, say).
+    isOffered = false;
+    expect((await runTurn("Thanks", "r2")).status).toBe("completed");
+
+    const sent = JSON.stringify(modelCall(model, 2).prompt);
+    expect(sent).toContain('"balance":12');
+    expect(sent).not.toContain(SECRET);
+  });
+
+  it("gives compaction's summarizer the serializer's output, not the raw result", async () => {
+    const {conversation, harness, model, runTurn} = await openWith({
+      lookup: lookupWith(hideSecret),
+      steps: [LOOKUP_STEP, textStep("Your balance is 12.")],
+    });
+    await runTurn("Balance?", "r1");
+
+    const task = await conversation.compact({});
+    expect((await harness.waitForTask(task._id, {timeout: {seconds: 15}})).status).toBe(
+      "completed"
+    );
+
+    const summarized = JSON.stringify(model.doGenerate.mock.calls.map(([call]) => call.prompt));
+    expect(summarized).toContain("lookupAccount");
+    expect(summarized).toContain('\\"balance\\":12');
+    expect(summarized).not.toContain(SECRET);
+  });
+
+  it("answers a rejected async serializer with a fixed text and no unhandled rejection", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const {model, runTurn} = await openWith({
+        lookup: lookupWith(async () => {
+          throw new Error(`serializer failed on ${SECRET}`);
+        }),
+        steps: [LOOKUP_STEP, textStep("Something went wrong.")],
+      });
+
+      expect((await runTurn("Balance?", "r1")).status).toBe("completed");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const sent = JSON.stringify(modelCall(model, 1).prompt);
+      expect(sent).toContain("could not be prepared for the model");
+      expect(sent).not.toContain(SECRET);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("observes an async serializer's rejection when an older result is replayed", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const output = replayToolModelOutput({
+        call: {input: {}, toolCallId: "call_old"},
+        output: {secret: SECRET},
+        tool: lookupWith(() => Promise.reject(new Error(SECRET))),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(output).toEqual(MODEL_OUTPUT_UNAVAILABLE);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+});

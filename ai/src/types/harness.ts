@@ -709,13 +709,17 @@ export interface HarnessToolDefinitionInput<Args, Result> {
    */
   supersededResult?: unknown;
   /**
-   * Turns a stored result into what the model sees when the transcript is replayed, for results
-   * the model should see as content (files, images) while the transcript keeps plain JSON.
+   * Turns a result into what the model sees of it, for results the model should see as content
+   * (files, images) or without some fields while the transcript keeps plain JSON. It runs once,
+   * when the call's result is recorded, and may be async; what it returns is stored on the result
+   * (`HarnessToolResultPart.modelOutput`) and sent on every later request and to compaction, even
+   * when the tool is no longer offered. One that throws or rejects gives the model a fixed
+   * `error-text`, never the raw result.
    */
   toModelOutput?(
     result: unknown,
     call?: {input: unknown; toolCallId: string}
-  ): ToolResultPart["output"];
+  ): ToolResultPart["output"] | PromiseLike<ToolResultPart["output"]>;
 }
 
 export interface HarnessToolDefinition<Args = unknown, Result = unknown>
@@ -1016,6 +1020,12 @@ export interface HarnessToolResultPart {
    */
   attachments?: HarnessFilePart[];
   isError: boolean;
+  /**
+   * What the model sees of a successful result, from the tool's `toModelOutput` when the result
+   * was recorded. Replay and compaction send this instead of `output`, so fields the tool's
+   * serializer left out never reach a provider. Absent when the tool has no `toModelOutput`.
+   */
+  modelOutput?: ToolResultPart["output"];
   output: unknown;
   toolCallId: string;
   toolName: string;

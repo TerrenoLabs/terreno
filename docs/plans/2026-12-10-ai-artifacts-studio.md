@@ -283,7 +283,7 @@ components, and its criteria are written in T15.
   - Blast radius: global skills appear in every user's catalog (existing skills tests cover the catalog)
   - Test skills: terreno-backend-tests
 
-- [ ] **T9** — `artifact` block type
+- [x] **T9** — `artifact` block type
   - Depends on: T17 (shared docs/reference/blocks.md)
   - Files: blocks/src/schema.ts, blocks/src/index.ts, blocks/src/blocksDocParity.test.ts, blocks/schemas/, docs/reference/blocks.md, docs/explanation/agent-ui-blocks.md
   - Criteria: `{type: "artifact", ref: string, alt: string, id?: string}` is a valid leaf block. `ref` is `<24-hex id>` or `<id>@<version>`. `blocksPromptSection` teaches it, and `blockPlainText` returns `alt`.

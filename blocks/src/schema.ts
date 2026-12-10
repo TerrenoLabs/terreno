@@ -210,6 +210,17 @@ export interface SvgBlock {
   type: "svg";
 }
 
+/**
+ * A saved artifact shown by reference. `ref` is a 24-hex artifact id, optionally pinned to a
+ * version with `@<positive integer>`.
+ */
+export interface ArtifactBlock {
+  alt: string;
+  id?: string;
+  ref: string;
+  type: "artifact";
+}
+
 export interface DetailsBlock {
   id?: string;
   text: string;
@@ -352,6 +363,7 @@ export type LeafBlock =
   | CalloutBlock
   | ImageBlock
   | SvgBlock
+  | ArtifactBlock
   | DetailsBlock
   | StepperBlock
   | ChecklistBlock
@@ -578,6 +590,18 @@ const svgSchema = z
   })
   .strict();
 
+/** A 24-hex artifact id, optionally `@` and a version of 1 or more. */
+export const ARTIFACT_REF_PATTERN = /^[0-9a-f]{24}(@[1-9][0-9]*)?$/;
+
+const artifactSchema = z
+  .object({
+    ...sharedBlockFields,
+    alt: imageAltSchema,
+    ref: z.string().regex(ARTIFACT_REF_PATTERN),
+    type: z.literal("artifact"),
+  })
+  .strict();
+
 const galleryImageSchema = z
   .object({
     alt: visibleText(BLOCK_LIMITS.galleryAltMaxLength),
@@ -716,6 +740,7 @@ const blockSchema: z.ZodType<Block> = z.lazy(() =>
     calloutSchema,
     imageSchema,
     svgSchema,
+    artifactSchema,
     detailsSchema,
     stepperSchema,
     checklistSchema,

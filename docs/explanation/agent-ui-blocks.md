@@ -25,6 +25,7 @@ paint. Unknown keys and unknown block types fail validation, so a reply cannot s
 | Values | `metric`, `badge`, `divider` | |
 | Data | `chart`, `table` | Read an inline or `ref` dataset |
 | Media | `image`, `gallery`, `list` | Sources are `data:image`, `file:`, or an allowed `https` host |
+| Saved work | `artifact` | Points at a saved artifact by id (`ref`, optionally `@version`) instead of carrying the picture, so the viewer card always shows the stored, access-checked version |
 | Interactive | `actions` (`button`, `segmented`), `stepper`, `checklist` | Button actions: `reply`, `open`, `select`, `callback`, `copy` |
 | Layout | `columns`, `card` (optional `title` and `eyebrow`) | Leaf blocks only inside |
 | Drawing | `svg` | Offered with `uiBlocks.svg`; checked against a drawing allowlist, sanitized before storage, and drawn natively with no browser frame |

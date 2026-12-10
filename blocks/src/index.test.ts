@@ -70,6 +70,7 @@ describe("@terreno/blocks public exports", () => {
 
     "askPromptSection",
 
+    "ARTIFACT_REF_PATTERN",
     "ASK_CANCEL_REASONS",
     "ASK_KINDS",
     "ASK_SURFACES",

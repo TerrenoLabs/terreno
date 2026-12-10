@@ -2736,6 +2736,35 @@ describe("useGptConversation", () => {
     ]);
   });
 
+  it("takes the server's row order from its settled view over the legacy arrival order", async () => {
+    const settled = [
+      {text: "count", type: "user"},
+      {args: {}, toolCallId: "c1", toolName: "todoStats", type: "tool-call"},
+      {result: {count: 2}, toolCallId: "c1", toolName: "todoStats", type: "tool-result"},
+      {status: "complete", text: "Checking", type: "assistant"},
+    ];
+    responses.push(
+      fixedStream([
+        frame({view: {messages: [{text: "count", type: "user"}], status: "busy"}}, 1),
+        frame({text: "Checking"}),
+        frame({toolCall: {args: {}, toolCallId: "c1", toolName: "todoStats"}}),
+        frame({toolResult: {result: {count: 2}, toolCallId: "c1", toolName: "todoStats"}}),
+        frame({view: {messages: settled, status: "idle"}}, 2),
+        frame({done: true}, 2),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "count"});
+    });
+    expect(result.current.view?.messages.map((row) => row.type)).toEqual([
+      "user",
+      "tool-call",
+      "tool-result",
+      "assistant",
+    ]);
+  });
+
   it("puts a tool result before the reply text its tool call opened", async () => {
     responses.push(
       fixedStream([

@@ -1189,9 +1189,25 @@ const done = await harness.waitForTask(turn._id);
 | `signal` | Aborts when the turn is aborted or the run loses its lease. Pass it to cancellable calls. |
 | `output(text)` | Append progress text. Recorded on the TOOL span as `output.streamedOutput`. Live streaming to clients ships with the event stream. |
 | `env` | The `ExecutionEnv` from `Harness.open({env})`, or `undefined`. |
-| `loadMessages()` | The AI SDK `ModelMessage`s that led to this call: the conversation's context up to, not including, the assistant message that made it, read when called (so an approved or recovered call sees the same transcript). Files only a model-input loader can supply are left out. |
+| `loadMessages()` | The AI SDK `ModelMessage`s that led to this call: the transcript the model request that made it was sent, before `beforeModelRequest` hooks rewrote it. That is the conversation's context up to, not including, the assistant message of the call's own turn that holds its id (an id an earlier turn also used never selects that turn), with each file and tool result loaded through the model-input loaders and each result through its tool's `toModelOutput`, as the request did. Read when called, so an approved or recovered call sees the same transcript. A `needsApproval` predicate gets the same function. |
 
 ### Client-side tools
+
+Every tool call passes one gate, in this order, in the turn's fan-out and again in the call's own
+task (a recovered call included) before `execute` runs:
+
+1. On a conversation with `requiresApiKey`, the turn's key must be in this process. Without it
+   the turn ends `failed` with `per-request-api-key-missing` before any call runs (an approved
+   call resumes here, so it is refused too), and a call task fails with that error.
+2. The turn's tools must resolve. A resolution error (a throwing wrap or conversation tool
+   source) fails the turn, so no call skips the approval rule its tool declares. A call task
+   whose resolution throws fails with that error.
+3. The fan-out decides each call once, stores the decisions on the turn before any call runs,
+   and every replay of the fan-out reuses them: an approval predicate is asked once per call,
+   a call it held stays held and a call it cleared keeps its task, even when the rule would
+   answer differently later. A call task runs only what its decision allows, and a call decided
+   against a tool with no rule fails if its tool now declares one.
+4. The predicate and `execute` see the transcript the model saw for that step (`loadMessages`).
 
 A tool without `execute` (or with `needsApproval`) hands the call to the client. When the model
 calls one, the step's other tool calls run, then the turn ends with
@@ -1833,7 +1849,8 @@ A wrap gets the winning tool and returns the tool to use (typically
 name; otherwise resolution throws `harness-definition-invalid`: `Extension "<x>" wrap of tool
 "<name>" must return a defineTool tool named "<name>"`. A throwing wrap reports `Extension "<x>" wrap of tool
 "<name>" failed: <message>`. Where it throws decides what fails: `createConversation`
-throws, `request` fails the turn, a tool call reports the error to the model. Keep wraps
+throws, `request` and the tool fan-out fail the turn, a call task reports the error to the
+model. Keep wraps
 pure: they run on every resolution.
 
 The conversation snapshot's `tools` lists the resolved names at create time. A tool an
@@ -2291,7 +2308,7 @@ Low-risk choices made in the first slice:
 | The effective system prompt is recorded as a `system` message only when it changes | The transcript holds exactly what the model saw without one copy per request; seqs and transcripts of conversations without extensions are unchanged. |
 | LLM span `input.system` is `{hash, messageSeq, sections}`, not the text | Same bounded-span rule as `messages`; the text is one transcript lookup away. |
 | Tools are resolved per request and per call, not cached | Wraps and overrides stay consistent with the registry the process runs; wraps must be pure. |
-| Tool resolution failures in a tool call are reported to the model | Same treatment as any tool error; the turn keeps going. |
+| Tool resolution failures in a call task are reported to the model; in the fan-out they fail the turn | A call task's error is any tool error. The fan-out decides each call's approval, so a call whose tool did not resolve there would skip its rule (D36). |
 | Approvers are declared on the definition (`defineTask({approvals})`, extension `approvals`), not passed to `rt.approval` | The API process must evaluate approvers without running the phase, including after a restart; functions cannot be stored, so they are looked up by `name@version` + `key` in the registry. |
 | An approval is an event wait plus a row upserted in the waiting commit | Reuses wait idempotency (`<step>:<n>`), wake, timeout, and restart behavior; the row and the wait can never disagree. |
 | The call returns the approval row's decision, not the event payload | Only a recorded decision can approve; a hand-sent event cannot. |

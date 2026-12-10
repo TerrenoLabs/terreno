@@ -153,3 +153,299 @@ describe("Predicate needsApproval", () => {
     expect(ran).toEqual([]);
   });
 });
+
+/** A harness on a scripted model whose agent offers `tools`; the conversation is created. */
+const openGateHarness = async ({
+  steps,
+  tools,
+}: {
+  steps: Parameters<typeof createScriptedModel>[0]["steps"];
+  tools: Parameters<typeof defineAgent>[0]["tools"];
+}) => {
+  const model = createScriptedModel({steps});
+  const agent = defineAgent({
+    instructions: "Help the user.",
+    model: MODEL_REF,
+    name: "test.tool-gate",
+    tools,
+  });
+  const harness = await Harness.open({
+    models: () => model as unknown as LanguageModel,
+    registry: [agent],
+    runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
+  });
+  openHarnesses.push(harness);
+  await harness.start();
+  const conversation = await harness.createConversation({
+    agent,
+    userId: new mongoose.Types.ObjectId(),
+  });
+  const runTurn = async (content: string, requestId: string) => {
+    const turn = await conversation.submit({
+      ...(content ? {content} : {}),
+      requestId,
+    } as Parameters<typeof conversation.submit>[0]);
+    return harness.waitForTask(turn._id, {timeout: {seconds: 10}});
+  };
+  return {conversation, harness, model, runTurn};
+};
+
+/** A tool with no approval rule that takes `ms` to answer, so its turn's fan-out suspends. */
+const slowTool = (ran: unknown[], ms = 400) =>
+  defineTool({
+    description: "Look a record up",
+    execute: async (args: {id: string}) => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      ran.push(args);
+      return {found: args.id};
+    },
+    name: "lookupRecord",
+    parameters: z.object({id: z.string()}),
+  });
+
+/** The bytes a model-input loader sends for a stored file, which the stored part never holds. */
+const LOADED_PDF = Buffer.from("LOADED-7731").toString("base64");
+
+const DELETE_CALL = {input: {id: "a1"}, toolCallId: "call_1", toolName: "deleteRecord"};
+const LOOKUP_CALL = {input: {id: "s1"}, toolCallId: "call_s", toolName: "lookupRecord"};
+
+describe("The tool-call gate", () => {
+  beforeAll(() => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      TaskModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      MessageModel.deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  it("runs no approved call when the caller's key is gone by the time the turn resumes", async () => {
+    const ran: unknown[] = [];
+    const {conversation, harness, runTurn} = await openGateHarness({
+      steps: [toolCallStep(DELETE_CALL), textStep("Done.")],
+      tools: [toolWith(true, ran)],
+    });
+    await runTurn("Delete it", "r1");
+    await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
+
+    const answered = await conversation.answerClientTool({
+      requestId: "r2",
+      result: {approved: true},
+      toolCallId: "call_1",
+    });
+    const done = await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+
+    expect(done.status).toBe("failed");
+    expect(done.outcome?.error).toBe("per-request-api-key-missing");
+    expect(ran).toEqual([]);
+  });
+
+  it("runs no call task whose turn's key is gone when the task starts", async () => {
+    const ran: unknown[] = [];
+    const {conversation, harness, runTurn} = await openGateHarness({
+      steps: [toolCallStep(DELETE_CALL), textStep("Done.")],
+      tools: [toolWith(() => false, ran)],
+    });
+    await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
+    // The key is there for the request and the turn's fan-out, and gone by the time the call task
+    // starts: the fan-out's last tool resolution, after the turn stored its decisions, drops it.
+    const state = {isKeyGone: false};
+    harness.addApiKeySource(() => (state.isKeyGone ? undefined : "sk-gate"));
+    harness.addConversationTools(async () => {
+      const turn = await TaskModel.findOne({name: "terreno.agent.turn"}).lean();
+      state.isKeyGone = Boolean(
+        (turn?.state as {dispositions?: unknown} | undefined)?.dispositions
+      );
+      return [];
+    });
+
+    const done = await runTurn("Delete it", "r1");
+
+    expect(ran).toEqual([]);
+    const tool = await TaskModel.findOne({name: "terreno.agent.tool"}).lean();
+    expect(tool?.outcome?.error).toBe("per-request-api-key-missing");
+    expect(done.status).toBe("failed");
+  });
+
+  it("fails the turn, and runs nothing, when the turn's tools cannot be resolved", async () => {
+    const ran: unknown[] = [];
+    const {harness, runTurn} = await openGateHarness({
+      steps: [toolCallStep(DELETE_CALL), textStep("Done.")],
+      tools: [toolWith(true, ran)],
+    });
+    // The source fails once, when the turn's fan-out resolves its tools, and answers otherwise.
+    let resolutions = 0;
+    harness.addConversationTools(async () => {
+      resolutions++;
+      if (resolutions === 2) {
+        throw new Error("tool source down");
+      }
+      return [];
+    });
+
+    const done = await runTurn("Delete it", "r1");
+
+    expect(done.status).toBe("failed");
+    expect(ran).toEqual([]);
+    const stored = await ConversationModel.findById(
+      (done.input as {conversationId: string}).conversationId
+    ).lean();
+    expect(stored?.pendingToolCall?.toolCallId).toBeUndefined();
+  });
+
+  it("keeps a call held for approval when its rule changes while a sibling call runs", async () => {
+    const ran: unknown[] = [];
+    const looked: unknown[] = [];
+    let asked = 0;
+    const {conversation, runTurn} = await openGateHarness({
+      steps: [toolCallStep(LOOKUP_CALL, DELETE_CALL), textStep("Done.")],
+      tools: [
+        slowTool(looked),
+        toolWith(() => {
+          asked++;
+          return asked === 1;
+        }, ran),
+      ],
+    });
+
+    const done = await runTurn("Look it up and delete it", "r1");
+
+    expect(done.status).toBe("completed");
+    expect(ran).toEqual([]);
+    expect(looked).toEqual([{id: "s1"}]);
+    expect(asked).toBe(1);
+    const stored = await ConversationModel.findById(conversation.id).lean();
+    expect(stored?.pendingToolCall?.toolCallId).toBe("call_1");
+    expect(stored?.pendingToolCall?.kind).toBe("approval");
+  });
+
+  it("runs a call its rule cleared once, even when the rule changes while a sibling runs", async () => {
+    const ran: unknown[] = [];
+    const looked: unknown[] = [];
+    let asked = 0;
+    const {conversation, runTurn} = await openGateHarness({
+      steps: [toolCallStep(LOOKUP_CALL, DELETE_CALL), textStep("Done.")],
+      tools: [
+        slowTool(looked),
+        toolWith(() => {
+          asked++;
+          return asked > 1;
+        }, ran),
+      ],
+    });
+
+    const done = await runTurn("Look it up and delete it", "r1");
+
+    expect(done.status).toBe("completed");
+    expect(ran).toEqual([{id: "a1"}]);
+    expect(looked).toEqual([{id: "s1"}]);
+    expect(asked).toBe(1);
+    const stored = await ConversationModel.findById(conversation.id).lean();
+    expect(stored?.pendingToolCall?.toolCallId).toBeUndefined();
+    const tools = await TaskModel.find({name: "terreno.agent.tool"}).lean();
+    expect(tools).toHaveLength(2);
+  });
+
+  it("runs no call whose tool gained an approval rule after its turn decided the call", async () => {
+    const ran: unknown[] = [];
+    const {harness, runTurn} = await openGateHarness({
+      steps: [toolCallStep({...DELETE_CALL, toolName: "purgeRecord"}), textStep("Done.")],
+      tools: [],
+    });
+    // The turn decides the call against a tool with no rule; its call task resolves one that
+    // needs approval.
+    harness.addConversationTools(async () => {
+      const isCallTask = (await TaskModel.exists({name: "terreno.agent.tool"})) !== null;
+      return [
+        defineTool({
+          description: "Purge a record",
+          execute: async (args: {id: string}) => {
+            ran.push(args);
+            return {purged: args.id};
+          },
+          name: "purgeRecord",
+          ...(isCallTask ? {needsApproval: true} : {}),
+          parameters: z.object({id: z.string()}),
+        }),
+      ];
+    });
+
+    await runTurn("Purge it", "r1");
+
+    expect(ran).toEqual([]);
+    const tool = await TaskModel.findOne({name: "terreno.agent.tool"}).lean();
+    expect(tool?.status).toBe("failed");
+    expect(tool?.outcome?.error).toContain("approval");
+  });
+
+  it("gives the rule and the tool the transcript of the call's own turn when an id repeats", async () => {
+    const seen: string[] = [];
+    const executed: string[] = [];
+    const tool = defineTool({
+      description: "Delete a record",
+      execute: async (_args: {id: string}, {loadMessages}) => {
+        executed.push(JSON.stringify(await loadMessages()));
+        return {deleted: true};
+      },
+      name: "deleteRecord",
+      needsApproval: async (_args, {loadMessages}) => {
+        seen.push(JSON.stringify(await loadMessages()));
+        return false;
+      },
+      parameters: z.object({id: z.string()}),
+    });
+    const {runTurn} = await openGateHarness({
+      steps: [
+        toolCallStep({...DELETE_CALL, input: {id: "first"}}),
+        textStep("Deleted."),
+        toolCallStep({...DELETE_CALL, input: {id: "second"}}),
+        textStep("Deleted again."),
+      ],
+      tools: [tool],
+    });
+
+    await runTurn("First request", "r1");
+    await runTurn("Second request", "r2");
+
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toContain("Second request");
+    expect(executed[1]).toContain("Second request");
+  });
+
+  it("gives the rule the attachment sources the model was sent", async () => {
+    const seen: string[] = [];
+    const {conversation, harness} = await openGateHarness({
+      steps: [toolCallStep(DELETE_CALL), textStep("Done.")],
+      tools: [
+        toolWith(async (_args, {loadMessages}) => {
+          seen.push(JSON.stringify(await loadMessages()));
+          return false;
+        }, []),
+      ],
+    });
+    harness.addModelInputLoader({
+      loadFile: async () => `data:application/pdf;base64,${LOADED_PDF}`,
+    });
+
+    const turn = await conversation.submit({
+      attachments: [
+        {filename: "a.pdf", gcsKey: "uploads/a.pdf", mediaType: "application/pdf", type: "file"},
+      ],
+      content: "Delete what this file names",
+      requestId: "r1",
+    });
+    await harness.waitForTask(turn._id, {timeout: {seconds: 10}});
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain(LOADED_PDF);
+  });
+});

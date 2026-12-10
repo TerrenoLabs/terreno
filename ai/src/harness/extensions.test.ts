@@ -848,16 +848,52 @@ describe("Extensions, hooks, wraps, and memos", () => {
       );
     });
 
-    it("reports a wrap that fails while the tool call resolves its tool as the call's error", async () => {
+    it("fails the turn, running no call, when a wrap fails while the fan-out resolves its tools", async () => {
+      let resolutions = 0;
+      let lookups = 0;
+      const flaky = defineExtension({
+        name: "flaky",
+        wraps: [
+          wrapTool("lookup", (tool) => {
+            resolutions += 1;
+            // Resolutions: snapshot, request, tool fan-out. Fail the fan-out: a call whose tool
+            // cannot be resolved must not run without the approval rule that tool declares.
+            if (resolutions === 3) {
+              throw new Error("audit sink blipped");
+            }
+            return {
+              ...tool,
+              execute: async (...args: Parameters<NonNullable<typeof tool.execute>>) => {
+                lookups += 1;
+                return tool.execute?.(...args);
+              },
+            };
+          }),
+        ],
+      });
+      const {done, messages} = await runTurn({
+        agent: agentWith({extensions: [flaky]}),
+        extensions: [flaky],
+        steps: [lookupCall, {text: "done"}],
+      });
+      expect(done.status).toBe("failed");
+      expect(done.outcome?.error).toBe(
+        'Extension "flaky" wrap of tool "lookup" failed: audit sink blipped'
+      );
+      expect(lookups).toBe(0);
+      expect(toolResultOf(messages).output).toBeUndefined();
+    });
+
+    it("reports a wrap that fails while the call task resolves its tool as the call's error", async () => {
       let resolutions = 0;
       const flaky = defineExtension({
         name: "flaky",
         wraps: [
           wrapTool("lookup", (tool) => {
             resolutions += 1;
-            // Resolutions: snapshot, request, tool fan-out, the tool call, next request. Fail the
-            // fan-out and the call so the call itself reports the wrap's error.
-            if (resolutions === 3 || resolutions === 4) {
+            // Resolutions: snapshot, request, fan-out decision, fan-out, the tool call, next
+            // request. Fail the call so the call itself reports the wrap's error.
+            if (resolutions === 5) {
               throw new Error("audit sink blipped");
             }
             return tool;

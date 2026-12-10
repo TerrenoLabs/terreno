@@ -181,11 +181,62 @@ interface AgentTurnState {
   text: string;
   /** Tool calls of the latest assistant message, awaiting results. */
   toolCalls?: PendingToolCall[];
+  /**
+   * What the tool-call gate decided for each call in `toolCalls`, stored before any of them runs,
+   * so a replayed fan-out reuses it and never asks an approval rule again.
+   */
+  dispositions?: Record<string, ToolDisposition>;
 }
+
+/** What the tool-call gate decided for one call. */
+const TOOL_DISPOSITIONS = {
+  /** Waits for the user's approval. */
+  approval: "approval",
+  /** The user approved it: it runs. */
+  approved: "approved",
+  /** Its tool's approval rule said the call needs no approval: it runs. */
+  checked: "checked",
+  /** Its tool runs on the client: the turn waits for the answer. */
+  client: "client",
+  /** Its tool declares no approval rule: it runs. */
+  run: "run",
+  /** No tool of that name resolved: it is refused. */
+  unknown: "unknown",
+} as const;
+
+type ToolDisposition = (typeof TOOL_DISPOSITIONS)[keyof typeof TOOL_DISPOSITIONS];
+
+/** Whether a call the gate decided this way waits on the client instead of running. */
+const waitingKindOf = (disposition: ToolDisposition): HarnessPendingToolCall["kind"] | undefined =>
+  disposition === TOOL_DISPOSITIONS.approval || disposition === TOOL_DISPOSITIONS.client
+    ? disposition
+    : undefined;
+
+/**
+ * Whether a call task may run the tool it resolved, given what its turn's gate decided. Fails
+ * closed: a call decided without an approval rule never runs a tool that now declares one, and a
+ * call the gate held for approval or refused never runs.
+ */
+const mayRunDecided = ({
+  declared,
+  disposition,
+}: {
+  declared: AnyHarnessToolDefinition;
+  disposition: ToolDisposition | undefined;
+}): boolean => {
+  if (disposition === TOOL_DISPOSITIONS.approved || disposition === TOOL_DISPOSITIONS.checked) {
+    return true;
+  }
+  // A call task recorded before the gate stored its decision runs only a tool with no rule.
+  const isUndecided = disposition === undefined || disposition === TOOL_DISPOSITIONS.run;
+  return isUndecided && !declared.needsApproval;
+};
 
 interface AgentToolInput {
   agentName: string;
   conversationId: string;
+  /** What the turn's tool-call gate decided for this call; the call runs only when it allows. */
+  disposition?: ToolDisposition;
   /** Whether the conversation's agent snapshot lists this tool; others are refused. */
   enabled: boolean;
   input: unknown;
@@ -1155,49 +1206,175 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     };
   };
 
-  /** The model messages before the assistant message that made `toolCallId`. */
-  const callContextMessages = async ({
-    conversationId,
-    toolCallId,
+  /**
+   * The stored transcript as one model request of a turn sends it: the boundary and history, each
+   * file and tool result through the model-input loaders, and each result through its tool's
+   * `toModelOutput`. The request and the tool calls it makes read the same messages through this.
+   */
+  const modelTranscriptOf = async ({
+    boundary,
+    conversation,
+    history,
+    signal,
+    tools,
+    turnTaskId,
   }: {
-    conversationId: string;
-    toolCallId: string;
+    boundary?: HarnessMessageDocument;
+    conversation: HarnessConversationDocument;
+    history: HarnessMessageDocument[];
+    signal: AbortSignal;
+    tools: ReadonlyMap<string, AnyHarnessToolDefinition>;
+    turnTaskId: string;
   }): Promise<ModelMessage[]> => {
-    const {boundary, messages} = await loadContextHistory({conversationId, models});
-    // Chain order, not seq: a fork's ancestors number their messages on their own.
-    const callIndex = messages.findIndex(
+    const loaded = await loadModelInputs({
+      conversation,
+      history,
+      loaders: context.modelInputLoaders ?? [],
+      signal,
+      turnTaskId: new mongoose.Types.ObjectId(turnTaskId),
+    });
+    return toModelMessages(boundary ? [boundary, ...history] : history, tools, loaded);
+  };
+
+  /**
+   * The messages the model request that made a call was sent, before the hooks' rewrites: the
+   * transcript up to the assistant message of `turnTaskId` that holds `toolCallId`. A call id
+   * an earlier turn also used never selects that turn's message.
+   */
+  const callContextMessages = async ({
+    conversation,
+    signal,
+    toolCallId,
+    tools,
+    turnTaskId,
+  }: {
+    conversation: HarnessConversationDocument;
+    signal: AbortSignal;
+    toolCallId: string;
+    tools: ReadonlyMap<string, AnyHarnessToolDefinition>;
+    turnTaskId: string;
+  }): Promise<ModelMessage[]> => {
+    const {boundary, messages} = await loadContextHistory({
+      conversationId: String(conversation._id),
+      models,
+    });
+    // Chain order, not seq: a fork's ancestors number their messages on their own. The turn's
+    // latest step made the calls that run now, so its last message with the id is the one.
+    const callIndex = messages.findLastIndex(
       (message) =>
         message.role === HARNESS_MESSAGE_ROLES.assistant &&
+        String(message.turnTaskId) === turnTaskId &&
         message.parts.some((part) => part.type === "tool-call" && part.toolCallId === toolCallId)
     );
-    const before = callIndex === -1 ? messages : messages.slice(0, callIndex);
-    return toModelMessages(boundary ? [boundary, ...before] : before);
+    return modelTranscriptOf({
+      boundary,
+      conversation,
+      history: callIndex === -1 ? messages : messages.slice(0, callIndex),
+      signal,
+      tools,
+      turnTaskId,
+    });
+  };
+
+  /**
+   * The first two checks of the tool-call gate, shared by a turn's fan-out and each call task:
+   * the caller's key must be present on a conversation that needs one, and the turn's tools must
+   * resolve. A resolution error throws, so no call runs without the approval rule its tool
+   * declares.
+   */
+  const openToolGate = async ({
+    agent,
+    conversation,
+    turnTaskId,
+  }: {
+    agent: HarnessAgentDefinition;
+    conversation: HarnessConversationDocument;
+    turnTaskId: string | undefined;
+  }): Promise<
+    | {
+        available: Map<string, AnyHarnessToolDefinition>;
+        dynamicNames: Set<string>;
+        isMissingKey: false;
+      }
+    | {isMissingKey: true}
+  > => {
+    if ((await turnApiKey({conversation, taskId: turnTaskId})).isMissing) {
+      return {isMissingKey: true};
+    }
+    const dynamicTools = await conversationToolsOf(conversation, turnTaskId);
+    return {
+      available: resolveTools(agent, conversationExtensions(conversation), dynamicTools),
+      dynamicNames: new Set(dynamicTools.map((dynamic) => dynamic.name)),
+      isMissingKey: false,
+    };
+  };
+
+  /** The gate's third check for a step's call: what it does, decided once and stored. */
+  const decideToolCall = async ({
+    call,
+    declared,
+    isApproved,
+    loadMessages,
+  }: {
+    call: PendingToolCall;
+    declared: AnyHarnessToolDefinition | undefined;
+    isApproved: boolean;
+    loadMessages: () => Promise<ModelMessage[]>;
+  }): Promise<ToolDisposition> => {
+    if (!declared) {
+      return TOOL_DISPOSITIONS.unknown;
+    }
+    if (isApproved) {
+      return TOOL_DISPOSITIONS.approved;
+    }
+    if (!declared.execute) {
+      return TOOL_DISPOSITIONS.client;
+    }
+    if (!declared.needsApproval) {
+      return TOOL_DISPOSITIONS.run;
+    }
+    return (await callNeedsApproval({call, declared, loadMessages}))
+      ? TOOL_DISPOSITIONS.approval
+      : TOOL_DISPOSITIONS.checked;
   };
 
   const runTool = async (
     task: HarnessTaskView<AgentToolInput, unknown>,
     rt: HarnessTaskRuntime<unknown, AgentToolResult>
   ): Promise<void> => {
-    const {agentName, conversationId, enabled, input, toolCallId, toolName} = task.input;
+    const {agentName, conversationId, disposition, enabled, input, toolCallId, toolName} =
+      task.input;
     const fail = (error: string): Promise<void> => rt.commit({terminal: {error, status: "failed"}});
     const agent = context.agents.get(agentName);
     let extensions: HarnessExtensionDefinition[] = [];
     let tool: AnyHarnessToolDefinition | undefined;
+    let loadMessages: () => Promise<ModelMessage[]> = async () => [];
     try {
       if (enabled && agent) {
         const conversation = await loadConversation(models, conversationId);
         extensions = conversationExtensions(conversation);
-        // A tool call task is owned by its turn, so the call resolves the tools its turn saw.
+        // A tool call task is owned by its turn, so the call passes its turn's gate: the turn's
+        // key, and the tools its turn saw. A recovered call checks both again before it runs.
         const owner = await models.task.findById(rt.taskId).select({ownership: 1}).lean();
         const turnTaskId =
           owner?.ownership?.kind === "task" && owner.ownership.id
             ? String(owner.ownership.id)
             : undefined;
-        tool = resolveTools(
-          agent,
-          extensions,
-          await conversationToolsOf(conversation, turnTaskId)
-        ).get(toolName);
+        const gate = await openToolGate({agent, conversation, turnTaskId});
+        if (gate.isMissingKey) {
+          await fail(HARNESS_API_KEY_MISSING_ERROR);
+          return;
+        }
+        tool = gate.available.get(toolName);
+        const tools = gate.available;
+        loadMessages = () =>
+          callContextMessages({
+            conversation,
+            signal: rt.signal,
+            toolCallId,
+            tools,
+            turnTaskId: turnTaskId ?? rt.taskId,
+          });
       }
     } catch (error: unknown) {
       await fail(errorMessage(error));
@@ -1205,6 +1382,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     }
     if (!tool) {
       await fail(`Unknown tool "${toolName}"`);
+      return;
+    }
+    if (!mayRunDecided({declared: tool, disposition})) {
+      await fail(`Tool "${toolName}" needs the user's approval, which this call does not have`);
       return;
     }
     const run = tool.execute;
@@ -1248,7 +1429,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           doc: stager.doc,
           env: rt.env,
           loadDoc: stager.load,
-          loadMessages: () => callContextMessages({conversationId, toolCallId}),
+          loadMessages,
           output: (text: string) => {
             streamed.push(String(text));
           },
@@ -1441,15 +1622,15 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     ]);
     const steering = await pendingSteering({conversation, models});
     // Steering messages join this request after the stored transcript; the commit stores them.
-    const loaded = await loadModelInputs({
-      conversation,
-      history,
-      loaders: context.modelInputLoaders ?? [],
-      signal: rt.signal,
-      turnTaskId: new mongoose.Types.ObjectId(rt.taskId),
-    });
     const transcript = [
-      ...toModelMessages(boundary ? [boundary, ...history] : history, resolvedTools, loaded),
+      ...(await modelTranscriptOf({
+        boundary,
+        conversation,
+        history,
+        signal: rt.signal,
+        tools: resolvedTools,
+        turnTaskId: rt.taskId,
+      })),
       ...steering.entries.map(
         (entry): ModelMessage => ({content: String(entry.content ?? ""), role: "user"})
       ),
@@ -1815,74 +1996,81 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const conversation = await loadConversation(models, conversationId);
     const agent = requireAgent(context, conversation.agent.name);
 
-    // A wrap that throws here is reported by the tool call itself, which resolves again.
-    let available: Map<string, AnyHarnessToolDefinition> | undefined;
-    let dynamicNames = new Set<string>();
-    try {
-      const dynamicTools = await conversationToolsOf(conversation, rt.taskId);
-      available = resolveTools(agent, conversationExtensions(conversation), dynamicTools);
-      dynamicNames = new Set(dynamicTools.map((dynamic) => dynamic.name));
-    } catch {
-      available = undefined;
+    // Every call of the step passes one gate, in order: the caller's key (a resumed turn, which
+    // an approved call starts, must not commit effects the request phase would refuse), the
+    // turn's tools (a resolution error fails the turn, so no call skips its tool's approval rule),
+    // then one stored decision per call. Each call task checks the key, its tool and that
+    // decision again before it runs.
+    const gate = await openToolGate({agent, conversation, turnTaskId: rt.taskId});
+    if (gate.isMissingKey) {
+      await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
+        {terminal: {error: HARNESS_API_KEY_MISSING_ERROR, status: "failed"}},
+        releaseFailedConversationIn
+      );
+      return;
     }
+    const {available, dynamicNames} = gate;
+    // A tool's approval rule can depend on the call's arguments and transcript, so each call's is
+    // decided once and stored before any call runs: a replay reuses it, and never asks a rule
+    // that changed since, so a call held for approval stays held and a started sibling keeps its
+    // task.
+    if (!task.state.dispositions) {
+      const dispositions: Record<string, ToolDisposition> = {};
+      for (const call of toolCalls) {
+        dispositions[call.toolCallId] = await decideToolCall({
+          call,
+          declared: available.get(call.toolName),
+          isApproved: task.input.resume?.toolCallId === call.toolCallId,
+          loadMessages: () =>
+            callContextMessages({
+              conversation,
+              signal: rt.signal,
+              toolCallId: call.toolCallId,
+              tools: available,
+              turnTaskId: rt.taskId,
+            }),
+        });
+      }
+      await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
+        {phase: "tools", state: {...task.state, dispositions}},
+        async () => {}
+      );
+      return;
+    }
+    const {dispositions} = task.state;
+    const dispositionOf = (call: PendingToolCall): ToolDisposition =>
+      dispositions[call.toolCallId] ?? TOOL_DISPOSITIONS.unknown;
+    const waitingKind = (call: PendingToolCall): HarnessPendingToolCall["kind"] | undefined =>
+      waitingKindOf(dispositionOf(call));
     // The first call that waits on the client ends the turn after the step's other calls
     // finish; later waiting calls get their tool's `supersededResult` and never run.
-    // A tool's approval rule can depend on the call's arguments, so each call's is decided once.
-    const approvalNeeded = new Map<string, boolean>();
-    for (const call of toolCalls) {
-      const declared = available?.get(call.toolName);
-      if (
-        declared?.execute &&
-        declared.needsApproval &&
-        task.input.resume?.toolCallId !== call.toolCallId
-      ) {
-        approvalNeeded.set(
-          call.toolCallId,
-          await callNeedsApproval({
-            call,
-            declared,
-            loadMessages: () => callContextMessages({conversationId, toolCallId: call.toolCallId}),
-          })
-        );
-      }
-    }
-    const waitingKind = (call: PendingToolCall): HarnessPendingToolCall["kind"] | undefined => {
-      const declared = available?.get(call.toolName);
-      // The client approved this call, so it runs now.
-      if (!declared || task.input.resume?.toolCallId === call.toolCallId) {
-        return undefined;
-      }
-      if (!declared.execute) {
-        return "client";
-      }
-      return approvalNeeded.get(call.toolCallId) ? "approval" : undefined;
-    };
     const firstWaitingIndex = toolCalls.findIndex((call) => waitingKind(call) !== undefined);
     const waitingCall = firstWaitingIndex >= 0 ? toolCalls[firstWaitingIndex] : undefined;
-    const waitingTool = waitingCall ? available?.get(waitingCall.toolName) : undefined;
     const runCalls = toolCalls.filter((call) => waitingKind(call) === undefined);
     const supersededCalls = toolCalls.filter(
       (call, index) => waitingKind(call) !== undefined && index !== firstWaitingIndex
     );
 
     const ids: string[] = [];
-    for (const [index, call] of runCalls.entries()) {
-      const declared = available?.get(call.toolName);
+    for (const call of runCalls) {
+      const declared = available.get(call.toolName);
       ids.push(
         await rt.createTask(
           tool,
           {
             agentName: agent.name,
             conversationId,
+            disposition: dispositionOf(call),
             enabled:
-              (available === undefined || Boolean(declared)) &&
+              Boolean(declared) &&
               (conversation.agent.tools.includes(call.toolName) || dynamicNames.has(call.toolName)),
             input: call.input,
             replay: declared?.replay ?? "never",
             toolCallId: call.toolCallId,
             toolName: call.toolName,
           },
-          {key: `${index}:${call.toolCallId}`}
+          // Keyed by the call's place in the step, not in the filtered list, so it is stable.
+          {key: `${toolCalls.indexOf(call)}:${call.toolCallId}`}
         )
       );
     }
@@ -1906,7 +2094,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       };
     });
     const supersededResults = supersededCalls.map((call): HarnessToolResultPart => {
-      const declared = available?.get(call.toolName);
+      const declared = available.get(call.toolName);
       const hasResult = declared?.supersededResult !== undefined;
       return {
         isError: !hasResult,
@@ -1969,10 +2157,12 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     };
 
     const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;
-    if (waitingCall && waitingTool) {
+    // The stored decision alone makes a call wait: a tool set that changed since cannot drop it.
+    const waitingKindOfCall = waitingCall ? waitingKind(waitingCall) : undefined;
+    if (waitingCall && waitingKindOfCall) {
       const pending: HarnessPendingToolCall = {
         input: waitingCall.input,
-        kind: waitingKind(waitingCall) ?? "client",
+        kind: waitingKindOfCall,
         toolCallId: waitingCall.toolCallId,
         toolName: waitingCall.toolName,
       };

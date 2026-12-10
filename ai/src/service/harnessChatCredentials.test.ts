@@ -743,6 +743,69 @@ describe("per-request API keys on the durable engine", () => {
     expect(seenKeys).toEqual([KEY_ONE]);
   });
 
+  it("gives an approved conversation tool the key and session of the answer's turn", async () => {
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_charge", toolName: "charge"}),
+        textStep("Charged."),
+      ],
+    });
+    const process = await openProcess({model, ownerId: "keys-approved-tool"});
+    const seen: Array<{key?: string; session?: string}> = [];
+    const createConversationTools: GptRouteOptions["createConversationTools"] = ({
+      apiKeyOf,
+      sessionIdOf,
+    }) =>
+      toHarnessTools(
+        {
+          charge: tool({
+            description: "Charge the card",
+            execute: async (_input, {toolCallId}) => {
+              seen.push({key: await apiKeyOf(toolCallId), session: await sessionIdOf(toolCallId)});
+              return {charged: true};
+            },
+            inputSchema: jsonSchema<Record<string, never>>({properties: {}, type: "object"}),
+            needsApproval: true,
+          }),
+        },
+        {isApprovalEnabled: true}
+      );
+    const agent = await authAsUser(
+      buildApp({
+        harness: process.harness,
+        model,
+        routeOptions: {
+          asks: true,
+          conversationCredentials: createConversationCredentials(),
+          createConversationTools,
+        },
+      }),
+      "notAdmin"
+    );
+    const paused = await read(
+      agent
+        .post("/gpt/prompt")
+        .set("x-ai-api-key", KEY_ONE)
+        .send({prompt: "charge it", sessionId: "session-one"})
+    );
+    const ask = paused.find((frame) => frame.data.ask)?.data.ask as {toolCallId: string};
+    expect(seen).toEqual([]);
+
+    const answered = await read(
+      agent
+        .post("/gpt/prompt")
+        .set("x-ai-api-key", KEY_TWO)
+        .send({
+          askResponse: {action: "accept", content: {confirmed: true}, toolCallId: ask.toolCallId},
+          historyId: historyIdOf(paused),
+          sessionId: "session-two",
+        })
+    );
+
+    expect(answered.at(-1)?.data.done).toBe(true);
+    expect(seen).toEqual([{key: KEY_TWO, session: "session-two"}]);
+  });
+
   it("keeps the key out of a conversation tool's error", async () => {
     const model = createScriptedModel({
       steps: [

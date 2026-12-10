@@ -314,6 +314,22 @@ const turnOfCall = async ({
   return message?.turnTaskId ?? undefined;
 };
 
+/**
+ * The turn a tool call runs in: the turn the tools were resolved for, else the turn whose model
+ * made the call. They differ for an approved call, which runs in the answer's turn with that
+ * request's key and session.
+ */
+const executingTurnOf = async ({
+  scope,
+  toolCallId,
+}: {
+  scope: HarnessConversationToolScope;
+  toolCallId: string;
+}): Promise<mongoose.Types.ObjectId | undefined> =>
+  scope.turnTaskId
+    ? new mongoose.Types.ObjectId(scope.turnTaskId)
+    : turnOfCall({conversationId: scope.conversationId, toolCallId});
+
 /** The session a turn's trace carries (the request's `sessionId`), if any. */
 const turnSessionIdOf = async (
   turnTaskId: mongoose.Types.ObjectId | undefined
@@ -584,10 +600,7 @@ const withRedactedErrors = ({
         const apiKey = await turnKeyOf({
           conversationId: scope.conversationId,
           credentials,
-          turnTaskId: await turnOfCall({
-            conversationId: scope.conversationId,
-            toolCallId: api.toolCallId,
-          }),
+          turnTaskId: await executingTurnOf({scope, toolCallId: api.toolCallId}),
         });
         throw redactCredential(error, apiKey);
       }
@@ -646,11 +659,11 @@ const chatTools = async ({
         turnKeyOf({
           conversationId: scope.conversationId,
           credentials,
-          turnTaskId: await turnOfCall({conversationId: scope.conversationId, toolCallId}),
+          turnTaskId: await executingTurnOf({scope, toolCallId}),
         }),
       historyId: scope.historyId,
       sessionIdOf: async (toolCallId) =>
-        turnSessionIdOf(await turnOfCall({conversationId: scope.conversationId, toolCallId})),
+        turnSessionIdOf(await executingTurnOf({scope, toolCallId})),
       userId: scope.userId,
     })) {
       const refusal = unsupportedConversationToolReason({isApprovalEnabled, tool});

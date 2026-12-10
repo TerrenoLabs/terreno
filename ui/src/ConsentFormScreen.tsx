@@ -321,6 +321,7 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
               currentCheckboxes={form.checkboxes}
               currentContent={content}
               currentVersion={form.version}
+              key={`${form.id}-${form.version}`}
               locale={locale}
               previousContent={previousContent}
               previousVersion={form.previousVersion}

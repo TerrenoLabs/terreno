@@ -429,6 +429,67 @@ describe("dispatchPendingConsentVersions", () => {
       expect((await ConsentForm.findById(v2._id))?.versionEvent?.status).toBe("done");
     });
 
+    it("stops sending when a newer active version appears while the hook runs", async () => {
+      await createUsers(3);
+      const v2 = await pendingV2(true);
+      const indexes: number[] = [];
+
+      await run({
+        audienceBatchSize: 1,
+        notifications: {sendMail},
+        onConsentVersionPublished: async (event: RecordedEvent) => {
+          indexes.push(event.batch.index);
+          // The older version stays active, as it does when an admin creates an active form.
+          await createVersion(3, {active: true});
+        },
+      });
+
+      expect(indexes).toEqual([0]);
+      expect(mails).toHaveLength(0);
+      expect((await ConsentForm.findById(v2._id))?.versionEvent?.status).toBe("done");
+    });
+
+    it("names the recipient to sendMail so preference checks can apply", async () => {
+      await createUsers(1);
+      await pendingV2(true);
+      const options: Array<{userId: string} | undefined> = [];
+
+      await run({
+        notifications: {
+          sendMail: async (_message: unknown, mailOptions?: {userId: string}) => {
+            options.push(mailOptions);
+          },
+        },
+      });
+
+      expect(options).toEqual([{userId: userIds[0]}]);
+    });
+
+    it("keeps a live claim fresh while a slow hook outlasts the stale cutoff", async () => {
+      await createUsers(1);
+      const v2 = await pendingV2();
+      const staleClaim = DateTime.now().minus({minutes: 20}).toJSDate();
+
+      await run({
+        heartbeatIntervalMs: 20,
+        onConsentVersionPublished: async () => {
+          // Simulates a callback that has run past the 15 minute cutoff.
+          await ConsentForm.updateOne(
+            {_id: v2._id},
+            {$set: {"versionEvent.claimedAt": staleClaim}}
+          );
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          const reclaimed = await ConsentForm.collection.findOne({
+            _id: v2._id,
+            "versionEvent.claimedAt": {$lt: DateTime.now().minus({minutes: 15}).toJSDate()},
+          });
+          expect(reclaimed).toBeNull();
+        },
+      });
+
+      expect((await ConsentForm.findById(v2._id))?.versionEvent?.status).toBe("done");
+    });
+
     it("stops and leaves the event to its new owner when the claim is reclaimed mid-run", async () => {
       await createUsers(3);
       const v2 = await pendingV2();

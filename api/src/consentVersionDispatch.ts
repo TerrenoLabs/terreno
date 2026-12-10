@@ -18,6 +18,8 @@ import type {ConsentFormDocument} from "./types/consentForm";
 const DEFAULT_BATCH_SIZE = 500;
 const STALE_CLAIM_MINUTES = 15;
 const GUARD_INTERVAL_MS = 30_000;
+// Well under the stale cutoff, so a slow hook or send never lets another worker reclaim the event.
+const HEARTBEAT_INTERVAL_MS = 60_000;
 
 export interface ConsentVersionPublishedEvent {
   /** `${form._id}:${form.version}`, stable across reclaims so hooks can dedupe. */
@@ -37,7 +39,11 @@ export interface ConsentNotificationMessage {
 }
 
 export interface ConsentNotificationsOptions {
-  sendMail?: (message: {to: string; subject: string; text: string}) => Promise<unknown>;
+  /** The second argument names the recipient so preference checks (beforeSend) can apply. */
+  sendMail?: (
+    message: {to: string; subject: string; text: string},
+    options?: {userId: string}
+  ) => Promise<unknown>;
   sendPushToUser?: (message: {
     userId: string;
     title: string;
@@ -53,6 +59,8 @@ export interface DispatchConsentVersionsOptions {
   onConsentVersionPublished?: (event: ConsentVersionPublishedEvent) => void | Promise<void>;
   notifications?: ConsentNotificationsOptions;
   audienceBatchSize?: number;
+  /** How often a running dispatch refreshes its claim. Defaults to one minute. */
+  heartbeatIntervalMs?: number;
 }
 
 export interface DispatchConsentVersionsResult {
@@ -121,7 +129,7 @@ const checkpoint = async (form: ConsentFormDocument, claimToken: string): Promis
     {_id: form._id},
     {projection: {active: 1, deleted: 1}}
   );
-  if (current?.active !== true || current.deleted === true) {
+  if (current?.active !== true || current.deleted === true || (await isSuperseded(form))) {
     throw new FormWithdrawnError("form withdrawn");
   }
 };
@@ -171,7 +179,10 @@ const notifyBatch = async ({
     // Provider errors can carry addresses or credentials, so only a stable label is logged.
     if (sendMail && user.email) {
       try {
-        await sendMail({subject: message.subject, text: message.text, to: user.email});
+        await sendMail(
+          {subject: message.subject, text: message.text, to: user.email},
+          {userId: user.userId}
+        );
       } catch {
         logger.error("Consent version email failed", {reason: "send_failed", userId: user.userId});
       }
@@ -191,7 +202,41 @@ const notifyBatch = async ({
   }
 };
 
+/**
+ * Refreshes the claim on a timer while the event runs, so a hook or send that outlasts the stale
+ * cutoff keeps its ownership. Losing the claim here is detected by the next checkpoint.
+ */
+const withHeartbeat = async (
+  form: ConsentFormDocument,
+  claimToken: string,
+  intervalMs: number,
+  run: () => Promise<void>
+): Promise<void> => {
+  const timer = setInterval(() => {
+    ConsentForm.updateOne(
+      {_id: form._id, "versionEvent.claimToken": claimToken},
+      {$set: {"versionEvent.claimedAt": new Date()}}
+    ).catch(() => {
+      logger.warn("Consent version heartbeat failed", {reason: "heartbeat_failed"});
+    });
+  }, intervalMs);
+  try {
+    await run();
+  } finally {
+    clearInterval(timer);
+  }
+};
+
 const dispatchEvent = async (
+  form: ConsentFormDocument,
+  claimToken: string,
+  options: DispatchConsentVersionsOptions
+): Promise<void> =>
+  withHeartbeat(form, claimToken, options.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS, () =>
+    runDispatch(form, claimToken, options)
+  );
+
+const runDispatch = async (
   form: ConsentFormDocument,
   claimToken: string,
   options: DispatchConsentVersionsOptions

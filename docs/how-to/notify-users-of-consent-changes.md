@@ -18,12 +18,15 @@ import {getCommsService} from "@terreno/comms";
 
 new ConsentApp({
   notifications: {
-    sendMail: (message) => getCommsService().sendMail(message),
+    sendMail: (message, options) => getCommsService().sendMail(message, options),
     sendPushToUser: (message) => getCommsService().sendPushToUser(message),
   },
   resolveConsentForms: (user, forms) => (user.admin ? [] : forms),
 });
 ```
+
+The second argument is `{userId}`. Forward it: Comms uses it to apply the user's mail
+preferences (`beforeSend`), so a user who turned mail off is not emailed.
 
 The default copy is "A consent form was updated" (email) and "Consent form updated" (push). It
 never names the form, because a title can reveal treatment. Override it with

@@ -545,7 +545,7 @@ export const start = async (
           auditTrail: true,
           // Console providers in dev, real ones when configured; resolved at send time.
           ...createConsentNotificationsConfig({
-            sendMail: (message) => getCommsService().sendMail(message),
+            sendMail: (message, options) => getCommsService().sendMail(message, options),
             sendPushToUser: (message) => getCommsService().sendPushToUser(message),
           }),
           resolveConsentForms: (user, forms) => (user.admin ? [] : forms),

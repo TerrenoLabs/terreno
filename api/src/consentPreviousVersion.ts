@@ -62,7 +62,7 @@ export const findPreviousVersions = async ({
     const {response} = latest;
     const oldForm = answeredFormById.get(response.consentFormId.toString()) as ConsentFormDocument;
     const content = Object.fromEntries(oldForm.content.entries());
-    if (response.contentSnapshot) {
+    if (response.contentSnapshot !== undefined && response.contentSnapshot !== null) {
       // The snapshot was taken from the served locale, falling back to the default locale.
       const servedLocale = oldForm.content.has(response.locale)
         ? response.locale

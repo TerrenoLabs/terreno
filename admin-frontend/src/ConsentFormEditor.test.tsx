@@ -262,7 +262,7 @@ describe("ConsentFormEditor", () => {
     expect(queryByTestId(PUBLISH_MODAL)).toBeNull();
     await press(getByTestId("consent-form-publish-button"));
     expect(getByTestId(PUBLISH_MODAL)).toBeDefined();
-    expect(getByTestId("consent-form-publish-notify-checkbox")).toBeDefined();
+    expect(getByTestId("consent-form-publish-notify-checkbox-clickable")).toBeDefined();
     expect(publishCalls.length).toBe(0);
   });
 
@@ -282,7 +282,7 @@ describe("ConsentFormEditor", () => {
     state.formData = {slug: "s", title: "T"};
     const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
     await press(getByTestId("consent-form-publish-button"));
-    await press(getByTestId("consent-form-publish-notify-checkbox"));
+    await press(getByTestId("consent-form-publish-notify-checkbox-clickable"));
     await press(getByTestId(PUBLISH_CONFIRM));
     expect(publishCalls).toEqual([{body: {notify: true}, id: "f1"}]);
     expect(info).toHaveBeenCalledWith("New version published. Affected users will be notified.");
@@ -293,7 +293,7 @@ describe("ConsentFormEditor", () => {
     state.formData = {slug: "s", title: "T"};
     const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
     await press(getByTestId("consent-form-publish-button"));
-    const checkbox = getByTestId("consent-form-publish-notify-checkbox");
+    const checkbox = getByTestId("consent-form-publish-notify-checkbox-clickable");
     const preventDefault = mock(() => {});
     await act(async () => {
       fireEvent(checkbox, "keyDown", {key: "Enter", preventDefault});
@@ -311,8 +311,8 @@ describe("ConsentFormEditor", () => {
     state.formData = {slug: "s", title: "T"};
     const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
     await press(getByTestId("consent-form-publish-button"));
-    await press(getByTestId("consent-form-publish-notify-checkbox"));
-    await press(getByTestId("consent-form-publish-notify-checkbox"));
+    await press(getByTestId("consent-form-publish-notify-checkbox-clickable"));
+    await press(getByTestId("consent-form-publish-notify-checkbox-clickable"));
     await press(getByTestId(PUBLISH_CONFIRM));
     expect(publishCalls).toEqual([{body: {notify: false}, id: "f1"}]);
   });
@@ -330,7 +330,7 @@ describe("ConsentFormEditor", () => {
     state.formData = {slug: "s", title: "T"};
     const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
     await press(getByTestId("consent-form-publish-button"));
-    await press(getByTestId("consent-form-publish-notify-checkbox"));
+    await press(getByTestId("consent-form-publish-notify-checkbox-clickable"));
     await press(getByTestId(PUBLISH_CANCEL));
     // Button ignores a second press until its 500ms leading-edge debounce timer expires. The
     // shared test setup freezes Date.now, so move the clock past the window and let the timer fire.

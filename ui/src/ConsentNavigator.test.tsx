@@ -380,4 +380,26 @@ describe("ConsentNavigator showChanges", () => {
     expect(getByTestId("consent-form-agree-button")).toBeTruthy();
     expect(queryByTestId("consent-form-changes-panel")).toBeNull();
   });
+
+  it("shows the next changed form's panel expanded after the first was collapsed", async () => {
+    const {client} = createConsentClient([
+      makeForm({id: "form-1", previousVersion, version: 2}),
+      makeForm({id: "form-2", order: 2, previousVersion, slug: "privacy", version: 2}),
+    ]);
+    const {getByTestId, findByTestId, queryByTestId} = await renderNavigator(
+      <ConsentNavigator client={client}>
+        <Text>App Content</Text>
+      </ConsentNavigator>
+    );
+    await act(async () => {
+      fireEvent.press(getByTestId("consent-form-changes-toggle"));
+    });
+    expect(queryByTestId("consent-form-changes-block-0")).toBeNull();
+
+    await act(async () => {
+      fireEvent.press(getByTestId("consent-form-agree-button"));
+    });
+
+    expect(await findByTestId("consent-form-changes-block-0")).toBeTruthy();
+  });
 });

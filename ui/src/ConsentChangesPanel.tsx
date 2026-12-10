@@ -47,8 +47,8 @@ const BLOCK_LABEL_COLORS: Record<ConsentDiffBlock["kind"], TextColor> = {
   // Success green is 4.13:1 on the light changed fill; bold and underline mark additions.
   added: "primary",
   changed: "warning",
-  checkboxAdded: "success",
-  checkboxRemoved: "error",
+  checkboxAdded: "primary",
+  checkboxRemoved: "primary",
   // Not the error text color: on the dark theme's warning fill it is 4.35:1, under AA. The
   // strikethrough carries the meaning.
   removed: "primary",
@@ -68,8 +68,9 @@ const stripMarkdown = (markdown: string): string => {
   return markdown
     .split(/\r\n?|\n/)
     .map((line) => {
-      const withoutMarker = /^\s*#+\s*/.test(line)
-        ? line.replace(/^\s*#+\s*/, "")
+      // An ATX heading needs one to six hashes followed by whitespace; "#123" is literal text.
+      const withoutMarker = /^\s{0,3}#{1,6}\s+/.test(line)
+        ? line.replace(/^\s{0,3}#{1,6}\s+/, "")
         : line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, "");
       return withoutMarker
         .replace(/(\*\*|__)(.*?)\1/g, "$2")

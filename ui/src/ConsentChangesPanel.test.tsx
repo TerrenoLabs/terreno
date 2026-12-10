@@ -166,6 +166,15 @@ describe("ConsentChangesPanel", () => {
     expect(checkbox).toContain("I agree to arbitration");
   });
 
+  it("keeps a literal leading hash so removing it counts as a change", () => {
+    const {getByTestId, queryByTestId} = renderPanel({
+      currentContent: "123",
+      previousContent: "#123",
+    });
+    expect(queryByTestId("consent-form-changes-none")).toBeNull();
+    expect(getByTestId("consent-form-changes-block-0")).toBeTruthy();
+  });
+
   it("says nothing changed and hides the toggle when text and checkboxes match", () => {
     const {getByTestId, queryByTestId} = renderPanel({
       currentContent: "Same text.",
@@ -242,6 +251,37 @@ describe("ConsentChangesPanel", () => {
       const fill = primitive(config.surface.warningLight as string);
       const text = primitive(config.text.primary as string);
       expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps block labels at AA contrast on their block surfaces in both themes", () => {
+    const luminance = (hex: string): number => {
+      const [r, g, b] = [1, 3, 5]
+        .map((index) => Number.parseInt(hex.slice(index, index + 2), 16) / 255)
+        .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: string, b: string): number => {
+      const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (high + 0.05) / (low + 0.05);
+    };
+    const primitive = (key: string): string =>
+      (defaultThemePrimitives as unknown as Record<string, string>)[key];
+
+    // The small "New checkbox" and "Removed checkbox" labels sit on the success and error fills.
+    const {getByText} = renderPanel({
+      currentCheckboxes: [{label: "I agree to arbitration", required: true}],
+    });
+    const labelColor = StyleSheet.flatten(getByText("New checkbox").props.style)?.color;
+    expect(labelColor).toBe(primitive(lightThemeConfig.text.primary as string));
+
+    for (const config of [lightThemeConfig, darkThemeConfig]) {
+      const text = primitive(config.text.primary as string);
+      for (const surface of ["successLight", "errorLight"] as const) {
+        expect(contrast(text, primitive(config.surface[surface] as string))).toBeGreaterThanOrEqual(
+          4.5
+        );
+      }
     }
   });
 });

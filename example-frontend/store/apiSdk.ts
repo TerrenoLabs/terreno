@@ -5501,27 +5501,21 @@ export type GetConsentsPendingRes = {
   title: string;
   type: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
   version: number;
-  versionEvent?: {
-    claimedAt?: string;
-    completedAt?: string;
-    notify?: boolean;
-    status?: "pending" | "processing" | "done";
-  };
   _id: string;
   updated?: string;
   created?: string;
   deleted?: boolean;
   id: string;
   previousVersion?: {
-    agreed?: boolean;
-    checkboxes?: {
-      label?: string;
-      required?: boolean;
+    agreed: boolean;
+    checkboxes: {
+      label: string;
+      required: boolean;
     }[];
-    content?: Record<string, string>;
-    defaultLocale?: string;
-    respondedAt?: string;
-    version?: number;
+    content: Record<string, string>;
+    defaultLocale: string;
+    respondedAt: string;
+    version: number;
   };
 }[];
 
@@ -8310,12 +8304,6 @@ export type PatchConsentFormsByIdArgs = {
     title?: string;
     type?: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
     version?: number;
-    versionEvent?: {
-      claimedAt?: string;
-      completedAt?: string;
-      notify?: boolean;
-      status?: "pending" | "processing" | "done";
-    };
     _id?: string;
     updated?: string;
     created?: string;
@@ -10659,12 +10647,6 @@ export type PostConsentFormsArgs = {
   title?: string;
   type?: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
   version?: number;
-  versionEvent?: {
-    claimedAt?: string;
-    completedAt?: string;
-    notify?: boolean;
-    status?: "pending" | "processing" | "done";
-  };
   _id?: string;
   updated?: string;
   created?: string;

@@ -1,6 +1,7 @@
 import {expect, test} from "./fixtures/test";
 import {ADMIN_USER, CONSENT_CHANGES_USER} from "./fixtures/testUsers";
 import {getAdminToken, setUserAdmin} from "./helpers/adminAuth";
+import {saveScreenshot} from "./helpers/artifacts";
 import {signUpOrSignInBetterAuth} from "./helpers/betterAuthSession";
 import {
   acceptPendingConsentForms,
@@ -23,6 +24,9 @@ const V3 = {
 };
 
 test.describe("Consent changes panel", () => {
+  // The browser asks for en-US while the forms only carry "en", exercising the snapshot fallback.
+  test.use({locale: "en-US"});
+
   let adminToken: string;
   let userToken: string;
   const formIds: string[] = [];
@@ -65,6 +69,7 @@ test.describe("Consent changes panel", () => {
     await expect(labels).toHaveCount(3);
     const texts = (await labels.allTextContents()).map((text) => text.trim()).sort();
     expect(texts).toEqual(["Added", "Changed", "Removed"]);
+    await saveScreenshot(panel, "consent-changes-panel-expanded");
   });
 
   test("toggle hides and shows the blocks", async ({page, request}) => {
@@ -83,6 +88,10 @@ test.describe("Consent changes panel", () => {
     await toggle.click();
     await expect(block).toHaveCount(0);
     await expect(toggle).toContainText("Show changes");
+    await saveScreenshot(
+      page.getByTestId("consent-form-changes-panel"),
+      "consent-changes-panel-collapsed"
+    );
 
     await toggle.click();
     await expect(block).toBeVisible();

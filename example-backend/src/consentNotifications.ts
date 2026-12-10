@@ -10,7 +10,7 @@ import {
  * users. It logs only the slug, version, batch index, and user count (never emails), and
  * batches can repeat after a crash: use `event.eventId` to dedupe anything with side effects.
  */
-export const consentVersionPublished = (event: ConsentVersionPublishedEvent): void => {
+const consentVersionPublished = (event: ConsentVersionPublishedEvent): void => {
   if (!event.notify) {
     return;
   }

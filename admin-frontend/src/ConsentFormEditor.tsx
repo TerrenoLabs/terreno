@@ -15,7 +15,6 @@ import {
   useToast,
 } from "@terreno/ui";
 import React, {memo, useCallback, useEffect, useMemo, useState} from "react";
-import {Pressable} from "react-native";
 import {AdminScreenPage} from "./AdminScreenPage";
 import {resolveAdminBases} from "./types";
 import {useAdminModelApi} from "./useAdminModelApi";
@@ -417,19 +416,6 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
     setIsPublishModalVisible(true);
   }, []);
 
-  // react-native-web only activates a Pressable on Space for role "button", so the checkbox
-  // handles Space itself.
-  const handleNotifyKeyDown = useCallback(
-    (event: {key?: string; preventDefault?: () => void}): void => {
-      if (event.key !== " ") {
-        return;
-      }
-      event.preventDefault?.();
-      setNotifyOnPublish((value) => !value);
-    },
-    []
-  );
-
   const handleToggleNotify = useCallback((): void => {
     setNotifyOnPublish((previous) => !previous);
   }, []);
@@ -812,21 +798,21 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
           <Text color="secondaryDark">
             Publishing creates a new version that users must review and sign.
           </Text>
-          {/* A Pressable, not Box onClick: Box suffixes its testID with "-clickable". */}
-          <Pressable
+          {/* Box suffixes its testID with "-clickable"; Box also maps Space to a checkbox toggle. */}
+          <Box
             accessibilityHint="Sends an email or push to users the form applies to who have not answered this version"
             accessibilityLabel="Notify affected users"
             accessibilityRole="checkbox"
             accessibilityState={{checked: notifyOnPublish}}
-            aria-checked={notifyOnPublish}
-            onPress={handleToggleNotify}
-            style={{alignItems: "center", flexDirection: "row", gap: 8}}
-            {...({onKeyDown: handleNotifyKeyDown} as object)}
+            alignItems="center"
+            direction="row"
+            gap={2}
+            onClick={handleToggleNotify}
             testID="consent-form-publish-notify-checkbox"
           >
             <CheckBox selected={notifyOnPublish} />
             <Text>Notify affected users</Text>
-          </Pressable>
+          </Box>
           <Text color="secondaryDark" size="sm">
             Sends an email or push to users the form applies to who have not answered this version.
           </Text>

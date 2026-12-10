@@ -1,5 +1,6 @@
 import {expect, test} from "./fixtures/test";
 import {getAdminToken, loginAsAdmin} from "./helpers/adminAuth";
+import {saveScreenshot} from "./helpers/artifacts";
 import {createConsentForm, deleteConsentForm} from "./helpers/consentForms";
 
 const API_URL = process.env.BACKEND_URL ?? "http://localhost:4000";
@@ -45,10 +46,14 @@ test.describe("Admin publish with notify", () => {
     await page.getByTestId("consent-form-publish-button").waitFor({state: "visible"});
     await page.getByTestId("consent-form-publish-button").click();
 
-    const checkbox = page.getByTestId("consent-form-publish-notify-checkbox");
+    const checkbox = page.getByTestId("consent-form-publish-notify-checkbox-clickable");
     await checkbox.waitFor({state: "visible"});
     await checkbox.click();
     await expect(checkbox).toHaveAttribute("aria-checked", "true");
+    await saveScreenshot(
+      page.getByTestId("consent-form-publish-modal"),
+      "admin-publish-notify-checked"
+    );
     await page.getByTestId("consent-form-publish-modal-primary").click();
 
     await expect(
@@ -102,7 +107,7 @@ test.describe("Admin publish with notify", () => {
     await page.getByTestId("consent-form-publish-button").waitFor({state: "visible"});
     await page.getByTestId("consent-form-publish-button").click();
 
-    const checkbox = page.getByTestId("consent-form-publish-notify-checkbox");
+    const checkbox = page.getByTestId("consent-form-publish-notify-checkbox-clickable");
     await checkbox.waitFor({state: "visible"});
     await checkbox.focus();
     await page.keyboard.press("Space");

@@ -23,6 +23,20 @@ Upgrade notes for consumer action live in [`mcp-server/src/docs/upgrades/`](mcp-
 
 Unreleased changes live in [`changelog/unreleased/`](changelog/unreleased/). Add one Markdown file per feature (see that directory's README) instead of editing this section.
 
+## [58.4.2] - 2026-12-10
+
+Upgrade note: [`mcp-server/src/docs/upgrades/58.4.2.md`](mcp-server/src/docs/upgrades/58.4.2.md).
+
+### Changed
+
+- Admin AI observability: the prompt hub's **Traces** tab lists traces from every prompt version. It was filtered to the latest version, so it showed zero traces whenever production still ran an older version.
+- Trace detail and review item accordions start open and remember which sections you closed, per device, for the next trace or review item. Sensitive trace I/O still starts collapsed.
+- Trace Input, Output, Model parameters and Metadata show JSON objects and arrays as bold `key:` fields with nested values indented, and fall back to pretty-printed JSON for plain text or very deep or large values.
+
+### Fixed
+
+- `ConsentFormEditor` and `ConsentResponseViewer` (`@terreno/admin-frontend`) take an optional `backHref` for the header back arrow. Hosts that list consent records somewhere other than `{routeBase}/consent-forms` and `{routeBase}/consent-responses` (for example under a generic `[modelName]` admin route) pass their list route, so the arrow no longer opens a route the host doesn't have. The default is unchanged.
+
 ## [58.4.1] - 2026-12-09
 
 Upgrade note: [`mcp-server/src/docs/upgrades/58.4.1.md`](mcp-server/src/docs/upgrades/58.4.1.md).

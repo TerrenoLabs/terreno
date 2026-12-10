@@ -11,6 +11,7 @@ import {addMcpRoutes} from "./routes/mcp";
 import {addProjectRoutes} from "./routes/projects";
 import {addSkillRoutes} from "./routes/skills";
 import type {AIService} from "./service/aiService";
+import {seedBuiltInSkills} from "./service/builtInSkills";
 import type {FileStorageService} from "./service/fileStorage";
 import type {MCPService} from "./service/mcpService";
 import type {
@@ -33,6 +34,11 @@ export interface AiAppOptions {
    * the headless `pendingAsks` and `turn` actions to `/gpt/histories`.
    */
   asks?: boolean | AsksOptions;
+  /**
+   * Skill folders (each a `SKILL.md` with a frontmatter `version`, plus reference files) seeded as
+   * global built-in skills on register. Seeding runs in the background; failures are logged.
+   */
+  builtInSkills?: string[];
   /** Factory function to create a LanguageModel from a per-request API key (sent via x-ai-api-key header). */
   createModelFn?: (apiKey: string, modelId?: string) => LanguageModel;
   /** Factory function to create a LanguageModel on the server side without a per-request key (e.g. Vertex AI with ADC). Returns undefined if no provider is configured. */
@@ -124,6 +130,7 @@ export class AiApp implements TerrenoPlugin {
       aiService,
       artifacts,
       asks,
+      builtInSkills,
       createModelFn,
       createServerModelFn,
       defaultSystemPrompt,
@@ -173,6 +180,20 @@ export class AiApp implements TerrenoPlugin {
         fileStorageService: hasFileRoutes ? fileStorageService : undefined,
         openApiOptions,
       });
+    }
+
+    if (builtInSkills?.length) {
+      // register is synchronous, so seeding runs in the background and never crashes the app.
+      seedBuiltInSkills({
+        dirs: builtInSkills,
+        fileStorageService: hasFileRoutes ? fileStorageService : undefined,
+      })
+        .then((result) => {
+          logger.info("Built-in skills seeded", result);
+        })
+        .catch((error: unknown) => {
+          logger.error(`Failed to seed built-in skills: ${String(error)}`);
+        });
     }
 
     if (fileStorageService && gcsBucket) {

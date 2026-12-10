@@ -2,7 +2,6 @@ import {
   APIError,
   isAuditRecorderInstalled,
   type JSONValue,
-  logger,
   modelRouter,
   type PermissionMethod,
   Permissions,
@@ -14,13 +13,10 @@ import mongoose from "mongoose";
 import multer from "multer";
 
 import {GptSkill, setSkillFileStorage} from "../models/gptSkill";
-import {
-  type OwnedObjectStorage,
-  type OwnedObjectStorageSource,
-  resolveOwnedObjectStorage,
-} from "../service/fileStorage";
+import {type OwnedObjectStorageSource, resolveOwnedObjectStorage} from "../service/fileStorage";
+import {deleteStoredSkillFiles, storeSkillFiles} from "../service/skillFiles";
 import {parseSkillPackage} from "../service/skillPackage";
-import type {GptSkillDocument, GptSkillFile} from "../types/skills";
+import type {GptSkillDocument} from "../types/skills";
 
 interface SkillRouteOptions {
   /** Storage for skill package files; pass a getter when GCS can be configured at runtime. */
@@ -119,19 +115,6 @@ const readUpload = (req: express.Request, res: express.Response): Promise<Expres
     });
   });
 
-const deleteStoredFiles = async (
-  storage: OwnedObjectStorage,
-  files: GptSkillFile[]
-): Promise<void> => {
-  for (const file of files) {
-    try {
-      await storage.delete(file.gcsKey);
-    } catch (error) {
-      logger.warn(`Failed to delete skill file ${file.gcsKey}: ${String(error)}`);
-    }
-  }
-};
-
 /** Creates a skill from a `SKILL.md` or `.zip` upload; nothing is kept when any step fails. */
 const uploadSkill = async ({
   fileStorageService,
@@ -166,40 +149,22 @@ const uploadSkill = async ({
   // Name clashes and field errors fail here, before anything reaches storage.
   await skill.validate();
 
-  const stored: GptSkillFile[] = [];
+  const stored = storage
+    ? await storeSkillFiles({
+        files: parsed.files,
+        skillId: skill._id,
+        storage,
+        userId: user?._id,
+      }).catch((error: unknown) => {
+        throw new APIError({cause: error, status: 500, title: "Could not store the skill's files"});
+      })
+    : [];
   try {
-    for (const file of parsed.files) {
-      if (!storage) {
-        break;
-      }
-      // No FileAttachment: the skill owns these objects, so /files can't delete them.
-      const result = await storage
-        .storeObject({
-          buffer: Buffer.from(file.data),
-          filename: file.filename,
-          keyPrefix: `skills/${skill._id}`,
-          mimeType: file.mimeType,
-          userId: user?._id as mongoose.Types.ObjectId,
-        })
-        .catch((error: unknown) => {
-          throw new APIError({
-            cause: error,
-            status: 500,
-            title: "Could not store the skill's files",
-          });
-        });
-      stored.push({
-        filename: file.filename,
-        gcsKey: result.gcsKey,
-        mimeType: file.mimeType,
-        size: file.data.length,
-      });
-    }
     skill.files = stored;
     await skill.save();
   } catch (error) {
     if (storage) {
-      await deleteStoredFiles(storage, stored);
+      await deleteStoredSkillFiles(storage, stored);
     }
     throw error;
   }

@@ -13,6 +13,14 @@ export interface UploadFileParams {
   userId: import("mongoose").Types.ObjectId;
 }
 
+/** `storeObject` params: `userId` is optional so system writes (built-in skills) need no owner. */
+export interface StoreObjectParams extends Omit<UploadFileParams, "userId"> {
+  /** Exact storage key; overrides `keyPrefix`. */
+  gcsKey?: string;
+  /** Owner recorded in the key and object metadata; omitted for system-owned objects. */
+  userId?: import("mongoose").Types.ObjectId;
+}
+
 export interface StoreObjectResult {
   gcsKey: string;
 }
@@ -54,7 +62,8 @@ export class FileStorageService {
   }
 
   /**
-   * Saves bytes under `<keyPrefix>/<userId>/<timestamp>-<filename>` without a `FileAttachment`.
+   * Saves bytes under `<keyPrefix>/<userId>/<timestamp>-<filename>` (or
+   * `<keyPrefix>/<timestamp>-<filename>` without a `userId`) without a `FileAttachment`.
    * Use it for objects whose lifetime another record controls (skill files). Pass `gcsKey` to
    * store under an exact key instead (artifact versions use `artifacts/<id>/v<n>.<ext>`).
    */
@@ -65,14 +74,14 @@ export class FileStorageService {
     keyPrefix = "uploads",
     mimeType,
     userId,
-  }: UploadFileParams & {gcsKey?: string}): Promise<StoreObjectResult> {
+  }: StoreObjectParams): Promise<StoreObjectResult> {
     const timestamp = DateTime.now().toMillis();
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const gcsKey =
-      exactKey ?? `${keyPrefix}/${userId.toString()}/${timestamp}-${sanitizedFilename}`;
+    const ownerSegment = userId ? `${userId.toString()}/` : "";
+    const gcsKey = exactKey ?? `${keyPrefix}/${ownerSegment}${timestamp}-${sanitizedFilename}`;
     await this.bucket.file(gcsKey).save(buffer, {
       contentType: mimeType,
-      metadata: {userId: userId.toString()},
+      ...(userId ? {metadata: {userId: userId.toString()}} : {}),
     });
     return {gcsKey};
   }

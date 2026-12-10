@@ -118,6 +118,8 @@ export type {RegisteredDataset} from "./service/aiDatasets";
 export {configureAiDatasets, registerAiDataset} from "./service/aiDatasets";
 export {AIService, createTraceId, TemperaturePresets} from "./service/aiService";
 export {createAskTools} from "./service/asks";
+export type {SeedBuiltInSkillsOptions, SeedBuiltInSkillsResult} from "./service/builtInSkills";
+export {seedBuiltInSkills} from "./service/builtInSkills";
 export {runBufferedChatTurn} from "./service/chatTurn";
 export {FileStorageService} from "./service/fileStorage";
 export type {ListGeminiApiModelsOptions} from "./service/gemini";
@@ -146,7 +148,7 @@ export {
 } from "./service/prompts";
 export {scaleStepperHostAction} from "./service/scaleStepper";
 export type {SkillPackage, SkillPackageFile} from "./service/skillPackage";
-export {parseSkillPackage} from "./service/skillPackage";
+export {parseSkillDirectory, parseSkillPackage} from "./service/skillPackage";
 export type {
   ParseSvgTemplateResult,
   RenderSvgTemplateOptions,
@@ -195,4 +197,5 @@ export type {
   GptSkillFile,
   GptSkillModel,
   GptSkillScope,
+  GptSkillSource,
 } from "./types/skills";

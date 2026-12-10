@@ -98,7 +98,7 @@ src/
 - **Models:** `AIRequest`, `AIDataset`, `GptHistory`, `FileAttachment`, `GptSkill` (plus `setSkillFileStorage`), `Project` (lazy; prefer `getProjectModel()`)
 - **Routes:** `addGptRoutes`, `addGptHistoryRoutes`, `addAiRequestsExplorerRoutes`, `addFileRoutes`, `addProjectRoutes`, `addMcpRoutes`, `addSkillRoutes`
 - **Configuration:** `aiConfigurationSchema`, `configurationPromptGetter` ([Default system prompt](#default-system-prompt))
-- **Skills and images:** `parseSkillPackage`, `createGenerateImageTool`, `GENERATE_IMAGE_TOOL_NAME`, types `SkillPackage`, `SkillPackageFile`, `GptSkillDocument`, `GptSkillFile`, `GptSkillModel`, `GptSkillScope`, `ImageGenerationOptions`, `ImageStylePrompt`, `DefaultSystemPrompt` ([Skills in chat](#skills-in-chat), [Image generation](#image-generation))
+- **Skills and images:** `parseSkillPackage`, `parseSkillDirectory`, `seedBuiltInSkills`, `createGenerateImageTool`, `GENERATE_IMAGE_TOOL_NAME`, types `SkillPackage`, `SkillPackageFile`, `GptSkillDocument`, `GptSkillFile`, `GptSkillModel`, `GptSkillScope`, `GptSkillSource`, `ImageGenerationOptions`, `ImageStylePrompt`, `DefaultSystemPrompt` ([Skills in chat](#skills-in-chat), [Image generation](#image-generation))
 - **Structured output:** `parseAiJson`, `normalizeLlmJsonTextForStructuredOutput`, re-exported `Output`, `jsonSchema`, `JSONValue`, `FlexibleSchema` from `ai`
 - **Gemini / Vertex:** `listGeminiApiModels`, `normalizeGeminiModelId`, `GEMINI_API_BASE_URL`, `createVertexProvider`, `listEnabledVertexModels`, `verifyVertexModelsEnabled`, `assertVertexModelsEnabled`, `isVertexModelAllowed`, `normalizeVertexModelId`, `DEFAULT_VERTEX_LOCATION`
 - **Prompts:** `COMPACT_SURFACE_SYSTEM_PROMPT`, `CONTENT_SUMMARY_PROMPT`, `DEFAULT_GPT_MEMORY`, `JSON_VALUE_SYSTEM_PROMPT`, `REMIX_PROMPT`, `TERRENO_ASKS_SYSTEM_PROMPT`, `TITLE_GENERATION_PROMPT`, `TRANSLATION_PROMPT`
@@ -276,6 +276,8 @@ A skill in Anthropic's `SKILL.md` shape: a name, a one-line description, markdow
 | `scope` | `"user"` \| `"global"` | Required. `user` skills are visible to their owner; `global` skills to every user |
 | `userId` | ObjectId? | Owner of a `user` skill (required then); unset on a `global` skill |
 | `enabled` | boolean | Default `true`. A disabled skill is left out of the catalog, `load_skill`, and `/name` |
+| `source` | `"builtIn"` \| `"admin"` \| `"user"` | Who made the skill. Defaults by scope (`global` → `admin`, `user` → `user`), also when reading rows saved before the field existed, so no backfill is needed. Only the [built-in seeder](#built-in-skills) writes `builtIn` |
+| `builtInVersion` | string? | Frontmatter `version` of the built-in skill last seeded; unset for other skills |
 
 **Plugins:** `createdUpdatedPlugin`, `isDeletedPlugin`. **Virtual:** `ownerId` aliases `userId`.
 
@@ -613,6 +615,20 @@ Upload rules (`parseSkillPackage({buffer, filename})`, exported):
 - Files are stored with `FileStorageService.storeObject` under `skills/<skillId>/<uploaderId>/`. They get no `FileAttachment`, so `/files` cannot list, read, or delete them: only deleting the skill removes them. The create is atomic: if any upload or the save fails, uploaded keys are deleted and nothing is saved (500 `Could not store the skill's files` for a storage failure).
 - Any other file type, scripts included, is rejected with 400 `Unsupported file type: <name>`. Nothing in a package is ever run.
 
+#### Built-in skills
+
+`AiApp({builtInSkills: [dir, ...]})` seeds skill folders shipped with the app as global skills when the plugin registers. Seeding runs in the background (`register` is synchronous); a failure is logged with `logger.error` and the app keeps running. Files are stored only when `AiApp` has both `fileStorageService` and `gcsBucket`.
+
+Call the seeder yourself with `seedBuiltInSkills({dirs, fileStorageService?})` → `{created, updated, unchanged, skipped}` (skill names in `dirs` order). Each folder holds a `SKILL.md` whose frontmatter has `name`, `description`, and `version`, plus reference files under the same rules as a `.zip` upload (read with the exported `parseSkillDirectory({dir})`).
+
+- Every folder is parsed and checked first. A bad folder (no frontmatter, no `name`, no `version`, a disallowed file, two folders with one name, files without storage) throws an error naming the folder, and nothing is written.
+- No global skill with that name: created with `scope: "global"`, `source: "builtIn"`, `builtInVersion`.
+- A built-in skill with the same `builtInVersion`: unchanged.
+- A built-in skill with another version: description, instructions, and files are replaced (old files deleted from storage). `enabled` is kept, so an admin-disabled skill stays disabled. An admin edit to a built-in skill is allowed and lasts until the next version bump.
+- A global skill with that name that is not built-in (an admin made it): skipped, left unchanged, and a warning is logged.
+- A built-in skill an admin deleted (soft delete) is never recreated, whatever its version: skipped. Deleting is the strongest way to turn a built-in skill off.
+- A built-in skill whose folder is no longer listed is left alone.
+
 `AIAdminApp` (from `@terreno/ai/admin`) contributes `GptSkill` to the admin panel as **AI → Skills** at `/gpt/skills`: `adminFilter` limits it to `scope: "global"`, and `scope`, `userId`, and `files` are hidden, so an admin create saves a global skill and admins never see users' personal skills. With RBAC `accessControl` on `AdminApp`, the model's resource is `adminGptSkill`; declare it (`adminGptSkill: ADMIN_MODEL_ACCESS`) or the model is hidden.
 
 ### addArtifactRoutes(router, options)
@@ -708,6 +724,7 @@ does not stop the model call or its cost.
 Before exposing AI routes to users, do both:
 
 1. Enable HTTP rate limiting on `TerrenoApp`. It is off unless you pass `rateLimit`. AI routes
+| `builtInSkills` | Skill folder paths seeded as global built-in skills on register ([Built-in skills](#built-in-skills)). Runs in the background; failures are logged |
    fall in the `api` bucket, which counts requests, not tokens:
 
    ```typescript
@@ -1031,7 +1048,7 @@ await storage.getSignedUrl(gcsKey);  // 1-hour v4 signed URL
 await storage.delete(gcsKey);        // GCS delete + soft-delete FileAttachment
 ```
 
-The key is `<keyPrefix>/<userId>/<ms>-<name>`. `keyPrefix` defaults to `uploads`. Skill files use `skills/<skillId>` and generated images use `generated`. Every upload creates a `FileAttachment` owned by `userId`.
+The key is `<keyPrefix>/<userId>/<ms>-<name>`. `keyPrefix` defaults to `uploads`. `storeObject` (no `FileAttachment`) takes the same params with `userId` optional: without one the key is `<keyPrefix>/<ms>-<name>` and no owner metadata is set, as for built-in skill files. Skill files use `skills/<skillId>` and generated images use `generated`. Every upload creates a `FileAttachment` owned by `userId`.
 
 ## getMCPTools
 

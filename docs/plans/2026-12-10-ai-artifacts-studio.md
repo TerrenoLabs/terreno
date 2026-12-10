@@ -268,7 +268,7 @@ components, and its criteria are written in T15.
   - Blast radius: `GptHistory.prompts[].content[].type` is an enum (`text`, `image`, `file`) on the synced `gpt/histories` collection, so adding `artifact` reaches shipped syncdb clients. This is additive under `mongoose-schema-safety`. Cases: the history routes return the part (backend); GPTChat renders an unknown part type as nothing, without crashing (an existing-behavior test added in T12); the regenerated `syncDbSdk.ts` (T14) includes the new type.
   - Test skills: terreno-backend-tests, ai-prompt-governance, mongoose-schema-safety
 
-- [ ] **T8** — Built-in skill seeding mechanism
+- [x] **T8** — Built-in skill seeding mechanism
   - Depends on: T1
   - Files: ai/src/service/builtInSkills.ts, ai/src/service/builtInSkills.test.ts, ai/src/aiApp.ts, ai/src/models/gptSkill.ts, ai/src/types/skills.ts
   - Criteria: `AiApp({builtInSkills: [dir...]})` upserts each `SKILL.md` folder as a global `GptSkill` on register. A version bump updates instructions and files. A skill an admin disabled stays disabled. A skill whose folder is removed is left alone.

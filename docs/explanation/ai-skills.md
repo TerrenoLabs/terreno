@@ -75,6 +75,19 @@ personal instructions there.
 These rules live on the model, not the routes, so `/gpt/skills` and the admin panel enforce the
 same ones.
 
+## Built-in skills
+
+An app can ship skills in its own repository: `AiApp({builtInSkills: [dir, ...]})` seeds each
+`SKILL.md` folder as a global skill with `source: "builtIn"`. The folder is the source of truth
+for the content and the database is the source of truth for the switch. A frontmatter `version`
+bump replaces the instructions and files, but an admin's `enabled: false` survives it, and an
+admin edit lasts only until the next bump. The seeder never takes over a name an admin already
+used for a global skill (it skips it and logs a warning), and it never deletes a skill whose
+folder is removed, so dropping a folder cannot silently break conversations that use it.
+Every folder is checked before anything is written, so a typo in one skill fails the whole seed
+instead of leaving a half-updated set. See
+[Built-in skills](../reference/ai.md#built-in-skills).
+
 ## The image tool flow
 
 ```

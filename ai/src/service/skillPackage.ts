@@ -1,3 +1,5 @@
+import {readdir, readFile} from "node:fs/promises";
+import path from "node:path";
 import {APIError} from "@terreno/api";
 import {strFromU8, unzipSync} from "fflate";
 import {parse as parseYaml} from "yaml";
@@ -13,6 +15,8 @@ export interface SkillPackage {
   files: SkillPackageFile[];
   instructions: string;
   name: string;
+  /** Frontmatter `version`, when set; built-in skills use it to decide when to update. */
+  version?: string;
 }
 
 const SKILL_FILENAME = "SKILL.md";
@@ -40,9 +44,7 @@ const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/;
 const frontmatterError = (): APIError =>
   new APIError({status: 400, title: "SKILL.md frontmatter needs name and description"});
 
-const parseSkillMarkdown = (
-  text: string
-): {description: string; instructions: string; name: string} => {
+const parseSkillMarkdown = (text: string): Omit<SkillPackage, "files"> => {
   const match = FRONTMATTER_PATTERN.exec(text.replace(/^﻿/, ""));
   if (!match) {
     throw frontmatterError();
@@ -53,7 +55,11 @@ const parseSkillMarkdown = (
   } catch {
     throw frontmatterError();
   }
-  const {description, name} = (frontmatter ?? {}) as {description?: unknown; name?: unknown};
+  const {description, name, version} = (frontmatter ?? {}) as {
+    description?: unknown;
+    name?: unknown;
+    version?: unknown;
+  };
   if (typeof name !== "string" || !name.trim()) {
     throw frontmatterError();
   }
@@ -67,7 +73,14 @@ const parseSkillMarkdown = (
       title: `SKILL.md instructions may be at most ${SKILL_MAX_INSTRUCTIONS_LENGTH} characters`,
     });
   }
-  return {description: description.trim(), instructions, name: name.trim()};
+  const versionText =
+    typeof version === "string" || typeof version === "number" ? String(version).trim() : "";
+  return {
+    description: description.trim(),
+    instructions,
+    name: name.trim(),
+    ...(versionText ? {version: versionText} : {}),
+  };
 };
 
 // Archive metadata that zip tools add and nobody means to upload.
@@ -118,8 +131,8 @@ const unzipPackage = (buffer: Buffer): Record<string, Uint8Array> => {
   }
 };
 
-const parseZipPackage = (buffer: Buffer): SkillPackage => {
-  const entries = unzipPackage(buffer);
+// Shared by zip uploads and skill folders on disk: entries are keyed by their relative path.
+const parsePackageEntries = (entries: Record<string, Uint8Array>): SkillPackage => {
   const paths = Object.keys(entries);
 
   // SKILL.md may sit at the root or inside one top-level folder; the shallowest one wins.
@@ -158,6 +171,30 @@ const parseZipPackage = (buffer: Buffer): SkillPackage => {
     throw new APIError({status: 400, title: "A skill's files may total at most 10 MB"});
   }
   return {...skill, files};
+};
+
+const parseZipPackage = (buffer: Buffer): SkillPackage => parsePackageEntries(unzipPackage(buffer));
+
+/**
+ * Reads a skill folder on disk (`SKILL.md` plus reference files, nested folders allowed) with the
+ * same rules as an uploaded `.zip` package; throws a 400 `APIError` when invalid.
+ */
+export const parseSkillDirectory = async ({dir}: {dir: string}): Promise<SkillPackage> => {
+  const names = (await readdir(dir, {recursive: true, withFileTypes: true}))
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      path.relative(dir, path.join(entry.parentPath, entry.name)).split(path.sep).join("/")
+    )
+    .filter((name) => !isJunkEntry(name))
+    .sort();
+  if (names.length > MAX_FILES + 1) {
+    throw new APIError({status: 400, title: `A skill can hold at most ${MAX_FILES} files`});
+  }
+  const entries: Record<string, Uint8Array> = {};
+  for (const name of names) {
+    entries[name] = new Uint8Array(await readFile(path.join(dir, name)));
+  }
+  return parsePackageEntries(entries);
 };
 
 /** Reads an uploaded `SKILL.md` or `.zip` skill package; throws a 400 `APIError` when invalid. */

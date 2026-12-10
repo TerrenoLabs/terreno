@@ -1189,7 +1189,7 @@ const done = await harness.waitForTask(turn._id);
 | `signal` | Aborts when the turn is aborted or the run loses its lease. Pass it to cancellable calls. |
 | `output(text)` | Append progress text. Recorded on the TOOL span as `output.streamedOutput`. Live streaming to clients ships with the event stream. |
 | `env` | The `ExecutionEnv` from `Harness.open({env})`, or `undefined`. |
-| `loadMessages()` | The AI SDK `ModelMessage`s that led to this call: the transcript the model request that made it was sent, before `beforeModelRequest` hooks rewrote it. That is the conversation's context up to, not including, the assistant message of the call's own turn that holds its id (an id an earlier turn also used never selects that turn), with each file and tool result loaded through the model-input loaders and each result through its tool's `toModelOutput`, as the request did. Read when called, so an approved or recovered call sees the same transcript. A `needsApproval` predicate gets the same function. |
+| `loadMessages()` | The AI SDK `ModelMessage`s that led to this call: the transcript the model request that made it was sent, before `beforeModelRequest` hooks rewrote it. That is the conversation's context up to, not including, the assistant message of the call's own turn that holds its id (an id an earlier turn also used never selects that turn; an approved call, which runs in the answer's turn, gets the transcript of the turn whose request made it), with each file and tool result loaded through the model-input loaders and each result through its tool's `toModelOutput`, as the request did. Read when called, so an approved or recovered call sees the same transcript. A `needsApproval` predicate gets the same function. |
 
 ### Client-side tools
 
@@ -1524,7 +1524,8 @@ replaced with `[redacted api key]`. Every error a turn or a tool call task throw
 passes one choke point that redacts the turn's key (a tool call uses its owning turn's): a
 resolver, a conversation tool source, a tool's `execute`, a hook, a wrap or a model-input loader
 that echoes it never reaches the task outcome, its span, its event, the runner's log line or a
-stream. `/gpt`'s `createConversationTools` factory also has every key its `apiKeyOf` handed out
+stream. A compaction's summarize phase redacts the key it summarizes with the same way, so a
+loader or an agent's own `summarize` that echoes it is covered too. `/gpt`'s `createConversationTools` factory also has every key its `apiKeyOf` handed out
 redacted from what it throws. The `/gpt` routes do the same on every other error path of
 a keyed request, on both engines: a `createModelFn` that throws, a failing title or block-repair
 call (its log line and `AIRequest.error`), a `generate_image` call whose model factory throws,

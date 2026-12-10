@@ -643,6 +643,31 @@ describe("terreno.conversation.compact", () => {
     expect(summarizer.calls).toHaveLength(1);
   });
 
+  it("keeps the caller's key out of an error the backend summarizer throws", async () => {
+    const agent = defineAgent({
+      context: {
+        summarize: async () => {
+          throw new Error("Summarizer rejected caller-key");
+        },
+      },
+      instructions: "Answer the clinician.",
+      model: PRIMARY,
+      name: "test.compaction.backendLeaksKey",
+      tools: [],
+    });
+    const {conversation, harness} = await setup({agent});
+    harness.addApiKeySource(() => "caller-key");
+    await seedMessages({conversationId: conversation.id, count: 10});
+    await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
+
+    const task = await conversation.compact({});
+    const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+
+    expect(done.status).toBe("failed");
+    expect(done.outcome?.error).toContain("Summarizer rejected");
+    expect(JSON.stringify(await TaskModel.find({}).lean())).not.toContain("caller-key");
+  });
+
   it("is idempotent on requestId, even after the task finished", async () => {
     const {conversation, harness} = await setup();
     await seedMessages({conversationId: conversation.id, count: 10});

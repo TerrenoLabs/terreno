@@ -1,6 +1,7 @@
 import {generateText} from "ai";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
+import {redactCredential} from "../service/keyedModel";
 import type {
   AnyHarnessToolDefinition,
   HarnessAgentDefinition,
@@ -39,6 +40,7 @@ import {
 } from "./modelCall";
 import {isSensitiveModelCall} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
+import {isHarnessSuspendSignal} from "./suspend";
 import {modelOutputText, storedModelOutputOf, toolModelOutputOf} from "./toolModelOutput";
 import {inTransaction} from "./transaction";
 import {turnSubmittedRequestIdOf} from "./turnRequests";
@@ -401,9 +403,10 @@ export const createCompactionTask = (
       );
     };
 
-  const summarize = async (
+  const summarizeWithKey = async (
     task: HarnessTaskView<CompactionInput, CompactionState>,
-    rt: HarnessTaskRuntime<CompactionState, CompactionResult>
+    rt: HarnessTaskRuntime<CompactionState, CompactionResult>,
+    held: {apiKey?: string}
   ): Promise<void> => {
     const {conversationId, instructions} = task.input;
     const conversation = await models.conversation.findExactlyOne({_id: conversationId});
@@ -511,6 +514,7 @@ export const createCompactionTask = (
           )
           .find(Boolean)
       : undefined;
+    held.apiKey = apiKey;
     if (conversation.requiresApiKey && !apiKey) {
       await fail(HARNESS_API_KEY_MISSING_ERROR);
       return;
@@ -661,6 +665,22 @@ export const createCompactionTask = (
       {phase: "place", state: {coversToSeq: last.seq, summary}},
       spanWrites(spans)
     );
+  };
+
+  /**
+   * The summarize phase, whose thrown error leaves with the caller's key redacted, as a turn's do:
+   * a model-input loader or an agent's own summarizer that read it can echo it.
+   */
+  const summarize = async (
+    task: HarnessTaskView<CompactionInput, CompactionState>,
+    rt: HarnessTaskRuntime<CompactionState, CompactionResult>
+  ): Promise<void> => {
+    const held: {apiKey?: string} = {};
+    try {
+      await summarizeWithKey(task, rt, held);
+    } catch (error: unknown) {
+      throw isHarnessSuspendSignal(error) ? error : redactCredential(error, held.apiKey);
+    }
   };
 
   const place = async (

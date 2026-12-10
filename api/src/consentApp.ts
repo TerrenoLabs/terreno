@@ -16,6 +16,7 @@ import type {AuditEventOperation, AuditEventVerb} from "./audit/auditEventModel"
 import {isAuditRecorderInstalled, recordAuditEvent} from "./audit/record";
 import type {User} from "./auth";
 import {authenticateMiddleware} from "./auth";
+import {type ConsentPreviousVersion, findPreviousVersions} from "./consentPreviousVersion";
 import {
   getConsentStatuses,
   loadConsentTargetUser,
@@ -66,6 +67,34 @@ const consentDocumentOpenApiSchema = (model: mongoose.Model<unknown>): OpenApiSc
   };
 };
 
+/** OpenAPI shape of `previousVersion`, the user's last answer to an earlier version of a form. */
+const previousVersionOpenApiSchema: OpenApiSchemaProperty = {
+  description:
+    "The user's latest own answer to an earlier version of this form. Absent for first-time " +
+    "users and when the app sets showChanges: false.",
+  properties: {
+    agreed: {description: "Whether the user agreed to that version", type: "boolean"},
+    checkboxes: {
+      description: "Checkboxes of that version",
+      items: {
+        properties: {label: {type: "string"}, required: {type: "boolean"}},
+        type: "object",
+      },
+      type: "array",
+    },
+    content: {
+      additionalProperties: {type: "string"},
+      description:
+        "Locale to Markdown of that version; the user's snapshot replaces the served locale",
+      type: "object",
+    },
+    defaultLocale: {description: "Default locale of that version", type: "string"},
+    respondedAt: {description: "When the user answered, ISO date", type: "string"},
+    version: {description: "Version the user last answered", type: "number"},
+  },
+  type: "object",
+};
+
 /** Documentation only: request validation stays off so the handlers behave as before. */
 const buildConsentOpenApi = (
   openApi: OpenApiMiddleware | undefined
@@ -77,6 +106,13 @@ const buildConsentOpenApi = (
   const consentForm = consentDocumentOpenApiSchema(
     ConsentForm as unknown as mongoose.Model<unknown>
   );
+  const pendingConsentForm: OpenApiSchemaProperty = {
+    ...consentForm,
+    properties: {
+      ...(consentForm.properties as Record<string, OpenApiSchemaProperty>),
+      previousVersion: previousVersionOpenApiSchema,
+    },
+  };
   const consentResponse = consentDocumentOpenApiSchema(
     ConsentResponse as unknown as mongoose.Model<unknown>
   );
@@ -84,7 +120,7 @@ const buildConsentOpenApi = (
     pending: createOpenApiBuilder({openApi})
       .withTags(["consents"])
       .withSummary("List active consent forms the current user still has to answer")
-      .withResponse(200, {data: {items: consentForm, type: "array"}}, {required: ["data"]})
+      .withResponse(200, {data: {items: pendingConsentForm, type: "array"}}, {required: ["data"]})
       .withValidation({enabled: false})
       .build(),
     respond: createOpenApiBuilder({openApi})
@@ -249,6 +285,11 @@ export interface ConsentAppOptions {
     }) => Promise<string>;
   };
   resolveConsentForms?: ResolveConsentForms;
+  /**
+   * Whether `GET /consents/pending` carries `previousVersion` (the user's last answer to an
+   * earlier version of the same form) so clients can show what changed. Defaults to true.
+   */
+  showChanges?: boolean;
   supportedLocales?: string[];
 }
 
@@ -427,7 +468,13 @@ export class ConsentApp implements TerrenoPlugin {
   }
 
   register(app: Application, openApi?: unknown): void {
-    const {accessControl, auditTrail, resolveConsentForms, aiConfig} = this.options;
+    const {
+      accessControl,
+      auditTrail,
+      resolveConsentForms,
+      aiConfig,
+      showChanges = true,
+    } = this.options;
     const consentOpenApi = buildConsentOpenApi(openApi as OpenApiMiddleware | undefined);
 
     if (!accessControl) {
@@ -803,13 +850,20 @@ export class ConsentApp implements TerrenoPlugin {
         })
           .sort({agreedAt: -1})
           .populate(provisionalSignerPopulate);
+        const previousVersions = showChanges
+          ? await findPreviousVersions({forms: pendingForms, userId: user.id})
+          : new Map<string, ConsentPreviousVersion>();
         const pendingData = pendingForms.map((form) => {
           const latest = provisionalResponses.find(
             (response) =>
               response.consentFormId.toString() === form._id.toString() &&
               response.formVersionSnapshot === form.version
           );
-          const formJson = form.toJSON();
+          const previousVersion = previousVersions.get(form._id.toString());
+          const formJson = {
+            ...form.toJSON(),
+            ...(previousVersion ? {previousVersion} : {}),
+          };
           if (!latest) {
             return formJson;
           }

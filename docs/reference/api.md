@@ -2494,6 +2494,7 @@ new TerrenoApp({userModel: User})
 | Option | Default | Description |
 | --- | --- | --- |
 | `accessControl` | — | RBAC access control. When set, roles granting `consentResponse:signOnBehalf` may sign provisionally for other users. When unset, only `user.admin` may, and register logs a warning |
+| `showChanges` | `true` | Add `previousVersion` (`{version, agreed, respondedAt, defaultLocale, content, checkboxes}`, from the user's latest own answer to an earlier version of the same slug) to `GET /consents/pending` items. `false` leaves the key out |
 | `auditTrail` | `false` | Store IP address, user agent, and content snapshots on responses, and mount `GET /consents/audit/:userId` |
 | `resolveConsentForms` | — | `(user, forms) => forms` narrows the active forms that apply to a user |
 | `supportedLocales` | — | Accepted for app configuration; `ConsentApp` does not read it |
@@ -2509,7 +2510,7 @@ new TerrenoApp({userModel: User})
 | `POST /consent-responses/provisional` | sign-on-behalf | Record a provisional signature for another user |
 | `GET /consent-responses/status?userId=` | sign-on-behalf | Consent status of each form that applies to a user |
 | `POST /consent-responses/:id/void` | sign-on-behalf | Void a provisional signature made in error |
-| `GET /consents/pending` | user | Active forms the user has not answered themselves at the current version |
+| `GET /consents/pending` | user | Active forms the user has not answered themselves at the current version. Each item may carry `previousVersion` (see `showChanges`) |
 | `POST /consents/respond` | user | `{consentFormId, agreed, locale, checkboxValues?, signature?}` |
 | `GET /consents/my` | user | The user's own responses with form data |
 | `GET /consents/audit/:userId` | admin | Full audit history (only with `auditTrail`) |

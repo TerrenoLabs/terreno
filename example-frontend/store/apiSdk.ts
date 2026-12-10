@@ -5246,6 +5246,17 @@ export type GetConsentsPendingRes = {
   order: number;
   required?: boolean;
   requireScrollToBottom?: boolean;
+  previousVersion?: {
+    agreed?: boolean;
+    checkboxes?: {
+      label?: string;
+      required?: boolean;
+    }[];
+    content?: Record<string, string>;
+    defaultLocale?: string;
+    respondedAt?: string;
+    version?: number;
+  };
   slug: string;
   title: string;
   type: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";

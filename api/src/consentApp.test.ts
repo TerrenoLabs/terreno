@@ -466,6 +466,214 @@ describe("ConsentApp", () => {
     });
   });
 
+  describe("GET /consents/pending previousVersion", () => {
+    interface PreviousVersion {
+      agreed: boolean;
+      checkboxes: Array<{label: string; required: boolean}>;
+      content: Record<string, string>;
+      defaultLocale: string;
+      respondedAt: string;
+      version: number;
+    }
+
+    const makeForm = async (
+      version: number,
+      options: {active?: boolean; content?: Record<string, string>; slug?: string} = {}
+    ): Promise<ConsentFormDocument> =>
+      ConsentForm.create({
+        active: options.active ?? false,
+        content: new Map(Object.entries(options.content ?? {en: `v${version}`})),
+        defaultLocale: "en",
+        order: 1,
+        slug: options.slug ?? "terms",
+        title: "Terms",
+        type: "terms",
+        version,
+      });
+
+    const respond = async (
+      form: ConsentFormDocument,
+      options: {
+        agreed?: boolean;
+        agreedAt?: Date;
+        contentSnapshot?: string;
+        locale?: string;
+        provisional?: boolean;
+      } = {}
+    ): Promise<Date> => {
+      const agreedAt = options.agreedAt ?? new Date("2026-03-03T12:00:00Z");
+      await ConsentResponse.create({
+        agreed: options.agreed ?? true,
+        agreedAt,
+        consentFormId: form._id,
+        contentSnapshot: options.contentSnapshot,
+        formVersionSnapshot: form.version,
+        locale: options.locale ?? "en",
+        userId: notAdmin._id,
+        ...(options.provisional
+          ? {
+              provisional: true,
+              provisionalNote: "Signed by phone",
+              provisionalSignedBy: admin._id,
+            }
+          : {}),
+      });
+      return agreedAt;
+    };
+
+    const getPrevious = async (
+      agent: TestAgent = userAgent
+    ): Promise<PreviousVersion | undefined> => {
+      const res = await agent.get("/consents/pending").expect(200);
+      expect(res.body.data).toHaveLength(1);
+      return res.body.data[0].previousVersion;
+    };
+
+    it("carries the user's last answer to the earlier version", async () => {
+      const v1 = await makeForm(1, {content: {en: "A"}});
+      await makeForm(2, {active: true, content: {en: "B"}});
+      const agreedAt = await respond(v1);
+
+      const previous = await getPrevious();
+      expect(previous).toMatchObject({
+        agreed: true,
+        checkboxes: [],
+        content: {en: "A"},
+        defaultLocale: "en",
+        version: 1,
+      });
+      expect(previous?.respondedAt).toBe(agreedAt.toISOString());
+    });
+
+    it("uses the version the user last answered when versions were skipped", async () => {
+      const v1 = await makeForm(1);
+      await makeForm(2);
+      await makeForm(3, {active: true});
+      await respond(v1);
+
+      expect((await getPrevious())?.version).toBe(1);
+    });
+
+    it("uses the latest answer even when it was a decline", async () => {
+      const v1 = await makeForm(1);
+      const v2 = await makeForm(2);
+      await makeForm(3, {active: true});
+      await respond(v1, {agreedAt: new Date("2026-01-01T00:00:00Z")});
+      await respond(v2, {agreed: false, agreedAt: new Date("2026-02-01T00:00:00Z")});
+
+      const previous = await getPrevious();
+      expect(previous?.version).toBe(2);
+      expect(previous?.agreed).toBe(false);
+    });
+
+    it("picks the highest agreedAt even when it was an answer to an older version", async () => {
+      const v1 = await makeForm(1);
+      const v2 = await makeForm(2);
+      await makeForm(3, {active: true});
+      await respond(v2, {agreedAt: new Date("2026-01-01T00:00:00Z")});
+      await respond(v1, {agreedAt: new Date("2026-01-02T00:00:00Z")});
+
+      expect((await getPrevious())?.version).toBe(1);
+    });
+
+    it("keys the snapshot under the served locale, never the device locale", async () => {
+      const v1 = await makeForm(1, {content: {en: "A"}});
+      await makeForm(2, {active: true, content: {en: "B"}});
+      await respond(v1, {contentSnapshot: "A-seen", locale: "en-US"});
+
+      expect((await getPrevious())?.content).toEqual({en: "A-seen"});
+    });
+
+    it("replaces only the served locale's text with the snapshot", async () => {
+      const v1 = await makeForm(1, {content: {en: "A", es: "A-es"}});
+      await makeForm(2, {active: true, content: {en: "B", es: "B-es"}});
+      await respond(v1, {contentSnapshot: "A-seen", locale: "es"});
+
+      expect((await getPrevious())?.content).toEqual({en: "A", es: "A-seen"});
+    });
+
+    it("ignores provisional signatures", async () => {
+      const v1 = await makeForm(1);
+      await makeForm(2, {active: true});
+      await respond(v1, {provisional: true});
+
+      expect(await getPrevious()).toBeUndefined();
+    });
+
+    it("omits previousVersion for a first-time user", async () => {
+      await makeForm(1, {active: true});
+
+      const res = await userAgent.get("/consents/pending").expect(200);
+      expect(res.body.data).toHaveLength(1);
+      expect("previousVersion" in res.body.data[0]).toBe(false);
+    });
+
+    it("still includes an earlier version that was soft-deleted", async () => {
+      const v1 = await makeForm(1, {content: {en: "A"}});
+      await makeForm(2, {active: true});
+      await respond(v1);
+      await ConsentForm.collection.updateOne({_id: v1._id}, {$set: {deleted: true}});
+
+      const previous = await getPrevious();
+      expect(previous?.version).toBe(1);
+      expect(previous?.content).toEqual({en: "A"});
+    });
+
+    it("omits previousVersion when the earlier form document is gone", async () => {
+      const v1 = await makeForm(1);
+      await makeForm(2, {active: true});
+      await respond(v1);
+      await ConsentForm.collection.deleteOne({_id: v1._id});
+
+      expect(await getPrevious()).toBeUndefined();
+    });
+
+    it("ignores answers to other slugs", async () => {
+      const other = await makeForm(1, {slug: "privacy"});
+      await makeForm(1, {active: true, slug: "terms"});
+      await respond(other);
+
+      expect(await getPrevious()).toBeUndefined();
+    });
+
+    it("leaves the key out of every item when showChanges is false", async () => {
+      const v1 = await makeForm(1);
+      await makeForm(2, {active: true});
+      await respond(v1);
+      const offAgent = await authAsUser(buildApp({showChanges: false}), "notAdmin");
+
+      const res = await offAgent.get("/consents/pending").expect(200);
+      expect(res.body.data).toHaveLength(1);
+      expect("previousVersion" in res.body.data[0]).toBe(false);
+    });
+
+    it("rejects an unauthenticated request", async () => {
+      await supertest(buildApp()).get("/consents/pending").expect(401);
+    });
+
+    it("documents previousVersion in the OpenAPI response", async () => {
+      const app = buildApp();
+      const docRes = await supertest(app).get("/openapi.json").expect(200);
+      const v1 = await makeForm(1);
+      await makeForm(2, {active: true});
+      await respond(v1);
+      const agent = await authAsUser(app, "notAdmin");
+
+      const res = await agent.get("/consents/pending").expect(200);
+      expect(res.body.data[0].previousVersion.version).toBe(1);
+      expectDocumentedResponse({
+        method: "get",
+        path: "/consents/pending",
+        response: res,
+        spec: docRes.body,
+      });
+      const items =
+        docRes.body.paths["/consents/pending"].get.responses["200"].content["application/json"]
+          .schema.properties.data.items;
+      expect(Object.keys(items.properties)).toContain("previousVersion");
+    });
+  });
+
   describe("POST /consents/respond", () => {
     let form: ConsentFormDocument;
 

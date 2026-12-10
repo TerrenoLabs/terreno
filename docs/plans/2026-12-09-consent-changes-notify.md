@@ -185,7 +185,7 @@ Snapshot: docs/specs/consent-changes-notify/design/
 
 ## Tasks
 
-- [ ] **T1** — Add previousVersion to pending consents behind showChanges
+- [x] **T1** — Add previousVersion to pending consents behind showChanges
   - Depends on: none
   - Files: api/src/consentPreviousVersion.ts, api/src/consentApp.ts, api/src/consentApp.test.ts, example-frontend/store/apiSdk.ts, docs/explanation/consent-forms.md, docs/reference/api.md
   - Criteria: pending forms carry `previousVersion` per the contract, with the snapshot keyed under the served locale. `showChanges: false` omits it. The OpenAPI schema documents it and the SDK is regenerated (`cd example-frontend && bun run sdk`). Docs explain the source rules and the flag.

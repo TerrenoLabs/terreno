@@ -34,6 +34,21 @@ list: the user has answered it.
 When a form is republished, every user's earlier answer is for an older version, so the new
 version reappears in their gate.
 
+### Showing what changed
+
+Each pending form carries `previousVersion` when the user has answered an earlier version of
+the same slug: `{version, agreed, respondedAt, defaultLocale, content, checkboxes}`. It comes
+from the user's latest own response (highest `agreedAt`, never a provisional one) whose form
+has the same `slug` and a lower version than the pending form. Skipped versions and declined
+answers count. The old form is loaded even when it is soft-deleted. A response whose form
+document no longer exists is ignored, because a response has no slug of its own.
+
+With `auditTrail`, the response's `contentSnapshot` is the text the user actually saw. It
+replaces the old form's text under the locale it was served in: the response locale when the
+old form has that locale, otherwise the old form's `defaultLocale`. Without a snapshot,
+`content` is the old form's content as stored. Set `showChanges: false` on `ConsentApp` to
+leave `previousVersion` out of every item.
+
 ## Provisional signatures
 
 Some consent is given before the user ever opens the app. A guardian may agree on the phone

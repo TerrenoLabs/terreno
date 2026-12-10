@@ -130,7 +130,7 @@
           "type": "command",
           "command": ".rulesync/hooks/quality-check.sh devin",
           "timeout": 3600,
-          "matcher": "Bash"
+          "matcher": "exec"
         }
       ]
     }

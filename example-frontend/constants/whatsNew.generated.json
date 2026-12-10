@@ -1,6 +1,6 @@
 [
   {
-    "body": "### Changed\n\n- Admin AI observability: sensitive traces no longer start with I/O sections and score comments collapsed. Their sections open like any other trace and follow the saved open/closed state.",
+    "body": "Upgrade note: [`mcp-server/src/docs/upgrades/58.4.3.md`](https://github.com/TerrenoLabs/terreno/blob/master/mcp-server/src/docs/upgrades/58.4.3.md).\n\n### Changed\n\n- Admin AI observability: sensitive traces no longer start with I/O sections and score comments collapsed. Their sections open like any other trace and follow the saved open/closed state.",
     "date": "2026-12-10",
     "version": "58.4.3"
   },

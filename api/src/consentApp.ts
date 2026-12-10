@@ -178,6 +178,17 @@ const provisionalSignBody = z
   })
   .strict();
 
+const publishBody = z
+  .object({
+    notify: z
+      .boolean()
+      .optional()
+      .describe("Send built-in notifications to users who owe this new version. Default false"),
+  })
+  .strict();
+
+type PublishBody = z.infer<typeof publishBody>;
+
 type ProvisionalSignBody = z.infer<typeof provisionalSignBody>;
 
 const voidProvisionalBody = z
@@ -551,10 +562,13 @@ export class ConsentApp implements TerrenoPlugin {
     app.use(
       "/consent-forms",
       modelRouter(ConsentForm, {
+        // Documented in OpenAPI so client SDKs get the publish body.
+        ...(openApi ? {openApi: openApi as OpenApiMiddleware} : {}),
         collectionActions,
         instanceActions: {
           publish: {
-            handler: async ({doc, user}) => {
+            body: publishBody.optional(),
+            handler: async ({body, doc, user}) => {
               requireAdmin(user);
               const form = doc as ConsentFormDocument;
 
@@ -574,6 +588,10 @@ export class ConsentApp implements TerrenoPlugin {
                 title: form.title,
                 type: form.type,
                 version: form.version + 1,
+                versionEvent: {
+                  notify: (body as PublishBody | undefined)?.notify ?? false,
+                  status: "pending" as const,
+                },
               };
 
               const newForm = await ConsentForm.create(newFormData);
@@ -601,6 +619,15 @@ export class ConsentApp implements TerrenoPlugin {
           list: [Permissions.IsAdmin],
           read: [Permissions.IsAdmin],
           update: [Permissions.IsAdmin],
+        },
+        // versionEvent is server-owned: drop any client value, then record a pending event for
+        // an active form so it is announced like a published version.
+        preCreate: async (value) => {
+          const {versionEvent: _ignored, ...rest} = (value ?? {}) as Record<string, unknown>;
+          if (rest.active === true) {
+            return {...rest, versionEvent: {notify: false, status: "pending"}} as never;
+          }
+          return rest as never;
         },
         queryFields: ["slug", "type", "active", "version"],
         sort: "order",

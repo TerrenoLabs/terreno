@@ -285,7 +285,7 @@ Snapshot: docs/specs/consent-changes-notify/design/
   - Blast radius: shared e2e users (uses its own), shard lists
   - Test skills: terreno-frontend-tests
 
-- [ ] **T6** — Record a pending version event on every new consent version
+- [x] **T6** — Record a pending version event on every new consent version
   - Depends on: T1
   - Files: api/src/models/consentForm.ts, api/src/types/consentForm.ts, api/src/consentApp.ts, api/src/syncConsents.ts, api/src/consentApp.test.ts, api/src/syncConsents.test.ts, example-frontend/store/apiSdk.ts
   - Criteria: per the `versionEvent` and publish/sync contracts. The publish body is in OpenAPI and the SDK is regenerated (`cd example-frontend && bun run sdk`). Admin create of an active form sets `versionEvent` with `notify: false`. Existing documents are untouched.

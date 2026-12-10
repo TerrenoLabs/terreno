@@ -2171,3 +2171,162 @@ describe("ConsentApp", () => {
     });
   });
 });
+
+describe("ConsentApp versionEvent", () => {
+  let agents: {admin: TestAgent; user: TestAgent};
+
+  const createV1 = async (slug: string): Promise<ConsentFormDocument> =>
+    ConsentForm.create({
+      active: true,
+      content: new Map([["en", "# Terms v1"]]),
+      order: 1,
+      slug,
+      title: "Terms v1",
+      type: "terms",
+      version: 1,
+    });
+
+  beforeEach(async () => {
+    await setupDb();
+    await Promise.all([ConsentForm.deleteMany({}), ConsentResponse.deleteMany({})]);
+    const app = buildApp();
+    agents = {admin: await authAsUser(app, "admin"), user: await authAsUser(app, "notAdmin")};
+  });
+
+  afterEach(async () => {
+    await Promise.all([ConsentForm.deleteMany({}), ConsentResponse.deleteMany({})]);
+  });
+
+  describe("POST /consent-forms/:id/publish", () => {
+    it("records a pending event with notify false when no body is sent", async () => {
+      const form = await createV1("ve-nobody");
+      const res = await agents.admin.post(`/consent-forms/${form._id}/publish`).expect(200);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.version).toBe(2);
+      expect(created?.versionEvent?.status).toBe("pending");
+      expect(created?.versionEvent?.notify).toBe(false);
+      expect(created?.versionEvent?.claimedAt).toBeUndefined();
+    });
+
+    it("records notify true when the body opts in", async () => {
+      const form = await createV1("ve-notify");
+      const res = await agents.admin
+        .post(`/consent-forms/${form._id}/publish`)
+        .send({notify: true})
+        .expect(200);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBe("pending");
+      expect(created?.versionEvent?.notify).toBe(true);
+    });
+
+    it("rejects a non-boolean notify with 400 and publishes nothing", async () => {
+      const form = await createV1("ve-badnotify");
+      await agents.admin
+        .post(`/consent-forms/${form._id}/publish`)
+        .send({notify: "yes"})
+        .expect(400);
+      expect(await ConsentForm.countDocuments({slug: "ve-badnotify"})).toBe(1);
+    });
+
+    it("rejects unknown body keys with 400", async () => {
+      const form = await createV1("ve-badkey");
+      await agents.admin.post(`/consent-forms/${form._id}/publish`).send({foo: 1}).expect(400);
+      expect(await ConsentForm.countDocuments({slug: "ve-badkey"})).toBe(1);
+    });
+
+    it("rejects non-admins with 403", async () => {
+      const form = await createV1("ve-nonadmin");
+      await agents.user.post(`/consent-forms/${form._id}/publish`).send({notify: true}).expect(403);
+    });
+
+    it("leaves the old version without a versionEvent", async () => {
+      const form = await createV1("ve-old");
+      const res = await agents.admin.post(`/consent-forms/${form._id}/publish`).expect(200);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBe("pending");
+      const old = await ConsentForm.findById(form._id);
+      expect(old?.versionEvent?.status).toBeUndefined();
+    });
+  });
+
+  describe("POST /consent-forms (admin create)", () => {
+    const body = {
+      content: {en: "# Privacy"},
+      order: 2,
+      slug: "ve-create",
+      title: "Privacy",
+      type: "privacy",
+      version: 1,
+    };
+
+    it("records a pending event with notify false for an active form", async () => {
+      const res = await agents.admin
+        .post("/consent-forms")
+        .send({...body, active: true})
+        .expect(201);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBe("pending");
+      expect(created?.versionEvent?.notify).toBe(false);
+    });
+
+    it("records no event for an inactive form", async () => {
+      const inactive = await agents.admin
+        .post("/consent-forms")
+        .send({...body, active: false})
+        .expect(201);
+      const active = await agents.admin
+        .post("/consent-forms")
+        .send({...body, active: true, slug: "ve-create-active"})
+        .expect(201);
+
+      const created = await ConsentForm.findById(inactive.body.data._id);
+      expect(created?.versionEvent?.status).toBeUndefined();
+      const activeDoc = await ConsentForm.findById(active.body.data._id);
+      expect(activeDoc?.versionEvent?.status).toBe("pending");
+    });
+
+    it("strips a client-sent versionEvent", async () => {
+      const res = await agents.admin
+        .post("/consent-forms")
+        .send({
+          ...body,
+          active: false,
+          versionEvent: {notify: true, status: "done"},
+        })
+        .expect(201);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBeUndefined();
+      expect(created?.versionEvent?.notify).toBeUndefined();
+    });
+
+    it("overrides a client-sent versionEvent on an active form with the server's", async () => {
+      const res = await agents.admin
+        .post("/consent-forms")
+        .send({...body, active: true, versionEvent: {notify: true, status: "done"}})
+        .expect(201);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBe("pending");
+      expect(created?.versionEvent?.notify).toBe(false);
+    });
+  });
+
+  describe("GET /consent-forms/:id", () => {
+    it("returns versionEvent to admins", async () => {
+      const form = await createV1("ve-read");
+      const published = await agents.admin
+        .post(`/consent-forms/${form._id}/publish`)
+        .send({notify: true})
+        .expect(200);
+
+      const res = await agents.admin.get(`/consent-forms/${published.body.data._id}`).expect(200);
+      expect(res.body.data.versionEvent.status).toBe("pending");
+      expect(res.body.data.versionEvent.notify).toBe(true);
+    });
+  });
+});

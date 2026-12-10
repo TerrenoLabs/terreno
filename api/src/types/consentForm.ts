@@ -20,11 +20,21 @@ export interface ConsentFormModel
   extends mongoose.Model<ConsentFormDocument, object, ConsentFormMethods>,
     ConsentFormStatics {}
 
+export type ConsentVersionEventStatus = "pending" | "processing" | "done";
+
+export interface ConsentVersionEvent {
+  status?: ConsentVersionEventStatus;
+  notify?: boolean;
+  claimedAt?: Date;
+  completedAt?: Date;
+}
+
 export interface ConsentFormDocument extends mongoose.Document {
   _id: mongoose.Types.ObjectId;
   title: string;
   slug: string;
   version: number;
+  versionEvent?: ConsentVersionEvent;
   order: number;
   type: ConsentFormType;
   content: Map<string, string>;

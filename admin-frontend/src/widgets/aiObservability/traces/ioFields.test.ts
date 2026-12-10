@@ -1,5 +1,5 @@
 import {describe, expect, it} from "bun:test";
-import {toIoFields} from "./ioFields";
+import {ioJsonText, toIoFields} from "./ioFields";
 
 // Mirrors the limits in ioFields.ts.
 const IO_FIELDS_MAX_DEPTH = 6;
@@ -84,5 +84,23 @@ describe("toIoFields", () => {
   it("falls back to JSON for values JSON cannot hold", () => {
     expect(toIoFields({big: BigInt(1)})).toBeUndefined();
     expect(toIoFields({fn: () => undefined})).toBeUndefined();
+  });
+});
+
+describe("ioJsonText", () => {
+  it("pretty-prints a string holding JSON that is too complex for fields", () => {
+    const many = Array.from({length: IO_FIELDS_MAX_NODES}, (_, index) => index);
+    const text = ioJsonText(JSON.stringify(many));
+    expect(text.startsWith("[\n  0,\n  1,")).toBe(true);
+  });
+
+  it("returns plain text as is and nothing for undefined", () => {
+    expect(ioJsonText("Summarize this")).toBe("Summarize this");
+    expect(ioJsonText(undefined)).toBe("");
+    expect(ioJsonText(3)).toBe("3");
+  });
+
+  it("falls back to String for values JSON cannot print", () => {
+    expect(ioJsonText(BigInt(2))).toBe("2");
   });
 });

@@ -123,7 +123,9 @@ const JsonSection: React.FC<{
   return (
     <Accordion
       isCollapsed={sensitive || collapse.isCollapsed(sectionId)}
-      onToggle={collapse.onToggle(sectionId)}
+      // Sensitive sections always start collapsed, so opening one to read it must not change the
+      // saved state the next non-sensitive trace opens with.
+      onToggle={sensitive ? undefined : collapse.onToggle(sectionId)}
       testID={testID}
       title={title}
     >

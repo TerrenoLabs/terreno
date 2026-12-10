@@ -177,6 +177,16 @@ describe("AiTraceDetailView I/O sections", () => {
     expect(next.getByTestId("ai-trace-span-output-value-fields")).toBeTruthy();
   });
 
+  it("does not save toggles made on sensitive I/O for the next trace", () => {
+    const sensitive = renderDetail(withSpan(buildSpan({input: {a: 1}}), true));
+    fireEvent.press(sensitive.getByTestId("ai-trace-span-input.toggle"));
+    fireEvent.press(sensitive.getByTestId("ai-trace-span-input.toggle"));
+    sensitive.unmount();
+
+    const next = renderDetail(withSpan(buildSpan({id: "span-2", input: {b: 2}})));
+    expect(next.getByTestId("ai-trace-span-input-value-fields")).toBeTruthy();
+  });
+
   it("keeps sensitive I/O collapsed even when the user left the section open", () => {
     const view = renderDetail(withSpan(buildSpan({input: {a: 1}}), true));
     expect(view.getByTestId("ai-trace-span-input")).toBeTruthy();

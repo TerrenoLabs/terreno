@@ -1,7 +1,6 @@
 import {Box, Text} from "@terreno/ui";
 import React, {useMemo} from "react";
-import {type IoFieldNode, toIoFields} from "./ioFields";
-import {stringifyIo} from "./traceTypes";
+import {type IoFieldNode, ioJsonText, toIoFields} from "./ioFields";
 
 const emptyLabel = (node: IoFieldNode): string | undefined => {
   if (node.kind === "object" && node.entries.length === 0) {
@@ -66,7 +65,7 @@ export const IoValue: React.FC<{testID?: string; value: unknown}> = ({testID, va
   if (!fields) {
     return (
       <Text size="sm" testID={testID ? `${testID}-json` : undefined}>
-        {stringifyIo(value)}
+        {ioJsonText(value)}
       </Text>
     );
   }

@@ -234,7 +234,6 @@ export {
   AiTraceDetailScreenWidget,
   AiTracesScreenWidget,
 } from "./widgets/aiObservability/shell/AiObservabilityScreenWidgets";
-export {resetSectionCollapseStoreForTests} from "./widgets/aiObservability/shell/sectionCollapseStore";
 export {
   BUILT_IN_FIELD_WIDGETS,
   BUILT_IN_HOME_WIDGETS,

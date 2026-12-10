@@ -95,3 +95,22 @@ export const toIoFields = (value: unknown): IoFieldNode | undefined => {
     throw error;
   }
 };
+
+/**
+ * Pretty-printed JSON for the fallback view. A string holding JSON is parsed first, so stringified
+ * model I/O too deep or large for fields still prints indented instead of as one long line.
+ */
+export const ioJsonText = (value: unknown): string => {
+  const parsed = typeof value === "string" ? parseJsonString(value) : value;
+  if (parsed === undefined) {
+    return "";
+  }
+  if (typeof parsed === "string") {
+    return parsed;
+  }
+  try {
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return String(parsed);
+  }
+};

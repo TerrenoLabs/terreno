@@ -149,8 +149,8 @@ const rowsFor = ({messages, model, traceIds}: ProjectOptions): GptHistoryPrompt[
     const replyText = message.parts.some((part) => part.type === "tool-call") ? "" : text;
     // A block document reaches the history only once the chat finalizer has validated it and
     // sanitized its html: until then its row holds no text, so no sync client reads the draft.
-    const isHeld =
-      message.status !== "error" && replyText !== "" && isBlockDocumentDraft(replyText);
+    // A failed request's draft is never finalized, so its error row keeps no text either.
+    const isHeld = replyText !== "" && isBlockDocumentDraft(replyText);
     if (replyText || files.length > 0) {
       const row: GptHistoryPrompt = {
         ...(files.length > 0 ? {content: files.map(contentPartOf)} : {}),

@@ -22,6 +22,7 @@ import {
   PLAN_ASK_CALL,
   type ScriptedModel,
   textStep,
+  textThenFailureStep,
   toolCallStep,
 } from "../tests/chatHarness";
 import {ensureTestUsers} from "../tests/helpers";
@@ -33,6 +34,7 @@ import {
 } from "../types/harness";
 import {projectGptHistory} from "./gptProjection";
 import {createChatTurnFinalizer} from "./harnessChat";
+import {interruptConversation} from "./harnessChatControl";
 import type {TurnEventPayload} from "./harnessTurnFrames";
 
 setDefaultTimeout(30_000);
@@ -233,6 +235,64 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     } finally {
       await watch.close();
     }
+  });
+
+  it("never writes the draft of a block reply whose request failed to the history", async () => {
+    const DRAFT = 'v: 1\nblocks:\n  - type: html\n    html: "<p>Hi</p><script>steal(2)</script>"\n';
+    const model = createScriptedModel({steps: [textThenFailureStep(DRAFT, "provider dropped")]});
+    const harness = await openHarness({model});
+    registerRoutes({harness, model, uiBlocks: {html: true}});
+    const {conversationId, historyId} = await createChat(harness);
+    const changes: string[] = [];
+    const watch = GptHistory.collection.watch([], {fullDocument: "updateLookup"});
+    watch.on("change", (change) => {
+      changes.push(JSON.stringify(change));
+    });
+    try {
+      const turnTaskId = await submitUnread({conversationId, harness, prompt: "hi"});
+      const task = await harness.waitForTask(turnTaskId);
+      expect(task.status).toBe("failed");
+      const row = await waitFor(async () => {
+        const history = await GptHistory.findById(historyId).lean();
+        return history?.prompts.find((candidate) => candidate.type === "assistant");
+      }, "the failed reply row");
+      await waitFor(
+        async () => (changes.some((change) => change.includes(turnTaskId)) ? true : undefined),
+        "the change stream saw the failed row"
+      );
+
+      expect(row.status).toBe("error");
+      expect(row.text).toBe("");
+      expect(changes.join("\n")).not.toContain("steal(2)");
+    } finally {
+      await watch.close();
+    }
+  });
+
+  it("marks a block reply stopped while it is being repaired as interrupted, never as a blank complete reply", async () => {
+    const repairing = deferred();
+    const hang = deferred();
+    hung.push(hang);
+    const model = createScriptedModel({steps: [textStep("v: 1\nblocks:\n  - type: nope\n")]});
+    model.doGenerate.mockImplementation((async (options: {abortSignal?: AbortSignal}) => {
+      repairing.resolve();
+      await hang.promise;
+      throw new Error(options.abortSignal?.aborted ? "aborted" : "released");
+    }) as never);
+    const harness = await openHarness({model});
+    registerRoutes({harness, model, uiBlocks: {repair: true}});
+    const {conversationId, historyId} = await createChat(harness);
+    const turnTaskId = await submitUnread({conversationId, harness, prompt: "hi"});
+    await repairing.promise;
+
+    await interruptConversation({conversationId, harness, historyId, waitMs: 2000});
+    hang.resolve();
+    await harness.waitForTask(turnTaskId);
+
+    const rows = (await GptHistory.findById(historyId).lean())?.prompts ?? [];
+    const replies = rows.filter((row) => row.type === "assistant" && row.streamId === turnTaskId);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toMatchObject({status: "interrupted", text: ""});
   });
 
   it("projects the pending ask of a turn that ends on an ask with no client attached", async () => {

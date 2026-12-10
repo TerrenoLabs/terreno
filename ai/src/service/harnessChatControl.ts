@@ -268,6 +268,32 @@ export const finalizeInterruptedTurn = async ({
     }
     return;
   }
+  // A block reply is committed with no text until the chat finalizer stores it. Stopped before
+  // that, its row ends Stopped and still empty, so the draft never reaches the history.
+  const heldRowIndex = rows.findLastIndex(
+    (row) =>
+      row.type === "assistant" &&
+      String(row.streamId) === turnTaskId &&
+      row.status === "complete" &&
+      !row.text
+  );
+  if (
+    !recorded &&
+    isStreamedCommitted &&
+    streamed !== "" &&
+    openCalls.length === 0 &&
+    heldRowIndex >= 0
+  ) {
+    await GptHistory.updateOne(
+      {
+        _id: historyId,
+        [`prompts.${heldRowIndex}.streamId`]: turnTaskId,
+        [`prompts.${heldRowIndex}.text`]: "",
+      },
+      {$set: {[`prompts.${heldRowIndex}.status`]: "interrupted"}}
+    );
+    return;
+  }
   if (isStreamedCommitted && !isCommittedCutOff && openCalls.length === 0) {
     return;
   }

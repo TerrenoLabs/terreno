@@ -194,7 +194,7 @@ components, and its criteria are written in T15.
   - Blast radius: `currentVersion` is read by GET and the list (T1/T2 cases cover that)
   - Test skills: terreno-backend-tests
 
-- [ ] **T4** — SVG template engine (pure)
+- [x] **T4** — SVG template engine (pure)
   - Depends on: T17
   - Files: ai/src/service/svgTemplates.ts, ai/src/service/svgTemplates.test.ts
   - Criteria: `parseSvgTemplate(svg)` returns the declared variables or the issues found. `renderSvgTemplate({svg, variables, values})` returns the same SVG for the same input, every time. Validation is the `@terreno/blocks` allow-list (`svgMarkupIssues`), as widened by T17; there is no template-only allowance.

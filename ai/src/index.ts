@@ -147,6 +147,18 @@ export {
 export {scaleStepperHostAction} from "./service/scaleStepper";
 export type {SkillPackage, SkillPackageFile} from "./service/skillPackage";
 export {parseSkillPackage} from "./service/skillPackage";
+export type {
+  ParseSvgTemplateResult,
+  RenderSvgTemplateOptions,
+  SvgTemplateVariable,
+  SvgTemplateVariableKind,
+} from "./service/svgTemplates";
+export {
+  parseSvgTemplate,
+  renderSvgTemplate,
+  SVG_TEMPLATE_VARIABLE_KINDS,
+  TemplateError,
+} from "./service/svgTemplates";
 export {toggleChecklistHostAction} from "./service/toggleChecklist";
 export type {
   CreateVertexProviderOptions,

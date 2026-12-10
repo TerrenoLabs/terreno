@@ -149,6 +149,42 @@ describe("A tool's model output", () => {
     expect(summarized).not.toContain(SECRET);
   });
 
+  /** Runs a lookup, strips the stored `modelOutput` as a row from before it existed, compacts. */
+  const compactPreModelOutputRow = async (isOfferedAtCompaction: boolean): Promise<string> => {
+    let isOffered = true;
+    const {conversation, harness, model, runTurn} = await openWith({
+      isOffered: () => isOffered,
+      lookup: lookupWith(hideSecret),
+      steps: [LOOKUP_STEP, textStep("Your balance is 12.")],
+    });
+    await runTurn("Balance?", "r1");
+    await MessageModel.updateMany(
+      {conversationId: conversation.id, role: "tool"},
+      {$unset: {"parts.$[].modelOutput": 1}}
+    );
+    isOffered = isOfferedAtCompaction;
+
+    const task = await conversation.compact({});
+    expect((await harness.waitForTask(task._id, {timeout: {seconds: 15}})).status).toBe(
+      "completed"
+    );
+    return JSON.stringify(model.doGenerate.mock.calls.map(([call]) => call.prompt));
+  };
+
+  it("gives compaction the tool's serializer output for a result recorded without one", async () => {
+    const summarized = await compactPreModelOutputRow(true);
+
+    expect(summarized).toContain('\\"balance\\":12');
+    expect(summarized).not.toContain(SECRET);
+  });
+
+  it("gives compaction a fixed text for such a result whose tool is gone", async () => {
+    const summarized = await compactPreModelOutputRow(false);
+
+    expect(summarized).toContain("result not shown");
+    expect(summarized).not.toContain(SECRET);
+  });
+
   it("answers a rejected async serializer with a fixed text and no unhandled rejection", async () => {
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown): void => {

@@ -87,6 +87,28 @@ export const replayToolModelOutput = ({
 export const storedModelOutputOf = (part: HarnessToolResultPart): ModelOutput | undefined =>
   part.isError ? undefined : part.modelOutput;
 
+/**
+ * What the model sees of a stored, successful tool result through its tool: the `modelOutput`
+ * recorded with it, else (a result recorded before results kept one) the tool's `toModelOutput`
+ * applied now. Undefined when neither applies: the tool has no serializer, or is unknown.
+ */
+export const toolModelOutputOf = ({
+  input,
+  part,
+  tool,
+}: {
+  /** The input of the call the result answers. */
+  input: unknown;
+  part: HarnessToolResultPart;
+  tool: AnyHarnessToolDefinition | undefined;
+}): ModelOutput | undefined =>
+  storedModelOutputOf(part) ??
+  replayToolModelOutput({
+    call: {input, toolCallId: part.toolCallId},
+    output: part.output,
+    tool,
+  });
+
 /** A model output as compaction's summarizer reads it: text, with media named, not inlined. */
 export const modelOutputText = (output: ModelOutput): string => {
   switch (output.type) {

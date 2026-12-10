@@ -97,6 +97,7 @@ import {
 } from "./events";
 import {
   buildSystemPrompt,
+  conversationToolsFor,
   HarnessExtensionError,
   hashText,
   resolveExtensions,
@@ -119,7 +120,7 @@ import {queueResetContinue, writeResetBoundary} from "./reset";
 import {isSensitiveModelCall} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
-import {recordToolModelOutput, replayToolModelOutput, storedModelOutputOf} from "./toolModelOutput";
+import {recordToolModelOutput, toolModelOutputOf} from "./toolModelOutput";
 import {submittedRequestIdOf} from "./turnRequests";
 
 /** Everything the built-in agent tasks need from their harness. */
@@ -553,10 +554,9 @@ const toModelMessages = (
             output: part.isError
               ? {type: "error-text", value: String(part.output)}
               : (loaded.toolResults.get(part) ??
-                storedModelOutputOf(part) ??
-                replayToolModelOutput({
-                  call: {input: inputOfCall.get(part.toolCallId), toolCallId: part.toolCallId},
-                  output: part.output,
+                toolModelOutputOf({
+                  input: inputOfCall.get(part.toolCallId),
+                  part,
                   tool: tools?.get(part.toolName),
                 }) ??
                 loaded.storedToolResults.get(part) ?? {
@@ -1054,24 +1054,11 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
   };
 
   /** Tools the host's sources offer this conversation, resolved from the stored conversation. */
-  const conversationToolsOf = async (
+  const conversationToolsOf = (
     conversation: HarnessConversationDocument,
     turnTaskId: string | undefined
-  ): Promise<AnyHarnessToolDefinition[]> => {
-    const sources = context.conversationTools ?? [];
-    if (sources.length === 0) {
-      return [];
-    }
-    const scope = {
-      conversationId: String(conversation._id),
-      historyId: conversation.historyId ? String(conversation.historyId) : undefined,
-      modelId: conversation.agent?.model?.modelId,
-      surface: conversation.surface,
-      ...(turnTaskId ? {turnTaskId} : {}),
-      userId: conversation.userId ? String(conversation.userId) : undefined,
-    };
-    return (await Promise.all(sources.map((source) => source(scope)))).flat();
-  };
+  ): Promise<AnyHarnessToolDefinition[]> =>
+    conversationToolsFor({conversation, sources: context.conversationTools ?? [], turnTaskId});
 
   /** Start a conversation-owned compaction without waiting, unless one is already running. */
   const startBackgroundCompaction = async ({

@@ -6,6 +6,8 @@ import type {
   HarnessApprovalPolicy,
   HarnessApprovalRequest,
   HarnessBeforeToolResult,
+  HarnessConversationDocument,
+  HarnessConversationToolSource,
   HarnessExtensionDefinition,
   HarnessExtensionDefinitionInput,
   HarnessHook,
@@ -179,6 +181,30 @@ export const resolveExtensions = (
  * in order (a later tool with the same name replaces an earlier one), then every wrap in
  * extension order applied to the winning tool (the first extension's wrap is innermost).
  */
+/** Tools the host's sources offer a conversation, resolved from the stored conversation. */
+export const conversationToolsFor = async ({
+  conversation,
+  sources,
+  turnTaskId,
+}: {
+  conversation: HarnessConversationDocument;
+  sources: ReadonlyArray<HarnessConversationToolSource>;
+  turnTaskId: string | undefined;
+}): Promise<AnyHarnessToolDefinition[]> => {
+  if (sources.length === 0) {
+    return [];
+  }
+  const scope = {
+    conversationId: String(conversation._id),
+    historyId: conversation.historyId ? String(conversation.historyId) : undefined,
+    modelId: conversation.agent?.model?.modelId,
+    surface: conversation.surface,
+    ...(turnTaskId ? {turnTaskId} : {}),
+    userId: conversation.userId ? String(conversation.userId) : undefined,
+  };
+  return (await Promise.all(sources.map((source) => source(scope)))).flat();
+};
+
 export const resolveTools = (
   agent: HarnessAgentDefinition,
   extensions: ReadonlyArray<HarnessExtensionDefinition>,

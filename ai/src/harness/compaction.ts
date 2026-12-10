@@ -2,7 +2,9 @@ import {generateText} from "ai";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import type {
+  AnyHarnessToolDefinition,
   HarnessAgentDefinition,
+  HarnessConversationDocument,
   HarnessMessageDocument,
   HarnessModelRef,
   HarnessTaskDefinition,
@@ -24,6 +26,7 @@ import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendEvents, insertMessages} from "./events";
+import {conversationToolsFor, resolveExtensions, resolveTools} from "./extensions";
 import {loadContextHistory} from "./history";
 import {internalRuntime} from "./internalRuntime";
 import {
@@ -36,7 +39,7 @@ import {
 } from "./modelCall";
 import {isSensitiveModelCall} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
-import {modelOutputText, storedModelOutputOf} from "./toolModelOutput";
+import {modelOutputText, storedModelOutputOf, toolModelOutputOf} from "./toolModelOutput";
 import {inTransaction} from "./transaction";
 import {turnSubmittedRequestIdOf} from "./turnRequests";
 
@@ -92,7 +95,51 @@ interface SummarizerSpan {
 /** The boundary row of a compaction task: its `requestId` marks the task as placed. */
 const placementKey = (taskId: mongoose.Types.ObjectId | string): string => `compaction:${taskId}`;
 
-const renderMessage = (message: HarnessMessageDocument, maxChars: number): string => {
+/** What the summarizer reads for a successful result no tool or loader can describe. */
+const UNDESCRIBED_RESULT_TEXT = "(result not shown: its tool is not available to describe it)";
+
+/**
+ * What the summarizer reads of a tool result: what the model saw of it, never fields its tool
+ * hid. A successful result's stored `modelOutput`, else its tool's `toModelOutput` applied now (a
+ * result recorded before results kept one), else a model-input loader's description, else the
+ * raw output when its tool is known and has no serializer. A result whose tool is unknown gets a
+ * fixed text, since its serializer may have hidden fields of the raw output.
+ */
+const toolResultTextOf = ({
+  conversation,
+  inputOfCall,
+  loaders,
+  part,
+  tools,
+}: {
+  conversation: HarnessConversationDocument;
+  inputOfCall: ReadonlyMap<string, unknown>;
+  loaders: AgentLoopContext["modelInputLoaders"];
+  part: Extract<HarnessMessageDocument["parts"][number], {type: "tool-result"}>;
+  tools: ReadonlyMap<string, AnyHarnessToolDefinition>;
+}): string => {
+  if (part.isError) {
+    return JSON.stringify(part.output);
+  }
+  const tool = tools.get(part.toolName);
+  const modelOutput =
+    toolModelOutputOf({input: inputOfCall.get(part.toolCallId), part, tool}) ??
+    (loaders ?? [])
+      .map((loader) => loader.storedToolResult?.({conversation, part}))
+      .find((output) => output !== undefined);
+  if (modelOutput) {
+    return modelOutputText(modelOutput);
+  }
+  return tool ? JSON.stringify(part.output) : UNDESCRIBED_RESULT_TEXT;
+};
+
+const renderMessage = (
+  message: HarnessMessageDocument,
+  maxChars: number,
+  toolResultText: (
+    part: Extract<HarnessMessageDocument["parts"][number], {type: "tool-result"}>
+  ) => string
+): string => {
   const lines: string[] = [];
   for (const part of message.parts) {
     if (part.type === "text") {
@@ -100,13 +147,7 @@ const renderMessage = (message: HarnessMessageDocument, maxChars: number): strin
     } else if (part.type === "tool-call") {
       lines.push(`[tool call ${part.toolName}] ${JSON.stringify(part.input)}`);
     } else if (part.type === "tool-result") {
-      // The summarizer reads what the model saw of the result, never fields its tool hid.
-      const modelOutput = storedModelOutputOf(part);
-      lines.push(
-        `[tool result ${part.toolName}] ${
-          modelOutput ? modelOutputText(modelOutput) : JSON.stringify(part.output)
-        }`
-      );
+      lines.push(`[tool result ${part.toolName}] ${toolResultText(part)}`);
     } else if (part.type === "boundary") {
       lines.push(part.text);
     }
@@ -396,6 +437,49 @@ export const createCompactionTask = (
       return;
     }
 
+    // A result recorded before results kept their `modelOutput` is described by its tool, so the
+    // tools are resolved, once, only when such a result is in the range. A failed resolution
+    // leaves those results to the loaders or the fixed text, never their raw output.
+    const needsTools = eligible.some((message) =>
+      message.parts.some(
+        (part) => part.type === "tool-result" && !part.isError && !storedModelOutputOf(part)
+      )
+    );
+    let tools: ReadonlyMap<string, AnyHarnessToolDefinition> = new Map();
+    if (needsTools) {
+      try {
+        tools = resolveTools(
+          agent,
+          resolveExtensions(context.extensions, conversation.agent.extensions ?? []),
+          await conversationToolsFor({
+            conversation,
+            sources: context.conversationTools ?? [],
+            turnTaskId: undefined,
+          })
+        );
+      } catch {
+        tools = new Map();
+      }
+    }
+    const inputOfCall = new Map<string, unknown>();
+    for (const message of after) {
+      for (const part of message.parts) {
+        if (part.type === "tool-call") {
+          inputOfCall.set(part.toolCallId, part.input);
+        }
+      }
+    }
+    const toolResultText = (
+      part: Extract<HarnessMessageDocument["parts"][number], {type: "tool-result"}>
+    ): string =>
+      toolResultTextOf({
+        conversation,
+        inputOfCall,
+        loaders: context.modelInputLoaders,
+        part,
+        tools,
+      });
+
     const window = agent.context?.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
     const requestChars = Math.floor(
       (window - SUMMARIZER_HEADROOM_TOKENS) * CHARS_PER_TOKEN * (1 - ESCAPE_MARGIN) - FRAMING_CHARS
@@ -441,13 +525,15 @@ export const createCompactionTask = (
         summarizerPrompt({instructions: "", summary: "", transcript: ""}).length;
       const messageBudget = Math.max(1, requestChars - fixedChars);
       let messageCap = messageBudget;
-      const rendered = eligible.map((message) => renderMessage(message, messageCap));
+      const rendered = eligible.map((message) =>
+        renderMessage(message, messageCap, toolResultText)
+      );
       let count = fitCount({budgetChars: messageBudget, from: cursor, rendered});
       let isRetry = false;
       for (;;) {
         const chunk = eligible.slice(cursor, cursor + count);
         const transcript = chunk
-          .map((message) => renderMessage(message, messageCap))
+          .map((message) => renderMessage(message, messageCap, toolResultText))
           .join("\n")
           .slice(0, messageBudget);
         const startedAt = DateTime.now();

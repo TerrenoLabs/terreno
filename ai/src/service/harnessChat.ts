@@ -221,11 +221,6 @@ export const migrateOnDemand = async ({
   }
 };
 
-/**
- * The conversation a request runs in. A new chat gets a conversation and a history that
- * points at it before the first message is committed, because the commit's projection
- * finds the history by `conversationId`.
- */
 /** Whether the route makes this chat's replies block documents. */
 const isBlocksChat = (options: GptRouteOptions): boolean =>
   resolveUiBlocks(options.uiBlocks) !== undefined;
@@ -248,6 +243,11 @@ const adoptUiBlocks = async ({
   );
 };
 
+/**
+ * The conversation a request runs in. A new chat gets a conversation and a history that
+ * points at it before the first message is committed, because the commit's projection
+ * finds the history by `conversationId`.
+ */
 const resolveChat = async ({
   body,
   options,
@@ -802,7 +802,6 @@ export interface ChatTurnFinalized {
   blocks?: FinalizedReply["blocks"];
   /** The text the client shows: the reply, or the blocks document after id-fill and repair. */
   shown: string;
-  title?: string;
 }
 
 /** The chat finalizer's result on a `turn.finished` event, when the turn was finalized. */
@@ -933,7 +932,6 @@ export const createChatTurnFinalizer =
       ...(ask ? {ask} : {}),
       ...(finalized.blocks ? {blocks: finalized.blocks} : {}),
       shown: finalized.shown,
-      ...(title.title ? {title: title.title} : {}),
     };
     return {chat: JSON.parse(JSON.stringify(chat)) as Record<string, unknown>};
   };
@@ -1664,10 +1662,10 @@ export const finishedTurnFrames = async ({
   if (chat?.blocks) {
     frames.push({blocks: chat.blocks});
   }
+  // The title the history has once the turn committed: the one the finalizer generated, or the
+  // user's when a rename landed first (the generated one is written only to an untitled chat).
   const title =
-    chat?.title ??
-    (await GptHistory.findById(historyId).select({title: 1}).lean())?.title ??
-    undefined;
+    (await GptHistory.findById(historyId).select({title: 1}).lean())?.title ?? undefined;
   return {
     frames,
     ...(pendingAsk ? {pendingAsk} : {}),
@@ -1809,8 +1807,9 @@ const finalizeAbortedChatTurn: HarnessTurnAbortHandler = async ({conversationId,
 };
 
 /**
- * The chat's title: the stored one, or one generated after the first reply. Nothing is written
- * here: the finalizer saves `generated` in the turn's outcome commit.
+ * A title generated after the first reply of an untitled chat. Nothing is written here: the
+ * finalizer saves `generated` in the turn's outcome commit, only while the chat has no title, and
+ * the stream reports whatever title the history has once that commit lands.
  */
 const titleFor = async ({
   aiService,
@@ -1829,14 +1828,11 @@ const titleFor = async ({
   reply: string;
   /** The turn's trace policy, read only when a title is generated. */
   traceOf: () => Promise<TurnTracePolicy>;
-}): Promise<{generated?: string; title?: string}> => {
+}): Promise<{generated?: string}> => {
   const history = await GptHistory.findById(historyId).select({title: 1}).lean();
-  if (!history) {
+  if (!history || history.title || !aiService || !reply) {
     return {};
   }
-  if (history.title || !aiService || !reply) {
-    return history.title ? {title: history.title} : {};
-  }
   const generated = await generateTitle(prompt, reply, aiService, options, apiKey, await traceOf());
-  return generated ? {generated, title: generated} : {};
+  return generated ? {generated} : {};
 };

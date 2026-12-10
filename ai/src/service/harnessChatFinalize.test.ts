@@ -203,10 +203,51 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     const payload = (finished?.payload ?? {}) as TurnEventPayload;
     const chat = (
       payload.outcome?.result?.finalized as {chat?: Record<string, unknown>} | undefined
-    )?.chat as {blocks?: {ok: boolean}; shown?: string; title?: string} | undefined;
+    )?.chat as {blocks?: {ok: boolean}; shown?: string} | undefined;
     expect(chat?.blocks?.ok).toBe(false);
     expect(chat?.shown).toBe(INVALID_BLOCKS);
-    expect(chat?.title).toBe("Workspace setup");
+  });
+
+  it("reports the title the user gave the chat while its title was being generated", async () => {
+    const titling = deferred();
+    const release = deferred();
+    hung.push(release);
+    const model = createScriptedModel({steps: [textStep("The whole reply")]});
+    model.doGenerate.mockImplementation((async () => {
+      titling.resolve();
+      await release.promise;
+      return {
+        content: [{text: "Generated title", type: "text" as const}],
+        finishReason: "stop" as const,
+        usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+      };
+    }) as never);
+    const harness = await openHarness({model});
+    registerRoutes({harness, model});
+    const {conversationId, historyId} = await createChat(harness, false);
+    const turnTaskId = await submitUnread({conversationId, harness, prompt: "hi"});
+    await titling.promise;
+
+    // The user renames the chat before the generated title commits.
+    await GptHistory.updateOne({_id: historyId}, {$set: {title: "My own title"}});
+    release.resolve();
+    expect((await harness.waitForTask(turnTaskId)).status).toBe("completed");
+    const [finished] = await registerHarnessEvent()
+      .find({"payload.turnTaskId": turnTaskId, type: HARNESS_EVENT_TYPES.turnFinished})
+      .lean();
+
+    const {title} = await finishedTurnFrames({
+      conversationId,
+      historyId,
+      isHoldingText: false,
+      options: {} as GptRouteOptions,
+      payload: (finished?.payload ?? {}) as TurnEventPayload,
+      sentText: "The whole reply",
+      turnTaskId,
+    });
+
+    expect((await GptHistory.findById(historyId).lean())?.title).toBe("My own title");
+    expect(title).toBe("My own title");
   });
 
   it("never writes a block reply's draft to the history before it is validated and sanitized", async () => {

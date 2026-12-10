@@ -540,8 +540,11 @@ the `GptConversationError` class, and `streamingRows(view)`.
     in `streaming.rows` in the order it arrived, and a tool frame closes the text before it, so
     text after a tool is a new assistant row. A `replace` frame carries the whole reply, so it
     folds the closed text segments into one. Read the reply's rows with
-    `streamingRows(view)`; the reply finishes into exactly those rows. A server view has no
-    order between its text and its tool calls, so its tool rows come first.
+    `streamingRows(view)`. A server view has no order between its text and its tool calls, so
+    its tool rows come first.
+  - When the reply finishes, its rows become what the server stores, so message indexes match
+    the stored `prompts` rows that ratings name: the tool rows in the order they arrived, then
+    one assistant row whose text joins every segment's text, with all of their files and images.
 - `error` is a `GptConversationError` for a refused request (`status`, `message` from the body's `title`, parsed `body`) or an `{error}` frame (no `status`), else a plain `Error`. An `{error}` frame marks the reply failed, but the hook keeps applying the frames that follow it until `{done}`, and resumes the stream if it drops before `{done}`: a failed answer's restored `{ask}` and its final `{view}` show at once, with no reload.
 - A stream that drops before `done` resumes with `Last-Event-ID` (waits 1, 2, 4 s; at most 5
   tries), and with `?streamId=` once the server's `{started}` frame named the reply, so the

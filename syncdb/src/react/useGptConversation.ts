@@ -314,7 +314,8 @@ const closedRows = (view: GptConversationView): GptConversationMessage[] => {
  * The rows of the reply in flight in the order the chat shows them, as the legacy chat did: each
  * text segment, tool call and tool result in the order its frame arrived, then the open text
  * segment. A server view carries no such order, so its tool rows come before its text. Rows the
- * transcript already holds are left out. Finishing the reply saves exactly these rows.
+ * transcript already holds are left out. Finishing the reply turns them into the stored layout
+ * (see `finalizeStreaming`).
  */
 export const streamingRows = (view: GptConversationView): GptConversationMessage[] => {
   if (!view.streaming) {
@@ -324,38 +325,55 @@ export const streamingRows = (view: GptConversationView): GptConversationMessage
   return open ? [...closedRows(view), open] : closedRows(view);
 };
 
-/** Turns the reply in flight into transcript rows, in `streamingRows` order. */
+/**
+ * Turns the reply in flight into the rows the server stores for it, so message indexes match the
+ * stored `prompts` rows that ratings name. The legacy engine (`chatTurn`) saves a turn's tool
+ * rows in the order they ran, then one assistant row whose text joins the text of every step, so
+ * the text segments that show apart while the reply streams (`streamingRows`) are joined here,
+ * after the tool rows, with all of their files and images.
+ */
 const finalizeStreaming = (view: GptConversationView, status: string): GptConversationView => {
   const {streaming, ...rest} = view;
   if (!streaming) {
     return {...rest, status: "idle"};
   }
-  const rows = closedRows(view);
-  const open = openSegmentRow(streaming, status);
+  const segments = [
+    ...closedRows(view).filter((row) => row.type === "assistant"),
+    ...(openSegmentRow(streaming, status) ? [openSegmentRow(streaming, status)] : []),
+  ] as GptConversationMessage[];
+  const toolRows = closedRows(view).filter((row) => row.type !== "assistant");
+  const text = segments.map((row) => String(row.text ?? "")).join("");
+  const parts = segments.flatMap((row) =>
+    Array.isArray(row.content) ? (row.content as Array<Record<string, unknown>>) : []
+  );
+  const content = parts.length > 0 ? {content: parts} : {};
   const seed = streaming.seed;
   if (seed) {
     // The saved row keeps its place and its other fields (stream id, rating, trace).
     const keepsStopped = seed.row.status === "interrupted";
     const reply: GptConversationMessage = {
       ...seed.row,
-      ...(open?.content ? {content: open.content} : {}),
+      ...content,
       status: keepsStopped ? "interrupted" : status,
-      text: streaming.text || seed.row.text,
+      text: text || seed.row.text,
     };
     const messages = [
       ...view.messages.slice(0, seed.index),
-      ...rows,
+      ...toolRows,
       reply,
       ...view.messages.slice(seed.index),
     ];
     return {...rest, messages, status: "idle"};
   }
   // A reply the user stopped keeps an empty row, so its "Stopped" caption shows.
-  const last =
-    open ?? (status === "interrupted" ? {status, text: "", type: "assistant"} : undefined);
+  const hasReply = segments.length > 0 || status === "interrupted";
   return {
     ...rest,
-    messages: [...view.messages, ...rows, ...(last ? [last] : [])],
+    messages: [
+      ...view.messages,
+      ...toolRows,
+      ...(hasReply ? [{...content, status, text, type: "assistant"}] : []),
+    ],
     status: "idle",
   };
 };

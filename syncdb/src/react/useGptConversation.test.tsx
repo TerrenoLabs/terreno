@@ -2,7 +2,12 @@ import {afterEach, beforeEach, describe, expect, it} from "bun:test";
 import {act, renderHook, waitFor} from "@testing-library/react-native";
 
 import type {AuthProvider} from "../types";
-import {GptConversationError, streamingRows, useGptConversation} from "./useGptConversation";
+import {
+  GptConversationError,
+  type GptConversationMessage,
+  streamingRows,
+  useGptConversation,
+} from "./useGptConversation";
 
 const BASE_URL = "http://api.test";
 const encoder = new TextEncoder();
@@ -1233,7 +1238,7 @@ describe("useGptConversation", () => {
     });
   });
 
-  it("puts a tool call and its result that follow the reply text after it", async () => {
+  it("saves a tool call and its result that follow the reply text before it, as the server stores them", async () => {
     responses.push(
       fixedStream([
         frame({text: "Checking"}),
@@ -1248,9 +1253,9 @@ describe("useGptConversation", () => {
     });
     expect(result.current.view?.messages.map((row) => row.type)).toEqual([
       "user",
-      "assistant",
       "tool-call",
       "tool-result",
+      "assistant",
     ]);
   });
 
@@ -2723,7 +2728,7 @@ describe("useGptConversation", () => {
     expect((failure as GptConversationError).message).toBe("The prompt is too long");
   });
 
-  it("adds a tool result after a reply that already has text, as the legacy chat did", async () => {
+  it("saves a tool result that follows the reply text before the reply, as the server stores it", async () => {
     responses.push(
       fixedStream([
         frame({text: "Deleting them now."}),
@@ -2737,10 +2742,11 @@ describe("useGptConversation", () => {
     await act(async () => {
       await result.current.send({prompt: "clean up"});
     });
+    // The server stores the turn's tool rows before its reply row.
     expect(result.current.view?.messages.map((row) => [row.type, row.text])).toEqual([
       ["user", "clean up"],
-      ["assistant", "Deleting them now."],
       ["tool-result", undefined],
+      ["assistant", "Deleting them now."],
     ]);
   });
 
@@ -2821,7 +2827,7 @@ describe("useGptConversation", () => {
     await waitFor(() => expect(result.current.isStreaming).toBe(false));
     expect(
       result.current.view?.messages.map((row) => `${row.type}:${String(row.toolCallId ?? "")}`)
-    ).toEqual(["user:", "tool-call:c0", "assistant:", "tool-result:c0", "tool-call:c1"]);
+    ).toEqual(["user:", "tool-call:c0", "tool-result:c0", "tool-call:c1", "assistant:"]);
   });
 
   describe("a send not yet confirmed survives what happens while it waits to go out again", () => {
@@ -3300,14 +3306,54 @@ describe("useGptConversation", () => {
           stream.handle?.close();
         });
         await waitFor(() => expect(result.current.isStreaming).toBe(false));
+        // Finished, the rows match what the legacy engine stores: the turn's tool rows in the
+        // order they ran, then one reply row holding all of its text.
         expect(shape(result.current.view?.messages ?? [])).toEqual([
           "user:count",
-          "assistant:Checking.",
           "tool-call:c1",
           "tool-result:c1",
-          "assistant:You have 2.",
+          "assistant:Checking.You have 2.",
         ]);
       }
     );
+
+    it("rates the second reply row of a legacy text, tool, text turn at the index the server stores", async () => {
+      // What `chatTurn` saves for this turn: tool rows as they ran, then one assistant row whose
+      // text joins every step's text.
+      const stored = [
+        {status: "complete", text: "Earlier reply", type: "assistant"},
+        {text: "count", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "stats", type: "tool-call"},
+        {result: {count: 2}, toolCallId: "c1", toolName: "stats", type: "tool-result"},
+        {status: "complete", text: "Checking.You have 2.", type: "assistant"},
+      ];
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+          frame({text: "Checking."}),
+          frame({toolCall: {args: {}, toolCallId: "c1", toolName: "stats"}}),
+          frame({toolResult: {result: {count: 2}, toolCallId: "c1", toolName: "stats"}}),
+          frame({text: "You have 2."}),
+          frame({done: true, historyId: "h1"}),
+        ])
+      );
+      const {result} = renderConversation();
+      await act(async () => {
+        result.current.reset("h1", {messages: [stored[0] as GptConversationMessage]});
+      });
+      await act(async () => {
+        await result.current.send({prompt: "count"});
+      });
+      const messages = result.current.view?.messages ?? [];
+      // The reply row the second text segment ends in is the one a rating names.
+      const ratedIndex = messages.findIndex(
+        (row) => row.type === "assistant" && String(row.text).includes("You have 2.")
+      );
+      expect(ratedIndex).toBe(4);
+      expect(stored[ratedIndex]?.text).toBe("Checking.You have 2.");
+      expect(messages.map((row) => [row.type, row.toolCallId, row.text])).toEqual(
+        stored.map((row) => [row.type, row.toolCallId, row.text])
+      );
+    });
   });
 });

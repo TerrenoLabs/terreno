@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import type express from "express";
+import {DateTime} from "luxon";
 import mongoose, {type HydratedDocument} from "mongoose";
 import supertest from "supertest";
 import type TestAgent from "supertest/lib/agent";
@@ -2204,9 +2205,8 @@ describe("ConsentApp versionEvent", () => {
 
       const created = await ConsentForm.findById(res.body.data._id);
       expect(created?.version).toBe(2);
-      expect(created?.versionEvent?.status).toBe("pending");
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
       expect(created?.versionEvent?.notify).toBe(false);
-      expect(created?.versionEvent?.claimedAt).toBeUndefined();
     });
 
     it("records notify true when the body opts in", async () => {
@@ -2217,7 +2217,7 @@ describe("ConsentApp versionEvent", () => {
         .expect(200);
 
       const created = await ConsentForm.findById(res.body.data._id);
-      expect(created?.versionEvent?.status).toBe("pending");
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
       expect(created?.versionEvent?.notify).toBe(true);
     });
 
@@ -2246,7 +2246,7 @@ describe("ConsentApp versionEvent", () => {
       const res = await agents.admin.post(`/consent-forms/${form._id}/publish`).expect(200);
 
       const created = await ConsentForm.findById(res.body.data._id);
-      expect(created?.versionEvent?.status).toBe("pending");
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
       const old = await ConsentForm.findById(form._id);
       expect(old?.versionEvent?.status).toBeUndefined();
     });
@@ -2269,7 +2269,7 @@ describe("ConsentApp versionEvent", () => {
         .expect(201);
 
       const created = await ConsentForm.findById(res.body.data._id);
-      expect(created?.versionEvent?.status).toBe("pending");
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
       expect(created?.versionEvent?.notify).toBe(false);
     });
 
@@ -2286,7 +2286,7 @@ describe("ConsentApp versionEvent", () => {
       const created = await ConsentForm.findById(inactive.body.data._id);
       expect(created?.versionEvent?.status).toBeUndefined();
       const activeDoc = await ConsentForm.findById(active.body.data._id);
-      expect(activeDoc?.versionEvent?.status).toBe("pending");
+      expect(activeDoc?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
     });
 
     it("strips a client-sent versionEvent", async () => {
@@ -2311,7 +2311,7 @@ describe("ConsentApp versionEvent", () => {
         .expect(201);
 
       const created = await ConsentForm.findById(res.body.data._id);
-      expect(created?.versionEvent?.status).toBe("pending");
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
       expect(created?.versionEvent?.notify).toBe(false);
     });
   });
@@ -2325,8 +2325,171 @@ describe("ConsentApp versionEvent", () => {
         .expect(200);
 
       const res = await agents.admin.get(`/consent-forms/${published.body.data._id}`).expect(200);
-      expect(res.body.data.versionEvent.status).toBe("pending");
+      expect(res.body.data.versionEvent.status).toBeOneOf(["pending", "processing", "done"]);
       expect(res.body.data.versionEvent.notify).toBe(true);
     });
+  });
+});
+
+describe("ConsentApp version event dispatch", () => {
+  const events: Array<{eventId: string; users: unknown[]; notify: boolean}> = [];
+  const hook = async (event: {eventId: string; users: unknown[]; notify: boolean}) => {
+    events.push(event);
+  };
+
+  const pollUntil = async (check: () => boolean | Promise<boolean>): Promise<void> => {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      if (await check()) {
+        return;
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    throw new Error("pollUntil timed out");
+  };
+
+  beforeEach(async () => {
+    await setupDb();
+    await Promise.all([ConsentForm.deleteMany({}), ConsentResponse.deleteMany({})]);
+    events.length = 0;
+  });
+
+  afterEach(async () => {
+    await Promise.all([ConsentForm.deleteMany({}), ConsentResponse.deleteMany({})]);
+  });
+
+  it("calls onConsentVersionPublished after an active admin create without a restart", async () => {
+    const app = buildApp({
+      dispatchIntervalMs: 0,
+      onConsentVersionPublished: hook,
+    } as ConsentAppOptions);
+    const adminAgent = await authAsUser(app, "admin");
+
+    const res = await adminAgent
+      .post("/consent-forms")
+      .send({
+        active: true,
+        content: {en: "# Dispatch on create"},
+        order: 1,
+        slug: "dispatch-create",
+        title: "Dispatch create",
+        type: "terms",
+        version: 1,
+      })
+      .expect(201);
+
+    await pollUntil(() => events.length > 0);
+    expect(events[0].eventId).toBe(`${res.body.data._id}:1`);
+    expect(events[0].users.length).toBeGreaterThan(0);
+  });
+
+  it("calls the hook after publish with notify carried through", async () => {
+    const app = buildApp({
+      dispatchIntervalMs: 0,
+      onConsentVersionPublished: hook,
+    } as ConsentAppOptions);
+    const adminAgent = await authAsUser(app, "admin");
+    const form = await ConsentForm.create({
+      active: true,
+      content: new Map([["en", "# v1"]]),
+      order: 1,
+      slug: "dispatch-publish",
+      title: "Dispatch publish",
+      type: "terms",
+      version: 1,
+    });
+
+    await adminAgent.post(`/consent-forms/${form._id}/publish`).send({notify: true}).expect(200);
+
+    await pollUntil(() => events.length > 0);
+    expect(events[0].notify).toBe(true);
+    expect(events[0].eventId.endsWith(":2")).toBe(true);
+  });
+
+  it("dispatches an event created before register on startup", async () => {
+    const form = await ConsentForm.create({
+      active: true,
+      content: new Map([["en", "# pre-registered"]]),
+      order: 1,
+      slug: "dispatch-register",
+      title: "Dispatch register",
+      type: "terms",
+      version: 1,
+      versionEvent: {notify: false, status: "pending"},
+    });
+
+    buildApp({dispatchIntervalMs: 0, onConsentVersionPublished: hook} as ConsentAppOptions);
+
+    await pollUntil(() => events.length > 0);
+    expect(events[0].eventId).toBe(`${form._id}:1`);
+  });
+
+  it("sweeps a stale processing event on the interval timer", async () => {
+    const claimedAt = DateTime.now().minus({minutes: 20}).toJSDate();
+    const form = await ConsentForm.create({
+      active: true,
+      content: new Map([["en", "# stale"]]),
+      order: 1,
+      slug: "dispatch-stale",
+      title: "Dispatch stale",
+      type: "terms",
+      version: 1,
+      versionEvent: {claimedAt, notify: false, status: "processing"},
+    });
+
+    buildApp({dispatchIntervalMs: 50, onConsentVersionPublished: hook} as ConsentAppOptions);
+
+    await pollUntil(() => events.some((event) => event.eventId === `${form._id}:1`));
+  });
+
+  it("responds to publish with 200 before the hook resolves", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slowHook = async (event: {eventId: string; users: unknown[]; notify: boolean}) => {
+      await gate;
+      events.push(event);
+    };
+    const app = buildApp({
+      dispatchIntervalMs: 0,
+      onConsentVersionPublished: slowHook,
+    } as ConsentAppOptions);
+    const adminAgent = await authAsUser(app, "admin");
+    const form = await ConsentForm.create({
+      active: true,
+      content: new Map([["en", "# v1"]]),
+      order: 1,
+      slug: "dispatch-deferred",
+      title: "Dispatch deferred",
+      type: "terms",
+      version: 1,
+    });
+
+    await adminAgent.post(`/consent-forms/${form._id}/publish`).send({notify: true}).expect(200);
+
+    expect(events).toHaveLength(0);
+    release();
+    // A sweep left over from an earlier test's app may claim the event with its own hook, so
+    // wait on the shared events list rather than on this app's hook having started.
+    await pollUntil(() => events.length > 0);
+    expect(events[0].notify).toBe(true);
+  });
+
+  it("creates no interval timer when dispatchIntervalMs is 0", async () => {
+    const spy = spyOn(globalThis, "setInterval");
+    buildApp({dispatchIntervalMs: 0, onConsentVersionPublished: hook} as ConsentAppOptions);
+    const zeroCalls = spy.mock.calls.length;
+    spy.mockClear();
+    const timedApp = buildApp({
+      dispatchIntervalMs: 12345,
+      onConsentVersionPublished: hook,
+    } as ConsentAppOptions);
+    const timedCalls = spy.mock.calls.filter((call) => call[1] === 12345).length;
+    spy.mockRestore();
+
+    expect(timedApp).toBeDefined();
+    expect(timedCalls).toBe(1);
+    expect(zeroCalls).toBe(0);
   });
 });

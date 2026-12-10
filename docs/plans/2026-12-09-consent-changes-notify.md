@@ -321,7 +321,7 @@ Snapshot: docs/specs/consent-changes-notify/design/
   - Blast radius: none (read-only)
   - Test skills: terreno-backend-tests
 
-- [ ] **T8** — Dispatch version events to the hook and built-in notifications
+- [x] **T8** — Dispatch version events to the hook and built-in notifications
   - Depends on: T6, T7
   - Files: api/src/consentVersionDispatch.ts, api/src/consentVersionDispatch.test.ts, api/src/consentApp.ts, api/src/consentApp.test.ts, api/src/index.ts, docs/explanation/consent-forms.md, docs/reference/api.md
   - Criteria: `ConsentApp` accepts `onConsentVersionPublished`, `notifications`, and `audienceBatchSize`. `register` gains the third `terrenoApp` parameter (today it takes `(app, openApi)`, `consentApp.ts:429`) and reads `terrenoApp.getUserModel()`, falling back to `mongoose.model("User")` as `consentStatus.ts:79` does. Active admin create triggers dispatch from `postCreate`, like publish. `claimedAt` is refreshed after every batch. A timer (`dispatchIntervalMs`, `unref`'d) runs the sweep; `0` disables it. `dispatchPendingConsentVersions()` is exported. Publish triggers dispatch in the background after the response. Register runs one sweep. A claim is atomic, so two concurrent dispatchers never run the same event. Errors in the hook or in either sender are logged and never fail publish.

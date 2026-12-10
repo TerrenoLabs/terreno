@@ -49,6 +49,26 @@ old form has that locale, otherwise the old form's `defaultLocale`. Without a sn
 `content` is the old form's content as stored. Set `showChanges: false` on `ConsentApp` to
 leave `previousVersion` out of every item.
 
+## Announcing a new version
+
+Every new active version (publish, admin create, `syncConsents`) records
+`versionEvent: {status: "pending", notify}` on the form. `ConsentApp` dispatches pending events
+in the background: it claims one atomically (`processing`), walks the users who still owe the
+form in batches of `audienceBatchSize` (default 500), calls `onConsentVersionPublished` once per
+batch with a stable `eventId` (`<formId>:<version>`), then marks it `done`. A version replaced by a
+newer active one is marked `done` without dispatch. Forms with no `versionEvent` are never
+dispatched.
+
+When the event's `notify` is true and `notifications.sendMail` / `sendPushToUser` are set, each
+user also gets a generic email and push. The default copy never names the form, because titles
+can reveal treatment; `notifications.buildMessage(form)` overrides it. Hook and sender errors are
+logged with the user id only and never fail publish.
+
+A sweep runs at register and every `dispatchIntervalMs` (default 60000, unref'd). A `processing`
+event whose `claimedAt` heartbeat is older than 15 minutes is reclaimed, so a crash can repeat a
+batch: dedupe on `eventId`. On hosts with CPU only during requests, set `dispatchIntervalMs: 0`
+and call the exported `dispatchPendingConsentVersions({userModel, ...})` from a cron.
+
 ## Provisional signatures
 
 Some consent is given before the user ever opens the app. A guardian may agree on the phone

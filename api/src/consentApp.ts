@@ -8,7 +8,7 @@
 
 import {type Application, type RequestHandler, Router} from "express";
 import {DateTime} from "luxon";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 import type {CollectionActionConfig} from "./actions";
 import type {AdminContribution} from "./adminTypes";
 import {asyncHandler, modelRouter, type OpenApiMiddleware} from "./api";
@@ -24,6 +24,11 @@ import {
   type ResolveConsentForms,
   resolveFormsForUser,
 } from "./consentStatus";
+import {
+  type ConsentNotificationsOptions,
+  type ConsentVersionPublishedEvent,
+  dispatchPendingConsentVersions,
+} from "./consentVersionDispatch";
 import {APIError} from "./errors";
 import {logger} from "./logger";
 import {ConsentForm} from "./models/consentForm";
@@ -32,6 +37,7 @@ import {createOpenApiBuilder, type OpenApiSchemaProperty} from "./openApiBuilder
 import {type PermissionMethod, Permissions} from "./permissions";
 import {getOpenApiSpecForModel, type PopulatePath} from "./populate";
 import type {AnyTerrenoAccess} from "./rbac/types";
+import type {TerrenoApp} from "./terrenoApp";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import type {ConsentFormDocument} from "./types/consentForm";
 import type {ConsentResponseDocument} from "./types/consentResponse";
@@ -302,6 +308,17 @@ export interface ConsentAppOptions {
    */
   showChanges?: boolean;
   supportedLocales?: string[];
+  /** Called once per audience batch for every new consent version (see `eventId` to dedupe). */
+  onConsentVersionPublished?: (event: ConsentVersionPublishedEvent) => void | Promise<void>;
+  /** Built-in email and push, sent only when the version event has `notify` set. */
+  notifications?: ConsentNotificationsOptions;
+  /** Users per hook call. Defaults to 500. */
+  audienceBatchSize?: number;
+  /**
+   * Interval of the sweep that dispatches pending or stale version events. Defaults to 60000;
+   * 0 turns the timer off (call `dispatchPendingConsentVersions()` from a cron instead).
+   */
+  dispatchIntervalMs?: number;
 }
 
 const requireAdmin = (user: User | undefined): void => {
@@ -478,14 +495,39 @@ export class ConsentApp implements TerrenoPlugin {
     };
   }
 
-  register(app: Application, openApi?: unknown): void {
+  register(app: Application, openApi?: unknown, terrenoApp?: TerrenoApp): void {
     const {
       accessControl,
       auditTrail,
       resolveConsentForms,
       aiConfig,
       showChanges = true,
+      onConsentVersionPublished,
+      notifications,
+      audienceBatchSize,
+      dispatchIntervalMs = 60000,
     } = this.options;
+    const sweepVersionEvents = (): void => {
+      dispatchPendingConsentVersions({
+        audienceBatchSize,
+        notifications,
+        onConsentVersionPublished,
+        resolveConsentForms,
+        userModel: terrenoApp?.getUserModel() ?? mongoose.model("User"),
+      }).catch((error: unknown) => {
+        logger.error("Consent version sweep failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    };
+    // Dispatch runs after the response so publish and create never wait on the audience.
+    const dispatchSoon = (): void => {
+      setImmediate(sweepVersionEvents);
+    };
+    dispatchSoon();
+    if (dispatchIntervalMs > 0) {
+      setInterval(sweepVersionEvents, dispatchIntervalMs).unref();
+    }
     const consentOpenApi = buildConsentOpenApi(openApi as OpenApiMiddleware | undefined);
 
     if (!accessControl) {
@@ -605,6 +647,7 @@ export class ConsentApp implements TerrenoPlugin {
                 newVersion: newForm.version,
                 slug: newForm.slug,
               });
+              dispatchSoon();
 
               return newForm;
             },
@@ -619,6 +662,11 @@ export class ConsentApp implements TerrenoPlugin {
           list: [Permissions.IsAdmin],
           read: [Permissions.IsAdmin],
           update: [Permissions.IsAdmin],
+        },
+        postCreate: async (value) => {
+          if ((value as ConsentFormDocument).versionEvent?.status === "pending") {
+            dispatchSoon();
+          }
         },
         // versionEvent is server-owned: drop any client value, then record a pending event for
         // an active form so it is announced like a published version.

@@ -23,6 +23,14 @@ Upgrade notes for consumer action live in [`mcp-server/src/docs/upgrades/`](mcp-
 
 Unreleased changes live in [`changelog/unreleased/`](changelog/unreleased/). Add one Markdown file per feature (see that directory's README) instead of editing this section.
 
+## [58.4.3] - 2026-12-10
+
+Upgrade note: [`mcp-server/src/docs/upgrades/58.4.3.md`](mcp-server/src/docs/upgrades/58.4.3.md).
+
+### Changed
+
+- Admin AI observability: sensitive traces no longer start with I/O sections and score comments collapsed. Their sections open like any other trace and follow the saved open/closed state.
+
 ## [58.4.2] - 2026-12-10
 
 Upgrade note: [`mcp-server/src/docs/upgrades/58.4.2.md`](mcp-server/src/docs/upgrades/58.4.2.md).

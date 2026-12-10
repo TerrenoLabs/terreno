@@ -1,6 +1,7 @@
 import type {Application} from "express";
 import {DateTime} from "luxon";
 import type {Model} from "mongoose";
+import {z} from "zod";
 import {
   type ModelRouterOptions,
   type ModelRouterRegistration,
@@ -136,6 +137,7 @@ export class NotificationsApp implements TerrenoPlugin {
           },
           method: "POST",
           permissions: [Permissions.IsAuthenticated],
+          response: z.object({modified: z.number()}),
           summary: "Mark all of the caller's unread notifications as read",
           tag: "notifications",
         },

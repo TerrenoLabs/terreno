@@ -34777,6 +34777,8 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
     },
     "/notifications/mark-all-read": {
       "post": {
+        "operationId": "notifications_mark-all-read",
+        "parameters": [],
         "responses": {
           "200": {
             "content": {
@@ -34789,14 +34791,20 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "type": "number",
                         },
                       },
+                      "required": [
+                        "modified",
+                      ],
                       "type": "object",
                     },
                   },
+                  "required": [
+                    "data",
+                  ],
                   "type": "object",
                 },
               },
             },
-            "description": "Success",
+            "description": "Successful response",
           },
           "400": {
             "content": {

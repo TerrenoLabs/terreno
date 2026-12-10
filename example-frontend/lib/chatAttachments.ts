@@ -39,8 +39,10 @@ export const prepareAttachments = async ({
     let url: string;
     try {
       url = await read(file.uri, file.mimeType);
-    } catch (error) {
-      console.warn(`Could not read the attachment ${file.name}:`, error);
+    } catch {
+      // The file name, its location and the reader's error can carry personal information,
+      // so the log names only the event; the owner sees the file named inline.
+      console.warn("Could not read a chat attachment.");
       return {message: `Could not read ${file.name}. Remove it and send again.`, ok: false};
     }
     attachments.push({

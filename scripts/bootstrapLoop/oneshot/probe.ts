@@ -41,7 +41,12 @@ const id = todo.data?._id ?? todo._id;
 if (promptId === "P2") {
   await expectOk("duplicate", await request(`/todos/${id}/duplicate`, {method: "POST"}, cookie));
 } else if (promptId === "P1") {
-  await expectOk("comments", await request(`/todos/${id}/comments`, {}, cookie));
+  // The prompt names no path: accept a nested route or a `todo-comments` collection.
+  const nested = await request(`/todos/${id}/comments`, {}, cookie);
+  await expectOk(
+    "comments",
+    nested.status === 404 ? await request(`/todo-comments?todoId=${id}`, {}, cookie) : nested
+  );
 } else if (promptId === "P3") {
   await expectOk("projects", await request("/projects", {}, cookie));
 } else if (promptId === "P4") {

@@ -421,6 +421,49 @@ describe("The tool-call gate", () => {
     expect(executed[1]).toContain("Second request");
   });
 
+  it("gives an approved call's tool the transcript its rule saw", async () => {
+    const seen: string[] = [];
+    const executed: string[] = [];
+    const tool = defineTool({
+      description: "Delete a record",
+      execute: async (_args: {id: string}, {loadMessages}) => {
+        executed.push(JSON.stringify(await loadMessages()));
+        return {deleted: true};
+      },
+      name: "deleteRecord",
+      needsApproval: async (_args, {loadMessages}) => {
+        seen.push(JSON.stringify(await loadMessages()));
+        return true;
+      },
+      parameters: z.object({id: z.string()}),
+    });
+    const {conversation, harness, runTurn} = await openGateHarness({
+      steps: [
+        [
+          {id: "text-1", type: "text-start"},
+          {delta: "Checking.", id: "text-1", type: "text-delta"},
+          {id: "text-1", type: "text-end"},
+          ...toolCallStep(DELETE_CALL),
+        ],
+        textStep("Done."),
+      ],
+      tools: [tool],
+    });
+    await runTurn("Delete it", "r1");
+
+    const answered = await conversation.answerClientTool({
+      requestId: "r2",
+      result: {approved: true},
+      toolCallId: "call_1",
+    });
+    await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+
+    expect(seen).toHaveLength(1);
+    expect(executed).toEqual(seen);
+    expect(executed[0]).toContain("Delete it");
+    expect(executed[0]).not.toContain("Checking.");
+  });
+
   it("gives the rule the attachment sources the model was sent", async () => {
     const seen: string[] = [];
     const {conversation, harness} = await openGateHarness({

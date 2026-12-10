@@ -1226,8 +1226,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
 
   /**
    * The messages the model request that made a call was sent, before the hooks' rewrites: the
-   * transcript up to the assistant message of `turnTaskId` that holds `toolCallId`. A call id
-   * an earlier turn also used never selects that turn's message.
+   * transcript up to the assistant message of `turnTaskId` that holds `toolCallId`, loaded for
+   * the turn whose request made it. A call id an earlier turn also used never selects that turn's
+   * message. An approved call runs in the answer's turn, which made no message holding it, so it
+   * gets the latest message that does: the transcript its turn's request saw.
    */
   const callContextMessages = async ({
     conversation,
@@ -1246,21 +1248,23 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       conversationId: String(conversation._id),
       models,
     });
+    const holdsCall = (message: HarnessMessageDocument): boolean =>
+      message.role === HARNESS_MESSAGE_ROLES.assistant &&
+      message.parts.some((part) => part.type === "tool-call" && part.toolCallId === toolCallId);
     // Chain order, not seq: a fork's ancestors number their messages on their own. The turn's
     // latest step made the calls that run now, so its last message with the id is the one.
-    const callIndex = messages.findLastIndex(
-      (message) =>
-        message.role === HARNESS_MESSAGE_ROLES.assistant &&
-        String(message.turnTaskId) === turnTaskId &&
-        message.parts.some((part) => part.type === "tool-call" && part.toolCallId === toolCallId)
+    const ownIndex = messages.findLastIndex(
+      (message) => holdsCall(message) && String(message.turnTaskId) === turnTaskId
     );
+    const callIndex = ownIndex === -1 ? messages.findLastIndex(holdsCall) : ownIndex;
+    const callMessage = callIndex === -1 ? undefined : messages[callIndex];
     return modelTranscriptOf({
       boundary,
       conversation,
       history: callIndex === -1 ? messages : messages.slice(0, callIndex),
       signal,
       tools,
-      turnTaskId,
+      turnTaskId: callMessage?.turnTaskId ? String(callMessage.turnTaskId) : turnTaskId,
     });
   };
 

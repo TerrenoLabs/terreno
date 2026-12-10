@@ -3,6 +3,7 @@ import {fireEvent} from "@testing-library/react-native";
 import {StyleSheet} from "react-native";
 
 import {ConsentChangesPanel} from "./ConsentChangesPanel";
+import {darkThemeConfig, defaultThemePrimitives, lightThemeConfig} from "./Theme";
 import {renderWithTheme} from "./test-utils";
 
 interface TextNode {
@@ -214,5 +215,33 @@ describe("ConsentChangesPanel", () => {
   it("uses the default testID for the root", () => {
     const {getByTestId} = renderPanel();
     expect(getByTestId("consent-form-changes-panel")).toBeTruthy();
+  });
+
+  it("keeps changed-word text at AA contrast on the changed-block fill in both themes", () => {
+    const luminance = (hex: string): number => {
+      const [r, g, b] = [1, 3, 5]
+        .map((index) => Number.parseInt(hex.slice(index, index + 2), 16) / 255)
+        .map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: string, b: string): number => {
+      const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (high + 0.05) / (low + 0.05);
+    };
+    const primitive = (key: string): string =>
+      (defaultThemePrimitives as unknown as Record<string, string>)[key];
+
+    // The rendered removed and added words use these theme text tokens.
+    const {getByText} = renderPanel();
+    const removedColor = StyleSheet.flatten(getByText("30").props.style)?.color;
+    const addedColor = StyleSheet.flatten(getByText("90").props.style)?.color;
+    expect(removedColor).toBe(primitive(lightThemeConfig.text.primary as string));
+    expect(addedColor).toBe(primitive(lightThemeConfig.text.primary as string));
+
+    for (const config of [lightThemeConfig, darkThemeConfig]) {
+      const fill = primitive(config.surface.warningLight as string);
+      const text = primitive(config.text.primary as string);
+      expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

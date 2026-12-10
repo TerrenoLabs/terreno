@@ -4927,6 +4927,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "versionEvent": {
                             "properties": {
+                              "claimToken": {
+                                "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                                "type": "string",
+                              },
                               "claimedAt": {
                                 "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                                 "format": "date-time",
@@ -5163,6 +5167,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   },
                   "versionEvent": {
                     "properties": {
+                      "claimToken": {
+                        "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                        "type": "string",
+                      },
                       "claimedAt": {
                         "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                         "format": "date-time",
@@ -5315,6 +5323,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     },
                     "versionEvent": {
                       "properties": {
+                        "claimToken": {
+                          "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                          "type": "string",
+                        },
                         "claimedAt": {
                           "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                           "format": "date-time",
@@ -5702,6 +5714,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     },
                     "versionEvent": {
                       "properties": {
+                        "claimToken": {
+                          "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                          "type": "string",
+                        },
                         "claimedAt": {
                           "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                           "format": "date-time",
@@ -5923,6 +5939,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   },
                   "versionEvent": {
                     "properties": {
+                      "claimToken": {
+                        "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                        "type": "string",
+                      },
                       "claimedAt": {
                         "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                         "format": "date-time",
@@ -6075,6 +6095,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     },
                     "versionEvent": {
                       "properties": {
+                        "claimToken": {
+                          "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                          "type": "string",
+                        },
                         "claimedAt": {
                           "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                           "format": "date-time",
@@ -24877,6 +24901,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "versionEvent": {
                             "properties": {
+                              "claimToken": {
+                                "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                                "type": "string",
+                              },
                               "claimedAt": {
                                 "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                                 "format": "date-time",
@@ -25113,6 +25141,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   },
                   "versionEvent": {
                     "properties": {
+                      "claimToken": {
+                        "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                        "type": "string",
+                      },
                       "claimedAt": {
                         "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                         "format": "date-time",
@@ -25265,6 +25297,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     },
                     "versionEvent": {
                       "properties": {
+                        "claimToken": {
+                          "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                          "type": "string",
+                        },
                         "claimedAt": {
                           "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                           "format": "date-time",
@@ -25552,6 +25588,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     },
                     "versionEvent": {
                       "properties": {
+                        "claimToken": {
+                          "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                          "type": "string",
+                        },
                         "claimedAt": {
                           "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                           "format": "date-time",
@@ -25773,6 +25813,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   },
                   "versionEvent": {
                     "properties": {
+                      "claimToken": {
+                        "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                        "type": "string",
+                      },
                       "claimedAt": {
                         "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                         "format": "date-time",
@@ -25925,6 +25969,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     },
                     "versionEvent": {
                       "properties": {
+                        "claimToken": {
+                          "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                          "type": "string",
+                        },
                         "claimedAt": {
                           "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                           "format": "date-time",
@@ -27440,6 +27488,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "versionEvent": {
                             "properties": {
+                              "claimToken": {
+                                "description": "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+                                "type": "string",
+                              },
                               "claimedAt": {
                                 "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
                                 "format": "date-time",

@@ -511,17 +511,21 @@ export class ConsentApp implements TerrenoPlugin {
       dispatchIntervalMs = 60000,
     } = this.options;
     const sweepVersionEvents = (): void => {
-      dispatchPendingConsentVersions({
-        audienceBatchSize,
-        notifications,
-        onConsentVersionPublished,
-        resolveConsentForms,
-        userModel: terrenoApp?.getUserModel() ?? mongoose.model("User"),
-      }).catch((error: unknown) => {
-        logger.error("Consent version sweep failed", {
-          error: error instanceof Error ? error.message : String(error),
+      // The user model is resolved inside the guarded path so a missing default model is a failed
+      // sweep, never an uncaught exception from a timer.
+      Promise.resolve()
+        .then(() =>
+          dispatchPendingConsentVersions({
+            audienceBatchSize,
+            notifications,
+            onConsentVersionPublished,
+            resolveConsentForms,
+            userModel: terrenoApp?.getUserModel() ?? mongoose.model("User"),
+          })
+        )
+        .catch(() => {
+          logger.error("Consent version sweep failed", {reason: "sweep_failed"});
         });
-      });
     };
     // Dispatch runs after the response so publish and create never wait on the audience.
     const dispatchSoon = (): void => {
@@ -679,6 +683,15 @@ export class ConsentApp implements TerrenoPlugin {
             return {...rest, versionEvent: {notify: false, status: "pending"}} as never;
           }
           return rest as never;
+        },
+        // versionEvent is server-owned on update too: drop the field and any dotted path into it.
+        preUpdate: async (value) => {
+          const clean = Object.fromEntries(
+            Object.entries((value ?? {}) as Record<string, unknown>).filter(
+              ([key]) => key !== "versionEvent" && !key.startsWith("versionEvent.")
+            )
+          );
+          return clean as never;
         },
         queryFields: ["slug", "type", "active", "version"],
         sort: "order",

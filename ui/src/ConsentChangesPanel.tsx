@@ -44,16 +44,22 @@ const BLOCK_SURFACES: Record<
 };
 
 const BLOCK_LABEL_COLORS: Record<ConsentDiffBlock["kind"], TextColor> = {
-  added: "success",
+  // Success green is 4.13:1 on the light changed fill; bold and underline mark additions.
+  added: "primary",
   changed: "warning",
   checkboxAdded: "success",
   checkboxRemoved: "error",
-  removed: "error",
+  // Not the error text color: on the dark theme's warning fill it is 4.35:1, under AA. The
+  // strikethrough carries the meaning.
+  removed: "primary",
 };
 
 const PART_COLORS: Record<ConsentDiffPartType, TextColor> = {
-  added: "success",
-  removed: "error",
+  // Success green is 4.13:1 on the light changed fill; bold and underline mark additions.
+  added: "primary",
+  // Not the error text color: on the dark theme's warning fill it is 4.35:1, under AA. The
+  // strikethrough carries the meaning.
+  removed: "primary",
   same: "primary",
 };
 
@@ -116,7 +122,7 @@ const BlockBody: React.FC<{block: ConsentDiffBlock}> = ({block}) => {
             style={{
               color: theme.text[PART_COLORS[part.type]],
               fontWeight: part.type === "added" ? "bold" : undefined,
-              textDecorationLine: part.type === "removed" ? "line-through" : undefined,
+              textDecorationLine: part.type === "removed" ? "line-through" : "underline",
             }}
           >
             {part.text}

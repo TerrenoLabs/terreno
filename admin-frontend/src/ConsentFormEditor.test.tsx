@@ -289,6 +289,24 @@ describe("ConsentFormEditor", () => {
     info.mockRestore();
   });
 
+  it("toggles the notify checkbox with the Space key", async () => {
+    state.formData = {slug: "s", title: "T"};
+    const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
+    await press(getByTestId("consent-form-publish-button"));
+    const checkbox = getByTestId("consent-form-publish-notify-checkbox");
+    const preventDefault = mock(() => {});
+    await act(async () => {
+      fireEvent(checkbox, "keyDown", {key: "Enter", preventDefault});
+    });
+    expect(preventDefault).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent(checkbox, "keyDown", {key: " ", preventDefault});
+    });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    await press(getByTestId(PUBLISH_CONFIRM));
+    expect(publishCalls).toEqual([{body: {notify: true}, id: "f1"}]);
+  });
+
   it("sends notify false when the checkbox is checked and unchecked again", async () => {
     state.formData = {slug: "s", title: "T"};
     const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);

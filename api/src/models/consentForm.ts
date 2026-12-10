@@ -121,6 +121,11 @@ const consentFormSchema = new mongoose.Schema<ConsentFormDocument, ConsentFormMo
           "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
         type: Date,
       },
+      claimToken: {
+        description:
+          "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+        type: String,
+      },
       completedAt: {
         description: "Set when every batch ran, or when a newer version superseded this event",
         type: Date,

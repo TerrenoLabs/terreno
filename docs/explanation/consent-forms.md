@@ -62,11 +62,11 @@ dispatched.
 When the event's `notify` is true and `notifications.sendMail` / `sendPushToUser` are set, each
 user also gets a generic email and push. The default copy never names the form, because titles
 can reveal treatment; `notifications.buildMessage(form)` overrides it. Hook and sender errors are
-logged with the user id only and never fail publish.
+logged as a stable reason label and the user id only (never the error text) and never fail publish.
 
 A sweep runs at register and every `dispatchIntervalMs` (default 60000, unref'd). A `processing`
 event whose `claimedAt` heartbeat is older than 15 minutes is reclaimed, so a crash can repeat a
-batch: dedupe on `eventId`. On hosts with CPU only during requests, set `dispatchIntervalMs: 0`
+batch: dedupe on `eventId`. Each claim carries a random `claimToken`; refreshes and completion only apply for that token, so a worker that was reclaimed stops sending. A form deactivated or soft-deleted while queued is closed without announcing it. The audience and the resolver see the same inputs as `GET /consents/pending`: the ordered active forms, a hydrated user, and an exact document-and-version answer match. `versionEvent` is server-owned: client writes on create and update are dropped. On hosts with CPU only during requests, set `dispatchIntervalMs: 0`
 and call the exported `dispatchPendingConsentVersions({userModel, ...})` from a cron.
 
 ## Provisional signatures

@@ -3,9 +3,7 @@
  * so a publish event can notify them without loading the whole user base at once.
  */
 
-import type {Model} from "mongoose";
-
-import type {User} from "./auth";
+import type {TerrenoUserModel, User} from "./auth";
 import type {ResolveConsentForms} from "./consentStatus";
 import {logger} from "./logger";
 import {ConsentForm} from "./models/consentForm";
@@ -25,9 +23,7 @@ export interface ConsentAudienceUser {
 
 export interface ListConsentAudienceOptions {
   form: ConsentFormDocument;
-  // noExplicitAny: apps pass their own user model, and PassportUserModel is not assignable to Model<User>.
-  // biome-ignore lint/suspicious/noExplicitAny: accepts any app user model
-  userModel: Model<any>;
+  userModel: TerrenoUserModel;
   resolveConsentForms?: ResolveConsentForms;
   batchSize?: number;
 }
@@ -69,7 +65,8 @@ const loadAnswers = async ({
   for (const response of responses) {
     const userId = response.userId.toString();
     const responseFormId = response.consentFormId.toString();
-    if (responseFormId === formId) {
+    // Same test as the consent gate: this document and exactly this version.
+    if (responseFormId === formId && response.formVersionSnapshot === form.version) {
       answered.add(userId);
     }
     // Responses arrive newest first, so the first one seen per user is the latest.
@@ -105,6 +102,11 @@ export async function* listConsentAudience({
   );
   slugForms.set(form._id.toString(), form.version);
 
+  // The gate hands the resolver every active form in order, so the audience does the same.
+  const activeForms = resolveConsentForms
+    ? await ConsentForm.find({active: true}).sort({order: 1})
+    : [];
+
   let afterId: unknown;
   let batch: ConsentAudienceUser[] = [];
   let scanned = 0;
@@ -119,7 +121,7 @@ export async function* listConsentAudience({
     if (afterId) {
       query._id = {$gt: afterId};
     }
-    const page = await userModel.find(query).sort({_id: 1}).limit(batchSize).lean();
+    const page = await userModel.find(query).sort({_id: 1}).limit(batchSize);
     if (page.length === 0) {
       break;
     }
@@ -138,7 +140,7 @@ export async function* listConsentAudience({
         continue;
       }
       if (resolveConsentForms) {
-        const resolved = await resolveConsentForms(user as unknown as User, [form]);
+        const resolved = await resolveConsentForms(user as unknown as User, activeForms);
         if (!resolved.some((resolvedForm) => resolvedForm._id.toString() === form._id.toString())) {
           continue;
         }

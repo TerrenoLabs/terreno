@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
-import type express from "express";
+import express from "express";
 import {DateTime} from "luxon";
 import mongoose, {type HydratedDocument} from "mongoose";
 import supertest from "supertest";
@@ -2203,9 +2203,12 @@ describe("ConsentApp versionEvent", () => {
       const form = await createV1("ve-nobody");
       const res = await agents.admin.post(`/consent-forms/${form._id}/publish`).expect(200);
 
+      // The response is built before the background sweep, so it shows the initial state.
+      expect(res.body.data.versionEvent.status).toBe("pending");
+      expect(res.body.data.versionEvent.notify).toBe(false);
+      expect(res.body.data.versionEvent.claimedAt).toBeUndefined();
       const created = await ConsentForm.findById(res.body.data._id);
       expect(created?.version).toBe(2);
-      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
       expect(created?.versionEvent?.notify).toBe(false);
     });
 
@@ -2313,6 +2316,41 @@ describe("ConsentApp versionEvent", () => {
       const created = await ConsentForm.findById(res.body.data._id);
       expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
       expect(created?.versionEvent?.notify).toBe(false);
+    });
+  });
+
+  describe("PATCH /consent-forms/:id versionEvent", () => {
+    it("ignores client writes to versionEvent, nested or dotted, but applies normal edits", async () => {
+      const form = await createV1("ve-patch");
+      await agents.admin
+        .patch(`/consent-forms/${form._id}`)
+        .send({title: "Edited", versionEvent: {notify: true, status: "pending"}});
+      await agents.admin
+        .patch(`/consent-forms/${form._id}`)
+        .send({"versionEvent.notify": true, "versionEvent.status": "pending"});
+
+      const stored = await ConsentForm.findById(form._id);
+      expect(stored?.title).toBe("Edited");
+      expect(stored?.versionEvent?.status).toBeUndefined();
+      expect(stored?.versionEvent?.notify).toBeUndefined();
+    });
+  });
+
+  describe("direct registration", () => {
+    it("logs a failed sweep instead of throwing when no user model resolves", async () => {
+      const errorSpy = spyOn(logger, "error");
+      const stub = {
+        getUserModel: () => {
+          throw new Error("no User model registered");
+        },
+      } as unknown as TerrenoApp;
+
+      new ConsentApp({dispatchIntervalMs: 0}).register(express(), undefined, stub);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      errorSpy.mockRestore();
+      expect(logged).toContain("Consent version sweep failed");
     });
   });
 

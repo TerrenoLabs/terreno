@@ -4,9 +4,11 @@
  * calls the app's hook, and optionally sends built-in (deliberately generic) email and push.
  */
 
-import {DateTime} from "luxon";
-import type {Model} from "mongoose";
+import {randomUUID} from "node:crypto";
 
+import {DateTime} from "luxon";
+
+import type {TerrenoUserModel} from "./auth";
 import {type ConsentAudienceUser, listConsentAudience} from "./consentAudience";
 import type {ResolveConsentForms} from "./consentStatus";
 import {logger} from "./logger";
@@ -15,6 +17,7 @@ import type {ConsentFormDocument} from "./types/consentForm";
 
 const DEFAULT_BATCH_SIZE = 500;
 const STALE_CLAIM_MINUTES = 15;
+const GUARD_INTERVAL_MS = 30_000;
 
 export interface ConsentVersionPublishedEvent {
   /** `${form._id}:${form.version}`, stable across reclaims so hooks can dedupe. */
@@ -45,10 +48,7 @@ export interface ConsentNotificationsOptions {
 }
 
 export interface DispatchConsentVersionsOptions {
-  // Wide on purpose: apps pass their own user model.
-  // noExplicitAny: accepts any app user model
-  // biome-ignore lint/suspicious/noExplicitAny: accepts any app user model
-  userModel: Model<any>;
+  userModel: TerrenoUserModel;
   resolveConsentForms?: ResolveConsentForms;
   onConsentVersionPublished?: (event: ConsentVersionPublishedEvent) => void | Promise<void>;
   notifications?: ConsentNotificationsOptions;
@@ -68,11 +68,8 @@ const DEFAULT_MESSAGE: ConsentNotificationMessage = {
   text: "We've updated a consent form. Open the app to review what changed.",
 };
 
-const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /** Atomically claims the oldest pending (or stale processing) event, or returns null. */
-const claimNextEvent = async (): Promise<ConsentFormDocument | null> => {
+const claimNextEvent = async (claimToken: string): Promise<ConsentFormDocument | null> => {
   const now = new Date();
   const staleBefore = DateTime.now().minus({minutes: STALE_CLAIM_MINUTES}).toJSDate();
   return (await ConsentForm.findOneAndUpdate(
@@ -82,20 +79,51 @@ const claimNextEvent = async (): Promise<ConsentFormDocument | null> => {
         {"versionEvent.claimedAt": {$lt: staleBefore}, "versionEvent.status": "processing"},
       ],
     },
-    {$set: {"versionEvent.claimedAt": now, "versionEvent.status": "processing"}},
+    {
+      $set: {
+        "versionEvent.claimedAt": now,
+        "versionEvent.claimToken": claimToken,
+        "versionEvent.status": "processing",
+      },
+    },
     {new: true, sort: {version: 1}}
   )) as ConsentFormDocument | null;
 };
 
-const markDone = async (form: ConsentFormDocument): Promise<void> => {
+/** Raised when another worker reclaimed the event, so this worker must stop all work on it. */
+class ClaimLostError extends Error {}
+
+/** Raised when the form was deactivated or soft-deleted while its event was queued. */
+class FormWithdrawnError extends Error {}
+
+/** Only the worker holding the claim token may finish the event; a reclaimed worker is a no-op. */
+const markDone = async (form: ConsentFormDocument, claimToken: string): Promise<void> => {
   await ConsentForm.updateOne(
-    {_id: form._id},
+    {_id: form._id, "versionEvent.claimToken": claimToken},
     {$set: {"versionEvent.completedAt": new Date(), "versionEvent.status": "done"}}
   );
 };
 
-const refreshClaim = async (form: ConsentFormDocument): Promise<void> => {
-  await ConsentForm.updateOne({_id: form._id}, {$set: {"versionEvent.claimedAt": new Date()}});
+/**
+ * Heartbeat and fence in one step. Refreshes the claim only while this worker still owns it, and
+ * rechecks that the form is still owed to users. Throws so callers stop sending immediately.
+ */
+const checkpoint = async (form: ConsentFormDocument, claimToken: string): Promise<void> => {
+  const refreshed = await ConsentForm.updateOne(
+    {_id: form._id, "versionEvent.claimToken": claimToken},
+    {$set: {"versionEvent.claimedAt": new Date()}}
+  );
+  if (refreshed.matchedCount === 0) {
+    throw new ClaimLostError("claim lost");
+  }
+  // The soft-delete plugin does not filter raw collection reads, so a deleted form is visible.
+  const current = await ConsentForm.collection.findOne(
+    {_id: form._id},
+    {projection: {active: 1, deleted: 1}}
+  );
+  if (current?.active !== true || current.deleted === true) {
+    throw new FormWithdrawnError("form withdrawn");
+  }
 };
 
 /** True when a newer active version of the slug replaced this one before it was announced. */
@@ -108,22 +136,29 @@ const isSuperseded = async (form: ConsentFormDocument): Promise<boolean> => {
   return Boolean(newer);
 };
 
-const findPreviousForm = async (form: ConsentFormDocument): Promise<ConsentFormDocument | null> =>
-  (await ConsentForm.findOne({
+/** The highest version below this one, including soft-deleted ones, or null. */
+const findPreviousForm = async (form: ConsentFormDocument): Promise<ConsentFormDocument | null> => {
+  const [previous] = await ConsentForm.find({
     deleted: {$in: [true, false]},
     slug: form.slug,
     version: {$lt: form.version},
-  }).sort({version: -1})) as ConsentFormDocument | null;
+  })
+    .sort({version: -1})
+    .limit(1);
+  return (previous as ConsentFormDocument | undefined) ?? null;
+};
 
 /** Sends the built-in email and push for one batch. A failing send never stops the others. */
 const notifyBatch = async ({
   form,
   notifications,
   users,
+  guard,
 }: {
   form: ConsentFormDocument;
   notifications: ConsentNotificationsOptions;
   users: ConsentAudienceUser[];
+  guard: () => Promise<void>;
 }): Promise<void> => {
   const {sendMail, sendPushToUser, buildMessage} = notifications;
   if (!sendMail && !sendPushToUser) {
@@ -131,14 +166,14 @@ const notifyBatch = async ({
   }
   const message = buildMessage ? buildMessage(form) : DEFAULT_MESSAGE;
   for (const user of users) {
+    // Stops sending as soon as another worker owns the event or the form was withdrawn.
+    await guard();
+    // Provider errors can carry addresses or credentials, so only a stable label is logged.
     if (sendMail && user.email) {
       try {
         await sendMail({subject: message.subject, text: message.text, to: user.email});
-      } catch (error) {
-        logger.error("Consent version email failed", {
-          error: errorMessage(error),
-          userId: user.userId,
-        });
+      } catch {
+        logger.error("Consent version email failed", {reason: "send_failed", userId: user.userId});
       }
     }
     if (sendPushToUser) {
@@ -149,11 +184,8 @@ const notifyBatch = async ({
           title: message.pushTitle,
           userId: user.userId,
         });
-      } catch (error) {
-        logger.error("Consent version push failed", {
-          error: errorMessage(error),
-          userId: user.userId,
-        });
+      } catch {
+        logger.error("Consent version push failed", {reason: "send_failed", userId: user.userId});
       }
     }
   }
@@ -161,6 +193,7 @@ const notifyBatch = async ({
 
 const dispatchEvent = async (
   form: ConsentFormDocument,
+  claimToken: string,
   options: DispatchConsentVersionsOptions
 ): Promise<void> => {
   const {
@@ -173,6 +206,17 @@ const dispatchEvent = async (
   const eventId = `${form._id.toString()}:${form.version}`;
   const notify = Boolean(form.versionEvent?.notify);
   const previousForm = await findPreviousForm(form);
+
+  // Throttled so a long batch heartbeats without a write per user.
+  let lastCheckpoint = 0;
+  const guard = async (): Promise<void> => {
+    const now = Date.now();
+    if (now - lastCheckpoint < GUARD_INTERVAL_MS) {
+      return;
+    }
+    lastCheckpoint = now;
+    await checkpoint(form, claimToken);
+  };
 
   // Look one batch ahead so the last batch can be flagged.
   const audience = listConsentAudience({
@@ -190,6 +234,10 @@ const dispatchEvent = async (
     const isLast = Boolean(next.done);
     sawBatch = true;
 
+    // Every batch rechecks ownership and eligibility before any hook call or send.
+    lastCheckpoint = Date.now();
+    await checkpoint(form, claimToken);
+
     if (onConsentVersionPublished) {
       try {
         await onConsentVersionPublished({
@@ -200,18 +248,22 @@ const dispatchEvent = async (
           previousForm,
           users,
         });
-      } catch (error) {
+      } catch {
         logger.error("onConsentVersionPublished hook failed", {
           batch: index,
-          error: errorMessage(error),
           eventId,
+          reason: "hook_failed",
         });
       }
     }
     if (notify && notifications) {
-      await notifyBatch({form, notifications, users});
+      // The hook may have run long, so recheck before the first send of the batch.
+      lastCheckpoint = Date.now();
+      await checkpoint(form, claimToken);
+      await notifyBatch({form, guard, notifications, users});
     }
-    await refreshClaim(form);
+    lastCheckpoint = Date.now();
+    await checkpoint(form, claimToken);
 
     index += 1;
     if (isLast) {
@@ -231,23 +283,35 @@ export const dispatchPendingConsentVersions = async (
 ): Promise<DispatchConsentVersionsResult> => {
   const result: DispatchConsentVersionsResult = {dispatched: [], skipped: []};
   while (true) {
-    const form = await claimNextEvent();
+    const claimToken = randomUUID();
+    const form = await claimNextEvent(claimToken);
     if (!form) {
       return result;
     }
     const formId = form._id.toString();
     try {
-      if (await isSuperseded(form)) {
-        await markDone(form);
+      // A form withdrawn before the sweep owes nobody anything, so it is closed unannounced.
+      if (form.active !== true || form.deleted === true || (await isSuperseded(form))) {
+        await markDone(form, claimToken);
         result.skipped.push(formId);
         continue;
       }
-      await dispatchEvent(form, options);
-      await markDone(form);
+      await dispatchEvent(form, claimToken, options);
+      await markDone(form, claimToken);
       result.dispatched.push(formId);
     } catch (error) {
+      if (error instanceof FormWithdrawnError) {
+        await markDone(form, claimToken);
+        result.skipped.push(formId);
+        continue;
+      }
+      if (error instanceof ClaimLostError) {
+        // Another worker owns the event now; leave it alone.
+        result.skipped.push(formId);
+        continue;
+      }
       // Leave the event processing; it is reclaimed once its heartbeat goes stale.
-      logger.error("Consent version dispatch failed", {error: errorMessage(error), formId});
+      logger.error("Consent version dispatch failed", {formId, reason: "dispatch_failed"});
       return result;
     }
   }

@@ -417,6 +417,19 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
     setIsPublishModalVisible(true);
   }, []);
 
+  // react-native-web only activates a Pressable on Space for role "button", so the checkbox
+  // handles Space itself.
+  const handleNotifyKeyDown = useCallback(
+    (event: {key?: string; preventDefault?: () => void}): void => {
+      if (event.key !== " ") {
+        return;
+      }
+      event.preventDefault?.();
+      setNotifyOnPublish((value) => !value);
+    },
+    []
+  );
+
   const handleToggleNotify = useCallback((): void => {
     setNotifyOnPublish((previous) => !previous);
   }, []);
@@ -808,6 +821,7 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
             aria-checked={notifyOnPublish}
             onPress={handleToggleNotify}
             style={{alignItems: "center", flexDirection: "row", gap: 8}}
+            {...({onKeyDown: handleNotifyKeyDown} as object)}
             testID="consent-form-publish-notify-checkbox"
           >
             <CheckBox selected={notifyOnPublish} />

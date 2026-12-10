@@ -86,4 +86,28 @@ test.describe("Admin publish with notify", () => {
       )
       .toBe("true:done");
   });
+
+  test("admin toggles the notify checkbox from the keyboard with Space", async ({
+    consoleGuard,
+    page,
+    request,
+  }) => {
+    consoleGuard.allow("UTC is not a valid timezone");
+
+    const formId = await createConsentForm(request, adminToken);
+    formIds.push(formId);
+
+    await loginAsAdmin(page);
+    await page.goto(`/admin/consent-forms/${formId}`);
+    await page.getByTestId("consent-form-publish-button").waitFor({state: "visible"});
+    await page.getByTestId("consent-form-publish-button").click();
+
+    const checkbox = page.getByTestId("consent-form-publish-notify-checkbox");
+    await checkbox.waitFor({state: "visible"});
+    await checkbox.focus();
+    await page.keyboard.press("Space");
+    await expect(checkbox).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Space");
+    await expect(checkbox).toHaveAttribute("aria-checked", "false");
+  });
 });

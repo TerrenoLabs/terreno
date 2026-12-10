@@ -357,4 +357,152 @@ describe("dispatchPendingConsentVersions", () => {
 
     expect(events[0].users.map((user) => user.userId)).toEqual([userIds[0]]);
   });
+  describe("review regressions", () => {
+    it("never logs recipient, consent or credential text from failing callbacks", async () => {
+      await createUsers(1);
+      await pendingV2(true);
+      const errorSpy = spyOn(logger, "error");
+      const leaky = async (): Promise<void> => {
+        throw new Error("to=dispatch0@example.com consent=psychotherapy apikey=sk-SECRET-123");
+      };
+
+      await run({
+        notifications: {sendMail: leaky, sendPushToUser: leaky},
+        onConsentVersionPublished: leaky,
+      });
+
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      errorSpy.mockRestore();
+      expect(logged).not.toContain("dispatch0@example.com");
+      expect(logged).not.toContain("sk-SECRET-123");
+      expect(logged).not.toContain("psychotherapy");
+    });
+
+    it("picks the highest earlier version as previousForm", async () => {
+      await createVersion(2);
+      await createVersion(3, {active: true, versionEvent: {notify: false, status: "pending"}});
+
+      await run();
+
+      expect(events[0].previousForm?.version).toBe(2);
+    });
+
+    it("closes a queued form that was deactivated before the sweep without announcing it", async () => {
+      await createUsers(1);
+      const v2 = await pendingV2();
+      await ConsentForm.updateOne({_id: v2._id}, {active: false});
+
+      const result = await run();
+
+      expect(result.skipped).toEqual([v2._id.toString()]);
+      expect(events).toHaveLength(0);
+      expect((await ConsentForm.findById(v2._id))?.versionEvent?.status).toBe("done");
+    });
+
+    it("closes a queued form that was soft-deleted before the sweep without announcing it", async () => {
+      await createUsers(1);
+      const v2 = await pendingV2();
+      await ConsentForm.collection.updateOne({_id: v2._id}, {$set: {deleted: true}});
+
+      const result = await run();
+
+      expect(result.skipped).toEqual([v2._id.toString()]);
+      expect(events).toHaveLength(0);
+    });
+
+    it("stops sending when the form is withdrawn between batches", async () => {
+      await createUsers(3);
+      const v2 = await pendingV2(true);
+      const indexes: number[] = [];
+
+      await run({
+        audienceBatchSize: 1,
+        notifications: {sendMail},
+        onConsentVersionPublished: async (event: RecordedEvent) => {
+          indexes.push(event.batch.index);
+          await ConsentForm.updateOne({_id: v2._id}, {active: false});
+        },
+      });
+
+      expect(indexes).toEqual([0]);
+      expect(mails).toHaveLength(0);
+      expect((await ConsentForm.findById(v2._id))?.versionEvent?.status).toBe("done");
+    });
+
+    it("stops and leaves the event to its new owner when the claim is reclaimed mid-run", async () => {
+      await createUsers(3);
+      const v2 = await pendingV2();
+      const indexes: number[] = [];
+
+      await run({
+        audienceBatchSize: 1,
+        onConsentVersionPublished: async (event: RecordedEvent) => {
+          indexes.push(event.batch.index);
+          await ConsentForm.updateOne(
+            {_id: v2._id},
+            {$set: {"versionEvent.claimToken": "another-worker"}}
+          );
+        },
+      });
+
+      expect(indexes).toEqual([0]);
+      const stored = await ConsentForm.findById(v2._id);
+      expect(stored?.versionEvent?.status).toBe("processing");
+      expect(stored?.versionEvent?.claimToken).toBe("another-worker");
+    });
+
+    it("gives the resolver a hydrated user with an id and the full ordered active list", async () => {
+      await createUsers(1);
+      await createVersion(1, {active: true, order: 0, slug: "other-form"});
+      const v2 = await pendingV2(false, {order: 2});
+      const seen: Array<{hasId: boolean; slugs: string[]}> = [];
+
+      await run({
+        resolveConsentForms: async (user: {id?: string}, forms: ConsentFormDocument[]) => {
+          seen.push({hasId: Boolean(user.id), slugs: forms.map((form) => form.slug)});
+          return forms;
+        },
+      });
+
+      expect(seen[0]).toEqual({hasId: true, slugs: ["other-form", SLUG]});
+      expect(events[0].form._id.toString()).toBe(v2._id.toString());
+      expect(events[0].users).toHaveLength(1);
+    });
+
+    it("excludes users whose resolver picks a different active form", async () => {
+      await createUsers(1);
+      await createVersion(1, {active: true, order: 0, slug: "other-form"});
+      await pendingV2(false, {order: 2});
+
+      await run({
+        resolveConsentForms: async (_user: unknown, forms: ConsentFormDocument[]) =>
+          forms.slice(0, 1),
+      });
+
+      expect(events[0].users).toEqual([]);
+    });
+
+    it("keeps users whose only answer is for another version of this document", async () => {
+      await createUsers(3);
+      const v2 = await pendingV2();
+      const answer = (userId: string, snapshot?: number) =>
+        ConsentResponse.create({
+          agreed: true,
+          agreedAt: new Date("2026-02-01T00:00:00.000Z"),
+          consentFormId: v2._id,
+          locale: "en",
+          userId,
+          ...(snapshot === undefined ? {} : {formVersionSnapshot: snapshot}),
+        });
+      await answer(userIds[0], 1);
+      await answer(userIds[1]);
+      await answer(userIds[2], 2);
+
+      await run();
+
+      expect(events[0].users.map((user) => user.userId).sort()).toEqual(
+        [userIds[0], userIds[1]].sort()
+      );
+    });
+  });
 });

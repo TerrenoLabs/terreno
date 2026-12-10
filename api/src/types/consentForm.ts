@@ -25,6 +25,7 @@ export type ConsentVersionEventStatus = "pending" | "processing" | "done";
 export interface ConsentVersionEvent {
   status?: ConsentVersionEventStatus;
   notify?: boolean;
+  claimToken?: string;
   claimedAt?: Date;
   completedAt?: Date;
 }

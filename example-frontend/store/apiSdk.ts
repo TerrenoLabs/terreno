@@ -5939,6 +5939,7 @@ export type GetHarnessConversationsRes = {
     seq?: number;
     status?: "busy" | "idle";
     surface?: "compact" | "full";
+    uiBlocks?: boolean;
     userId?: string;
     _id: string;
     updated: string;
@@ -6043,6 +6044,7 @@ export type GetHarnessConversationsByIdRes = {
   seq?: number;
   status?: "busy" | "idle";
   surface?: "compact" | "full";
+  uiBlocks?: boolean;
   userId?: string;
   _id: string;
   updated: string;

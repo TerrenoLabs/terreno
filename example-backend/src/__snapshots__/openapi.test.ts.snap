@@ -33441,6 +33441,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             ],
                             "type": "string",
                           },
+                          "uiBlocks": {
+                            "description": "Whether the /gpt chat's replies are block documents (its route had uiBlocks on when the chat started). Their text reaches the history only after the chat finalizer validates and sanitizes it. Unset on a conversation from before the field: only a reply that looks like a block document is held",
+                            "type": "boolean",
+                          },
                           "updated": {
                             "description": "When this document was last updated",
                             "format": "date-time",
@@ -33800,6 +33804,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                         "full",
                       ],
                       "type": "string",
+                    },
+                    "uiBlocks": {
+                      "description": "Whether the /gpt chat's replies are block documents (its route had uiBlocks on when the chat started). Their text reaches the history only after the chat finalizer validates and sanitizes it. Unset on a conversation from before the field: only a reply that looks like a block document is held",
+                      "type": "boolean",
                     },
                     "updated": {
                       "description": "When this document was last updated",

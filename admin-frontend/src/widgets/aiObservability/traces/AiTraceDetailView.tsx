@@ -1,5 +1,7 @@
 import {Accordion, Badge, Box, Button, Heading, Text} from "@terreno/ui";
 import React, {memo, useCallback, useMemo, useState} from "react";
+import {type SectionCollapse, useSectionCollapse} from "../shell/sectionCollapseStore";
+import {IoValue} from "./IoValue";
 import {
   durationBarPercent,
   type FlatSpan,
@@ -103,21 +105,29 @@ const hasDisplayValue = (value: unknown): boolean => {
 };
 
 /**
- * A titled, pretty-printed JSON section. Renders nothing when there is no value, so empty
- * model parameters or metadata do not add a blank section.
+ * A titled I/O section, shown as fields or pretty-printed JSON. Renders nothing when there is no
+ * value, so empty model parameters or metadata do not add a blank section. A section starts open
+ * unless the user closed it on an earlier trace; a sensitive one always starts collapsed.
  */
 const JsonSection: React.FC<{
-  collapsed: boolean;
+  collapse: SectionCollapse;
+  sectionId: string;
+  sensitive: boolean;
   testID: string;
   title: string;
   value: unknown;
-}> = ({collapsed, testID, title, value}) => {
+}> = ({collapse, sectionId, sensitive, testID, title, value}) => {
   if (!hasDisplayValue(value)) {
     return null;
   }
   return (
-    <Accordion isCollapsed={collapsed} testID={testID} title={title}>
-      <Text size="sm">{stringifyIo(value)}</Text>
+    <Accordion
+      isCollapsed={sensitive || collapse.isCollapsed(sectionId)}
+      onToggle={collapse.onToggle(sectionId)}
+      testID={testID}
+      title={title}
+    >
+      <IoValue testID={`${testID}-value`} value={value} />
     </Accordion>
   );
 };
@@ -141,7 +151,8 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
     setSelectedId(span.id);
   }, []);
 
-  const ioCollapsed = Boolean(detail.sensitive || selected?.sensitive);
+  const collapse = useSectionCollapse();
+  const isSensitive = Boolean(detail.sensitive || selected?.sensitive);
   // The root span usually carries the trace's own I/O; skip trace-level sections the selected
   // span's detail already shows, and bring them back when another span is selected.
   const showTraceField = (traceValue: unknown, spanValue: unknown): boolean => {
@@ -201,7 +212,9 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
           ) : undefined}
           {showTraceInput ? (
             <JsonSection
-              collapsed={ioCollapsed}
+              collapse={collapse}
+              sectionId="trace.input"
+              sensitive={isSensitive}
               testID="ai-trace-input"
               title="Input"
               value={detail.input}
@@ -209,7 +222,9 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
           ) : undefined}
           {showTraceOutput ? (
             <JsonSection
-              collapsed={ioCollapsed}
+              collapse={collapse}
+              sectionId="trace.output"
+              sensitive={isSensitive}
               testID="ai-trace-output"
               title="Output"
               value={detail.output}
@@ -217,7 +232,9 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
           ) : undefined}
           {showTraceMetadata ? (
             <JsonSection
-              collapsed={ioCollapsed}
+              collapse={collapse}
+              sectionId="trace.metadata"
+              sensitive={isSensitive}
               testID="ai-trace-metadata"
               title="Metadata"
               value={detail.metadata}
@@ -259,24 +276,34 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
                 }${selected.usage?.model ? ` · ${selected.usage.model}` : ""}`}
               </Text>
               {selected.error ? <Text color="error">{selected.error}</Text> : undefined}
-              {stringifyIo(selected.input) ? (
-                <Accordion isCollapsed={ioCollapsed} testID="ai-trace-span-input" title="Input">
-                  <Text size="sm">{stringifyIo(selected.input)}</Text>
-                </Accordion>
-              ) : undefined}
-              {stringifyIo(selected.output) ? (
-                <Accordion isCollapsed={ioCollapsed} testID="ai-trace-span-output" title="Output">
-                  <Text size="sm">{stringifyIo(selected.output)}</Text>
-                </Accordion>
-              ) : undefined}
               <JsonSection
-                collapsed={ioCollapsed}
+                collapse={collapse}
+                sectionId="span.input"
+                sensitive={isSensitive}
+                testID="ai-trace-span-input"
+                title="Input"
+                value={selected.input}
+              />
+              <JsonSection
+                collapse={collapse}
+                sectionId="span.output"
+                sensitive={isSensitive}
+                testID="ai-trace-span-output"
+                title="Output"
+                value={selected.output}
+              />
+              <JsonSection
+                collapse={collapse}
+                sectionId="span.modelParameters"
+                sensitive={isSensitive}
                 testID="ai-trace-span-model-parameters"
                 title="Model parameters"
                 value={selected.modelParameters}
               />
               <JsonSection
-                collapsed={ioCollapsed}
+                collapse={collapse}
+                sectionId="span.metadata"
+                sensitive={isSensitive}
                 testID="ai-trace-span-metadata"
                 title="Metadata"
                 value={selected.metadata}

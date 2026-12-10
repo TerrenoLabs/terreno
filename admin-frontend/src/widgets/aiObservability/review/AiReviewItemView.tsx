@@ -1,6 +1,7 @@
 import {Accordion, Badge, Box, Button, Card, Text, TextArea} from "@terreno/ui";
 import React, {memo} from "react";
 import {ObservabilityStatusBadge} from "../shell/ObservabilityStatusBadge";
+import {useSectionCollapse} from "../shell/sectionCollapseStore";
 import {ReviewQuestionList} from "./ReviewQuestionList";
 import {ReviewReadOnlyPanel} from "./ReviewReadOnlyPanel";
 import {displayReviewValue, type ReviewDetail} from "./reviewTypes";
@@ -87,11 +88,19 @@ interface ReviewRawJsonProps {
   rawOutput?: unknown;
 }
 
-const ReviewRawJsonComponent: React.FC<ReviewRawJsonProps> = ({rawInput, rawOutput}) => (
-  <Accordion isCollapsed testID="ai-review-raw-json" title="Raw JSON">
-    <Text size="sm">{displayReviewValue({input: rawInput, output: rawOutput})}</Text>
-  </Accordion>
-);
+const ReviewRawJsonComponent: React.FC<ReviewRawJsonProps> = ({rawInput, rawOutput}) => {
+  const collapse = useSectionCollapse();
+  return (
+    <Accordion
+      isCollapsed={collapse.isCollapsed("review.rawJson")}
+      onToggle={collapse.onToggle("review.rawJson")}
+      testID="ai-review-raw-json"
+      title="Raw JSON"
+    >
+      <Text size="sm">{displayReviewValue({input: rawInput, output: rawOutput})}</Text>
+    </Accordion>
+  );
+};
 
 /** Memoized so the raw payload is not formatted again on every keystroke in the note. */
 const ReviewRawJson = memo(ReviewRawJsonComponent);

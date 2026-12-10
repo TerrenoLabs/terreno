@@ -1085,7 +1085,13 @@ describe("useGptConversation", () => {
 
   it("gives up when every legacy resume only repeats the same text", async () => {
     const replay = [frame({historyId: "h1", resumed: true, streamId: "s1"}), frame({text: "par"})];
-    responses.push(...Array.from({length: 8}, () => fixedStream(replay)));
+    responses.push(
+      fixedStream([
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+        frame({text: "par"}),
+      ]),
+      ...Array.from({length: 7}, () => fixedStream(replay))
+    );
     const {result} = renderConversation();
 
     await act(async () => {
@@ -1587,17 +1593,199 @@ describe("useGptConversation", () => {
       expect(calls).toHaveLength(1);
     });
 
-    it("does not resume when the stream drops after the error frame", async () => {
-      responses.push(fixedStream([frame({error: "The model is unavailable"}), frame({ask: ASK})]));
+    const restoredTail = (): FakeResponse =>
+      fixedStream([
+        frame({ask: ASK, historyId: "h1"}, 9),
+        frame(
+          {
+            view: {
+              historyId: "h1",
+              messages: PLAN_ROWS,
+              pendingAsk: {toolCallId: "call_plan"},
+              queued: 0,
+              status: "idle",
+            },
+          },
+          9
+        ),
+        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "call_plan"}}, 9),
+      ]);
+
+    it("resumes the stream that closes after the error frame, and shows the restored ask", async () => {
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "t1"}, 6),
+          frame({askResolved: {action: "accept", toolCallId: "call_plan"}}, 7),
+          frame({error: "The model is unavailable"}, 8),
+        ]),
+        restoredTail()
+      );
       const {result} = renderConversation();
 
       await act(async () => {
-        await result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
+        void result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
       });
 
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      // The answer is not sent again: the server has it, and the resume carries the rest.
+      expect(calls[1].method).toBe("GET");
+      expect(calls[1].url).toBe(`${BASE_URL}/gpt/histories/h1/stream?streamId=t1`);
+      expect(calls[1].headers["last-event-id"]).toBe("8");
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
       expect(result.current.error?.message).toBe("The model is unavailable");
-      expect(calls).toHaveLength(1);
-    });
+      expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
+      const row = result.current.view?.messages.find((m) => m.toolCallId === "call_plan");
+      expect(row?.ask).toMatchObject({kind: "choice", status: "pending"});
+    }, 8000);
+
+    it("resumes the stream whose connection errors after the error frame", async () => {
+      let failRead: ((reason: unknown) => void) | undefined;
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          controller.enqueue(
+            encoder.encode(
+              frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "t1"}, 6)
+            )
+          );
+          controller.enqueue(encoder.encode(frame({error: "The model is unavailable"}, 8)));
+          failRead = (reason) => controller.error(reason);
+        },
+      });
+      responses.push(
+        {
+          response: new Response(body, {
+            headers: {"content-type": "text/event-stream"},
+            status: 200,
+          }),
+        },
+        restoredTail()
+      );
+      const {result} = renderConversation();
+
+      await act(async () => {
+        void result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
+      });
+      await waitFor(() => expect(result.current.error?.message).toBe("The model is unavailable"));
+      await act(async () => {
+        failRead?.(new TypeError("network error"));
+      });
+
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      expect(calls[1].method).toBe("GET");
+      expect(calls[1].headers["last-event-id"]).toBe("8");
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
+    }, 8000);
+
+    it("resumes rather than sends the answer again after an error frame with no started frame", async () => {
+      responses.push(fixedStream([frame({error: "The model is unavailable"}, 8)]), restoredTail());
+      const {result} = renderConversation();
+
+      await act(async () => {
+        void result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
+      });
+
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.error?.message).toBe("The model is unavailable");
+      expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
+    }, 8000);
+  });
+
+  describe("a first send whose response opens but closes before any frame", () => {
+    const answered = (): FakeResponse =>
+      fixedStream([
+        frame({requestId: REQUEST_ID, started: true, streamId: "s1"}, 1),
+        frame({text: "Hi"}, 2),
+        frame({done: true}, 3),
+      ]);
+
+    it("sends it again under the same request id when the resume finds no chat", async () => {
+      responses.push(fixedStream([]), jsonResponse(404, {title: "History not found"}), answered());
+      const {result} = renderConversation(undefined);
+
+      await act(async () => {
+        void result.current.send({prompt: "hello"});
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      expect(calls.map((call) => call.method)).toEqual(["POST", "GET", "POST"]);
+      expect(calls[2].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(calls[2].body).toEqual(calls[0].body);
+      expect(result.current.error).toBeUndefined();
+      expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+    }, 8000);
+
+    it("sends it again when the resume ends at once with no reply", async () => {
+      responses.push(
+        fixedStream([]),
+        fixedStream([frame({done: true}, 1)]),
+        jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}),
+        answered()
+      );
+      const {result} = renderConversation(undefined);
+
+      await act(async () => {
+        void result.current.send({prompt: "hello"});
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      expect(calls.map((call) => call.method)).toEqual(["POST", "GET", "GET", "POST"]);
+      expect(calls[3].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(result.current.error).toBeUndefined();
+      expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+    }, 8000);
+
+    it("keeps a resend unconfirmed when its response also closes before any frame", async () => {
+      responses.push(
+        lostRequest(),
+        // The history holds no reply yet, so the send goes out again.
+        fixedStream([frame({done: true}, 1)]),
+        jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}),
+        // The resend's response opens, then closes before any frame.
+        fixedStream([]),
+        jsonResponse(404, {title: "History not found"}),
+        answered()
+      );
+      const {result} = renderConversation(undefined);
+
+      await act(async () => {
+        void result.current.send({prompt: "hello"});
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 10000});
+      expect(calls.map((call) => call.method)).toEqual([
+        "POST",
+        "GET",
+        "GET",
+        "POST",
+        "GET",
+        "POST",
+      ]);
+      const posts = calls.filter((call) => call.method === "POST");
+      expect(new Set(posts.map((call) => call.headers["x-request-id"])).size).toBe(1);
+      expect(result.current.error).toBeUndefined();
+      expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+    }, 12000);
+
+    it("sends it again when a legacy resumed frame names another stream", async () => {
+      responses.push(
+        fixedStream([frame({historyId: "h1", resumed: true, streamId: "another-send"})]),
+        answered()
+      );
+      const {result} = renderConversation();
+
+      await act(async () => {
+        void result.current.send({prompt: "hello"});
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+      expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(result.current.error).toBeUndefined();
+      expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+    }, 8000);
   });
 
   it("reconnect() re-attaches to the history stream", async () => {
@@ -2207,6 +2395,7 @@ describe("useGptConversation", () => {
         frame({text: "Here"}),
         frame({image: {mimeType: "image/png", url: "http://x/i.png"}}),
         frame({error: "boom"}),
+        frame({done: true}),
       ])
     );
     const {result} = renderConversation();

@@ -16,7 +16,7 @@ import {retryDelayMs} from "./retryBackoff";
  * What a sensitive call's request log, trace and turn keep of a failure: a provider's error
  * message can quote the input it rejected, so only this stable text is stored.
  */
-export const SENSITIVE_ERROR_PLACEHOLDER = "[sensitive] The model call failed";
+const SENSITIVE_ERROR_PLACEHOLDER = "[sensitive] The model call failed";
 
 /** One try of one model, as recorded on the LLM span. */
 export interface ModelCallAttempt {

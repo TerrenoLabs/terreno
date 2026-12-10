@@ -12,7 +12,7 @@ import {defineAgent, defineTool, Harness, InProcessRunner} from "./harness";
 import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessMessage} from "./models/harnessMessage";
 import {registerHarnessTask} from "./models/harnessTask";
-import {MODEL_OUTPUT_UNAVAILABLE, replayToolModelOutput} from "./toolModelOutput";
+import {replayToolModelOutput} from "./toolModelOutput";
 
 setDefaultTimeout(30_000);
 
@@ -189,7 +189,10 @@ describe("A tool's model output", () => {
       });
       await new Promise((resolve) => setTimeout(resolve, 20));
 
-      expect(output).toEqual(MODEL_OUTPUT_UNAVAILABLE);
+      expect(output).toEqual({
+        type: "error-text",
+        value: "The tool's result could not be prepared for the model",
+      });
       expect(unhandled).toEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);

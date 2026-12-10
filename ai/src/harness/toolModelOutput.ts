@@ -6,7 +6,7 @@ import type {AnyHarnessToolDefinition, HarnessToolResultPart} from "../types/har
 type ModelOutput = ToolResultPart["output"];
 
 /** What the model sees of a result whose tool's `toModelOutput` threw or rejected. */
-export const MODEL_OUTPUT_UNAVAILABLE: ModelOutput = {
+const MODEL_OUTPUT_UNAVAILABLE: ModelOutput = {
   type: "error-text",
   value: "The tool's result could not be prepared for the model",
 };

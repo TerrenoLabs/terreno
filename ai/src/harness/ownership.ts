@@ -327,7 +327,7 @@ export const abortTaskTree = async ({
  * no handler that had not started, and its own commit is a conflict. Returns the task as it
  * stands; a task that already ended is returned unchanged.
  */
-export const forceAbortTop = async ({
+const forceAbortTop = async ({
   beforeCommit,
   engine,
   reason,

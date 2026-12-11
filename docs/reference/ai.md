@@ -618,7 +618,8 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   background tasks (as `abort` with `scope: "all"`, on any instance; nothing running is not an
   error), so the turn writes nothing more, then soft-deletes the conversation. The delete reads
   the history's link again after its soft delete, so a first send that linked an empty history
-  meanwhile has its conversation closed too; a link after the soft delete is refused (404).
+  meanwhile has its conversation closed too; a first send that links an empty history after the
+  soft delete is refused (404) and runs no turn.
 
 ### addGptHistoryRoutes(router, options?)
 

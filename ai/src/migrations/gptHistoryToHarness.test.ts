@@ -498,6 +498,33 @@ describe("GptHistory to harness migration", () => {
       expect(messages[1].parts[0].text).toBe("Once upon");
     });
 
+    it("stops a legacy reply still streaming, so its late completion never lands outside the transcript", async () => {
+      const historyId = await createHistory([
+        {text: "Tell me a story", type: "user"},
+        {status: "streaming", streamId: "s1", text: "Once upon", type: "assistant"},
+      ]);
+
+      await migrateInTransaction(historyId);
+      // The legacy turn's completion write, which filters on its reply still streaming.
+      const completed = await GptHistory.updateOne(
+        {
+          _id: historyId,
+          prompts: {
+            $elemMatch: {interruptRequested: {$ne: true}, status: "streaming", streamId: "s1"},
+          },
+        },
+        {$set: {"prompts.$.status": "complete", "prompts.$.text": "Once upon a late time"}}
+      );
+
+      expect(completed.modifiedCount).toBe(0);
+      const reply = (await GptHistory.findById(historyId).lean())?.prompts[1];
+      expect(reply).toMatchObject({
+        interruptRequested: true,
+        status: "interrupted",
+        text: "Once upon",
+      });
+    });
+
     it("is idempotent: a second call adds no conversation or message", async () => {
       const historyId = await createHistory(TEXT_PROMPTS);
       await migrateInTransaction(historyId);

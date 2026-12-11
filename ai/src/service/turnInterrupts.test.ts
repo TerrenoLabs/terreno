@@ -50,6 +50,25 @@ describe("interruptRunningTurn", () => {
     expect(stored?.prompts[1]?.interruptRequested).toBeFalsy();
   });
 
+  it("leaves a chat the durable engine owns alone", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const {historyId} = await seedStreamingHistory(userId);
+    await GptHistory.collection.updateOne(
+      {_id: new mongoose.Types.ObjectId(historyId)},
+      {$set: {conversationId: new mongoose.Types.ObjectId()}}
+    );
+
+    await interruptRunningTurn({historyId, pollIntervalMs: 5, userId, waitMs: 20});
+
+    const stored = await GptHistory.findById(historyId);
+    expect(
+      stored?.prompts.map((row) => [row.status ?? null, row.interruptRequested ?? null])
+    ).toEqual([
+      [null, null],
+      ["streaming", null],
+    ]);
+  });
+
   it("aborts a turn running here and returns once that turn has finished", async () => {
     const userId = new mongoose.Types.ObjectId();
     const {historyId} = await seedStreamingHistory(userId);

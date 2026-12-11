@@ -71,6 +71,7 @@ import {
 } from "./generateImageTool";
 import type {GptChatViewState} from "./gptViewState";
 import {createKeyedModel} from "./keyedModel";
+import {durableEngineError, onLegacyEngine} from "./legacyEngine";
 import {
   COMPACT_SURFACE_SYSTEM_PROMPT,
   TITLE_GENERATION_PROMPT,
@@ -559,11 +560,7 @@ const loadLegacyTurnHistory = async ({
     userId,
   });
   if (loaded.conversationId) {
-    throw new APIError({
-      detail: "This chat runs on the durable engine; the legacy engine cannot answer it.",
-      status: 409,
-      title: "history-on-durable-engine",
-    });
+    throw durableEngineError();
   }
   return loaded;
 };
@@ -672,7 +669,7 @@ const resolvePendingAsk = async ({
   toolName: string;
 }): Promise<GptHistoryDocument | null> =>
   GptHistory.findOneAndUpdate(
-    {_id: history._id, "pendingAsk.toolCallId": toolCallId},
+    onLegacyEngine({_id: history._id, "pendingAsk.toolCallId": toolCallId}),
     [
       {
         $set: {
@@ -703,7 +700,7 @@ const restorePendingAsk = async ({
 }): Promise<boolean> => {
   try {
     const restored = await GptHistory.findOneAndUpdate(
-      {_id: history._id, pendingAsk: null, prompts: {$size: rowCount}},
+      onLegacyEngine({_id: history._id, pendingAsk: null, prompts: {$size: rowCount}}),
       [
         {
           $set: {
@@ -744,11 +741,11 @@ const cancelUnclaimedAsk = async ({
   const {toolCallId} = ask;
   try {
     await GptHistory.findOneAndUpdate(
-      {
+      onLegacyEngine({
         _id: history._id,
         "pendingAsk.toolCallId": {$ne: toolCallId},
         prompts: {$elemMatch: {"ask.status": "pending", toolCallId, type: "tool-call"}},
-      },
+      }),
       [
         {
           $set: {
@@ -820,7 +817,7 @@ const cancelPendingAsk = async (
  * A new conversation is inserted with its rows instead. Returns the saved history and the index
  * of the turn's first row.
  */
-const appendTurnRows = async ({
+export const appendTurnRows = async ({
   history,
   isNewHistory,
   projectId,
@@ -844,28 +841,34 @@ const appendTurnRows = async ({
     // A concurrent first send with the same client-minted id saved the history first, so this
     // turn appends to it, but only when the caller owns it.
     const appended = await GptHistory.findOneAndUpdate(
-      {_id: history._id, userId: history.userId},
+      onLegacyEngine({_id: history._id, userId: history.userId}),
       {$push: {prompts: {$each: rows}}, $set: {updated: DateTime.now().toJSDate()}},
       {returnDocument: "after"}
     );
     if (!appended) {
-      throw new APIError({status: 403, title: "Not authorized to access this history"});
+      throw (await GptHistory.exists({_id: history._id, conversationId: {$ne: null}}))
+        ? durableEngineError()
+        : new APIError({status: 403, title: "Not authorized to access this history"});
     }
     return {firstRowIndex: appended.prompts.length - rows.length, history: appended};
   }
   if (projectId && !history.projectId) {
-    await GptHistory.updateOne({_id: history._id, projectId: null}, {$set: {projectId}});
+    await GptHistory.updateOne(onLegacyEngine({_id: history._id, projectId: null}), {
+      $set: {projectId},
+    });
   }
   if (rows.length === 0) {
     return {firstRowIndex: history.prompts.length, history};
   }
   const saved = await GptHistory.findOneAndUpdate(
-    {_id: history._id},
+    onLegacyEngine({_id: history._id}),
     {$push: {prompts: {$each: rows}}, $set: {updated: DateTime.now().toJSDate()}},
     {returnDocument: "after"}
   );
   if (!saved) {
-    throw new APIError({status: 404, title: "History not found"});
+    throw (await GptHistory.exists({_id: history._id}))
+      ? durableEngineError()
+      : new APIError({status: 404, title: "History not found"});
   }
   return {firstRowIndex: saved.prompts.length - rows.length, history: saved};
 };
@@ -882,7 +885,7 @@ const saveTitle = async ({
   title: string;
 }): Promise<string | undefined> => {
   const titled = await GptHistory.findOneAndUpdate(
-    {_id: history._id, title: {$in: [null, ""]}},
+    onLegacyEngine({_id: history._id, title: {$in: [null, ""]}}),
     {$set: {title}},
     {returnDocument: "after"}
   );
@@ -937,7 +940,7 @@ const claimPendingAsk = async ({
     toolName: askRowToolName(ask),
   });
   const saved = await GptHistory.findOneAndUpdate(
-    {_id: history._id},
+    onLegacyEngine({_id: history._id}),
     [
       {
         $set: {
@@ -2294,7 +2297,7 @@ const runRegisteredTurn = async ({
    */
   const removeStreamingPlaceholder = async (): Promise<boolean> => {
     const removed = await GptHistory.updateOne(
-      {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+      onLegacyEngine({_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}}),
       {$pull: {prompts: {streamId}}}
     );
     return removed.modifiedCount > 0;
@@ -2303,11 +2306,13 @@ const runRegisteredTurn = async ({
   // filter on this, so a stop requested at any point before they land wins over completion.
   const openReply = (): {
     _id: mongoose.Types.ObjectId;
+    conversationId: null;
     prompts: {$elemMatch: {interruptRequested: {$ne: true}; status: "streaming"; streamId: string}};
-  } => ({
-    _id: history._id,
-    prompts: {$elemMatch: {interruptRequested: {$ne: true}, status: "streaming", streamId}},
-  });
+  } =>
+    onLegacyEngine({
+      _id: history._id,
+      prompts: {$elemMatch: {interruptRequested: {$ne: true}, status: "streaming", streamId}},
+    });
   const isInterruptPending = async (): Promise<boolean> =>
     (await GptHistory.exists({
       _id: history._id,
@@ -2461,7 +2466,10 @@ const runRegisteredTurn = async ({
         let isReplyOpen: boolean;
         if (partial || imageRow?.content) {
           const updated = await GptHistory.updateOne(
-            {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+            onLegacyEngine({
+              _id: history._id,
+              prompts: {$elemMatch: {status: "streaming", streamId}},
+            }),
             {
               $set: {
                 "prompts.$.status": "error",
@@ -2547,7 +2555,10 @@ const runRegisteredTurn = async ({
         }
       } else if (toolRows.length === 0) {
         await GptHistory.updateOne(
-          {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+          onLegacyEngine({
+            _id: history._id,
+            prompts: {$elemMatch: {status: "streaming", streamId}},
+          }),
           {
             $set: {
               "prompts.$.status": "interrupted",

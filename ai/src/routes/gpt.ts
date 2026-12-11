@@ -32,6 +32,7 @@ import {conversationBelongsTo} from "../service/harnessChatRequests";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
 import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {redactCredential} from "../service/keyedModel";
+import {durableEngineError, onLegacyEngine} from "../service/legacyEngine";
 import {logFailureRef, PROMPT_FAILED_ERROR, RESUME_FAILED_ERROR} from "../service/safeLog";
 import {isTurnRunning} from "../service/turnInterrupts";
 import type {GptHistoryDocument, GptRouteOptions} from "../types";
@@ -172,6 +173,9 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
     if (!history || history.userId.toString() !== userId?.toString() || !hasReply(history)) {
       return undefined;
     }
+    if (history.conversationId) {
+      throw durableEngineError();
+    }
     return history;
   };
 
@@ -248,7 +252,10 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
             .toMillis();
           if (sinceUpdateMs > staleAfterMs) {
             await GptHistory.updateOne(
-              {_id: current._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+              onLegacyEngine({
+                _id: current._id,
+                prompts: {$elemMatch: {status: "streaming", streamId}},
+              }),
               {$set: {"prompts.$.status": "error"}}
             );
             res.write(sseEvent({error: "The reply was interrupted before it finished"}));
@@ -470,6 +477,9 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         return;
       }
 
+      if (conversationId) {
+        throw durableEngineError();
+      }
       await streamLegacyReply({history, req, requestedStreamId, res, startOffset: offset});
       res.end();
     })

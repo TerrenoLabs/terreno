@@ -3,6 +3,7 @@ import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
 import {GptHistory} from "../models/gptHistory";
+import {onLegacyEngine} from "./legacyEngine";
 
 /** The reason stored on the tool result of a call a stopped turn left unanswered. */
 export const INTERRUPTED_TOOL_RESULT = {cancelled: true, reason: "interrupted"} as const;
@@ -96,28 +97,25 @@ const finalizeAbandonedReply = async (historyId: string, streamId: string): Prom
     .slice(replyIndex)
     .filter((p) => p.type === "tool-call" && p.toolCallId && !answered.has(p.toolCallId));
   const updated = await GptHistory.updateOne(
-    {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+    onLegacyEngine({_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}}),
     {$set: {"prompts.$.interruptRequested": true, "prompts.$.status": "interrupted"}}
   );
   if (updated.modifiedCount === 0 || unanswered.length === 0) {
     return;
   }
-  await GptHistory.updateOne(
-    {_id: history._id},
-    {
-      $push: {
-        prompts: {
-          $each: unanswered.map((call) => ({
-            result: INTERRUPTED_TOOL_RESULT,
-            text: `Tool result: ${call.toolName}`,
-            toolCallId: call.toolCallId,
-            toolName: call.toolName,
-            type: "tool-result",
-          })),
-        },
+  await GptHistory.updateOne(onLegacyEngine({_id: history._id}), {
+    $push: {
+      prompts: {
+        $each: unanswered.map((call) => ({
+          result: INTERRUPTED_TOOL_RESULT,
+          text: `Tool result: ${call.toolName}`,
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          type: "tool-result",
+        })),
       },
-    }
-  );
+    },
+  });
 };
 
 /**
@@ -147,6 +145,10 @@ export const interruptRunningTurn = async ({
   if (history.userId.toString() !== userId?.toString()) {
     throw new APIError({status: 403, title: "Not authorized to access this history"});
   }
+  // The durable engine owns a migrated chat; its migration already stopped any legacy reply.
+  if (history.conversationId) {
+    return;
+  }
   const locals = [...(runningTurns.get(historyId) ?? [])];
   const reply = history.prompts.findLast((p) => p.status === "streaming");
   const streamId = reply?.streamId ?? locals[0]?.streamId;
@@ -154,7 +156,7 @@ export const interruptRunningTurn = async ({
     return;
   }
   await GptHistory.updateOne(
-    {_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}},
+    onLegacyEngine({_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}}),
     {$set: {"prompts.$.interruptRequested": true}}
   );
   for (const local of locals) {

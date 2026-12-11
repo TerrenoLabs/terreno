@@ -611,7 +611,10 @@ describe("/gpt/prompt asks", () => {
       const failed = await agent.post("/gpt/prompt").send(answer);
 
       expect(failed.status).toBe(500);
-      expect(failed.body.detail).toBe("Tool registry is down");
+      // A host error can quote anything, so only fixed text and a ref leave the server (D43).
+      expect(failed.body.detail).toBe("prompt-failed");
+      expect(failed.body.errorRef).toEqual(expect.any(String));
+      expect(JSON.stringify(failed.body)).not.toContain("Tool registry is down");
       const history = await loadHistory(historyId);
       expect(pendingAskOf(history)).toEqual(pausedAsk);
       expect(rowsOf(history)).toEqual([
@@ -1787,6 +1790,39 @@ describe("/gpt/prompt asks", () => {
         const history = await loadHistory(historyId);
         expect(history.prompts.map((prompt) => prompt.type)).toEqual(["user", "assistant"]);
         expect(history.prompts[1].streamId).toBe("send-1");
+      });
+
+      it("answers 409 for a repeated x-request-id once the chat moved to the durable engine", async () => {
+        const model = createScriptedModel({steps: [textStep("once")]});
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const historyId = mint();
+        const headers = {"x-request-id": "send-migrated"};
+        await streamPrompt(agent, {historyId, prompt: "Hi"}, headers);
+        await GptHistory.collection.updateOne(
+          {_id: new mongoose.Types.ObjectId(historyId)},
+          {$set: {conversationId: new mongoose.Types.ObjectId()}}
+        );
+
+        const repeat = await streamPrompt(agent, {historyId, prompt: "Hi"}, headers);
+
+        expect(repeat.status).toBe(409);
+        expect(model.doStream).toHaveBeenCalledTimes(1);
+      });
+
+      it("answers 409 to a resume of a chat on the durable engine when this host runs the legacy one", async () => {
+        const model = createScriptedModel({steps: []});
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const owner = await UserModel.findOne({email: STANDARD_AI_TEST_USERS.notAdmin.email});
+        const history = await GptHistory.create({
+          conversationId: new mongoose.Types.ObjectId(),
+          prompts: [{text: "Hi", type: "user"}],
+          userId: owner?._id,
+        });
+
+        const res = await agent.get(`/gpt/histories/${history._id}/stream`);
+
+        expect(res.status).toBe(409);
+        expect(res.body.title).toBe("history-on-durable-engine");
       });
 
       it("echoes the send's x-request-id on its {started} frame", async () => {

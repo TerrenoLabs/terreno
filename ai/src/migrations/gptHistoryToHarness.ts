@@ -283,15 +283,26 @@ export const migrateGptHistory = async ({
     drafts.map((draft, index) => ({...draft, conversationId: conversation._id, seq: index + 1})),
     {session}
   );
+  const hasStreamingRow = (history.prompts ?? []).some((row) => row.status === "streaming");
   // A concurrent migration of the same history wins; this one rolls back.
   const claimed = await GptHistory.updateOne(
     {_id: history._id, conversationId: {$exists: false}},
     {
-      $set: {conversationId: conversation._id},
+      $set: {
+        conversationId: conversation._id,
+        // A legacy reply still streaming stops here, as the aborted message it was copied as:
+        // its turn's later writes filter on it streaming, so none lands outside the transcript.
+        ...(hasStreamingRow
+          ? {
+              "prompts.$[open].interruptRequested": true,
+              "prompts.$[open].status": "interrupted",
+            }
+          : {}),
+      },
       // An ask the conversation cannot resume would otherwise be answered with a 409 forever.
       ...(history.pendingAsk && !pendingToolCall ? {$unset: {pendingAsk: ""}} : {}),
     },
-    {session}
+    {...(hasStreamingRow ? {arrayFilters: [{"open.status": "streaming"}]} : {}), session}
   );
   if (claimed.modifiedCount !== 1) {
     throw new Error(`GptHistory ${history._id} was migrated by another process`);

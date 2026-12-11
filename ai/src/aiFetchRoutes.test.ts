@@ -52,6 +52,22 @@ describe("AI plugins over toFetch", () => {
     expect(res.status).toBe(401);
   });
 
+  it("HarnessApp serves the conversation, task, and approval list and read routes", async () => {
+    const table = new HarnessApp({harness: {} as never}).fetchRoutes;
+    expect(keys(table)).toEqual(
+      expect.arrayContaining([
+        "GET /harness/conversations",
+        "GET /harness/conversations/:id",
+        "GET /harness/tasks",
+        "GET /harness/tasks/:id",
+        "GET /harness/approvals",
+        "GET /harness/approvals/:id",
+      ])
+    );
+    const res = await serve(table)(new Request("http://localhost/harness/approvals"));
+    expect(res.status).toBe(401);
+  });
+
   it("ObservabilityApp serves the status and prompt routes", async () => {
     const plugin = createLocalObservabilityPlugin();
     const table = new ObservabilityApp({plugins: [plugin as never]}).fetchRoutes;

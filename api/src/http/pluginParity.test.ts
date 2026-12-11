@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import mongoose, {Schema} from "mongoose";
 import supertest from "supertest";
@@ -415,7 +416,9 @@ describe("built-in plugin parity: toFetch and toExpress", () => {
     prevCwd = process.cwd();
     // The browser-logs route is dev-only and writes under the working directory.
     process.env.NODE_ENV = "development";
-    logsDir = mkdtempSync(join("/data/tmp", "terreno-plugin-parity-"));
+    const base = process.env.TERRENO_TEST_TMP ?? tmpdir();
+    mkdirSync(base, {recursive: true});
+    logsDir = mkdtempSync(join(base, "terreno-plugin-parity-"));
     process.chdir(logsDir);
     resetAuditRecorderForTests();
     await resetDb();

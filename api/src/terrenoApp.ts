@@ -62,6 +62,7 @@ import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
 import {createRateLimitStore} from "./rateLimit/createStore";
 import {createRateLimitMiddleware} from "./rateLimit/middleware";
+import {withNodeRateLimitStore} from "./rateLimit/nodeStores";
 import type {RateLimitOptions} from "./rateLimit/types";
 import {RealtimeApp} from "./realtime/realtimeApp";
 import type {RealtimeAppOptions} from "./realtime/types";
@@ -581,10 +582,10 @@ export class TerrenoApp {
     if (rateLimitOptions) {
       const betterAuthBasePath =
         rateLimitOptions.betterAuthBasePath ?? betterAuthForLimiter?.getBetterAuthBasePath?.();
-      const rateLimit = {
+      const rateLimit = withNodeRateLimitStore({
         ...rateLimitOptions,
         ...(betterAuthBasePath ? {betterAuthBasePath} : {}),
-      };
+      });
       applyRateLimitTrustProxy(app, rateLimit);
       const store = createRateLimitStore(rateLimit);
       app.use(createRateLimitMiddleware(store, rateLimit));
@@ -863,12 +864,12 @@ export class TerrenoApp {
     const rateLimit =
       options.rateLimit === false
         ? false
-        : {
+        : withNodeRateLimitStore({
             ...(options.rateLimit ?? {}),
             ...(betterAuthProvider?.getBetterAuthBasePath
               ? {betterAuthBasePath: betterAuthProvider.getBetterAuthBasePath()}
               : {}),
-          };
+          });
     return {
       boot: () => this.fetchBoot(),
       pipeline: {

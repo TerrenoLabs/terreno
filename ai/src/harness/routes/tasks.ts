@@ -12,7 +12,10 @@ import type express from "express";
 /** OpenAPI tag shared with the task read query, so mutations refresh that cache. */
 const TASK_OPENAPI_TAG = "harnesstasks";
 
-import {mountObservabilityRoutes} from "../../observability/routes/observabilityRouteAccess";
+import {
+  mountModelRegistration,
+  mountObservabilityRoutes,
+} from "../../observability/routes/observabilityRouteAccess";
 import type {HarnessTaskDocument} from "../../types/harness";
 import {
   HARNESS_RESOLVE_ACTIONS,
@@ -253,9 +256,9 @@ export const addHarnessTaskRoutes = (
     })
   );
 
-  router.use(
-    `${basePath}/tasks`,
-    modelRouter(model, {
+  mountModelRegistration(
+    router,
+    modelRouter(`${basePath}/tasks`, model, {
       ...(openApi
         ? {
             openApi: openApiWithoutTaskLease(

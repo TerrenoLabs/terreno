@@ -1,4 +1,5 @@
 import type {ModelRouterRegistration} from "../api";
+import {APIError} from "../errors";
 import type {RouteTable} from "./defineRoutes";
 import {type FetchPipelineOptions, handleFetchRequest} from "./pipeline";
 import {createStack, type FetchStackOptions} from "./stack";
@@ -51,9 +52,11 @@ export const toFetch = (
   // Every route runs behind one pipeline (auth, user model, settings), so a second app's settings
   // would silently replace the first's and its routes would be authenticated by the wrong app.
   if (sources.filter(isFetchApp).length > 1) {
-    throw new Error(
-      "toFetch serves one TerrenoApp at a time. Register the other app's plugins on one app, or serve each app on its own handler."
-    );
+    throw new APIError({
+      detail: "Register the other app's plugins on one app, or serve each app on its own handler.",
+      status: 500,
+      title: "toFetch serves one TerrenoApp at a time",
+    });
   }
   for (const entry of sources) {
     if (!isFetchApp(entry)) {

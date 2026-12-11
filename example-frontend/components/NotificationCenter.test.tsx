@@ -1,6 +1,7 @@
 import {beforeEach, describe, it, mock} from "bun:test";
 import {createApiClient} from "@terreno/syncdb/api";
 import type {NotificationInboxItem} from "@terreno/ui";
+import {TerrenoProvider as RealTerrenoProvider} from "@terreno/ui/TerrenoProvider";
 import {assert} from "chai";
 import {useRouter} from "expo-router";
 import React, {type ReactNode} from "react";
@@ -140,7 +141,9 @@ mock.module("@terreno/ui", () => ({
       children as ReactNode,
       (renderContent as () => ReactNode)()
     ),
-  TerrenoProvider: createHostComponent("TerrenoProvider"),
+  // The real provider: Bun's mock.module is process-global, and sibling suites (errorToast) render
+  // toasts through it.
+  TerrenoProvider: RealTerrenoProvider,
   Text: createHostComponent("Text"),
   // Sibling suites import useStoredState from @terreno/ui under Bun's process-global mock.module.
   useStoredState: () => ["", async (): Promise<void> => undefined, false],

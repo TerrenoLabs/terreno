@@ -396,27 +396,23 @@ export class DocumentStorageApp implements TerrenoPlugin {
     }
     const contentType = (metadata.contentType as string | undefined) ?? "application/octet-stream";
     const filename = filePath.split("/").filter(Boolean).pop() ?? "download";
-    const chunks: Buffer[] = [];
-    try {
-      for await (const chunk of gcsFile.createReadStream()) {
-        chunks.push(Buffer.from(chunk));
-      }
-    } catch (err: unknown) {
-      logger.error("Document download stream failed", {status: (err as {code?: number})?.code});
-      throw new APIError({status: 500, title: "Failed to stream file"});
-    }
-    const bytes = Buffer.concat(chunks);
     const headers: Record<string, string> = {
       "content-disposition": `attachment; filename="${filename}"`,
     };
     if (metadata.size) {
       headers["content-length"] = String(metadata.size);
-      return file({body: bytes, contentType, filename, headers});
     }
-    // With no size in the metadata the response carries no `content-length`, so send it chunked.
-    const chunked = async function* (): AsyncGenerator<Uint8Array> {
-      yield bytes;
+    // Stream the object to the client instead of holding the whole file in memory.
+    const stream = async function* (): AsyncGenerator<Uint8Array> {
+      try {
+        for await (const chunk of gcsFile.createReadStream()) {
+          yield Buffer.from(chunk);
+        }
+      } catch (err: unknown) {
+        logger.error("Document download stream failed", {status: (err as {code?: number})?.code});
+        throw new APIError({status: 500, title: "Failed to stream file"});
+      }
     };
-    return file({body: chunked(), contentType, filename, headers});
+    return file({body: stream(), contentType, filename, headers});
   }
 }

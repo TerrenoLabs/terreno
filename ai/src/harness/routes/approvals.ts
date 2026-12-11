@@ -8,7 +8,10 @@ import {
   z,
 } from "@terreno/api";
 import type express from "express";
-import {mountObservabilityRoutes} from "../../observability/routes/observabilityRouteAccess";
+import {
+  mountModelRegistration,
+  mountObservabilityRoutes,
+} from "../../observability/routes/observabilityRouteAccess";
 import type {HarnessApprovalDocument} from "../../types/harness";
 import {HARNESS_APPROVAL_STATUSES} from "../../types/harness";
 import {harnessError} from "../errors";
@@ -110,9 +113,9 @@ export const addHarnessApprovalRoutes = (
     })
   );
 
-  router.use(
-    `${basePath}/approvals`,
-    modelRouter(model, {
+  mountModelRegistration(
+    router,
+    modelRouter(`${basePath}/approvals`, model, {
       ...(openApi
         ? {openApi: openApi as ModelRouterOptions<HarnessApprovalDocument>["openApi"]}
         : {}),

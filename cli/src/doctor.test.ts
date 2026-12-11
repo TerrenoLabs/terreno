@@ -98,6 +98,41 @@ describe("terreno doctor", () => {
     await rm(dir, {force: true, recursive: true});
   });
 
+  it("reads required vars from the project's .env, with export prefixes and quotes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "terreno-doctor-cli-"));
+    await writeFile(
+      join(dir, ".env"),
+      [
+        "# comment",
+        'export TOKEN_SECRET="t"',
+        "TOKEN_ISSUER='i'",
+        "REFRESH_TOKEN_SECRET=r",
+        "not a var line",
+      ].join("\n")
+    );
+    const io = createIo(dir);
+    io.env = {};
+    const code = await runCli(["doctor", "--json"], io);
+    const report = JSON.parse(io.stdoutLines.join("\n"));
+    expect(code).toBe(1);
+    expect(report.problems.map((problem: {message: string}) => problem.message)).toEqual([
+      "SESSION_SECRET must be set in env.",
+    ]);
+    await rm(dir, {force: true, recursive: true});
+  });
+
+  it("reports an app module that cannot load instead of printing a report", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "terreno-doctor-cli-"));
+    const io = createIo(dir);
+    io.env = {...REQUIRED};
+    const code = await runCli(["doctor", "--app", "missing.ts", "--json"], io);
+    expect(code).not.toBe(0);
+    expect([...io.stdoutLines, ...io.stderrLines].join("\n")).toContain(
+      "Could not load the app from missing.ts"
+    );
+    await rm(dir, {force: true, recursive: true});
+  }, 60_000);
+
   describe("--app", () => {
     // The fixture lives inside the cli package so `@terreno/api` and mongoose resolve from the
     // workspace, as they do in a real project. It is written per run and removed afterwards.

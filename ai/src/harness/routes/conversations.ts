@@ -9,7 +9,10 @@ import {
   z,
 } from "@terreno/api";
 import type express from "express";
-import {mountObservabilityRoutes} from "../../observability/routes/observabilityRouteAccess";
+import {
+  mountModelRegistration,
+  mountObservabilityRoutes,
+} from "../../observability/routes/observabilityRouteAccess";
 import type {HarnessConversationDocument, HarnessSubmitResult} from "../../types/harness";
 import {HARNESS_WHEN_BUSY} from "../../types/harness";
 import type {Harness} from "../harness";
@@ -98,9 +101,9 @@ export const addHarnessConversationRoutes = (
     })
   );
 
-  router.use(
-    `${basePath}/conversations`,
-    modelRouter(model, {
+  mountModelRegistration(
+    router,
+    modelRouter(`${basePath}/conversations`, model, {
       ...(openApi
         ? {openApi: openApi as ModelRouterOptions<HarnessConversationDocument>["openApi"]}
         : {}),

@@ -1,5 +1,6 @@
 import {afterAll, beforeAll, describe, expect, it} from "bun:test";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {TerrenoApp} from "../terrenoApp";
 import {setupDb, UserModel} from "../tests";
@@ -49,7 +50,7 @@ describe("workerd", () => {
 
   beforeAll(async () => {
     const {Miniflare} = await import("miniflare");
-    const base = process.env.TERRENO_TEST_TMP ?? "/data/tmp";
+    const base = process.env.TERRENO_TEST_TMP ?? os.tmpdir();
     fs.mkdirSync(base, {recursive: true});
     dir = fs.mkdtempSync(path.join(base, "workers-"));
     const built = await Bun.build({

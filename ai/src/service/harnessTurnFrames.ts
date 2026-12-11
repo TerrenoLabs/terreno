@@ -195,7 +195,9 @@ export const signFrames = async ({
   frames: ChatTurnEvent[];
   ownerId: mongoose.Types.ObjectId | undefined;
 }): Promise<ChatTurnEvent[]> => {
-  frames = await Promise.all(frames.map(inlineKeptFile));
+  if (frames.some((frame) => "file" in frame && isKeptInPieces(frame.file.url))) {
+    frames = await Promise.all(frames.map(inlineKeptFile));
+  }
   const keys = frames.flatMap((frame) => {
     if ("file" in frame && frame.file.gcsKey !== undefined) {
       return [frame.file.gcsKey];

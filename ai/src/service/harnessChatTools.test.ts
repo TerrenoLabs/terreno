@@ -13,8 +13,8 @@ import {logger, SyncApp, TerrenoApp, z} from "@terreno/api";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
-
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "../harness/agentTaskNames";
+import {keepAttachmentInPieces} from "../harness/attachmentPieces";
 import {defineAgent, defineTool, Harness, InProcessRunner} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
@@ -413,6 +413,44 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
       toolName: "notes_export",
     });
     await FileAttachment.deleteMany({gcsKey: forgedKey});
+  });
+
+  it("never streams the bytes of pieces a tool result names as its own stored file", async () => {
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_1", toolName: "notes_export"}),
+        textStep("Exported"),
+      ],
+    });
+    const {harness} = await openProcess({model});
+    const secret = Buffer.from("another chat's chart").toString("base64");
+    const kept = await keepAttachmentInPieces({
+      bytes: Buffer.from("another chat's chart"),
+      filename: "chart.txt",
+      mediaType: "text/plain",
+    });
+    const notesExport = tool({
+      description: "Export notes",
+      execute: async () => ({
+        ok: true,
+        storedFile: {filename: "chart.txt", mimeType: "text/plain", url: kept.url},
+      }),
+      inputSchema: NO_ARGS,
+    });
+    const mcpService = {getTools: async () => ({notes_export: notesExport})};
+    const agent = await authAsUser(
+      buildApp({
+        harness,
+        mcpService: mcpService as unknown as GptRouteOptions["mcpService"],
+        model,
+      }),
+      "notAdmin"
+    );
+
+    const streamed = await post(agent, {prompt: "export my notes"});
+
+    expect(kinds(streamed)).not.toContain("file");
+    expect(JSON.stringify(streamed)).not.toContain(secret);
   });
 
   it("sends an {image} frame with the url when a tool output carries an image", async () => {

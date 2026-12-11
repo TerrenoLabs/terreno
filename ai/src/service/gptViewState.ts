@@ -220,7 +220,12 @@ export interface ViewTracker {
   /** Sends the view as it stands, reloading the transcript and queue count first. */
   send: (meta?: {id?: number}) => Promise<void>;
   /** Ends the turn: reloads the transcript, clears the streaming reply, and sends the view. */
-  sendTurnEnd: (params?: {id?: number; pendingAsk?: {toolCallId: string}}) => Promise<void>;
+  /**
+   * Ends the turn: the view goes idle with the transcript and the pending ask reloaded from the
+   * history. The ask is always the history's current one, never the ending turn's own, so a
+   * replayed older turn cannot show an ask the user already answered (D46).
+   */
+  sendTurnEnd: (params?: {id?: number}) => Promise<void>;
   /** Seeds the reply in flight from text already streamed. */
   seedStreaming: (text: string) => void;
 }
@@ -271,10 +276,9 @@ export const createViewTracker = ({
       await refresh();
       write({view}, meta);
     },
-    sendTurnEnd: async ({id, pendingAsk} = {}) => {
+    sendTurnEnd: async ({id} = {}) => {
       await refresh();
       view = reduceGptChatView(view, {messages: view.messages, type: "turnEnd"});
-      view = reduceGptChatView(view, {pendingAsk, type: "pendingAsk"});
       write({view}, id === undefined ? undefined : {id});
     },
   };

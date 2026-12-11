@@ -754,6 +754,56 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     expect(stored?.pendingAsk?.toolCallId).toBe("call_confirm");
   });
 
+  it("keeps the ask and the reply when the follow-up model factory fails", async () => {
+    const finalizer = createChatTurnFinalizer({
+      options: {
+        asks: true,
+        createServerModelFn: () => {
+          throw new Error("model factory is down");
+        },
+      },
+    });
+    const history = await GptHistory.create({
+      prompts: [{text: "go", type: "user"}],
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const writes: HarnessTurnOutcomeWrite[] = [];
+
+    await finalizer({
+      conversation: {
+        _id: new mongoose.Types.ObjectId(),
+        agent: {model: {modelId: "server-model", provider: "mock"}, name: "terreno.gpt.chat"},
+        historyId: history._id,
+      } as never,
+      finishReason: "client-tool",
+      onOutcomeCommit: (write) => {
+        writes.push(write);
+      },
+      pendingToolCall: {
+        input: {prompt: "Delete it?"},
+        kind: "client",
+        toolCallId: "call_confirm",
+        toolName: "ask_confirm",
+      },
+      signal: new AbortController().signal,
+      text: "",
+      turnTaskId: new mongoose.Types.ObjectId(),
+    });
+
+    expect(writes).toHaveLength(1);
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await writes[0]?.({session});
+      });
+    } finally {
+      await session.endSession();
+    }
+    expect((await GptHistory.findById(history._id).lean())?.pendingAsk?.toolCallId).toBe(
+      "call_confirm"
+    );
+  });
+
   it("skips a conversation of another agent or with no history", async () => {
     const finalizer = createChatTurnFinalizer({options: {}});
     const signal = new AbortController().signal;

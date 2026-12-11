@@ -49,7 +49,7 @@ interface ResumeParams {
 }
 
 /** One thing a stream sends for an event: a frame, or (for a view client) the view's turn end. */
-type OutgoingItem = {frame: object} | {turnEnd: {pendingAsk?: {toolCallId: string}}};
+type OutgoingItem = {frame: object} | {turnEnd: true};
 
 const writeFrame = (res: express.Response, payload: object, id?: string): void => {
   res.write(`${id === undefined ? "" : `id: ${id}\n`}data: ${JSON.stringify(payload)}\n\n`);
@@ -296,7 +296,7 @@ export const streamHarnessResume = async ({
         });
         items.push(
           ...ending.map((frame) => ({frame})),
-          {turnEnd: {}},
+          {turnEnd: true},
           {frame: {done: true, historyId: historyIdText}}
         );
         return {isLast: true, items};
@@ -314,7 +314,7 @@ export const streamHarnessResume = async ({
       const {pendingAsk, title} = finished;
       items.push(
         ...finished.frames.map((frame) => ({frame})),
-        {turnEnd: pendingAsk ? {pendingAsk: {toolCallId: pendingAsk.toolCallId}} : {}},
+        {turnEnd: true},
         {
           frame: {
             done: true,
@@ -363,7 +363,7 @@ export const streamHarnessResume = async ({
     const deliver = async (items: OutgoingItem[], seq: number): Promise<void> => {
       for (const item of items) {
         if ("turnEnd" in item) {
-          await tracker?.sendTurnEnd({id: seq, ...item.turnEnd});
+          await tracker?.sendTurnEnd({id: seq});
           continue;
         }
         tracker?.apply(item.frame);
@@ -420,18 +420,18 @@ export const streamHarnessResume = async ({
         // committed message's frames are already in the history the view shows, as when the
         // prefix is folded, so a model's inline image is not shown twice.
         const isCutInHistory = cutEvent.type === HARNESS_EVENT_TYPES.messageCreated;
-        let turnEnd: {pendingAsk?: {toolCallId: string}} | undefined;
+        let isTurnEnd = false;
         let lastSeenId: string | undefined;
         for (const item of sendable.slice(0, seenCount)) {
           lastSeenId = frameIds(cutEvent.seq).id;
           if ("turnEnd" in item) {
-            turnEnd = item.turnEnd;
+            isTurnEnd = true;
           } else if (!isCutInHistory) {
             tracker?.apply(item.frame);
           }
         }
         if (tracker) {
-          await (turnEnd ? tracker.sendTurnEnd(turnEnd) : tracker.send());
+          await (isTurnEnd ? tracker.sendTurnEnd() : tracker.send());
         }
         const rest = sendable.slice(seenCount);
         await deliver(rest, cutEvent.seq);

@@ -99,6 +99,7 @@ import {
   turnTaskIdOfEvent,
 } from "./harnessTurnFrames";
 import {createKeyedModel, redactCredential} from "./keyedModel";
+import {logFailureRef} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 
@@ -861,6 +862,30 @@ const followUpAiService = ({
 };
 
 /**
+ * Runs an optional step of a finished turn's finalizer. A failure is logged by ref (a host
+ * factory's or provider's error can quote credentials or the request) and gives `fallback`'s
+ * value instead.
+ */
+const optionalFollowUp = async <T>({
+  context,
+  fallback,
+  label,
+  run,
+}: {
+  context: Record<string, string>;
+  fallback: () => T | Promise<T>;
+  label: string;
+  run: () => T | Promise<T>;
+}): Promise<T> => {
+  try {
+    return await run();
+  } catch (error: unknown) {
+    logFailureRef({context, error, level: "warn", message: `Chat follow-up ${label} failed`});
+    return fallback();
+  }
+};
+
+/**
  * The harness turn finalizer for `/gpt` chats. It runs inside the durable turn, on whichever
  * instance runs it and whether or not a client is attached: it validates (and repairs) a blocks
  * reply and stores it on the turn's own history row, projects the ask the turn waits on, and
@@ -881,30 +906,58 @@ export const createChatTurnFinalizer =
       return undefined;
     }
     const turnId = String(turnTaskId);
-    const aiService = followUpAiService({apiKey, conversation, options});
     const reply = await replyTextOf({conversationId, turnTaskId: turnId});
     // A chat started without blocks stays a plain chat, whatever the route says now.
     const uiBlocks =
       conversation.uiBlocks === false ? undefined : resolveUiBlocks(options.uiBlocks);
-    const finalized = await finalizeReply({
-      aiService,
-      callbackNames: blockCallbackNames(uiBlocks),
-      reply,
-      traceOf: () => turnTracePolicyOf({conversationId, turnTaskId: turnId}),
-      uiBlocks,
-    });
     const ask =
       finishReason === "client-tool" && pendingToolCall
         ? askOfPendingCall({options, pending: pendingToolCall})
         : undefined;
-    const title = await titleFor({
-      aiService,
-      apiKey,
-      historyId,
-      options,
-      prompt: await promptOfTurn({conversationId, turnTaskId: turnId}),
-      reply,
-      traceOf: () => turnTracePolicyOf({conversationId, turnTaskId: turnId}),
+    // The reply and the ask must land; the follow-up model (repair, title) is optional. A host
+    // factory, a repair or a title that fails leaves the reply unrepaired and the chat untitled,
+    // logged by ref, never the turn's projection lost (D46).
+    const context = {historyId: String(historyId), turnTaskId: turnId};
+    const aiService = await optionalFollowUp<AIService | undefined>({
+      context,
+      fallback: () => undefined,
+      label: "model factory",
+      run: () => followUpAiService({apiKey, conversation, options}),
+    });
+    const finalized = await optionalFollowUp({
+      context,
+      fallback: () =>
+        finalizeReply({
+          aiService: undefined,
+          callbackNames: blockCallbackNames(uiBlocks),
+          reply,
+          traceOf: () => turnTracePolicyOf({conversationId, turnTaskId: turnId}),
+          uiBlocks,
+        }),
+      label: "block repair",
+      run: () =>
+        finalizeReply({
+          aiService,
+          callbackNames: blockCallbackNames(uiBlocks),
+          reply,
+          traceOf: () => turnTracePolicyOf({conversationId, turnTaskId: turnId}),
+          uiBlocks,
+        }),
+    });
+    const title = await optionalFollowUp({
+      context,
+      fallback: async (): Promise<{generated?: string}> => ({}),
+      label: "title",
+      run: async () =>
+        titleFor({
+          aiService,
+          apiKey,
+          historyId,
+          options,
+          prompt: await promptOfTurn({conversationId, turnTaskId: turnId}),
+          reply,
+          traceOf: () => turnTracePolicyOf({conversationId, turnTaskId: turnId}),
+        }),
     });
     // Every write the finalizer makes lands in the turn's outcome commit, so it lands with the
     // turn's end or not at all: an abort or a lost lease that fences the turn first (a Stop
@@ -1250,10 +1303,7 @@ const streamTurn = async ({
           emit(frame, {id: event.seq});
         }
         const {pendingAsk, title} = finished;
-        await tracker?.sendTurnEnd({
-          id: event.seq,
-          pendingAsk: pendingAsk ? {toolCallId: pendingAsk.toolCallId} : undefined,
-        });
+        await tracker?.sendTurnEnd({id: event.seq});
         emit(
           {
             done: true,

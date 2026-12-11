@@ -256,7 +256,12 @@ describe("createViewTracker", () => {
     tracker.apply({text: "Hello world"});
     await GptHistory.updateOne({_id: historyId}, {$push: {prompts: REPLY_ROW}});
 
-    await tracker.sendTurnEnd({id: 3, pendingAsk: {toolCallId: "ask1"}});
+    await GptHistory.updateOne(
+      {_id: historyId},
+      {$set: {pendingAsk: {kind: "confirm", toolCallId: "ask1"}}}
+    );
+
+    await tracker.sendTurnEnd({id: 3});
 
     expect(frames[0].meta).toEqual({id: 3});
     const {view} = frames[0];
@@ -264,6 +269,25 @@ describe("createViewTracker", () => {
     expect(view.streaming).toBeUndefined();
     expect(view.messages.map((row) => row.text)).toEqual(["hi", "Hello world"]);
     expect(view.pendingAsk).toEqual({toolCallId: "ask1"});
+  });
+
+  it("ends a replayed older turn with the history's current ask, never the older turn's own", async () => {
+    const {conversationId, historyId} = await seed();
+    await GptHistory.updateOne(
+      {_id: historyId},
+      {$set: {pendingAsk: {kind: "confirm", toolCallId: "current"}}}
+    );
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+
+    await tracker.sendTurnEnd({id: 1, pendingAsk: {toolCallId: "older"}} as never);
+    await GptHistory.updateOne({_id: historyId}, {$unset: {pendingAsk: 1}});
+    await tracker.sendTurnEnd({id: 2, pendingAsk: {toolCallId: "older"}} as never);
+
+    expect(frames.map((frame) => frame.view.pendingAsk)).toEqual([
+      {toolCallId: "current"},
+      undefined,
+    ]);
   });
 
   it("signs the owner's stored attachments in the view's transcript", async () => {

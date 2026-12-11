@@ -31,14 +31,43 @@ type HistoryPrompt = GptHistory["prompts"][number];
 type AskResponse = NonNullable<NonNullable<GPTChatMessage["ask"]>["response"]>;
 
 /**
+ * The result row that answers the ask at `index`: the first one after it with its call id. A
+ * provider may reuse a call id for a later ask, so the search stops at the next ask that does.
+ */
+const answerRowOf = ({
+  ask,
+  index,
+  rows,
+}: {
+  ask: HistoryPrompt;
+  index: number;
+  rows: HistoryPrompt[];
+}): HistoryPrompt | undefined => {
+  for (const row of rows.slice(index + 1)) {
+    if (row.toolCallId !== ask.toolCallId) {
+      continue;
+    }
+    if (row.type === "tool-call") {
+      return undefined;
+    }
+    if (row.type === "tool-result") {
+      return row;
+    }
+  }
+  return undefined;
+};
+
+/**
  * One stored or live transcript row as the chat shows it. `rows` is the whole transcript, so an
  * answered ask finds the result row that holds the user's answer when the ask row has none.
  */
 const mapPromptToChat = ({
+  index,
   pendingAsk,
   prompt: p,
   rows,
 }: {
+  index: number;
   pendingAsk?: GptHistory["pendingAsk"];
   prompt: HistoryPrompt;
   rows: HistoryPrompt[];
@@ -46,8 +75,7 @@ const mapPromptToChat = ({
   const rawAsk = askFromHistoryPrompt({pendingAsk, prompt: p});
   const answer =
     rawAsk && rawAsk.status === "answered" && !rawAsk.response
-      ? (rows.find((row) => row.type === "tool-result" && row.toolCallId === p.toolCallId)
-          ?.result as AskResponse | undefined)
+      ? (answerRowOf({ask: p, index, rows})?.result as AskResponse | undefined)
       : undefined;
   const ask = rawAsk && answer ? {...rawAsk, response: answer} : rawAsk;
   const blockNote = p.type === "assistant" ? componentCaption(p.text ?? "") : undefined;
@@ -81,8 +109,8 @@ const mapPromptToChat = ({
 /** A stored conversation as the chat shows it. A reply saved as `interrupted` shows "Stopped". */
 export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
   id: historyIdOf(history),
-  prompts: history.prompts.map((prompt) =>
-    mapPromptToChat({pendingAsk: history.pendingAsk, prompt, rows: history.prompts})
+  prompts: history.prompts.map((prompt, index) =>
+    mapPromptToChat({index, pendingAsk: history.pendingAsk, prompt, rows: history.prompts})
   ),
   title: history.title,
   updated: history.updated,
@@ -96,7 +124,7 @@ export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
 export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const pendingAsk = view.pendingAsk as unknown as GptHistory["pendingAsk"];
   const rows = [...view.messages, ...streamingRows(view)] as unknown as HistoryPrompt[];
-  return rows.map((prompt) => mapPromptToChat({pendingAsk, prompt, rows}));
+  return rows.map((prompt, index) => mapPromptToChat({index, pendingAsk, prompt, rows}));
 };
 
 /**

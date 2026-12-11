@@ -1551,6 +1551,110 @@ describe("useGptConversation", () => {
     expect(calls[0].body?.askResponse).toEqual(response);
   });
 
+  it("answerAsk names the turn that asked, from the view's pending ask", async () => {
+    responses.push(
+      fixedStream([
+        frame({
+          view: {
+            historyId: "h1",
+            messages: [{text: "Plan it", type: "user"}],
+            pendingAsk: {toolCallId: "ask-1", turnTaskId: "turn-7"},
+          },
+        }),
+        frame({done: true}),
+      ])
+    );
+    responses.push(fixedStream([frame({done: true})]));
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "Plan it"} as never);
+    });
+    expect(result.current.view?.pendingAsk?.turnTaskId).toBe("turn-7");
+
+    await act(async () => {
+      await result.current.answerAsk({action: "accept", toolCallId: "ask-1"} as never);
+    });
+
+    expect(calls[1].body?.askResponse).toEqual({
+      action: "accept",
+      toolCallId: "ask-1",
+      turnTaskId: "turn-7",
+    });
+  });
+
+  it("answerAsk names the turn of a chat opened from its saved history", async () => {
+    responses.push(fixedStream([frame({done: true})]));
+    const {result} = renderConversation();
+    await act(async () => {
+      result.current.reset("h1", {
+        messages: [{text: "Plan it", type: "user"}],
+        pendingAsk: {toolCallId: "ask-1", turnTaskId: "turn-3"},
+      });
+    });
+
+    await act(async () => {
+      await result.current.answerAsk({action: "accept", toolCallId: "ask-1"} as never);
+    });
+
+    expect(calls[0].body?.askResponse).toEqual({
+      action: "accept",
+      toolCallId: "ask-1",
+      turnTaskId: "turn-3",
+    });
+  });
+
+  it("answerAsk names no turn for an ask other than the one pending", async () => {
+    responses.push(fixedStream([frame({done: true})]));
+    const {result} = renderConversation();
+    await act(async () => {
+      result.current.reset("h1", {
+        messages: [{text: "Plan it", type: "user"}],
+        pendingAsk: {toolCallId: "ask-2", turnTaskId: "turn-3"},
+      });
+    });
+
+    await act(async () => {
+      await result.current.answerAsk({action: "accept", toolCallId: "ask-1"} as never);
+    });
+
+    expect(calls[0].body?.askResponse).toEqual({action: "accept", toolCallId: "ask-1"});
+  });
+
+  it("answerAsk keeps no earlier turn for a later ask that reuses the call id", async () => {
+    responses.push(
+      fixedStream([
+        frame({
+          view: {
+            historyId: "h1",
+            messages: [{text: "Plan it", type: "user"}],
+            pendingAsk: {toolCallId: "ask-1", turnTaskId: "turn-7"},
+          },
+        }),
+        // A later view names the same call id with no turn: a call no turn made.
+        frame({
+          view: {
+            historyId: "h1",
+            messages: [{text: "Plan it", type: "user"}],
+            pendingAsk: {toolCallId: "ask-1"},
+          },
+        }),
+        frame({done: true}),
+      ])
+    );
+    responses.push(fixedStream([frame({done: true})]));
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "Plan it"} as never);
+    });
+    expect(result.current.view?.pendingAsk?.turnTaskId).toBeUndefined();
+
+    await act(async () => {
+      await result.current.answerAsk({action: "accept", toolCallId: "ask-1"} as never);
+    });
+
+    expect(calls[1].body?.askResponse).toEqual({action: "accept", toolCallId: "ask-1"});
+  });
+
   describe("an answer whose turn fails and puts its ask back", () => {
     const ASK = {
       input: {options: [{label: "Team", value: "team"}], prompt: "Which plan?"},

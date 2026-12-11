@@ -44,7 +44,8 @@ export type GptConversationViewMedia =
 export interface GptConversationView {
   historyId?: string;
   messages: GptConversationMessage[];
-  pendingAsk?: {[key: string]: unknown; toolCallId: string};
+  /** `turnTaskId` names the turn that asked; an answer sends it back (D55). */
+  pendingAsk?: {[key: string]: unknown; toolCallId: string; turnTaskId?: string};
   queued?: number;
   status?: "idle" | "busy";
   /**
@@ -78,6 +79,8 @@ export interface GptConversationAskResponse {
   content?: unknown;
   reason?: string;
   toolCallId: string;
+  /** The turn that asked; filled from the view's pending ask, so a delayed answer cannot hit a later ask. */
+  turnTaskId?: string;
 }
 
 export interface UseGptConversationOptions {
@@ -617,6 +620,22 @@ interface AskFrame {
   toolCallId: string;
 }
 
+/**
+ * A pending ask the server named again, keeping the card and input this client already has for
+ * the same call id. The turn that asked comes only from `next`: a provider can reuse a call id in
+ * a later turn, and that ask must not inherit the earlier one's turn.
+ */
+const mergePendingAsk = (
+  prior: GptConversationView["pendingAsk"],
+  next: NonNullable<GptConversationView["pendingAsk"]>
+): NonNullable<GptConversationView["pendingAsk"]> => {
+  if (prior?.toolCallId !== next.toolCallId) {
+    return next;
+  }
+  const {turnTaskId: _priorTurn, ...kept} = prior;
+  return {...kept, ...next};
+};
+
 /** The pending ask with the validated input and card an `{ask}` frame carries. */
 const pendingAskOf = (
   ask: AskFrame,
@@ -779,9 +798,7 @@ const adoptServerView = ({
 }): GptConversationView => {
   const {streaming: wireStreaming, ...rest} = wire;
   const priorAsk = previous?.pendingAsk;
-  const pendingAsk = wire.pendingAsk
-    ? {...(priorAsk?.toolCallId === wire.pendingAsk.toolCallId ? priorAsk : {}), ...wire.pendingAsk}
-    : undefined;
+  const pendingAsk = wire.pendingAsk ? mergePendingAsk(priorAsk, wire.pendingAsk) : undefined;
   let view: GptConversationView = {...rest, ...(pendingAsk ? {pendingAsk} : {})};
   if (wireStreaming) {
     const parts = [
@@ -1394,6 +1411,8 @@ export const useGptConversation = (
   const baseUrl = options.baseUrl ?? defaultBaseUrl;
   const sendTimeoutMs = options.sendTimeoutMs ?? SEND_TIMEOUT_MS;
   const [view, setView] = useState<GptConversationView | undefined>(undefined);
+  const pendingAskRef = useRef(view?.pendingAsk);
+  pendingAskRef.current = view?.pendingAsk;
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<Error | undefined>(undefined);
   const historyIdRef = useRef<string | undefined>(historyId);
@@ -1849,8 +1868,8 @@ export const useGptConversation = (
         }
         // The saved pending ask names the same ask the frames carried; it keeps their card.
         setView((prev) =>
-          saved.pendingAsk && prev?.pendingAsk?.toolCallId === saved.pendingAsk.toolCallId
-            ? {...saved, pendingAsk: {...prev.pendingAsk, ...saved.pendingAsk}}
+          saved.pendingAsk
+            ? {...saved, pendingAsk: mergePendingAsk(prev?.pendingAsk, saved.pendingAsk)}
             : saved
         );
         return true;
@@ -2421,12 +2440,20 @@ export const useGptConversation = (
 
   const answerAsk = useCallback(
     async (response: GptConversationAskResponse): Promise<void> => {
-      const {toolCallId, ...answer} = response;
+      const {toolCallId, turnTaskId: namedTurn, ...answer} = response;
       submittedRef.current = {answer, toolCallId};
+      // The answer names the turn that asked the ask the user saw.
+      const asked = pendingAskRef.current;
+      const turnTaskId =
+        namedTurn ??
+        (asked?.toolCallId === toolCallId && typeof asked.turnTaskId === "string"
+          ? asked.turnTaskId
+          : undefined);
+      const askResponse = turnTaskId ? {...response, turnTaskId} : response;
       const submission = freezeSubmission();
       await run({
         chatId: historyIdRef.current,
-        start: postPrompt({askResponse: response, historyId: historyIdRef.current}, submission),
+        start: postPrompt({askResponse, historyId: historyIdRef.current}, submission),
         startedWithPost: true,
         submission,
       });

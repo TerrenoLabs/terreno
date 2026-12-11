@@ -93,6 +93,33 @@ describe("mapHistoryToChat content", () => {
     ]);
   });
 
+  it("pairs each answered ask with the result after it when a call id is reused", () => {
+    const ask = (toolCallId: string) => ({
+      args: {},
+      toolCallId,
+      toolName: "ask_choice",
+      type: "tool-call",
+    });
+    const result = (value: string) => ({
+      result: {action: "accept", content: {pick: value}},
+      toolCallId: "call_plan",
+      toolName: "ask_choice",
+      type: "tool-result",
+    });
+    const chat = mapHistoryToChat(
+      historyWith([
+        {...ask("call_plan"), ask: {input: {prompt: "One?"}, kind: "choice", status: "answered"}},
+        result("first"),
+        {...ask("call_plan"), ask: {input: {prompt: "Two?"}, kind: "choice", status: "answered"}},
+        result("second"),
+      ] as unknown as GptHistory["prompts"])
+    );
+
+    const responses = chat.prompts.map((row) => row.ask?.response);
+    expect(responses[0]).toEqual({action: "accept", content: {pick: "first"}});
+    expect(responses[2]).toEqual({action: "accept", content: {pick: "second"}});
+  });
+
   it("captions a block reply and keeps tool calls, tool results, and trace ids", () => {
     const chat = mapHistoryToChat(
       historyWith([

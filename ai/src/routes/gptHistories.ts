@@ -743,7 +743,8 @@ export const addGptHistoryRoutes = (
       // mixed deployment, an instance on the legacy engine still deletes the linked conversation.
       // Read again after the soft delete: a first send may have linked the history between the
       // delete's read and its write, and that conversation is closed too (D58). A link after the
-      // soft delete is refused by its own filter.
+      // soft delete is refused by its own filter. A raw read: isDeletedPlugin hides the history
+      // this request just soft deleted from every model query.
       const stored = await GptHistory.collection.findOne(
         {_id: history._id},
         {projection: {conversationId: 1}}

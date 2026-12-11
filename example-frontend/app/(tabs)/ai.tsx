@@ -60,6 +60,7 @@ import {
 } from "@/lib/gptHistoryChat";
 import {selectGptMascotIndex} from "@/lib/gptMascot";
 import {createPhotoImageResolver} from "@/lib/photoLibraryImages";
+import {createSendChains, type SendChains, sendChainKeys} from "@/lib/sendChains";
 import {
   useAiModelsQuery,
   useLazyGetGptDatasetsByIdQuery,
@@ -200,9 +201,10 @@ const AiScreenBody: React.FC = () => {
   const turnRef = useRef(0);
   // The open chat's id, read by async steps that must check which chat is open when they finish.
   const openHistoryIdRef = useRef<string | undefined>(undefined);
-  // Settles once the latest prompt has gone to the conversation (or was dropped), so a Send now
-  // pressed while it still prepares attachments goes out after it, and stops it.
-  const sendChainRef = useRef<Promise<void>>(Promise.resolve());
+  // Orders the prompts of each chat while they prepare attachments, so a Send now pressed while an
+  // earlier prompt in that chat still reads its files goes out after it, and stops it. Another
+  // chat's prompts never wait on it.
+  const sendChainsRef = useRef<SendChains>(createSendChains());
   // Prompts still preparing their attachments; the chat counts them as a reply in flight, so
   // Send now and the queue work from the moment a prompt is sent.
   const [preparingCount, setPreparingCount] = useState<number>(0);
@@ -742,11 +744,9 @@ const AiScreenBody: React.FC = () => {
       const binding = bindConversationSend();
       const chatSession = typedIn.session;
       const historyId = typedIn.historyId;
-      const previous = sendChainRef.current;
-      let resolveHandedOff: () => void = () => {};
-      sendChainRef.current = new Promise<void>((resolve) => {
-        resolveHandedOff = resolve;
-      });
+      const {previous, release: resolveHandedOff} = sendChainsRef.current.enter(
+        sendChainKeys({historyId, session: chatSession})
+      );
       let isHandedOff = false;
       const markHandedOff = (): void => {
         if (isHandedOff) {

@@ -338,7 +338,7 @@ where `lease` is `{owner, duration, heartbeat}` (Luxon `Duration`s). With `maxPh
 | `rt.memo(key)` / `rt.memo(key, value)` | Read, or first-write, a durable value scoped to this task. See [Memos](#memos). |
 | `rt.waitFor(event, {timeout?})` | Return the payload of the next `event` sent to this task, or `undefined` once `timeout` passes; until then the task waits. See [Events, waits, and sleep](#events-waits-and-sleep). |
 | `rt.sleep(duration)` | Return once `duration` has passed; until then the task waits. See [Events, waits, and sleep](#events-waits-and-sleep). |
-| `rt.approval(key, {title, summary?, payload?, timeout?, notify?})` | Ask a human to approve; return the decision. Until then the task waits. See [Approvals](#approvals). |
+| `rt.approval(key, {title, summary?, payload?, bind?, timeout?, notify?})` | Ask a human to approve; return the decision. Until then the task waits. See [Approvals](#approvals). |
 | `rt.output(text)` | Append an `output` event (permanent) to the task's event stream. Empty text is ignored; a non-string throws. A phase that re-runs (after a wait, retry, or replay) sends its output again. See [Event stream (SSE)](#event-stream-sse). |
 
 Rules:
@@ -659,7 +659,7 @@ runAt <= now}`).
 
 ## Approvals
 
-`rt.approval(key, options)` asks a human to approve, waits for the decision, and returns it. The decision covers the request it was made for: the approval stores a hash of its key and `payload`, and a replay that asks the same call again with a different payload (a hook or phase that now builds other data) returns `{approved: false, reason: "The request changed after it was approved, so the approval does not cover it"}` (D44).
+`rt.approval(key, options)` asks a human to approve, waits for the decision, and returns it. The decision covers the request it was made for: the approval stores `payloadHash`, a hash of its key and `bind` (canonical JSON), and a replay that asks the same call again with a different `bind` (a hook or phase that now builds other data) returns `{approved: false, reason: "The request changed after it was approved, so the approval does not cover it"}` (D44, D49). Without `bind` the decision covers the key alone. `payload` is display data: it is stored once, when the approval is first requested, and never compared, so it may hold a timestamp or a random id. `approvalGate` binds `{toolName, args}`. An approval stored before `payloadHash` existed is bound on its first read: that read stores the hash of the request it answers.
 It is an [event wait](#events-waits-and-sleep) on a dedicated event plus a
 `HarnessApproval` row.
 
@@ -697,7 +697,8 @@ const intakeSummary = defineTask<{patientId: string}, IntakeState, {status: stri
 | `key` | `string` | Non-empty. Selects the approvers policy (`approvals[key]`). |
 | `title` | `string` | Required. What the approver is asked to approve. |
 | `summary` | `string` | Optional. Shown under the title. |
-| `payload` | JSON | Optional. What the approver reviews. Stored on the approval. |
+| `payload` | JSON | Optional. What the approver reviews. Stored on the approval when it is first requested; never compared on replay. |
+| `bind` | JSON | Optional. What the decision covers. A replay with a different `bind` gets `approved: false`. Default: the key alone (D49). |
 | `timeout` | Luxon `DurationLike` | Optional, positive. Expire the approval when nobody decides in time. Omitted: wait forever. |
 | `notify` | `(approval) => void \| Promise<void>` | Optional. Called once after the approval is first stored. |
 
@@ -827,7 +828,7 @@ const harness = await Harness.open({models, registry: [charter, writeGate]});
 
 | Step | Behavior |
 | --- | --- |
-| A gated call arrives | The hook reads the turn memo `approvalGate:<name>:<tool call task id>:<toolCallId>:<args hash>`, so a later call that reuses the id, or arguments an earlier hook changed, asks again. When unset, it calls `api.approval(<toolName>, {title, payload: {toolName, toolCallId, args}})`. The tool call's task waits; its turn waits on it. |
+| A gated call arrives | The hook reads the turn memo `approvalGate:<name>:<tool call task id>:<toolCallId>:<args hash>`, so a later call that reuses the id, or arguments an earlier hook changed, asks again. When unset, it calls `api.approval(<toolName>, {title, bind: {toolName, args}, payload: {toolName, toolCallId, args}})`. The tool call's task waits; its turn waits on it. |
 | Decided | The call runs again from the top, gets the decision, and stores `{approved, decidedBy?, reason?, expired?}` in the memo. |
 | Approved | The hook returns `undefined`; `execute` runs. |
 | Rejected | `{block: 'Approval to run "<tool>" was rejected: <reason>'}`; the model gets it as the tool's error result. |
@@ -2084,6 +2085,7 @@ empty objects are kept.
 | `title` | String | Required. |
 | `summary` | String | |
 | `payload` | Mixed | What the approver reviews (JSON). |
+| `payloadHash` | String | Hash of the key and `bind`; set on first read for a row stored before it existed (D49). |
 | `status` | `pending` \| `approved` \| `rejected` \| `expired` | Required. Default `pending` (`HARNESS_APPROVAL_STATUSES`). |
 | `decidedBy` | ObjectId (User) | Who approved or rejected. |
 | `decidedAt` | Date | When. |

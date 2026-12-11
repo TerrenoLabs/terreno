@@ -216,9 +216,17 @@ const approvalEventPayload = (approval: HarnessApprovalDocument): Record<string,
   title: approval.title,
 });
 
-/** Why an approval does not cover a replayed request whose key or payload changed. */
+/** Why an approval does not cover a replayed request whose key or bound data changed. */
 const APPROVAL_REQUEST_CHANGED_REASON =
   "The request changed after it was approved, so the approval does not cover it";
+
+/**
+ * What a decision covers (D49): the key and the caller's `bind`, in canonical JSON after a JSON
+ * round trip (so `undefined` fields and key order never matter). `payload` is display data,
+ * stored once, and never compared: it may hold a timestamp or a random id.
+ */
+const approvalBindingHash = ({bind, key}: {bind: unknown; key: string}): string =>
+  hashToolInput({bind: JSON.parse(JSON.stringify(bind) ?? "null"), key});
 
 export const approvalWaitPlan = ({
   callKey,
@@ -238,9 +246,7 @@ export const approvalWaitPlan = ({
   timeout?: Duration;
 }): ApprovalWaitPlan => {
   const filter = {callKey, taskId: task._id};
-  // A decision covers the request it was made for: a replay that asks this call again with
-  // another key or payload (a hook or phase that now builds different data) is not approved.
-  const payloadHash = hashToolInput({key, payload: options.payload ?? null});
+  const payloadHash = approvalBindingHash({bind: options.bind, key});
   let isInserted = false;
   return {
     afterPark: async () => {
@@ -336,7 +342,16 @@ export const approvalWaitPlan = ({
       },
     },
     result: async () => {
-      const approval = await models.approval.findExactlyOne(filter);
+      let approval = await models.approval.findExactlyOne(filter);
+      if (approval.payloadHash === undefined || approval.payloadHash === null) {
+        // Stored before approvals kept a hash: the first read binds it to this request, and a
+        // later replay with other data is compared with what that read stored.
+        await models.approval.updateOne(
+          {_id: approval._id, payloadHash: {$in: [null]}},
+          {$set: {payloadHash}}
+        );
+        approval = await models.approval.findExactlyOne(filter);
+      }
       if (approval.payloadHash !== payloadHash) {
         return {
           approvalId: String(approval._id),
@@ -636,6 +651,7 @@ export const approvalGate = (options: ApprovalGateOptions): HarnessExtensionDefi
               ? options.title({args: call.args, toolName: call.toolName})
               : (options.title ?? `Run tool "${call.toolName}"`);
           const result = await api.approval(call.toolName, {
+            bind: {args: call.args, toolName: call.toolName},
             notify: options.notify,
             payload: {args: call.args, toolCallId: call.toolCallId, toolName: call.toolName},
             timeout: options.timeout,

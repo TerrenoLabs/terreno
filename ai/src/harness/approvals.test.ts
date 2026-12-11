@@ -528,19 +528,23 @@ describe("Harness approvals", () => {
       );
     });
 
-    it("does not apply an approval to a request whose payload changed since it was approved", async () => {
-      const current = {patientId: "p1"};
-      const definition = asAny(
+    /** One phase that asks for `signoff` with `bind` and `payload` built from `current`. */
+    const boundApproval = (
+      name: string,
+      current: {bind?: unknown; payload: () => unknown}
+    ): TestTaskDefinition =>
+      asAny(
         defineTask<{patientId: string}, unknown, HarnessApprovalResult>({
           approvals: {signoff: {approvers: [isClinician]}},
           initial: () => ({phase: "review"}),
-          name: "test.payloadBound",
+          name,
           phases: {
             review: {
               replay: "safe",
               run: async (_task, rt) => {
                 const decision = await rt.approval("signoff", {
-                  payload: {patientId: current.patientId},
+                  ...(current.bind === undefined ? {} : {bind: current.bind}),
+                  payload: current.payload(),
                   title: "Sign off",
                 });
                 await rt.commit({terminal: {result: decision, status: "completed"}});
@@ -550,12 +554,16 @@ describe("Harness approvals", () => {
           version: 1,
         })
       );
+
+    it("does not apply an approval to a request whose bound data changed since it was approved", async () => {
+      const current = {bind: {patientId: "p1"} as unknown, payload: (): unknown => ({note: "x"})};
+      const definition = boundApproval("test.payloadBound", current);
       const harness = await openHarness([definition]);
       const app = buildApp(harness);
       const created = await harness.createTask(definition, {patientId: "p1"});
       await waitUntil(statusIs(created._id, "waiting"), "waiting on approval");
-      // The replayed phase asks for the same approval call with other data.
-      current.patientId = "p2";
+      // The replayed phase asks for the same approval call bound to other data.
+      current.bind = {patientId: "p2"};
       const clinician = await loginAs(app, CLINICIAN.email, CLINICIAN.password);
       const approval = await approvalOf(created._id);
       await clinician
@@ -565,6 +573,51 @@ describe("Harness approvals", () => {
 
       const done = await harness.waitForTask(created._id, {timeout: {seconds: 10}});
       expect(plain(done.outcome?.result)).toMatchObject({approved: false});
+    });
+
+    it("applies an approval when the replay's display payload holds a new timestamp and id (D49)", async () => {
+      const current = {
+        bind: {patientId: "p1"} as unknown,
+        payload: (): unknown => ({
+          at: DateTime.now().toISO(),
+          nonce: new mongoose.Types.ObjectId().toHexString(),
+        }),
+      };
+      const definition = boundApproval("test.payloadVolatile", current);
+      const harness = await openHarness([definition]);
+      const app = buildApp(harness);
+      const created = await harness.createTask(definition, {patientId: "p1"});
+      await waitUntil(statusIs(created._id, "waiting"), "waiting on approval");
+      const clinician = await loginAs(app, CLINICIAN.email, CLINICIAN.password);
+      const approval = await approvalOf(created._id);
+      await clinician
+        .post(`/harness/approvals/${approval._id}/approve`)
+        .send({reason: "fine"})
+        .expect(200);
+
+      const done = await harness.waitForTask(created._id, {timeout: {seconds: 10}});
+      expect(plain(done.outcome?.result)).toMatchObject({approved: true});
+    });
+
+    it("applies an approval stored before payload hashes existed, and stores its hash on first read (D49)", async () => {
+      const current = {payload: (): unknown => ({patientId: "p1"})};
+      const definition = boundApproval("test.payloadLegacyRow", current);
+      const harness = await openHarness([definition]);
+      const app = buildApp(harness);
+      const created = await harness.createTask(definition, {patientId: "p1"});
+      await waitUntil(statusIs(created._id, "waiting"), "waiting on approval");
+      // A row master stored: no payloadHash.
+      const approval = await approvalOf(created._id);
+      await ApprovalModel.collection.updateOne({_id: approval._id}, {$unset: {payloadHash: ""}});
+      const clinician = await loginAs(app, CLINICIAN.email, CLINICIAN.password);
+      await clinician
+        .post(`/harness/approvals/${approval._id}/approve`)
+        .send({reason: "fine"})
+        .expect(200);
+
+      const done = await harness.waitForTask(created._id, {timeout: {seconds: 10}});
+      expect(plain(done.outcome?.result)).toMatchObject({approved: true});
+      expect((await approvalOf(created._id)).payloadHash).toEqual(expect.any(String));
     });
 
     it("delivers a decision made while the owner is down once a new owner starts", async () => {

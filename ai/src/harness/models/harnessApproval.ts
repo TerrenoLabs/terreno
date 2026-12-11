@@ -49,7 +49,7 @@ const harnessApprovalSchema = new mongoose.Schema<HarnessApprovalDocument, Harne
     },
     payloadHash: {
       description:
-        "Hash of the key and payload the approval was requested with; a replayed request with other data is not covered by its decision",
+        "Hash of the key and bound data (`bind`) the approval was requested with; a replayed request bound to other data is not covered by its decision. Set on first read for an approval stored before it existed",
       type: String,
     },
     reason: {description: "Why the approver approved or rejected", type: String},

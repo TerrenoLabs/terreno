@@ -1664,12 +1664,19 @@ export interface HarnessApprovalPolicy {
 /** Options for `rt.approval` / `api.approval`. */
 export interface HarnessApprovalOptions {
   /**
+   * What the decision covers (JSON the caller controls, such as a tool call's arguments).
+   * The approval stores a hash of its key and `bind`; a replay that asks the same call again
+   * with a different `bind` gets `approved: false`. Default: the key alone. `payload` is never
+   * compared, so it may hold a timestamp or a random id (D49).
+   */
+  bind?: unknown;
+  /**
    * Called once, after the approval is first stored, with the stored document (send an
    * email or push with `@terreno/comms`). Best-effort: a throw is logged and ignored, and a
    * crash right after the commit skips it.
    */
   notify?: (approval: HarnessApprovalDocument) => Promise<void> | void;
-  /** What the approver reviews (JSON). */
+  /** What the approver reviews (JSON), stored once when the approval is first requested. */
   payload?: unknown;
   /** Short explanation shown under the title. */
   summary?: string;

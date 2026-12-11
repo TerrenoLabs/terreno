@@ -691,6 +691,34 @@ const abortActions = ({
  */
 const transcriptCorrections = new WeakSet<express.Request>();
 
+/**
+ * Closes the conversation linked to `history`, if it belongs to that history and its stored
+ * owner: a prompt another request already admitted can neither start a turn nor queue from here
+ * on, and the queued ones are dropped. Idempotent. Returns the conversation it closed.
+ */
+const closeLinkedConversation = async ({
+  conversationId,
+  history,
+}: {
+  conversationId: mongoose.Types.ObjectId | undefined;
+  history: {_id: mongoose.Types.ObjectId};
+}): Promise<mongoose.Types.ObjectId | undefined> => {
+  if (!conversationId) {
+    return undefined;
+  }
+  // The route already authorized the caller, so an admin deleting another user's history is
+  // checked against that history's owner, not the admin.
+  const userId = (history as {userId?: mongoose.Types.ObjectId}).userId;
+  if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
+    return undefined;
+  }
+  await registerHarnessConversation().updateOne(
+    {_id: conversationId},
+    {$set: {closed: true, queued: []}}
+  );
+  return conversationId;
+};
+
 export const addGptHistoryRoutes = (
   router: express.Router,
   options?: HistoryRouterOptions & GptHistoryRouteOptions
@@ -743,7 +771,6 @@ export const addGptHistoryRoutes = (
       }
     },
     postDelete: async (req, history): Promise<void> => {
-      await routerOptions.postDelete?.(req, history);
       // The stored link decides, not whether this instance runs a harness: during a rollback or a
       // mixed deployment, an instance on the legacy engine still deletes the linked conversation.
       // Read again after the soft delete: a first send may have linked the history between the
@@ -754,26 +781,16 @@ export const addGptHistoryRoutes = (
         {_id: history._id},
         {projection: {conversationId: 1}}
       );
-      const conversationId =
-        (stored?.conversationId as mongoose.Types.ObjectId | undefined) ??
-        conversationIdOf(history);
+      const conversationId = await closeLinkedConversation({
+        conversationId:
+          (stored?.conversationId as mongoose.Types.ObjectId | undefined) ??
+          conversationIdOf(history),
+        history,
+      });
       if (!conversationId) {
+        await routerOptions.postDelete?.(req, history);
         return;
       }
-      // Only a conversation that belongs to this history and its stored owner is deleted with it.
-      // The route already authorized the caller, so an admin deleting another user's history
-      // is checked against that history's owner, not the admin.
-      const userId = (history as {userId?: mongoose.Types.ObjectId}).userId;
-      if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
-        return;
-      }
-      // The chat is closed first: a prompt another request already admitted can neither start a
-      // turn nor queue from here on, and the queued ones are dropped, so the stop below starts
-      // none of them.
-      await registerHarnessConversation().updateOne(
-        {_id: conversationId},
-        {$set: {closed: true, queued: []}}
-      );
       // A turn still running (on any instance) stops before its chat is deleted, so it writes
       // nothing more for a chat the user removed; nothing running is not an error here.
       if (chat?.harness) {
@@ -796,6 +813,8 @@ export const addGptHistoryRoutes = (
       if (chat) {
         chatCredentialsOf(chat).remove(String(conversationId));
       }
+      // The host's hook runs once the chat is closed, so its failure cannot leave it open.
+      await routerOptions.postDelete?.(req, history);
     },
     postUpdate: async (value, cleanedBody, req, prevValue): Promise<void> => {
       if (transcriptCorrections.delete(req)) {
@@ -813,6 +832,19 @@ export const addGptHistoryRoutes = (
         ...(await withoutClientTraceIds(await withoutClientGcsKeys(withoutPendingAsk(body)))),
         userId: (req.user as {_id: unknown})?._id,
       } as GptHistoryDocument;
+    },
+    preDelete: async (history, req) => {
+      const kept = routerOptions.preDelete ? await routerOptions.preDelete(history, req) : history;
+      if (kept) {
+        // The chat closes before the history is deleted, so no crash or host hook failure
+        // after the soft delete can leave a deleted chat whose conversation still takes or
+        // starts prompts. A delete that then fails (a 409) leaves a closed chat its retry deletes.
+        await closeLinkedConversation({
+          conversationId: conversationIdOf(history),
+          history,
+        });
+      }
+      return kept;
     },
     preUpdate: async (body, req): Promise<GptHistoryDocument> => {
       let update = await withoutClientTraceIds(

@@ -529,11 +529,14 @@ export const idleConversationError = (): APIError =>
 export const submitOrQueue = async ({
   conversation,
   isClosed,
+  onQueued,
   stopRunningTurn,
   submit,
 }: {
   conversation: HarnessConversationHandle;
   isClosed: () => boolean;
+  /** Called once when the prompt is queued behind a running turn, before it waits for its own. */
+  onQueued?: () => void;
   /**
    * Send now: the prompt queues ahead of every earlier queued prompt, then this stops the
    * running turn, so the turn that starts when it ends is this prompt's.
@@ -551,16 +554,6 @@ export const submitOrQueue = async ({
   }
   // The queued entry keeps the prompt's own attachments, prompts, trace and settings; they
   // apply when it starts, so queueing never changes the running turn.
-  // The turn Send now stops is the one running before its prompt queues: once it queues, the
-  // turn that starts next is the prompt's own, which nothing may stop.
-  const running = stopRunningTurn
-    ? (
-        await registerHarnessConversation()
-          .findById(conversation.document._id)
-          .select({activeTurnTaskId: 1})
-          .lean()
-      )?.activeTurnTaskId
-    : undefined;
   const sent = await conversation.send({
     ...submit,
     ...(stopRunningTurn ? {queueFirst: true} : {}),
@@ -569,8 +562,12 @@ export const submitOrQueue = async ({
   if (sent.turnTaskId) {
     return sent.turnTaskId;
   }
-  if (stopRunningTurn && running) {
-    await stopRunningTurn(String(running));
+  onQueued?.();
+  // The turn Send now stops is the one the prompt queued behind, read by the write that queued
+  // it: a turn that ended before then is not it, and the turn that starts next is the prompt's
+  // own, which nothing may stop.
+  if (stopRunningTurn && sent.queuedBehind) {
+    await stopRunningTurn(sent.queuedBehind);
   }
   const messageModel = registerHarnessMessage();
   while (!isClosed()) {

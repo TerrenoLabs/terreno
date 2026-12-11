@@ -22,6 +22,7 @@ import {
   TERRENO_UI_BLOCKS_SYSTEM_PROMPT,
   UI_BLOCKS_REPAIR_SYSTEM_PROMPT,
 } from "../service/prompts";
+import * as turnInterrupts from "../service/turnInterrupts";
 import {
   type Agent,
   buildApp,
@@ -1881,6 +1882,38 @@ describe("/gpt/prompt asks", () => {
         expect(model.doStream).toHaveBeenCalledTimes(1);
         const history = await loadHistory(historyId);
         expect(history.prompts.map((prompt) => prompt.type)).toEqual(["user", "assistant"]);
+      });
+
+      it("runs a submission once when two instances retry it at the same time (D53)", async () => {
+        const release = deferred();
+        const arrived = deferred();
+        const model = createScriptedModel({
+          holds: {0: {arrived, release: release.promise}},
+          steps: [textStep("slow"), textStep("again")],
+        });
+        const first = await authAsUser(buildApp({model}), "notAdmin");
+        const second = await authAsUser(buildApp({model}), "notAdmin");
+        const owner = await UserModel.findOne({email: STANDARD_AI_TEST_USERS.notAdmin.email});
+        const history = await GptHistory.create({prompts: [], userId: owner?._id});
+        const historyId = String(history._id);
+        const headers = {"x-request-id": "send-two-instances"};
+
+        const sent = streamPrompt(first, {historyId, prompt: "Hi"}, headers);
+        await arrived.promise;
+        // The second app stands for another instance: it does not see the first's running turn,
+        // which lives in the first process only.
+        const running = spyOn(turnInterrupts, "isTurnRunning").mockReturnValue(false);
+        const retried = streamPrompt(second, {historyId, prompt: "Hi"}, headers);
+        await Bun.sleep(300);
+        running.mockRestore();
+        release.resolve();
+        const [, repeated] = await Promise.all([sent, retried]);
+
+        expect(repeated.status).toBe(200);
+        expect(repeated.events.at(-1)?.done).toBe(true);
+        expect(model.doStream).toHaveBeenCalledTimes(1);
+        const saved = await loadHistory(historyId);
+        expect(saved.prompts.map((prompt) => prompt.type)).toEqual(["user", "assistant"]);
       });
 
       it("follows a repeat that spells the running send's history id in upper case", async () => {

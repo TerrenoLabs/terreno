@@ -875,7 +875,7 @@ export class HarnessConversationHandle {
           continue;
         }
       }
-      await this.enqueue({
+      const queuedBehind = await this.enqueue({
         attachments,
         content,
         prompts,
@@ -890,7 +890,9 @@ export class HarnessConversationHandle {
       await startNextQueuedTurn({context: this.context, conversationId: conversation._id});
       const recorded = await this.findSubmission(requestId);
       if (recorded) {
-        return recorded;
+        return recorded.disposition === HARNESS_SUBMIT_DISPOSITIONS.queued && queuedBehind
+          ? {...recorded, queuedBehind}
+          : recorded;
       }
     }
     const settled = await this.findSubmission(requestId);
@@ -957,10 +959,13 @@ export class HarnessConversationHandle {
     settings?: HarnessTurnSettings;
     trace?: HarnessSubmitOptions["trace"];
     whenBusy: HarnessWhenBusy;
-  }): Promise<void> {
+  }): Promise<string | undefined> {
     const {models} = this.context;
     const conversationId = this.document._id;
+    // The turn running when the entry joined the queue, read by the same write that adds it.
+    let runningTurn: string | undefined;
     await inTransaction(async (session) => {
+      runningTurn = undefined;
       if ((await models.message.countDocuments({conversationId, requestId}, {session})) > 0) {
         return;
       }
@@ -974,12 +979,15 @@ export class HarnessConversationHandle {
         ...(trace ? {trace} : {}),
         whenBusy,
       };
-      const appended = await models.conversation.updateOne(
+      const appended = await models.conversation.findOneAndUpdate(
         {_id: conversationId, closed: {$ne: true}, "queued.requestId": {$ne: requestId}},
         {$push: {queued: queueFirst ? {$each: [entry], $position: 0} : entry}},
-        {session}
+        {projection: {activeTurnTaskId: 1, status: 1}, returnDocument: "before", session}
       );
-      if (appended.modifiedCount === 0) {
+      if (appended?.activeTurnTaskId && appended.status === HARNESS_CONVERSATION_STATUSES.busy) {
+        runningTurn = String(appended.activeTurnTaskId);
+      }
+      if (!appended) {
         if (
           await models.conversation.exists({_id: conversationId, closed: true}).session(session)
         ) {
@@ -999,6 +1007,7 @@ export class HarnessConversationHandle {
         streamId: conversationId,
       });
     });
+    return runningTurn;
   }
 
   private async load(): Promise<HarnessConversationDocument> {

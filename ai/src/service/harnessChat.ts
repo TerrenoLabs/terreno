@@ -324,9 +324,11 @@ const resolveChat = async ({
   if (existing) {
     // Claim the absent link atomically: a concurrent first send to the same empty history
     // may have linked its own conversation, and the last writer must not replace that link.
+    // The version bump fences a document save loaded before the link, as the migration's does:
+    // a transcript edit the legacy check admitted cannot land once the durable engine owns it.
     const claimed = await GptHistory.updateOne(
       {_id: existing._id, $or: [{conversationId: {$exists: false}}, {conversationId: null}]},
-      {$set: {conversationId: conversation.id}}
+      {$inc: {__v: 1}, $set: {conversationId: conversation.id}}
     );
     if (claimed.modifiedCount === 0) {
       await registerHarnessConversation().deleteOne({_id: conversation.id});
@@ -1639,6 +1641,11 @@ const runClaimedChatTurn = async ({
       : await submitOrQueue({
           conversation,
           isClosed,
+          // The client learns at once that its prompt is accepted and waiting, so a later Send
+          // now is not held behind it (D6).
+          onQueued: () => {
+            sink.emit({historyId: String(historyId), queued: true, requestId});
+          },
           // Send now: the prompt takes the head of the queue, then the running turn stops
           // (keeping its partial reply), so this prompt's turn is the one that starts next.
           ...(body.interrupt === true && !isNew && options.harness

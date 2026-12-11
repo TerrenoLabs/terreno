@@ -323,10 +323,13 @@ export const migrateGptHistory = async ({
     {session}
   );
   const hasStreamingRow = (history.prompts ?? []).some((row) => row.status === "streaming");
-  // A concurrent migration of the same history wins; this one rolls back.
+  // A concurrent migration of the same history wins; this one rolls back. The version bump fences
+  // every document save loaded before the link (synced models save on `__v`): a transcript edit
+  // the legacy check admitted cannot then land on a history the durable engine owns (D53).
   const claimed = await GptHistory.updateOne(
     {_id: history._id, conversationId: {$exists: false}},
     {
+      $inc: {__v: 1},
       $set: {
         conversationId: conversation._id,
         // A legacy reply still streaming stops here, as the aborted message it was copied as:

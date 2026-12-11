@@ -66,7 +66,13 @@ export const addHarnessConversationRoutes = (
     const {content, requestId, whenBusy} = body as z.infer<typeof submitBody>;
     // HarnessConversationOwnedError is already a 409 APIError.
     const conversation = await harness.conversation(doc._id);
-    return conversation.send({content, requestId, whenBusy});
+    // `queuedBehind` serves the in-process Send now; a repeat answers the same as the first.
+    const {queuedBehind: _queuedBehind, ...result} = await conversation.send({
+      content,
+      requestId,
+      whenBusy,
+    });
+    return result;
   };
 
   router.use(

@@ -495,6 +495,32 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(promptText(model.doStream.mock.calls[1][0])).toContain(SECOND_PROMPT);
   });
 
+  it("acknowledges a prompt queued behind the running turn with {queued} before that turn ends (D54)", async () => {
+    const {agent, arrived, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+
+    const second = readLive(
+      agent
+        .post("/gpt/prompt")
+        .set("x-request-id", "req-queued-ack")
+        .send({historyId, prompt: SECOND_PROMPT})
+    );
+    const ack = await waitUntil(
+      () => second.frames.find((frame) => frame.queued === true) ?? false,
+      "queued acknowledgement"
+    );
+    // Turn A is still held: the acknowledgement came before the queued prompt's turn started.
+    expect(ack).toEqual({historyId, queued: true, requestId: "req-queued-ack"});
+    expect(textOf(second.frames)).toBe("");
+
+    release.resolve();
+    await first;
+    const secondResult = await second.result;
+    expect(secondResult.frames.filter((frame) => frame.queued === true)).toHaveLength(1);
+    expect(textOf(secondResult.frames)).toBe(B_REPLY);
+    expect(secondResult.frames.at(-1)).toMatchObject({done: true, historyId});
+  });
+
   it("records a Stopped reply for a turn stopped before its first delta or tool call", async () => {
     const arrived = deferred();
     const model = createScriptedModel({steps: []});
@@ -1388,7 +1414,12 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     // compared; the interrupted stream ends the way the #1781 tests expect: {interrupted}, {done}.
     expect(legacyFirstResult.frames.at(-1)).toMatchObject({done: true});
     expect(keysOf(firstResult.frames)).toEqual(["text", "interrupted", "done"]);
-    expect(keysOf(second.frames)).toEqual(keysOf(legacySecond.frames));
+    // The durable engine also acknowledges the queued prompt with {queued} (D54); the legacy
+    // engine never queues, so the rest of the sequence matches.
+    expect(second.frames.filter((frame) => frame.queued === true)).toHaveLength(1);
+    expect(keysOf(second.frames.filter((frame) => frame.queued !== true))).toEqual(
+      keysOf(legacySecond.frames)
+    );
   });
 });
 
@@ -1414,6 +1445,9 @@ describe("harnessChatControl helpers", () => {
   });
 
   afterEach(async () => {
+    for (const held of releases.splice(0)) {
+      held.resolve();
+    }
     await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
   });
 
@@ -1828,6 +1862,80 @@ describe("harnessChatControl helpers", () => {
 
     expect((await GptHistory.findById(orphan._id).lean())?.pendingAsk).toBeUndefined();
     expect((await GptHistory.findById(kept._id).lean())?.pendingAsk?.toolCallId).toBe("call_kept");
+  });
+
+  it("Send now stops the turn its prompt queued behind, even when the turn it first saw ended meanwhile (D6)", async () => {
+    // Every model call holds until the test releases it, or until its turn is aborted.
+    const holds: Array<{
+      arrived: ReturnType<typeof deferred>;
+      release: ReturnType<typeof deferred>;
+    }> = [];
+    const model = createScriptedModel({steps: []});
+    model.doStream.mockImplementation((async (options: ModelCallOptions) => {
+      const hold = {arrived: deferred(), release: deferred()};
+      holds.push(hold);
+      releases.push(hold.release);
+      const signal = (options as {abortSignal?: AbortSignal}).abortSignal;
+      return {
+        stream: new ReadableStream({
+          start(controller) {
+            hold.arrived.resolve();
+            signal?.addEventListener("abort", () => {
+              const error = new Error("The operation was aborted");
+              error.name = "AbortError";
+              controller.error(error);
+            });
+            void hold.release.promise.then(() => {
+              for (const part of textStep("Done")) {
+                controller.enqueue(part);
+              }
+              controller.close();
+            });
+          },
+        }),
+      };
+    }) as never);
+    const harness = await openHarness(model);
+    const real = await harness.createConversation({
+      agent: CHAT_AGENT,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const conversationId = real.document._id;
+    const turnA = await real.submit({content: "a", requestId: "req-a"});
+    await waitUntil(() => holds.length > 0, "turn A streaming");
+    await real.send({content: "b", requestId: "req-b", whenBusy: "queue"});
+    const activeTurn = async (): Promise<string | undefined> => {
+      const doc = await ConversationModel.findById(conversationId).lean();
+      return doc?.activeTurnTaskId ? String(doc.activeTurnTaskId) : undefined;
+    };
+    // Turn A ends, and queued B starts, between Send now's read of the running turn and its queue.
+    const conversation = {
+      document: real.document,
+      send: async (options: Parameters<HarnessConversationHandle["send"]>[0]) => {
+        holds[0]?.release.resolve();
+        await waitUntil(async () => {
+          const active = await activeTurn();
+          return active !== undefined && active !== String(turnA._id) && holds.length >= 2;
+        }, "turn B running");
+        return real.send(options);
+      },
+      submit: (options: Parameters<HarnessConversationHandle["submit"]>[0]) => real.submit(options),
+    } as unknown as HarnessConversationHandle;
+    const stopped: string[] = [];
+
+    await submitOrQueue({
+      conversation,
+      isClosed: () => stopped.length > 0,
+      stopRunningTurn: async (running) => {
+        stopped.push(running);
+      },
+      submit: {content: "c", requestId: "req-c"},
+    });
+
+    const turnB = await activeTurn();
+    expect(turnB).toBeDefined();
+    expect(turnB).not.toBe(String(turnA._id));
+    expect(stopped).toEqual([turnB as string]);
   });
 
   it("queues a prompt and returns the turn it started once the message is linked to a turn", async () => {

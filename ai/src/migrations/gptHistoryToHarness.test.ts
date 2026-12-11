@@ -162,11 +162,14 @@ describe("GptHistory to harness migration", () => {
     asks,
     harness,
     model,
+    preUpdate,
     tools,
   }: {
     asks?: boolean;
     harness?: Harness;
     model: ScriptedModel;
+    /** A host hook, the last step before the update is written. */
+    preUpdate?: (body: unknown) => Promise<unknown>;
     tools?: GptRouteOptions["tools"];
   }): express.Application =>
     new TerrenoApp({
@@ -178,7 +181,11 @@ describe("GptHistory to harness migration", () => {
           ...(tools ? {tools} : {}),
           openApiOptions: options,
         } as GptRouteOptions;
-        addGptHistoryRoutes(router, {...historyRouterOptions(options), chat});
+        addGptHistoryRoutes(router, {
+          ...historyRouterOptions(options),
+          chat,
+          ...(preUpdate ? {preUpdate: preUpdate as never} : {}),
+        });
         addGptRoutes(router, chat);
       },
       skipListen: true,
@@ -749,6 +756,96 @@ describe("GptHistory to harness migration", () => {
 
       expect(res.status).toBe(200);
       expect(res.text).toContain("legacy reply");
+    });
+  });
+
+  describe("a transcript edit racing the migration (D47)", () => {
+    it("never saves an edit the legacy check admitted onto a history the migration then linked", async () => {
+      const model = createScriptedModel({steps: []});
+      const historyId = await createHistory(TEXT_PROMPTS);
+      let reachedWrite: () => void = () => {};
+      const atWrite = new Promise<void>((resolve) => {
+        reachedWrite = resolve;
+      });
+      let releaseWrite: () => void = () => {};
+      const released = new Promise<void>((resolve) => {
+        releaseWrite = resolve;
+      });
+      const agent = await authAsUser(
+        buildApp({
+          model,
+          preUpdate: async (body) => {
+            reachedWrite();
+            await released;
+            return body;
+          },
+        }),
+        "notAdmin"
+      );
+      const edited = TEXT_PROMPTS.map((row) =>
+        row.type === "assistant" ? {...row, text: "EDITED-BY-CLIENT"} : row
+      );
+
+      // supertest sends on then(), so start the request now.
+      const editing = agent
+        .patch(`/gpt/histories/${historyId}`)
+        .send({prompts: edited})
+        .then((response) => response);
+      await atWrite;
+      // The edit passed the legacy check; the migration links the history before it is written.
+      await migrateInTransaction(historyId);
+      releaseWrite();
+      const res = await editing;
+
+      expect(res.status).not.toBe(200);
+      const history = plain<Hist>(await GptHistory.findById(historyId).lean());
+      expect(JSON.stringify(history.prompts)).not.toContain("EDITED-BY-CLIENT");
+      const conversationId = await conversationIdOf(historyId);
+      const messages = await MessageModel.find({conversationId}).lean();
+      expect(JSON.stringify(messages)).not.toContain("EDITED-BY-CLIENT");
+      expect(history.prompts.map((row) => row.text)).toEqual(TEXT_PROMPTS.map((row) => row.text));
+    });
+  });
+
+  describe("a transcript edit racing the first durable send to an empty history (D47)", () => {
+    it("never saves an edit the legacy check admitted onto the history the send then linked", async () => {
+      const model = createScriptedModel({steps: [textStep("Hi.")]});
+      const harness = await openHarness(model);
+      const historyId = await createHistory([]);
+      let reachedWrite: () => void = () => {};
+      const atWrite = new Promise<void>((resolve) => {
+        reachedWrite = resolve;
+      });
+      let releaseWrite: () => void = () => {};
+      const released = new Promise<void>((resolve) => {
+        releaseWrite = resolve;
+      });
+      const app = buildApp({
+        harness,
+        model,
+        preUpdate: async (body) => {
+          reachedWrite();
+          await released;
+          return body;
+        },
+      });
+      const agent = await authAsUser(app, "notAdmin");
+
+      // supertest sends on then(), so start the request now.
+      const editing = agent
+        .patch(`/gpt/histories/${historyId}`)
+        .send({prompts: [{text: "EDITED-BY-CLIENT", type: "user"}]})
+        .then((response) => response);
+      await atWrite;
+      const sent = await agent.post("/gpt/prompt").send({historyId, prompt: "Hello"});
+      releaseWrite();
+      const res = await editing;
+
+      expect(sent.status).toBe(200);
+      expect(await conversationIdOf(historyId)).toBeInstanceOf(mongoose.Types.ObjectId);
+      expect(res.status).not.toBe(200);
+      const history = plain<Hist>(await GptHistory.findById(historyId).lean());
+      expect(JSON.stringify(history.prompts)).not.toContain("EDITED-BY-CLIENT");
     });
   });
 

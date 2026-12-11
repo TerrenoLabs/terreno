@@ -1441,6 +1441,11 @@ export interface HarnessSubmitResult {
   conversationId: string;
   disposition: HarnessSubmitDisposition;
   requestId: string;
+  /**
+   * A queued submission's turn that was running when it joined the queue, read by the write
+   * that queued it: the turn it waits on, which Send now stops. Unset on a repeat.
+   */
+  queuedBehind?: string;
   /** The turn that runs (or ran) the message; unset while it is queued. */
   turnTaskId?: string;
 }

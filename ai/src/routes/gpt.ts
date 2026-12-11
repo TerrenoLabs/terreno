@@ -28,7 +28,7 @@ import {chatCredentialsOf} from "../service/conversationCredentials";
 import {streamHarnessResume} from "../service/gptResume";
 import {CHAT_VIEW_HEADER} from "../service/gptViewState";
 import {registerChatTurnFinalizer, runHarnessChatTurn} from "../service/harnessChat";
-import {conversationBelongsTo} from "../service/harnessChatRequests";
+import {claimLegacyRequest, conversationBelongsTo} from "../service/harnessChatRequests";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
 import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {redactCredential} from "../service/keyedModel";
@@ -356,7 +356,37 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
             });
             return;
           }
-          await runChatTurn({body, options, req, sink});
+          // Two instances retrying one submission run it once: the second streams the reply the
+          // first saves (D53).
+          const claim = await claimLegacyRequest({
+            historyId: body.historyId,
+            isClosed: () => isClosed,
+            requestId: legacyRequestIdOf(req),
+            userId: (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id,
+          });
+          if (claim.kind === "closed") {
+            return;
+          }
+          if (claim.kind === "reply") {
+            if (claim.history.conversationId) {
+              throw durableEngineError();
+            }
+            await streamLegacyReply({
+              history: claim.history,
+              req,
+              requestedStreamId: legacyRequestIdOf(req),
+              res,
+              startOffset: 0,
+            });
+            return;
+          }
+          try {
+            await runChatTurn({body, options, req, sink});
+          } finally {
+            if (claim.kind === "first") {
+              await claim.release();
+            }
+          }
         }
         res.end();
       } catch (caught) {

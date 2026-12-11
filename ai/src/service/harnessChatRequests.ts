@@ -8,6 +8,7 @@ import {registerHarnessTask} from "../harness/models/harnessTask";
 import {turnRequestId} from "../harness/turnRequests";
 import {GptHistory} from "../models/gptHistory";
 import {GptRequestClaim} from "../models/gptRequestClaim";
+import type {GptHistoryDocument} from "../types";
 import {isDuplicateKeyError} from "./chatTurn";
 
 /** How long a claim is kept; by then the request's turn (or queue entry) answers a retry. */
@@ -141,27 +142,92 @@ export const claimChatRequest = async ({
       };
     }
     if (!accepted.isQueued) {
-      const now = DateTime.now();
-      const claimedAt = now.toJSDate();
-      const expiresAt = now.plus(CLAIM_TTL).toJSDate();
-      const release = async (): Promise<void> => {
-        await GptRequestClaim.deleteOne({claimedAt, key});
-      };
-      try {
-        await GptRequestClaim.create({claimedAt, expiresAt, key});
-        return {kind: "first", release};
-      } catch (error: unknown) {
-        if (!isDuplicateKeyError(error)) {
-          throw error;
-        }
-      }
-      const takenOver = await GptRequestClaim.findOneAndUpdate(
-        {claimedAt: {$lte: now.minus(staleAfter).toJSDate()}, key},
-        {$set: {claimedAt, expiresAt}}
-      );
-      if (takenOver) {
+      const release = await takeRequestClaim({key, staleAfter});
+      if (release) {
         return {kind: "first", release};
       }
+    }
+    await sleep(JOIN_POLL_INTERVAL_MS);
+  }
+  return {kind: "closed"};
+};
+
+/**
+ * Takes the claim on `key`, or takes over one whose holder went stale. Returns the release of
+ * the claim taken, or undefined while another request holds it.
+ */
+export const takeRequestClaim = async ({
+  key,
+  staleAfter = DEFAULT_CLAIM_STALE_AFTER,
+}: {
+  key: string;
+  staleAfter?: Duration;
+}): Promise<(() => Promise<void>) | undefined> => {
+  const now = DateTime.now();
+  const claimedAt = now.toJSDate();
+  const expiresAt = now.plus(CLAIM_TTL).toJSDate();
+  const release = async (): Promise<void> => {
+    await GptRequestClaim.deleteOne({claimedAt, key});
+  };
+  try {
+    await GptRequestClaim.create({claimedAt, expiresAt, key});
+    return release;
+  } catch (error: unknown) {
+    if (!isDuplicateKeyError(error)) {
+      throw error;
+    }
+  }
+  const takenOver = await GptRequestClaim.findOneAndUpdate(
+    {claimedAt: {$lte: now.minus(staleAfter).toJSDate()}, key},
+    {$set: {claimedAt, expiresAt}}
+  );
+  return takenOver ? release : undefined;
+};
+
+/** What a legacy `/gpt/prompt` with an `x-request-id` does: run, stream the reply, or stop. */
+export type LegacyRequestClaim =
+  | {kind: "first"; release: () => Promise<void>}
+  | {history: GptHistoryDocument; kind: "reply"}
+  | {kind: "closed"}
+  | {kind: "unclaimed"};
+
+/**
+ * Claims a legacy `/gpt/prompt` on its owner, history and `x-request-id` before it saves
+ * anything, so two instances retrying one submission run it once (D53). A request that finds
+ * the claim taken waits for the reply row the holder saves (keyed by `streamId`) and streams it;
+ * when the holder failed (it released the claim) or died (the claim went stale), it runs.
+ */
+export const claimLegacyRequest = async ({
+  historyId,
+  isClosed,
+  requestId,
+  staleAfter = DEFAULT_CLAIM_STALE_AFTER,
+  userId,
+}: {
+  historyId: unknown;
+  isClosed: () => boolean;
+  requestId: string | undefined;
+  staleAfter?: Duration;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<LegacyRequestClaim> => {
+  if (!requestId || typeof historyId !== "string" || !mongoose.isValidObjectId(historyId)) {
+    return {kind: "unclaimed"};
+  }
+  const chatId = new mongoose.Types.ObjectId(historyId);
+  // Its own key space: a legacy claim never stands for a durable request with the same id.
+  const key = `legacy:${userId ? String(userId) : ""}:${chatId.toHexString()}:${requestId}`;
+  while (!isClosed()) {
+    const history = await GptHistory.findOneOrNone({
+      _id: chatId,
+      "prompts.streamId": requestId,
+      ...(userId ? {userId} : {}),
+    });
+    if (history) {
+      return {history, kind: "reply"};
+    }
+    const release = await takeRequestClaim({key, staleAfter});
+    if (release) {
+      return {kind: "first", release};
     }
     await sleep(JOIN_POLL_INTERVAL_MS);
   }

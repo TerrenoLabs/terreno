@@ -161,9 +161,17 @@ interface ChatTurnViewEvent {
   view: GptChatViewState;
 }
 
+/** Durable engine: the prompt is accepted and waits behind the running turn (D54). */
+interface ChatTurnQueuedEvent {
+  historyId: string;
+  queued: true;
+  requestId: string;
+}
+
 export type ChatTurnEvent =
   | ChatTurnAskEvent
   | ChatTurnViewEvent
+  | ChatTurnQueuedEvent
   | ChatTurnInterruptedEvent
   | ChatTurnAskResolvedEvent
   | ChatTurnBlocksEvent

@@ -48,23 +48,32 @@ export const promptTargetFor = ({
 };
 
 /**
- * Loads something for the chat open now and applies it only when that chat is still open, with
- * no newer turn started in it, when it arrives. A late result never reopens or overwrites a chat
- * the user has left, nor replaces a newer turn's live reply. Returns whether it was applied.
+ * Loads something for the chat open now and applies it only when that chat is still open, under
+ * the same account, when it arrives. A late result never reopens or overwrites a chat the user has
+ * left or another account's screen. With `scope: "turn"` (the default) it also applies only when
+ * no newer turn started in the chat, so it never replaces that turn's live reply; `"chat"` is for
+ * results about saved rows, such as a vote. A refused load applies nothing and rethrows. Returns
+ * whether it was applied.
  */
 export const applyToOpenChat = async <T>({
   apply,
   getSelection,
   load,
+  scope = "turn",
 }: {
   apply: (value: T) => void;
   getSelection: () => ChatSelection;
   load: () => Promise<T>;
+  scope?: "chat" | "turn";
 }): Promise<boolean> => {
   const started = getSelection();
   const value = await load();
   const current = getSelection();
-  if (current.session !== started.session || current.turn !== started.turn) {
+  if (
+    current.account !== started.account ||
+    current.session !== started.session ||
+    (scope === "turn" && current.turn !== started.turn)
+  ) {
     return false;
   }
   apply(value);

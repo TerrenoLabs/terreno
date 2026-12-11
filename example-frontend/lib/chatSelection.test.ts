@@ -150,4 +150,50 @@ describe("applyToOpenChat", () => {
     expect(await pending).toBe(false);
     expect(applied).toEqual([]);
   });
+
+  it("ignores a result that resolves after another account signed in", async () => {
+    let selection: ChatSelection = {account: 1, historyId: "a", session: 1};
+    const load = deferred<string>();
+    const applied: string[] = [];
+    const pending = applyToOpenChat({
+      apply: (value: string) => applied.push(value),
+      getSelection: () => selection,
+      load: () => load.promise,
+    });
+    selection = {account: 2, historyId: "a", session: 1};
+    load.resolve("the first account's");
+    expect(await pending).toBe(false);
+    expect(applied).toEqual([]);
+  });
+
+  it("applies a chat-scoped result after a newer turn started in the same chat", async () => {
+    let selection: ChatSelection = {historyId: "a", session: 1, turn: 1};
+    const load = deferred<string>();
+    const applied: string[] = [];
+    const pending = applyToOpenChat({
+      apply: (value: string) => applied.push(value),
+      getSelection: () => selection,
+      load: () => load.promise,
+      scope: "chat",
+    });
+    // A vote on a saved reply still holds when the user sent again meanwhile.
+    selection = {historyId: "a", session: 1, turn: 2};
+    load.resolve("vote");
+    expect(await pending).toBe(true);
+    expect(applied).toEqual(["vote"]);
+  });
+
+  it("applies nothing and rethrows when the load is refused", async () => {
+    const applied: string[] = [];
+    const refused = applyToOpenChat({
+      apply: (value: string) => applied.push(value),
+      getSelection: () => ({historyId: "a", session: 1}),
+      load: async (): Promise<string> => {
+        throw new Error("403");
+      },
+      scope: "chat",
+    });
+    await expect(refused).rejects.toThrow("403");
+    expect(applied).toEqual([]);
+  });
 });

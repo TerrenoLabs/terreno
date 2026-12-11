@@ -1,6 +1,5 @@
 import type {BlocksDocument} from "@terreno/blocks";
 import {useSession} from "@terreno/syncdb/auth";
-import {baseUrl} from "@terreno/syncdb/config";
 import {useFeatureFlags} from "@terreno/syncdb/flags";
 import {useMCPTools} from "@terreno/syncdb/mcp";
 import {
@@ -42,7 +41,6 @@ import {
 } from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useSyncDbReady} from "@/hooks/useSyncDbReady";
-import {bearerAuthHeaders} from "@/lib/authHeaders";
 import {prepareAttachments} from "@/lib/chatAttachments";
 import {applyToOpenChat, type ChatSelection, promptTargetFor} from "@/lib/chatSelection";
 import {fileUploadsEnabledFromFlags} from "@/lib/fileUploads";
@@ -93,10 +91,6 @@ const seedFromHistory = (history: GptHistory): ConversationSeed => ({
   messages: history.prompts as unknown as ConversationSeed["messages"],
   pendingAsk: history.pendingAsk as unknown as ConversationSeed["pendingAsk"],
 });
-
-/** Bearer header for the SSE and rating requests, from the same session the sync client uses. */
-const sessionAuthHeaders = (): Promise<Record<string, string>> =>
-  bearerAuthHeaders(authProvider.getToken);
 
 const readFileAsBase64DataUrl = async (uri: string, _mimeType: string): Promise<string> => {
   const response = await fetch(uri);
@@ -171,7 +165,11 @@ const GPT_MASCOT_IMAGES: ImageSourcePropType[] = [
   require("../../assets/gptMascots/mascot-4.png"),
 ];
 
-const AiScreen: React.FC = () => {
+/** The key of a rating overlay: the chat and the message index it rates. */
+const ratingKey = (historyId: string | undefined, promptIndex: number): string =>
+  `${historyId ?? ""}:${promptIndex}`;
+
+const AiScreenBody: React.FC = () => {
   const [currentHistoryId, setCurrentHistoryId] = useState<string | undefined>(undefined);
   // Remember the open chat so a reload can reopen it and re-attach to an in-flight reply
   // `null` means no open chat: storage cannot hold `undefined`, which would not parse back.
@@ -179,8 +177,9 @@ const AiScreen: React.FC = () => {
     string | null
   >("gptCurrentHistoryId", null);
   const hasRestoredHistoryRef = useRef(false);
-  // Rating edits and error notices layered over the conversation the hook holds.
-  const [ratingEdits, setRatingEdits] = useState<Record<number, Partial<GPTChatMessage>>>({});
+  // Rating edits and error notices layered over the conversation the hook holds. A rating edit is
+  // keyed by its chat and message index, so a vote never shows on another chat's message.
+  const [ratingEdits, setRatingEdits] = useState<Record<string, Partial<GPTChatMessage>>>({});
   const [notices, setNotices] = useState<GPTChatMessage[]>([]);
   // True when the last turn ended in an error, so GPTChat holds messages queued during it.
   const [lastTurnFailed, setLastTurnFailed] = useState<boolean>(false);
@@ -252,15 +251,17 @@ const AiScreen: React.FC = () => {
       conversationError instanceof GptConversationError &&
       (conversationError.status === 400 || conversationError.status === 409)
     );
+  const shownHistoryId = conversationView?.historyId ?? currentHistoryId;
   const currentMessages = useMemo((): GPTChatMessage[] => {
     const messages = conversationView ? mapViewToChat(conversationView) : [];
     return [
-      ...messages.map((message, index) =>
-        ratingEdits[index] ? {...message, ...ratingEdits[index]} : message
-      ),
+      ...messages.map((message, index) => {
+        const edit = ratingEdits[ratingKey(shownHistoryId, index)];
+        return edit ? {...message, ...edit} : message;
+      }),
       ...notices,
     ];
-  }, [conversationView, notices, ratingEdits]);
+  }, [conversationView, notices, ratingEdits, shownHistoryId]);
   const [mascotIndex] = useState<number>(() => selectGptMascotIndex(Math.random()));
   const [postFilesUpload] = usePostFilesUploadMutation();
   const [postGptActions] = usePostGptActionsMutation();
@@ -311,19 +312,17 @@ const AiScreen: React.FC = () => {
   });
   const fileUploadsEnabled = fileUploadsEnabledFromFlags({flags, isLoading: isFlagsLoading});
 
-  // Drop every prompt still preparing when the signed-in account changes: none of them may go
-  // out under the next account, and the next account's prompts do not wait for them.
-  const signedInUserIdRef = useRef(userId);
+  // The screen is keyed by the signed-in account (see `AiScreen`), so another account gets a new
+  // one. When this one goes, every async step it started is fenced: a prompt still preparing is
+  // dropped, and a late failure, refresh or rating lands nowhere.
   useEffect(() => {
-    if (signedInUserIdRef.current === userId) {
-      return;
-    }
-    signedInUserIdRef.current = userId;
-    accountRef.current += 1;
-    chatSessionRef.current += 1;
-    sendChainRef.current = Promise.resolve();
-    setPreparingCount(0);
-  }, [userId]);
+    const account = accountRef;
+    const chatSession = chatSessionRef;
+    return (): void => {
+      account.current += 1;
+      chatSession.current += 1;
+    };
+  }, []);
 
   // Drop staged files when an admin turns the file-uploads flag off.
   useEffect(() => {
@@ -502,46 +501,57 @@ const AiScreen: React.FC = () => {
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
+  const [rateHistory] = usePatchGptHistoriesByIdRatingMutation();
+
   const handleRateFeedback = useCallback(
     async (promptIndex: number, rating: "up" | "down" | null) => {
-      if (!currentHistoryId) {
+      const historyId = currentHistoryId;
+      if (!historyId) {
         return;
       }
       try {
-        await fetch(`${baseUrl}/gpt/histories/${encodeURIComponent(currentHistoryId)}/rating`, {
-          body: JSON.stringify({promptIndex, rating}),
-          headers: {...(await sessionAuthHeaders()), "Content-Type": "application/json"},
-          method: "PATCH",
+        // unwrap() throws on an error status, so a refused vote shows no rating. The vote shows
+        // only while its chat is still open under the same account.
+        await applyToOpenChat({
+          // A changed vote starts a fresh comment.
+          apply: () =>
+            setRatingEdits((prev) => ({
+              ...prev,
+              [ratingKey(historyId, promptIndex)]: {
+                rating: rating ?? undefined,
+                ratingComment: undefined,
+              },
+            })),
+          getSelection: currentSelection,
+          load: () => rateHistory({body: {promptIndex, rating}, id: historyId}).unwrap(),
+          scope: "chat",
         });
-        // A changed vote starts a fresh comment.
-        setRatingEdits((prev) => ({
-          ...prev,
-          [promptIndex]: {rating: rating ?? undefined, ratingComment: undefined},
-        }));
       } catch (err) {
         console.error("Error rating message:", err);
       }
     },
-    [currentHistoryId]
+    [currentHistoryId, currentSelection, rateHistory]
   );
-
-  const [rateWithComment] = usePatchGptHistoriesByIdRatingMutation();
 
   // Re-sends the message's rating with a comment; the backend records it on the reply's trace.
   const handleRateComment = useCallback(
     async (promptIndex: number, comment: string): Promise<void> => {
       const rating = currentMessages[promptIndex]?.rating;
-      if (!currentHistoryId || !rating) {
+      const historyId = currentHistoryId;
+      if (!historyId || !rating) {
         return;
       }
+      const key = ratingKey(historyId, promptIndex);
       // unwrap() throws on an error status, so the comment field keeps the text for a retry.
-      await rateWithComment({body: {comment, promptIndex, rating}, id: currentHistoryId}).unwrap();
-      setRatingEdits((prev) => ({
-        ...prev,
-        [promptIndex]: {...prev[promptIndex], ratingComment: comment},
-      }));
+      await applyToOpenChat({
+        apply: () =>
+          setRatingEdits((prev) => ({...prev, [key]: {...prev[key], ratingComment: comment}})),
+        getSelection: currentSelection,
+        load: () => rateHistory({body: {comment, promptIndex, rating}, id: historyId}).unwrap(),
+        scope: "chat",
+      });
     },
-    [currentHistoryId, currentMessages, rateWithComment]
+    [currentHistoryId, currentMessages, currentSelection, rateHistory]
   );
 
   const [sendTraceFeedback] = usePostAiObservabilityTracesByIdFeedbackMutation();
@@ -1069,6 +1079,15 @@ const AiScreen: React.FC = () => {
       </Modal>
     </Box>
   );
+};
+
+/**
+ * The AI screen for the signed-in account. Keyed by the account, so another account starts with
+ * none of the last one's chat state: notices, failure banners, staged files, ratings or answers.
+ */
+const AiScreen: React.FC = () => {
+  const {userId} = useSession();
+  return <AiScreenBody key={userId ?? "signed-out"} />;
 };
 
 export default AiScreen;

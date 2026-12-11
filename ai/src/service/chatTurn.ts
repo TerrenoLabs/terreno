@@ -88,7 +88,7 @@ export const DEMO_RESPONSE =
   "This is demo mode. To use AI features, paste your Gemini API key in Settings.";
 
 interface ChatTurnAskEvent {
-  ask: AskCall & {simple: SimpleCard};
+  ask: AskCall & {simple: SimpleCard; turnTaskId?: string};
   /** The conversation that waits on the ask, so a client can answer before `{done}` arrives. */
   historyId: string;
 }

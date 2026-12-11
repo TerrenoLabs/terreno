@@ -1833,7 +1833,7 @@ export const finishedTurnFrames = async ({
         ? await pendingAskOf({conversationId, options})
         : undefined);
   if (pendingAsk) {
-    frames.push({ask: pendingAsk, historyId: String(historyId)});
+    frames.push({ask: {...pendingAsk, turnTaskId}, historyId: String(historyId)});
   }
   if (chat?.blocks) {
     frames.push({blocks: chat.blocks});

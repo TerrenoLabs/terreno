@@ -489,6 +489,37 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     expect(history?.pendingAsk?.kind).toBe("choice");
   });
 
+  it("replays a finished turn's {ask} frame with the turn that asked", async () => {
+    const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL)]});
+    const harness = await openHarness({model});
+    const options = {asks: true} as Partial<GptRouteOptions>;
+    registerRoutes({harness, model, ...options});
+    const {conversationId, historyId} = await createChat(harness);
+    const turnTaskId = await submitUnread({conversationId, harness, prompt: "plan"});
+    await harness.waitForTask(turnTaskId);
+    const [finished] = await registerHarnessEvent()
+      .find({"payload.turnTaskId": turnTaskId, type: HARNESS_EVENT_TYPES.turnFinished})
+      .lean();
+
+    const {frames} = await finishedTurnFrames({
+      conversationId,
+      historyId,
+      isHoldingText: false,
+      options: options as GptRouteOptions,
+      payload: (finished?.payload ?? {}) as TurnEventPayload,
+      sentText: "",
+      turnTaskId,
+    });
+
+    const askFrame = frames.find((frame) => "ask" in frame) as
+      | {ask: {toolCallId: string; turnTaskId?: string}}
+      | undefined;
+    expect(askFrame?.ask).toMatchObject({
+      toolCallId: PLAN_ASK_CALL.toolCallId,
+      turnTaskId: String(turnTaskId),
+    });
+  });
+
   it("rewrites only its own turn's row when two turns give the same reply", async () => {
     const model = createScriptedModel({
       steps: [textStep(INVALID_BLOCKS), textStep(INVALID_BLOCKS)],

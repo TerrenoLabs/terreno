@@ -82,12 +82,7 @@ import {
 import {fileLogRef, signedUrlOrStored} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
-import {
-  INTERRUPTED_TOOL_RESULT,
-  interruptedResultsFor,
-  interruptRunningTurn,
-  registerRunningTurn,
-} from "./turnInterrupts";
+import {interruptedResultsFor, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
 
 export const DEMO_RESPONSE =
   "This is demo mode. To use AI features, paste your Gemini API key in Settings.";

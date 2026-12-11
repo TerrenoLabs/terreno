@@ -629,8 +629,13 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   `delete-conflict` and deletes nothing; a retry deletes the chat and closes its conversation.
   The close happens in `preDelete`, before the history's soft delete and after the host's own
   `preDelete`, and the host's `postDelete` runs last: a crash or a failing host hook at any
-  point never leaves a deleted history with an open conversation. A delete that fails after the
-  close leaves the chat closed but listed, and a retried delete finishes it (D73).
+  point never leaves a deleted history with an open conversation. When the soft delete itself
+  fails after the close (a `409` `delete-conflict` or a write error), the chat is reopened, so the
+  listed chat takes prompts again; the prompts the close dropped from its queue stay dropped. A
+  failure to close the conversation answers a retryable `503` with no error text and deletes
+  nothing. A delete inside a sync or bulk transaction that rolls back after its soft delete
+  succeeded is not reopened: the chat stays closed (read-only, every send `404`) until a retried
+  delete finishes it (D73).
 
 ### addGptHistoryRoutes(router, options?)
 

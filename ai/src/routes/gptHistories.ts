@@ -23,7 +23,7 @@ import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
-import {GptHistory} from "../models/gptHistory";
+import {GptHistory, setFailedSoftDeleteUndo} from "../models/gptHistory";
 import {askIdentityFrame, askIdentityOf, isSameAsk} from "../service/askIdentity";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {
@@ -702,7 +702,8 @@ const transcriptCorrections = new WeakSet<express.Request>();
 /**
  * Closes the conversation linked to `history`, if it belongs to that history and its stored
  * owner: a prompt another request already admitted can neither start a turn nor queue from here
- * on, and the queued ones are dropped. Idempotent. Returns the conversation it closed.
+ * on, and the queued ones are dropped. Idempotent. Returns the conversation, and whether this call
+ * closed it (it was open before).
  */
 const closeLinkedConversation = async ({
   conversationId,
@@ -710,7 +711,7 @@ const closeLinkedConversation = async ({
 }: {
   conversationId: mongoose.Types.ObjectId | undefined;
   history: {_id: mongoose.Types.ObjectId};
-}): Promise<mongoose.Types.ObjectId | undefined> => {
+}): Promise<{conversationId: mongoose.Types.ObjectId; isNewlyClosed: boolean} | undefined> => {
   if (!conversationId) {
     return undefined;
   }
@@ -720,11 +721,46 @@ const closeLinkedConversation = async ({
   if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
     return undefined;
   }
-  await registerHarnessConversation().updateOne(
+  const before = await registerHarnessConversation().findOneAndUpdate(
     {_id: conversationId},
-    {$set: {closed: true, queued: []}}
+    {$set: {closed: true, queued: []}},
+    {returnDocument: "before"}
   );
-  return conversationId;
+  return {conversationId, isNewlyClosed: before !== null && before.closed !== true};
+};
+
+/**
+ * Reopens a conversation a delete closed when that delete's soft delete then failed, so the chat,
+ * still listed, takes prompts again. A history some other delete did soft delete keeps it closed.
+ * Never throws: the delete's own error is what the caller sees.
+ */
+const reopenAfterFailedDelete = async ({
+  conversationId,
+  historyId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+}): Promise<void> => {
+  try {
+    // A raw read: isDeletedPlugin hides a soft-deleted history from every model query.
+    const deleted = await GptHistory.collection.countDocuments(
+      {_id: historyId, deleted: true},
+      {limit: 1}
+    );
+    if (deleted > 0) {
+      return;
+    }
+    await registerHarnessConversation().updateOne(
+      {_id: conversationId, closed: true},
+      {$set: {closed: false}}
+    );
+  } catch (error: unknown) {
+    logFailureRef({
+      context: {historyId: String(historyId)},
+      error,
+      message: "Could not reopen a chat whose delete failed after closing it",
+    });
+  }
 };
 
 export const addGptHistoryRoutes = (
@@ -789,12 +825,14 @@ export const addGptHistoryRoutes = (
         {_id: history._id},
         {projection: {conversationId: 1}}
       );
-      const conversationId = await closeLinkedConversation({
-        conversationId:
-          (stored?.conversationId as mongoose.Types.ObjectId | undefined) ??
-          conversationIdOf(history),
-        history,
-      });
+      const conversationId = (
+        await closeLinkedConversation({
+          conversationId:
+            (stored?.conversationId as mongoose.Types.ObjectId | undefined) ??
+            conversationIdOf(history),
+          history,
+        })
+      )?.conversationId;
       if (!conversationId) {
         await routerOptions.postDelete?.(req, history);
         return;
@@ -843,14 +881,37 @@ export const addGptHistoryRoutes = (
     },
     preDelete: async (history, req) => {
       const kept = routerOptions.preDelete ? await routerOptions.preDelete(history, req) : history;
-      if (kept) {
-        // The chat closes before the history is deleted, so no crash or host hook failure
-        // after the soft delete can leave a deleted chat whose conversation still takes or
-        // starts prompts. A delete that then fails (a 409) leaves a closed chat its retry deletes.
-        await closeLinkedConversation({
+      if (!kept) {
+        return kept;
+      }
+      // The chat closes before the history is deleted, so no crash or host hook failure after
+      // the soft delete can leave a deleted chat whose conversation still takes or starts
+      // prompts. A database failure here is retryable, and its text stays out of the response.
+      let closed: Awaited<ReturnType<typeof closeLinkedConversation>>;
+      try {
+        closed = await closeLinkedConversation({
           conversationId: conversationIdOf(history),
           history,
         });
+      } catch (error: unknown) {
+        logFailureRef({
+          context: {historyId: String(history._id)},
+          error,
+          message: "Could not close a chat's conversation before deleting its history",
+        });
+        throw new APIError({
+          code: "delete-close-failed",
+          status: 503,
+          title: "The chat could not be deleted right now; try again",
+        });
+      }
+      // A soft delete that then fails (a 409, a write error) reopens the chat it closed. Its
+      // queued prompts stay dropped; their streams already ended.
+      if (closed?.isNewlyClosed) {
+        const {conversationId} = closed;
+        setFailedSoftDeleteUndo(history, () =>
+          reopenAfterFailedDelete({conversationId, historyId: history._id})
+        );
       }
       return kept;
     },

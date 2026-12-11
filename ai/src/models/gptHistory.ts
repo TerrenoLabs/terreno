@@ -216,6 +216,37 @@ gptHistorySchema.plugin(findExactlyOne);
 // Stamps a per-stream _syncSeq on every write; required by the /gpt/histories sync config.
 gptHistorySchema.plugin(syncPlugin);
 
+/** The `$locals` key a delete's `preDelete` sets to undo its own work when the soft delete fails. */
+const FAILED_SOFT_DELETE_UNDO = "failedSoftDeleteUndo";
+
+/**
+ * Has a failed save of this history (the soft delete that follows `preDelete`) run `undo` before
+ * its error reaches the caller. `undo` must not throw.
+ */
+export const setFailedSoftDeleteUndo = (
+  history: GptHistoryDocument,
+  undo: () => Promise<void>
+): void => {
+  history.$locals[FAILED_SOFT_DELETE_UNDO] = undo;
+};
+
+// Runs a delete's undo when its save fails, then passes the save's error on unchanged.
+gptHistorySchema.post(
+  "save",
+  (error: unknown, doc: GptHistoryDocument, next: (error?: Error) => void): void => {
+    const undo = doc?.$locals?.[FAILED_SOFT_DELETE_UNDO];
+    if (typeof undo !== "function") {
+      next(error as Error);
+      return;
+    }
+    delete doc.$locals[FAILED_SOFT_DELETE_UNDO];
+    void (undo as () => Promise<void>)().then(
+      () => next(error as Error),
+      () => next(error as Error)
+    );
+  }
+);
+
 // Virtual ownerId alias so Permissions.IsOwner works with userId field
 gptHistorySchema.virtual("ownerId").get(function () {
   return this.userId;

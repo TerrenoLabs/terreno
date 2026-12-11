@@ -526,36 +526,85 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       expect(conversation?.queued).toEqual([]);
     });
 
-    it("leaves the chat closed when the delete itself fails after its close, and a retry deletes it (R16)", async () => {
+    it("reopens the chat when the soft delete fails after its close, and a retry deletes it", async () => {
       const {conversationId, historyId} = await createMigrated();
-      const original = GptHistory.prototype.save;
-      let isFailed = false;
-      const spy = spyOn(GptHistory.prototype, "save").mockImplementation(async function (
-        this: InstanceType<typeof GptHistory>,
+      const original = ConversationModel.findOneAndUpdate.bind(ConversationModel);
+      let isRaced = false;
+      // A write that lands between the close and the soft delete: the save fails its version check.
+      const spy = spyOn(ConversationModel, "findOneAndUpdate").mockImplementation(((
         ...args: unknown[]
-      ) {
-        if (!isFailed && this.get("deleted") === true) {
-          isFailed = true;
-          throw new Error("process died between the close and the soft delete");
+      ) => {
+        const query = (original as (...rest: unknown[]) => mongoose.Query<unknown, unknown>)(
+          ...args
+        );
+        const update = args[1] as {$set?: {closed?: boolean}} | undefined;
+        if (isRaced || update?.$set?.closed !== true) {
+          return query;
         }
-        return (original as (...rest: unknown[]) => unknown).apply(this, args);
-      } as never);
+        isRaced = true;
+        return query.then(async (result) => {
+          await GptHistory.collection.updateOne(
+            {_id: new mongoose.Types.ObjectId(historyId)},
+            {$inc: {__v: 1}}
+          );
+          return result;
+        });
+      }) as never);
       try {
         const failed = await agent.delete(`/gpt/histories/${historyId}`);
-        expect(failed.status).toBeGreaterThanOrEqual(500);
+        expect(failed.status).toBe(409);
       } finally {
         spy.mockRestore();
       }
-      const closed = await ConversationModel.collection.findOne({
+      expect(isRaced).toBe(true);
+      const history = await GptHistory.collection.findOne({
+        _id: new mongoose.Types.ObjectId(historyId),
+      });
+      expect(history?.deleted).toBe(false);
+      const reopened = await ConversationModel.collection.findOne({
         _id: new mongoose.Types.ObjectId(conversationId),
       });
-      expect(closed?.closed).toBe(true);
+      expect(reopened?.closed).toBe(false);
+      expect(reopened?.deleted).toBe(false);
 
       await agent.delete(`/gpt/histories/${historyId}`).expect(204);
       const conversation = await ConversationModel.collection.findOne({
         _id: new mongoose.Types.ObjectId(conversationId),
       });
+      expect(conversation?.closed).toBe(true);
       expect(conversation?.deleted).toBe(true);
+    });
+
+    it("answers a retryable 503 with no error text, and deletes nothing, when closing the chat fails", async () => {
+      const {conversationId, historyId} = await createMigrated();
+      const SECRET = "lost primary at db-7.internal";
+      const original = ConversationModel.findOneAndUpdate.bind(ConversationModel);
+      const spy = spyOn(ConversationModel, "findOneAndUpdate").mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        const update = args[1] as {$set?: {closed?: boolean}} | undefined;
+        if (update?.$set?.closed === true) {
+          return Promise.reject(new Error(SECRET));
+        }
+        return (original as (...rest: unknown[]) => unknown)(...args);
+      }) as never);
+      let failed: supertest.Response;
+      try {
+        failed = await agent.delete(`/gpt/histories/${historyId}`);
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(failed.status).toBe(503);
+      expect(JSON.stringify(failed.body)).not.toContain(SECRET);
+      const history = await GptHistory.collection.findOne({
+        _id: new mongoose.Types.ObjectId(historyId),
+      });
+      expect(history?.deleted).toBe(false);
+      const conversation = await ConversationModel.collection.findOne({
+        _id: new mongoose.Types.ObjectId(conversationId),
+      });
+      expect(conversation?.closed).not.toBe(true);
     });
 
     it("an admin deleting the owner's history also marks the linked conversation deleted", async () => {

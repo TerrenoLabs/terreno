@@ -217,4 +217,55 @@ describe("createKeyedModel", () => {
     expect(parts.map((part) => part.type)).toEqual(["text-delta", "error"]);
     expect(describeError(parts[1]?.error)).not.toContain(KEY);
   });
+
+  it("redacts a stream that rejects a read after it was made", async () => {
+    const model = asObject(
+      createKeyedModel({
+        apiKey: KEY,
+        createModelFn: () =>
+          baseModel({
+            doStream: async () => ({
+              stream: new ReadableStream({
+                pull: (controller): void => {
+                  controller.error(providerError());
+                },
+              }),
+            }),
+          }),
+      })
+    );
+    const {stream} = (await model.doStream({prompt: []} as never)) as {
+      stream: ReadableStream<unknown>;
+    };
+    const readError = await stream
+      .getReader()
+      .read()
+      .catch((error: unknown) => error);
+    expect(describeError(readError)).not.toContain(KEY);
+    expect((readError as Error).message).toContain("Provider rejected");
+  });
+
+  it("passes a cancel on to the provider stream", async () => {
+    let isCancelled = false;
+    const model = asObject(
+      createKeyedModel({
+        apiKey: KEY,
+        createModelFn: () =>
+          baseModel({
+            doStream: async () => ({
+              stream: new ReadableStream({
+                cancel: (): void => {
+                  isCancelled = true;
+                },
+              }),
+            }),
+          }),
+      })
+    );
+    const {stream} = (await model.doStream({prompt: []} as never)) as {
+      stream: ReadableStream<unknown>;
+    };
+    await stream.cancel("stop");
+    expect(isCancelled).toBe(true);
+  });
 });

@@ -24,6 +24,7 @@ import type {ModelPrice} from "../observability/types";
 import {withStrippedJsonFencesModel} from "../service/jsonFenceModel";
 import {redactCredential} from "../service/keyedModel";
 import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
+import {logFailureRef} from "../service/safeLog";
 import type {
   AnyHarnessToolDefinition,
   HarnessAgentDefinition,
@@ -116,7 +117,6 @@ import {
   HarnessModelCallError,
   isContextOverflowError,
   redactModelFailure,
-  redactSecret,
   SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER,
   streamErrorReadByCaller,
   withoutAttemptErrors,
@@ -2594,10 +2594,13 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         if (rt.signal.aborted) {
           throw rt.signal.reason ?? error;
         }
-        logger.warn("A turn finalizer failed; the turn completes without it", {
-          conversationId,
-          error: redactSecret(errorMessage(error), apiKey),
-          turnTaskId: task.id,
+        // A finalizer reads the reply, so its error can quote it (or the key): the log gets
+        // fixed text and an opaque ref only.
+        logFailureRef({
+          context: {conversationId, turnTaskId: task.id},
+          error,
+          level: "warn",
+          message: "A turn finalizer failed; the turn completes without it",
         });
       }
     }

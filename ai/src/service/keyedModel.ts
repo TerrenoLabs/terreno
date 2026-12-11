@@ -145,6 +145,32 @@ const redactStreamPart = <P>(part: P, apiKey: string): P => {
     : part;
 };
 
+/**
+ * The stream with each error part redacted, and a stream that fails after it was made failing
+ * with a redacted error: a read that rejects never reaches a transform, so the reader is wrapped.
+ */
+const redactedStream = (
+  source: ReadableStream<unknown>,
+  apiKey: string
+): ReadableStream<unknown> => {
+  const reader = source.getReader();
+  return new ReadableStream<unknown>({
+    cancel: (reason): Promise<void> => reader.cancel(reason),
+    pull: async (controller): Promise<void> => {
+      try {
+        const {done, value} = await reader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(redactStreamPart(value, apiKey));
+      } catch (error: unknown) {
+        controller.error(redactCredential(error, apiKey));
+      }
+    },
+  });
+};
+
 type ModelObject = Exclude<LanguageModel, string>;
 
 /**
@@ -185,13 +211,7 @@ export const createKeyedModel = ({
       )(options);
       return {
         ...result,
-        stream: result.stream.pipeThrough(
-          new TransformStream<unknown, unknown>({
-            transform: (part, controller): void => {
-              controller.enqueue(redactStreamPart(part, apiKey));
-            },
-          })
-        ),
+        stream: redactedStream(result.stream, apiKey),
       };
     } catch (error: unknown) {
       throw redactCredential(error, apiKey);

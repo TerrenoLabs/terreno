@@ -1,14 +1,7 @@
-import {
-  APIError,
-  checkPermissions,
-  logger,
-  Permissions,
-  type RESTMethod,
-  type User,
-} from "@terreno/api";
+import {APIError, checkPermissions, Permissions, type RESTMethod, type User} from "@terreno/api";
 import {DateTime, type Duration, type DurationLike} from "luxon";
 import mongoose, {type ClientSession} from "mongoose";
-
+import {logFailureRef} from "../service/safeLog";
 import type {
   AnyHarnessToolDefinition,
   HarnessApprovalDocument,
@@ -29,7 +22,7 @@ import {
 import type {HarnessModels} from "./commit";
 import {taskDefinitionKey} from "./defineTask";
 import {HarnessDefinitionError} from "./definitionError";
-import {errorMessage, HARNESS_ERRORS, harnessError} from "./errors";
+import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendTaskEvents} from "./events";
 import {defineExtension, hashToolInput, hook} from "./extensions";
 import {registerHarnessTask} from "./models/harnessTask";
@@ -256,9 +249,13 @@ export const approvalWaitPlan = ({
       try {
         await options.notify(await models.approval.findExactlyOne(filter));
       } catch (error: unknown) {
-        logger.error(
-          `Harness approval "${key}" of task ${task._id}: notify failed: ${errorMessage(error)}`
-        );
+        // The host's notifier reads the approval's payload (a call's arguments), so its error
+        // can quote them: the log gets fixed text and an opaque ref only.
+        logFailureRef({
+          context: {approvalKey: key, taskId: String(task._id)},
+          error,
+          message: "Harness approval notify failed",
+        });
       }
     },
     onPark: async ({session, task: parked}) => {
@@ -422,9 +419,12 @@ export const userMayApprove = async ({
   try {
     return await checkPermissions(method, [...approvers], user, approval);
   } catch (error: unknown) {
-    logger.warn(
-      `Harness approval ${approval._id}: an approver threw; denying: ${errorMessage(error)}`
-    );
+    logFailureRef({
+      context: {approvalId: String(approval._id)},
+      error,
+      level: "warn",
+      message: "Harness approval approver threw; denying",
+    });
     return false;
   }
 };

@@ -572,6 +572,9 @@ export class HarnessConversationHandle {
             agent: childAgent,
             ownership: {id: parent.ownership?.id, kind: parent.ownership?.kind ?? "root"},
             parent: {conversationId: parent._id, seq: atSeq},
+            // The fork sends the parent's transcript, so it needs the caller's key just as the
+            // parent does (D4): a turn without it fails closed, never on default credentials.
+            ...(parent.requiresApiKey ? {requiresApiKey: true} : {}),
             seq: atSeq,
             userId: parent.userId,
           },

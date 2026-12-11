@@ -1,5 +1,14 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
-import {z} from "@terreno/api";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
+import {logger, z} from "@terreno/api";
 import type {LanguageModel} from "ai";
 import mongoose from "mongoose";
 
@@ -70,6 +79,113 @@ const runKeyedTurn = async ({
   const turn = await conversation.submit({content: "Go", requestId: "r1"});
   return harness.waitForTask(turn._id, {timeout: {seconds: 10}});
 };
+
+describe("A fork of a conversation that runs on the caller's key", () => {
+  beforeAll(() => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([ConversationModel.deleteMany({}), TaskModel.deleteMany({})]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  it("needs a key too, so a turn with none fails and the model is never called", async () => {
+    const model = createScriptedModel({steps: [textStep("Never sent.")]});
+    const agent = defineAgent({
+      instructions: "Help the user.",
+      model: MODEL_REF,
+      name: "test.fork-keyed",
+      tools: [],
+    });
+    const harness = await Harness.open({
+      models: () => model as unknown as LanguageModel,
+      registry: [agent],
+      runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
+    });
+    openHarnesses.push(harness);
+    await harness.start();
+    const parent = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    await ConversationModel.updateOne({_id: parent.id}, {$set: {requiresApiKey: true, seq: 1}});
+
+    const child = await parent.fork({atSeq: 1});
+    expect((await ConversationModel.findById(child.id).lean())?.requiresApiKey).toBe(true);
+
+    const turn = await child.submit({content: "Go", requestId: "r-fork"});
+    const done = await harness.waitForTask(turn._id, {timeout: {seconds: 10}});
+    expect(done.status).toBe("failed");
+    expect(done.outcome?.error).toBe("per-request-api-key-missing");
+    expect(model.doStream).not.toHaveBeenCalled();
+  });
+});
+
+describe("A turn finalizer that fails", () => {
+  beforeAll(() => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([ConversationModel.deleteMany({}), TaskModel.deleteMany({})]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  it("is logged by a ref, never with the reply its error quotes", async () => {
+    const REPLY = "Your test result for condition Z is positive.";
+    const model = createScriptedModel({steps: [textStep(REPLY)]});
+    const agent = defineAgent({
+      instructions: "Help the user.",
+      model: MODEL_REF,
+      name: "test.finalizer",
+      tools: [],
+    });
+    const harness = await Harness.open({
+      models: () => model as unknown as LanguageModel,
+      registry: [agent],
+      runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
+    });
+    openHarnesses.push(harness);
+    harness.addTurnFinalizer(async ({text}) => {
+      throw new Error(`Could not save "${text}"`);
+    });
+    const logged: unknown[] = [];
+    const spies = (["error", "warn", "info"] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+        logged.push(args);
+      }) as never)
+    );
+    try {
+      await harness.start();
+      const conversation = await harness.createConversation({
+        agent,
+        userId: new mongoose.Types.ObjectId(),
+      });
+      const turn = await conversation.submit({content: "Go", requestId: "r1"});
+      const done = await harness.waitForTask(turn._id, {timeout: {seconds: 10}});
+      expect(done.status).toBe("completed");
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+    const text = JSON.stringify(logged);
+    expect(text).toContain("A turn finalizer failed");
+    expect(text).toContain("errorRef");
+    expect(text).not.toContain("condition Z");
+  });
+});
 
 describe("A turn's key in the errors its host code throws", () => {
   beforeAll(() => {

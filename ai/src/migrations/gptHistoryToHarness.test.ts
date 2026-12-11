@@ -882,6 +882,58 @@ describe("GptHistory to harness migration", () => {
       return model;
     };
 
+    /** Whether migrating a chat with these reply rows marks its conversation sensitive. */
+    const migratesSensitive = async (
+      replies: Array<{traceId?: string}>
+    ): Promise<boolean | undefined> => {
+      const historyId = await createHistory([
+        {text: "Hello", type: "user"},
+        ...replies.map((reply) => ({
+          model: "old-model",
+          status: "complete" as const,
+          text: "Noted.",
+          ...reply,
+          type: "assistant" as const,
+        })),
+      ]);
+      await migrateInTransaction(historyId);
+      const conversation = await ConversationModel.findById(
+        await conversationIdOf(historyId)
+      ).lean();
+      return conversation?.migratedSensitive;
+    };
+
+    const localTrace = async (sensitive: boolean): Promise<string> => {
+      const traceId = new mongoose.Types.ObjectId();
+      await registerObsTrace().create({
+        _id: traceId,
+        name: "gpt.chat",
+        sensitive,
+        startedAt: new Date(),
+        status: "ok",
+      });
+      return traceId.toHexString();
+    };
+
+    it("marks a chat sensitive when a reply has no trace to tell (D56)", async () => {
+      expect(await migratesSensitive([{traceId: await localTrace(false)}, {}])).toBe(true);
+    });
+
+    it("marks a chat sensitive when a reply's trace is not in the local store (D56)", async () => {
+      expect(
+        await migratesSensitive([{traceId: new mongoose.Types.ObjectId().toHexString()}])
+      ).toBe(true);
+    });
+
+    it("leaves a chat unflagged when every reply's local trace says it was not sensitive", async () => {
+      expect(
+        await migratesSensitive([
+          {traceId: await localTrace(false)},
+          {traceId: await localTrace(false)},
+        ])
+      ).toBeUndefined();
+    });
+
     it("keeps the legacy turn's text out of a later unflagged turn's failure on the migrated chat", async () => {
       const model = failingModel();
       const harness = await openHarness(model);

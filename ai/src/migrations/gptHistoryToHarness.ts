@@ -225,8 +225,11 @@ const pendingToolCallFor = ({
 };
 
 /**
- * Whether any legacy reply ran under a trace marked sensitive (D35). Only the local trace store
- * knows: a reply keeps its `traceId`, and its trace keeps the turn's sensitive flag.
+ * Whether the legacy chat may hold sensitive turns (D35, D56). A legacy history keeps no flag of
+ * its own: a reply's sensitivity is known only from its trace in the local trace store. So a
+ * chat counts as sensitive when any reply's local trace is, and also when that cannot be known
+ * for every reply (a reply with no trace id, or one whose trace is not in the local store: an
+ * external observability backend, observability off, or an expired trace).
  */
 const hasSensitiveLegacyTurn = async ({
   prompts,
@@ -235,20 +238,20 @@ const hasSensitiveLegacyTurn = async ({
   prompts: ReadonlyArray<GptHistoryPrompt>;
   session: mongoose.ClientSession;
 }): Promise<boolean> => {
-  const traceIds = [
-    ...new Set(
-      prompts
-        .map((row) => row.traceId)
-        .filter((traceId): traceId is string => mongoose.isValidObjectId(traceId))
-    ),
-  ];
+  const traceIds = prompts.filter((row) => row.type === "assistant").map((row) => row.traceId);
   if (traceIds.length === 0) {
     return false;
   }
-  const found = await registerObsTrace()
-    .exists({_id: {$in: traceIds}, sensitive: true})
-    .session(session);
-  return found !== null;
+  if (traceIds.some((traceId) => !traceId || !mongoose.isValidObjectId(traceId))) {
+    return true;
+  }
+  const unique = [...new Set(traceIds as string[])];
+  const traces = await registerObsTrace()
+    .find({_id: {$in: unique}})
+    .select({sensitive: 1})
+    .session(session)
+    .lean();
+  return traces.length < unique.length || traces.some((trace) => trace.sensitive === true);
 };
 
 /** The model of the history's last assistant reply, which the conversation continues with. */

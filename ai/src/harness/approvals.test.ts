@@ -7,8 +7,9 @@ import {
   it,
   mock,
   setDefaultTimeout,
+  spyOn,
 } from "bun:test";
-import {Permissions, type RESTMethod, TerrenoApp, type User, z} from "@terreno/api";
+import {logger, Permissions, type RESTMethod, TerrenoApp, type User, z} from "@terreno/api";
 import type {LanguageModel} from "ai";
 import type express from "express";
 import {DateTime, Settings} from "luxon";
@@ -781,6 +782,50 @@ describe("Harness approvals", () => {
   });
 
   describe("harness API", () => {
+    it("logs a failing notifier or approver by a ref, never its error's text", async () => {
+      const PAYLOAD_TEXT = "patient p8 has condition Z";
+      const definition = asksApproval({
+        approvals: {
+          signoff: {
+            approvers: [
+              () => {
+                throw new Error(`approver saw ${PAYLOAD_TEXT}`);
+              },
+            ],
+          },
+        },
+        name: "test.leaky",
+        notify: () => {
+          throw new Error(`notifier saw ${PAYLOAD_TEXT}`);
+        },
+      });
+      const logged: unknown[] = [];
+      const spies = (["error", "warn", "info"] as const).map((level) =>
+        spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+          logged.push(args);
+        }) as never)
+      );
+      try {
+        const harness = await openHarness([definition]);
+        const created = await harness.createTask(definition, {patientId: "p8"});
+        await waitUntil(statusIs(created._id, "waiting"), "waiting on approval");
+        const approval = await approvalOf(created._id);
+        await waitUntil(
+          async () => JSON.stringify(logged).includes("notify failed"),
+          "notify failure logged"
+        );
+        expect(await harness.mayApprove({approval, user: {id: notAdminId} as User})).toBe(false);
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+      const text = JSON.stringify(logged);
+      expect(text).toContain("errorRef");
+      expect(text).toContain("approver threw");
+      expect(text).not.toContain(PAYLOAD_TEXT);
+    });
+
     it("validates decideApproval and exposes the task input to approvers", async () => {
       const seenInputs: unknown[] = [];
       const definition = asksApproval({

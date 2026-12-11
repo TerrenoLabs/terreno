@@ -553,6 +553,12 @@ the `GptConversationError` class, `streamingRows(view)`, and `isShownInChat(fail
     | `{interrupted}` | tool rows, a `{cancelled: true, reason: "interrupted"}` result for each call left without one, then the reply, even empty |
     | `{error}` before any output | no reply row; on an answer, `{done, pendingAsk}` puts the ask back to `pending` and drops its result row |
 
+  - Once a legacy turn ends (`{done}` after a reply, an error, a stop or an ask), the hook reads
+    `GET /gpt/histories/:id`, the saved chat the screen loads, and takes its rows and pending ask
+    as the final transcript, so every row, index and status is the server's, including text a
+    failed step never streamed and extra asks it stored as cancelled. The table above lays out the
+    rows until that read resolves, and stays when the read fails. A newer run or a chat switch
+    before it resolves leaves the view alone.
   - Tool rows are deduped by turn and id: a provider may use a call id again in a later turn, so
     only rows after the latest user message or answered ask's result, and the reply in flight,
     count. Replays of the same turn still show once.

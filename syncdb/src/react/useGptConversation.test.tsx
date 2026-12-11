@@ -105,11 +105,24 @@ const jsonResponse = (status: number, body: object = {}): FakeResponse => ({
 const originalFetch = globalThis.fetch;
 let calls: FetchCall[] = [];
 let responses: FakeResponse[] = [];
+/**
+ * Answers to `GET /gpt/histories/:id`, the saved chat. With none queued the fake answers 404 and
+ * records nothing, as the hook reads the saved chat after every legacy turn and falls back to the
+ * rows it built from the frames.
+ */
+let histories: FakeResponse[] = [];
 
 const installFetch = (): void => {
   calls = [];
   responses = [];
+  histories = [];
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const isSavedChat =
+      (init?.method ?? "GET") === "GET" && /\/gpt\/histories\/[^/?]+$/.test(String(input));
+    const saved = isSavedChat ? histories.shift() : undefined;
+    if (isSavedChat && !saved) {
+      return jsonResponse(404, {title: "History not found"}).response;
+    }
     const headers: Record<string, string> = {};
     new Headers(init?.headers).forEach((value, key) => {
       headers[key.toLowerCase()] = value;
@@ -122,7 +135,7 @@ const installFetch = (): void => {
       signalAborted: init?.signal?.aborted,
       url: String(input),
     });
-    const next = responses.shift();
+    const next = saved ?? responses.shift();
     if (!next) {
       throw new Error("unexpected fetch");
     }
@@ -468,14 +481,7 @@ describe("useGptConversation", () => {
   });
 
   it("shows the saved first reply when the lost send was already answered", async () => {
-    responses.push(
-      {
-        get response(): Response {
-          return Promise.reject(new TypeError("Network request failed")) as unknown as Response;
-        },
-      },
-      // A legacy server: the reply is finished, so the resume has nothing to stream.
-      fixedStream([frame({resumed: true}), frame({done: true})]),
+    histories.push(
       jsonResponse(200, {
         data: {
           prompts: [
@@ -484,6 +490,15 @@ describe("useGptConversation", () => {
           ],
         },
       })
+    );
+    responses.push(
+      {
+        get response(): Response {
+          return Promise.reject(new TypeError("Network request failed")) as unknown as Response;
+        },
+      },
+      // A legacy server: the reply is finished, so the resume has nothing to stream.
+      fixedStream([frame({resumed: true}), frame({done: true})])
     );
     const {result} = renderConversation(undefined);
 
@@ -754,6 +769,7 @@ describe("useGptConversation", () => {
   }, 8000);
 
   it("sends a lost first message again with its request id when the resume shows no reply", async () => {
+    histories.push(jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}));
     responses.push(
       {
         get response(): Response {
@@ -765,7 +781,6 @@ describe("useGptConversation", () => {
         frame({view: {messages: [{text: "hello", type: "user"}]}}, 1),
         frame({done: true}, 1),
       ]),
-      jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}),
       fixedStream([
         frame({view: {messages: [{text: "hello", type: "user"}], status: "busy"}}, 2),
         frame({text: "Hi"}, 3),
@@ -1002,10 +1017,7 @@ describe("useGptConversation", () => {
 
   it("shows the saved reply when a legacy resume finds the reply already finished", async () => {
     const first = openStream();
-    responses.push(
-      first,
-      // The reply finished during the backoff, so the resume has nothing to stream.
-      fixedStream([frame({historyId: "h1", resumed: true}), frame({done: true})]),
+    histories.push(
       jsonResponse(200, {
         data: {
           prompts: [
@@ -1019,6 +1031,11 @@ describe("useGptConversation", () => {
           ],
         },
       })
+    );
+    responses.push(
+      first,
+      // The reply finished during the backoff, so the resume has nothing to stream.
+      fixedStream([frame({historyId: "h1", resumed: true}), frame({done: true})])
     );
     const {result} = renderConversation();
 
@@ -1722,12 +1739,8 @@ describe("useGptConversation", () => {
     }, 8000);
 
     it("sends it again when the resume ends at once with no reply", async () => {
-      responses.push(
-        fixedStream([]),
-        fixedStream([frame({done: true}, 1)]),
-        jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}),
-        answered()
-      );
+      histories.push(jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}));
+      responses.push(fixedStream([]), fixedStream([frame({done: true}, 1)]), answered());
       const {result} = renderConversation(undefined);
 
       await act(async () => {
@@ -1742,11 +1755,11 @@ describe("useGptConversation", () => {
     }, 8000);
 
     it("keeps a resend unconfirmed when its response also closes before any frame", async () => {
+      histories.push(jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}));
       responses.push(
         lostRequest(),
         // The history holds no reply yet, so the send goes out again.
         fixedStream([frame({done: true}, 1)]),
-        jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}),
         // The resend's response opens, then closes before any frame.
         fixedStream([]),
         jsonResponse(404, {title: "History not found"}),
@@ -3542,6 +3555,117 @@ describe("useGptConversation", () => {
       ]);
       expect(result.current.view?.messages[1]?.ask).toEqual({kind: "confirm", status: "pending"});
       expect(result.current.view?.pendingAsk?.toolCallId).toBe("a1");
+    });
+  });
+
+  describe("a legacy turn that ends takes the saved chat as its final rows", () => {
+    const CALL = frame({toolCall: {args: {}, toolCallId: "c1", toolName: "stats"}});
+    const RESULT = frame({toolResult: {result: {count: 2}, toolCallId: "c1", toolName: "stats"}});
+    const savedChat = (prompts: object[], pendingAsk?: object): FakeResponse =>
+      jsonResponse(200, {data: {...(pendingAsk ? {pendingAsk} : {}), prompts}});
+    const shape = (rows: GptConversationMessage[] | undefined): unknown[] =>
+      (rows ?? []).map((row) => [row.type, String(row.toolCallId ?? row.text ?? ""), row.status]);
+
+    it("shows the reply text the server kept from a step that failed midway", async () => {
+      // The server keeps the failed step's text, which it never streamed.
+      const stored = [
+        {text: "count", type: "user"},
+        {status: "error", streamId: "s1", text: "Counting the", type: "assistant"},
+        {args: {}, toolCallId: "c1", toolName: "stats", type: "tool-call"},
+        {result: {count: 2}, toolCallId: "c1", toolName: "stats", type: "tool-result"},
+      ];
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+          CALL,
+          RESULT,
+          frame({error: "The model is unavailable"}),
+          frame({done: true, historyId: "h1"}),
+        ])
+      );
+      histories.push(savedChat(stored));
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.send({prompt: "count"});
+      });
+      expect(calls.at(-1)?.url).toBe(`${BASE_URL}/gpt/histories/h1`);
+      expect(shape(result.current.view?.messages)).toEqual(shape(stored as never));
+      expect(result.current.view?.messages[1]?.streamId).toBe("s1");
+      expect(result.current.error?.message).toBe("The model is unavailable");
+    });
+
+    it("shows an extra ask the server stored as cancelled, and keeps the pending ask's card", async () => {
+      const ask = {
+        input: {prompt: "Which plan?"},
+        kind: "choice",
+        simple: {title: "Which plan?"},
+        toolCallId: "a1",
+      };
+      const stored = [
+        {text: "plan", type: "user"},
+        {
+          args: {},
+          ask: {kind: "choice", status: "pending"},
+          toolCallId: "a1",
+          toolName: "ask_choice",
+          type: "tool-call",
+        },
+        {
+          args: {},
+          ask: {kind: "confirm", status: "cancelled"},
+          toolCallId: "a2",
+          toolName: "ask_confirm",
+          type: "tool-call",
+        },
+        {
+          result: {action: "cancel"},
+          toolCallId: "a2",
+          toolName: "ask_confirm",
+          type: "tool-result",
+        },
+      ];
+      responses.push(
+        fixedStream([
+          frame({ask, historyId: "h1"}),
+          frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "a1"}}),
+        ])
+      );
+      histories.push(savedChat(stored, {kind: "choice", toolCallId: "a1"}));
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.send({prompt: "plan"});
+      });
+      expect(shape(result.current.view?.messages)).toEqual(shape(stored as never));
+      expect(result.current.view?.pendingAsk).toMatchObject({
+        input: {prompt: "Which plan?"},
+        kind: "choice",
+        simple: {title: "Which plan?"},
+        toolCallId: "a1",
+      });
+    });
+
+    it("keeps the rows it built from the frames when the saved chat cannot be read", async () => {
+      responses.push(
+        fixedStream([
+          frame({text: "Checking."}),
+          CALL,
+          RESULT,
+          frame({error: "The model is unavailable"}),
+          frame({done: true, historyId: "h1"}),
+        ])
+      );
+      histories.push(jsonResponse(500, {title: "Unavailable"}));
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.send({prompt: "count"});
+      });
+      expect(calls.at(-1)?.url).toBe(`${BASE_URL}/gpt/histories/h1`);
+      expect(shape(result.current.view?.messages)).toEqual([
+        ["user", "count", undefined],
+        ["assistant", "Checking.", "error"],
+        ["tool-call", "c1", undefined],
+        ["tool-result", "c1", undefined],
+      ]);
     });
   });
 

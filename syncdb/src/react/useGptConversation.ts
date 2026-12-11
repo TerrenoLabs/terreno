@@ -1631,11 +1631,14 @@ export const useGptConversation = (
   const showSavedReply = useCallback(
     async ({
       historyId,
+      isCurrent = () => true,
       signal,
       streamId,
       submission,
     }: {
       historyId: string;
+      /** False once a newer run or a chat switch let the caller go: the view is then left alone. */
+      isCurrent?: () => boolean;
       signal: AbortSignal;
       streamId?: string;
       submission?: Submission;
@@ -1650,10 +1653,15 @@ export const useGptConversation = (
           return false;
         }
         const saved = savedView({body: await response.json(), historyId, streamId});
-        if (!saved) {
+        if (!saved || !isCurrent()) {
           return false;
         }
-        setView(saved);
+        // The saved pending ask names the same ask the frames carried; it keeps their card.
+        setView((prev) =>
+          saved.pendingAsk && prev?.pendingAsk?.toolCallId === saved.pendingAsk.toolCallId
+            ? {...saved, pendingAsk: {...prev.pendingAsk, ...saved.pendingAsk}}
+            : saved
+        );
         return true;
       } catch (loadError) {
         console.debug("Could not load the saved chat", loadError);
@@ -1917,6 +1925,18 @@ export const useGptConversation = (
               return;
             }
             if (state.phase === "done") {
+              const id = historyIdRef.current;
+              if (!state.sawView && id) {
+                // A legacy turn ended: its saved rows are the final transcript, so every row,
+                // index and status is the server's. Until then, or if the read fails, the view
+                // keeps the rows `storedReplyRows` laid out from the frames.
+                await showSavedReply({
+                  historyId: id,
+                  isCurrent,
+                  signal: controller.signal,
+                  submission,
+                });
+              }
               return;
             }
             advance(state, "drop");

@@ -27,7 +27,7 @@ export interface PromptChats {
 }
 
 /** Where one prompt goes; `historyId` is the chat a detached prompt is sent to. */
-export type PromptRoute =
+type PromptRoute =
   | {target: "conversation"}
   | {target: "dropped"}
   | {historyId: string; target: "detached"};

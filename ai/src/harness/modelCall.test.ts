@@ -1,7 +1,13 @@
-import {describe, expect, it, mock} from "bun:test";
+import {describe, expect, it, mock, spyOn} from "bun:test";
+import {logger} from "@terreno/api";
 import {APICallError, type LanguageModel} from "ai";
 
-import {callModelWithFallback, HarnessModelCallError, isRetryableModelError} from "./modelCall";
+import {
+  callModelWithFallback,
+  HarnessModelCallError,
+  isRetryableModelError,
+  redactModelFailure,
+} from "./modelCall";
 
 const httpError = (statusCode?: number, isRetryable = false): APICallError =>
   new APICallError({
@@ -181,5 +187,20 @@ describe("callModelWithFallback redaction", () => {
     expect(result.result).toBe("ok");
     expect(result.attempts[0]?.error).toBe(`401 for ${REDACTED_API_KEY}`);
     expect(JSON.stringify(result.attempts)).not.toContain(KEY);
+  });
+});
+
+describe("redactModelFailure", () => {
+  it("keeps a provider's custom error name out of the log", () => {
+    const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
+    try {
+      const cause = new Error("denied");
+      cause.name = "PatientJaneDoeLookupError";
+      const failure = redactModelFailure({attempts: [], cause, label: "turn"});
+      expect(JSON.stringify(logged.mock.calls)).not.toContain("PatientJaneDoe");
+      expect(JSON.stringify(logged.mock.calls)).toContain(failure.errorRef);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });

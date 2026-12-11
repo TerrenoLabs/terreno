@@ -3,6 +3,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import {contentFree, createSpans} from "../observability/spanContent";
 import {redactCredential} from "../service/keyedModel";
+import {logToken} from "../service/safeLog";
 import type {
   AnyHarnessToolDefinition,
   HarnessAgentDefinition,
@@ -629,7 +630,10 @@ export const createCompactionTask = (
             ? redactModelFailure({
                 attempts: error instanceof HarnessModelCallError ? error.attempts : [],
                 cause: error,
-                context: {compactionTaskId: rt.taskId, conversationId: String(conversationId)},
+                context: {
+                  compactionTaskId: logToken(rt.taskId),
+                  conversationId: logToken(String(conversationId)),
+                },
                 label: "compaction",
               })
             : undefined;

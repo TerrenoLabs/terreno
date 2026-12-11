@@ -30,6 +30,7 @@ import {findSyncEntryByCollectionTag, type SyncRegistryEntry} from "./registry";
 import type {SyncAppOptions} from "./routes";
 import {serializeSyncDoc} from "./routes";
 import {getScopeField, resolveStreamForDoc, resolveUserStreamsForEntry} from "./streams";
+import {syncErrorKind, syncLogId} from "./syncLog";
 import type {
   SyncAck,
   SyncMutateBatchResponse,
@@ -172,7 +173,7 @@ export const MAX_SYNC_MUTATIONS_PER_BATCH = 100;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const makeNack = (nack: SyncNack): SyncMutationOutcome => {
-  logger.info("[sync] Mutation nacked", {code: nack.code, mutationId: nack.mutationId});
+  logger.info("[sync] Mutation nacked", {code: nack.code, mutationId: syncLogId(nack.mutationId)});
   return {nack, type: "nack"};
 };
 
@@ -259,8 +260,8 @@ const serializeLiveDoc = async ({
   } catch (error: unknown) {
     logger.warn("[sync] Failed to serialize the server doc for a recorded conflict", {
       collection: entry.collectionTag,
-      error: String(error),
-      id,
+      errorKind: syncErrorKind(error),
+      id: syncLogId(id),
     });
     return undefined;
   }
@@ -403,7 +404,7 @@ const waitForRecordedOutcome = async ({
         const takenOver = await takeoverStaleLease(mutationId);
         if (takenOver) {
           logger.warn("[sync] Took over a stale mutation lease", {
-            mutationId,
+            mutationId: syncLogId(mutationId),
             staleForMs: DateTime.now().diff(DateTime.fromJSDate(row.claimedAt)).toMillis(),
           });
           return onTakeover(takenOver);
@@ -524,8 +525,8 @@ const finalizeNack = async ({
       });
     } catch (serializeError: unknown) {
       logger.warn("[sync] Failed to serialize conflict server doc", {
-        error: String(serializeError),
-        mutationId: mutation.mutationId,
+        errorKind: syncErrorKind(serializeError),
+        mutationId: syncLogId(mutation.mutationId),
       });
     }
     // Task 9.21: record only the pointer ({resultId, resultSeq}), never `serverDoc` —
@@ -562,8 +563,8 @@ const finalizeNack = async ({
   if (code === "error") {
     logger.warn("[sync] Mutation failed unexpectedly", {
       collection: mutation.collection,
-      error: message,
-      mutationId: mutation.mutationId,
+      errorKind: syncErrorKind(error),
+      mutationId: syncLogId(mutation.mutationId),
     });
     // Task 9.18: an `error`-class failure is non-deterministic (DB hiccup, replica
     // step-down) — it is not a verdict on the mutation. Recording it `failed` would make
@@ -610,7 +611,7 @@ const finalizeAlreadyApplied = async ({
   await SyncMutation.updateOne({_id: claimedId}, {$set: {resultId, resultSeq, status: "applied"}});
   logger.info("[sync] Mutation already applied (lease-takeover tolerance)", {
     collection: mutation.collection,
-    mutationId: mutation.mutationId,
+    mutationId: syncLogId(mutation.mutationId),
     seq: resultSeq,
   });
   return {resultId, resultSeq};
@@ -915,8 +916,8 @@ const applyClaimedMutationInContext = async ({
       warning = errorMessageOf(postHookError);
       logger.error("[sync] Post-hook failed after a committed mutation", {
         collection: mutation.collection,
-        error: warning,
-        mutationId,
+        errorKind: syncErrorKind(postHookError),
+        mutationId: syncLogId(mutationId),
       });
     }
     if (adminWindowScope?.emitAudit) {
@@ -930,8 +931,8 @@ const applyClaimedMutationInContext = async ({
       } catch (auditError: unknown) {
         logger.error("[sync] Admin window audit hook failed after a committed mutation", {
           collection: mutation.collection,
-          error: errorMessageOf(auditError),
-          mutationId,
+          errorKind: syncErrorKind(auditError),
+          mutationId: syncLogId(mutationId),
         });
       }
     }

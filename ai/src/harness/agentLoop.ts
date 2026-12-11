@@ -24,7 +24,7 @@ import type {ModelPrice} from "../observability/types";
 import {withStrippedJsonFencesModel} from "../service/jsonFenceModel";
 import {redactCredential} from "../service/keyedModel";
 import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
-import {aiLog, logFailureRef} from "../service/safeLog";
+import {aiLog, logFailureRef, logToken} from "../service/safeLog";
 import type {
   AnyHarnessToolDefinition,
   HarnessAgentDefinition,
@@ -1536,7 +1536,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     if (await isSensitiveModelCall({conversationId, models, taskId: turnTaskId})) {
       const {error, errorRef} = redactModelFailure({
         cause: undefined,
-        context: {turnTaskId},
+        context: {turnTaskId: logToken(turnTaskId)},
         label: "structured output",
         placeholder: SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER,
       });
@@ -1844,7 +1844,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           models,
         });
       } else {
-        aiLog.warn("Compaction after a context overflow did not complete", {conversationId});
+        aiLog.warn("Compaction after a context overflow did not complete", {
+          conversationId: logToken(conversationId),
+        });
       }
     }
     let {boundary, messages: history} = await loadContextHistory({conversationId, models});
@@ -1867,7 +1869,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
             models,
           });
         } else {
-          aiLog.warn("Compaction before the request did not complete", {conversationId});
+          aiLog.warn("Compaction before the request did not complete", {
+            conversationId: logToken(conversationId),
+          });
         }
         ({boundary, messages: history} = await loadContextHistory({conversationId, models}));
         // Compaction cannot shrink the turn's own messages. A request that is still estimated
@@ -2083,7 +2087,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         ? redactModelFailure({
             attempts: error.attempts,
             cause: error,
-            context: {turnTaskId: rt.taskId},
+            context: {turnTaskId: logToken(rt.taskId)},
             label: "turn",
           })
         : undefined;
@@ -2672,7 +2676,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         // A finalizer reads the reply, so its error can quote it (or the key): the log gets
         // fixed text and an opaque ref only.
         logFailureRef({
-          context: {conversationId, turnTaskId: task.id},
+          context: {conversationId: logToken(conversationId), turnTaskId: logToken(task.id)},
           error,
           level: "warn",
           message: "A turn finalizer failed; the turn completes without it",

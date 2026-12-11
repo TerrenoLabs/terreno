@@ -1,5 +1,5 @@
 import {ASK_TOOL_PREFIX} from "./asks";
-import {aiLog} from "./safeLog";
+import {aiLog, logToken} from "./safeLog";
 
 /** What eligibility reads of a tool: an AI SDK tool and a harness tool both have this shape. */
 interface ChatToolShape {
@@ -58,7 +58,7 @@ export const eligibleChatTools = <T extends Omit<ChatToolShape, "name">>(
     Object.entries(tools).filter(([name, tool]) => {
       const refusal = chatToolRefusal({...options, tool: {...tool, name}});
       if (refusal) {
-        aiLog.warn(`Dropping a tool that ${refusal}`, {tool: name});
+        aiLog.warn(`Dropping a tool that ${refusal}`, {tool: logToken(name)});
       }
       return !refusal;
     })

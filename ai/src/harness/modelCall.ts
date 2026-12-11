@@ -1,8 +1,6 @@
-import {randomUUID} from "node:crypto";
-
 import {APICallError, type LanguageModel} from "ai";
 import {contentFreeError} from "../observability/spanContent";
-import {aiLog} from "../service/safeLog";
+import {type LogToken, logFailureRef, logToken} from "../service/safeLog";
 import type {
   HarnessModelRef,
   HarnessModelResolver,
@@ -285,23 +283,32 @@ export const redactModelFailure = ({
   attempts?: ModelCallAttempt[];
   cause: unknown;
   /** Non-content ids for the log line, such as the task or history id. */
-  context?: Record<string, string | undefined>;
+  context?: {
+    aiModel?: LogToken;
+    compactionTaskId?: LogToken;
+    conversationId?: LogToken;
+    historyId?: LogToken;
+    requestType?: LogToken;
+    turnTaskId?: LogToken;
+  };
   /** What failed, for the log line: "turn", "compaction", "block repair", ... */
   label: string;
   /** The fixed text stored in place of the failure; the model-call placeholder by default. */
   placeholder?: string;
 }): RedactedModelFailure => {
-  const errorRef = randomUUID();
   const inner = cause instanceof HarnessModelCallError ? cause.cause : cause;
   const last = attempts.at(-1);
-  aiLog.error(`A sensitive ${label} model call failed`, {
-    attempts: attempts.length,
-    errorName: inner instanceof Error ? inner.name : typeof inner,
-    errorRef,
-    modelId: last?.modelId,
-    provider: last?.provider,
-    statusCode: last?.statusCode,
-    ...context,
+  // The error's own name is provider text, so only the safe kind and a ref reach the log.
+  const errorRef = logFailureRef({
+    context: {
+      attempts: attempts.length,
+      modelId: logToken(last?.modelId),
+      provider: logToken(last?.provider),
+      statusCode: last?.statusCode,
+      ...context,
+    },
+    error: inner,
+    message: `A sensitive ${label} model call failed`,
   });
   return {
     attempts: withoutAttemptErrors(attempts),

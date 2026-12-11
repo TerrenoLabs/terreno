@@ -49,7 +49,7 @@ import {
   TERRENO_UI_BLOCKS_SYSTEM_PROMPT,
   TRANSLATION_PROMPT,
 } from "./prompts";
-import {aiLog, logFailureRef} from "./safeLog";
+import {aiLog, logFailureRef, logToken} from "./safeLog";
 
 export const TemperaturePresets = {
   BALANCED: 0.7,
@@ -249,7 +249,11 @@ export class AIService {
     const errorRef = params.observability.sensitive
       ? undefined
       : logFailureRef({
-          context: {aiModel: getModelId(this.model), finishReason, requestType: params.requestType},
+          context: {
+            aiModel: logToken(getModelId(this.model)),
+            finishReason: logToken(finishReason),
+            requestType: logToken(params.requestType),
+          },
           error: params.error,
           message: "AIService structured JSON generation failed",
         });
@@ -471,7 +475,10 @@ export class AIService {
       isRedacted && params.error !== undefined
         ? redactModelFailure({
             cause: undefined,
-            context: {aiModel: getModelId(this.model), requestType: params.requestType},
+            context: {
+              aiModel: logToken(getModelId(this.model)),
+              requestType: logToken(params.requestType),
+            },
             label: "AIService",
           })
         : undefined;
@@ -1046,10 +1053,10 @@ export class AIService {
           if (part.type === "text") {
             parts.push({text: part.text, type: "text"});
           } else if (part.type === "image") {
-            aiLog.debug("Building image message part", {mediaType: part.mimeType});
+            aiLog.debug("Building image message part");
             parts.push({image: new URL(part.url), mediaType: part.mimeType, type: "image"});
           } else if (part.type === "file") {
-            aiLog.debug("Building file message part", {mediaType: part.mimeType});
+            aiLog.debug("Building file message part");
             parts.push({
               data: new URL(part.url),
               filename: part.filename,

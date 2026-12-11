@@ -2,7 +2,7 @@ import {describe, expect, it, spyOn} from "bun:test";
 
 import {APIError, logger} from "@terreno/api";
 
-import {aiLog, fileLogRef, logFailureRef} from "./safeLog";
+import {aiLog, fileLogRef, logFailureRef, logToken, NOT_A_LOG_TOKEN} from "./safeLog";
 
 /** The `errorName` `logFailureRef` logs for `error`. */
 const safeErrorName = (error: unknown): unknown => {
@@ -49,5 +49,27 @@ describe("safeLog", () => {
     aiLog.debug("probe", {prompt: "hi"});
     aiLog.debug("probe", {count: 1, historyId: "h1"});
     expect(true).toBe(true);
+  });
+
+  it("refuses a plain string, a computed key and errorName in a log context at compile time", () => {
+    const clientText: string = "prompts.Jane Doe";
+    const byClientKey: {[key: string]: number} = {[clientText]: 1};
+    // @ts-expect-error A plain string can be a client's text; only a logToken or a literal passes.
+    aiLog.debug("probe", {fields: clientText});
+    // @ts-expect-error A context with computed keys can name a client's field.
+    aiLog.debug("probe", byClientKey);
+    // @ts-expect-error Only logFailureRef writes an error's kind, from its allowlist.
+    aiLog.error("probe", {errorName: logToken("TypeError")});
+    // @ts-expect-error logFailureRef's context follows the same rule.
+    logFailureRef({context: {modelId: clientText}, error: undefined, level: "debug", message: "x"});
+    aiLog.debug("probe", {fieldCount: 1, historyId: logToken(clientText), kind: "fixed"});
+    expect(true).toBe(true);
+  });
+
+  it("logs an id-shaped token as itself and any other text as a fixed placeholder", () => {
+    expect(logToken("6b17988f1c78fe8e58d0b0d7")).toBe("6b17988f1c78fe8e58d0b0d7" as never);
+    expect(logToken("call_01-abc.def")).toBe("call_01-abc.def" as never);
+    expect(logToken("Jane Doe has bipolar disorder")).toBe(NOT_A_LOG_TOKEN);
+    expect(logToken(undefined)).toBeUndefined();
   });
 });

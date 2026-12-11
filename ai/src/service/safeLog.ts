@@ -10,8 +10,8 @@ const FILE_REF_KEY = randomBytes(32);
  * which can carry personal or clinical text, so logs name the file by a keyed hash instead. The
  * same key gives the same reference within one process, so a run of log lines still correlates.
  */
-export const fileLogRef = (gcsKey: string): string =>
-  createHmac("sha256", FILE_REF_KEY).update(gcsKey).digest("hex").slice(0, 12);
+export const fileLogRef = (gcsKey: string): LogToken =>
+  createHmac("sha256", FILE_REF_KEY).update(gcsKey).digest("hex").slice(0, 12) as LogToken;
 
 const TRUSTED_ERROR_NAMES: ReadonlySet<string> = new Set([
   "AbortError",
@@ -42,12 +42,42 @@ const safeErrorName = (error: unknown): string => {
   return TRUSTED_ERROR_NAMES.has(error.name) ? error.name : "Error";
 };
 
-/** A value a log line may carry: an id, a count, a flag or a fixed kind, never an object. */
-type SafeLogValue = string | number | boolean | undefined;
+declare const LOG_TOKEN: unique symbol;
+
+/**
+ * A string a log line may carry: an id or a code-chosen name (a task, history or tool call id, a
+ * tool, model or provider name), made only by `logToken`, which checks its shape at runtime.
+ */
+export type LogToken = string & {readonly [LOG_TOKEN]: true};
+
+/** An id-shaped token: no spaces, no free text, at most 128 characters. */
+const LOG_TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:@/+-]{0,127}$/;
+
+/** What `logToken` logs in place of a value that is not an id-shaped token. */
+export const NOT_A_LOG_TOKEN = "[not-a-token]" as LogToken;
+
+/**
+ * `value` as a loggable token when it is an id-shaped string (or an ObjectId), else the fixed
+ * `[not-a-token]`. A value a client chose (a field name, a filename, a MIME type, free text)
+ * never belongs in a log: log its count or a fixed kind instead.
+ */
+export const logToken = (
+  value: string | {toHexString: () => string} | null | undefined
+): LogToken | undefined => {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  const text = typeof value === "string" ? value : value.toHexString();
+  return (LOG_TOKEN_PATTERN.test(text) ? text : NOT_A_LOG_TOKEN) as LogToken;
+};
+
+/** A value a log line may carry: a count, a flag or a checked token, never an object. */
+type SafeLogValue = number | boolean | undefined | LogToken;
 
 /**
  * Keys that name an error or a model's or user's content. A log context cannot have them, so an
- * error or a prompt cannot be logged under its own name: a failure goes through `logFailureRef`.
+ * error or a prompt cannot be logged under its own name: a failure goes through `logFailureRef`,
+ * which alone writes `errorName` (the allowlisted kind) and `errorRef`.
  * A filename or a URL (or its first characters) can carry personal data or inline bytes: a file
  * is logged as a `fileLogRef`.
  */
@@ -57,6 +87,8 @@ type ContentLogKey =
   | "err"
   | "error"
   | "errorMessage"
+  | "errorName"
+  | "errorRef"
   | "fileName"
   | "filename"
   | "gcsKey"
@@ -73,12 +105,30 @@ type ContentLogKey =
   | "url"
   | "urlPrefix";
 
-/** Non-content ids for a log line, such as a history id, a count or a `fileLogRef`. */
-export type SafeLogContext = {[key: string]: SafeLogValue} & {[K in ContentLogKey]?: never};
+/**
+ * A log context as written: its keys are literal (an object with computed keys, such as one built
+ * from a client's field names, has an index signature and is refused), none is a content key, and
+ * each value is a count, a flag, a `logToken` or a string literal from the code. A plain `string`
+ * value does not type-check, so a client's text cannot reach a log as a value either.
+ */
+export type SafeLogContext<C> = string extends keyof C
+  ? never
+  : {
+      [K in keyof C]: K extends ContentLogKey
+        ? never
+        : [C[K]] extends [string | SafeLogValue]
+          ? string extends C[K]
+            ? never
+            : C[K]
+          : never;
+    };
 
 const logAt =
   (level: "debug" | "error" | "info" | "warn") =>
-  (message: string, context?: SafeLogContext): void => {
+  <C extends object = Record<never, never>>(
+    message: string,
+    context?: C & SafeLogContext<C>
+  ): void => {
     if (context) {
       logger[level](message, context);
     } else {
@@ -104,14 +154,14 @@ export const aiLog = {
  * filename, a quoted request): the log gets `message`, the error's kind and a new opaque
  * `errorRef`, never the error's text. Returns the ref, for the client or a span to carry.
  */
-export const logFailureRef = ({
-  context = {},
+export const logFailureRef = <C extends object = Record<never, never>>({
+  context,
   error,
   level = "error",
   message,
 }: {
   /** Non-content ids for the log line, such as a history id or a `fileLogRef`. */
-  context?: SafeLogContext;
+  context?: C & SafeLogContext<C>;
   error: unknown;
   level?: "debug" | "error" | "warn";
   message: string;
@@ -163,14 +213,14 @@ const UPLOAD_FAILED_ERROR = "upload-failed";
  * name the bucket, the object or the file, so a failure is logged by `errorRef` and answers a
  * 502 with fixed text and that ref in `meta`, and keeps no `cause` for an error handler to print.
  */
-export const uploadToStorage = async <T>({
+export const uploadToStorage = async <T, C extends object = Record<never, never>>({
   context,
   status = 502,
   title = "Attachment upload failed",
   upload,
 }: {
   /** Non-content ids for the log line. */
-  context?: SafeLogContext;
+  context?: C & SafeLogContext<C>;
   status?: number;
   title?: string;
   upload: () => Promise<T>;

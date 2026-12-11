@@ -33,7 +33,12 @@ import {listConversationTools, registerHarnessChatTools} from "../service/harnes
 import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {redactCredential} from "../service/keyedModel";
 import {durableEngineError, onLegacyEngine} from "../service/legacyEngine";
-import {logFailureRef, PROMPT_FAILED_ERROR, RESUME_FAILED_ERROR} from "../service/safeLog";
+import {
+  logFailureRef,
+  logToken,
+  PROMPT_FAILED_ERROR,
+  RESUME_FAILED_ERROR,
+} from "../service/safeLog";
 import {isTurnRunning} from "../service/turnInterrupts";
 import type {GptHistoryDocument, GptRouteOptions} from "../types";
 import {addGptActionRoutes} from "./gptActions";
@@ -426,7 +431,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         // logged by ref (a storage upload) keeps that ref, so it can be found.
         const errorRef = typeof error.meta?.errorRef === "string" ? error.meta.errorRef : undefined;
         logFailureRef({
-          context: {status, ...(errorRef ? {uploadErrorRef: errorRef} : {})},
+          context: {status, uploadErrorRef: logToken(errorRef)},
           error,
           level: status >= 500 ? "error" : "warn",
           message: "GPT prompt handler error",
@@ -616,7 +621,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         } catch (error) {
           // The rating is already saved; the trace score is best-effort.
           logFailureRef({
-            context: {traceId},
+            context: {traceId: logToken(traceId)},
             error,
             message: "Failed to record chat rating as trace feedback",
           });

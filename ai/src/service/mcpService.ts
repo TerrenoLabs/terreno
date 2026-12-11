@@ -3,7 +3,7 @@ import {createMCPClient} from "@ai-sdk/mcp";
 import type {Tool} from "ai";
 
 import type {MCPServerConfig} from "../types";
-import {aiLog} from "./safeLog";
+import {aiLog, logToken} from "./safeLog";
 
 interface MCPClientInstance {
   close: () => Promise<void>;
@@ -107,8 +107,8 @@ export class MCPService {
           for (const [name, serverTool] of Object.entries(tools)) {
             if (Object.hasOwn(allTools, name)) {
               aiLog.warn("Dropping an MCP tool whose name another server already uses", {
-                server: serverName,
-                tool: name,
+                server: logToken(serverName),
+                tool: logToken(name),
               });
               continue;
             }

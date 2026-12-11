@@ -80,7 +80,14 @@ import {
   UI_BLOCKS_REPAIR_SYSTEM_PROMPT,
   uiBlocksSystemPrompt,
 } from "./prompts";
-import {aiLog, fileLogRef, logFailureRef, signedUrlOrStored, uploadToStorage} from "./safeLog";
+import {
+  aiLog,
+  fileLogRef,
+  logFailureRef,
+  logToken,
+  signedUrlOrStored,
+  uploadToStorage,
+} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 import {interruptedResultsFor, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
@@ -737,8 +744,8 @@ const restorePendingAsk = async ({
   } catch (error) {
     logFailureRef({
       context: {
-        historyId: history._id.toString(),
-        toolCallId: answer.toolCallId,
+        historyId: logToken(history._id.toString()),
+        toolCallId: logToken(answer.toolCallId),
       },
       error,
       message: "Failed to put back an ask whose answer's turn failed",
@@ -783,8 +790,8 @@ const cancelUnclaimedAsk = async ({
   } catch (error) {
     logFailureRef({
       context: {
-        historyId: history._id.toString(),
-        toolCallId,
+        historyId: logToken(history._id.toString()),
+        toolCallId: logToken(toolCallId),
       },
       error,
       message: "Failed to cancel an ask a failed turn left pending",
@@ -828,8 +835,8 @@ const cancelPendingAsk = async (
   }
   if (history.pendingAsk) {
     aiLog.warn("Sent a message without cancelling an ask that other requests kept replacing", {
-      historyId: history._id.toString(),
-      toolCallId: history.pendingAsk.toolCallId,
+      historyId: logToken(history._id.toString()),
+      toolCallId: logToken(history.pendingAsk.toolCallId),
     });
   }
   return {history};
@@ -1278,9 +1285,6 @@ const startTurn = async ({
   const promptText = prompt as string;
   aiLog.debug("Processing attachments", {
     count: validAttachments.length,
-    types: validAttachments
-      .map((attachment) => `${attachment.type ?? "?"}:${attachment.mimeType ?? "?"}`)
-      .join(","),
   });
   const earlierPrompts = await resolveStoredAttachmentUrls(
     history.prompts,
@@ -1371,7 +1375,7 @@ export const loadRegistrySystemPrompt = async (
   } catch (error) {
     logFailureRef({
       context: {
-        promptName: options.systemPromptName,
+        promptName: logToken(options.systemPromptName),
       },
       error,
       level: "warn",
@@ -1476,7 +1480,9 @@ const collectTools = async ({
       // tool's approval policy.
       for (const [name, mcpTool] of Object.entries(mcpTools)) {
         if (Object.hasOwn(allTools, name)) {
-          aiLog.warn("Dropping an MCP tool whose name a host tool already uses", {tool: name});
+          aiLog.warn("Dropping an MCP tool whose name a host tool already uses", {
+            tool: logToken(name),
+          });
           continue;
         }
         allTools[name] = mcpTool;
@@ -1488,7 +1494,9 @@ const collectTools = async ({
   // Built-in tools are part of a feature's contract, so a host tool of the same name gives way.
   for (const [name, builtInTool] of Object.entries(builtInTools ?? {})) {
     if (Object.hasOwn(allTools, name)) {
-      aiLog.warn(`Replacing the host tool ${name} with the built-in ${name} tool`, {tool: name});
+      aiLog.warn(`Replacing the host tool ${name} with the built-in ${name} tool`, {
+        tool: logToken(name),
+      });
     }
     allTools[name] = builtInTool;
   }
@@ -1757,10 +1765,7 @@ const consumeStream = async ({
     if (partCount <= 5 || part.type === "error" || part.type === "file") {
       aiLog.debug("Stream part", {
         partCount,
-        type: part.type,
-        ...(part.type === "file" && isGeneratedImageFile(part.file)
-          ? {mediaType: part.file.mediaType}
-          : {}),
+        type: logToken(part.type),
       });
     }
 
@@ -1824,8 +1829,8 @@ const consumeStream = async ({
       if (askKind) {
         if (part.invalid) {
           aiLog.debug("Model sent an invalid ask; it receives the errors as a tool error", {
-            toolCallId,
-            toolName,
+            toolCallId: logToken(toolCallId),
+            toolName: logToken(toolName),
           });
         } else {
           askOrder.set(toolCallId, order);
@@ -1846,7 +1851,7 @@ const consumeStream = async ({
       const toolCall = part.toolCall as {input: unknown; toolCallId: string; toolName: string};
       if (!approvals) {
         aiLog.warn("A host tool needs approval, but asks are off, so it did not run", {
-          toolName: toolCall.toolName,
+          toolName: logToken(toolCall.toolName),
         });
         continue;
       }
@@ -1889,9 +1894,7 @@ const consumeStream = async ({
             url: toolResult.fileData,
           },
         });
-        aiLog.debug("Sent generated file from tool result", {
-          mimeType: typeof toolResult.mimeType === "string" ? toolResult.mimeType : undefined,
-        });
+        aiLog.debug("Sent generated file from tool result");
       }
 
       // Strip fileData from result before sending/storing to avoid bloating the SSE and DB
@@ -2421,8 +2424,8 @@ const runRegisteredTurn = async ({
             : (await GptHistory.exists(openReply())) !== null;
           if (!isOpen) {
             aiLog.debug("Stopping a turn whose reply was interrupted", {
-              historyId: history._id.toString(),
-              streamId,
+              historyId: logToken(history._id.toString()),
+              streamId: logToken(streamId),
             });
             abortController.abort();
           }
@@ -2460,7 +2463,7 @@ const runRegisteredTurn = async ({
       } catch (saveErr) {
         logFailureRef({
           context: {
-            historyId: history._id.toString(),
+            historyId: logToken(history._id.toString()),
           },
           error: saveErr,
           message: "Failed to remove a streaming placeholder",
@@ -2544,7 +2547,7 @@ const runRegisteredTurn = async ({
     } catch (saveErr) {
       logFailureRef({
         context: {
-          historyId: history._id.toString(),
+          historyId: logToken(history._id.toString()),
         },
         error: saveErr,
         message: "Failed to save a failed turn's rows",
@@ -2583,8 +2586,8 @@ const runRegisteredTurn = async ({
         // waiting and already wrote, these rows would land after it, so they are dropped.
         if (await hasLaterRows()) {
           aiLog.warn("Dropping a stopped GPT turn that a later turn already followed", {
-            historyId: history._id.toString(),
-            streamId,
+            historyId: logToken(history._id.toString()),
+            streamId: logToken(streamId),
           });
         } else {
           await saveRows([...toolRows, reply]);
@@ -2613,7 +2616,7 @@ const runRegisteredTurn = async ({
     } catch (saveErr) {
       logFailureRef({
         context: {
-          historyId: history._id.toString(),
+          historyId: logToken(history._id.toString()),
         },
         error: saveErr,
         message: "Failed to save an interrupted turn's rows",
@@ -2650,7 +2653,7 @@ const runRegisteredTurn = async ({
     if (resolvedAsk) {
       sink.emit({askResolved: {action: resolvedAsk.action, toolCallId: resolvedAsk.toolCallId}});
     }
-    aiLog.debug("Starting streamText", {model: modelId, supportsTools});
+    aiLog.debug("Starting streamText", {model: logToken(modelId), supportsTools});
     const result = streamText({
       abortSignal: abortController.signal,
       messages,
@@ -2816,8 +2819,8 @@ const runRegisteredTurn = async ({
     const pausedAsk = isPaused ? ask : undefined;
     if (ask && !pausedAsk) {
       aiLog.warn("Cancelled an ask because another turn's ask is already pending", {
-        historyId: history._id.toString(),
-        toolCallId: ask.toolCallId,
+        historyId: logToken(history._id.toString()),
+        toolCallId: logToken(ask.toolCallId),
       });
     }
     if (pausedAsk) {
@@ -2886,7 +2889,7 @@ const runRegisteredTurn = async ({
 
     aiLog.debug("Sending done event", {
       fullResponseLength: fullResponse.length,
-      historyId: history._id.toString(),
+      historyId: logToken(history._id.toString()),
     });
     if (blocksCheck) {
       sink.emit({blocks: blocksCheck});
@@ -2906,7 +2909,7 @@ const runRegisteredTurn = async ({
     const redacted = observability.sensitive
       ? redactModelFailure({
           cause: error,
-          context: {historyId: history._id.toString()},
+          context: {historyId: logToken(history._id.toString())},
           label: "chat turn",
         })
       : undefined;
@@ -2917,7 +2920,7 @@ const runRegisteredTurn = async ({
         : String(error);
     if (!redacted) {
       logFailureRef({
-        context: {historyId: history._id.toString()},
+        context: {historyId: logToken(history._id.toString())},
         error,
         message: "Error in GPT stream",
       });

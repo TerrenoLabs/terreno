@@ -38,7 +38,7 @@ import {
   withStoredImage,
 } from "./generateImageTool";
 import {redactCredential} from "./keyedModel";
-import {aiLog, logFailureRef} from "./safeLog";
+import {aiLog, logFailureRef, logToken} from "./safeLog";
 import {resolveTurnSkills} from "./skills";
 import {storeToolFileData, withoutStoredFile} from "./toolFiles";
 
@@ -159,7 +159,9 @@ const withApprovalUnavailable = (
     return tool;
   }
   if (typeof rule !== "function") {
-    aiLog.warn("Skipping a tool that needs approval while asks are off", {tool: tool.name});
+    aiLog.warn("Skipping a tool that needs approval while asks are off", {
+      tool: logToken(tool.name),
+    });
     return undefined;
   }
   const {needsApproval: _needsApproval, ...rest} = tool;
@@ -180,7 +182,7 @@ const withApprovalUnavailable = (
       }
       if (isApprovalNeeded) {
         aiLog.warn("A tool call needs approval, but asks are off, so it did not run", {
-          toolName: tool.name,
+          toolName: logToken(tool.name),
         });
         return {approved: false, reason: APPROVAL_UNAVAILABLE_REASON};
       }
@@ -209,7 +211,7 @@ const convertTool = ({
 }): AnyHarnessToolDefinition | undefined => {
   const execute = aiTool.execute;
   if (!execute) {
-    aiLog.warn("Skipping a tool without execute on the durable engine", {tool: name});
+    aiLog.warn("Skipping a tool without execute on the durable engine", {tool: logToken(name)});
     return undefined;
   }
   const rule = aiTool.needsApproval;
@@ -256,7 +258,7 @@ const convertTool = ({
   } catch (error: unknown) {
     logFailureRef({
       context: {
-        tool: name,
+        tool: logToken(name),
       },
       error,
       level: "warn",
@@ -716,7 +718,7 @@ const chatTools = async ({
         // An MCP server names its own tools, so it must not replace a host tool.
         if (byName.has(tool.name)) {
           aiLog.warn("Dropping an MCP tool whose name a host tool already uses", {
-            tool: tool.name,
+            tool: logToken(tool.name),
           });
           continue;
         }
@@ -755,7 +757,7 @@ const chatTools = async ({
     for (const tool of conversationTools) {
       const refusal = chatToolRefusal({...eligibility, tool});
       if (refusal) {
-        aiLog.warn(`Dropping a conversation tool that ${refusal}`, {tool: tool.name});
+        aiLog.warn(`Dropping a conversation tool that ${refusal}`, {tool: logToken(tool.name)});
         continue;
       }
       const offered = isApprovalEnabled ? tool : withApprovalUnavailable(tool);
@@ -777,7 +779,7 @@ const chatTools = async ({
   for (const builtIn of await builtInChatTools({credentials, options, scope})) {
     if (byName.has(builtIn.name)) {
       aiLog.warn(`Replacing the host tool ${builtIn.name} with the built-in ${builtIn.name} tool`, {
-        tool: builtIn.name,
+        tool: logToken(builtIn.name),
       });
     }
     byName.set(builtIn.name, builtIn);

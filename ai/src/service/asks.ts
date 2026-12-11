@@ -41,7 +41,7 @@ import {
   TERRENO_ASKS_SYSTEM_PROMPT,
   UNANSWERED_TOOL_CALL_RESULT,
 } from "./prompts";
-import {aiLog, logFailureRef} from "./safeLog";
+import {aiLog, logFailureRef, logToken} from "./safeLog";
 
 /** Prefix of every ask tool name; host tools may not use it. */
 export const ASK_TOOL_PREFIX = "ask_";
@@ -229,15 +229,14 @@ export const approvalAskInput = ({
       return parsed.data as ConfirmAskInput;
     }
     aiLog.warn("asks.approvals returned an invalid confirm input; using the default approval", {
-      issues: parsed.error.issues
-        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-        .join("; "),
-      toolName,
+      // A count, never the issues: a Zod message can quote the value it refused.
+      issueCount: parsed.error.issues.length,
+      toolName: logToken(toolName),
     });
   } catch (error) {
     logFailureRef({
       context: {
-        toolName,
+        toolName: logToken(toolName),
       },
       error,
       level: "warn",

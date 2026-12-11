@@ -1,7 +1,7 @@
 import type {z} from "@terreno/api";
 import {asSchema} from "ai";
 import mongoose from "mongoose";
-
+import {logToken} from "../service/safeLog";
 import type {
   HarnessAgentDefinition,
   HarnessChildOutcome,
@@ -240,7 +240,7 @@ export const subagentResult = <Result>({
     // The diagnostic quotes the answer: the error names the ref its log line carries instead.
     const {error, errorRef} = redactModelFailure({
       cause: undefined,
-      context: {conversationId},
+      context: {conversationId: logToken(conversationId)},
       label: "subagent output",
       placeholder: SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER,
     });

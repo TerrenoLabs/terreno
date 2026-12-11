@@ -1,5 +1,5 @@
 import {APIError} from "@terreno/api";
-import {aiLog, logFailureRef} from "../service/safeLog";
+import {aiLog, logFailureRef, logToken} from "../service/safeLog";
 import {LocalEvaluatorStore} from "./local/evaluatorStore";
 import {registerObsReviewItem} from "./local/models/obsReviewItem";
 import {registerObsTrace} from "./local/models/obsTrace";
@@ -133,7 +133,7 @@ const exportToSinks = async (score: ScoreRecord, store: LocalTraceStore): Promis
       throw result.reason;
     }
     logFailureRef({
-      context: {name: score.name},
+      context: {name: logToken(score.name)},
       error: result.reason,
       message: "Feedback ScoreSink.export failed",
     });
@@ -152,7 +152,9 @@ const enqueueFeedbackReview = async (traceId: string): Promise<string | undefine
   try {
     const evaluator = await new LocalEvaluatorStore().getByName(evaluatorName);
     if (!evaluator) {
-      aiLog.error("feedbackReview evaluator not found; thumbs down not queued", {evaluatorName});
+      aiLog.error("feedbackReview evaluator not found; thumbs down not queued", {
+        evaluatorName: logToken(evaluatorName),
+      });
       return undefined;
     }
     const reviewStore = new LocalReviewStore();
@@ -178,7 +180,7 @@ const enqueueFeedbackReview = async (traceId: string): Promise<string | undefine
     }
   } catch (error) {
     logFailureRef({
-      context: {evaluatorName, traceId},
+      context: {evaluatorName: logToken(evaluatorName), traceId: logToken(traceId)},
       error,
       message: "Failed to queue thumbs-down trace for review",
     });

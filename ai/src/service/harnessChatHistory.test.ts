@@ -8,7 +8,7 @@ import {
   setDefaultTimeout,
   spyOn,
 } from "bun:test";
-import {SyncApp, TerrenoApp} from "@terreno/api";
+import {logger, SyncApp, TerrenoApp} from "@terreno/api";
 import {createHttpChannel, createSyncDb, memoryPersisterFactory} from "@terreno/syncdb";
 import {createFakeTransport} from "@terreno/syncdb/testing";
 import {waitUntil} from "@terreno/test";
@@ -227,6 +227,26 @@ describe("/gpt/histories routes on a harness-backed history", () => {
 
       expect(res.status).toBe(200);
       expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
+    });
+
+    it("logs how many transcript paths a write dropped, never the paths a client named", async () => {
+      const {historyId} = await createMigrated();
+      const debug = spyOn(logger, "debug");
+      try {
+        await agent
+          .patch(`/gpt/histories/${historyId}`)
+          .send({"prompts.Jane Doe has bipolar disorder": "x", title: "Renamed"})
+          .expect(200);
+
+        const logged = debug.mock.calls.filter(([message]) =>
+          String(message).includes("Dropped transcript writes")
+        );
+        expect(logged).toHaveLength(1);
+        expect(JSON.stringify(logged)).not.toContain("Jane Doe");
+        expect(logged[0]?.[1]).toMatchObject({fieldCount: 1});
+      } finally {
+        debug.mockRestore();
+      }
     });
 
     it("PATCH renames the title, with or without transcript fields in the body", async () => {

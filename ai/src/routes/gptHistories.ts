@@ -38,7 +38,7 @@ import {chatCredentialsOf} from "../service/conversationCredentials";
 import {linkHistory, migrateOnDemand, runHarnessChatTurn} from "../service/harnessChat";
 import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
 import {conversationBelongsTo} from "../service/harnessChatRequests";
-import {aiLog, logFailureRef} from "../service/safeLog";
+import {aiLog, logFailureRef, logToken} from "../service/safeLog";
 import type {
   GptHistoryDocument,
   GptHistoryPrompt,
@@ -523,7 +523,7 @@ const runHarnessHeadlessTurn = async ({
   if (!result) {
     collected.catch((error: unknown) => {
       logFailureRef({
-        context: {historyId},
+        context: {historyId: logToken(historyId)},
         error,
         level: "warn",
         message: "Headless turn failed after its request timed out",
@@ -772,7 +772,7 @@ const reopenAfterFailedDelete = async ({
     }
   } catch (error: unknown) {
     logFailureRef({
-      context: {historyId: String(historyId)},
+      context: {historyId: logToken(String(historyId))},
       error,
       message: "Could not reopen a chat whose delete failed after closing it",
     });
@@ -913,7 +913,7 @@ export const addGptHistoryRoutes = (
         });
       } catch (error: unknown) {
         logFailureRef({
-          context: {historyId: String(history._id)},
+          context: {historyId: logToken(String(history._id))},
           error,
           message: "Could not close a chat's conversation before deleting its history",
         });
@@ -944,8 +944,9 @@ export const addGptHistoryRoutes = (
         const {dropped, kept} = withoutTranscriptWrites(update);
         if (dropped.length > 0) {
           aiLog.debug("Dropped transcript writes to a harness-backed history", {
-            fields: dropped.join(","),
-            historyId: String(req.params.id),
+            // A count, never the paths: a sync push names its own fields, which can be any text.
+            fieldCount: dropped.length,
+            historyId: logToken(String(req.params.id)),
           });
           update = kept;
           // The correction waits for postUpdate: an update a host hook refuses or a stale base

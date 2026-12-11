@@ -2,7 +2,7 @@ import {APIError, checkPermissions, Permissions, type RESTMethod, type User} fro
 import {DateTime, type Duration, type DurationLike} from "luxon";
 import mongoose, {type ClientSession} from "mongoose";
 import {contentFree, createSpans} from "../observability/spanContent";
-import {logFailureRef} from "../service/safeLog";
+import {logFailureRef, logToken} from "../service/safeLog";
 import type {
   AnyHarnessToolDefinition,
   HarnessApprovalDocument,
@@ -262,7 +262,7 @@ export const approvalWaitPlan = ({
         // The host's notifier reads the approval's payload (a call's arguments), so its error
         // can quote them: the log gets fixed text and an opaque ref only.
         logFailureRef({
-          context: {approvalKey: key, taskId: String(task._id)},
+          context: {approvalKey: logToken(key), taskId: logToken(String(task._id))},
           error,
           message: "Harness approval notify failed",
         });
@@ -430,7 +430,7 @@ export const userMayApprove = async ({
     return await checkPermissions(method, [...approvers], user, approval);
   } catch (error: unknown) {
     logFailureRef({
-      context: {approvalId: String(approval._id)},
+      context: {approvalId: logToken(String(approval._id))},
       error,
       level: "warn",
       message: "Harness approval approver threw; denying",

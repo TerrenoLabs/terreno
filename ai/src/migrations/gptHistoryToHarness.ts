@@ -5,7 +5,7 @@ import {registerHarnessTask} from "../harness/models/harnessTask";
 import {toolPartRefsOf, unansweredCalls} from "../harness/toolModelOutput";
 import {GptHistory, linkableHistoryFilter} from "../models/gptHistory";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
-import {logFailureRef} from "../service/safeLog";
+import {logFailureRef, logToken} from "../service/safeLog";
 import {
   GPT_CHAT_AGENT_NAME,
   HARNESS_AGENT_DEFAULT_MAX_STEPS,
@@ -437,7 +437,7 @@ export const migrateGptHistoriesToHarness = async ({
         result.failed += 1;
         // A database error can quote the transcript it rejected: the log names a ref instead.
         logFailureRef({
-          context: {historyId: String(_id)},
+          context: {historyId: logToken(String(_id))},
           error,
           message: "GptHistory migration failed",
         });

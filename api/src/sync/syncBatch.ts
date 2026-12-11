@@ -10,6 +10,7 @@ import {
   validateSyncMutationBatch,
 } from "./mutationHandler";
 import type {SyncAppOptions} from "./routes";
+import {syncLogId} from "./syncLog";
 import type {SyncMutateBatchResponse, SyncMutateRequest, SyncNack} from "./types";
 
 /**
@@ -164,7 +165,10 @@ export const runSyncMutation = async ({
   const mutationId = typeof mutation?.mutationId === "string" ? mutation.mutationId : "";
   const retryAfterMs = consumeMutationBudget({userId, weight: 1});
   if (retryAfterMs !== undefined) {
-    logger.info("[sync] User hit the sync mutation rate limit", {mutationId, userId});
+    logger.info("[sync] User hit the sync mutation rate limit", {
+      mutationId: syncLogId(mutationId),
+      userId,
+    });
     return {
       outcome: {nack: {mutationId, ...rateLimitNack(retryAfterMs)}, type: "nack"},
       stage: "rate_limited",

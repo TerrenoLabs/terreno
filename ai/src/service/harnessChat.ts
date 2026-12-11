@@ -100,7 +100,7 @@ import {
   turnTaskIdOfEvent,
 } from "./harnessTurnFrames";
 import {createKeyedModel, redactCredential} from "./keyedModel";
-import {logFailureRef} from "./safeLog";
+import {type LogToken, logFailureRef, logToken} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 
@@ -885,7 +885,7 @@ const optionalFollowUp = async <T>({
   label,
   run,
 }: {
-  context: Record<string, string>;
+  context: {historyId: LogToken | undefined; turnTaskId: LogToken | undefined};
   fallback: () => T | Promise<T>;
   label: string;
   run: () => T | Promise<T>;
@@ -939,7 +939,7 @@ export const createChatTurnFinalizer =
     // The reply and the ask must land; the follow-up model (repair, title) is optional. A host
     // factory, a repair or a title that fails leaves the reply unrepaired and the chat untitled,
     // logged by ref, never the turn's projection lost (D46).
-    const context = {historyId: String(historyId), turnTaskId: turnId};
+    const context = {historyId: logToken(String(historyId)), turnTaskId: logToken(turnId)};
     const aiService = await optionalFollowUp<AIService | undefined>({
       context,
       fallback: () => undefined,

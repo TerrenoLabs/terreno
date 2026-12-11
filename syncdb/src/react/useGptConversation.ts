@@ -2048,6 +2048,10 @@ export const useGptConversation = (
         return;
       }
       // Let go before the server confirmed it: deliver the send under its request id, off screen.
+      if (!handOffFrom) {
+        // No response of it is in hand, so it goes out again: the chat's next send waits for it.
+        awaitResend();
+      }
       try {
         await deliverSend({
           first: handOffFrom,

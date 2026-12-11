@@ -3628,6 +3628,12 @@ describe("useGptConversation", () => {
           "tool-result:call_0",
         ])
       );
+      // Finished, so no send of this test goes out again after it.
+      await act(async () => {
+        stream.handle?.push(frame({done: true}, 4));
+        stream.handle?.close();
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
     });
 
     it("keeps a call that reuses an id from before an answered ask, in the answer's turn", async () => {
@@ -3663,6 +3669,11 @@ describe("useGptConversation", () => {
           "tool-call:call_0",
         ])
       );
+      await act(async () => {
+        stream.handle?.push(frame({done: true}));
+        stream.handle?.close();
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
     });
   });
 
@@ -3686,11 +3697,31 @@ describe("useGptConversation", () => {
       },
     });
 
+    /**
+     * Answers only this test's prompts, each from its own queue, so a request that a run of an
+     * earlier test still retrying makes cannot take this test's responses.
+     */
+    const answerByPrompt = (queues: Record<string, FakeResponse[]>): void => {
+      const fake = globalThis.fetch;
+      globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        const next = queues[String(body?.prompt)]?.shift();
+        if (!next) {
+          throw new TypeError("Not a request of this test");
+        }
+        responses.unshift(next);
+        return fake(input as RequestInfo, init);
+      }) as typeof fetch;
+    };
+
     it("holds a later send to its chat until its first frame, past a body that fails after an OK", async () => {
-      responses.push(failedBody(), failedBody(), started(), started());
+      answerByPrompt({
+        "held first": [failedBody(), failedBody(), started()],
+        "held second": [started()],
+      });
       const {result} = renderConversation();
       await act(async () => {
-        void result.current.send({prompt: "first"}).catch(() => {});
+        void result.current.send({prompt: "held first"}).catch(() => {});
       });
       await waitFor(() => expect(calls).toHaveLength(1));
       // The first body fails before any frame; the run backs off, then the user leaves the chat.
@@ -3704,24 +3735,27 @@ describe("useGptConversation", () => {
       await waitFor(() => expect(calls).toHaveLength(2));
       let second: Promise<void> | undefined;
       await act(async () => {
-        second = result.current.sendDetached({historyId: "h1", prompt: "second"});
+        second = result.current.sendDetached({historyId: "h1", prompt: "held second"});
       });
       await act(async () => {
         await second;
       });
-      expect(calls.map((call) => call.body?.prompt)).toEqual(["first", "first", "first", "second"]);
+      expect(calls.map((call) => call.body?.prompt)).toEqual([
+        "held first",
+        "held first",
+        "held first",
+        "held second",
+      ]);
     }, 10000);
 
     it("shows a failure once, in the chat, when the user came back to it", async () => {
-      responses.push(
-        lostRequest(),
-        lostRequest(),
-        jsonResponse(400, {title: "The prompt is too long"})
-      );
+      answerByPrompt({
+        "held first": [lostRequest(), lostRequest(), jsonResponse(400, {title: "Too long"})],
+      });
       const {result} = renderConversation();
       let sending: Promise<void> | undefined;
       await act(async () => {
-        sending = result.current.send({prompt: "first"});
+        sending = result.current.send({prompt: "held first"});
         void sending.catch(() => {});
       });
       await act(async () => {
@@ -3744,15 +3778,13 @@ describe("useGptConversation", () => {
     }, 10000);
 
     it("leaves a failure to the caller when the user is on another chat", async () => {
-      responses.push(
-        lostRequest(),
-        lostRequest(),
-        jsonResponse(400, {title: "The prompt is too long"})
-      );
+      answerByPrompt({
+        "held first": [lostRequest(), lostRequest(), jsonResponse(400, {title: "Too long"})],
+      });
       const {result} = renderConversation();
       let sending: Promise<void> | undefined;
       await act(async () => {
-        sending = result.current.send({prompt: "first"});
+        sending = result.current.send({prompt: "held first"});
         void sending.catch(() => {});
       });
       await act(async () => {

@@ -1,8 +1,7 @@
 import {randomUUID} from "node:crypto";
 
-import {logger} from "@terreno/api";
 import {APICallError, type LanguageModel} from "ai";
-
+import {aiLog} from "../service/safeLog";
 import type {
   HarnessModelRef,
   HarnessModelResolver,
@@ -293,7 +292,7 @@ export const redactModelFailure = ({
   const errorRef = randomUUID();
   const inner = cause instanceof HarnessModelCallError ? cause.cause : cause;
   const last = attempts.at(-1);
-  logger.error(`A sensitive ${label} model call failed`, {
+  aiLog.error(`A sensitive ${label} model call failed`, {
     attempts: attempts.length,
     errorName: inner instanceof Error ? inner.name : typeof inner,
     errorRef,

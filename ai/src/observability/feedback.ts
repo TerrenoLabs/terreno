@@ -1,5 +1,5 @@
-import {APIError, logger} from "@terreno/api";
-import {logFailureRef} from "../service/safeLog";
+import {APIError} from "@terreno/api";
+import {aiLog, logFailureRef} from "../service/safeLog";
 import {LocalEvaluatorStore} from "./local/evaluatorStore";
 import {registerObsReviewItem} from "./local/models/obsReviewItem";
 import {registerObsTrace} from "./local/models/obsTrace";
@@ -152,7 +152,7 @@ const enqueueFeedbackReview = async (traceId: string): Promise<string | undefine
   try {
     const evaluator = await new LocalEvaluatorStore().getByName(evaluatorName);
     if (!evaluator) {
-      logger.error("feedbackReview evaluator not found; thumbs down not queued", {evaluatorName});
+      aiLog.error("feedbackReview evaluator not found; thumbs down not queued", {evaluatorName});
       return undefined;
     }
     const reviewStore = new LocalReviewStore();

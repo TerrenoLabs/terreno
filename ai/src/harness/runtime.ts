@@ -1,7 +1,6 @@
-import {logger} from "@terreno/api";
 import {DateTime, type DurationLike} from "luxon";
 import mongoose from "mongoose";
-import {logFailureRef} from "../service/safeLog";
+import {aiLog, logFailureRef} from "../service/safeLog";
 
 import type {
   HarnessAgentDefinition,
@@ -261,7 +260,7 @@ export const recoverExpiredTasks = async (engine: HarnessEngine): Promise<number
     const action = interruptionAction(definition, task.phase);
     try {
       const recovered = await commitInterruption({action, models, task, testHooks});
-      logger.warn(
+      aiLog.warn(
         `Harness task ${task._id} (${taskDefinitionKey(task)}) was interrupted in phase "${task.phase}"; ${INTERRUPTION_LOG[action]}`
       );
       if (action === "replay") {
@@ -334,13 +333,13 @@ export const runClaimedTask = async ({
     while (current.status === HARNESS_TASK_STATUSES.running && !controller.signal.aborted) {
       if (maxPhases !== undefined && phasesRun >= maxPhases) {
         if (!(await releaseTask(engine.models, current))) {
-          logger.info(`Harness task ${taskId} lost its lease before hand-off; stopping`);
+          aiLog.info(`Harness task ${taskId} lost its lease before hand-off; stopping`);
         }
         return;
       }
       // An abort from another process may have fenced the task since the last commit.
       if (phasesRun > 0 && !(await holdsLease(engine.models, current))) {
-        logger.info(`Harness task ${taskId} lost its lease between phases; stopping`);
+        aiLog.info(`Harness task ${taskId} lost its lease between phases; stopping`);
         return;
       }
       phasesRun += 1;
@@ -831,7 +830,7 @@ const runPhase = async ({
   await heartbeat.stop();
 
   if (commitFailure !== undefined && controller.signal.aborted) {
-    logger.info(
+    aiLog.info(
       `Harness task ${taskId} phase "${task.phase}" was aborted; its commit was discarded`
     );
     return null;
@@ -855,7 +854,7 @@ const runPhase = async ({
   }
   // Aborted (or taken over) mid-phase: the abort already settled the task; record nothing.
   if (controller.signal.aborted) {
-    logger.info(`Harness task ${taskId} phase "${task.phase}" stopped after its abort signal`);
+    aiLog.info(`Harness task ${taskId} phase "${task.phase}" stopped after its abort signal`);
     return null;
   }
   if (thrown) {

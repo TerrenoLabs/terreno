@@ -17,5 +17,29 @@
       "!!coverage"
     ]
   },
+  "overrides": [
+    {
+      // Every log line in the package goes through `aiLog` or `logFailureRef` (safeLog.ts), whose
+      // types refuse an error object or a content key (D63, D65, D72). Tests may spy on `logger`.
+      "includes": ["src/**/*.ts", "!src/service/safeLog.ts", "!src/**/*.test.ts", "!src/tests/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@terreno/api": {
+                    "importNames": ["logger"],
+                    "message": "Log through aiLog or logFailureRef from service/safeLog.ts, which accept no error or content (D72)."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "root": true
 }

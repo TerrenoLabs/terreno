@@ -1,4 +1,3 @@
-import {logger} from "@terreno/api";
 import type {AskFileRef, AskResponse} from "@terreno/blocks";
 import type {JSONValue} from "ai";
 import type mongoose from "mongoose";
@@ -23,7 +22,7 @@ import {
   withoutStoredImage,
 } from "./generateImageTool";
 import {unloadedAskUploadsNote} from "./prompts";
-import {fileLogRef, safeErrorName, uploadToStorage} from "./safeLog";
+import {aiLog, fileLogRef, logFailureRef, uploadToStorage} from "./safeLog";
 import {storedFileOf, withoutStoredFile} from "./toolFiles";
 
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
@@ -116,7 +115,7 @@ const loadStoredFile = async ({
     return undefined;
   }
   if (!(await ownedUploadKeys([gcsKey], ownerId)).has(gcsKey)) {
-    logger.warn("Not loading a stored attachment the conversation owner did not upload", {
+    aiLog.warn("Not loading a stored attachment the conversation owner did not upload", {
       fileRef: fileLogRef(gcsKey),
     });
     return undefined;
@@ -127,9 +126,11 @@ const loadStoredFile = async ({
     }
     return new Uint8Array(await fileStorageService.download(gcsKey));
   } catch (error: unknown) {
-    logger.warn("Could not load a stored attachment for the model", {
-      error: safeErrorName(error),
-      fileRef: fileLogRef(gcsKey),
+    logFailureRef({
+      context: {fileRef: fileLogRef(gcsKey)},
+      error,
+      level: "warn",
+      message: "Could not load a stored attachment for the model",
     });
     return undefined;
   }

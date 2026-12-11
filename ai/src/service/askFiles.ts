@@ -1,4 +1,4 @@
-import {APIError, logger} from "@terreno/api";
+import {APIError} from "@terreno/api";
 import {
   ASK_LIMITS,
   type AskFileRef,
@@ -15,7 +15,7 @@ import type mongoose from "mongoose";
 import {FileAttachment} from "../models/fileAttachment";
 import type {AskFileDownloader} from "../types";
 import {askFileHeading, truncatedAskFileNote, unloadedAskUploadsNote} from "./prompts";
-import {safeErrorName} from "./safeLog";
+import {logFailureRef} from "./safeLog";
 
 type ToolResultOutput = ToolResultPart["output"];
 
@@ -75,9 +75,11 @@ export const loadUpload = async ({
   try {
     return new Uint8Array(await fileStorageService.download(attachment.gcsKey));
   } catch (error) {
-    logger.warn("Could not download an upload sent as an ask answer", {
-      error: safeErrorName(error),
-      fileId,
+    logFailureRef({
+      context: {fileId},
+      error,
+      level: "warn",
+      message: "Could not download an upload sent as an ask answer",
     });
     return undefined;
   }

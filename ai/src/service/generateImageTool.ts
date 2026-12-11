@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 
-import {logger, z} from "@terreno/api";
+import {z} from "@terreno/api";
 import {generateText, type LanguageModel, type Tool, tool, zodSchema} from "ai";
 import type express from "express";
 import type mongoose from "mongoose";
@@ -8,7 +8,7 @@ import type mongoose from "mongoose";
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions, ImageGenerationOptions} from "../types";
 import {GENERATE_IMAGE_TOOL_DESCRIPTION} from "./prompts";
-import {logFailureRef, safeErrorName, uploadToStorage} from "./safeLog";
+import {logFailureRef, uploadToStorage} from "./safeLog";
 import {findVisibleSkill} from "./skills";
 
 export const GENERATE_IMAGE_TOOL_NAME = "generate_image";
@@ -328,8 +328,9 @@ export const createGenerateImageTool = ({
         onImage(image);
         return {images: [{id, mimeType: image.mimeType}]};
       } catch (error) {
-        logger.error("generate_image failed; returning an error result so the turn can finish", {
-          error: safeErrorName(error),
+        logFailureRef({
+          error,
+          message: "generate_image failed; returning an error result so the turn can finish",
         });
         return {error: IMAGE_ERRORS.generationFailed};
       }

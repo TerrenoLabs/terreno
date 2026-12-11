@@ -1,4 +1,4 @@
-import {APIError, logger} from "@terreno/api";
+import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
@@ -6,6 +6,7 @@ import {historyToolRefsOf, unansweredCalls} from "../harness/toolModelOutput";
 import {GptHistory} from "../models/gptHistory";
 import type {GptHistoryPrompt} from "../types";
 import {onLegacyEngine} from "./legacyEngine";
+import {aiLog} from "./safeLog";
 
 /** The reason stored on the tool result of a call a stopped turn left unanswered. */
 export const INTERRUPTED_TOOL_RESULT = {cancelled: true, reason: "interrupted"} as const;
@@ -181,7 +182,7 @@ export const interruptRunningTurn = async ({
     await sleep(pollIntervalMs);
   }
   if (await isStillStreaming(historyId, streamId)) {
-    logger.warn("An interrupted turn did not stop in time; saving its reply as interrupted", {
+    aiLog.warn("An interrupted turn did not stop in time; saving its reply as interrupted", {
       historyId,
       streamId,
       waitMs,

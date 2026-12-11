@@ -13,12 +13,84 @@ const FILE_REF_KEY = randomBytes(32);
 export const fileLogRef = (gcsKey: string): string =>
   createHmac("sha256", FILE_REF_KEY).update(gcsKey).digest("hex").slice(0, 12);
 
+const TRUSTED_ERROR_NAMES: ReadonlySet<string> = new Set([
+  "AbortError",
+  "AggregateError",
+  "Error",
+  "EvalError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TimeoutError",
+  "TypeError",
+  "URIError",
+]);
+
 /**
  * The kind of a failure, without its message: a storage or model provider error can echo a
  * storage key, a filename or the prompt.
  */
-export const safeErrorName = (error: unknown): string =>
-  error instanceof Error ? error.name : typeof error;
+export const safeErrorName = (error: unknown): string => {
+  if (!(error instanceof Error)) {
+    return typeof error;
+  }
+  // A provider or host error can set its own name to text, so only built-in kinds pass. An
+  // APIError's name comes from its code or a host subclass, so it is logged as its class.
+  if (error instanceof APIError) {
+    return "APIError";
+  }
+  return TRUSTED_ERROR_NAMES.has(error.name) ? error.name : "Error";
+};
+
+/** A value a log line may carry: an id, a count, a flag or a fixed kind, never an object. */
+type SafeLogValue = string | number | boolean | undefined;
+
+/**
+ * Keys that name an error or a model's or user's content. A log context cannot have them, so an
+ * error or a prompt cannot be logged under its own name: a failure goes through `logFailureRef`.
+ */
+type ContentLogKey =
+  | "cause"
+  | "content"
+  | "err"
+  | "error"
+  | "errorMessage"
+  | "input"
+  | "message"
+  | "messages"
+  | "output"
+  | "prompt"
+  | "response"
+  | "stack"
+  | "system"
+  | "systemPrompt"
+  | "text";
+
+/** Non-content ids for a log line, such as a history id, a count or a `fileLogRef`. */
+export type SafeLogContext = {[key: string]: SafeLogValue} & {[K in ContentLogKey]?: never};
+
+const logAt =
+  (level: "debug" | "error" | "info" | "warn") =>
+  (message: string, context?: SafeLogContext): void => {
+    if (context) {
+      logger[level](message, context);
+    } else {
+      logger[level](message);
+    }
+  };
+
+/**
+ * The only logger `@terreno/ai` writes through (lint bans importing `logger` anywhere else in
+ * the package): its context takes scalar ids and no error or content key, so an error object, a
+ * prompt or a reply does not type-check. A failure is logged with `logFailureRef`, which writes the
+ * error's kind and an opaque ref. The message is fixed text: do not interpolate an error into it.
+ */
+export const aiLog = {
+  debug: logAt("debug"),
+  error: logAt("error"),
+  info: logAt("info"),
+  warn: logAt("warn"),
+};
 
 /**
  * Logs a failure whose text may carry provider or storage diagnostics (an object name, a
@@ -32,7 +104,7 @@ export const logFailureRef = ({
   message,
 }: {
   /** Non-content ids for the log line, such as a history id or a `fileLogRef`. */
-  context?: Record<string, string | number | undefined>;
+  context?: SafeLogContext;
   error: unknown;
   level?: "debug" | "error" | "warn";
   message: string;
@@ -91,7 +163,7 @@ export const uploadToStorage = async <T>({
   upload,
 }: {
   /** Non-content ids for the log line. */
-  context?: Record<string, string | number | undefined>;
+  context?: SafeLogContext;
   status?: number;
   title?: string;
   upload: () => Promise<T>;

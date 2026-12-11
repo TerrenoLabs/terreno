@@ -1,4 +1,4 @@
-import {APIError, logger, type z} from "@terreno/api";
+import {APIError, type z} from "@terreno/api";
 import {
   ASK_CANCEL_REASONS,
   ASK_KINDS,
@@ -41,7 +41,7 @@ import {
   TERRENO_ASKS_SYSTEM_PROMPT,
   UNANSWERED_TOOL_CALL_RESULT,
 } from "./prompts";
-import {logFailureRef} from "./safeLog";
+import {aiLog, logFailureRef} from "./safeLog";
 
 /** Prefix of every ask tool name; host tools may not use it. */
 export const ASK_TOOL_PREFIX = "ask_";
@@ -144,7 +144,7 @@ export const withoutReservedToolNames = (tools: Record<string, Tool>): Record<st
   if (reserved.length === 0) {
     return tools;
   }
-  logger.warn("Dropping tools whose names are reserved for asks", {tools: reserved});
+  aiLog.warn("Dropping tools whose names are reserved for asks", {tools: reserved.join(",")});
   return Object.fromEntries(
     Object.entries(tools).filter(([name]) => !name.startsWith(ASK_TOOL_PREFIX))
   );
@@ -240,8 +240,10 @@ export const approvalAskInput = ({
     if (parsed.success) {
       return parsed.data as ConfirmAskInput;
     }
-    logger.warn("asks.approvals returned an invalid confirm input; using the default approval", {
-      issues: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+    aiLog.warn("asks.approvals returned an invalid confirm input; using the default approval", {
+      issues: parsed.error.issues
+        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+        .join("; "),
       toolName,
     });
   } catch (error) {

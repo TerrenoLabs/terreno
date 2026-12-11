@@ -1,6 +1,5 @@
-import {logger} from "@terreno/api";
 import type {ToolResultPart} from "ai";
-
+import {aiLog} from "../service/safeLog";
 import type {AnyHarnessToolDefinition, HarnessToolResultPart} from "../types/harness";
 
 type ModelOutput = ToolResultPart["output"];
@@ -21,7 +20,7 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
 
 /** Logs a serializer failure by tool and call only: its message can quote the result. */
 const logSerializerFailure = (tool: AnyHarnessToolDefinition, call: ToolCallRef): void => {
-  logger.warn("A tool's toModelOutput failed, so the model gets a fixed text", {
+  aiLog.warn("A tool's toModelOutput failed, so the model gets a fixed text", {
     toolCallId: call.toolCallId,
     toolName: tool.name,
   });

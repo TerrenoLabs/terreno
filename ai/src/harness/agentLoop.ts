@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {logger} from "@terreno/api";
+
 import {
   tool as aiTool,
   generateText,
@@ -24,7 +24,7 @@ import type {ModelPrice} from "../observability/types";
 import {withStrippedJsonFencesModel} from "../service/jsonFenceModel";
 import {redactCredential} from "../service/keyedModel";
 import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
-import {logFailureRef} from "../service/safeLog";
+import {aiLog, logFailureRef} from "../service/safeLog";
 import type {
   AnyHarnessToolDefinition,
   HarnessAgentDefinition,
@@ -1089,7 +1089,7 @@ const waitForSealedDeltas = async ({
     }
     await new Promise((resolve) => setTimeout(resolve, SEAL_POLL_MS));
   }
-  logger.warn(`Harness turn ${taskId} did not seal its streamed text before its lease expired`);
+  aiLog.warn(`Harness turn ${taskId} did not seal its streamed text before its lease expired`);
 };
 
 /**
@@ -1766,7 +1766,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           models,
         });
       } else {
-        logger.warn("Compaction after a context overflow did not complete", {conversationId});
+        aiLog.warn("Compaction after a context overflow did not complete", {conversationId});
       }
     }
     let {boundary, messages: history} = await loadContextHistory({conversationId, models});
@@ -1789,7 +1789,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
             models,
           });
         } else {
-          logger.warn("Compaction before the request did not complete", {conversationId});
+          aiLog.warn("Compaction before the request did not complete", {conversationId});
         }
         ({boundary, messages: history} = await loadContextHistory({conversationId, models}));
         // Compaction cannot shrink the turn's own messages. A request that is still estimated

@@ -3,7 +3,6 @@ import {
   defaultResponseHandler,
   getOpenApiSpecForModel,
   type JSONValue,
-  logger,
   type ModelRouterOptions,
   modelRouter,
   Permissions,
@@ -36,7 +35,7 @@ import {chatCredentialsOf} from "../service/conversationCredentials";
 import {linkHistory, migrateOnDemand, runHarnessChatTurn} from "../service/harnessChat";
 import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
 import {conversationBelongsTo} from "../service/harnessChatRequests";
-import {logFailureRef} from "../service/safeLog";
+import {aiLog, logFailureRef} from "../service/safeLog";
 import type {
   GptHistoryDocument,
   GptHistoryPrompt,
@@ -818,9 +817,9 @@ export const addGptHistoryRoutes = (
       if (await isHarnessBacked(req.params.id)) {
         const {dropped, kept} = withoutTranscriptWrites(update);
         if (dropped.length > 0) {
-          logger.debug("Dropped transcript writes to a harness-backed history", {
-            fields: dropped,
-            historyId: req.params.id,
+          aiLog.debug("Dropped transcript writes to a harness-backed history", {
+            fields: dropped.join(","),
+            historyId: String(req.params.id),
           });
           update = kept;
           // The correction waits for postUpdate: an update a host hook refuses or a stale base

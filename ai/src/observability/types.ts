@@ -1,4 +1,5 @@
-import {type AnyTerrenoAccess, APIError, logger} from "@terreno/api";
+import {type AnyTerrenoAccess, APIError} from "@terreno/api";
+import {aiLog} from "../service/safeLog";
 
 export type ObservabilityCapability =
   | "datasets"
@@ -234,7 +235,7 @@ export const validateObservabilityConfig = (
   options: ObservabilityAppOptions
 ): ObservabilityControlConfig => {
   const fail = (message: string): never => {
-    logger.error(message);
+    aiLog.error(message);
     throw new APIError({status: 500, title: message});
   };
 

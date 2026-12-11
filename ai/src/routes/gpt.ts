@@ -4,7 +4,6 @@ import {
   authenticateMiddleware,
   createOpenApiBuilder,
   isAPIError,
-  logger,
   type OpenApiSchemaProperty,
 } from "@terreno/api";
 import {ASK_SURFACES, askSurfaceSchema} from "@terreno/blocks";
@@ -421,10 +420,16 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         }
         const message = error.message;
         const {status} = error;
-        logger.error("GPT prompt handler error", {error: message, stack: error.stack, status});
-
-        // A failure logged by ref (a storage upload) names the ref, so it can be found.
+        // An APIError's title can come from a host callback and its stack quotes it: the log
+        // gets the status and an opaque ref, never the text (D63, D65). A failure already
+        // logged by ref (a storage upload) keeps that ref, so it can be found.
         const errorRef = typeof error.meta?.errorRef === "string" ? error.meta.errorRef : undefined;
+        logFailureRef({
+          context: {status, ...(errorRef ? {uploadErrorRef: errorRef} : {})},
+          error,
+          level: status >= 500 ? "error" : "warn",
+          message: "GPT prompt handler error",
+        });
         if (sink.isOpen()) {
           // Already sent SSE headers — send error as SSE event
           res.write(

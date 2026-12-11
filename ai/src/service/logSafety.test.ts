@@ -69,8 +69,6 @@ const unsafeReason = (call: string, aliases: Set<string>): string | undefined =>
  * other failure is logged through `logFailureRef` (D43, D62).
  */
 const ALLOWED: ReadonlyArray<{file: string; marker: string}> = [
-  // An APIError's title and stack are text this package wrote, and the client gets the same title.
-  {file: "routes/gpt.ts", marker: "GPT prompt handler error"},
   // Schema issue messages name the path and the expected type, never the value.
   {file: "service/asks.ts", marker: "returned an invalid confirm input"},
 ];
@@ -84,10 +82,10 @@ const sourceFiles = (dir: string): string[] =>
     return name.endsWith(".ts") && !name.endsWith(".test.ts") ? [path] : [];
   });
 
-/** The text of each `logger.<level>(...)` call in `source`, parentheses balanced. */
+/** The text of each `aiLog.<level>(...)` (or `logger`) call in `source`, parentheses balanced. */
 const loggerCalls = (source: string): string[] => {
   const calls: string[] = [];
-  for (const match of source.matchAll(/logger\.(?:debug|error|info|warn)\(/g)) {
+  for (const match of source.matchAll(/(?:logger|aiLog)\.(?:debug|error|info|warn)\(/g)) {
     let depth = 0;
     let end = match.index;
     for (; end < source.length; end++) {

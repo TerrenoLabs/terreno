@@ -1,7 +1,7 @@
-import {isAPIError, logger} from "@terreno/api";
+import {isAPIError} from "@terreno/api";
 import type {Duration} from "luxon";
 
-import {logFailureRef} from "../service/safeLog";
+import {aiLog, logFailureRef} from "../service/safeLog";
 import {HarnessCommitConflictError} from "./commit";
 import {HARNESS_ERRORS} from "./errors";
 
@@ -55,7 +55,7 @@ export const boundedAbort = async ({
   if (settled !== "timeout") {
     return settled;
   }
-  logger.warn(`Task ${taskId} did not stop within ${wait.toMillis()}ms of the abort`);
+  aiLog.warn(`Task ${taskId} did not stop within ${wait.toMillis()}ms of the abort`);
   aborting.catch((error: unknown) => {
     logFailureRef({error, level: "warn", message: `Abort of task ${taskId} failed`});
   });

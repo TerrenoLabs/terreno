@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {APIError, logger} from "@terreno/api";
+import {APIError} from "@terreno/api";
 import {
   ASK_CANCEL_REASONS,
   ASK_SURFACES,
@@ -79,7 +79,7 @@ import {
   UI_BLOCKS_REPAIR_SYSTEM_PROMPT,
   uiBlocksSystemPrompt,
 } from "./prompts";
-import {fileLogRef, logFailureRef, signedUrlOrStored, uploadToStorage} from "./safeLog";
+import {aiLog, fileLogRef, logFailureRef, signedUrlOrStored, uploadToStorage} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 import {interruptedResultsFor, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
@@ -825,7 +825,7 @@ const cancelPendingAsk = async (
     history = reloaded;
   }
   if (history.pendingAsk) {
-    logger.warn("Sent a message without cancelling an ask that other requests kept replacing", {
+    aiLog.warn("Sent a message without cancelling an ask that other requests kept replacing", {
       historyId: history._id.toString(),
       toolCallId: history.pendingAsk.toolCallId,
     });
@@ -1122,7 +1122,7 @@ export const resolveStoredAttachmentUrls = async (
             return part;
           }
           if (!ownedKeys.has(part.gcsKey)) {
-            logger.warn("Not signing a stored attachment the conversation owner did not upload", {
+            aiLog.warn("Not signing a stored attachment the conversation owner did not upload", {
               fileRef: fileLogRef(part.gcsKey),
             });
             return part;
@@ -1274,13 +1274,11 @@ const startTurn = async ({
   }
 
   const promptText = prompt as string;
-  logger.debug("Processing attachments", {
+  aiLog.debug("Processing attachments", {
     count: validAttachments.length,
-    types: validAttachments.map((attachment) => ({
-      mimeType: attachment.mimeType,
-      type: attachment.type,
-      urlLength: attachment.url?.length ?? 0,
-    })),
+    types: validAttachments
+      .map((attachment) => `${attachment.type ?? "?"}:${attachment.mimeType ?? "?"}`)
+      .join(","),
   });
   const earlierPrompts = await resolveStoredAttachmentUrls(
     history.prompts,
@@ -1302,12 +1300,12 @@ const startTurn = async ({
     ? {...userRow, content: [{text: promptText, type: "text"}, ...modelParts]}
     : userRow;
 
-  logger.debug("Building messages", {
+  aiLog.debug("Building messages", {
     attachmentCount: storedParts.length,
     historyLength: history.prompts.length + 1,
   });
   const messages = aiService.buildMessages([...earlierPrompts, modelUserRow]);
-  logger.debug("Messages built", {messageCount: messages.length});
+  aiLog.debug("Messages built", {messageCount: messages.length});
   return {
     history,
     isNewHistory,
@@ -1476,7 +1474,7 @@ const collectTools = async ({
       // tool's approval policy.
       for (const [name, mcpTool] of Object.entries(mcpTools)) {
         if (Object.hasOwn(allTools, name)) {
-          logger.warn("Dropping an MCP tool whose name a host tool already uses", {tool: name});
+          aiLog.warn("Dropping an MCP tool whose name a host tool already uses", {tool: name});
           continue;
         }
         allTools[name] = mcpTool;
@@ -1488,7 +1486,7 @@ const collectTools = async ({
   // Built-in tools are part of a feature's contract, so a host tool of the same name gives way.
   for (const [name, builtInTool] of Object.entries(builtInTools ?? {})) {
     if (Object.hasOwn(allTools, name)) {
-      logger.warn(`Replacing the host tool ${name} with the built-in ${name} tool`, {tool: name});
+      aiLog.warn(`Replacing the host tool ${name} with the built-in ${name} tool`, {tool: name});
     }
     allTools[name] = builtInTool;
   }
@@ -1753,7 +1751,7 @@ const consumeStream = async ({
     }
     partCount++;
     if (partCount <= 5 || part.type === "error" || part.type === "file") {
-      logger.debug("Stream part", {
+      aiLog.debug("Stream part", {
         partCount,
         type: part.type,
         ...(part.type === "file" && isGeneratedImageFile(part.file)
@@ -1797,10 +1795,10 @@ const consumeStream = async ({
       if (isGeneratedImageFile(part.file)) {
         if (isThoughtFile(part.providerMetadata)) {
           lastThoughtImage = part.file;
-          logger.debug("Held back draft image from stream");
+          aiLog.debug("Held back draft image from stream");
         } else {
           sendGeneratedImage(part.file);
-          logger.debug("Sent inline image from stream");
+          aiLog.debug("Sent inline image from stream");
         }
       }
       continue;
@@ -1821,7 +1819,7 @@ const consumeStream = async ({
       const askKind = askKindFromToolName(toolName, askKinds);
       if (askKind) {
         if (part.invalid) {
-          logger.debug("Model sent an invalid ask; it receives the errors as a tool error", {
+          aiLog.debug("Model sent an invalid ask; it receives the errors as a tool error", {
             toolCallId,
             toolName,
           });
@@ -1843,7 +1841,7 @@ const consumeStream = async ({
       const approvalId = part.approvalId as string;
       const toolCall = part.toolCall as {input: unknown; toolCallId: string; toolName: string};
       if (!approvals) {
-        logger.warn("A host tool needs approval, but asks are off, so it did not run", {
+        aiLog.warn("A host tool needs approval, but asks are off, so it did not run", {
           toolName: toolCall.toolName,
         });
         continue;
@@ -1887,7 +1885,9 @@ const consumeStream = async ({
             url: toolResult.fileData,
           },
         });
-        logger.debug("Sent generated file from tool result", {mimeType: toolResult.mimeType});
+        aiLog.debug("Sent generated file from tool result", {
+          mimeType: typeof toolResult.mimeType === "string" ? toolResult.mimeType : undefined,
+        });
       }
 
       // Strip fileData from result before sending/storing to avoid bloating the SSE and DB
@@ -1920,7 +1920,7 @@ const consumeStream = async ({
     }
   }
 
-  logger.debug("Stream completed", {fullResponseLength: record.fullResponse.length, partCount});
+  aiLog.debug("Stream completed", {fullResponseLength: record.fullResponse.length, partCount});
   askCalls.sort(
     (a, b) =>
       (askOrder.get(a.toolCallId) ?? askOrder.size) - (askOrder.get(b.toolCallId) ?? askOrder.size)
@@ -1946,7 +1946,7 @@ const consumeStream = async ({
     if (generatedImages.length === 0 && lastThoughtImage) {
       sendGeneratedImage(lastThoughtImage);
     }
-    logger.debug("Sent generated images", {count: generatedImages.length});
+    aiLog.debug("Sent generated images", {count: generatedImages.length});
   } catch (fileErr) {
     logFailureRef({
       error: fileErr,
@@ -2133,7 +2133,7 @@ const runRegisteredTurn = async ({
   const surface = parseSurface(body.surface);
 
   // Resolve AI service (per-request key takes priority, then configured service)
-  logger.debug("Resolving AI service", {
+  aiLog.debug("Resolving AI service", {
     hasConfiguredService: !!options.aiService,
     hasCreateModelFn: !!options.createModelFn,
     hasPerRequestKey: !!req.headers["x-ai-api-key"],
@@ -2142,7 +2142,7 @@ const runRegisteredTurn = async ({
   if (!aiService) {
     // Demo mode answers only a request the configured engine would accept (D7).
     await loadLegacyTurnHistory({body, isAnswer: Boolean(askAnswer), userId});
-    logger.debug("No AI service available, sending demo response");
+    aiLog.debug("No AI service available, sending demo response");
     sink.open();
     sink.emit({text: DEMO_RESPONSE});
     sink.emit({done: true});
@@ -2416,7 +2416,7 @@ const runRegisteredTurn = async ({
               ).matchedCount > 0
             : (await GptHistory.exists(openReply())) !== null;
           if (!isOpen) {
-            logger.debug("Stopping a turn whose reply was interrupted", {
+            aiLog.debug("Stopping a turn whose reply was interrupted", {
               historyId: history._id.toString(),
               streamId,
             });
@@ -2578,7 +2578,7 @@ const runRegisteredTurn = async ({
         // Stopped before it saved anything (still in setup). When the interrupting turn stopped
         // waiting and already wrote, these rows would land after it, so they are dropped.
         if (await hasLaterRows()) {
-          logger.warn("Dropping a stopped GPT turn that a later turn already followed", {
+          aiLog.warn("Dropping a stopped GPT turn that a later turn already followed", {
             historyId: history._id.toString(),
             streamId,
           });
@@ -2646,7 +2646,7 @@ const runRegisteredTurn = async ({
     if (resolvedAsk) {
       sink.emit({askResolved: {action: resolvedAsk.action, toolCallId: resolvedAsk.toolCallId}});
     }
-    logger.debug("Starting streamText", {model: modelId, supportsTools});
+    aiLog.debug("Starting streamText", {model: modelId, supportsTools});
     const result = streamText({
       abortSignal: abortController.signal,
       messages,
@@ -2811,7 +2811,7 @@ const runRegisteredTurn = async ({
     unclaimedAsk = undefined;
     const pausedAsk = isPaused ? ask : undefined;
     if (ask && !pausedAsk) {
-      logger.warn("Cancelled an ask because another turn's ask is already pending", {
+      aiLog.warn("Cancelled an ask because another turn's ask is already pending", {
         historyId: history._id.toString(),
         toolCallId: ask.toolCallId,
       });
@@ -2880,7 +2880,7 @@ const runRegisteredTurn = async ({
       }
     }
 
-    logger.debug("Sending done event", {
+    aiLog.debug("Sending done event", {
       fullResponseLength: fullResponse.length,
       historyId: history._id.toString(),
     });

@@ -1,8 +1,8 @@
 import {randomUUID} from "node:crypto";
 import {hostname} from "node:os";
-import {logger} from "@terreno/api";
+
 import {Duration, type DurationLike} from "luxon";
-import {logFailureRef} from "../../service/safeLog";
+import {aiLog, logFailureRef} from "../../service/safeLog";
 
 import type {
   HarnessLeaseSettings,
@@ -171,7 +171,7 @@ export class InProcessRunner implements HarnessRunner {
         return false;
       }
       this.currentRole = IN_PROCESS_RUNNER_ROLES.owner;
-      logger.info(`InProcessRunner ${this.lease.owner} now owns harness execution`);
+      aiLog.info(`InProcessRunner ${this.lease.owner} now owns harness execution`);
       await context.recoverExpired();
       return true;
     } catch (error: unknown) {
@@ -233,7 +233,7 @@ export class InProcessRunner implements HarnessRunner {
     try {
       if (!(await context.acquireOwnerLease(this.lease))) {
         this.currentRole = IN_PROCESS_RUNNER_ROLES.standby;
-        logger.warn(`InProcessRunner ${this.lease.owner} lost the owner lease; now standby`);
+        aiLog.warn(`InProcessRunner ${this.lease.owner} lost the owner lease; now standby`);
         return;
       }
       // A stopping owner only holds the lease for its last task; recovery is the next owner's job.

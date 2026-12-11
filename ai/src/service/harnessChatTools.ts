@@ -1,4 +1,4 @@
-import {APIError, logger} from "@terreno/api";
+import {APIError} from "@terreno/api";
 import {ASK_CANCEL_REASONS, type AskKind, type AskSurface} from "@terreno/blocks";
 import {
   asSchema,
@@ -37,7 +37,7 @@ import {
   withStoredImage,
 } from "./generateImageTool";
 import {redactCredential} from "./keyedModel";
-import {logFailureRef} from "./safeLog";
+import {aiLog, logFailureRef} from "./safeLog";
 import {resolveTurnSkills} from "./skills";
 import {storeToolFileData, withoutStoredFile} from "./toolFiles";
 
@@ -158,7 +158,7 @@ const withApprovalUnavailable = (
     return tool;
   }
   if (typeof rule !== "function") {
-    logger.warn("Skipping a tool that needs approval while asks are off", {tool: tool.name});
+    aiLog.warn("Skipping a tool that needs approval while asks are off", {tool: tool.name});
     return undefined;
   }
   const {needsApproval: _needsApproval, ...rest} = tool;
@@ -178,7 +178,7 @@ const withApprovalUnavailable = (
         isApprovalNeeded = true;
       }
       if (isApprovalNeeded) {
-        logger.warn("A tool call needs approval, but asks are off, so it did not run", {
+        aiLog.warn("A tool call needs approval, but asks are off, so it did not run", {
           toolName: tool.name,
         });
         return {approved: false, reason: APPROVAL_UNAVAILABLE_REASON};
@@ -208,7 +208,7 @@ const convertTool = ({
 }): AnyHarnessToolDefinition | undefined => {
   const execute = aiTool.execute;
   if (!execute) {
-    logger.warn("Skipping a tool without execute on the durable engine", {tool: name});
+    aiLog.warn("Skipping a tool without execute on the durable engine", {tool: name});
     return undefined;
   }
   const rule = aiTool.needsApproval;
@@ -319,7 +319,7 @@ const assertHarnessToolOptions = (options: GptRouteOptions): void => {
       title: "createRequestTools is not supported with a harness",
     });
   }
-  logger.warn(
+  aiLog.warn(
     "createRequestTools is ignored when a harness runs the chat; createConversationTools supplies the tools"
   );
 };
@@ -697,7 +697,7 @@ const chatTools = async ({
       for (const tool of toHarnessTools(await options.mcpService.getTools(), {isApprovalEnabled})) {
         // An MCP server names its own tools, so it must not replace a host tool.
         if (byName.has(tool.name)) {
-          logger.warn("Dropping an MCP tool whose name a host tool already uses", {
+          aiLog.warn("Dropping an MCP tool whose name a host tool already uses", {
             tool: tool.name,
           });
           continue;
@@ -737,7 +737,7 @@ const chatTools = async ({
     for (const tool of conversationTools) {
       const refusal = unsupportedConversationToolReason(tool);
       if (refusal) {
-        logger.warn(`Dropping a conversation tool that ${refusal}`, {tool: tool.name});
+        aiLog.warn(`Dropping a conversation tool that ${refusal}`, {tool: tool.name});
         continue;
       }
       const offered = isApprovalEnabled ? tool : withApprovalUnavailable(tool);
@@ -758,12 +758,9 @@ const chatTools = async ({
   // Built-in tools are part of a feature's contract, so a host tool of the same name gives way.
   for (const builtIn of await builtInChatTools({credentials, options, scope})) {
     if (byName.has(builtIn.name)) {
-      logger.warn(
-        `Replacing the host tool ${builtIn.name} with the built-in ${builtIn.name} tool`,
-        {
-          tool: builtIn.name,
-        }
-      );
+      aiLog.warn(`Replacing the host tool ${builtIn.name} with the built-in ${builtIn.name} tool`, {
+        tool: builtIn.name,
+      });
     }
     byName.set(builtIn.name, builtIn);
   }

@@ -1,9 +1,9 @@
 import {Storage, type StorageOptions} from "@google-cloud/storage";
-import {logger} from "@terreno/api";
+
 import {DateTime} from "luxon";
 
 import {FileAttachment} from "../models/fileAttachment";
-import {fileLogRef, safeErrorName} from "./safeLog";
+import {fileLogRef, logFailureRef} from "./safeLog";
 
 export interface UploadFileParams {
   buffer: Buffer;
@@ -91,9 +91,11 @@ export class FileStorageService {
     }).catch(async (error: unknown) => {
       // The caller never learns this key, so remove the object here or it is orphaned.
       await file.delete({ignoreNotFound: true}).catch((deleteError: unknown) => {
-        logger.warn("Failed to delete stored object after attachment create failed", {
-          error: safeErrorName(deleteError),
-          fileRef: fileLogRef(gcsKey),
+        logFailureRef({
+          context: {fileRef: fileLogRef(gcsKey)},
+          error: deleteError,
+          level: "warn",
+          message: "Failed to delete stored object after attachment create failed",
         });
       });
       throw error;

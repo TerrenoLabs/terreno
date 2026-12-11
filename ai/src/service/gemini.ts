@@ -1,5 +1,4 @@
-import {logger} from "@terreno/api";
-import {logFailureRef} from "./safeLog";
+import {aiLog, logFailureRef} from "./safeLog";
 
 /**
  * Helper for listing models available to the Gemini Developer API (the API-key based
@@ -55,7 +54,7 @@ export const listGeminiApiModels = async (
 
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   if (!fetchImpl) {
-    logger.warn("No fetch implementation available for Gemini model listing.");
+    aiLog.warn("No fetch implementation available for Gemini model listing.");
     return undefined;
   }
 
@@ -76,7 +75,7 @@ export const listGeminiApiModels = async (
 
       const response = await fetchImpl(url.toString());
       if (!response.ok) {
-        logger.warn(`Gemini model listing failed with status ${response.status}.`);
+        aiLog.warn(`Gemini model listing failed with status ${response.status}.`);
         return undefined;
       }
 
@@ -105,7 +104,7 @@ export const listGeminiApiModels = async (
   }
 
   if (pageToken) {
-    logger.warn(
+    aiLog.warn(
       `Gemini model listing exceeded ${MAX_MODEL_LIST_PAGES} pages; returning partial list.`
     );
   }

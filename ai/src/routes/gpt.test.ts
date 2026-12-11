@@ -1996,6 +1996,26 @@ describe("/gpt/prompt asks", () => {
       }
       expect(model.doStream).not.toHaveBeenCalled();
     });
+
+    it("logs a failed prompt by status and ref, never the error's title or stack", async () => {
+      const model = createScriptedModel({steps: []});
+      const agent = await authAsUser(buildApp({asks: true, model}), "notAdmin");
+      const warn = spyOn(logger, "warn");
+      const error = spyOn(logger, "error");
+      try {
+        const res = await agent.post("/gpt/prompt").send({historyId: "abcdefghijkl", prompt: "Hi"});
+
+        expect(res.status).toBe(400);
+        const logged = JSON.stringify([...warn.mock.calls, ...error.mock.calls]);
+        expect(logged).toContain("GPT prompt handler error");
+        expect(logged).toContain("errorRef");
+        expect(logged).not.toContain("historyId is not valid");
+        expect(logged).not.toContain("stack");
+      } finally {
+        warn.mockRestore();
+        error.mockRestore();
+      }
+    });
   });
 
   describe("a prompt while an ask is pending", () => {

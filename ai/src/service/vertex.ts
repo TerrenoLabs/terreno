@@ -1,6 +1,6 @@
-import {APIError, logger} from "@terreno/api";
+import {APIError} from "@terreno/api";
 import type {ImageModel, LanguageModel} from "ai";
-import {logFailureRef} from "./safeLog";
+import {aiLog, logFailureRef} from "./safeLog";
 
 /**
  * Helper for Google's Vertex AI provider, now part of the "Gemini Enterprise Agent Platform"
@@ -203,7 +203,7 @@ export const createVertexProvider = (
   const loadModule = options.loadModule ?? loadVertexModule;
   const factory = options.vertexFactory ?? loadModule()?.createVertex;
   if (!factory) {
-    logger.warn(
+    aiLog.warn(
       "Vertex AI (Gemini Enterprise Agent Platform) provider requested but @ai-sdk/google-vertex is not installed."
     );
     return undefined;
@@ -254,7 +254,7 @@ export const listEnabledVertexModels = async (
 
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   if (!fetchImpl) {
-    logger.warn("No fetch implementation available for Vertex model listing.");
+    aiLog.warn("No fetch implementation available for Vertex model listing.");
     return undefined;
   }
 
@@ -282,7 +282,7 @@ export const listEnabledVertexModels = async (
         headers: {Authorization: `Bearer ${token}`},
       });
       if (!response.ok) {
-        logger.warn(`Vertex model listing failed with status ${response.status}.`);
+        aiLog.warn(`Vertex model listing failed with status ${response.status}.`);
         return undefined;
       }
 
@@ -306,7 +306,7 @@ export const listEnabledVertexModels = async (
   // More pages remained than we were willing to fetch. Returning the partial list would let
   // verification falsely mark enabled models as unavailable, so treat it as inconclusive instead.
   if (pageToken) {
-    logger.warn(
+    aiLog.warn(
       `Vertex model listing exceeded ${MAX_MODEL_LIST_PAGES} pages; treating verification as inconclusive.`
     );
     return undefined;

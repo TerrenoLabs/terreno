@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {APIError, logger} from "@terreno/api";
+import {APIError} from "@terreno/api";
 import {type BlocksDocument, blocksJsonSchema, validateBlocks} from "@terreno/blocks";
 import type {
   DataContent,
@@ -48,7 +48,7 @@ import {
   TERRENO_UI_BLOCKS_SYSTEM_PROMPT,
   TRANSLATION_PROMPT,
 } from "./prompts";
-import {logFailureRef} from "./safeLog";
+import {aiLog, logFailureRef} from "./safeLog";
 
 export const TemperaturePresets = {
   BALANCED: 0.7,
@@ -1058,13 +1058,13 @@ export class AIService {
           if (part.type === "text") {
             parts.push({text: part.text, type: "text"});
           } else if (part.type === "image") {
-            logger.debug("Building image message part", {
+            aiLog.debug("Building image message part", {
               mediaType: part.mimeType,
               urlPrefix: part.url?.substring(0, 50),
             });
             parts.push({image: new URL(part.url), mediaType: part.mimeType, type: "image"});
           } else if (part.type === "file") {
-            logger.debug("Building file message part", {
+            aiLog.debug("Building file message part", {
               filename: part.filename,
               mediaType: part.mimeType,
               urlPrefix: part.url?.substring(0, 50),

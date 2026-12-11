@@ -1,8 +1,9 @@
 import {createMCPClient} from "@ai-sdk/mcp";
-import {logger} from "@terreno/api";
+
 import type {Tool} from "ai";
 
 import type {MCPServerConfig} from "../types";
+import {aiLog} from "./safeLog";
 
 interface MCPClientInstance {
   close: () => Promise<void>;
@@ -105,7 +106,7 @@ export class MCPService {
           // The first server to offer a name keeps it, so a later server cannot replace it.
           for (const [name, serverTool] of Object.entries(tools)) {
             if (Object.hasOwn(allTools, name)) {
-              logger.warn("Dropping an MCP tool whose name another server already uses", {
+              aiLog.warn("Dropping an MCP tool whose name another server already uses", {
                 server: serverName,
                 tool: name,
               });

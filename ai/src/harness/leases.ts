@@ -1,7 +1,6 @@
-import {logger} from "@terreno/api";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-import {logFailureRef} from "../service/safeLog";
+import {aiLog, logFailureRef} from "../service/safeLog";
 
 import type {HarnessLeaseSettings, HarnessTestHooks} from "../types/harness";
 import {HARNESS_TASK_STATUSES} from "../types/harness";
@@ -101,7 +100,7 @@ export const startTaskHeartbeat = ({
         {$set: {"lease.expiresAt": DateTime.now().plus(lease.duration).toJSDate()}}
       );
       if (result.matchedCount === 0) {
-        logger.warn(`Harness task ${taskId} lost its lease; the running phase cannot commit`);
+        aiLog.warn(`Harness task ${taskId} lost its lease; the running phase cannot commit`);
         isStopped = true;
         onLost?.();
         return;

@@ -30825,6 +30825,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                               "minLength": 1,
                               "type": "string",
                             },
+                            "turnTaskId": {
+                              "description": "The turn that asked, on the durable engine. Send it back with the answer, so the answer cannot reach a later ask that reuses toolCallId.",
+                              "minLength": 1,
+                              "type": "string",
+                            },
                           },
                           "required": [
                             "kind",
@@ -33434,6 +33439,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                 ],
                                 "type": "string",
                               },
+                              "surface": {
+                                "description": "Chat surface of the turn that made the pending call, so its ask is rebuilt for that screen",
+                                "type": "string",
+                              },
                               "toolCallId": {
                                 "description": "Model-assigned id of the pending tool call",
                                 "type": "string",
@@ -33473,6 +33482,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                 },
                                 "settings": {
                                   "description": "Per-turn instructions and chat surface, written to the conversation when the queued turn starts",
+                                },
+                                "stopTurnTaskId": {
+                                  "description": "Send now: the turn running when the entry was queued, which is stopped so the entry runs next",
+                                  "type": "string",
                                 },
                                 "submittedAt": {
                                   "description": "When the submission arrived",
@@ -33815,6 +33828,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           ],
                           "type": "string",
                         },
+                        "surface": {
+                          "description": "Chat surface of the turn that made the pending call, so its ask is rebuilt for that screen",
+                          "type": "string",
+                        },
                         "toolCallId": {
                           "description": "Model-assigned id of the pending tool call",
                           "type": "string",
@@ -33854,6 +33871,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "settings": {
                             "description": "Per-turn instructions and chat surface, written to the conversation when the queued turn starts",
+                          },
+                          "stopTurnTaskId": {
+                            "description": "Send now: the turn running when the entry was queued, which is stopped so the entry runs next",
+                            "type": "string",
                           },
                           "submittedAt": {
                             "description": "When the submission arrived",

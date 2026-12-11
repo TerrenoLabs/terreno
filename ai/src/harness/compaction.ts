@@ -48,7 +48,7 @@ import {
   toolModelOutputOf,
 } from "./toolModelOutput";
 import {inTransaction} from "./transaction";
-import {turnSubmittedRequestIdOf} from "./turnRequests";
+import {turnRequiresApiKey, turnSubmittedRequestIdOf} from "./turnRequests";
 
 /** Window assumed for an agent that sets no `context.contextWindow`. */
 const DEFAULT_CONTEXT_WINDOW = 128_000;
@@ -499,14 +499,19 @@ export const createCompactionTask = (
     };
     // A conversation on the caller's key is summarized with that key or not at all. A compaction a
     // turn started uses that turn's key, so a request queued with another key never changes it.
-    const requestId = conversation.requiresApiKey
+    const requiresApiKey = await turnRequiresApiKey({
+      conversation,
+      models,
+      taskId: rt.taskId,
+    });
+    const requestId = requiresApiKey
       ? await turnSubmittedRequestIdOf({
           conversationId: String(conversationId),
           models,
           taskId: rt.taskId,
         })
       : undefined;
-    const apiKey = conversation.requiresApiKey
+    const apiKey = requiresApiKey
       ? (context.apiKeySources ?? [])
           .map((source) =>
             source({conversationId: String(conversationId), ...(requestId ? {requestId} : {})})
@@ -514,7 +519,7 @@ export const createCompactionTask = (
           .find(Boolean)
       : undefined;
     held.apiKey = apiKey;
-    if (conversation.requiresApiKey && !apiKey) {
+    if (requiresApiKey && !apiKey) {
       await fail(HARNESS_API_KEY_MISSING_ERROR);
       return;
     }

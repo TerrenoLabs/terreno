@@ -20,6 +20,7 @@ import {
   HARNESS_WAIT_POLICIES,
 } from "../types/harness";
 import {AGENT_TURN_TASK_NAME} from "./agentTaskNames";
+import {boundedAbort} from "./boundedAbort";
 import {
   claimAbortHandler,
   commitAbort,
@@ -34,6 +35,7 @@ import {taskDefinitionKey} from "./defineTask";
 import type {HarnessDocRegistry} from "./documents";
 import {errorMessage, harnessError} from "./errors";
 import type {ExecutionEnv} from "./executionEnv";
+import {markUnansweredToolCallsAborted} from "./turnAbort";
 
 /** Most waiting tasks one sweep re-checks; the next sweep picks up the rest. */
 const WAIT_SWEEP_BATCH_SIZE = 100;
@@ -374,6 +376,40 @@ export const forceAbortTop = async ({
   return aborted;
 };
 
+/**
+ * `forceAbortTop` for any task: an agent turn's unanswered tool calls are marked aborted first,
+ * as its abort handler does, so the next turn's request never sees a call without its result.
+ * The host's turn abort handlers are not run here.
+ */
+export const forceAbortTask = ({
+  engine,
+  reason,
+  taskId,
+  userId,
+}: {
+  engine: HarnessEngine;
+  reason: string;
+  taskId: mongoose.Types.ObjectId | string;
+  userId?: string;
+}): Promise<HarnessTaskDocument | null> =>
+  forceAbortTop({
+    beforeCommit: async (task) => {
+      const conversationId = (task.input as {conversationId?: unknown} | undefined)?.conversationId;
+      if (task.name !== AGENT_TURN_TASK_NAME || typeof conversationId !== "string") {
+        return;
+      }
+      await markUnansweredToolCallsAborted({
+        conversationId,
+        models: engine.models,
+        turnTaskId: String(task._id),
+      });
+    },
+    engine,
+    reason,
+    taskId,
+    userId,
+  });
+
 /** Settled children of a `waitForTasks` call, in the order their ids were passed. */
 export const childOutcomes = (
   ids: ReadonlyArray<string>,
@@ -613,6 +649,12 @@ const QUEUE_SWEEP_BATCH_SIZE = 100;
  */
 const QUEUED_STOP_GRACE = Duration.fromObject({seconds: 30});
 
+/**
+ * How long recovery waits on that stop's abort before it ends the turn without it, as the HTTP
+ * stop waits by default.
+ */
+const QUEUED_STOP_WAIT = Duration.fromObject({seconds: 10});
+
 /** The reason recovery records on a turn it stops for a Send now whose sender died. */
 const QUEUED_STOP_REASON = "interrupted";
 
@@ -652,13 +694,21 @@ const applyQueuedStops = async (engine: HarnessEngine): Promise<number> => {
       continue;
     }
     try {
-      await abortTaskTree({engine, reason: QUEUED_STOP_REASON, top: turn});
-      stopped += 1;
-    } catch (error: unknown) {
-      // It ended on its own, or another aborter committed first.
-      if (error instanceof HarnessCommitConflictError) {
-        continue;
+      // Bounded as the HTTP stop is: an abort handler (the turn's or a descendant's) that does
+      // not return must not hold up the rest of recovery. Past the wait the turn ends aborted
+      // without it, which frees the conversation for the Send now's prompt.
+      const outcome = await boundedAbort({
+        abort: () => abortTaskTree({engine, reason: QUEUED_STOP_REASON, top: turn}),
+        taskId: String(turn._id),
+        wait: engine.testHooks?.queuedStopWait ?? QUEUED_STOP_WAIT,
+      });
+      if (outcome === "timeout") {
+        await forceAbortTask({engine, reason: QUEUED_STOP_REASON, taskId: turn._id});
       }
+      if (outcome !== "ended") {
+        stopped += 1;
+      }
+    } catch (error: unknown) {
       logFailureRef({
         error,
         message: `Harness could not stop turn ${target} for a queued Send now`,

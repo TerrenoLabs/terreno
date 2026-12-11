@@ -100,7 +100,8 @@ interface ChatTurnAskResolvedEvent {
 interface ChatTurnDoneEvent {
   done: true;
   historyId?: string;
-  pendingAsk?: {toolCallId: string};
+  /** The ask the turn ends waiting on, and the turn that asked it when the engine records it. */
+  pendingAsk?: {toolCallId: string; turnTaskId?: string};
   title?: string;
 }
 
@@ -2990,7 +2991,17 @@ export const collectBufferedTurn = async ({
   return {
     ...(errors.length > 0 ? {error: errors.join("\n")} : {}),
     historyId,
-    ...(ask ? {pendingAsk: {kind: ask.kind, simple: ask.simple, toolCallId: ask.toolCallId}} : {}),
+    ...(ask
+      ? {
+          pendingAsk: {
+            kind: ask.kind,
+            simple: ask.simple,
+            toolCallId: ask.toolCallId,
+            // The turn that asked, so a follow-up answer names it and cannot reach a later ask.
+            ...(ask.turnTaskId ? {turnTaskId: String(ask.turnTaskId)} : {}),
+          },
+        }
+      : {}),
     text: texts.join(""),
     ...(done?.title ? {title: done.title} : {}),
   };

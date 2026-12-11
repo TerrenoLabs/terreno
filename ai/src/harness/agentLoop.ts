@@ -131,10 +131,9 @@ import {
   recordToolModelOutput,
   type ToolPartRef,
   toolModelOutputOf,
-  toolPartRefsOf,
-  unansweredCalls,
 } from "./toolModelOutput";
-import {submittedRequestIdOf} from "./turnRequests";
+import {markUnansweredToolCallsAborted} from "./turnAbort";
+import {submittedRequestIdOf, turnRequiresApiKey} from "./turnRequests";
 
 /** Everything the built-in agent tasks need from their harness. */
 export interface AgentLoopContext {
@@ -168,6 +167,11 @@ export interface AgentTurnInput {
    */
   answered?: HarnessPendingToolCall;
   conversationId: string;
+  /**
+   * Whether the turn runs on the caller's key, as its submission's requirement was when it was
+   * accepted (`turnRequiresApiKey`). Unset on a turn from before the field.
+   */
+  requiresApiKey?: boolean;
   /** An approved tool call the turn runs first, before its first model request. */
   resume?: PendingToolCall;
 }
@@ -442,37 +446,6 @@ const textOf = (parts: ReadonlyArray<HarnessMessagePart>): string =>
 
 const isSystemPromptRecord = (message: Pick<HarnessMessageDocument, "parts">): boolean =>
   message.parts.some((part) => part.type === "system-prompt");
-
-/**
- * Mark assistant messages from this turn aborted when they still contain a tool call
- * with no stored result. The next request skips those messages, so a provider never
- * sees a tool call without its tool result.
- */
-export const markUnansweredToolCallsAborted = async ({
-  conversationId,
-  models,
-  turnTaskId,
-}: {
-  conversationId: string;
-  models: HarnessModels;
-  turnTaskId: string;
-}): Promise<void> => {
-  // Plain rows, so each part keeps one identity for the pairing below.
-  const messages = await models.message.find({conversationId, turnTaskId}).sort({seq: 1}).lean();
-  // Each call is matched to its own result by order (D40), so a later step's call that reuses an
-  // id an earlier step answered is still unanswered.
-  const open = new Set<object>(
-    unansweredCalls(toolPartRefsOf(messages.filter((message) => !message.aborted)))
-  );
-  const orphanIds = messages
-    .filter((message) => message.role === HARNESS_MESSAGE_ROLES.assistant && !message.aborted)
-    .filter((message) => message.parts.some((part) => open.has(part)))
-    .map((message) => message._id);
-  if (orphanIds.length === 0) {
-    return;
-  }
-  await models.message.updateMany({_id: {$in: orphanIds}}, {$set: {aborted: true}});
-};
 
 /** What the model-input loaders resolved for one request, by the stored part they replace. */
 export interface LoadedModelInputs {
@@ -1144,9 +1117,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
   }: {
     conversation: HarnessConversationDocument;
     taskId?: string;
-  }): Promise<{apiKey?: string; isMissing: boolean}> => {
-    if (!conversation.requiresApiKey) {
-      return {isMissing: false};
+  }): Promise<{apiKey?: string; isMissing: boolean; requiresApiKey: boolean}> => {
+    if (!(await turnRequiresApiKey({conversation, models, taskId}))) {
+      return {isMissing: false, requiresApiKey: false};
     }
     const conversationId = String(conversation._id);
     const record = taskId
@@ -1156,10 +1129,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     for (const source of context.apiKeySources ?? []) {
       const apiKey = source({conversationId, ...(requestId ? {requestId} : {})});
       if (apiKey) {
-        return {apiKey, isMissing: false};
+        return {apiKey, isMissing: false, requiresApiKey: true};
       }
     }
-    return {isMissing: true};
+    return {isMissing: true, requiresApiKey: true};
   };
 
   /** Tools the host's sources offer this conversation, resolved from the stored conversation. */
@@ -1462,7 +1435,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     value: T;
   }): Promise<T> => {
     const conversation = await models.conversation.findById(conversationId);
-    if (!conversation?.requiresApiKey) {
+    if (!conversation) {
       return value;
     }
     const {apiKey} = await turnApiKey({conversation, taskId: turnTaskId});
@@ -1997,7 +1970,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         },
         context: {
           conversationId: String(conversationId),
-          ...(conversation.requiresApiKey ? {apiKey: key.apiKey, requiresApiKey: true} : {}),
+          ...(key.requiresApiKey ? {apiKey: key.apiKey, requiresApiKey: true} : {}),
         },
         models: [conversation.agent.model, ...(conversation.agent.fallbackModels ?? [])],
         random: context.random,
@@ -2437,6 +2410,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       const pending: HarnessPendingToolCall = {
         input: waitingCall.input,
         kind: waitingKindOfCall,
+        // The conversation holds this turn's surface while the turn runs; the call keeps it.
+        ...(conversation.surface ? {surface: conversation.surface} : {}),
         toolCallId: waitingCall.toolCallId,
         toolName: waitingCall.toolName,
       };
@@ -2566,7 +2541,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const {finish, step, text} = task.state;
     const finishReason = finish?.finishReason ?? "stop";
     const conversation = await loadConversation(models, conversationId);
-    const {apiKey} = await turnApiKey({conversation, taskId: task.id});
+    const {apiKey, requiresApiKey} = await turnApiKey({conversation, taskId: task.id});
     let finalized: Record<string, unknown> | undefined;
     // Writes finalizers hand to the outcome's own commit: they land with it, or not at all when
     // an abort or a lost lease fences the turn first.
@@ -2581,7 +2556,15 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           onOutcomeCommit: (write) => {
             writes.push(write);
           },
-          ...(finish?.pending ? {pendingToolCall: finish.pending} : {}),
+          requiresApiKey,
+          ...(finish?.pending
+            ? {
+                pendingToolCall: {
+                  ...finish.pending,
+                  turnTaskId: new mongoose.Types.ObjectId(String(task.id)),
+                },
+              }
+            : {}),
           signal: rt.signal,
           text,
           turnTaskId: new mongoose.Types.ObjectId(String(task.id)),

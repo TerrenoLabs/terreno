@@ -426,6 +426,48 @@ describe("per-request API keys on the durable engine", () => {
     ]);
   });
 
+  it("runs an unkeyed queued prompt on server credentials after a keyed Send now jumps ahead of it", async () => {
+    const {lookup, release, started} = gatedLookup();
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_slow", toolName: "slowLookup"}),
+        textStep("Keyed answer."),
+        textStep("Queued answer."),
+      ],
+    });
+    const process = await openProcess({model, ownerId: "keys-send-now"});
+    const agent = await authAsUser(
+      buildApp({harness: process.harness, model, tools: {slowLookup: lookup}}),
+      "notAdmin"
+    );
+    const first = read(agent.post("/gpt/prompt").send({prompt: "plans?"}));
+    await started;
+    const historyId = String((await GptHistory.collection.findOne({}))?._id);
+    const queued = read(agent.post("/gpt/prompt").send({historyId, prompt: "and then?"}));
+    await waitFor(async () => {
+      const conversation = await registerHarnessConversation().collection.findOne({});
+      return (conversation?.queued ?? []).length === 1;
+    }, "the unkeyed prompt to queue");
+    const sendNow = read(
+      agent
+        .post("/gpt/prompt")
+        .set("x-ai-api-key", KEY_TWO)
+        .send({historyId, interrupt: true, prompt: "now"})
+    );
+    release();
+    const [, queuedFrames] = await Promise.all([first, queued, sendNow]);
+
+    expect(queuedFrames.filter((frame) => "error" in frame.data)).toEqual([]);
+    expect(queuedFrames.some((frame) => frame.data.text === "Queued answer.")).toBe(true);
+    expect(process.resolved.slice(-2)).toEqual([
+      {apiKey: KEY_TWO, requiresApiKey: true},
+      {apiKey: undefined, requiresApiKey: undefined},
+    ]);
+    // The keyed Send now keeps the chat's default for later requests.
+    const conversation = await registerHarnessConversation().collection.findOne({});
+    expect(conversation?.requiresApiKey).toBe(true);
+  });
+
   it("generates a running turn's image with that turn's key when a queued request brings another", async () => {
     const {lookup, release, started} = gatedLookup();
     const imageKeys: Array<string | undefined> = [];

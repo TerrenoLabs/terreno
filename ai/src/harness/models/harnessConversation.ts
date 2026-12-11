@@ -140,6 +140,11 @@ const harnessConversationSchema = new mongoose.Schema<
         enum: ["approval", "client"],
         type: String,
       },
+      surface: {
+        description:
+          "Chat surface of the turn that made the pending call, so its ask is rebuilt for that screen",
+        type: String,
+      },
       toolCallId: {description: "Model-assigned id of the pending tool call", type: String},
       toolName: {description: "Tool the pending call names", type: String},
       turnTaskId: {

@@ -516,6 +516,10 @@ export interface GptRouteOptions {
    */
   createConversationTools?: (scope: {
     apiKeyOf: (toolCallId: string) => Promise<string | undefined>;
+    /**
+     * The chat's history id. Empty when `GET /gpt/tools` lists the signed-in user's tools: there
+     * is no chat then, no tool runs, and `apiKeyOf` and `sessionIdOf` give undefined.
+     */
     historyId: string;
     sessionIdOf: (toolCallId: string) => Promise<string | undefined>;
     userId: string;

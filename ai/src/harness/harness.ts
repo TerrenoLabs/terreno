@@ -38,8 +38,7 @@ import {
   HARNESS_TERMINAL_STATUSES,
 } from "../types/harness";
 import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
-import {type AgentTasks, createAgentTasks, markUnansweredToolCallsAborted} from "./agentLoop";
-import {AGENT_TURN_TASK_NAME} from "./agentTaskNames";
+import {type AgentTasks, createAgentTasks} from "./agentLoop";
 import {
   type ApprovalRegistry,
   decideApprovalRecords,
@@ -78,7 +77,7 @@ import {registerHarnessOwner} from "./models/harnessOwner";
 import {registerHarnessTask} from "./models/harnessTask";
 import {
   abortTaskTree,
-  forceAbortTop,
+  forceAbortTask,
   type HarnessEngine,
   settleTaskOwner,
   sweepQueuedConversations,
@@ -661,19 +660,7 @@ export class Harness {
     if (typeof options?.reason !== "string" || !options.reason.trim()) {
       throw harnessError({detail: "forceAbort requires a reason", kind: "invalidRequest"});
     }
-    return forceAbortTop({
-      beforeCommit: async (task) => {
-        const conversationId = (task.input as {conversationId?: unknown} | undefined)
-          ?.conversationId;
-        if (task.name !== AGENT_TURN_TASK_NAME || typeof conversationId !== "string") {
-          return;
-        }
-        await markUnansweredToolCallsAborted({
-          conversationId,
-          models: this.models,
-          turnTaskId: String(task._id),
-        });
-      },
+    return forceAbortTask({
       engine: this.engine,
       reason: options.reason,
       taskId,

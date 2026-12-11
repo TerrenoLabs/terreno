@@ -521,6 +521,11 @@ export interface HarnessTestHooks {
    * acquisition fails, as if the process had frozen. Simulates a crash in tests.
    */
   isHeartbeatSuspended?: () => boolean;
+  /**
+   * How long recovery waits on the abort of a turn a Send now recorded before it ends the turn
+   * without it (default 10 seconds).
+   */
+  queuedStopWait?: Duration;
   /** Replaces `Math.random` for retry jitter so backoff delays are deterministic. */
   random?: () => number;
 }
@@ -1110,6 +1115,11 @@ export interface HarnessPendingToolCall {
   input?: unknown;
   /** `client`: the tool has no `execute`. `approval`: the tool runs once approved. */
   kind: "approval" | "client";
+  /**
+   * The chat surface of the turn that made the call (the conversation's `surface` while that turn
+   * ran), so the ask is rebuilt for the screen it was made for after later turns change it.
+   */
+  surface?: string;
   toolCallId: string;
   toolName: string;
   /** The turn that made the call. */
@@ -1254,6 +1264,11 @@ export interface HarnessTurnFinalizeContext {
   onOutcomeCommit: (write: HarnessTurnOutcomeWrite) => void;
   /** The call the turn ends waiting on, when `finishReason` is `client-tool`. */
   pendingToolCall?: HarnessPendingToolCall;
+  /**
+   * Whether this turn runs on the caller's key, as its submission's requirement was when it was
+   * accepted; the conversation's `requiresApiKey` is the default for later requests.
+   */
+  requiresApiKey?: boolean;
   /** Aborts when the turn is aborted while finalizing. */
   signal: AbortSignal;
   /** Text of the last assistant message. */

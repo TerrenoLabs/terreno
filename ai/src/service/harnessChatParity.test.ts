@@ -11,7 +11,7 @@ import {
   spyOn,
 } from "bun:test";
 import {logger, SyncApp, TerrenoApp, z} from "@terreno/api";
-import {APICallError, jsonSchema, type LanguageModel, tool} from "ai";
+import {APICallError, jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
 
@@ -54,6 +54,7 @@ import type {GptRouteOptions} from "../types";
 import {AIService} from "./aiService";
 import {DEMO_RESPONSE} from "./chatTurn";
 import {projectGptHistory} from "./gptProjection";
+import {toHarnessTools} from "./harnessChatTools";
 import {TERRENO_UI_BLOCKS_SYSTEM_PROMPT} from "./prompts";
 
 setDefaultTimeout(30_000);
@@ -1323,6 +1324,74 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
     });
   });
 
+  describe("GET /gpt/tools", () => {
+    const ownedTool = (userId: string): Tool =>
+      tool({
+        description: `Todos of ${userId}`,
+        execute: async () => ({ok: true}),
+        inputSchema: z.object({}),
+      } as never);
+
+    it("lists each engine's per-user tools for the signed-in user only", async () => {
+      const seen: string[] = [];
+      const options: Partial<GptRouteOptions> = {
+        createConversationTools: ({apiKeyOf, userId}) => {
+          seen.push(userId);
+          // Discovery hands no key: nothing a listing builds can reach a turn's key.
+          void apiKeyOf;
+          return toHarnessTools({[`todos_${userId}`]: ownedTool(userId)});
+        },
+        createRequestTools: (req) => {
+          const userId = String((req.user as {_id: unknown})._id);
+          return {[`todos_${userId}`]: ownedTool(userId)};
+        },
+      };
+      const {harness, legacy} = await engines({options, steps: () => [textStep("unused")]});
+      const admin = await engines({options, role: "admin", steps: () => [textStep("unused")]});
+
+      const fromLegacy = await legacy.agent.get("/gpt/tools");
+      const fromHarness = await harness.agent.get("/gpt/tools");
+      const fromAdmin = await admin.harness.agent.get("/gpt/tools");
+
+      expect(fromLegacy.status).toBe(200);
+      expect(fromHarness.status).toBe(200);
+      expect(fromLegacy.body.data).toEqual([
+        {description: `Todos of ${ownerId}`, name: `todos_${ownerId}`, source: "builtin"},
+      ]);
+      expect(fromHarness.body.data).toEqual(fromLegacy.body.data);
+      const adminId = String(seen.find((userId) => userId !== ownerId));
+      expect(adminId).not.toBe("undefined");
+      expect(seen).toEqual([ownerId, adminId]);
+      expect(fromAdmin.body.data.map((listed: {name: string}) => listed.name)).toEqual([
+        `todos_${adminId}`,
+      ]);
+    });
+
+    it("keeps listing the other tools when the conversation tool factory throws", async () => {
+      const {harness} = await engines({
+        options: {
+          createConversationTools: () => {
+            throw new Error("factory down PHI-TOOLS-1180");
+          },
+          tools: {echo: ownedTool("route")},
+        },
+        steps: () => [textStep("unused")],
+      });
+      const warn = spyOn(logger, "warn");
+      try {
+        const res = await harness.agent.get("/gpt/tools");
+
+        expect(res.status).toBe(200);
+        expect(res.body.data).toEqual([
+          {description: "Todos of route", name: "echo", source: "builtin"},
+        ]);
+        expect(JSON.stringify(warn.mock.calls)).not.toContain("PHI-TOOLS-1180");
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
   describe("compact surface", () => {
     it("offers the same tools and system prompt as the legacy engine", async () => {
       const {harness, legacy} = await engines({
@@ -1344,6 +1413,52 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       expect(JSON.stringify(modelCall(harness.model, 0).tools)).toEqual(
         JSON.stringify(modelCall(legacy.model, 0).tools)
       );
+    });
+
+    it("builds a host approval for the asking turn's surface, and keeps that surface on the pending call", async () => {
+      const transfer = tool({
+        description: "Transfer money",
+        execute: async () => ({sent: true}),
+        inputSchema: z.object({amount: z.number()}),
+        needsApproval: true,
+      } as never);
+      const {harness, legacy} = await engines({
+        options: {
+          asks: {
+            approvals: {
+              transfer: (input: unknown) => ({
+                confirmLabel: "Send",
+                denyLabel: "Keep",
+                prompt: `Send ${(input as {amount: number}).amount} dollars?`,
+              }),
+            },
+            kinds: ["confirm"],
+          },
+          tools: {transfer},
+        },
+        steps: () => [
+          toolCallStep({input: {amount: 500}, toolCallId: "call_transfer", toolName: "transfer"}),
+          textStep("Done."),
+        ],
+      });
+      const body = {prompt: "Send 500", surface: "compact"};
+
+      const fromLegacy = await post(legacy.agent, body);
+      const fromHarness = await post(harness.agent, body);
+
+      const {turnTaskId: _turn, ...harnessAsk} = frameWith(fromHarness, "ask").ask as Record<
+        string,
+        unknown
+      >;
+      expect(harnessAsk.input).toEqual(
+        (frameWith(fromLegacy, "ask").ask as {input: unknown}).input
+      );
+      expect(harnessAsk.input).toMatchObject({prompt: "Send 500 dollars?"});
+      const conversation = await ConversationModel.findOne({}).lean();
+      expect(conversation?.pendingToolCall).toMatchObject({
+        surface: "compact",
+        toolCallId: "call_transfer",
+      });
     });
 
     it("rejects an unknown surface with the legacy status", async () => {

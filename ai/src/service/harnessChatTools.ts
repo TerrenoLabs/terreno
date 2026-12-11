@@ -16,7 +16,7 @@ import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
-import {submittedRequestIdOf} from "../harness/turnRequests";
+import {submittedRequestIdOf, turnRequiresApiKey} from "../harness/turnRequests";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import type {GptRouteOptions} from "../types";
 import {
@@ -461,7 +461,15 @@ const generateImageHarnessTool = async ({
     .findById(scope.conversationId)
     .select({requiresApiKey: 1})
     .lean();
-  const requiresApiKey = Boolean(conversation?.requiresApiKey);
+  // The key requirement is the turn's own, taken when its request was accepted; without a turn,
+  // the chat's default.
+  const requirementOf = (turnTaskId: string | undefined): Promise<boolean> =>
+    turnRequiresApiKey({
+      conversation: conversation ?? {},
+      models: {task: registerHarnessTask()},
+      taskId: turnTaskId,
+    });
+  const requiresApiKey = await requirementOf(scope.turnTaskId);
   // A turn offers the tool only when its own request brought a key, and builds it with that key,
   // so a key a later request brings (queued behind the turn) never changes this turn's tools.
   // Without a turn, the tool is offered when this process holds the chat's key at all. Each call
@@ -524,7 +532,7 @@ const generateImageHarnessTool = async ({
       credentials,
       turnTaskId,
     });
-    if (requiresApiKey && !apiKey) {
+    if ((await requirementOf(turnTaskId ? String(turnTaskId) : undefined)) && !apiKey) {
       return {error: HARNESS_API_KEY_MISSING_ERROR};
     }
     let stored: StoredGeneratedImage | undefined;
@@ -767,6 +775,37 @@ const unsupportedConversationToolReason = (tool: AnyHarnessToolDefinition): stri
     return "has no execute, so its call could not be answered through /gpt";
   }
   return undefined;
+};
+
+/**
+ * The `createConversationTools` tools `GET /gpt/tools` lists for the signed-in user, as a durable
+ * chat of theirs would offer them. Discovery only describes the tools: it names the caller as the
+ * owner (never an id from the request), has no chat (`historyId` is empty), and hands no key or
+ * session, so nothing it builds can run with another user's data or a turn's key. A factory that
+ * fails lists none, logged by ref.
+ */
+export const listConversationTools = async ({
+  options,
+  userId,
+}: {
+  options: GptRouteOptions;
+  userId: string;
+}): Promise<AnyHarnessToolDefinition[]> => {
+  if (!options.createConversationTools) {
+    return [];
+  }
+  try {
+    const tools = await options.createConversationTools({
+      apiKeyOf: async () => undefined,
+      historyId: "",
+      sessionIdOf: async () => undefined,
+      userId,
+    });
+    return tools.filter((tool) => !unsupportedConversationToolReason(tool));
+  } catch (error: unknown) {
+    logFailureRef({error, level: "warn", message: "Conversation tool discovery failed"});
+    return [];
+  }
 };
 
 /**

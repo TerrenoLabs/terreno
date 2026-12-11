@@ -29,7 +29,7 @@ import {streamHarnessResume} from "../service/gptResume";
 import {CHAT_VIEW_HEADER} from "../service/gptViewState";
 import {registerChatTurnFinalizer, runHarnessChatTurn} from "../service/harnessChat";
 import {claimLegacyRequest, conversationBelongsTo} from "../service/harnessChatRequests";
-import {registerHarnessChatTools} from "../service/harnessChatTools";
+import {listConversationTools, registerHarnessChatTools} from "../service/harnessChatTools";
 import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {redactCredential} from "../service/keyedModel";
 import {durableEngineError, onLegacyEngine} from "../service/legacyEngine";
@@ -694,8 +694,17 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         }
       }
 
-      // Per-request tools
-      if (createRequestTools) {
+      // Per-user tools: a durable chat offers its conversation tools (and ignores
+      // createRequestTools), so the list does too, built for the signed-in user only.
+      if (options.harness) {
+        const ownerId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+        const conversationTools = ownerId
+          ? await listConversationTools({options, userId: String(ownerId)})
+          : [];
+        for (const t of conversationTools) {
+          tools.push({description: t.description ?? "", name: t.name, source: "builtin"});
+        }
+      } else if (createRequestTools) {
         const requestTools = createRequestTools(req);
         for (const [name, t] of Object.entries(requestTools)) {
           tools.push({

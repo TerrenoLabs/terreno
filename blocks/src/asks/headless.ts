@@ -118,6 +118,13 @@ export const pendingAskSummarySchema = z
     kind: z.enum(ASK_KINDS),
     simple: simpleCardSchema,
     toolCallId: z.string().min(1),
+    turnTaskId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "The turn that asked, on the durable engine. Send it back with the answer, so the answer cannot reach a later ask that reuses toolCallId."
+      ),
   })
   .strict()
   .describe(

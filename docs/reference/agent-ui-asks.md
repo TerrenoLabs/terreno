@@ -786,7 +786,7 @@ turned asks on gets no new endpoints: `AiApp` registers them when its `asks` opt
 | Endpoint | Permission | Returns in `data` |
 | --- | --- | --- |
 | `GET /gpt/histories/pendingAsks` | `IsAuthenticated` | The caller's pending asks, newest first: `[{historyId, title?, toolCallId, turnTaskId?, kind, simple, created}]`. `created` is an ISO 8601 UTC timestamp. `turnTaskId` names the turn that asked, on the durable engine. Deleted conversations are left out. |
-| `POST /gpt/histories/:id/turn` | `IsOwner`. An admin who does not own the history gets 403, because a turn speaks as the conversation's owner. | `{historyId, text, title?, pendingAsk?: {toolCallId, kind, simple}, error?}`, once the turn finishes |
+| `POST /gpt/histories/:id/turn` | `IsOwner`. An admin who does not own the history gets 403, because a turn speaks as the conversation's owner. | `{historyId, text, title?, pendingAsk?: {toolCallId, kind, simple, turnTaskId?}, error?}`, once the turn finishes. On the durable engine `turnTaskId` names the turn that asked, also for an ask a failed answer put back; send it with the answer |
 
 An [approval ask](#approval-asks) appears here as a plain `confirm` with its simple card; these
 summaries leave out `origin` and `toolName`, so the published JSON Schemas are unchanged.

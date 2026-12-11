@@ -541,6 +541,68 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       expect(settled.find((row) => row.toolCallId === "call_plan")?.ask?.status).toBe("answered");
     });
 
+    it("names the asking turn on a restored ask's frame, and an answer naming that turn runs", async () => {
+      const {model, state} = flakyModel([toolCallStep(PLAN_ASK_CALL), textStep("Done.")]);
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+      const paused = await post(agent, {prompt: "Set up my workspace"});
+      const historyId = frameWith(paused, "started").historyId as string;
+      const askingTurn = frameWith(paused, "started").streamId as string;
+      const answer = {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId};
+
+      state.isDown = true;
+      const failed = await post(agent, answer);
+      state.isDown = false;
+
+      expect(frameWith(failed, "started").streamId).not.toBe(askingTurn);
+      expect(frameWith(failed, "ask").ask).toMatchObject({
+        toolCallId: "call_plan",
+        turnTaskId: askingTurn,
+      });
+      expect(frameWith(failed, "done").pendingAsk).toEqual({
+        toolCallId: "call_plan",
+        turnTaskId: askingTurn,
+      });
+      const fromCard = await post(agent, {
+        askResponse: {toolCallId: "call_plan", turnTaskId: askingTurn, ...TEAM_ANSWER},
+        historyId,
+      });
+      expect(fromCard.status).toBe(200);
+      expect(kinds(fromCard)).not.toContain("error");
+    });
+
+    it("names the asking turn on a headless turn's pending ask, also after a failed answer", async () => {
+      const {model, state} = flakyModel([toolCallStep(PLAN_ASK_CALL), textStep("Done.")]);
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+      const paused = await post(agent, {prompt: "Set up my workspace"});
+      const historyId = frameWith(paused, "started").historyId as string;
+      const askingTurn = frameWith(paused, "started").streamId as string;
+
+      state.isDown = true;
+      const failed = await agent
+        .post(`/gpt/histories/${historyId}/turn`)
+        .send({askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}});
+      state.isDown = false;
+
+      expect(failed.status).toBe(200);
+      expect(failed.body.data.error).toBeString();
+      expect(failed.body.data.pendingAsk).toMatchObject({
+        toolCallId: "call_plan",
+        turnTaskId: askingTurn,
+      });
+      expect(await pendingAskOfHistory(historyId)).toMatchObject({turnTaskId: askingTurn});
+      const pressed = await agent.post(`/gpt/histories/${historyId}/turn`).send({
+        askResponse: {
+          toolCallId: "call_plan",
+          turnTaskId: failed.body.data.pendingAsk.turnTaskId,
+          ...TEAM_ANSWER,
+        },
+      });
+      expect(pressed.status).toBe(200);
+      expect(pressed.body.data).toMatchObject({historyId, text: "Done."});
+    });
+
     it("replays a failed turn with the ask it put back, after a later turn asks something else", async () => {
       const {model, state} = flakyModel([
         toolCallStep(PLAN_ASK_CALL),

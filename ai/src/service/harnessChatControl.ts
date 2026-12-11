@@ -1,6 +1,7 @@
-import {APIError, isAPIError, logger} from "@terreno/api";
+import {APIError, isAPIError} from "@terreno/api";
 import {Duration} from "luxon";
 import mongoose from "mongoose";
+import {type BoundedAbortOutcome, boundedAbort} from "../harness/boundedAbort";
 import {HARNESS_ERRORS} from "../harness/errors";
 import {liveTextOfTurn} from "../harness/events";
 import type {HarnessConversationHandle} from "../harness/harness";
@@ -22,7 +23,6 @@ import {
 import {conversationUiBlocksOf, isHeldReplyText, publicReplyText} from "./blockDrafts";
 import type {ChatTurnEvent} from "./chatTurn";
 import {askIdOf, clearPendingAsk, loadPendingCall} from "./harnessChatAsks";
-import {logFailureRef} from "./safeLog";
 import {INTERRUPTED_TOOL_RESULT} from "./turnInterrupts";
 
 type Harness = NonNullable<GptRouteOptions["harness"]>;
@@ -374,14 +374,14 @@ export const finalizeInterruptedTurn = async ({
 };
 
 /** How an abort of one task went: it stopped, it had already ended, or it outlasted the wait. */
-type AbortOutcome = "ended" | "stopped" | "timeout";
+type AbortOutcome = BoundedAbortOutcome;
 
 /**
  * Aborts one task, tolerating one that ended on its own. When the abort does not return within
  * `waitMs` (a task whose runner does not stop, or whose abort handler does not return), it reports
  * `timeout` and goes on; the abort keeps running and a later failure of it is only logged.
  */
-const abortTask = async ({
+const abortTask = ({
   harness,
   reason,
   taskId,
@@ -393,41 +393,8 @@ const abortTask = async ({
   taskId: string;
   userId?: mongoose.Types.ObjectId;
   waitMs: Duration;
-}): Promise<AbortOutcome> => {
-  const aborting = harness
-    .abort(taskId, {reason, userId})
-    .then((): AbortOutcome => "stopped")
-    .catch((error: unknown): AbortOutcome => {
-      const code = isAPIError(error) ? error.code : undefined;
-      if (
-        code === HARNESS_ERRORS.taskTerminal.code ||
-        code === HARNESS_ERRORS.commitConflict.code
-      ) {
-        return "ended";
-      }
-      throw error;
-    });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), waitMs.toMillis());
-  });
-  let settled: AbortOutcome | "timeout";
-  try {
-    settled = await Promise.race([aborting, timeout]);
-  } finally {
-    // An abort that fails at once must not leave its timer holding the process for the wait.
-    clearTimeout(timer);
-  }
-  if (settled !== "timeout") {
-    return settled;
-  }
-  logger.warn(`Task ${taskId} did not stop within ${waitMs.toMillis()}ms of the abort`);
-  aborting.catch((error: unknown) => {
-    // The late failure's text can carry database or host content, so it is logged by ref.
-    logFailureRef({error, level: "warn", message: `Abort of task ${taskId} failed`});
-  });
-  return "timeout";
-};
+}): Promise<AbortOutcome> =>
+  boundedAbort({abort: () => harness.abort(taskId, {reason, userId}), taskId, wait: waitMs});
 
 export interface InterruptResult {
   /** Background tasks of the conversation that were aborted. */

@@ -12,7 +12,7 @@ import {APIError, logger, SyncApp, TerrenoApp} from "@terreno/api";
 import {expectAPIError} from "@terreno/test";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
-import {DateTime} from "luxon";
+import {DateTime, Duration} from "luxon";
 import mongoose from "mongoose";
 import supertest from "supertest";
 
@@ -56,7 +56,7 @@ import {
   terrenoUserModel,
 } from "../tests/helpers";
 import type {GptRouteOptions} from "../types";
-import {HARNESS_EVENT_TYPES} from "../types/harness";
+import {HARNESS_EVENT_TYPES, type HarnessTestHooks} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
 import {CHAT_VIEW_HEADER} from "./gptViewState";
@@ -291,7 +291,8 @@ const releases: Array<{resolve: () => void}> = [];
 const openHarness = async (
   model: ScriptedModel,
   streaming?: {deltaFlushChars: number; deltaFlushInterval: {minutes: number}},
-  lease?: {heartbeatInterval: {milliseconds: number}; leaseDuration: {milliseconds: number}}
+  lease?: {heartbeatInterval: {milliseconds: number}; leaseDuration: {milliseconds: number}},
+  testHooks?: HarnessTestHooks
 ): Promise<Harness> => {
   const harness = await Harness.open({
     commitWriters: [projectGptHistory],
@@ -299,6 +300,7 @@ const openHarness = async (
     registry: [CHAT_AGENT, BACKGROUND_TASK],
     runner: new InProcessRunner({pollInterval: {milliseconds: 20}, ...lease}),
     ...(streaming ? {streaming} : {}),
+    ...(testHooks ? {testHooks} : {}),
   } as unknown as Parameters<typeof Harness.open>[0]);
   openHarnesses.push(harness);
   await harness.start();
@@ -473,13 +475,14 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     options: SteerOptions & {
       interruptWaitMs?: number;
       streaming?: Parameters<typeof openHarness>[1];
+      testHooks?: HarnessTestHooks;
       tools?: Record<string, Tool>;
     } = {}
   ) => {
-    const {interruptWaitMs, streaming, tools, ...steer} = options;
+    const {interruptWaitMs, streaming, testHooks, tools, ...steer} = options;
     const steerModel = createSteerModel(steer);
     releases.push(steerModel.release);
-    const harness = await openHarness(steerModel.model, streaming);
+    const harness = await openHarness(steerModel.model, streaming, undefined, testHooks);
     const app = buildApp({harness, interruptWaitMs, model: steerModel.model, tools});
     const agent = await authAsUser(app, "notAdmin");
     return {agent, app, harness, ...steerModel};
@@ -1180,6 +1183,66 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       }
     );
 
+    endsInterrupted((await first).frames, historyId);
+    expect((await TaskModel.findById(turnA).lean())?.status).toBe("aborted");
+    expect(
+      await waitUntil(async () => {
+        const rows = await assistantRows(historyId);
+        return rows.at(-1)?.status === "complete" ? rows : false;
+      }, "the Send now prompt's reply")
+    ).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: B_REPLY},
+    ]);
+  });
+
+  it("ends a recovered Send now's stop within its wait when an abort handler never returns, and recovery goes on (R15)", async () => {
+    const {agent, arrived, harness} = await setup({
+      testHooks: {queuedStopWait: Duration.fromMillis(200)},
+    });
+    // A host abort handler that never returns on its own; afterEach releases it.
+    const handlerGate = deferred();
+    releases.push(handlerGate);
+    harness.addTurnAbortHandler(async () => {
+      await handlerGate.promise;
+    });
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const {conversationId, turnA} = await queueSendNowThenDie({
+      harness,
+      historyId,
+      requestId: "req-stuck-handler",
+    });
+    // Unrelated work the same sweep starts: a queued prompt stranded on an idle conversation.
+    const other = await harness.createConversation({
+      agent: CHAT_AGENT,
+      userId: (await GptHistory.findById(historyId).lean())?.userId,
+    });
+    await ConversationModel.updateOne(
+      {_id: other.document._id},
+      {
+        $push: {
+          queued: {
+            content: "unrelated",
+            requestId: "req-unrelated",
+            submittedAt: DateTime.now().toJSDate(),
+            whenBusy: "queue",
+          },
+        },
+      }
+    );
+
+    await ConversationModel.updateOne(
+      {_id: conversationId, "queued.requestId": "req-stuck-handler"},
+      {$set: {"queued.$.submittedAt": DateTime.now().minus({minutes: 1}).toJSDate()}}
+    );
+
+    expect(
+      await waitUntil(
+        async () =>
+          (await ConversationModel.findById(other.document._id).lean())?.queued.length === 0,
+        "the unrelated queued prompt to start"
+      )
+    ).toBe(true);
     endsInterrupted((await first).frames, historyId);
     expect((await TaskModel.findById(turnA).lean())?.status).toBe("aborted");
     expect(

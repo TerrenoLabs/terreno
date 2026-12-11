@@ -25,6 +25,8 @@ export type HarnessAsk = Ask & {
   simple: SimpleCard;
   toolCallId: string;
   toolName?: string;
+  /** The turn that asked, when the pending call records it. */
+  turnTaskId?: string;
 };
 
 /**
@@ -40,6 +42,8 @@ export const askOfPendingCall = ({
 }): HarnessAsk | undefined => {
   const {toolName} = pending;
   const toolCallId = askIdOf(pending);
+  // The ask belongs to the turn that made the call, never to a later turn that restores it.
+  const asker = pending.turnTaskId ? {turnTaskId: String(pending.turnTaskId)} : {};
   try {
     if (pending.kind === "approval") {
       const ask: Ask = {
@@ -47,7 +51,8 @@ export const askOfPendingCall = ({
           asks: options.asks,
           description: options.tools?.[toolName]?.description,
           input: pending.input,
-          surface: "full",
+          // Built for the screen of the turn that asked, as the legacy engine does.
+          surface: pending.surface === "compact" ? "compact" : "full",
           toolName,
         }),
         kind: "confirm",
@@ -58,6 +63,7 @@ export const askOfPendingCall = ({
         simple: toSimpleCard({...ask, toolCallId}),
         toolCallId,
         toolName,
+        ...asker,
       };
     }
     const kind = askKindFromToolName(toolName);
@@ -65,7 +71,7 @@ export const askOfPendingCall = ({
       return undefined;
     }
     const ask = parseAsk({input: pending.input, kind});
-    return {...ask, simple: toSimpleCard({...ask, toolCallId}), toolCallId};
+    return {...ask, simple: toSimpleCard({...ask, toolCallId}), toolCallId, ...asker};
   } catch {
     return undefined;
   }

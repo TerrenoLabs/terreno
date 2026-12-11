@@ -2,8 +2,9 @@ import {describe, expect, it} from "bun:test";
 import mongoose from "mongoose";
 
 import type {HarnessFilePart} from "../types/harness";
-import {markUnansweredToolCallsAborted, NO_LOADED_INPUTS, userMessageOf} from "./agentLoop";
+import {NO_LOADED_INPUTS, userMessageOf} from "./agentLoop";
 import {registerHarnessMessage} from "./models/harnessMessage";
+import {markUnansweredToolCallsAborted} from "./turnAbort";
 
 const PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo=";
 

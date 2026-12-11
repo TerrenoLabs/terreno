@@ -853,13 +853,16 @@ const followUpAiService = ({
   apiKey,
   conversation,
   options,
+  requiresApiKey,
 }: {
   apiKey: string | undefined;
   conversation: HarnessConversationDocument;
   options: GptRouteOptions;
+  /** The turn's own key requirement; the conversation's flag when the harness gives none. */
+  requiresApiKey: boolean | undefined;
 }): AIService | undefined => {
   const modelId = conversation.agent?.model?.modelId;
-  if (conversation.requiresApiKey) {
+  if (requiresApiKey ?? conversation.requiresApiKey) {
     return apiKey && options.createModelFn
       ? new AIService({
           model: createKeyedModel({apiKey, createModelFn: options.createModelFn, modelId}),
@@ -904,7 +907,15 @@ const optionalFollowUp = async <T>({
  */
 export const createChatTurnFinalizer =
   ({options}: {options: GptRouteOptions}): HarnessTurnFinalizer =>
-  async ({apiKey, conversation, finishReason, onOutcomeCommit, pendingToolCall, turnTaskId}) => {
+  async ({
+    apiKey,
+    conversation,
+    finishReason,
+    onOutcomeCommit,
+    pendingToolCall,
+    requiresApiKey,
+    turnTaskId,
+  }) => {
     if (conversation.agent?.name !== GPT_CHAT_AGENT_NAME) {
       return undefined;
     }
@@ -931,7 +942,7 @@ export const createChatTurnFinalizer =
       context,
       fallback: () => undefined,
       label: "model factory",
-      run: () => followUpAiService({apiKey, conversation, options}),
+      run: () => followUpAiService({apiKey, conversation, options, requiresApiKey}),
     });
     const finalized = await optionalFollowUp({
       context,
@@ -1360,7 +1371,14 @@ const streamTurn = async ({
           {
             done: true,
             historyId: historyIdText,
-            ...(pendingAsk ? {pendingAsk: {toolCallId: pendingAsk.toolCallId}} : {}),
+            ...(pendingAsk
+              ? {
+                  pendingAsk: {
+                    toolCallId: pendingAsk.toolCallId,
+                    ...(pendingAsk.turnTaskId ? {turnTaskId: pendingAsk.turnTaskId} : {}),
+                  },
+                }
+              : {}),
             ...(title ? {title} : {}),
           },
           {id: event.seq}
@@ -1825,15 +1843,23 @@ export const finishedTurnFrames = async ({
   // A failed turn that put its answered ask back waits on that ask again. Which ask that is comes
   // from the turn itself, not the chat's current one, so a replay after a later turn asks
   // something else (or after the ask is answered) ends as the turn's own stream ended.
-  const pendingAsk =
+  // The ask names the turn that asked: this turn for its own ask, and for an ask a failed answer
+  // put back, the turn that first asked it (unknown for a migrated call, so then none), never the
+  // failed answering turn, whose id the answer check would refuse.
+  const isRestored = !chat?.ask && payload.status === "failed";
+  const found =
     chat?.ask ??
-    (payload.status === "failed"
+    (isRestored
       ? await restoredAskOf({conversationId, options, turnTaskId})
       : payload.outcome?.result?.finishReason === "client-tool"
         ? await pendingAskOf({conversationId, options})
         : undefined);
+  const askingTurn = found?.turnTaskId ?? (isRestored ? undefined : turnTaskId);
+  const pendingAsk = found
+    ? {...found, ...(askingTurn ? {turnTaskId: askingTurn} : {})}
+    : undefined;
   if (pendingAsk) {
-    frames.push({ask: {...pendingAsk, turnTaskId}, historyId: String(historyId)});
+    frames.push({ask: pendingAsk, historyId: String(historyId)});
   }
   if (chat?.blocks) {
     frames.push({blocks: chat.blocks});

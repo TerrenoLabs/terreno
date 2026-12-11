@@ -148,6 +148,20 @@ const settingsSet = (
 });
 
 /**
+ * Whether a submission runs on the caller's key, decided when it is accepted: its own key, or the
+ * chat's default (the conversation's `requiresApiKey`, set once any keyed turn starts). A queued
+ * entry keeps what it was accepted with, so a keyed request that starts ahead of it (a Send now)
+ * never moves it onto a key it was not sent with.
+ */
+const acceptedKeyRequirement = ({
+  conversation,
+  settings,
+}: {
+  conversation: Pick<HarnessConversationDocument, "requiresApiKey">;
+  settings?: HarnessTurnSettings;
+}): boolean => settings?.requiresApiKey === true || conversation.requiresApiKey === true;
+
+/**
  * Start a turn for one user message: create the turn task, claim the idle conversation,
  * and insert the message, in one transaction. A direct start is fenced on an empty queue
  * (queued submissions run first); a queued start on its entry being first in line, which
@@ -191,7 +205,15 @@ const startTurnRecords = async ({
 }): Promise<HarnessTaskDocument> => {
   const {models, turn} = context;
   const conversationId = conversation._id;
-  const input: AgentTurnInput = {conversationId: String(conversationId)};
+  const input: AgentTurnInput = {
+    conversationId: String(conversationId),
+    // A queued entry carries the requirement it was accepted with; an entry from before that
+    // field, or a submission that starts now, is accepted now.
+    requiresApiKey:
+      isQueued && typeof settings?.requiresApiKey === "boolean"
+        ? settings.requiresApiKey
+        : acceptedKeyRequirement({conversation, settings}),
+  };
   // A prompt that starts while the conversation waits on a client-side call (queued while the
   // turn ran, or submitted once it paused) settles that call first, so the model never sees a
   // user message between a call and its result. A hydrated document reads an unset nested path
@@ -353,6 +375,7 @@ const startAnswerRecords = async ({
             ...(pending.askId ? {askId: pending.askId} : {}),
             input: pending.input,
             kind: pending.kind,
+            ...(pending.surface ? {surface: pending.surface} : {}),
             toolCallId: pending.toolCallId,
             toolName: pending.toolName,
             ...(pending.turnTaskId ? {turnTaskId: pending.turnTaskId} : {}),
@@ -360,6 +383,7 @@ const startAnswerRecords = async ({
         }
       : {}),
     conversationId: String(conversationId),
+    requiresApiKey: acceptedKeyRequirement({conversation, settings}),
     ...(isApproved
       ? {
           resume: {
@@ -1024,12 +1048,22 @@ export class HarnessConversationHandle {
       if ((await models.message.countDocuments({conversationId, requestId}, {session})) > 0) {
         return;
       }
+      // Read in the transaction that queues the entry, so the requirement is the chat's as the
+      // entry is accepted: a keyed turn that starts meanwhile conflicts with this write.
+      const accepting = await models.conversation
+        .findById(conversationId)
+        .select({requiresApiKey: 1})
+        .session(session)
+        .lean();
       const entry = {
         ...(attachments?.length ? {attachments} : {}),
         content,
         ...(prompts?.length ? {prompts} : {}),
         requestId,
-        ...(settings ? {settings} : {}),
+        settings: {
+          ...settings,
+          requiresApiKey: acceptedKeyRequirement({conversation: accepting ?? {}, settings}),
+        },
         submittedAt: DateTime.now().toJSDate(),
         ...(trace ? {trace} : {}),
         whenBusy,

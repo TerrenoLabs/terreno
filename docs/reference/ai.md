@@ -590,11 +590,13 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   browser shows it as Stopped). The stopped stream ends `{interrupted: true}`,
   `{done}`. A turn whose abort does not return within `interruptWaitMs` (default 10 s), because
   its runner has not stopped yet or an abort handler is still running, is ended at that deadline:
-  the reply it streamed so far is saved as its `interrupted` row, the turn task is committed
-  `aborted` (`harness.forceAbort`), and the conversation is freed, so the new prompt starts at
-  once instead of queueing behind the old turn. When the abort's own handler later reads more of
-  the stopped reply, it updates that same row and conversation message; the reply is never
-  recorded twice. The new turn's model request contains the text saved at the deadline. "So far"
+  the stop saves the reply it streamed so far as its `interrupted` row (with no time limit; when
+  that save fails, the stop fails and the old turn keeps running), then the turn task is
+  committed `aborted` (`harness.forceAbort`) and the conversation is freed, so the new prompt
+  starts at once instead of queueing behind the old turn. When the abort's own handler later
+  reads more of the stopped reply, it updates that same row and conversation message; the reply
+  is never recorded twice, and once a later turn has written, a late write only grows that row
+  and never appends one after the later turn's rows. The new turn's model request contains the text saved at the deadline. "So far"
   is the text in the event log plus, when the turn runs in the process that took the stop, the
   text that process streamed and has not written yet (a stalled or slow delta write). When the
   turn runs in another process and none of its text was written by the deadline, no

@@ -392,7 +392,9 @@ const FORCED_HANDLER_WAIT = Duration.fromObject({seconds: 2});
  * Runs the host's turn abort handlers (the chat's, which records the stopped reply) for a turn
  * whose own abort cannot run them because a descendant's handler holds it. They run together and
  * at most `wait`: one that does not return, or fails, is logged and left behind, so it cannot
- * hold up the stop either.
+ * hold up the stop either. The HTTP stop records the chat's reply itself before it forces, so
+ * there this is a second writer; for recovery it is the only one. A handler left behind that
+ * writes after the next turn did cannot append (the chat's finalizer only grows its row then).
  */
 const runTurnAbortHandlers = async ({
   conversationId,

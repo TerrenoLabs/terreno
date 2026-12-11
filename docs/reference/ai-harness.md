@@ -1093,7 +1093,10 @@ still running. The task commits `aborted` at once with an `abort` span whose `ou
 starts. For an agent turn, tool calls with no result are marked aborted first, as the turn's
 abort handler does, and the host's turn abort handlers (`addTurnAbortHandler`) run together for
 at most 2 seconds, so the chat records the stopped reply before the conversation frees; one that
-fails or does not return is logged and left behind. A descendant's abort handler is not run. A
+fails or does not return is logged and left behind. The `/gpt` stop records the reply itself,
+with no time limit, before it calls `forceAbort`, so there the handler is a second writer. A
+handler left behind that writes after the next turn did only grows the reply row it recorded
+earlier; it never appends a row after that turn's. A descendant's abort handler is not run. A
 `/gpt` abort with `scope: "all"` force-ends a background task the same way when its abort
 outlasts the wait, so every task it reports is terminal. The abort still in flight then finds the task
 terminal: a handler that had not started does not run, and one that is running finishes but its

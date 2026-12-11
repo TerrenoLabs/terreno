@@ -1950,6 +1950,224 @@ describe("harnessChatControl helpers", () => {
     ]);
   });
 
+  /** A chat whose turn A streamed `PARTIAL` (and maybe called a tool) and is still running. */
+  const stoppedTurnFixture = async ({toolCall = false}: {toolCall?: boolean} = {}) => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const turnTaskId = String(new mongoose.Types.ObjectId());
+    await ConversationModel.collection.insertOne({
+      _id: conversationId,
+      activeTurnTaskId: new mongoose.Types.ObjectId(turnTaskId),
+      seq: toolCall ? 2 : 1,
+      status: "busy",
+    });
+    await TaskModel.collection.insertOne({
+      _id: new mongoose.Types.ObjectId(turnTaskId),
+      name: "agent.turn",
+      status: "running",
+    });
+    const history = await GptHistory.create({
+      prompts: [{text: FIRST_PROMPT, type: "user"}],
+      userId: new mongoose.Types.ObjectId(),
+    });
+    await MessageModel.create({
+      conversationId,
+      parts: [{text: FIRST_PROMPT, type: "text"}],
+      role: "user",
+      seq: 1,
+      turnTaskId,
+    });
+    if (toolCall) {
+      await MessageModel.create({
+        conversationId,
+        parts: [{input: {}, toolCallId: "call_a", toolName: "slowTool", type: "tool-call"}],
+        role: "assistant",
+        seq: 2,
+        turnTaskId,
+      });
+    }
+    await registerHarnessEvent().collection.insertOne({
+      created: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+      payload: {requestKey: "request-1", step: 0, text: PARTIAL, turnTaskId},
+      seq: 1,
+      streamId: conversationId,
+      type: HARNESS_EVENT_TYPES.delta,
+    });
+    return {conversationId, historyId: history._id, turnTaskId};
+  };
+
+  /** Ends turn A aborted and runs turn B to completion after it, as a forced stop lets it. */
+  const runNextTurn = async ({
+    conversationId,
+    historyId,
+    turnTaskId,
+  }: {
+    conversationId: mongoose.Types.ObjectId;
+    historyId: mongoose.Types.ObjectId;
+    turnTaskId: string;
+  }): Promise<void> => {
+    await TaskModel.collection.updateOne(
+      {_id: new mongoose.Types.ObjectId(turnTaskId)},
+      {$set: {status: "aborted"}}
+    );
+    const next = await ConversationModel.findOneAndUpdate(
+      {_id: conversationId},
+      {$inc: {seq: 2}},
+      {returnDocument: "after"}
+    );
+    const turnB = String(new mongoose.Types.ObjectId());
+    const seq = next?.seq as number;
+    await MessageModel.create([
+      {
+        conversationId,
+        parts: [{text: SECOND_PROMPT, type: "text"}],
+        role: "user",
+        seq: seq - 1,
+        turnTaskId: turnB,
+      },
+      {
+        conversationId,
+        parts: [{text: B_REPLY, type: "text"}],
+        role: "assistant",
+        seq,
+        turnTaskId: turnB,
+      },
+    ]);
+    await GptHistory.updateOne(
+      {_id: historyId},
+      {
+        $push: {
+          prompts: {
+            $each: [
+              {text: SECOND_PROMPT, type: "user"},
+              {status: "complete", streamId: turnB, text: B_REPLY, type: "assistant"},
+            ],
+          },
+        },
+      }
+    );
+  };
+
+  it("appends nothing for a stopped turn once a later turn wrote, so its reply never follows that turn", async () => {
+    const fixture = await stoppedTurnFixture({toolCall: true});
+    await runNextTurn(fixture);
+    const before = await storedRows(String(fixture.historyId));
+
+    // The forced abort's handler (or the overtaken abort's own) writes late.
+    await finalizeInterruptedTurn(fixture);
+
+    expect(await storedRows(String(fixture.historyId))).toEqual(before);
+    const messages = await MessageModel.find({conversationId: fixture.conversationId})
+      .sort({seq: 1})
+      .lean();
+    expect(messages.map(({seq}) => seq)).toEqual([1, 2, 3, 4]);
+    expect(messages.some(({requestId}) => requestId?.startsWith("interrupted:"))).toBe(false);
+  });
+
+  it("grows a stopped turn's recorded reply in place when it writes late, after a later turn", async () => {
+    const fixture = await stoppedTurnFixture();
+    await finalizeInterruptedTurn(fixture);
+    await runNextTurn(fixture);
+    await registerHarnessEvent().collection.insertOne({
+      created: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+      payload: {requestKey: "request-1", step: 0, text: "ld", turnTaskId: fixture.turnTaskId},
+      seq: 2,
+      streamId: fixture.conversationId,
+      type: HARNESS_EVENT_TYPES.delta,
+    });
+
+    await finalizeInterruptedTurn(fixture);
+
+    expect(await assistantRows(String(fixture.historyId))).toEqual([
+      {status: "interrupted", text: FULL_FIRST},
+      {status: "complete", text: B_REPLY},
+    ]);
+    const replies = await MessageModel.find({
+      conversationId: fixture.conversationId,
+      role: "assistant",
+    })
+      .sort({seq: 1})
+      .lean();
+    expect(replies.map(({parts}) => parts)).toEqual([
+      [{text: FULL_FIRST, type: "text"}],
+      [{text: B_REPLY, type: "text"}],
+    ]);
+  });
+
+  /** A harness whose abort never returns; `forceAbort` records the history it sees when called. */
+  const stuckHarness = (historyId: mongoose.Types.ObjectId) => {
+    const seenAtForce: Array<Array<{status?: unknown; text?: unknown}>> = [];
+    const harness = {
+      abort: () => new Promise<never>(() => {}),
+      forceAbort: async () => {
+        seenAtForce.push(await assistantRows(String(historyId)));
+        return null;
+      },
+    } as unknown as Harness;
+    return {harness, seenAtForce};
+  };
+
+  it("records the stopped reply itself, however long that takes, before a timed-out stop frees the chat", async () => {
+    const fixture = await stoppedTurnFixture();
+    const {harness, seenAtForce} = stuckHarness(fixture.historyId);
+    // A loaded database: recording the reply takes longer than a forced abort's handler wait.
+    const realCreate = MessageModel.create.bind(MessageModel);
+    const createSpy = spyOn(MessageModel, "create").mockImplementation((async (
+      docs: unknown,
+      ...rest: unknown[]
+    ) => {
+      const first = (Array.isArray(docs) ? docs[0] : docs) as {requestId?: string};
+      if (first?.requestId?.startsWith("interrupted:")) {
+        await pause(2500);
+      }
+      return (realCreate as (...args: unknown[]) => unknown)(docs, ...rest);
+    }) as never);
+    try {
+      await interruptConversation({
+        conversationId: fixture.conversationId,
+        harness,
+        historyId: fixture.historyId,
+        waitMs: 10,
+      });
+    } finally {
+      createSpy.mockRestore();
+    }
+
+    expect(seenAtForce).toEqual([[{status: "interrupted", text: PARTIAL}]]);
+  });
+
+  it("fails a timed-out stop, leaving the turn running, when recording the stopped reply fails", async () => {
+    const fixture = await stoppedTurnFixture();
+    const {harness, seenAtForce} = stuckHarness(fixture.historyId);
+    const realCreate = MessageModel.create.bind(MessageModel);
+    const createSpy = spyOn(MessageModel, "create").mockImplementation((async (
+      docs: unknown,
+      ...rest: unknown[]
+    ) => {
+      const first = (Array.isArray(docs) ? docs[0] : docs) as {requestId?: string};
+      if (first?.requestId?.startsWith("interrupted:")) {
+        throw new Error("transient write failure");
+      }
+      return (realCreate as (...args: unknown[]) => unknown)(docs, ...rest);
+    }) as never);
+    try {
+      await expect(
+        interruptConversation({
+          conversationId: fixture.conversationId,
+          harness,
+          historyId: fixture.historyId,
+          waitMs: 10,
+        })
+      ).rejects.toThrow("transient write failure");
+    } finally {
+      createSpy.mockRestore();
+    }
+
+    expect(seenAtForce).toEqual([]);
+    expect((await ConversationModel.findById(fixture.conversationId).lean())?.status).toBe("busy");
+  });
+
   it("keeps a blocks chat's stopped draft out of the history and the stream, however it grows", async () => {
     const DRAFT = "Draft <script>steal(4)</script>";
     const conversationId = new mongoose.Types.ObjectId();

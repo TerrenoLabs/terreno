@@ -1,5 +1,5 @@
 import {APIError, isAPIError} from "@terreno/api";
-import {Duration} from "luxon";
+import {DateTime, Duration} from "luxon";
 import mongoose from "mongoose";
 import {type BoundedAbortOutcome, boundedAbort} from "../harness/boundedAbort";
 import {HARNESS_ERRORS} from "../harness/errors";
@@ -127,6 +127,31 @@ const isTurnCompleted = async ({
   (await registerHarnessTask()
     .exists({_id: turnTaskId, status: HARNESS_TASK_STATUSES.completed})
     .session(session)) !== null;
+
+/**
+ * Whether another turn wrote to the conversation after the stopped turn's last message: the
+ * next turn's user message carries its own task id, so a turn that started after a forced stop
+ * freed the conversation counts once it is committed.
+ */
+const isOvertakenByLaterTurn = async ({
+  conversationId,
+  lastSeq,
+  session,
+  turnTaskId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  lastSeq: number | undefined;
+  session: mongoose.ClientSession;
+  turnTaskId: string;
+}): Promise<boolean> => {
+  if (lastSeq === undefined) {
+    return false;
+  }
+  const later = await registerHarnessMessage()
+    .exists({conversationId, seq: {$gt: lastSeq}, turnTaskId: {$ne: turnTaskId}})
+    .session(session);
+  return later !== null;
+};
 
 /** The request id of the assistant message that holds a stopped turn's partial reply. */
 const interruptedReplyKey = (turnTaskId: string): string => `interrupted:${turnTaskId}`;
@@ -267,6 +292,13 @@ export const finalizeInterruptedTurn = async ({
       if (await isTurnCompleted({session, turnTaskId})) {
         return;
       }
+      // A write to the conversation the next turn's start also writes, so a turn that starts
+      // while this runs conflicts with it and the retry reads that turn's messages.
+      await registerHarnessConversation().updateOne(
+        {_id: conversationId},
+        {$set: {updated: DateTime.now().toJSDate()}},
+        {session}
+      );
       const current = await GptHistory.findById(historyId)
         .select({prompts: 1})
         .session(session)
@@ -294,13 +326,21 @@ export const finalizeInterruptedTurn = async ({
         recordedCancels.set(call.toolCallId, left - 1);
         return false;
       });
+      // A later turn already wrote (a forced stop freed the conversation before this write):
+      // anything appended now would follow that turn's rows, so only an existing row may grow.
+      const isOvertaken = await isOvertakenByLaterTurn({
+        conversationId,
+        lastSeq: turnMessages.at(-1)?.seq,
+        session,
+        turnTaskId,
+      });
       const replyRowIndex = rows.findLastIndex(
         (row) => row.type === "assistant" && String(row.streamId) === turnTaskId
       );
       const set: Record<string, unknown> = {};
       const push: Array<Record<string, unknown>> = [];
       let hasReplyRow = replyRowIndex >= 0;
-      if (streamed !== "" && !isStreamedCommitted) {
+      if (streamed !== "" && !isStreamedCommitted && !isOvertaken) {
         const conversation = await registerHarnessConversation().findOneAndUpdate(
           {_id: conversationId},
           {$inc: {seq: 1}},
@@ -336,7 +376,7 @@ export const finalizeInterruptedTurn = async ({
         // ends Stopped, keeping whatever text the history already shows.
         set[`prompts.${replyRowIndex}.status`] = "interrupted";
       }
-      for (const call of openCalls) {
+      for (const call of isOvertaken ? [] : openCalls) {
         push.push({
           result: INTERRUPTED_TOOL_RESULT,
           // Names the stopped turn, so a later stop of it knows this call is answered.
@@ -351,7 +391,7 @@ export const finalizeInterruptedTurn = async ({
       // second browser shows how it ended: a turn stopped before any text, or with only tool
       // calls, gets one with no text, after its tool rows. An empty assistant message would give
       // the model nothing to read, so only the history gets it.
-      if (!hasReplyRow) {
+      if (!hasReplyRow && !isOvertaken) {
         push.push({status: "interrupted", streamId: turnTaskId, text: "", type: "assistant"});
       }
       // One update cannot both set a row's field and push to the same array.
@@ -447,13 +487,15 @@ export const interruptConversation = async ({
       waitMs: wait,
     });
     isForegroundAborted = outcome !== "ended";
-    if (outcome === "stopped") {
+    // The stop records the stopped reply itself, with no time limit, before anything frees the
+    // conversation: a failure here fails the stop and leaves the turn running. On a timeout the
+    // forced abort's turn abort handler and the abort still running write it again; both only
+    // grow this row, and once a later turn has written they append nothing.
+    if (outcome === "stopped" || outcome === "timeout") {
       await finalizeInterruptedTurn({conversationId, historyId, turnTaskId: activeId});
     }
     // The abort outlasted the wait: the turn ends aborted now and frees the conversation, so the
-    // prompt that stopped it runs next instead of queueing behind it. The forced abort records
-    // its partial reply first (the chat's turn abort handler), as recovery's does. The abort
-    // keeps running; when its handler records more of the reply, it updates the same row.
+    // prompt that stopped it runs next instead of queueing behind it.
     if (outcome === "timeout") {
       await harness.forceAbort(activeId, {reason, userId});
     }

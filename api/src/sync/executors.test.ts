@@ -51,6 +51,23 @@ const ExecStringIdStuffModel = model<ExecStringIdStuff>(
   execStringIdStuffSchema
 );
 
+interface ExecVersioned extends IsDeleted {
+  _id: string;
+  name: string;
+  ownerId: string;
+}
+
+// Saves on the loaded `__v`, as a synced model does.
+const execVersionedSchema = new Schema<ExecVersioned>(
+  {
+    name: {description: "The name of the item", required: true, type: String},
+    ownerId: {description: "The user who owns this item", type: String},
+  },
+  {optimisticConcurrency: true}
+);
+execVersionedSchema.plugin(isDeletedPlugin);
+const ExecVersionedModel = model<ExecVersioned>("ExecVersioned", execVersionedSchema);
+
 // No isDeletedPlugin — exercises the hard-delete branch of executeDelete.
 interface ExecHardStuff {
   _id: string;
@@ -860,6 +877,7 @@ describe("executeDelete", () => {
       ExecStuffModel.deleteMany({}),
       ExecStringIdStuffModel.deleteMany({}),
       ExecHardModel.deleteMany({}),
+      ExecVersionedModel.deleteMany({}),
     ]);
   });
 
@@ -1129,6 +1147,34 @@ describe("executeDelete", () => {
     expect(error.status).toBe(400);
     expect(error.title).toBe("postDelete hook error");
     expect(error.detail).toBe("cascade failed");
+  });
+
+  it("answers 409 when the document changed between its load and the soft delete", async () => {
+    const doc = await ExecVersionedModel.create({name: "raced", ownerId: owner.id});
+    let postDeleteRan = false;
+    const options = {
+      ...baseOptions(),
+      // Another writer bumps the version after the executor loaded the document.
+      postDelete: () => {
+        postDeleteRan = true;
+      },
+      preDelete: async (obj: ExecVersioned) => {
+        await ExecVersionedModel.collection.updateOne({_id: doc._id}, {$inc: {__v: 1}});
+        return obj;
+      },
+    } as unknown as ModelRouterOptions<ExecVersioned>;
+    const error = await caught(
+      executeDelete<ExecVersioned>({
+        id: doc._id.toString(),
+        model: ExecVersionedModel,
+        options,
+        user: owner,
+      })
+    );
+    expect(error.status).toBe(409);
+    expect(error.title).toBe("Delete conflict");
+    expect(postDeleteRan).toBe(false);
+    expect((await ExecVersionedModel.collection.findOne({_id: doc._id}))?.deleted).toBe(false);
   });
 });
 

@@ -956,7 +956,23 @@ export const executeDelete = async <T>({
     model.schema.paths.deleted.instance === "Boolean"
   ) {
     doc.deleted = true;
-    await doc.save();
+    try {
+      await doc.save();
+    } catch (error: unknown) {
+      // A synced model saves on the `__v` it was loaded at, so a write that landed after the
+      // load (another request, or a server process that changed the document) fails this save.
+      // The client reads the document again and retries, as for a conflicting update.
+      if (isVersionError(error)) {
+        throw new APIError({
+          code: "delete-conflict",
+          detail: `${model.modelName}:${id} changed while it was being deleted; read it again and retry`,
+          disableExternalErrorTracking: true,
+          status: 409,
+          title: "Delete conflict",
+        });
+      }
+      throw error;
+    }
   } else {
     // For models without the isDeleted plugin
     try {

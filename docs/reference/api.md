@@ -1410,7 +1410,10 @@ await todo.save();
 modelRouter create and update (REST, MCP tools, and sync mutations) drop `deleted` from the
 client body. Only `DELETE` sets it, so soft delete always needs `delete` permission and runs
 `preDelete` / `postDelete`. A `preCreate` or `preUpdate` hook can still set `deleted` on
-purpose.
+purpose. A soft delete saves on the `__v` the document was loaded at when the schema uses
+optimistic concurrency (every synced model does), so a write that landed after the load answers
+**409** `delete-conflict` (`Delete conflict`) and nothing is deleted; read the document again and
+retry.
 
 ### isDisabledPlugin
 

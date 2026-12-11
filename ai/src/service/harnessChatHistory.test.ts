@@ -51,6 +51,7 @@ import {
 import type {GptRouteOptions} from "../types";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
+import {migrateOnDemand} from "./harnessChat";
 
 setDefaultTimeout(30_000);
 
@@ -562,6 +563,94 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       expect(status).toBe(404);
       expect(await ConversationModel.collection.countDocuments({})).toBe(0);
       expect(model.doStream).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a delete racing a send's migration of a non-empty history", () => {
+    /** A history with a transcript and no conversation, as the legacy engine left it. */
+    const createLegacy = async (): Promise<string> => {
+      const owner = await terrenoUserModel.collection.findOne({email: OWNER_USER.email});
+      const inserted = await GptHistory.collection.insertOne({
+        __v: 0,
+        created: new Date(),
+        deleted: false,
+        prompts: TWO_PROMPTS,
+        title: "Legacy",
+        updated: new Date(),
+        userId: owner?._id,
+      });
+      return String(inserted.insertedId);
+    };
+
+    it("answers a send 404 and runs no turn when the delete lands before the migration's link", async () => {
+      const historyId = await createLegacy();
+      const original = GptHistory.updateOne.bind(GptHistory);
+      let isDeleted = false;
+      const spy = spyOn(GptHistory, "updateOne").mockImplementation(((
+        filter: Record<string, unknown>,
+        ...rest: unknown[]
+      ) => {
+        if (!isDeleted && "$or" in filter && String(filter._id) === historyId) {
+          isDeleted = true;
+          return GptHistory.collection
+            .updateOne({_id: new mongoose.Types.ObjectId(historyId)}, {$set: {deleted: true}})
+            .then(() => (original as (...args: unknown[]) => unknown)(filter, ...rest));
+        }
+        return (original as (...args: unknown[]) => unknown)(filter, ...rest);
+      }) as never);
+      let status: number;
+      try {
+        status = (await agent.post("/gpt/prompt").send({historyId, prompt: "Hello"})).status;
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(isDeleted).toBe(true);
+      expect(status).toBe(404);
+      expect(await ConversationModel.collection.countDocuments({deleted: {$ne: true}})).toBe(0);
+      expect(model.doStream).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 to a delete whose read came before the migration's link, and a retry deletes the chat", async () => {
+      const historyId = await createLegacy();
+      const original = GptHistory.prototype.save;
+      let migrated: mongoose.Types.ObjectId | undefined;
+      // The migration links the history after the delete read it, before its soft delete saves.
+      const spy = spyOn(GptHistory.prototype, "save").mockImplementation(async function (
+        this: InstanceType<typeof GptHistory>,
+        ...args: unknown[]
+      ) {
+        if (!migrated && this.get("deleted") === true) {
+          migrated = await migrateOnDemand({
+            harness: openHarnesses[0],
+            historyId: new mongoose.Types.ObjectId(historyId),
+          });
+        }
+        return (original as (...rest: unknown[]) => unknown).apply(this, args);
+      } as never);
+      let status: number;
+      try {
+        status = (await agent.delete(`/gpt/histories/${historyId}`)).status;
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(migrated).toBeDefined();
+      expect(status).toBe(409);
+      const kept = await GptHistory.collection.findOne({
+        _id: new mongoose.Types.ObjectId(historyId),
+      });
+      expect(kept?.deleted).toBe(false);
+      expect(String(kept?.conversationId)).toBe(String(migrated));
+
+      await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+      const history = await GptHistory.collection.findOne({
+        _id: new mongoose.Types.ObjectId(historyId),
+      });
+      expect(history?.deleted).toBe(true);
+      const conversation = await ConversationModel.collection.findOne({_id: migrated});
+      expect(conversation?.closed).toBe(true);
+      expect(conversation?.deleted).toBe(true);
     });
   });
 

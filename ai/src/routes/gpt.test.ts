@@ -80,6 +80,12 @@ describe("/gpt/prompt asks", () => {
     await ensureTestUsers();
   });
 
+  // These rows are asserted without a traceId: an ObservabilityApp another suite in the shard
+  // registered would turn tracing on.
+  beforeEach(() => {
+    resetObservabilityApp();
+  });
+
   afterEach(async () => {
     await AIRequest.deleteMany({});
     await GptHistory.collection.deleteMany({});

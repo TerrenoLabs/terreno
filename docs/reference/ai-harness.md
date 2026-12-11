@@ -1335,7 +1335,10 @@ Right after a turn ends, the next queued submission starts (see below).
 `queued` result when the call queued the entry while a turn ran: the turn running at that write,
 read by the same write (unset on a repeat, and when the conversation was idle with a backlog; the HTTP `submit` action does not return it). The
 chat's Send now stops exactly that turn (D53). The chat's `/gpt/prompt` streams `{queued: true,
-requestId, historyId}` as soon as a prompt is queued (D54):
+requestId, historyId}` as soon as a prompt is queued (D54). `send` and `submit` take an optional
+`acceptWrites(session)`: host writes that run in the transaction that starts the turn or queues
+the entry, so they are durable exactly when the submission is (the chat stores a named project
+there, D58):
 
 | Conversation | `whenBusy` | `disposition` | What happens |
 | --- | --- | --- | --- |
@@ -1485,7 +1488,7 @@ await harness.start();
 | --- | --- |
 | `migrateGptHistory({historyId, session, agent?})` | Creates a `HarnessConversation` (owner `userId`, `migratedFrom: historyId`, `migratedSeq`, last model used, and `migratedSensitive: true` when a copied reply's local trace is marked sensitive, or when any reply's sensitivity cannot be read from the local trace store: a reply with no `traceId`, or one whose trace is not stored locally, as with an external observability backend or observability off (D56)) and its messages in `prompts` order, then sets `conversationId`. Run it inside the session's transaction. Idempotent. `prompts` is not changed, so ratings keep their index. A `streaming` assistant row becomes an `aborted` message. Tool-call rows become one assistant message of `tool-call` parts, tool-result rows `tool` messages, attachments `file` parts. A pending model ask whose call has no result becomes the conversation's `pendingToolCall` (`kind: "client"`), so the ask is answered on the harness. A pending host-tool approval becomes a `kind: "approval"` `pendingToolCall` for the host call its paused messages name (that call is added to the transcript when the rows lack it), with `askId` set to the approval id clients answer by; the history keeps its `pendingAsk`, so after a rollback the legacy engine answers it. An ask whose call is missing or already answered is cleared from the history. |
 | `migrateGptHistoriesToHarness({db, dryRun, batchSize})` | Runs it for every history with `prompts` and no `conversationId`, one transaction each. `dryRun` writes nothing. Returns `{dryRun, failed, migrated}`. `db` must be the database the `GptHistory` model is connected to (`mongoose.connection.db`); any other one throws before anything is read. |
-| `revertGptHistoryMigration({dryRun})` | Deletes migrated conversations nothing has written to since, and unsets `conversationId`. A conversation with a later message, any harness task (an approved call's turn commits its task before its first message), a running turn or compaction, or a queued prompt is kept and counted; the delete re-checks these in its transaction, so a turn that starts during the revert keeps its conversation. |
+| `revertGptHistoryMigration({dryRun})` | Deletes migrated conversations nothing has written to since, and unsets `conversationId`. A conversation with a later message, any harness task (an approved call's turn commits its task before its first message), a running turn or compaction, a queued prompt, or a fork (`hasForks`: a fork reads the messages by reference) is kept and counted; the delete re-checks these in its transaction, so a turn that starts during the revert keeps its conversation. |
 
 The example-backend wraps these in `migrations/20261210120000-gpt-history-to-harness.ts`. A
 conversation the bulk migration made takes the registry agent's prompt, step limit, fallbacks and
@@ -2002,6 +2005,7 @@ Collection `harnessconversations`. Every field has a schema `description`; `stri
 | `surface` | `full` \| `compact` | Chat surface of the latest turn; the chat's ask tools are built for it on any instance. |
 | `migratedFrom` | ObjectId (`GptHistory`) | The legacy history this conversation was migrated from. Sparse index. |
 | `migratedSeq` | Number | Highest message `seq` the migration wrote; a later message means the harness has run on the conversation. |
+| `hasForks` | Boolean? | Set in a fork's transaction on the conversation it forks: the fork reads its messages by reference, so a migration rollback keeps it. |
 | `migratedSensitive` | Boolean | Set by the migration when a legacy reply ran under a sensitive trace, or when any reply's sensitivity is unknown to the local trace store (D56). Every model call on the conversation and on its forks redacts as a sensitive turn does (D35). A failed migration is logged by history id and `errorRef`, never the database error's text. |
 | `created`, `updated`, `deleted` | | Plugins. |
 

@@ -66,6 +66,11 @@ const harnessConversationSchema = new mongoose.Schema<
       ref: "HarnessTask",
       type: mongoose.Schema.Types.ObjectId,
     },
+    hasForks: {
+      description:
+        "Set when a fork is made from this conversation: a fork reads its messages by reference, so they are never removed (a migration rollback keeps the conversation)",
+      type: Boolean,
+    },
     historyId: {
       description:
         "GptHistory that projects this conversation; tools resolve the chat from it on any instance",

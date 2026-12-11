@@ -1392,6 +1392,52 @@ describe("GptHistory to harness migration", () => {
       expect(String(await conversationIdOf(historyId))).toBe(String(conversationId));
     });
 
+    it("revert keeps a migrated chat a fork reads, with the messages the fork inherits (D58)", async () => {
+      const model = createScriptedModel({steps: [textStep("unused")]});
+      const harness = await openHarness(model);
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateInTransaction(historyId);
+      const conversationId = await conversationIdOf(historyId);
+      const parent = await harness.conversation(conversationId);
+      const child = await parent.fork({atSeq: 2});
+
+      const result = await revertGptHistoryMigration({dryRun: false});
+
+      expect(result).toEqual({dryRun: false, kept: 1, reverted: 0});
+      expect(String(await conversationIdOf(historyId))).toBe(String(conversationId));
+      expect(await MessageModel.countDocuments({conversationId})).toBe(TEXT_PROMPTS.length);
+      expect(
+        String((await ConversationModel.findById(child.id).lean())?.parent?.conversationId)
+      ).toBe(String(conversationId));
+    });
+
+    it("revert keeps a migrated chat forked after the eligibility read (D58)", async () => {
+      const model = createScriptedModel({steps: [textStep("unused")]});
+      const harness = await openHarness(model);
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateInTransaction(historyId);
+      const conversationId = await conversationIdOf(historyId);
+      const realExists = TaskModel.exists.bind(TaskModel);
+      let raced = false;
+      const spy = spyOn(TaskModel, "exists").mockImplementation(((filter: never) => {
+        const query = realExists(filter);
+        if (!raced) {
+          raced = true;
+          return query.then(async (value) => {
+            await (await harness.conversation(conversationId)).fork({atSeq: 2});
+            return value;
+          }) as never;
+        }
+        return realExists(filter);
+      }) as never);
+
+      const result = await revertGptHistoryMigration({dryRun: false});
+      spy.mockRestore();
+
+      expect(result).toEqual({dryRun: false, kept: 1, reverted: 0});
+      expect(await MessageModel.countDocuments({conversationId})).toBe(TEXT_PROMPTS.length);
+    });
+
     it("revert keeps a conversation whose turn becomes active after the eligibility read", async () => {
       const historyId = await createHistory(TEXT_PROMPTS);
       await migrateGptHistoriesToHarness({

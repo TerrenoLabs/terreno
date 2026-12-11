@@ -222,3 +222,16 @@ export const GptHistory = (mongoose.models.GptHistory ??
     "GptHistory",
     gptHistorySchema
   )) as GptHistoryModel;
+
+/**
+ * The filter every write that links a history to a conversation uses: the history, while it is
+ * not deleted and has no link. A soft delete is a write on the same document, so a delete and a
+ * link are ordered: a link after the delete fails, and a delete after the link sees it (D58).
+ */
+export const linkableHistoryFilter = (
+  historyId: mongoose.Types.ObjectId
+): Record<string, unknown> => ({
+  _id: historyId,
+  $or: [{conversationId: {$exists: false}}, {conversationId: null}],
+  deleted: {$ne: true},
+});

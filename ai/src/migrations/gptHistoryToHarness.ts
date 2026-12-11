@@ -3,7 +3,7 @@ import {registerHarnessConversation} from "../harness/models/harnessConversation
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {toolPartRefsOf, unansweredCalls} from "../harness/toolModelOutput";
-import {GptHistory} from "../models/gptHistory";
+import {GptHistory, linkableHistoryFilter} from "../models/gptHistory";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {logFailureRef} from "../service/safeLog";
 import {
@@ -330,7 +330,7 @@ export const migrateGptHistory = async ({
   // every document save loaded before the link (synced models save on `__v`): a transcript edit
   // the legacy check admitted cannot then land on a history the durable engine owns (D53).
   const claimed = await GptHistory.updateOne(
-    {_id: history._id, conversationId: {$exists: false}},
+    linkableHistoryFilter(history._id),
     {
       $inc: {__v: 1},
       $set: {
@@ -350,7 +350,7 @@ export const migrateGptHistory = async ({
     {...(hasStreamingRow ? {arrayFilters: [{"open.status": "streaming"}]} : {}), session}
   );
   if (claimed.modifiedCount !== 1) {
-    throw new Error(`GptHistory ${history._id} was migrated by another process`);
+    throw new Error(`GptHistory ${history._id} was migrated or deleted by another process`);
   }
   return {conversationId: conversation._id, isMigrated: true};
 };
@@ -474,6 +474,7 @@ export const revertGptHistoryMigration = async ({
     .select({
       activeTurnTaskId: 1,
       compactionTaskId: 1,
+      hasForks: 1,
       migratedFrom: 1,
       migratedSeq: 1,
       queued: 1,
@@ -488,7 +489,9 @@ export const revertGptHistoryMigration = async ({
     // A task the harness ran for the conversation (an approved call's turn commits its task
     // before its first message) means its transcript lives on the harness too.
     const hasTask = await Task.exists(ownedByConversation(conversation._id));
+    // A fork reads the migrated messages by reference, so they stay (D58).
     if (
+      conversation.hasForks === true ||
       hasLaterMessage ||
       hasTask ||
       !isIdleConversation(conversation) ||
@@ -512,6 +515,7 @@ export const revertGptHistoryMigration = async ({
             _id: conversation._id,
             activeTurnTaskId: null,
             compactionTaskId: null,
+            hasForks: {$ne: true},
             "queued.0": {$exists: false},
             seq: conversation.migratedSeq,
           },

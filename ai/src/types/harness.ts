@@ -1153,8 +1153,13 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
   migratedFrom?: mongoose.Types.ObjectId;
   /** Highest message `seq` the migration wrote; later messages mean the harness has run on it. */
   migratedSeq?: number;
-  /** True when a legacy reply the migration copied ran under a sensitive trace (D35). */
+  /**
+   * True when a legacy reply the migration copied ran under a sensitive trace, or when that is
+   * unknown (D35, D56).
+   */
   migratedSensitive?: boolean;
+  /** True once a fork reads this conversation's messages by reference (D58). */
+  hasForks?: boolean;
   /** Which `rt.runAgent` call of the owning task created this subagent conversation. */
   ownerKey?: string;
   ownership: HarnessOwnership;
@@ -1375,6 +1380,12 @@ export interface HarnessTurnSettings {
 }
 
 export interface HarnessSubmitOptions {
+  /**
+   * Host writes that land with the submission's acceptance: in the transaction that starts its
+   * turn, or the one that queues it. They are durable as soon as the submission is, and never
+   * when it is refused (a lost claim, a closed conversation, a repeat).
+   */
+  acceptWrites?: (session: mongoose.ClientSession) => Promise<void>;
   /** Images and files that join the user message beside its text (`submit` only). */
   attachments?: HarnessFilePart[];
   content: string;

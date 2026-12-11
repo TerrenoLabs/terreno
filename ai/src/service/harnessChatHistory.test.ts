@@ -1,4 +1,13 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
 import {SyncApp, TerrenoApp} from "@terreno/api";
 import {createHttpChannel, createSyncDb, memoryPersisterFactory} from "@terreno/syncdb";
 import {createFakeTransport} from "@terreno/syncdb/testing";
@@ -481,6 +490,78 @@ describe("/gpt/histories routes on a harness-backed history", () => {
         _id: new mongoose.Types.ObjectId(conversationId),
       });
       expect(conversation?.deleted).toBe(true);
+    });
+  });
+
+  describe("a delete racing a first send's link of an empty history (D58)", () => {
+    const createEmpty = async (): Promise<string> => {
+      const created = await agent.post("/gpt/histories").send({}).expect(201);
+      return String(created.body.data._id);
+    };
+
+    it("closes the conversation a send linked between the delete's read and its soft delete", async () => {
+      const historyId = await createEmpty();
+      const stored = await GptHistory.collection.findOne({
+        _id: new mongoose.Types.ObjectId(historyId),
+      });
+      const conversation = await openHarnesses[0].createConversation({
+        agent: CHAT_AGENT,
+        historyId: new mongoose.Types.ObjectId(historyId),
+        userId: stored?.userId as mongoose.Types.ObjectId,
+      });
+      const original = GptHistory.prototype.save;
+      let isLinked = false;
+      const spy = spyOn(GptHistory.prototype, "save").mockImplementation(async function (
+        this: InstanceType<typeof GptHistory>,
+        ...args: unknown[]
+      ) {
+        if (!isLinked && this.get("deleted") === true) {
+          isLinked = true;
+          await GptHistory.collection.updateOne(
+            {_id: new mongoose.Types.ObjectId(historyId)},
+            {$set: {conversationId: conversation.document._id}}
+          );
+        }
+        return (original as (...rest: unknown[]) => unknown).apply(this, args);
+      } as never);
+      try {
+        await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(isLinked).toBe(true);
+      const after = await ConversationModel.collection.findOne({_id: conversation.document._id});
+      expect(after?.closed).toBe(true);
+    });
+
+    it("runs no turn for a send whose link lands after the delete", async () => {
+      const historyId = await createEmpty();
+      const original = GptHistory.updateOne.bind(GptHistory);
+      let isDeleted = false;
+      const spy = spyOn(GptHistory, "updateOne").mockImplementation(((
+        filter: Record<string, unknown>,
+        ...rest: unknown[]
+      ) => {
+        if (!isDeleted && "$or" in filter && String(filter._id) === historyId) {
+          isDeleted = true;
+          return GptHistory.collection
+            .updateOne({_id: new mongoose.Types.ObjectId(historyId)}, {$set: {deleted: true}})
+            .then(() => (original as (...args: unknown[]) => unknown)(filter, ...rest));
+        }
+        return (original as (...args: unknown[]) => unknown)(filter, ...rest);
+      }) as never);
+      let status: number;
+      try {
+        status = (await agent.post("/gpt/prompt").send({historyId, prompt: "Hello"})).status;
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(isDeleted).toBe(true);
+      expect(status).toBe(404);
+      expect(await ConversationModel.collection.countDocuments({})).toBe(0);
+      expect(model.doStream).not.toHaveBeenCalled();
     });
   });
 

@@ -19,7 +19,7 @@ import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {isSensitiveModelCall} from "../harness/sensitivity";
 import {migrateGptHistory} from "../migrations/gptHistoryToHarness";
-import {GptHistory} from "../models/gptHistory";
+import {GptHistory, linkableHistoryFilter} from "../models/gptHistory";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import type {GptRouteOptions, UiBlocksOptions} from "../types";
 import {
@@ -326,10 +326,11 @@ const resolveChat = async ({
     // may have linked its own conversation, and the last writer must not replace that link.
     // The version bump fences a document save loaded before the link, as the migration's does:
     // a transcript edit the legacy check admitted cannot land once the durable engine owns it.
-    const claimed = await GptHistory.updateOne(
-      {_id: existing._id, $or: [{conversationId: {$exists: false}}, {conversationId: null}]},
-      {$inc: {__v: 1}, $set: {conversationId: conversation.id}}
-    );
+    // Fenced on a live history too: a delete that won leaves nothing for this send to run in.
+    const claimed = await GptHistory.updateOne(linkableHistoryFilter(existing._id), {
+      $inc: {__v: 1},
+      $set: {conversationId: conversation.id},
+    });
     if (claimed.modifiedCount === 0) {
       await registerHarnessConversation().deleteOne({_id: conversation.id});
       return resolveChat({body, options, userId});
@@ -999,7 +1000,10 @@ export const createChatTurnFinalizer =
   };
 
 /** What a turn adds to its harness start: the prompt versions and the trace fields. */
-type TurnSetupOptions = Pick<TurnSetup, "prompts" | "settings" | "trace">;
+type TurnSetupOptions = Pick<TurnSetup, "prompts" | "settings" | "trace"> & {
+  /** Writes that land with the request's acceptance (a started turn, a queued entry, an answer). */
+  acceptWrites: (session: mongoose.ClientSession) => Promise<void>;
+};
 
 interface ResumedTurn {
   /** Frames that open the stream: `{askResolved}` and an approval's denied `{toolResult}`. */
@@ -1205,13 +1209,20 @@ const answerPendingCall = async ({
 }: {
   conversation: HarnessConversationHandle;
   pending: NonNullable<Awaited<ReturnType<typeof loadPendingCall>>>;
-  request: Parameters<HarnessConversationHandle["answerClientTool"]>[0];
+  request: Parameters<HarnessConversationHandle["answerClientTool"]>[0] &
+    Pick<TurnSetupOptions, "acceptWrites">;
 }): Promise<ResumedTurn["turn"]> => {
+  const {acceptWrites, startWrites, ...answer} = request;
   try {
     // Bound to the call that was read and checked: a later turn's call that reuses its id is
     // never consumed in its place.
     return await conversation.answerClientTool({
-      ...request,
+      ...answer,
+      // The answer is accepted in the transaction that claims the call and starts its turn.
+      startWrites: async (session: mongoose.ClientSession): Promise<void> => {
+        await startWrites?.(session);
+        await acceptWrites(session);
+      },
       turnTaskId: pending.turnTaskId ? String(pending.turnTaskId) : null,
     });
   } catch (error: unknown) {
@@ -1373,9 +1384,12 @@ const streamTurn = async ({
 const attachFirstProject = async ({
   body,
   historyId,
+  session,
 }: {
   body: Record<string, unknown>;
   historyId: mongoose.Types.ObjectId;
+  /** The transaction that accepts the prompt or answer: the project lands with it (D58). */
+  session: mongoose.ClientSession;
 }): Promise<void> => {
   const {projectId} = body;
   if (typeof projectId !== "string" || !mongoose.isValidObjectId(projectId)) {
@@ -1383,7 +1397,8 @@ const attachFirstProject = async ({
   }
   await GptHistory.updateOne(
     {_id: historyId, $or: [{projectId: {$exists: false}}, {projectId: null}]},
-    {$set: {projectId}}
+    {$set: {projectId}},
+    {session}
   );
 };
 
@@ -1623,6 +1638,9 @@ const runClaimedChatTurn = async ({
     throw error;
   }
   const turnOptions: TurnSetupOptions = {
+    // A project the request names becomes the chat's in the transaction that accepts it, so a
+    // queued prompt's project is stored before `{queued}` is sent, and survives a process exit.
+    acceptWrites: (session) => attachFirstProject({body, historyId, session}),
     prompts: setup.prompts,
     // The key itself stays in this process. The flag, written when this request's turn starts
     // (never while an earlier turn still runs), lets a runner without the key fail the turn.
@@ -1692,7 +1710,6 @@ const runClaimedChatTurn = async ({
         });
     // Started, or queued behind the running turn: a retry now finds it and joins.
     claim.isAccepted = true;
-    await attachFirstProject({body, historyId});
     if (!startedId) {
       return;
     }

@@ -167,6 +167,7 @@ const pendingCallFilter = (pending: HarnessPendingToolCall | undefined): Record<
     : {"pendingToolCall.toolCallId": {$exists: false}};
 
 const startTurnRecords = async ({
+  acceptWrites,
   attachments = [],
   content,
   context,
@@ -177,6 +178,7 @@ const startTurnRecords = async ({
   settings,
   trace,
 }: {
+  acceptWrites?: HarnessSubmitOptions["acceptWrites"];
   attachments?: HarnessFilePart[];
   content: string;
   context: TurnStartContext;
@@ -274,6 +276,7 @@ const startTurnRecords = async ({
         models,
         session,
       });
+      await acceptWrites?.(session);
     },
   });
 };
@@ -566,6 +569,19 @@ export class HarnessConversationHandle {
       ...(agent?.tools ? {tools: [...agent.tools]} : {}),
     };
     const child = await inTransaction(async (session) => {
+      // Marked on the parent in the fork's own transaction: a migration rollback that deletes the
+      // parent's messages filters on it, and the write conflict orders the two (D58).
+      const marked = await models.conversation.updateOne(
+        {_id: parent._id},
+        {$set: {hasForks: true}},
+        {session}
+      );
+      if (marked.matchedCount === 0) {
+        throw harnessError({
+          detail: `Conversation ${this.id} no longer exists`,
+          kind: "notFound",
+        });
+      }
       const [created] = await models.conversation.create(
         [
           {
@@ -723,7 +739,7 @@ export class HarnessConversationHandle {
    */
   async submit(options: HarnessSubmitOptions): Promise<HarnessTaskDocument> {
     assertSubmission(options);
-    const {attachments, content, prompts, requestId, settings, trace} = options;
+    const {acceptWrites, attachments, content, prompts, requestId, settings, trace} = options;
     const {models, wake} = this.context;
     const conversationId = this.document._id;
     const findRepeat = (): Promise<HarnessTaskDocument | null> =>
@@ -748,6 +764,7 @@ export class HarnessConversationHandle {
       }
       try {
         const task = await startTurnRecords({
+          acceptWrites,
           attachments,
           content,
           context: this.context,
@@ -857,8 +874,17 @@ export class HarnessConversationHandle {
    */
   async send(options: HarnessSendOptions): Promise<HarnessSubmitResult> {
     assertSubmission(options);
-    const {attachments, content, prompts, queueFirst, requestId, settings, trace, whenBusy} =
-      options;
+    const {
+      acceptWrites,
+      attachments,
+      content,
+      prompts,
+      queueFirst,
+      requestId,
+      settings,
+      trace,
+      whenBusy,
+    } = options;
     if (!Object.values(HARNESS_WHEN_BUSY).includes(whenBusy)) {
       throw harnessError({
         detail: `send whenBusy must be one of ${Object.values(HARNESS_WHEN_BUSY).join(", ")}`,
@@ -876,6 +902,7 @@ export class HarnessConversationHandle {
       if (isFree && conversation.queued.length === 0) {
         try {
           const task = await startTurnRecords({
+            acceptWrites,
             attachments,
             content,
             context: this.context,
@@ -896,6 +923,7 @@ export class HarnessConversationHandle {
         }
       }
       const queuedBehind = await this.enqueue({
+        acceptWrites,
         attachments,
         content,
         prompts,
@@ -961,6 +989,7 @@ export class HarnessConversationHandle {
 
   /** Add a submission to the queue and announce it, unless its requestId is already there. */
   private async enqueue({
+    acceptWrites,
     attachments,
     content,
     prompts,
@@ -970,6 +999,7 @@ export class HarnessConversationHandle {
     trace,
     whenBusy,
   }: {
+    acceptWrites?: HarnessSubmitOptions["acceptWrites"];
     attachments?: HarnessFilePart[];
     content: string;
     prompts?: HarnessSubmitOptions["prompts"];
@@ -1026,6 +1056,7 @@ export class HarnessConversationHandle {
         session,
         streamId: conversationId,
       });
+      await acceptWrites?.(session);
     });
     return runningTurn;
   }

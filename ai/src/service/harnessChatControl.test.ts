@@ -20,6 +20,7 @@ import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
+import {Project} from "../models/project";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
@@ -551,6 +552,32 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     const [, retried] = await Promise.all([original.result, retry.result]);
     expect(retried.frames.filter((frame) => frame.queued === true)).toHaveLength(1);
     expect(textOf(retried.frames)).toBe(B_REPLY);
+  });
+
+  it("stores a queued prompt's project before its {queued} acknowledgement (D58)", async () => {
+    const {agent, arrived, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const owner = (await GptHistory.findById(historyId).lean())?.userId;
+    const project = await Project.create({name: "Queued", systemContext: "CTX", userId: owner});
+
+    const second = readLive(
+      agent
+        .post("/gpt/prompt")
+        .set("x-request-id", "req-queued-project")
+        .send({historyId, projectId: String(project._id), prompt: SECOND_PROMPT})
+    );
+    await waitUntil(
+      () => second.frames.some((frame) => frame.queued === true),
+      "queued acknowledgement"
+    );
+    // Turn A still holds the conversation: the project landed with the queue entry.
+    expect((await GptHistory.findById(historyId).lean())?.projectId?.toString()).toBe(
+      String(project._id)
+    );
+
+    release.resolve();
+    await first;
+    await second.result;
   });
 
   it("records a Stopped reply for a turn stopped before its first delta or tool call", async () => {

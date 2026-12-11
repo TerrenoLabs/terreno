@@ -465,7 +465,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 | `systemPrompt` | string? | System prompt for this turn; the default system prompt, the registry `systemPromptName` prompt, and project context are prepended |
 | `attachments` | array? | `{type: "image" \| "file", url, mimeType, filename?}` items added to the user message |
 | `model` | string? | Model id passed to `createModelFn` or `createServerModelFn`. On the durable engine a `model` that is not a string, that `isModelAllowed` refuses, or that the harness's `models` resolver throws on answers 400 `model is not available` before anything is stored, so the chat keeps the model it last used. |
-| `projectId` | string? | Project whose context and memories are prepended to the system prompt; saved on a history that has none, on both engines (on the durable engine once the prompt's or answer's turn is accepted), so later turns keep it |
+| `projectId` | string? | Project whose context and memories are prepended to the system prompt; saved on a history that has none, on both engines (on the durable engine in the transaction that starts or queues the prompt's or answer's turn, so a queued prompt's project is stored before `{queued}`), so later turns keep it |
 | `interrupt` | boolean? | Stop the reply this conversation is still streaming before running this prompt. See [Interrupting a reply](#interrupting-a-reply). Ignored when no reply is streaming. |
 
 #### SSE events
@@ -616,7 +616,9 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   already admitted) and drops the chat's queued prompts (each
   waiting prompt's stream ends with no reply), then aborts the chat's running turn and
   background tasks (as `abort` with `scope: "all"`, on any instance; nothing running is not an
-  error), so the turn writes nothing more, then soft-deletes the conversation.
+  error), so the turn writes nothing more, then soft-deletes the conversation. The delete reads
+  the history's link again after its soft delete, so a first send that linked an empty history
+  meanwhile has its conversation closed too; a link after the soft delete is refused (404).
 
 ### addGptHistoryRoutes(router, options?)
 

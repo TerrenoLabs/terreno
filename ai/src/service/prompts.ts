@@ -16,6 +16,7 @@ export const UI_BLOCKS_REPAIR_SYSTEM_PROMPT =
  */
 export const uiBlocksSystemPrompt = ({
   allowHtml = false,
+  artifacts = false,
   checklistActions = [],
   hostActions,
   imageHosts = [],
@@ -24,6 +25,8 @@ export const uiBlocksSystemPrompt = ({
   svg = false,
 }: {
   allowHtml?: boolean;
+  /** Offer the `artifact` block; on when the host has artifacts on. */
+  artifacts?: boolean;
   checklistActions?: readonly string[];
   hostActions: readonly string[];
   imageHosts?: readonly string[];
@@ -33,6 +36,7 @@ export const uiBlocksSystemPrompt = ({
 }): string => {
   const isDefault =
     richBlocks &&
+    !artifacts &&
     hostActions.length === 0 &&
     !allowHtml &&
     imageHosts.length === 0 &&
@@ -44,6 +48,7 @@ export const uiBlocksSystemPrompt = ({
   }
   return blocksPromptSection({
     allowHtml,
+    artifacts,
     checklistActions,
     hostActions,
     imageHosts,
@@ -232,6 +237,43 @@ export const GENERATE_IMAGE_TOOL_DESCRIPTION =
   "made, so do not describe or link it. Pass references (at most 4) to steer the style or " +
   "content: skill file refs such as skill:<name>/<filename>, or attachment:<key> for an image " +
   "the user uploaded. Returns {images: [{id, mimeType}]}, or {error}.";
+
+/**
+ * Appended to the chat system prompt when artifacts are on. The blocks line is added only when
+ * the reply is a blocks document, so the model shows artifacts with an artifact block.
+ */
+export const ARTIFACT_TOOLS_SYSTEM_PROMPT =
+  "You can save named images, designs, templates and characters with the artifact tools. Call " +
+  "list_artifacts before creating one, so you reuse or revise an existing artifact instead of " +
+  "making a duplicate. The user sees each artifact you make or change as soon as it is ready.";
+
+/** Added after `ARTIFACT_TOOLS_SYSTEM_PROMPT` when blocks are on. */
+export const ARTIFACT_BLOCKS_SYSTEM_PROMPT =
+  "To show an artifact in your reply, add an artifact block whose ref is the _id the tool returned.";
+
+export const LIST_ARTIFACTS_TOOL_DESCRIPTION =
+  "List the artifacts the user can open in the current workspace, newest first. Filter by kind " +
+  "or by a name fragment. Returns {artifacts: [{_id, name, kind, description, version}]}.";
+
+export const CREATE_ARTIFACT_TOOL_DESCRIPTION =
+  "Create a named artifact. kind image draws a PNG; design draws a PNG (or SVG with format svg) " +
+  "or renders templateId with values; template stores svg or draws an SVG template; use " +
+  "create_character for characters. Names are unique per workspace and kind. Name characters " +
+  "in characters to keep their look. Returns {artifact: {_id, name, kind, version}} or {error}.";
+
+export const REVISE_ARTIFACT_TOOL_DESCRIPTION =
+  "Add a new version to an artifact the user can edit, changing it as the prompt says. The " +
+  "current version goes to the model with the prompt. Returns {artifact: {_id, name, kind, " +
+  "version}} or {error}.";
+
+export const RENDER_TEMPLATE_TOOL_DESCRIPTION =
+  "Render a template into a new named design by filling its variables with values. No image " +
+  "model call. Returns {artifact: {_id, name, kind, version}} or {error}.";
+
+export const CREATE_CHARACTER_TOOL_DESCRIPTION =
+  "Create a named character: a reference image drawn from prompt and appearance. Later images " +
+  "that name the character keep its look. Returns {artifact: {_id, name, kind, version}} or " +
+  "{error}.";
 
 // Artifact studio prompts. Kept short: the image model gets the user's prompt plus one of these.
 

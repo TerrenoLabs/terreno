@@ -251,7 +251,7 @@ components, and its criteria are written in T15.
   - Blast radius: T7 tools call the same service; covered by T7 cases
   - Test skills: terreno-backend-tests
 
-- [ ] **T7** — Chat tools and artifact content parts
+- [x] **T7** — Chat tools and artifact content parts
   - Depends on: T6
   - Files: ai/src/service/artifactTools.ts, ai/src/service/artifactTools.test.ts, ai/src/service/chatTurn.ts, ai/src/models/gptHistory.ts, ai/src/types/index.ts, ai/src/service/prompts.ts, ai/src/routes/gpt.ts, ai/src/routes/gptHistories.ts
   - Criteria: when `artifacts` is on, chat gets `list_artifacts`, `create_artifact`, `revise_artifact`, `render_template` and `create_character`. They use the user's org context and the same role checks. `/gpt/prompt` and `POST /gpt/histories/:id/turn` mount `orgContextMiddleware({required: false})` when `artifacts` is on, and the turn passes the org to the tools. The `GptHistory` content subschema (`strict: "throw"`) gains `artifact` in its `type` enum plus `artifactId`, `versionId`, `name` and `kind`, each with a `description`. A tool that makes or changes an artifact emits an SSE `{artifact: {...}}` event and saves an `artifact` content part (`{type: "artifact", artifactId, versionId, name, kind}`) on the reply. History reload returns the part. The tools also count toward the turn's image limit.

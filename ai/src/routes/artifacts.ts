@@ -14,7 +14,7 @@ import {
 import type express from "express";
 import mongoose from "mongoose";
 
-import {ARTIFACT_NAME_MAX_LENGTH, Artifact} from "../models/artifact";
+import {Artifact} from "../models/artifact";
 import {ArtifactVersion} from "../models/artifactVersion";
 import {
   type ArtifactAccessUser,
@@ -26,14 +26,16 @@ import {
 } from "../service/artifactAccess";
 import {
   generateArtifact,
+  generateArtifactBodySchema as generateBodySchema,
+  renderTemplateBodySchema as renderBodySchema,
   renderTemplateArtifact,
   reviseArtifact,
+  reviseArtifactBodySchema as reviseBodySchema,
 } from "../service/artifactGeneration";
 import type {FileStorageService} from "../service/fileStorage";
 import type {ArtifactsOptions, ImageGenerationOptions} from "../types";
 import {
   ARTIFACT_ACCESS_ROLES,
-  ARTIFACT_FORMATS,
   ARTIFACT_KINDS,
   ARTIFACT_VISIBILITIES,
   type ArtifactAccessResponse,
@@ -46,20 +48,6 @@ import {
 
 export const ARTIFACTS_PATH = "/gpt/artifacts";
 
-const MAX_PROMPT_LENGTH = 4000;
-/** Template SVG a caller may send; the blocks allow-list caps rendered output separately. */
-const MAX_SVG_LENGTH = 100_000;
-/** One template value; image values are data URLs, so this is generous. */
-const MAX_VALUE_LENGTH = 1_000_000;
-const MAX_CHARACTERS = 20;
-
-const templateValuesSchema = z
-  .record(z.string(), z.string().max(MAX_VALUE_LENGTH))
-  .describe(
-    "Values by variable name: text, hex colors, PNG/JPEG/WebP data URLs for image slots, and " +
-      "character names (never image data) for character slots"
-  );
-
 export interface ArtifactRouteOptions {
   artifacts: ArtifactsOptions;
   fileStorageService: FileStorageService;
@@ -71,68 +59,6 @@ interface ArtifactUser {
   _id?: mongoose.Types.ObjectId | string;
   id?: string;
 }
-
-const generateBodySchema = z
-  .object({
-    appearance: z
-      .string()
-      .trim()
-      .min(1)
-      .max(2000)
-      .optional()
-      .describe("character only (required): what the character looks like"),
-    characters: z
-      .array(z.string().trim().min(1).max(ARTIFACT_NAME_MAX_LENGTH))
-      .max(MAX_CHARACTERS)
-      .optional()
-      .describe("image and design: character names whose reference images and appearance to add"),
-    description: z.string().trim().max(2000).optional().describe("What the artifact is for"),
-    format: z
-      .enum(ARTIFACT_FORMATS)
-      .optional()
-      .describe("design only: png (default) or svg; templates are always SVG"),
-    kind: z
-      .enum(ARTIFACT_KINDS)
-      .describe("image (PNG), design (PNG or SVG), template (SVG with variables), or character"),
-    name: z
-      .string()
-      .trim()
-      .min(1)
-      .max(ARTIFACT_NAME_MAX_LENGTH)
-      .describe("Unique per workspace (or personal library) and kind, ignoring case"),
-    prompt: z
-      .string()
-      .min(1)
-      .max(MAX_PROMPT_LENGTH)
-      .optional()
-      .describe("What the artifact should show; required unless svg or templateId is given"),
-    svg: z
-      .string()
-      .min(1)
-      .max(MAX_SVG_LENGTH)
-      .optional()
-      .describe("template only: the template SVG to store instead of drawing one"),
-    templateId: z
-      .string()
-      .regex(/^[a-f0-9]{24}$/i)
-      .optional()
-      .describe("design only: render this template with values instead of drawing"),
-    values: templateValuesSchema.optional(),
-  })
-  .strict();
-
-const renderBodySchema = z
-  .object({
-    description: z.string().trim().max(2000).optional().describe("What the design is for"),
-    name: z
-      .string()
-      .trim()
-      .min(1)
-      .max(ARTIFACT_NAME_MAX_LENGTH)
-      .describe("Name of the new design; unique per workspace and kind, ignoring case"),
-    values: templateValuesSchema.optional(),
-  })
-  .strict();
 
 const shareBodySchema = z
   .object({
@@ -151,16 +77,6 @@ const shareBodySchema = z
       .enum(ARTIFACT_VISIBILITIES)
       .optional()
       .describe("workspace: every org member can view; restricted: only listed users"),
-  })
-  .strict();
-
-const reviseBodySchema = z
-  .object({
-    prompt: z
-      .string()
-      .min(1)
-      .max(MAX_PROMPT_LENGTH)
-      .describe("How to change the current version; its image or SVG goes to the model with it"),
   })
   .strict();
 

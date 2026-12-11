@@ -14,6 +14,33 @@ export const GENERATE_IMAGE_TOOL_NAME = "generate_image";
 
 const DEFAULT_MAX_CALLS_PER_TURN = 4;
 
+/** Returned by every image-producing tool once the turn's shared limit is used up. */
+export const IMAGE_LIMIT_REACHED_ERROR = "Image limit reached for this turn";
+
+/**
+ * The image-producing calls one turn may still make, shared by `generate_image` and the artifact
+ * tools. `take` claims one call synchronously, so parallel calls in one step cannot all pass.
+ */
+export interface TurnImageBudget {
+  take: () => boolean;
+}
+
+export const createTurnImageBudget = (
+  imageGeneration: ImageGenerationOptions | undefined
+): TurnImageBudget => {
+  const maxCalls = imageGeneration?.maxCallsPerTurn ?? DEFAULT_MAX_CALLS_PER_TURN;
+  let callCount = 0;
+  return {
+    take: () => {
+      if (callCount >= maxCalls) {
+        return false;
+      }
+      callCount += 1;
+      return true;
+    },
+  };
+};
+
 /** Gemini image models return only text unless the request asks for image output too. */
 export const IMAGE_OUTPUT_PROVIDER_OPTIONS = {
   google: {responseModalities: ["TEXT", "IMAGE"]},
@@ -38,7 +65,7 @@ const ATTACHMENT_REF_PATTERN = /^attachment:(.+)$/;
 
 const IMAGE_ERRORS = {
   generationFailed: "Image generation failed",
-  limitReached: "Image limit reached for this turn",
+  limitReached: IMAGE_LIMIT_REACHED_ERROR,
   noImage: "The image model returned no image",
   unknownReference: (ref: string): string => `Unknown reference: ${ref}`,
 };
@@ -239,15 +266,19 @@ const saveImage = async ({
 
 /**
  * The built-in `generate_image` tool for one turn, or undefined when image generation is off or
- * the host has no image model for this request. Every call counts toward `maxCallsPerTurn`; `onImage` emits and records every image made.
+ * the host has no image model for this request. Every call counts toward `maxCallsPerTurn`
+ * (shared with the artifact tools through `budget`); `onImage` emits and records every image made.
  */
 export const createGenerateImageTool = ({
+  budget,
   fileStorageService,
   imageGeneration,
   onImage,
   req,
   userId,
 }: {
+  /** The turn's shared image budget; defaults to one of this tool's own. */
+  budget?: TurnImageBudget;
   fileStorageService: FileStorage;
   imageGeneration: ImageGenerationOptions | undefined;
   onImage: (image: ToolGeneratedImage) => void;
@@ -264,8 +295,7 @@ export const createGenerateImageTool = ({
   if (!model) {
     return undefined;
   }
-  const maxCalls = imageGeneration.maxCallsPerTurn ?? DEFAULT_MAX_CALLS_PER_TURN;
-  let callCount = 0;
+  const imageBudget = budget ?? createTurnImageBudget(imageGeneration);
 
   return tool({
     description: GENERATE_IMAGE_TOOL_DESCRIPTION,
@@ -273,11 +303,10 @@ export const createGenerateImageTool = ({
       prompt,
       references = [],
     }: GenerateImageInput): Promise<GenerateImageResult> => {
-      if (callCount >= maxCalls) {
+      // Counted before any await, so parallel calls in one step cannot all pass the limit.
+      if (!imageBudget.take()) {
         return {error: IMAGE_ERRORS.limitReached};
       }
-      // Counted before any await, so parallel calls in one step cannot all pass the limit.
-      callCount += 1;
       try {
         const referenceImages: ReferenceImage[] = [];
         for (const ref of references) {

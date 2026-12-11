@@ -370,7 +370,7 @@ A host tool (route, request, or MCP) named `load_skill` or `generate_image` is r
 | `model` | `({req, modelId}) => LanguageModel \| undefined` | The image-output language model for this request (for example Nano Banana, `gemini-3-pro-image`). Called once per turn. `undefined` leaves the tool out of that turn. It is a `LanguageModel`, not an AI SDK `ImageModel`. |
 | `modelId` | string | Passed to `model`. |
 | `stylePrompt` | `string \| ({req}) => string \| undefined \| Promise<…>` | Put before every image prompt with a blank line between. Trimmed; empty adds nothing. A function that throws logs `logger.warn` and the image is made from the prompt alone. Use `configurationPromptGetter(AppConfig, "ai.imageStylePrompt")` to let admins edit it. |
-| `maxCallsPerTurn` | number | Default 4. Every call counts, failed ones included. |
+| `maxCallsPerTurn` | number | Default 4. Every call counts, failed ones included. The limit is shared with the image-producing [artifact chat tools](#artifact-chat-tools). |
 
 `generate_image` input is `{prompt: string (1–4000), references?: string[] (≤ 4)}`, validated at runtime with no extra keys allowed. An input outside that shape fails as an invalid tool call before any reference is downloaded or the image model is called. Each reference is one of:
 
@@ -474,6 +474,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 | `{file}` | `{file: {filename, mimeType, url}}` | A host tool result had a `fileData` data URL. Sent before its `{toolResult}`. `filename` defaults to `document` and `mimeType` to `application/octet-stream`. |
 | `{toolResult}` | `{toolResult: {toolCallId, toolName, result}}` | A host tool returned. `fileData` is removed from `result`. For a tool whose approval was denied, `result` is `{approved: false, reason}`. Never sent for ask tools. |
 | `{image}` | `{image: {mimeType, url}}` | The model generated an image; `url` is a `data:` URL. Each data URL is sent once. |
+| `{artifact}` | `{artifact: {artifactId, versionId, name, kind, displayUrl?}}` | An [artifact chat tool](#artifact-chat-tools) made or changed an artifact. `displayUrl` is a one-hour signed URL, never stored. Artifacts only. |
 | `{ask}` | `{ask: {toolCallId, kind, input, simple, origin?, toolName?}, historyId}` | The turn paused on an ask. Sent after the turn is saved. `historyId` is the conversation that waits on the ask, so a new chat's ask can be answered before `{done}`. An [approval ask](agent-ui-asks.md#approval-asks) adds `origin: "approval"` and the host `toolName`. Asks only. |
 | `{error}` | `{error: string}` | The model stream reported an error, or the turn failed after the stream started. `{done}` still follows. |
 | `{interrupted}` | `{interrupted: true}` | Another prompt with `interrupt: true` stopped this turn. `{done}` follows; no `{error}` is sent. |
@@ -684,6 +685,23 @@ Fields that don't fit the kind are 400 (`svg is only for templates`, `appearance
 **Characters.** Image and design generation add each named character (`characters: ["Maya"]` and `@Maya` / `@"Two Words"` in the prompt) through `resolveCharacters`: its current reference image goes to the model, its appearance is added to the prompt, and the version records `characterIds`. Only characters the caller can read in the current scope resolve; any other name is 400 `Unknown character: <name>`. Characters plus explicit references are capped by `artifacts.maxReferences` (default 4): 400 `Too many references (max 4)`. In `render`, a `character` variable's value is a character name resolved on the server the same way, and its reference bytes fill the `<image>` as a data URL. A value that isn't a readable character name, including a `data:` URL, is 400 `Unknown character: <value>`. `image` variables take PNG, JPEG, or WebP data URLs.
 
 **Templates.** Given `svg` must pass `parseSvgTemplate` (declared variables plus the `@terreno/blocks` allow-list); otherwise 400 `Template SVG is not allowed` with the issues in `detail` and nothing saved.
+
+#### Artifact chat tools
+
+When `AiApp` mounts the artifact routes (`artifacts` with `fileStorageService` and `gcsBucket`), it passes `artifacts` to the chat too (`GptRouteOptions.artifacts`), and tool-capable turns get five built-in tools. They call the same service functions and `resolveArtifactRole` checks as the routes, so tools and routes agree. With `artifacts.organizations: true`, `/gpt/prompt` and `POST /gpt/histories/:id/turn` run `orgContextMiddleware({required: false})`, so `X-Organization-Id` puts the turn, and every tool call in it, in that workspace (D8); otherwise the header is ignored and the tools work on personal artifacts.
+
+| Tool | Input | Result |
+|------|-------|--------|
+| `list_artifacts` | `{kind?, query?}` | `{artifacts: [{_id, name, kind, description, version}]}`: artifacts the caller can read in the current workspace (the list filter of `GET /gpt/artifacts`), newest first, at most 50. `query` matches names, ignoring case. |
+| `create_artifact` | The `generate` body without `appearance`; `kind` is `image`, `design`, or `template` | `{artifact: {_id, name, kind, version}}` |
+| `revise_artifact` | `{artifactId, prompt}` | Same. A viewer gets `{error: "You can't edit <name>"}`; no role is `{error: "Artifact not found"}`. |
+| `render_template` | `{templateId, name, values?, description?}` | Same. No image model call. The caller must be a viewer of the template (`{error: "Template not found"}` otherwise). |
+| `create_character` | `{name, prompt, appearance, description?}` | Same, with `kind: "character"`. |
+
+- A failed call returns `{error: string}` (the route's error title, such as `That name is already taken`) and never fails the turn.
+- `create_artifact` (unless it stores given `svg` or renders `templateId`), `revise_artifact`, and `create_character` count toward `imageGeneration.maxCallsPerTurn` together with `generate_image`. Past it: `{error: "Image limit reached for this turn"}`. `artifacts.maxGenerationsPerHour` applies as on the routes.
+- Each artifact made or changed sends one SSE `{artifact: {artifactId, versionId, name, kind, displayUrl?}}` event and adds an `artifact` content part `{type: "artifact", artifactId, versionId, name, kind}` to the assistant reply. The part holds no URL; clients sign one through `GET /gpt/artifacts/:id`. History reads return the part. Tool results hold no URL either.
+- The system prompt gains `ARTIFACT_TOOLS_SYSTEM_PROMPT`. With `uiBlocks` on, it also gains `ARTIFACT_BLOCKS_SYSTEM_PROMPT`, and the blocks prompt is built with `blocksPromptSection({artifacts: true})`, so the model can show an artifact with an `artifact` block.
 
 #### SVG output
 

@@ -152,6 +152,8 @@ export class AiApp implements TerrenoPlugin {
     const hasFileRoutes = Boolean(fileStorageService && gcsBucket);
     const chat = {
       aiService,
+      // The artifact chat tools are offered only when the artifact routes are mounted too.
+      artifacts: hasFileRoutes ? artifacts : undefined,
       asks,
       createModelFn,
       createServerModelFn,

@@ -97,7 +97,23 @@ export interface FileContentPart {
   gcsKey?: string;
 }
 
-export type MessageContentPart = TextContentPart | ImageContentPart | FileContentPart;
+/**
+ * An artifact a chat tool made or changed in this reply. It holds ids only: clients sign a fresh
+ * URL through `/gpt/artifacts`, so no signed URL is ever stored.
+ */
+export interface ArtifactContentPart {
+  type: "artifact";
+  artifactId: string;
+  versionId: string;
+  name: string;
+  kind: import("./artifacts").ArtifactKind;
+}
+
+export type MessageContentPart =
+  | TextContentPart
+  | ImageContentPart
+  | FileContentPart
+  | ArtifactContentPart;
 
 // ============================================================
 // GptHistory Types
@@ -456,7 +472,11 @@ export interface ImageGenerationOptions {
    * throws is logged and the image is generated from the prompt alone.
    */
   stylePrompt?: ImageStylePrompt;
-  /** How many `generate_image` calls one turn may make, failed ones included. Defaults to 4. */
+  /**
+   * How many image-producing calls one turn may make, failed ones included: `generate_image` and
+   * the artifact tools that draw (`create_artifact`, `revise_artifact`, `create_character`)
+   * share it. Defaults to 4.
+   */
   maxCallsPerTurn?: number;
 }
 
@@ -491,6 +511,13 @@ export interface ArtifactsOptions {
 export interface GptRouteOptions {
   /** Pre-configured AIService. Optional when using per-request keys or demo mode. */
   aiService?: import("../service/aiService").AIService;
+  /**
+   * Offer the artifact chat tools (`list_artifacts`, `create_artifact`, `revise_artifact`,
+   * `render_template`, `create_character`). `AiApp` sets it when the `/gpt/artifacts` routes are
+   * mounted. With `organizations: true`, `/gpt/prompt` and the headless turn read
+   * `X-Organization-Id`, so the tools work in that workspace.
+   */
+  artifacts?: ArtifactsOptions;
   /**
    * Let the model ask the user typed questions with client-side ask tools. `true` offers every
    * ask kind. Off by default; when off, tools, system prompt, SSE events, and the `/gpt/histories`

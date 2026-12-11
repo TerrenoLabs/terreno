@@ -1,4 +1,4 @@
-import {APIError, isAPIError, logger} from "@terreno/api";
+import {APIError, isAPIError, logger, z} from "@terreno/api";
 import {svgMarkupIssues} from "@terreno/blocks";
 import {generateText, type LanguageModel} from "ai";
 import type express from "express";
@@ -7,18 +7,21 @@ import mongoose from "mongoose";
 
 import {
   ARTIFACT_NAME_COLLATION,
+  ARTIFACT_NAME_MAX_LENGTH,
   ARTIFACT_NAME_TAKEN,
   Artifact,
   artifactScopeKey,
 } from "../models/artifact";
 import {ArtifactVersion} from "../models/artifactVersion";
 import type {ArtifactsOptions, ImageGenerationOptions} from "../types";
-import type {
-  ArtifactDocument,
-  ArtifactFormat,
-  ArtifactKind,
-  ArtifactTemplateVariable,
-  ArtifactVersionDocument,
+import {
+  ARTIFACT_FORMATS,
+  ARTIFACT_KINDS,
+  type ArtifactDocument,
+  type ArtifactFormat,
+  type ArtifactKind,
+  type ArtifactTemplateVariable,
+  type ArtifactVersionDocument,
 } from "../types/artifacts";
 import {type ArtifactAccessUser, hasArtifactRole, resolveArtifactRole} from "./artifactAccess";
 import {
@@ -45,6 +48,95 @@ import {
   TemplateError,
   templateMarkupIssues,
 } from "./svgTemplates";
+
+const MAX_PROMPT_LENGTH = 4000;
+/** Template SVG a caller may send; the blocks allow-list caps rendered output separately. */
+const MAX_SVG_LENGTH = 100_000;
+/** One template value; image values are data URLs, so this is generous. */
+const MAX_VALUE_LENGTH = 1_000_000;
+const MAX_CHARACTERS = 20;
+
+const templateValuesSchema = z
+  .record(z.string(), z.string().max(MAX_VALUE_LENGTH))
+  .describe(
+    "Values by variable name: text, hex colors, PNG/JPEG/WebP data URLs for image slots, and " +
+      "character names (never image data) for character slots"
+  );
+
+/** Body of `POST /gpt/artifacts/generate`; the chat tools derive their inputs from it. */
+export const generateArtifactBodySchema = z
+  .object({
+    appearance: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .optional()
+      .describe("character only (required): what the character looks like"),
+    characters: z
+      .array(z.string().trim().min(1).max(ARTIFACT_NAME_MAX_LENGTH))
+      .max(MAX_CHARACTERS)
+      .optional()
+      .describe("image and design: character names whose reference images and appearance to add"),
+    description: z.string().trim().max(2000).optional().describe("What the artifact is for"),
+    format: z
+      .enum(ARTIFACT_FORMATS)
+      .optional()
+      .describe("design only: png (default) or svg; templates are always SVG"),
+    kind: z
+      .enum(ARTIFACT_KINDS)
+      .describe("image (PNG), design (PNG or SVG), template (SVG with variables), or character"),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(ARTIFACT_NAME_MAX_LENGTH)
+      .describe("Unique per workspace (or personal library) and kind, ignoring case"),
+    prompt: z
+      .string()
+      .min(1)
+      .max(MAX_PROMPT_LENGTH)
+      .optional()
+      .describe("What the artifact should show; required unless svg or templateId is given"),
+    svg: z
+      .string()
+      .min(1)
+      .max(MAX_SVG_LENGTH)
+      .optional()
+      .describe("template only: the template SVG to store instead of drawing one"),
+    templateId: z
+      .string()
+      .regex(/^[a-f0-9]{24}$/i)
+      .optional()
+      .describe("design only: render this template with values instead of drawing"),
+    values: templateValuesSchema.optional(),
+  })
+  .strict();
+
+/** Body of `POST /gpt/artifacts/:id/render`. */
+export const renderTemplateBodySchema = z
+  .object({
+    description: z.string().trim().max(2000).optional().describe("What the design is for"),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(ARTIFACT_NAME_MAX_LENGTH)
+      .describe("Name of the new design; unique per workspace and kind, ignoring case"),
+    values: templateValuesSchema.optional(),
+  })
+  .strict();
+
+/** Body of `POST /gpt/artifacts/:id/revise`. */
+export const reviseArtifactBodySchema = z
+  .object({
+    prompt: z
+      .string()
+      .min(1)
+      .max(MAX_PROMPT_LENGTH)
+      .describe("How to change the current version; its image or SVG goes to the model with it"),
+  })
+  .strict();
 
 export const DEFAULT_MAX_GENERATIONS_PER_HOUR = 60;
 

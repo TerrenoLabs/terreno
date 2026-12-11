@@ -2,7 +2,7 @@ import {describe, expect, it} from "bun:test";
 import {act, renderHook} from "@testing-library/react-native";
 
 import {usePromptChats} from "@/hooks/usePromptChats";
-import {type ChatSelection, promptTargetFor} from "@/lib/chatSelection";
+import type {ChatSelection} from "@/lib/chatSelection";
 
 /** Whether `promise` settles within a few turns of the event loop. */
 const settlesSoon = async (promise: Promise<void>): Promise<boolean> => {
@@ -59,18 +59,23 @@ describe("usePromptChats", () => {
 
     // The file read finishes: the prompt goes to the reopened chat, not to a new one.
     expect(await settlesSoon(second.previous)).toBe(true);
-    const sentFrom = result.current.resolve(typedIn);
-    expect(sentFrom.historyId).toBe("h-new");
     const current: ChatSelection = {account: 0, historyId: "h-new", session: 2};
-    expect(promptTargetFor({current, interrupt: false, typedIn: sentFrom})).toBe("conversation");
+    expect(result.current.route({current, interrupt: false, typedIn})).toEqual({
+      target: "conversation",
+    });
+    // A Send now typed there goes to the reopened chat too.
+    expect(result.current.route({current, interrupt: true, typedIn})).toEqual({
+      target: "conversation",
+    });
+    // Deleted meanwhile: the prompt goes nowhere.
     expect(
-      promptTargetFor({
+      result.current.route({
         current,
         deletedHistoryIds: new Set(["h-new"]),
         interrupt: false,
-        typedIn: sentFrom,
+        typedIn,
       })
-    ).toBe("dropped");
+    ).toEqual({target: "dropped"});
     second.release();
     expect(await settlesSoon(reopened.previous)).toBe(true);
   });
@@ -81,19 +86,34 @@ describe("usePromptChats", () => {
     await show({chatSession: 0, landedHistoryId: "h-new"});
     await show({chatSession: 1, landedHistoryId: "h-other"});
 
-    const sentFrom = result.current.resolve(typedIn);
     const current: ChatSelection = {account: 0, historyId: "h-other", session: 1};
-    expect(promptTargetFor({current, interrupt: false, typedIn: sentFrom})).toBe("detached");
-    expect(result.current.claimChat(typedIn.session)).toBe("h-new");
+    expect(result.current.route({current, interrupt: false, typedIn})).toEqual({
+      historyId: "h-new",
+      target: "detached",
+    });
+    expect(result.current.route({current, interrupt: true, typedIn})).toEqual({
+      target: "dropped",
+    });
   });
 
   it("sends every prompt of a chat that never showed an id to one new chat", async () => {
     const {result, show} = renderScreen();
     await show({chatSession: 1});
-    const claimed = result.current.claimChat(0);
+    const current: ChatSelection = {account: 0, session: 1};
+    const first = result.current.route({
+      current,
+      interrupt: false,
+      typedIn: {account: 0, session: 0},
+    });
+    expect(first.target).toBe("detached");
+    const claimed = first.target === "detached" ? first.historyId : "";
     expect(claimed).toMatch(/^[0-9a-f]{24}$/);
-    expect(result.current.claimChat(0)).toBe(claimed);
-    expect(result.current.resolve({session: 0}).historyId).toBe(claimed);
-    expect(result.current.resolve({session: 1}).historyId).toBeUndefined();
+    expect(
+      result.current.route({current, interrupt: false, typedIn: {account: 0, session: 0}})
+    ).toEqual({historyId: claimed, target: "detached"});
+    // Another account's prompt is dropped, whatever its session learned.
+    expect(
+      result.current.route({current, interrupt: false, typedIn: {account: 1, session: 0}})
+    ).toEqual({target: "dropped"});
   });
 });

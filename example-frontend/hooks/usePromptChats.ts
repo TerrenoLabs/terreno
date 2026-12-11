@@ -1,6 +1,6 @@
 import {generateObjectId} from "@terreno/syncdb";
 import {useCallback, useEffect, useRef} from "react";
-import type {ChatSelection} from "@/lib/chatSelection";
+import {type ChatSelection, promptTargetFor} from "@/lib/chatSelection";
 import {createSendChains, type SendChains, sendChainKeys} from "@/lib/sendChains";
 
 export interface PromptChats {
@@ -11,17 +11,26 @@ export interface PromptChats {
    */
   enter: (typedIn: ChatSelection) => {previous: Promise<void>; release: () => void};
   /**
-   * The chat a prompt was typed in, with the id its chat session learned since it was typed. A
-   * prompt typed in a new chat before its id landed is then routed and fenced by that id.
+   * Where a prompt typed in `typedIn` goes now that `current` is open (see `promptTargetFor`),
+   * judged by the id its chat session learned since it was typed, so a prompt typed in a new chat
+   * before its id landed goes to that chat, also after the user left and reopened it, and is
+   * dropped once that chat was deleted. A detached prompt names its chat: the learned id, or one
+   * minted now and kept for the session, so every prompt of a chat that never showed an id goes
+   * to the same new chat.
    */
-  resolve: (typedIn: ChatSelection) => ChatSelection;
-  /**
-   * The id a prompt from `session` goes to off screen: the id the session learned, or one minted
-   * now and kept for the session, so every prompt of a chat that never got an id on screen goes to
-   * the same new chat.
-   */
-  claimChat: (session: number) => string;
+  route: (args: {
+    current: ChatSelection;
+    deletedHistoryIds?: ReadonlySet<string>;
+    interrupt: boolean;
+    typedIn: ChatSelection;
+  }) => PromptRoute;
 }
+
+/** Where one prompt goes; `historyId` is the chat a detached prompt is sent to. */
+export type PromptRoute =
+  | {target: "conversation"}
+  | {target: "dropped"}
+  | {historyId: string; target: "detached"};
 
 /**
  * Orders and routes the AI screen's prompts by the chat they were typed in. Once the open chat's
@@ -61,15 +70,32 @@ export const usePromptChats = ({
     [resolve]
   );
 
-  const claimChat = useCallback((session: number): string => {
-    const known = chainsRef.current.chatOf(session);
-    if (known) {
-      return known;
-    }
-    const minted = generateObjectId();
-    chainsRef.current.linkChat({historyId: minted, session});
-    return minted;
-  }, []);
+  const route = useCallback(
+    ({
+      current,
+      deletedHistoryIds,
+      interrupt,
+      typedIn,
+    }: {
+      current: ChatSelection;
+      deletedHistoryIds?: ReadonlySet<string>;
+      interrupt: boolean;
+      typedIn: ChatSelection;
+    }): PromptRoute => {
+      const sentFrom = resolve(typedIn);
+      const target = promptTargetFor({current, deletedHistoryIds, interrupt, typedIn: sentFrom});
+      if (target === "conversation" || target === "dropped") {
+        return {target};
+      }
+      if (sentFrom.historyId) {
+        return {historyId: sentFrom.historyId, target};
+      }
+      const minted = generateObjectId();
+      chainsRef.current.linkChat({historyId: minted, session: typedIn.session});
+      return {historyId: minted, target};
+    },
+    [resolve]
+  );
 
-  return {claimChat, enter, resolve};
+  return {enter, route};
 };

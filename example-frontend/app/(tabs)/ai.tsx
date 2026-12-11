@@ -43,7 +43,7 @@ import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {usePromptChats} from "@/hooks/usePromptChats";
 import {useSyncDbReady} from "@/hooks/useSyncDbReady";
 import {prepareAttachments} from "@/lib/chatAttachments";
-import {applyToOpenChat, type ChatSelection, promptTargetFor} from "@/lib/chatSelection";
+import {applyToOpenChat, type ChatSelection} from "@/lib/chatSelection";
 import {fileUploadsEnabledFromFlags} from "@/lib/fileUploads";
 import {
   askErrorsFromBody,
@@ -731,11 +731,10 @@ const AiScreenBody: React.FC = () => {
   // earlier prompt in that chat still reads its files goes out after it, and stops it. Another
   // chat's prompts never wait on it. Once the open chat's id lands, a prompt sent before it did
   // waits for and goes to that chat, also after the user left the chat and opened it again.
-  const {
-    claimChat,
-    enter: enterPromptChat,
-    resolve: resolvePromptChat,
-  } = usePromptChats({chatSession, landedHistoryId: conversationView?.historyId});
+  const {enter: enterPromptChat, route: routePrompt} = usePromptChats({
+    chatSession,
+    landedHistoryId: conversationView?.historyId,
+  });
 
   /**
    * Sends a prompt turn. `interrupt` asks the server to stop the reply still streaming. A prompt
@@ -788,19 +787,18 @@ const AiScreenBody: React.FC = () => {
         await previous;
         const apiAttachments = prepared.attachments;
         const attachmentsBody = apiAttachments.length > 0 ? apiAttachments : undefined;
-        // The chat it was typed in, by the id that chat learned while this prompt prepared: a
-        // prompt typed in a new chat goes to that chat once its id is known, never to a new one.
-        const sentFrom = resolvePromptChat(typedIn);
-        const target = promptTargetFor({
+        // Judged by the id the chat it was typed in learned while it prepared: a prompt typed in
+        // a new chat goes to that chat once its id is known, never to a new one.
+        const route = routePrompt({
           current: currentSelection(),
           deletedHistoryIds: deletedHistoryIdsRef.current,
           interrupt,
-          typedIn: sentFrom,
+          typedIn,
         });
-        if (target !== "conversation") {
+        if (route.target !== "conversation") {
           // The user opened another chat while this prompt was being prepared. A plain prompt
           // still goes to the chat it was typed in; a Send now would stop a reply nobody watches.
-          if (target === "dropped") {
+          if (route.target === "dropped") {
             console.info("Prompt dropped: its chat or account is no longer open.");
             return;
           }
@@ -811,7 +809,7 @@ const AiScreenBody: React.FC = () => {
             await sendDetachedConversation({
               attachments: attachmentsBody,
               binding,
-              historyId: sentFrom.historyId ?? claimChat(chatSession),
+              historyId: route.historyId,
               prompt,
             });
           } catch (error) {
@@ -851,11 +849,10 @@ const AiScreenBody: React.FC = () => {
     [
       attachments,
       bindConversationSend,
-      claimChat,
       currentSelection,
       enterPromptChat,
       fileUploadsEnabled,
-      resolvePromptChat,
+      routePrompt,
       sendConversation,
       sendDetachedConversation,
     ]

@@ -11,6 +11,12 @@ export interface PromptChats {
    */
   enter: (typedIn: ChatSelection) => {previous: Promise<void>; release: () => void};
   /**
+   * Links the chat session `session` to the chat `historyId` a send from it belongs to, as soon
+   * as the conversation names it (its `onChat`), before that chat shows. A later prompt of the
+   * session then goes to that chat, also when the user left before it showed.
+   */
+  linkChat: (args: {historyId: string; session: number}) => void;
+  /**
    * Where a prompt typed in `typedIn` goes now that `current` is open (see `promptTargetFor`),
    * judged by the id its chat session learned since it was typed, so a prompt typed in a new chat
    * before its id landed goes to that chat, also after the user left and reopened it, and is
@@ -97,5 +103,9 @@ export const usePromptChats = ({
     [resolve]
   );
 
-  return {enter, route};
+  const linkChat = useCallback((args: {historyId: string; session: number}): void => {
+    chainsRef.current.linkChat(args);
+  }, []);
+
+  return {enter, linkChat, route};
 };

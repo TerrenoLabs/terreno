@@ -3490,6 +3490,141 @@ describe("useGptConversation", () => {
       "a detached send",
       (conversation) => conversation.sendDetached({historyId: "h9", prompt: "elsewhere"}),
     ],
+  it("posts a bound send whose account check is slow before a detached send made to its chat after the user left it", async () => {
+    // The lookup the first send's binding makes answers only when the test lets it.
+    let releaseLookup: () => void = () => {};
+    let isNextLookupSlow = false;
+    const provider: AuthProvider = {
+      getToken: async () => "tok-u1",
+      getUserId: async () => {
+        if (isNextLookupSlow) {
+          isNextLookupSlow = false;
+          await new Promise<void>((resolve) => {
+            releaseLookup = resolve;
+          });
+        }
+        return "u1";
+      },
+      onAuthChange: () => () => {},
+    };
+    const first = openStream();
+    responses.push(first);
+    responses.push(
+      fixedStream([frame({requestId: REQUEST_ID, started: true}), frame({done: true})])
+    );
+    const {result} = renderHook(() =>
+      useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
+    );
+    let firstSend: Promise<void> | undefined;
+    let secondSend: Promise<void> | undefined;
+    await act(async () => {
+      isNextLookupSlow = true;
+      const binding = result.current.bindSend();
+      firstSend = result.current.send({binding, prompt: "P1"});
+      // The user opens another chat, and a prompt typed in h1 goes there off screen.
+      result.current.reset("h2");
+      secondSend = result.current.sendDetached({historyId: "h1", prompt: "P2"});
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    releaseLookup();
+    await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(1));
+    expect(calls[0].body).toMatchObject({historyId: "h1", prompt: "P1"});
+    first.handle?.push(
+      frame({requestId: calls[0].headers["x-request-id"], started: true, streamId: "s1"})
+    );
+    first.handle?.push(frame({done: true}));
+    first.handle?.close();
+    await act(async () => {
+      await Promise.all([firstSend, secondSend]);
+    });
+    expect(calls.map((call) => call.body?.prompt)).toEqual(["P1", "P2"]);
+  });
+
+  it("names a new chat's minted id before a bound send checks its account, and posts there after the user left", async () => {
+    let releaseLookup: () => void = () => {};
+    let isNextLookupSlow = false;
+    const provider: AuthProvider = {
+      getToken: async () => "tok-u1",
+      getUserId: async () => {
+        if (isNextLookupSlow) {
+          isNextLookupSlow = false;
+          await new Promise<void>((resolve) => {
+            releaseLookup = resolve;
+          });
+        }
+        return "u1";
+      },
+      onAuthChange: () => () => {},
+    };
+    responses.push(
+      fixedStream([frame({requestId: REQUEST_ID, started: true}), frame({done: true})])
+    );
+    const {result} = renderHook(() =>
+      useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: undefined})
+    );
+    const named: string[] = [];
+    let sending: Promise<void> | undefined;
+    await act(async () => {
+      isNextLookupSlow = true;
+      const binding = result.current.bindSend();
+      sending = result.current.send({
+        binding,
+        onChat: (historyId) => named.push(historyId),
+        prompt: "first words",
+      });
+      // Named at once, while the account check still waits.
+      expect(named).toHaveLength(1);
+      result.current.reset("h2");
+    });
+    releaseLookup();
+    await act(async () => {
+      await sending;
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body).toMatchObject({historyId: named[0], prompt: "first words"});
+    expect(result.current.view?.messages ?? []).toEqual([]);
+  });
+
+  it("refuses a bound send whose account check hangs, and lets the next send to its chat go out", async () => {
+    let isNextLookupHung = false;
+    const provider: AuthProvider = {
+      getToken: async () => "tok-u1",
+      getUserId: async () => {
+        if (isNextLookupHung) {
+          isNextLookupHung = false;
+          await new Promise<void>(() => {});
+        }
+        return "u1";
+      },
+      onAuthChange: () => () => {},
+    };
+    responses.push(fixedStream([frame({text: "Second answer"}), frame({done: true})]));
+    const {result} = renderHook(() =>
+      useGptConversation({
+        authProvider: provider,
+        baseUrl: BASE_URL,
+        historyId: "h1",
+        sendTimeoutMs: 150,
+      })
+    );
+    let hung: Promise<void> | undefined;
+    let next: Promise<void> | undefined;
+    await act(async () => {
+      isNextLookupHung = true;
+      hung = result.current.send({binding: result.current.bindSend(), prompt: "never checked"});
+      next = result.current.send({prompt: "second"});
+    });
+    await act(async () => {
+      await Promise.all([hung, next]);
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body).toMatchObject({historyId: "h1", prompt: "second"});
+    const prompts = (result.current.view?.messages ?? [])
+      .filter((row) => row.type === "user")
+      .map((row) => row.text);
+    expect(prompts).toEqual(["second"]);
+  });
+
   ];
 
   const PRE_ACK_CASES = SEND_KINDS.flatMap(([kind, sendWith]) =>

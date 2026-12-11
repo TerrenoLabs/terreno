@@ -1354,6 +1354,148 @@ const runBoundSendScenario = async (seed: number): Promise<void> => {
   report("boundSend", seed, script, failures);
 };
 
+// ---------------------------------------------------------------------------------------------
+// Family H: bound sends, chat switches and detached sends interleave on a few chats.
+// ---------------------------------------------------------------------------------------------
+
+type SendOrderOp =
+  | {kind: "bound"; lookupMs: number}
+  | {kind: "plain"}
+  | {kind: "switch"; to: string}
+  | {kind: "detached"; to: string};
+
+interface SendOrderScript {
+  ops: SendOrderOp[];
+  /** Whether the ops are made in one tick, or with a short pause after each. */
+  isOneTick: boolean;
+}
+
+const SEND_ORDER_CHATS = ["h1", "h2", "h3"];
+
+const makeSendOrderScript = (rng: Rng): SendOrderScript => ({
+  isOneTick: rng.chance(0.5),
+  ops: Array.from({length: rng.int(3, 7)}, (): SendOrderOp => {
+    const roll = rng.int(0, 9);
+    if (roll < 4) {
+      return {kind: "bound", lookupMs: rng.pick([0, 0, 15, 40])};
+    }
+    if (roll < 5) {
+      return {kind: "plain"};
+    }
+    if (roll < 7) {
+      return {kind: "switch", to: rng.pick(SEND_ORDER_CHATS)};
+    }
+    return {kind: "detached", to: rng.pick(SEND_ORDER_CHATS)};
+  }),
+});
+
+const runSendOrderScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeSendOrderScript(rng);
+  const failures: string[] = [];
+  installRoute((request) => {
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return new Response("{}", {status: 404});
+    }
+    const historyId = String(request.body?.historyId);
+    const requestId = request.headers["x-request-id"];
+    return finishedBody([
+      sse({historyId, requestId, started: true, streamId: `s-${requestId}`}, "1"),
+      sse({done: true, historyId}, "2"),
+    ]);
+  });
+  // The next account lookup waits this long; a bound op sets it for its own binding's lookup.
+  let nextLookupMs = 0;
+  const provider: AuthProvider = {
+    getToken: async () => "tok-1",
+    getUserId: async () => {
+      const wait = nextLookupMs;
+      nextLookupMs = 0;
+      if (wait > 0) {
+        await realSleep(wait);
+      }
+      return "u1";
+    },
+    onAuthChange: () => () => {},
+  };
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
+  );
+  // Per chat, the prompts in the order the user sent them there.
+  const expected = new Map<string, string[]>();
+  const expectAt = (chat: string, prompt: string): void => {
+    expected.set(chat, [...(expected.get(chat) ?? []), prompt]);
+  };
+  const sends: Promise<void>[] = [];
+  try {
+    await settle(10);
+    let open = "h1";
+    const runOp = (op: SendOrderOp, index: number): void => {
+      const prompt = `p${index}`;
+      if (op.kind === "switch") {
+        open = op.to;
+        result.current.reset(op.to);
+        return;
+      }
+      if (op.kind === "detached") {
+        expectAt(op.to, prompt);
+        sends.push(result.current.sendDetached({historyId: op.to, prompt}).catch(() => {}));
+        return;
+      }
+      expectAt(open, prompt);
+      if (op.kind === "plain") {
+        sends.push(result.current.send({prompt}).catch(() => {}));
+        return;
+      }
+      nextLookupMs = op.lookupMs;
+      const binding = result.current.bindSend();
+      nextLookupMs = 0;
+      sends.push(result.current.send({binding, prompt}).catch(() => {}));
+    };
+    if (script.isOneTick) {
+      await act(async () => {
+        script.ops.forEach(runOp);
+      });
+    } else {
+      for (const [index, op] of script.ops.entries()) {
+        await act(async () => {
+          runOp(op, index);
+        });
+        await settle(5);
+      }
+    }
+    let isSettled = false;
+    void Promise.all(sends).then(() => {
+      isSettled = true;
+    });
+    if (!(await waitUntil(() => isSettled, 3000))) {
+      failures.push("not every send settled");
+    }
+    // Per chat, each send's first request, in the order the server received them.
+    const seen = new Set<string>();
+    const received = new Map<string, string[]>();
+    for (const request of requests) {
+      const requestId = request.headers["x-request-id"];
+      if (!request.url.endsWith("/gpt/prompt") || !requestId || seen.has(requestId)) {
+        continue;
+      }
+      seen.add(requestId);
+      const chat = String(request.body?.historyId);
+      received.set(chat, [...(received.get(chat) ?? []), String(request.body?.prompt)]);
+    }
+    for (const chat of SEND_ORDER_CHATS) {
+      const want = (expected.get(chat) ?? []).join(",");
+      const got = (received.get(chat) ?? []).join(",");
+      if (want !== got) {
+        failures.push(`${chat} received ${got || "nothing"}, sent ${want || "nothing"}`);
+      }
+    }
+  } finally {
+    unmount();
+  }
+  report("sendOrder", seed, script, failures);
+};
+
 describe("useGptConversation frame-sequence properties", () => {
   it("replays, rewinds, stalls and server errors never duplicate text, rewind the cursor, or retry past the budget", async () => {
     for (const seed of seedsFor(1000, 14)) {
@@ -1396,6 +1538,13 @@ describe("useGptConversation frame-sequence properties", () => {
     }
     expectNoBrokenSeeds();
   }, 60_000);
+
+  it("bound sends, chat switches and detached sends reach each chat in the order sent there", async () => {
+    for (const seed of seedsFor(8000, 40)) {
+      await runSendOrderScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 120_000);
 
   it("files a legacy tool streamed stay downloadable after done and the saved read", async () => {
     for (const seed of seedsFor(6000, 16)) {

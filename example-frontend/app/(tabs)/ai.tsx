@@ -731,7 +731,11 @@ const AiScreenBody: React.FC = () => {
   // earlier prompt in that chat still reads its files goes out after it, and stops it. Another
   // chat's prompts never wait on it. Once the open chat's id lands, a prompt sent before it did
   // waits for and goes to that chat, also after the user left the chat and opened it again.
-  const {enter: enterPromptChat, route: routePrompt} = usePromptChats({
+  const {
+    enter: enterPromptChat,
+    linkChat: linkPromptChat,
+    route: routePrompt,
+  } = usePromptChats({
     chatSession,
     landedHistoryId: conversationView?.historyId,
   });
@@ -802,8 +806,9 @@ const AiScreenBody: React.FC = () => {
             console.info("Prompt dropped: its chat or account is no longer open.");
             return;
           }
-          // The server saves and answers it in that chat; nothing of it reaches this one. The
-          // hook posts sends to one chat in order, so prompts sent here need not wait for it.
+          // The server saves and answers it in that chat; nothing of it reaches this one. Every
+          // send takes its place in its chat's queue when it is made, so a prompt sent to that
+          // chat earlier, even one still checking its account, is posted before this one.
           markHandedOff();
           try {
             await sendDetachedConversation({
@@ -823,6 +828,9 @@ const AiScreenBody: React.FC = () => {
           attachments: attachmentsBody,
           binding,
           interrupt,
+          // A new chat's id is named before the send checks its account, so the session's next
+          // prompt goes to that chat even when the user leaves before it shows.
+          onChat: (historyId) => linkPromptChat({historyId, session: chatSession}),
           prompt,
         });
         // The conversation sends requests in order, so the next prompt may follow at once.
@@ -852,6 +860,7 @@ const AiScreenBody: React.FC = () => {
       currentSelection,
       enterPromptChat,
       fileUploadsEnabled,
+      linkPromptChat,
       routePrompt,
       sendConversation,
       sendDetachedConversation,

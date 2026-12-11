@@ -116,4 +116,21 @@ describe("usePromptChats", () => {
       result.current.route({current, interrupt: false, typedIn: {account: 1, session: 0}})
     ).toEqual({target: "dropped"});
   });
+
+  it("sends a session's later prompt to the chat its send named before the chat showed", async () => {
+    const {result, show} = renderScreen();
+    // The conversation names the new chat's id at once, while its send checks the account.
+    act(() => {
+      result.current.linkChat({historyId: "h-named", session: 0});
+    });
+    // The user opens another chat before the view landed on it.
+    await show({chatSession: 1, landedHistoryId: "h-other"});
+    expect(
+      result.current.route({
+        current: {account: 0, historyId: "h-other", session: 1},
+        interrupt: false,
+        typedIn: {account: 0, session: 0},
+      })
+    ).toEqual({historyId: "h-named", target: "detached"});
+  });
 });

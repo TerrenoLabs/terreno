@@ -394,6 +394,56 @@ const toJsonValue = (value: unknown): unknown => {
   return JSON.parse(JSON.stringify(value));
 };
 
+/**
+ * Why a call may not run on `executed`, or undefined when every decision to run it covers exactly
+ * those arguments (D77). Every approver kind is checked here, right before the tool runs: the
+ * user's approval (`approved`) covers the stored call's arguments, a `needsApproval` rule that
+ * cleared the call (`checked`) is asked again about rewritten ones, and an approval-bearing
+ * `beforeTool` hook (`approvalGate`) covers the arguments it let through (`boundHash`).
+ */
+const unboundRunReason = async ({
+  boundHash,
+  declared,
+  disposition,
+  executed,
+  input,
+  loadMessages,
+  toolCallId,
+  toolName,
+}: {
+  boundHash: string | undefined;
+  declared: AnyHarnessToolDefinition;
+  disposition: AgentToolInput["disposition"];
+  executed: unknown;
+  input: unknown;
+  loadMessages: () => Promise<ModelMessage[]>;
+  toolCallId: string;
+  toolName: string;
+}): Promise<string | undefined> => {
+  const executedHash = hashToolInput(executed);
+  const refusal = `A beforeTool hook or the tool's argument check changed the arguments of "${toolName}" to ones its approval does not cover`;
+  if (boundHash !== undefined && executedHash !== boundHash) {
+    return refusal;
+  }
+  if (executedHash === hashToolInput(input)) {
+    return undefined;
+  }
+  if (disposition === TOOL_DISPOSITIONS.approved) {
+    return refusal;
+  }
+  if (
+    disposition === TOOL_DISPOSITIONS.checked &&
+    (await callNeedsApproval({
+      call: {input: executed, toolCallId, toolName},
+      declared,
+      loadMessages,
+    }))
+  ) {
+    return refusal;
+  }
+  return undefined;
+};
+
 /** Whether a call to a tool with a `needsApproval` rule must wait for the user's approval. */
 const callNeedsApproval = async ({
   call,
@@ -1576,6 +1626,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       await fail(`Tool "${toolName}" runs on the client and has no server execute`);
       return;
     }
+    // The tool's argument check runs once on the stored call: hooks, an approval gate and the
+    // tool all see the value it returns.
     const parsed = await parseToolArgs(tool.parameters, input);
     if (!parsed.success) {
       await fail(`Invalid arguments for tool "${toolName}": ${parsed.error.message}`);
@@ -1588,7 +1640,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     try {
       const api = await toolHookApi({conversationId, extensions, rt});
       // Taken before any hook sees the arguments: a hook may edit them in place.
-      const gatedHash = hashToolInput(parsed.data);
+      const checkedHash = hashToolInput(parsed.data);
       const before = await runBeforeTool({
         api,
         approvalFor: internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).approvalFor,
@@ -1599,32 +1651,34 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         await fail(before.blocked);
         return;
       }
-      const args = await parseToolArgs(tool.parameters, before.args);
-      if (!args.success) {
-        await fail(
-          `Invalid arguments for tool "${toolName}" after beforeTool hooks: ${args.error.message}`
-        );
+      // Only a hook's rewrite is checked again; an unchanged call runs the value checked above.
+      const isRewritten = hashToolInput(before.args) !== checkedHash;
+      let executed: unknown = parsed.data;
+      if (isRewritten) {
+        const reparsed = await parseToolArgs(tool.parameters, before.args);
+        if (!reparsed.success) {
+          await fail(
+            `Invalid arguments for tool "${toolName}" after beforeTool hooks: ${reparsed.error.message}`
+          );
+          return;
+        }
+        executed = reparsed.data;
+      }
+      const refusal = await unboundRunReason({
+        boundHash: before.boundHash,
+        declared: tool,
+        disposition,
+        executed,
+        input,
+        loadMessages,
+        toolCallId,
+        toolName,
+      });
+      if (refusal) {
+        await fail(refusal);
         return;
       }
-      // The decision to run was made for the arguments the gate saw. A hook's rewrite of a call
-      // the user approved runs input nobody approved, so it is refused; a call its tool's rule
-      // let through is asked again with the rewritten arguments, and refused when it needs approval.
-      const isRewritten = hashToolInput(args.data) !== gatedHash;
-      const refusesRewrite =
-        isRewritten &&
-        (disposition === TOOL_DISPOSITIONS.approved ||
-          (disposition === TOOL_DISPOSITIONS.checked &&
-            (await callNeedsApproval({
-              call: {input: args.data, toolCallId, toolName},
-              declared: tool,
-              loadMessages,
-            }))));
-      if (refusesRewrite) {
-        await fail(
-          `A beforeTool hook changed the arguments of "${toolName}" to ones its approval does not cover`
-        );
-        return;
-      }
+      const args = {data: executed};
       let returned: unknown;
       try {
         // `args.data` was parsed by this tool's own `parameters`, which match its `execute` args.

@@ -1058,12 +1058,15 @@ describe("Harness approvals", () => {
 
     const setup = async ({
       execute,
+      parameters = z.object({text: z.string()}),
       runner,
       testHooks,
       timeout,
       toolSteps,
     }: {
       execute?: (call: number) => Promise<void>;
+      /** The tool's argument schema; a transforming one changes what each parse returns. */
+      parameters?: z.ZodType<{text: string}>;
       runner?: InProcessRunner;
       toolSteps?: number;
       testHooks?: HarnessTestHooks;
@@ -1078,7 +1081,7 @@ describe("Harness approvals", () => {
           return {filed: true};
         },
         name: "writeNote",
-        parameters: z.object({text: z.string()}),
+        parameters,
         replay: "safe",
       });
       const notify = mock((_approval: HarnessApprovalDocument) => undefined);
@@ -1156,6 +1159,20 @@ describe("Harness approvals", () => {
       expect(
         await SpanModel.countDocuments({name: "approval:writeNote", traceId: done.traceId})
       ).toBe(1);
+    });
+
+    it("runs the arguments the approver saw when the tool's schema transforms them", async () => {
+      // Each parse appends a mark, so a second parse would run arguments nobody approved.
+      const {executed, harness, toolTask, turn} = await setup({
+        parameters: z.object({text: z.string()}).transform(({text}) => ({text: `${text}+`})),
+      });
+      const approval = await approvalOf(toolTask._id);
+      const shown = (plain(approval.payload) as {args: {text: string}}).args;
+      await harness.decideApproval(approval._id, {approved: true, userId: clinicianId});
+
+      const done = await harness.waitForTask(turn._id, {timeout: {seconds: 10}});
+      expect(done.status).toBe("completed");
+      expect(executed).toEqual([shown]);
     });
 
     it("asks again for a later step's call that reuses an approved call's id", async () => {

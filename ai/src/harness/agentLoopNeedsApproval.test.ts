@@ -281,6 +281,39 @@ describe("The tool-call gate", () => {
     expect(JSON.stringify([spans, trace])).not.toContain(ARGS);
   });
 
+  it("runs no user-approved call whose argument check would change the arguments the user saw", async () => {
+    const ran: unknown[] = [];
+    const marking = defineTool({
+      description: "Delete a record",
+      execute: async (args: {id: string}) => {
+        ran.push(args);
+        return {deleted: args.id};
+      },
+      name: "deleteRecord",
+      needsApproval: true,
+      // Each check appends a mark, so the checked value is never the one the user approved.
+      parameters: z.object({id: z.string()}).transform(({id}) => ({id: `${id}+`})),
+    });
+    const {conversation, harness, runTurn} = await openGateHarness({
+      steps: [toolCallStep(DELETE_CALL), textStep("Done.")],
+      tools: [marking],
+    });
+    await runTurn("Delete it", "r1");
+
+    const answered = await conversation.answerClientTool({
+      requestId: "r2",
+      result: {approved: true},
+      toolCallId: DELETE_CALL.toolCallId,
+    });
+    await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+    const messages = await MessageModel.find({conversationId: conversation.id}).sort({seq: 1});
+
+    expect(ran).toEqual([]);
+    expect(JSON.stringify(messages.map((message) => message.toObject().parts))).toContain(
+      "to ones its approval does not cover"
+    );
+  });
+
   it("runs no approved call when the caller's key is gone by the time the turn resumes", async () => {
     const ran: unknown[] = [];
     const {conversation, harness, runTurn} = await openGateHarness({

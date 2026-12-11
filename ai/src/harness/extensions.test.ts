@@ -25,7 +25,7 @@ import type {
 import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
 import type {HarnessModels} from "./commit";
 import {errorMessage} from "./errors";
-import {runBeforeTool} from "./extensions";
+import {hashToolInput, runBeforeTool} from "./extensions";
 import {
   AGENT_TOOL_TASK_NAME,
   AGENT_TURN_TASK_NAME,
@@ -1545,7 +1545,10 @@ describe("runBeforeTool approval binding", () => {
   });
 
   it("lets a rewrite before the gate through, since the gate sees the rewritten arguments", async () => {
-    expect(await run([rewriting, gate])).toEqual({args: {patientId: "other"}});
+    expect(await run([rewriting, gate])).toEqual({
+      args: {patientId: "other"},
+      boundHash: hashToolInput({patientId: "other"}),
+    });
   });
 
   it("lets a later hook keep the approved arguments", async () => {
@@ -1553,6 +1556,9 @@ describe("runBeforeTool approval binding", () => {
       hooks: [hook("beforeTool", (current) => ({args: {...(current.args as object)}}))],
       name: "keeping",
     });
-    expect(await run([gate, keeping])).toEqual({args: {patientId: "p7"}});
+    expect(await run([gate, keeping])).toEqual({
+      args: {patientId: "p7"},
+      boundHash: hashToolInput({patientId: "p7"}),
+    });
   });
 });

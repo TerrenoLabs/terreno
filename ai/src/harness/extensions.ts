@@ -363,7 +363,17 @@ export const runBeforeModelRequest = async ({
 };
 
 /** Result of the `beforeTool` hooks: the call is blocked, or runs with these args. */
-export type BeforeToolOutcome = {args: unknown; blocked?: undefined} | {blocked: string};
+export type BeforeToolOutcome =
+  | {
+      args: unknown;
+      /**
+       * The hash of the arguments an approval-bearing hook let through (`hashToolInput`), when
+       * one did: the call may run only on exactly those arguments.
+       */
+      boundHash?: string;
+      blocked?: undefined;
+    }
+  | {blocked: string};
 
 /**
  * Run every `beforeTool` hook in order. The first `{block}` stops the rest. Each hook's
@@ -447,7 +457,7 @@ export const runBeforeTool = async ({
       `Extension "${extension}" beforeTool hook must return undefined, {block}, or {args}`
     );
   }
-  return {args};
+  return {args, ...(boundHash === undefined ? {} : {boundHash})};
 };
 
 /** Run every `afterTool` hook in order; each sees the previous one's result. */

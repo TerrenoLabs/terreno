@@ -563,19 +563,22 @@ export const createCompactionTask = (
             ? {
                 attempts: [] as ModelCallAttempt[],
                 model: {modelId: "backend", provider: "agent"} as HarnessModelRef,
-                result: await backendSummarize({prompt, signal: rt.signal}).catch(
-                  (backendError: unknown) => {
-                    // A backend that reports an overflow takes the same halving path as a model.
-                    if (isContextOverflowError(backendError) && !rt.signal.aborted) {
-                      throw new HarnessModelCallError(
-                        backendError instanceof Error ? backendError.message : "Context overflow",
-                        [],
-                        backendError
-                      );
-                    }
-                    throw backendError;
+                result: await backendSummarize({
+                  // The key the AI SDK branch resolves with: the originating turn's, by its binding.
+                  ...(apiKey ? {apiKey} : {}),
+                  prompt,
+                  signal: rt.signal,
+                }).catch((backendError: unknown) => {
+                  // A backend that reports an overflow takes the same halving path as a model.
+                  if (isContextOverflowError(backendError) && !rt.signal.aborted) {
+                    throw new HarnessModelCallError(
+                      backendError instanceof Error ? backendError.message : "Context overflow",
+                      [],
+                      backendError
+                    );
                   }
-                ),
+                  throw backendError;
+                }),
               }
             : await callModelWithFallback({
                 call: async (model) => {

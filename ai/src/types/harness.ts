@@ -645,6 +645,12 @@ export const HARNESS_AGENT_DEFAULT_MAX_STEPS = 10;
 
 /** What a tool's `execute` receives besides its arguments. */
 export interface HarnessToolApi {
+  /**
+   * The originating turn's per-request key (`turnKeyBinding`), set when the conversation runs on
+   * the caller's key and this process holds it. Anything here that calls a model uses it, never
+   * the server's credentials.
+   */
+  apiKey?: string;
   conversationId: string;
   /**
    * A document handle. Writes are validated now and staged; they commit with the turn's
@@ -780,9 +786,13 @@ export interface HarnessAgentContextOptions {
   backgroundTokens?: number;
   /**
    * The agent backend's own summarizer. When set, compaction calls it instead of any AI SDK
-   * model; `compactionModel` is then unused.
+   * model; `compactionModel` is then unused. A conversation on the caller's own API key gets the
+   * key of the turn that started the compaction as `apiKey` (never runs without it), and the
+   * summarizer must call its model with that key, never the server's credentials.
    */
   summarize?: (input: {
+    /** The originating turn's per-request key, when the conversation runs on the caller's key. */
+    apiKey?: string;
     prompt: string;
     signal: AbortSignal;
   }) => Promise<{text: string; usage?: {inputTokens?: number; outputTokens?: number}}>;
@@ -826,6 +836,12 @@ export interface HarnessAgentDefinition extends Omit<HarnessAgentDefinitionInput
 
 /** What every hook and section receives besides its own arguments. */
 export interface HarnessHookApi {
+  /**
+   * The originating turn's per-request key (`turnKeyBinding`), set when the conversation runs on
+   * the caller's key and this process holds it. Anything here that calls a model uses it, never
+   * the server's credentials.
+   */
+  apiKey?: string;
   conversationId: string;
   /**
    * Durable memo scoped to the turn task (also from tool hooks, which run in the tool

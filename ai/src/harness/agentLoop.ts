@@ -1327,10 +1327,12 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
 
   /** Hook api for a tool call: memos are scoped to the turn task that owns the call. */
   const toolHookApi = async ({
+    apiKey,
     conversationId,
     extensions,
     rt,
   }: {
+    apiKey: string | undefined;
     conversationId: string;
     extensions: ReadonlyArray<HarnessExtensionDefinition>;
     rt: HarnessTaskRuntime<unknown, AgentToolResult>;
@@ -1341,6 +1343,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       turnTaskId = String(self.ownership.id ?? rt.taskId);
     }
     return {
+      ...(apiKey ? {apiKey} : {}),
       conversationId,
       memo: internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).memoFor(turnTaskId),
       readDoc: createDocReader({docs: context.docs, models}),
@@ -1440,17 +1443,20 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     turnTaskId: string | undefined;
   }): Promise<
     | {
+        apiKey?: string;
         available: Map<string, AnyHarnessToolDefinition>;
         dynamicNames: Set<string>;
         isMissingKey: false;
       }
     | {isMissingKey: true}
   > => {
-    if ((await turnApiKey({conversation, taskId: turnTaskId})).isMissing) {
+    const key = await turnApiKey({conversation, taskId: turnTaskId});
+    if (key.isMissing) {
       return {isMissingKey: true};
     }
     const dynamicTools = await conversationToolsOf(conversation, turnTaskId);
     return {
+      ...(key.apiKey ? {apiKey: key.apiKey} : {}),
       available: resolveTools(agent, conversationExtensions(conversation), dynamicTools),
       dynamicNames: new Set(dynamicTools.map((dynamic) => dynamic.name)),
       isMissingKey: false,
@@ -1603,6 +1609,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     let extensions: HarnessExtensionDefinition[] = [];
     let tool: AnyHarnessToolDefinition | undefined;
     let loadMessages: () => Promise<ModelMessage[]> = async () => [];
+    // The owning turn's key, through the same binding the gate checked: hooks and the tool get it.
+    let apiKey: string | undefined;
     try {
       if (enabled && agent) {
         const conversation = await loadConversation(models, conversationId);
@@ -1614,6 +1622,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           return;
         }
         tool = gate.available.get(toolName);
+        apiKey = gate.apiKey;
         const tools = gate.available;
         loadMessages = () =>
           callContextMessages({
@@ -1662,7 +1671,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     let handoff: string | undefined;
     let value: unknown;
     try {
-      const api = await toolHookApi({conversationId, extensions, rt});
+      const api = await toolHookApi({apiKey, conversationId, extensions, rt});
       // Taken before any hook sees the arguments: a hook may edit them in place.
       const checkedHash = hashToolInput(parsed.data);
       const before = await runBeforeTool({
@@ -1707,6 +1716,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       try {
         // `args.data` was parsed by this tool's own `parameters`, which match its `execute` args.
         returned = await run(args.data as never, {
+          ...(apiKey ? {apiKey} : {}),
           conversationId,
           doc: stager.doc,
           env: rt.env,
@@ -1927,6 +1937,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const step = task.state.step + 1;
     const internals = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>);
     const api: HarnessHookApi = {
+      ...(key.apiKey ? {apiKey: key.apiKey} : {}),
       conversationId,
       memo: rt.memo,
       readDoc: createDocReader({docs: context.docs, models}),

@@ -16,7 +16,7 @@ import {createLocalObservabilityPlugin} from "../observability/local/localPlugin
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {createScriptedModel, textStep, toolCallStep} from "../tests/chatHarness";
-import {defineAgent, defineTool, Harness, InProcessRunner} from "./harness";
+import {defineAgent, defineExtension, defineTool, Harness, hook, InProcessRunner} from "./harness";
 import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessEvent} from "./models/harnessEvent";
 import {registerHarnessMessage} from "./models/harnessMessage";
@@ -46,15 +46,18 @@ const storedText = async (): Promise<string> =>
 /** Runs one turn on a conversation that needs the caller's key, which every source has. */
 const runKeyedTurn = async ({
   conversationTools,
+  extensions = [],
   steps,
   tools = [],
 }: {
   conversationTools?: Parameters<Harness["addConversationTools"]>[0];
+  extensions?: ReturnType<typeof defineExtension>[];
   steps: Parameters<typeof createScriptedModel>[0]["steps"];
   tools?: Parameters<typeof defineAgent>[0]["tools"];
 }) => {
   const model = createScriptedModel({steps});
   const agent = defineAgent({
+    extensions,
     instructions: "Help the user.",
     model: MODEL_REF,
     name: "test.keyed",
@@ -62,7 +65,7 @@ const runKeyedTurn = async ({
   });
   const harness = await Harness.open({
     models: () => model as unknown as LanguageModel,
-    registry: [agent],
+    registry: [agent, ...extensions],
     runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
   });
   openHarnesses.push(harness);
@@ -206,6 +209,54 @@ describe("A turn's key in the errors its host code throws", () => {
 
   afterEach(async () => {
     await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  it("reaches every hook and the tool through the turn's binding, so none calls a model on server credentials", async () => {
+    const seen: Record<string, string | undefined> = {};
+    const lookup = defineTool({
+      description: "Look up a chart",
+      execute: async (_args: Record<string, never>, api) => {
+        seen.execute = api.apiKey;
+        return {chart: "ok"};
+      },
+      name: "lookup",
+      parameters: z.object({}),
+    });
+    const keyed = defineExtension({
+      hooks: [
+        hook("beforeModelRequest", (_request, api) => {
+          seen.beforeModelRequest = api.apiKey;
+          return undefined;
+        }),
+        hook("beforeTool", (_call, api) => {
+          seen.beforeTool = api.apiKey;
+          return undefined;
+        }),
+        hook("afterTool", (_call, result, api) => {
+          seen.afterTool = api.apiKey;
+          return result;
+        }),
+      ],
+      name: "keyed",
+    });
+
+    const done = await runKeyedTurn({
+      extensions: [keyed],
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_1", toolName: "lookup"}),
+        textStep("Found it."),
+      ],
+      tools: [lookup],
+    });
+
+    expect(done.status).toBe("completed");
+    expect(seen).toEqual({
+      afterTool: SECRET,
+      beforeModelRequest: SECRET,
+      beforeTool: SECRET,
+      execute: SECRET,
+    });
+    expect(await storedText()).not.toContain(SECRET);
   });
 
   it("is redacted from a turn that fails when its tool source throws", async () => {

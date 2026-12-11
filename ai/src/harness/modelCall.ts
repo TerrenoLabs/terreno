@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 
 import {APICallError, type LanguageModel} from "ai";
+import {contentFreeError} from "../observability/spanContent";
 import {aiLog} from "../service/safeLog";
 import type {
   HarnessModelRef,
@@ -15,11 +16,12 @@ import {retryDelayMs} from "./retryBackoff";
  * What a sensitive call's request log, trace and turn keep of a failure: a provider's error
  * message can quote the input it rejected, so only this stable text is stored.
  */
-const SENSITIVE_ERROR_PLACEHOLDER = "[sensitive] The model call failed";
+const SENSITIVE_ERROR_PLACEHOLDER = contentFreeError("[sensitive] The model call failed");
 
 /** What a sensitive turn stores when the model answered but not with the requested structure. */
-export const SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER =
-  "[sensitive] The model's answer did not match the requested structure";
+export const SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER = contentFreeError(
+  "[sensitive] The model's answer did not match the requested structure"
+);
 
 /** One try of one model, as recorded on the LLM span. */
 export interface ModelCallAttempt {

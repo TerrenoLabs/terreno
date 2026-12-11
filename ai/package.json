@@ -21,6 +21,8 @@
   "devDependencies": {
     "@ai-sdk/google-vertex": "catalog:",
     "@biomejs/biome": "catalog:",
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/sdk-trace-base": "catalog:",
     "@terreno/admin-backend": "workspace:*",
     "@terreno/api": "workspace:*",
     "@terreno/jobs": "workspace:*",

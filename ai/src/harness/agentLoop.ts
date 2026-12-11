@@ -1,5 +1,4 @@
 import {randomUUID} from "node:crypto";
-
 import {
   tool as aiTool,
   generateText,
@@ -20,6 +19,7 @@ import {
 } from "ai";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
+import {contentFree, createSpans} from "../observability/spanContent";
 import type {ModelPrice} from "../observability/types";
 import {withStrippedJsonFencesModel} from "../service/jsonFenceModel";
 import {redactCredential} from "../service/keyedModel";
@@ -2049,20 +2049,24 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           });
         }
         const endedAt = DateTime.now();
-        await models.span.create(
-          [
+        await createSpans({
+          model: models.span,
+          redactContent: redacted !== undefined,
+          session: context.session,
+          spans: [
             {
               durationMs: endedAt.diff(startedAt).toMillis(),
               endedAt: endedAt.toJSDate(),
               error: failure,
-              input: spanInput,
+              input: contentFree(spanInput),
               kind: "LLM",
               name: last ? `${last.provider}/${last.modelId}` : "model",
-              output: {
+              // A sensitive call's attempts were already stripped of their error text.
+              output: contentFree({
                 attempts: redacted ? redacted.attempts : error.attempts,
                 ...(redacted ? {errorRef: redacted.errorRef} : {}),
                 ...(overflowed ? {code: HARNESS_ERRORS.contextOverflow.code} : {}),
-              },
+              }),
               parentSpanId: context.task.rootSpanId,
               startedAt: startedAt.toJSDate(),
               startOffsetMs: startedAt.diff(context.traceStartedAt).toMillis(),
@@ -2070,8 +2074,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               traceId: context.task.traceId,
             },
           ],
-          {session: context.session}
-        );
+        });
         await releaseConversationIn(context);
         if (!attemptText.trim()) {
           await restoreAnsweredCall(context);
@@ -2134,24 +2137,28 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         });
         const endedAt = DateTime.now();
         const {inputTokens, outputTokens} = result.usage;
-        await models.span.create(
-          [
+        const isRedacted = isSensitiveTurn || failure?.isSensitive === true;
+        // A sensitive call's output keeps the finish reason and attempts without their errors,
+        // and none of the reply's text or tool calls.
+        const llmOutput = {
+          attempts: isRedacted ? withoutAttemptErrors(call.attempts) : call.attempts,
+          finishReason: result.finishReason,
+          ...(failure?.errorRef ? {errorRef: failure.errorRef} : {}),
+          ...(isRedacted ? {} : {text, toolCalls}),
+        };
+        await createSpans({
+          model: models.span,
+          redactContent: isRedacted,
+          session,
+          spans: [
             {
               durationMs: endedAt.diff(startedAt).toMillis(),
               endedAt: endedAt.toJSDate(),
-              input: spanInput,
+              input: contentFree(spanInput),
               kind: "LLM",
               name: `${call.model.provider}/${call.model.modelId}`,
               ...(failure ? {error: failure.error} : {}),
-              output: {
-                attempts:
-                  isSensitiveTurn || failure?.isSensitive
-                    ? withoutAttemptErrors(call.attempts)
-                    : call.attempts,
-                finishReason: result.finishReason,
-                ...(failure?.errorRef ? {errorRef: failure.errorRef} : {}),
-                ...(isSensitiveTurn || failure?.isSensitive ? {} : {text, toolCalls}),
-              },
+              output: isRedacted ? contentFree(llmOutput) : llmOutput,
               parentSpanId: turn.rootSpanId,
               startedAt: startedAt.toJSDate(),
               startOffsetMs: startedAt.diff(traceStartedAt).toMillis(),
@@ -2170,8 +2177,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               },
             },
           ],
-          {session}
-        );
+        });
       };
     const writes = writesWith();
 

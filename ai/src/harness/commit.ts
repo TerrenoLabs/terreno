@@ -2,6 +2,13 @@ import {randomUUID} from "node:crypto";
 import {APIError} from "@terreno/api";
 import {DateTime, Duration} from "luxon";
 import mongoose, {type ClientSession} from "mongoose";
+import {
+  addTracePromptRefs,
+  createSpans,
+  createTrace,
+  updateSpan,
+  updateTrace,
+} from "../observability/spanContent";
 import type {
   HarnessApprovalModel,
   HarnessChildTaskOptions,
@@ -88,7 +95,7 @@ const DUPLICATE_KEY_CODE = 11000;
  * Whether the task's spans keep no state or results: its trace is sensitive, or its conversation
  * holds a sensitive turn, since the transcript every call on it sends carries that turn's text.
  */
-const isSensitiveSpanIo = async ({
+export const isSensitiveSpanIo = async ({
   models,
   task,
   trace,
@@ -107,14 +114,23 @@ const isSensitiveSpanIo = async ({
   return isSensitiveTaskConversation({conversationId, models, taskId: String(task._id)});
 };
 
-/** What a sensitive trace's phase and terminal spans store in place of their state and results. */
-const SENSITIVE_SPAN_IO = {redacted: "sensitive"};
-
-/** What a sensitive trace's spans store in place of an error's text, which can quote content. */
-const SENSITIVE_SPAN_ERROR = "Failed (error text withheld on a sensitive trace)";
-
-const spanErrorOf = (error: string | undefined, isRedacted: boolean): string | undefined =>
-  error !== undefined && isRedacted ? SENSITIVE_SPAN_ERROR : error;
+/**
+ * `isSensitiveSpanIo` for a task whose trace is not loaded: reads the trace's flag (in `session`,
+ * when given). Writers that only hold the task use this.
+ */
+export const isSensitiveTaskSpans = async ({
+  models,
+  session,
+  task,
+}: {
+  models: HarnessModels;
+  session?: ClientSession;
+  task: HarnessTaskDocument;
+}): Promise<boolean> => {
+  const query = models.trace.findById(task.traceId).select({sensitive: 1});
+  const trace = await (session ? query.session(session) : query).lean();
+  return isSensitiveSpanIo({models, task, trace: {sensitive: trace?.sensitive === true}});
+};
 
 export const isDuplicateKeyError = (error: unknown): boolean => {
   return (
@@ -299,11 +315,7 @@ export const addTracePrompts = async ({
   if (refs.length === 0) {
     return;
   }
-  await models.trace.updateOne(
-    {_id: traceId},
-    {$addToSet: {prompts: {$each: refs}}},
-    session ? {session} : {}
-  );
+  await addTracePromptRefs({model: models.trace, refs, session, traceId});
 };
 
 /**
@@ -343,26 +355,36 @@ export const createTaskRecords = async ({
   const spanIdentity = taskSpanIdentity(definition, input);
   const prompts = tracePromptRefs(options.prompts);
   const traceExtras = traceFields(options.trace);
+  // A sensitive turn's trace and root span keep no input: an ask or approval resume's input is
+  // the model's own arguments. The task keeps its input, which execution needs.
+  const conversationId = (input as {conversationId?: unknown} | undefined)?.conversationId;
+  const sensitive =
+    traceExtras.sensitive === true ||
+    (typeof conversationId === "string" &&
+      (await isSensitiveTaskConversation({conversationId, models, taskId: String(taskId)})));
 
   try {
     return await inTransaction(async (session) => {
-      await models.trace.create(
-        [
-          {
-            _id: traceId,
-            input,
-            name: definition.key,
-            prompts,
-            startedAt,
-            status: "ok",
-            userId,
-            ...traceExtras,
-          },
-        ],
-        {session}
-      );
-      await models.span.create(
-        [
+      await createTrace({
+        model: models.trace,
+        redactContent: sensitive,
+        session,
+        trace: {
+          _id: traceId,
+          input,
+          name: definition.key,
+          prompts,
+          startedAt,
+          status: "ok",
+          userId,
+          ...traceExtras,
+        },
+      });
+      await createSpans({
+        model: models.span,
+        redactContent: sensitive,
+        session,
+        spans: [
           {
             _id: rootSpanId,
             input,
@@ -374,8 +396,7 @@ export const createTaskRecords = async ({
             traceId,
           },
         ],
-        {session}
-      );
+      });
       const [task] = await models.task.create(
         [
           {
@@ -475,10 +496,10 @@ export const createChildTaskRecords = async ({
   const startedAt = DateTime.now();
   const spanIdentity = span ?? taskSpanIdentity(definition, input);
   // A sensitive trace's child spans keep no input: a tool call's input is the model's arguments.
-  const isRedacted = await isSensitiveSpanIo({models, task: parent, trace});
+  const sensitive = await isSensitiveSpanIo({models, task: parent, trace});
   // A child on its parent's conversation starts from the parent's answer, not a fresh read.
   inheritTaskSensitivity({child: taskId, input, parent});
-  const spanInput = isRedacted ? SENSITIVE_SPAN_IO : span && "input" in span ? span.input : input;
+  const spanInput = span && "input" in span ? span.input : input;
 
   try {
     return await inTransaction(async (session) => {
@@ -495,8 +516,11 @@ export const createChildTaskRecords = async ({
       if (fenced.matchedCount === 0) {
         throw new HarnessCommitConflictError(String(parent._id), parent.phase);
       }
-      await models.span.create(
-        [
+      await createSpans({
+        model: models.span,
+        redactContent: sensitive,
+        session,
+        spans: [
           {
             _id: spanId,
             input: spanInput,
@@ -509,8 +533,7 @@ export const createChildTaskRecords = async ({
             traceId: parent.traceId,
           },
         ],
-        {session}
-      );
+      });
       const [task] = await models.task.create(
         [
           {
@@ -620,16 +643,19 @@ const commitTransition = async ({
       throw new HarnessCommitConflictError(taskId, task.phase);
     }
 
-    await models.span.create(
-      [
+    await createSpans({
+      model: models.span,
+      redactContent: redact,
+      session,
+      spans: [
         {
           durationMs: endedAt.diff(span.startedAt).toMillis(),
           endedAt: endedAt.toJSDate(),
-          error: spanErrorOf(span.error, redact),
-          input: redact ? SENSITIVE_SPAN_IO : span.input,
+          error: span.error,
+          input: span.input,
           kind: "CHAIN",
           name: span.name,
-          output: redact ? SENSITIVE_SPAN_IO : span.output,
+          output: span.output,
           parentSpanId: task.rootSpanId,
           startedAt: span.startedAt.toJSDate(),
           startOffsetMs: span.startedAt.diff(traceStartedAt).toMillis(),
@@ -637,38 +663,37 @@ const commitTransition = async ({
           traceId: task.traceId,
         },
       ],
-      {session}
-    );
+    });
 
     if (close) {
       // A child closes its own span; only the root task closes the shared trace.
-      await models.span.updateOne(
-        {_id: task.rootSpanId},
-        {
-          $set: {
-            durationMs: endedAt.diff(taskSpanStartedAt).toMillis(),
-            endedAt: endedAt.toJSDate(),
-            error: spanErrorOf(close.error, redact),
-            output: redact ? SENSITIVE_SPAN_IO : close.output,
-            status: close.status,
-          },
+      await updateSpan({
+        filter: {_id: task.rootSpanId},
+        model: models.span,
+        redactContent: redact,
+        session,
+        set: {
+          durationMs: endedAt.diff(taskSpanStartedAt).toMillis(),
+          endedAt: endedAt.toJSDate(),
+          error: close.error,
+          output: close.output,
+          status: close.status,
         },
-        {session}
-      );
+      });
     }
     if (close && isRootTask(task)) {
-      await models.trace.updateOne(
-        {_id: task.traceId},
-        {
-          $set: {
-            endedAt: endedAt.toJSDate(),
-            errorSummary: spanErrorOf(close.error, redact),
-            output: redact ? SENSITIVE_SPAN_IO : close.output,
-            status: close.status,
-          },
+      await updateTrace({
+        filter: {_id: task.traceId},
+        model: models.trace,
+        redactContent: redact,
+        session,
+        set: {
+          endedAt: endedAt.toJSDate(),
+          errorSummary: close.error,
+          output: close.output,
+          status: close.status,
         },
-        {session}
-      );
+      });
     }
 
     await writes?.({session, task: updated, traceStartedAt});

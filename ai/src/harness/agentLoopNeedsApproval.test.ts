@@ -228,6 +228,59 @@ describe("The tool-call gate", () => {
     await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
   });
 
+  it("keeps an approved call's arguments off the resumed turn's trace and spans in a sensitive chat", async () => {
+    const ARGS = "PHI-APPROVE-5501";
+    const ran: unknown[] = [];
+    const {conversation, harness} = await openGateHarness({
+      steps: [toolCallStep({...DELETE_CALL, input: {id: ARGS}}), textStep("Done.")],
+      tools: [toolWith(true, ran)],
+    });
+    const first = await conversation.submit({
+      content: "Delete it",
+      requestId: "r1",
+      trace: {sensitive: true},
+    });
+    await harness.waitForTask(first._id, {timeout: {seconds: 10}});
+
+    // The approval is not itself flagged; its chat holds the sensitive turn.
+    const answered = await conversation.answerClientTool({
+      requestId: "r2",
+      result: {approved: true},
+      toolCallId: DELETE_CALL.toolCallId,
+    });
+    const done = await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+
+    expect(done.status).toBe("completed");
+    expect(ran).toEqual([{id: ARGS}]);
+    const spans = await registerObsSpan().find({traceId: done.traceId}).lean();
+    const trace = await registerObsTrace().findById(done.traceId).lean();
+    expect(JSON.stringify([spans, trace])).not.toContain(ARGS);
+  });
+
+  it("keeps an approved call's arguments off a resume that is itself flagged sensitive", async () => {
+    const ARGS = "PHI-APPROVE-5502";
+    const ran: unknown[] = [];
+    const {conversation, harness, runTurn} = await openGateHarness({
+      steps: [toolCallStep({...DELETE_CALL, input: {id: ARGS}}), textStep("Done.")],
+      tools: [toolWith(true, ran)],
+    });
+    await runTurn("Delete it", "r1");
+
+    const answered = await conversation.answerClientTool({
+      requestId: "r2",
+      result: {approved: true},
+      toolCallId: DELETE_CALL.toolCallId,
+      trace: {sensitive: true},
+    });
+    const done = await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+
+    expect(done.status).toBe("completed");
+    expect(ran).toEqual([{id: ARGS}]);
+    const spans = await registerObsSpan().find({traceId: done.traceId}).lean();
+    const trace = await registerObsTrace().findById(done.traceId).lean();
+    expect(JSON.stringify([spans, trace])).not.toContain(ARGS);
+  });
+
   it("runs no approved call when the caller's key is gone by the time the turn resumes", async () => {
     const ran: unknown[] = [];
     const {conversation, harness, runTurn} = await openGateHarness({

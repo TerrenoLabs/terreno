@@ -1,5 +1,6 @@
 import {DateTime} from "luxon";
 import mongoose, {type ClientSession} from "mongoose";
+import {createSpans, createTrace} from "../observability/spanContent";
 
 import type {
   AnyHarnessDocDefinition,
@@ -456,20 +457,25 @@ export const rewindDocument = async <T>({
     });
     // The rewind belongs to no task, so it gets a trace of its own.
     const traceId = new mongoose.Types.ObjectId();
-    await models.trace.create(
-      [
-        {
-          _id: traceId,
-          input: {kind: registered.kind, scopeId: id},
-          name: "doc.rewind",
-          startedAt: startedAt.toJSDate(),
-          status: "ok",
-        },
-      ],
-      {session}
-    );
-    await models.span.create(
-      [
+    // A rewind belongs to no conversation or model call: its records hold ids, a seq and the
+    // operator's reason, so no call's sensitivity applies.
+    await createTrace({
+      model: models.trace,
+      redactContent: false,
+      session,
+      trace: {
+        _id: traceId,
+        input: {kind: registered.kind, scopeId: id},
+        name: "doc.rewind",
+        startedAt: startedAt.toJSDate(),
+        status: "ok",
+      },
+    });
+    await createSpans({
+      model: models.span,
+      redactContent: false,
+      session,
+      spans: [
         {
           endedAt: DateTime.now().toJSDate(),
           input: {
@@ -487,8 +493,7 @@ export const rewindDocument = async <T>({
           traceId,
         },
       ],
-      {session}
-    );
+    });
   });
   return value;
 };

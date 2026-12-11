@@ -1,6 +1,7 @@
 import {APIError, checkPermissions, Permissions, type RESTMethod, type User} from "@terreno/api";
 import {DateTime, type Duration, type DurationLike} from "luxon";
 import mongoose, {type ClientSession} from "mongoose";
+import {contentFree, createSpans} from "../observability/spanContent";
 import {logFailureRef} from "../service/safeLog";
 import type {
   AnyHarnessToolDefinition,
@@ -19,7 +20,7 @@ import {
   HARNESS_TERMINAL_STATUSES,
   HARNESS_WAIT_KINDS,
 } from "../types/harness";
-import type {HarnessModels} from "./commit";
+import {type HarnessModels, isSensitiveTaskSpans} from "./commit";
 import {taskDefinitionKey} from "./defineTask";
 import {HarnessDefinitionError} from "./definitionError";
 import {HARNESS_ERRORS, harnessError} from "./errors";
@@ -126,23 +127,33 @@ const createApprovalSpan = async ({
   traceStartedAt: DateTime;
 }): Promise<void> => {
   const startedAt = DateTime.fromJSDate(approval.created);
-  await models.span.create(
-    [
+  // A title can quote the call's arguments and a reason the decider's words: on a sensitive trace
+  // the span keeps only the approval's ids and decision.
+  const sensitive = await isSensitiveTaskSpans({models, session, task});
+  await createSpans({
+    model: models.span,
+    redactContent: sensitive,
+    session,
+    spans: [
       {
         durationMs: endedAt.diff(startedAt).toMillis(),
         endedAt: endedAt.toJSDate(),
-        input: {
-          approvalId: String(approval._id),
-          definitionKey: approval.definitionKey,
-          title: approval.title,
-        },
+        input: sensitive
+          ? contentFree({approvalId: String(approval._id), definitionKey: approval.definitionKey})
+          : {
+              approvalId: String(approval._id),
+              definitionKey: approval.definitionKey,
+              title: approval.title,
+            },
         kind: "CHAIN",
         name: `approval:${approval.key}`,
-        output: {
-          decision,
-          ...(decidedBy === undefined ? {} : {decidedBy}),
-          ...(reason === undefined ? {} : {reason}),
-        },
+        output: sensitive
+          ? contentFree({decision, ...(decidedBy === undefined ? {} : {decidedBy})})
+          : {
+              decision,
+              ...(decidedBy === undefined ? {} : {decidedBy}),
+              ...(reason === undefined ? {} : {reason}),
+            },
         parentSpanId: task.rootSpanId,
         startedAt: startedAt.toJSDate(),
         startOffsetMs: startedAt.diff(traceStartedAt).toMillis(),
@@ -150,8 +161,7 @@ const createApprovalSpan = async ({
         traceId: task.traceId,
       },
     ],
-    {session}
-  );
+  });
 };
 
 /** What `rt.approval` returns for a settled approval. */

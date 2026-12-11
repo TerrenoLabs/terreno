@@ -1,4 +1,10 @@
 import {afterEach, beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
+import {trace} from "@opentelemetry/api";
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+} from "@opentelemetry/sdk-trace-base";
 import {APIError, logger} from "@terreno/api";
 import {jsonSchema, type LanguageModel} from "ai";
 import {assert} from "chai";
@@ -523,6 +529,64 @@ describe("AIService", () => {
       const logs = await AIRequest.find({prompt: "stream test"});
       expect(logs.length).toBe(1);
       expect(logs[0].error).toBeTruthy();
+    });
+  });
+
+  describe("buildMessages logging", () => {
+    it("logs no filename or URL for image and file parts", () => {
+      const service = new AIService({model: createMockModel() as unknown as LanguageModel});
+      const debug = spyOn(logger, "debug");
+      try {
+        service.buildMessages([
+          {
+            content: [
+              {mimeType: "image/png", type: "image" as const, url: "https://x.test/PHI-IMG-1.png"},
+              {
+                filename: "PHI-NAME-2.pdf",
+                mimeType: "application/pdf",
+                type: "file" as const,
+                url: "data:application/pdf;base64,PHIBYTES3",
+              },
+            ],
+            text: "",
+            type: "user",
+          },
+        ]);
+        const logged = JSON.stringify(debug.mock.calls);
+        for (const marker of ["PHI-IMG-1", "PHI-NAME-2", "PHIBYTES3"]) {
+          expect(logged).not.toContain(marker);
+        }
+      } finally {
+        debug.mockRestore();
+      }
+    });
+  });
+
+  describe("sensitive call telemetry", () => {
+    it("exports no span, so no failure message or stack leaves", async () => {
+      const exporter = new InMemorySpanExporter();
+      const provider = new BasicTracerProvider({
+        spanProcessors: [new SimpleSpanProcessor(exporter)],
+      });
+      trace.setGlobalTracerProvider(provider);
+      try {
+        const failing = createMockModel();
+        failing.doGenerate = mock(async () => {
+          throw new Error("Rejected PHI-OTEL-9");
+        });
+        const service = new AIService({model: failing as unknown as LanguageModel});
+        await expect(service.generateText({prompt: "p", sensitive: true})).rejects.toThrow();
+        expect(
+          JSON.stringify(exporter.getFinishedSpans().map((s) => [s.events, s.status]))
+        ).not.toContain("PHI-OTEL-9");
+        expect(exporter.getFinishedSpans().length).toBe(0);
+
+        await expect(service.generateText({prompt: "p"})).rejects.toThrow();
+        expect(exporter.getFinishedSpans().length).toBeGreaterThan(0);
+      } finally {
+        trace.disable();
+        await provider.shutdown();
+      }
     });
   });
 

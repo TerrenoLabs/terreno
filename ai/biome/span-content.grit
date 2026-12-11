@@ -1,0 +1,31 @@
+engine biome(1.0)
+language js(typescript)
+
+// Every span and trace `@terreno/ai` stores or exports goes through the writers in
+// src/observability/spanContent.ts, which swap a sensitive call's input, output and error text
+// for fixed values (D76). A direct write here could store a sensitive call's content.
+or {
+    `$m.span.create($...)`,
+    `$m.span.updateOne($...)`,
+    `$m.span.updateMany($...)`,
+    `$m.span.insertMany($...)`,
+    `$m.span.findOneAndUpdate($...)`,
+    `$m.trace.create($...)`,
+    `$m.trace.updateOne($...)`,
+    `$m.trace.updateMany($...)`,
+    `$m.trace.insertMany($...)`,
+    `$m.trace.findOneAndUpdate($...)`,
+    `ObsSpan.create($...)`,
+    `ObsTrace.create($...)`,
+    `ObsSpan.updateOne($...)`,
+    `ObsTrace.updateOne($...)`,
+    `$s.setAttribute($...)`,
+    `$s.setAttributes($...)`,
+    `$s.recordException($...)`
+} as $write where {
+    register_diagnostic(
+        span = $write,
+        message = "Write spans and traces through spanContent.ts, which redacts a sensitive call's content (D76).",
+        severity = "error"
+    )
+}

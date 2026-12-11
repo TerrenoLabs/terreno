@@ -1,6 +1,7 @@
 import {generateText} from "ai";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
+import {contentFree, createSpans} from "../observability/spanContent";
 import {redactCredential} from "../service/keyedModel";
 import type {
   AnyHarnessToolDefinition,
@@ -22,7 +23,12 @@ import {
 } from "../types/harness";
 import type {AgentLoopContext} from "./agentLoop";
 import {COMPACTION_TASK_NAME} from "./agentTaskNames";
-import {createTaskRecords, type HarnessCommitWrites, type HarnessModels} from "./commit";
+import {
+  createTaskRecords,
+  type HarnessCommitWrites,
+  type HarnessModels,
+  isSensitiveTaskSpans,
+} from "./commit";
 import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
 import {HARNESS_ERRORS, harnessError} from "./errors";
@@ -375,15 +381,27 @@ export const createCompactionTask = (
       if (spans.length === 0) {
         return;
       }
-      await models.span.create(
-        spans.map((span) => ({
+      // The summarizer read the conversation, so a provider's error text can quote it.
+      const sensitive = await isSensitiveTaskSpans({models, session, task});
+      await createSpans({
+        model: models.span,
+        redactContent: sensitive,
+        session,
+        spans: spans.map((span) => ({
           durationMs: span.endedAt.diff(span.startedAt).toMillis(),
           endedAt: span.endedAt.toJSDate(),
           ...(span.error ? {error: span.error} : {}),
-          input: {fromSeq: span.fromSeq, messages: span.messageCount, toSeq: span.toSeq},
+          input: contentFree({
+            fromSeq: span.fromSeq,
+            messages: span.messageCount,
+            toSeq: span.toSeq,
+          }),
           kind: "LLM" as const,
           name: `${span.model.provider}/${span.model.modelId}`,
-          output: {attempts: span.attempts, ...(span.errorRef ? {errorRef: span.errorRef} : {})},
+          output: contentFree({
+            attempts: sensitive ? withoutAttemptErrors(span.attempts) : span.attempts,
+            ...(span.errorRef ? {errorRef: span.errorRef} : {}),
+          }),
           parentSpanId: task.rootSpanId,
           startedAt: span.startedAt.toJSDate(),
           startOffsetMs: span.startedAt.diff(traceStartedAt).toMillis(),
@@ -405,8 +423,7 @@ export const createCompactionTask = (
               }
             : {}),
         })),
-        {ordered: true, session}
-      );
+      });
     };
 
   const summarizeWithKey = async (

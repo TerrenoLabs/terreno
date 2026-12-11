@@ -134,6 +134,39 @@ describe("Client-side tools", () => {
     expect((await harness.conversation(conversation.id)).document.status).toBe("idle");
   });
 
+  it("keeps the paused call's arguments off the trace and spans of the turn that answers a sensitive chat", async () => {
+    const ARGS = "PHI-ASK-ARGS-4401";
+    const model = createScriptedModel({
+      steps: [toolCallStep({...PICK_CALL, input: {question: ARGS}}), textStep("Done.")],
+    });
+    const agent = agentWith([buildPickPlan()]);
+    const harness = await openHarness(model, agent);
+    const conversation = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const first = await conversation.submit({
+      content: "Set me up",
+      requestId: "r1",
+      trace: {sensitive: true},
+    });
+    await harness.waitForTask(first._id, {timeout: {seconds: 10}});
+
+    // The answer is not itself flagged, but its chat holds the sensitive turn.
+    const answering = await conversation.answerClientTool({
+      requestId: "r2",
+      result: {plan: "team"},
+      toolCallId: PICK_CALL.toolCallId,
+    });
+    const done = await harness.waitForTask(answering._id, {timeout: {seconds: 10}});
+    expect(done.status).toBe("completed");
+
+    const spans = await registerObsSpan().find({traceId: done.traceId});
+    const trace = await registerObsTrace().findExactlyOne({_id: done.traceId});
+    const stored = asJson([...spans.map((span) => span.toObject()), trace.toObject()]);
+    expect(stored).not.toContain(ARGS);
+  });
+
   it("drops an answer's kept file bytes in the abort's own commit, before any cleanup runs", async () => {
     const model = createScriptedModel({steps: [toolCallStep(PICK_CALL)]});
     const agent = agentWith([buildPickPlan()]);

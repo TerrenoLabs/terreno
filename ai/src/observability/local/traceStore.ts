@@ -2,6 +2,7 @@ import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import {logFailureRef} from "../../service/safeLog";
+import {createSpans, createTrace} from "../spanContent";
 
 import type {ScoreRecord, ScoreSink, TraceRecord, TraceSink} from "../types";
 import {registerObsScore} from "./models/obsScore";
@@ -444,23 +445,29 @@ export class LocalTraceStore {
     const traceId = /^[0-9a-f]{24}$/i.test(trace.id ?? "")
       ? new mongoose.Types.ObjectId(trace.id)
       : undefined;
-    const created = await ObsTrace.create({
-      ...(traceId ? {_id: traceId} : {}),
-      endedAt: parseDate(trace.endedAt),
-      environment: trace.environment,
-      errorSummary: firstErrorSummary(trace),
-      flaggedForDataset: trace.flaggedForDataset ?? false,
-      input: trace.input,
-      metadata: trace.metadata,
-      name: trace.name,
-      output: trace.output,
-      prompts: trace.prompts,
-      sensitive: trace.sensitive,
-      sessionId: trace.sessionId,
-      startedAt: parseDate(trace.startedAt) ?? DateTime.utc().toJSDate(),
-      status: trace.status,
-      usage: usageWithoutUndefinedCost(trace.usage),
-      ...(userId ? {userId} : {}),
+    const created = await createTrace({
+      model: ObsTrace,
+      // The local store keeps a sensitive trace's I/O in the app's own database, flagged
+      // `sensitive`, for the observability screens; nothing here leaves the process.
+      redactContent: false,
+      trace: {
+        ...(traceId ? {_id: traceId} : {}),
+        endedAt: parseDate(trace.endedAt),
+        environment: trace.environment,
+        errorSummary: firstErrorSummary(trace),
+        flaggedForDataset: trace.flaggedForDataset ?? false,
+        input: trace.input,
+        metadata: trace.metadata,
+        name: trace.name,
+        output: trace.output,
+        prompts: trace.prompts,
+        sensitive: trace.sensitive,
+        sessionId: trace.sessionId,
+        startedAt: parseDate(trace.startedAt) ?? DateTime.utc().toJSDate(),
+        status: trace.status,
+        usage: usageWithoutUndefinedCost(trace.usage),
+        ...(userId ? {userId} : {}),
+      },
     });
     const spanIds = new Map<string, mongoose.Types.ObjectId>();
     for (const span of trace.spans) {
@@ -468,25 +475,31 @@ export class LocalTraceStore {
     }
     for (const span of trace.spans) {
       const parentId = span.parentSpanId ? spanIds.get(span.parentSpanId) : undefined;
-      await ObsSpan.create({
-        durationMs: span.durationMs,
-        endedAt: parseDate(span.endedAt),
-        environment: span.environment,
-        error: span.error,
-        input: span.input,
-        kind: span.kind,
-        metadata: span.metadata,
-        modelParameters: span.modelParameters,
-        name: span.name,
-        output: span.output,
-        sensitive: span.sensitive,
-        startedAt: parseDate(span.startedAt) ?? created.startedAt,
-        startOffsetMs: span.startOffsetMs,
-        status: span.status,
-        traceId: created._id,
-        usage: usageWithoutUndefinedCost(span.usage),
-        ...(parentId ? {parentSpanId: parentId} : {}),
-        _id: spanIds.get(span.id),
+      await createSpans({
+        model: ObsSpan,
+        redactContent: false,
+        spans: [
+          {
+            durationMs: span.durationMs,
+            endedAt: parseDate(span.endedAt),
+            environment: span.environment,
+            error: span.error,
+            input: span.input,
+            kind: span.kind,
+            metadata: span.metadata,
+            modelParameters: span.modelParameters,
+            name: span.name,
+            output: span.output,
+            sensitive: span.sensitive,
+            startedAt: parseDate(span.startedAt) ?? created.startedAt,
+            startOffsetMs: span.startOffsetMs,
+            status: span.status,
+            traceId: created._id,
+            usage: usageWithoutUndefinedCost(span.usage),
+            ...(parentId ? {parentSpanId: parentId} : {}),
+            _id: spanIds.get(span.id),
+          },
+        ],
       });
     }
     return {id: String(created._id)};

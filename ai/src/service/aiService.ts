@@ -23,6 +23,7 @@ import {redactModelFailure, streamErrorReadByCaller} from "../harness/modelCall"
 import {pairToolParts} from "../harness/toolModelOutput";
 import {AIRequest} from "../models/aiRequest";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
+import {telemetryOf} from "../observability/spanContent";
 import type {ModelPrice, PromptVersionRef, SpanRecord, TraceRecord} from "../observability/types";
 import type {
   AIRequestType,
@@ -155,19 +156,6 @@ interface ResolvedObservability {
 }
 
 const TRACE_ID_PATTERN = /^[0-9a-f]{24}$/i;
-
-/**
- * The AI SDK telemetry settings for one call. A sensitive call's spans carry no inputs or
- * outputs, so an OpenTelemetry exporter never receives the content either.
- */
-const telemetryOf = (
-  functionId: string,
-  observability: {sensitive?: boolean}
-): {functionId: string; isEnabled: true; recordInputs?: false; recordOutputs?: false} => ({
-  functionId,
-  isEnabled: true,
-  ...(observability.sensitive ? {recordInputs: false, recordOutputs: false} : {}),
-});
 
 /** What the request log stores in place of a sensitive call's prompt and response. */
 const SENSITIVE_PLACEHOLDER = "[sensitive]";
@@ -632,7 +620,7 @@ export class AIService {
     ): Promise<{document?: BlocksDocument; error?: string}> => {
       try {
         const result = await aiGenerateText({
-          experimental_telemetry: {functionId: "generate-blocks", isEnabled: true},
+          experimental_telemetry: telemetryOf("generate-blocks", {}),
           model: this.getModelForStructuredJson(),
           output: Output.object({
             schema: jsonSchema<BlocksDocument>(blocksJsonSchema as never),
@@ -1058,17 +1046,10 @@ export class AIService {
           if (part.type === "text") {
             parts.push({text: part.text, type: "text"});
           } else if (part.type === "image") {
-            aiLog.debug("Building image message part", {
-              mediaType: part.mimeType,
-              urlPrefix: part.url?.substring(0, 50),
-            });
+            aiLog.debug("Building image message part", {mediaType: part.mimeType});
             parts.push({image: new URL(part.url), mediaType: part.mimeType, type: "image"});
           } else if (part.type === "file") {
-            aiLog.debug("Building file message part", {
-              filename: part.filename,
-              mediaType: part.mimeType,
-              urlPrefix: part.url?.substring(0, 50),
-            });
+            aiLog.debug("Building file message part", {mediaType: part.mimeType});
             parts.push({
               data: new URL(part.url),
               filename: part.filename,

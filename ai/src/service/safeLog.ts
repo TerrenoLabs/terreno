@@ -48,6 +48,8 @@ type SafeLogValue = string | number | boolean | undefined;
 /**
  * Keys that name an error or a model's or user's content. A log context cannot have them, so an
  * error or a prompt cannot be logged under its own name: a failure goes through `logFailureRef`.
+ * A filename or a URL (or its first characters) can carry personal data or inline bytes: a file
+ * is logged as a `fileLogRef`.
  */
 type ContentLogKey =
   | "cause"
@@ -55,6 +57,9 @@ type ContentLogKey =
   | "err"
   | "error"
   | "errorMessage"
+  | "fileName"
+  | "filename"
+  | "gcsKey"
   | "input"
   | "message"
   | "messages"
@@ -64,7 +69,9 @@ type ContentLogKey =
   | "stack"
   | "system"
   | "systemPrompt"
-  | "text";
+  | "text"
+  | "url"
+  | "urlPrefix";
 
 /** Non-content ids for a log line, such as a history id, a count or a `fileLogRef`. */
 export type SafeLogContext = {[key: string]: SafeLogValue} & {[K in ContentLogKey]?: never};

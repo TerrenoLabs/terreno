@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
 import {registerHarnessTask} from "./models/harnessTask";
-import {apiKeyFor, submittedRequestIdOf, turnKeyBinding, turnRequestId} from "./turnRequests";
+import {apiKeyFor, turnKeyBinding, turnRequestId} from "./turnRequests";
 
 const TaskModel = registerHarnessTask();
 
@@ -20,15 +20,22 @@ describe("turn request ids", () => {
     });
   });
 
-  it("reads the id a turn was submitted with, and nothing for another conversation's turn", () => {
+  it("reads nothing from a turn whose request id names another conversation", async () => {
+    const foreignId = new mongoose.Types.ObjectId();
+    await TaskModel.collection.insertOne({
+      _id: foreignId,
+      ownership: {id: new mongoose.Types.ObjectId(conversationId), kind: "conversation"},
+      requestId: turnRequestId("other", "req-1"),
+    });
+
     expect(
-      submittedRequestIdOf({
-        conversationId,
-        taskRequestId: turnRequestId(conversationId, "req-1"),
-      })
-    ).toBe("req-1");
-    expect(
-      submittedRequestIdOf({conversationId, taskRequestId: turnRequestId("other", "req-1")})
+      (
+        await turnKeyBinding({
+          conversation: {_id: new mongoose.Types.ObjectId(conversationId)},
+          models: {task: TaskModel},
+          taskId: String(foreignId),
+        })
+      ).requestId
     ).toBeUndefined();
   });
 

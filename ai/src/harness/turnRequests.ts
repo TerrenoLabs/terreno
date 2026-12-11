@@ -7,7 +7,7 @@ export const turnRequestId = (conversationId: string, requestId: string): string
   `harness-conversation:${conversationId}:${requestId}`;
 
 /** The id a turn was submitted with, from its task's `requestId`, or undefined for other tasks. */
-export const submittedRequestIdOf = ({
+const submittedRequestIdOf = ({
   conversationId,
   taskRequestId,
 }: {

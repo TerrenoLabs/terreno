@@ -3,13 +3,7 @@ import mongoose from "mongoose";
 
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
 import {registerHarnessTask} from "./models/harnessTask";
-import {
-  apiKeyFor,
-  submittedRequestIdOf,
-  turnKeyBinding,
-  turnRequestId,
-  turnSubmittedRequestIdOf,
-} from "./turnRequests";
+import {apiKeyFor, submittedRequestIdOf, turnKeyBinding, turnRequestId} from "./turnRequests";
 
 const TaskModel = registerHarnessTask();
 
@@ -46,18 +40,22 @@ describe("turn request ids", () => {
     });
 
     expect(
-      await turnSubmittedRequestIdOf({
-        conversationId,
-        models: {task: TaskModel},
-        taskId: String(turnId),
-      })
+      (
+        await turnKeyBinding({
+          conversation: {_id: new mongoose.Types.ObjectId(conversationId)},
+          models: {task: TaskModel},
+          taskId: String(turnId),
+        })
+      ).requestId
     ).toBe("req-1");
     expect(
-      await turnSubmittedRequestIdOf({
-        conversationId,
-        models: {task: TaskModel},
-        taskId: String(compactionId),
-      })
+      (
+        await turnKeyBinding({
+          conversation: {_id: new mongoose.Types.ObjectId(conversationId)},
+          models: {task: TaskModel},
+          taskId: String(compactionId),
+        })
+      ).requestId
     ).toBe("req-1");
   });
 
@@ -69,11 +67,13 @@ describe("turn request ids", () => {
     });
 
     expect(
-      await turnSubmittedRequestIdOf({
-        conversationId,
-        models: {task: TaskModel},
-        taskId: String(backgroundId),
-      })
+      (
+        await turnKeyBinding({
+          conversation: {_id: new mongoose.Types.ObjectId(conversationId)},
+          models: {task: TaskModel},
+          taskId: String(backgroundId),
+        })
+      ).requestId
     ).toBeUndefined();
   });
 });

@@ -17,10 +17,10 @@ import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
  */
 
 /** What a sensitive trace's spans store in place of their input and output. */
-export const SENSITIVE_SPAN_IO = {redacted: "sensitive"};
+const SENSITIVE_SPAN_IO = {redacted: "sensitive"};
 
 /** What a sensitive trace's spans store in place of an error's text, which can quote content. */
-export const SENSITIVE_SPAN_ERROR = "Failed (error text withheld on a sensitive trace)";
+const SENSITIVE_SPAN_ERROR = "Failed (error text withheld on a sensitive trace)";
 
 const contentFreeValues = new WeakSet<object>();
 

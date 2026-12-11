@@ -23,7 +23,7 @@ export const submittedRequestIdOf = ({
  * that of the turn that started it (a compaction or tool the turn created). Undefined for a task
  * no submitted turn started, such as a background compaction.
  */
-export const turnSubmittedRequestIdOf = async ({
+const turnSubmittedRequestIdOf = async ({
   conversationId,
   models,
   taskId,

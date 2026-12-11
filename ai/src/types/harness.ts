@@ -1062,8 +1062,16 @@ export interface HarnessConversationAgent {
    * structured output. Set by `rt.runAgent` with an `output` schema.
    */
   outputSchema?: string;
+  /**
+   * How the model may call tools (`auto`, `none`, `required`), sent with every request that
+   * offers tools. Unset is the provider's default (`auto`).
+   */
+  toolChoice?: HarnessToolChoice;
   tools: string[];
 }
+
+/** The model's tool policy on a request that offers tools, as the AI SDK names it. */
+export type HarnessToolChoice = "auto" | "none" | "required";
 
 /** What `send` does with a message that arrives while a turn is running. */
 export const HARNESS_WHEN_BUSY = {
@@ -1347,6 +1355,8 @@ export type HarnessTurnAbortHandler = (context: HarnessTurnAbortContext) => Prom
 export interface HarnessTurnSettings {
   /** The agent instructions this turn runs with. */
   instructions?: string;
+  /** Model requests this turn (and every later one) may make: the agent's `maxSteps`. */
+  maxSteps?: number;
   /**
    * The model this turn (and every later turn that names none) runs on: written to the
    * conversation's `agent.model.modelId` when the turn starts, so a queued turn never changes the
@@ -1360,6 +1370,8 @@ export interface HarnessTurnSettings {
   requiresApiKey?: boolean;
   /** Chat surface of the turn. */
   surface?: string;
+  /** How the model may call tools on this turn and every later one: the agent's `toolChoice`. */
+  toolChoice?: HarnessToolChoice;
 }
 
 export interface HarnessSubmitOptions {

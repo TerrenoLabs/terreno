@@ -638,7 +638,13 @@ const setupTurn = async ({
     "";
   return {
     prompts: promptRef ? [promptRef] : [],
-    settings: {instructions, surface},
+    // The route's tool policy and step cap carry into the durable turn, as on the legacy engine.
+    settings: {
+      instructions,
+      ...(options.maxSteps === undefined ? {} : {maxSteps: options.maxSteps}),
+      surface,
+      ...(options.toolChoice === undefined ? {} : {toolChoice: options.toolChoice}),
+    },
     trace: {...(isSensitive ? {sensitive: true} : {}), ...(sessionId ? {sessionId} : {})},
     uiBlocks,
   };
@@ -1347,6 +1353,28 @@ const streamTurn = async ({
  * `done`), each with an `id:` line holding the event's seq. `isClosed` reports a client
  * that left; the turn keeps running on the harness either way.
  */
+/**
+ * A project a prompt or an answer names on a chat that has none becomes the chat's, once its turn
+ * is accepted, so the turns after it keep the project's context, as on the legacy engine. A chat
+ * that already has a project keeps it.
+ */
+const attachFirstProject = async ({
+  body,
+  historyId,
+}: {
+  body: Record<string, unknown>;
+  historyId: mongoose.Types.ObjectId;
+}): Promise<void> => {
+  const {projectId} = body;
+  if (typeof projectId !== "string" || !mongoose.isValidObjectId(projectId)) {
+    return;
+  }
+  await GptHistory.updateOne(
+    {_id: historyId, $or: [{projectId: {$exists: false}}, {projectId: null}]},
+    {$set: {projectId}}
+  );
+};
+
 export const runHarnessChatTurn = async (args: HarnessChatTurnArgs): Promise<void> => {
   const claim: ClaimState = {isAccepted: false};
   try {
@@ -1631,6 +1659,7 @@ const runClaimedChatTurn = async ({
         });
     // Started, or queued behind the running turn: a retry now finds it and joins.
     claim.isAccepted = true;
+    await attachFirstProject({body, historyId});
     if (!startedId) {
       return;
     }

@@ -22,6 +22,7 @@ import {registerHarnessTask} from "../harness/models/harnessTask";
 import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
 import {GptRequestClaim} from "../models/gptRequestClaim";
+import {Project} from "../models/project";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
@@ -528,6 +529,97 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       expect(execute).not.toHaveBeenCalled();
       expect(kindsOf(fromHarness)).not.toContain("ask");
       expect(kindsOf(fromHarness).at(-1)).toBe("done");
+    });
+  });
+
+  describe("the route's toolChoice (D1)", () => {
+    for (const toolChoice of ["none", "required"] as const) {
+      it(`sends toolChoice ${toolChoice} on both engines`, async () => {
+        const lookup = tool({
+          description: "Look up the weather",
+          execute: async () => ({weather: "sunny"}),
+          inputSchema: z.object({}),
+        } as never);
+        const {harness, legacy} = await engines({
+          options: {toolChoice, tools: {lookup}},
+          steps: () => [textStep("No tools needed.")],
+        });
+
+        await post(legacy.agent, {prompt: "Hello"});
+        await post(harness.agent, {prompt: "Hello"});
+
+        expect(modelCall(legacy.model, 0).toolChoice).toEqual({type: toolChoice});
+        expect(modelCall(harness.model, 0).toolChoice).toEqual({type: toolChoice});
+      });
+    }
+  });
+
+  describe("a project first named on a later prompt or answer (D1)", () => {
+    const CONTEXT = "PROJECT-CONTEXT-4417";
+
+    it("keeps a project a later prompt names for the turns after it, on both engines", async () => {
+      const project = await Project.create({name: "Late", systemContext: CONTEXT, userId: ownerId});
+      const {harness, legacy} = await engines({
+        steps: () => [textStep("One."), textStep("Two."), textStep("Three.")],
+      });
+
+      for (const run of [legacy, harness]) {
+        const first = await post(run.agent, {prompt: "Hello"});
+        const historyId = historyIdOf(first);
+        await post(run.agent, {historyId, projectId: String(project._id), prompt: "Use it"});
+        await post(run.agent, {historyId, prompt: "And now?"});
+
+        expect((await GptHistory.findById(historyId).lean())?.projectId?.toString()).toBe(
+          String(project._id)
+        );
+        expect(String(systemPromptOf(modelCall(run.model, 2)))).toContain(CONTEXT);
+      }
+    });
+
+    it("keeps a project an ask's answer names for the turns after it, on both engines", async () => {
+      const project = await Project.create({name: "Late", systemContext: CONTEXT, userId: ownerId});
+      const {harness, legacy} = await engines({
+        options: {asks: true},
+        steps: () => [toolCallStep(PLAN_ASK_CALL), textStep("Team."), textStep("Next.")],
+      });
+
+      for (const run of [legacy, harness]) {
+        const paused = await post(run.agent, {prompt: "Set up"});
+        const historyId = historyIdOf(paused);
+        await post(run.agent, {
+          askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER},
+          historyId,
+          projectId: String(project._id),
+        });
+        await post(run.agent, {historyId, prompt: "And now?"});
+
+        expect((await GptHistory.findById(historyId).lean())?.projectId?.toString()).toBe(
+          String(project._id)
+        );
+        expect(String(systemPromptOf(modelCall(run.model, 2)))).toContain(CONTEXT);
+      }
+    });
+  });
+
+  describe("the route's maxSteps (D1)", () => {
+    it("caps the model requests of a turn on both engines", async () => {
+      const lookup = tool({
+        description: "Look up the weather",
+        execute: async () => ({weather: "sunny"}),
+        inputSchema: z.object({}),
+      } as never);
+      const call = (n: number): Parameters<typeof createScriptedModel>[0]["steps"][number] =>
+        toolCallStep({input: {}, toolCallId: `call_${n}`, toolName: "lookup"});
+      const {harness, legacy} = await engines({
+        options: {maxSteps: 2, tools: {lookup}},
+        steps: () => [call(1), call(2), call(3), textStep("Sunny.")],
+      });
+
+      await post(legacy.agent, {prompt: "Weather?"});
+      await post(harness.agent, {prompt: "Weather?"});
+
+      expect(legacy.model.doStream).toHaveBeenCalledTimes(2);
+      expect(harness.model.doStream).toHaveBeenCalledTimes(2);
     });
   });
 

@@ -43,6 +43,12 @@ const harnessConversationSchema = new mongoose.Schema<
           "Serialized JSON Schema the final answer must match (subagent structured output)",
         type: String,
       },
+      toolChoice: {
+        description:
+          "How the model may call tools on a request that offers them; unset is the provider's default (auto)",
+        enum: ["auto", "none", "required"],
+        type: String,
+      },
       tools: {
         default: [],
         description: "Tool names the model may call in this conversation",

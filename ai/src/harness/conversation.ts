@@ -132,8 +132,14 @@ const assertSubmission = ({content, requestId}: HarnessSubmitOptions): void => {
 };
 
 /** The `$set` fields that write a turn's settings onto the conversation as it claims it. */
-const settingsSet = (settings?: HarnessTurnSettings): Record<string, string | boolean> => ({
+const settingsSet = (
+  settings?: HarnessTurnSettings
+): Record<string, string | number | boolean> => ({
   ...(settings?.instructions === undefined ? {} : {"agent.instructions": settings.instructions}),
+  ...(Number.isInteger(settings?.maxSteps) && (settings?.maxSteps ?? 0) > 0
+    ? {"agent.maxSteps": settings?.maxSteps as number}
+    : {}),
+  ...(settings?.toolChoice === undefined ? {} : {"agent.toolChoice": settings.toolChoice}),
   ...(typeof settings?.modelId === "string" && settings.modelId
     ? {"agent.model.modelId": settings.modelId}
     : {}),

@@ -1980,7 +1980,7 @@ Collection `harnessconversations`. Every field has a schema `description`; `stri
 | Field | Type | Description |
 | --- | --- | --- |
 | `ownership` | `{kind: root \| task, id}` | Default `root`. Subagent conversations are task-owned. |
-| `agent` | `{name, model {provider, modelId}, instructions, tools[], extensions[], fallbackModels[], maxSteps, outputSchema?}` | Snapshot taken at create. `outputSchema` is the serialized JSON Schema `rt.runAgent` requests as structured output. |
+| `agent` | `{name, model {provider, modelId}, instructions, tools[], extensions[], fallbackModels[], maxSteps, outputSchema?, toolChoice?}` | Snapshot taken at create. `outputSchema` is the serialized JSON Schema `rt.runAgent` requests as structured output. `toolChoice` (`auto`, `none`, `required`) is sent with every request that offers tools; a turn's `settings.toolChoice` and `settings.maxSteps` write it and `maxSteps` when the turn starts. |
 | `ownerKey` | String | Subagent conversations only: which `rt.runAgent` call created it (`<step>:<attempt>:agent:<n>`). |
 | `status` | `idle` \| `busy` (`HARNESS_CONVERSATION_STATUSES`) | `busy` while a turn runs. |
 | `activeTurnTaskId` | ObjectId | The running turn. |

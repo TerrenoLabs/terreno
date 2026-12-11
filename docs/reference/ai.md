@@ -465,7 +465,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 | `systemPrompt` | string? | System prompt for this turn; the default system prompt, the registry `systemPromptName` prompt, and project context are prepended |
 | `attachments` | array? | `{type: "image" \| "file", url, mimeType, filename?}` items added to the user message |
 | `model` | string? | Model id passed to `createModelFn` or `createServerModelFn`. On the durable engine a `model` that is not a string, that `isModelAllowed` refuses, or that the harness's `models` resolver throws on answers 400 `model is not available` before anything is stored, so the chat keeps the model it last used. |
-| `projectId` | string? | Project whose context and memories are prepended to the system prompt; saved on a history that has none |
+| `projectId` | string? | Project whose context and memories are prepended to the system prompt; saved on a history that has none, on both engines (on the durable engine once the prompt's or answer's turn is accepted), so later turns keep it |
 | `interrupt` | boolean? | Stop the reply this conversation is still streaming before running this prompt. See [Interrupting a reply](#interrupting-a-reply). Ignored when no reply is streaming. |
 
 #### SSE events
@@ -735,8 +735,8 @@ new AiApp({
 | `fileUploadsEnabled` | `false` or a function returning `false` rejects uploads and chat attachments with `403`. Omit to leave uploads enabled |
 | `mcpService` | Enable MCP routes and tool discovery in chat |
 | `tools` | Static Vercel AI SDK tool definitions for chat |
-| `toolChoice` | `"auto"` \| `"none"` \| `"required"` (default `"auto"` when tools present) |
-| `maxSteps` | Max tool-calling steps (default 5) |
+| `toolChoice` | `"auto"` \| `"none"` \| `"required"` (default `"auto"` when tools present). On the durable engine it is written to the conversation's `agent.toolChoice` when each turn starts and sent with every model request that offers tools |
+| `maxSteps` | Max tool-calling steps (default 5). On the durable engine, when set, it is written to the conversation's `agent.maxSteps` when each turn starts; when unset the registry agent's `maxSteps` applies (default 10) |
 | `titleModelId` | Cheaper model for conversation title generation |
 | `systemPromptName` | Observability prompt registry name used as the default system prompt. Its body is prepended to the request's system prompt, and the trace records the version. Skipped when no `ObservabilityApp` is registered, the label has no version, or an admin request selects `promptName` |
 | `systemPromptLabel` | Registry label read for `systemPromptName` (default `production`) |

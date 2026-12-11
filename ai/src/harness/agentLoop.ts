@@ -49,6 +49,7 @@ import type {
   HarnessTaskRuntime,
   HarnessTaskView,
   HarnessToolCallPart,
+  HarnessToolChoice,
   HarnessToolResultPart,
   HarnessTurnAbortHandler,
   HarnessTurnFinalizer,
@@ -995,6 +996,7 @@ const streamModelRequest = async ({
   sealer,
   step,
   system,
+  toolChoice,
   tools,
 }: {
   context: AgentLoopContext;
@@ -1009,6 +1011,8 @@ const streamModelRequest = async ({
   /** Receives each piece of text as it streams, so a failure can keep what was shown. */
   onText?: (text: string) => void;
   system: string | undefined;
+  /** The conversation's tool policy, sent only with tools. */
+  toolChoice: HarnessToolChoice | undefined;
   tools: ToolSet | undefined;
 }): Promise<ModelResponse> => {
   const deltas = new HarnessDeltaWriter({
@@ -1028,6 +1032,7 @@ const streamModelRequest = async ({
       onError: streamErrorReadByCaller,
       ...(providerOptions ? {providerOptions} : {}),
       system,
+      ...(tools && toolChoice ? {toolChoice} : {}),
       tools,
     });
     for await (const part of streamed.fullStream) {
@@ -1908,6 +1913,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const startedAt = DateTime.now();
     const resolveModel = context.resolveModel;
     const {outputSchema} = conversation.agent;
+    // The route's tool policy (`toolChoice`), carried on the conversation like its other settings.
+    const toolChoice = conversation.agent.toolChoice;
     const output = outputSchema
       ? Output.object({schema: jsonSchema(JSON.parse(outputSchema))})
       : undefined;
@@ -1937,6 +1944,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               sealer,
               step,
               system,
+              toolChoice,
               tools,
             });
           }
@@ -1951,6 +1959,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
               output,
               ...(providerOptions ? {providerOptions} : {}),
               system,
+              ...(tools && toolChoice ? {toolChoice} : {}),
               tools,
             });
             return {

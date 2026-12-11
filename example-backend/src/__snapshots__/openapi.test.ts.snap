@@ -33266,6 +33266,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                 "description": "Serialized JSON Schema the final answer must match (subagent structured output)",
                                 "type": "string",
                               },
+                              "toolChoice": {
+                                "description": "How the model may call tools on a request that offers them; unset is the provider's default (auto)",
+                                "enum": [
+                                  "auto",
+                                  "none",
+                                  "required",
+                                ],
+                                "type": "string",
+                              },
                               "tools": {
                                 "description": "Tool names the model may call in this conversation",
                                 "items": {
@@ -33632,6 +33641,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                         },
                         "outputSchema": {
                           "description": "Serialized JSON Schema the final answer must match (subagent structured output)",
+                          "type": "string",
+                        },
+                        "toolChoice": {
+                          "description": "How the model may call tools on a request that offers them; unset is the provider's default (auto)",
+                          "enum": [
+                            "auto",
+                            "none",
+                            "required",
+                          ],
                           "type": "string",
                         },
                         "tools": {

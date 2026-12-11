@@ -4,6 +4,7 @@ import {act, renderHook, waitFor} from "@testing-library/react-native";
 import type {AuthProvider} from "../types";
 import {
   GptConversationError,
+  type GptConversationFollowSaved,
   type GptConversationMessage,
   isShownInChat,
   streamingRows,
@@ -2028,6 +2029,168 @@ describe("useGptConversation", () => {
         expect(observer.result.current.view?.messages.at(-1)?.text).toBe("Reply two")
       );
       expect(calls).toHaveLength(2);
+    });
+    it("follows the second of two idle chats opened at the same version", async () => {
+      const observer = renderHook(
+        ({historyId, version}: {historyId: string; version: string}) =>
+          useGptConversation({authProvider, baseUrl: BASE_URL, followVersion: version, historyId}),
+        {initialProps: {historyId: "h1", version: "v1"}}
+      );
+      await act(async () => {
+        observer.rerender({historyId: "h2", version: "v1"});
+      });
+      expect(calls).toEqual([]);
+
+      responses.push(
+        fixedStream([frame({view: {...TURN_TWO_VIEW, historyId: "h2"}}), frame({done: true})])
+      );
+      await act(async () => {
+        observer.rerender({historyId: "h2", version: "v2"});
+      });
+      await waitFor(() =>
+        expect(observer.result.current.view?.messages.at(-1)?.text).toBe("Reply two")
+      );
+      expect(calls.map((call) => call.url)).toEqual([`${BASE_URL}/gpt/histories/h2/stream`]);
+    });
+
+    it("follows a chat opened by reset() while the screen still names the chat before it", async () => {
+      const observer = renderFollowing("v1");
+      await act(async () => {
+        observer.result.current.reset("h2", {messages: TURN_TWO_VIEW.messages});
+      });
+      responses.push(
+        fixedStream([frame({view: {...TURN_TWO_VIEW, historyId: "h2"}}), frame({done: true})])
+      );
+      await act(async () => {
+        observer.rerender({version: "v2"});
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      expect(calls[0].url).toBe(`${BASE_URL}/gpt/histories/h2/stream`);
+    });
+
+    describe("with the synced row's saved state", () => {
+      const renderSaved = (props: {saved?: GptConversationFollowSaved; version: string}) =>
+        renderHook(
+          ({saved, version}: {saved?: GptConversationFollowSaved; version: string}) =>
+            useGptConversation({
+              authProvider,
+              baseUrl: BASE_URL,
+              followSaved: saved,
+              followVersion: version,
+              historyId: "h1",
+            }),
+          {initialProps: props}
+        );
+
+      it("reads nothing again for the saves of its own turn, during or after its stream", async () => {
+        const stream = openStream();
+        responses.push(stream);
+        const hook = renderSaved({saved: {messageCount: 2}, version: "v1"});
+        await act(async () => {
+          void hook.result.current.send({prompt: "Second"});
+        });
+        // The turn saved the user message while it streamed.
+        await act(async () => {
+          hook.rerender({saved: {messageCount: 3}, version: "v2"});
+        });
+        await act(async () => {
+          stream.handle?.push(frame({requestId: REQUEST_ID, started: true}, 1));
+          stream.handle?.push(frame({view: TURN_TWO_VIEW}, 2));
+          stream.handle?.push(frame({done: true, historyId: "h1"}, 3));
+          stream.handle?.close();
+        });
+        await waitFor(() => expect(hook.result.current.isStreaming).toBe(false));
+        // Its final save lands after `done`, twice over as sync deltas coalesce or not.
+        await act(async () => {
+          hook.rerender({saved: {messageCount: 4}, version: "v3"});
+        });
+        await act(async () => {
+          hook.rerender({saved: {messageCount: 4}, version: "v4"});
+        });
+        expect(calls).toHaveLength(1);
+        expect(hook.result.current.isStreaming).toBe(false);
+      });
+
+      it("reads the chat once for another client's turn after its own", async () => {
+        responses.push(
+          fixedStream([
+            frame({requestId: REQUEST_ID, started: true}, 1),
+            frame({view: TURN_TWO_VIEW}, 2),
+            frame({done: true, historyId: "h1"}, 3),
+          ])
+        );
+        const hook = renderSaved({saved: {messageCount: 2}, version: "v1"});
+        await act(async () => {
+          await hook.result.current.send({prompt: "Second"});
+        });
+        await act(async () => {
+          hook.rerender({saved: {messageCount: 4}, version: "v2"});
+        });
+        expect(calls).toHaveLength(1);
+
+        responses.push(fixedStream([frame({view: TURN_TWO_VIEW}), frame({done: true})]));
+        await act(async () => {
+          hook.rerender({saved: {messageCount: 5}, version: "v3"});
+        });
+        await waitFor(() => expect(calls).toHaveLength(2));
+        expect(calls[1].url).toBe(`${BASE_URL}/gpt/histories/h1/stream`);
+      });
+
+      it("reads the chat when the row holds a pending ask the view does not show", async () => {
+        const hook = renderSaved({saved: {messageCount: 0}, version: "v1"});
+        await act(async () => {
+          hook.result.current.reset("h1", {messages: []});
+        });
+        responses.push(fixedStream([frame({view: TURN_TWO_VIEW}), frame({done: true})]));
+        await act(async () => {
+          hook.rerender({saved: {messageCount: 0, pendingAsk: {toolCallId: "a1"}}, version: "v2"});
+        });
+        await waitFor(() => expect(calls).toHaveLength(1));
+      });
+    });
+  });
+
+  describe("a reconnect whose first read fails", () => {
+    const BACK = fixedStream([frame({text: "Back"}, 1), frame({done: true}, 2)]);
+
+    it.each([
+      ["a network rejection", lostRequest],
+      ["a server error", () => jsonResponse(503, {title: "Unavailable"})],
+    ])(
+      "reads the stream again after %s, within the retry budget",
+      async (_name, failure) => {
+        responses.push(failure(), fixedStream([frame({text: "Back"}, 1), frame({done: true}, 2)]));
+        const {result} = renderConversation();
+        await act(async () => {
+          await result.current.reconnect();
+        });
+        await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+        expect(calls.map((call) => call.method)).toEqual(["GET", "GET"]);
+        expect(result.current.error).toBeUndefined();
+        expect(result.current.view?.messages.at(-1)?.text).toBe("Back");
+      },
+      8000
+    );
+
+    it("shows no error when the read after a lost one finds nothing in flight", async () => {
+      responses.push(lostRequest(), jsonResponse(404, {title: "No stream"}));
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.reconnect();
+      });
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.error).toBeUndefined();
+    }, 8000);
+
+    it("stops at once when the server refuses the read's credentials", async () => {
+      responses.push(jsonResponse(401, {title: "Unauthorized"}), BACK);
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.reconnect();
+      });
+      await waitFor(() => expect(result.current.error).toBeDefined());
+      expect(calls).toHaveLength(1);
     });
   });
 

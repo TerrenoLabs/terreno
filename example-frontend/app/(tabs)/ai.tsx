@@ -221,10 +221,26 @@ const AiScreenBody: React.FC = () => {
   const historyRows = useQuery<GptHistory>(GPT_HISTORIES_COLLECTION, {sort: HISTORIES_SORT});
   // A turn sent from another tab or device changes the open chat's synced row; the conversation
   // then reads the chat again, so this screen shows that turn without reopening the chat.
-  const followVersion = historyRows.find((row) => historyIdOf(row) === currentHistoryId)?.updated;
+  const openRow = historyRows.find((row) => historyIdOf(row) === currentHistoryId);
+  const followVersion = openRow?.updated;
+  // What the row saved: only rows or an ask the conversation does not show yet re-read the chat,
+  // so the saves of this screen's own turn never do.
+  const openRowCount = openRow?.prompts?.length;
+  const openRowAskId = openRow?.pendingAsk?.toolCallId;
+  const followSaved = useMemo(
+    () =>
+      openRowCount === undefined
+        ? undefined
+        : {
+            messageCount: openRowCount,
+            ...(openRowAskId ? {pendingAsk: {toolCallId: openRowAskId}} : {}),
+          },
+    [openRowAskId, openRowCount]
+  );
   const conversation = useGptConversation({
     authProvider,
     body: {model: selectedModel},
+    followSaved,
     followVersion,
     headers: geminiApiKey ? {"x-ai-api-key": geminiApiKey} : undefined,
     historyId: currentHistoryId,

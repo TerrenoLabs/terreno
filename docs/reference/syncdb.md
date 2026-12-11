@@ -501,7 +501,7 @@ useSocketEvent("announcementPublished", () => {
 });
 ```
 
-### `useGptConversation({historyId?, baseUrl?, authProvider?, body?, headers?, sendTimeoutMs?, followVersion?})`
+### `useGptConversation({historyId?, baseUrl?, authProvider?, body?, headers?, sendTimeoutMs?, followVersion?, followSaved?})`
 
 One durable GPT chat over `POST /gpt/prompt` and `GET /gpt/histories/:id/stream`. Sends
 `x-terreno-chat-view: 1` and the session token from `authProvider`. Returns
@@ -509,7 +509,7 @@ One durable GPT chat over `POST /gpt/prompt` and `GET /gpt/histories/:id/stream`
 Exported types: `UseGptConversationOptions`, `UseGptConversationResult`,
 `GptConversationView`, `GptConversationMessage`, `GptConversationToolCall`,
 `GptConversationSendInput`, `GptConversationDetachedSendInput`, `GptConversationSendBinding`,
-`GptConversationAskResponse`, `GptConversationViewMedia`,
+`GptConversationAskResponse`, `GptConversationViewMedia`, `GptConversationFollowSaved`,
 the `GptConversationError` class, `streamingRows(view)`, and `isShownInChat(failure)`.
 
 | `UseGptConversationOptions` | Description |
@@ -519,7 +519,8 @@ the `GptConversationError` class, `streamingRows(view)`, and `isShownInChat(fail
 | `authProvider` | Adds `Authorization: Bearer` from `getToken` |
 | `body` | JSON fields merged into every `/gpt/prompt` body, such as `model`; read when a send starts |
 | `headers` | Headers on every request, such as `x-ai-api-key`; read when a send starts |
-| `followVersion` | The open chat's saved version, such as its synced history row's `updated`. The first value seen for a chat is where it was opened. When it changes while the hook is idle on that chat, the hook calls `reconnect()`, so a turn another tab or device sends shows here (live, when it is still running) without reopening the chat. A change while a stream runs waits until it ends. Omit it and an idle chat shows later turns only after `reconnect()` or `reset()` |
+| `followVersion` | The open chat's saved version, such as its synced history row's `updated`. The first value seen for a chat is where it was opened. When it changes while the hook is idle on that chat, the hook calls `reconnect()`, so a turn another tab or device sends shows here (live, when it is still running) without reopening the chat. A change while a stream runs waits until it ends. The version is tracked with its chat: a switch (a new `historyId` or `reset()`) starts the next chat from the version named then, so a chat opened at the same version as the last one still follows its next change. Omit it and an idle chat shows later turns only after `reconnect()` or `reset()` |
+| `followSaved` | `{messageCount, pendingAsk?}` of the open chat's synced row, read with `followVersion`. With it, a version change re-reads the chat only when the row holds something the view lacks: more messages than `view.messages`, or a pending ask the view does not show. The saves of a turn this hook already showed (while it streams or after `{done}`, in one sync delta or several) then never cause a read |
 
 - `send({prompt, attachments?, interrupt?})` posts the prompt; `interrupt: true` goes in the body. A new chat mints its ObjectId before the first send and sends it as `historyId`, so a POST cut before any frame resumes on `/gpt/histories/<id>/stream`. Each send (and each `answerAsk`) also carries one `x-request-id` on every attempt; both engines save a repeated request id once. Until a `{started}` or `{queued}` frame echoes the send's `x-request-id` as `requestId`, the send is unconfirmed; a `{started}` frame with another `requestId` is another send's turn, so the hook stops reading that response and sends again with the same id. On a chat that already existed, an unconfirmed send (cut before any response, a response that closed before its first frame, or a resend that was lost too) is sent again with the same body and request id, never resumed from the history stream, which could show an earlier reply or another tab's turn. On a new chat, a 404 (the server never saw the send) sends it again the same way, and a stream that ends with no reply loads `GET /gpt/histories/:id` and shows the saved reply, or sends again when there is none. Requests go out in the order they were sent: a send made while the previous request is still going out follows it.
 - A send the server has not confirmed survives whatever lets its run go: a chat switch (`reset` or a new `historyId`), Send now, a second send, `answerAsk`, `reconnect()`, and unmount. The run stops reading and never touches the view again, but the send keeps its requests (only a change of signed-in user aborts them): its own response is read until its first frame, and a send whose last try was lost, or whose response named another send, is sent again under the same request id and body until a `{started}` frame names it (up to 5 tries, waits 1, 2, 4 s). It keeps holding its chat until the server's first frame confirms it or it fails for good (see the ordering rule under `sendDetached`). `abort()` stops the server's turn, not this send. When delivery fails for good, the send's promise rejects, and `error` is set if its chat is open (the user stayed or came back). `isShownInChat(failure)` is then true for the rejection, so a screen that reports failures of chats the user left shows each failure once.
@@ -571,7 +572,9 @@ the `GptConversationError` class, `streamingRows(view)`, and `isShownInChat(fail
   result, media or ask) resets the tries, so a stream that keeps dropping after the same opener
   or the same text ends in `error`. A 5xx on the first POST, a resume or a resend is a drop too: it is retried
   within the same waits and tries (the same request id goes out again on an existing chat; a new
-  chat resumes by its minted id). A 401 or other 4xx sets `error` and does not reconnect.
+  chat resumes by its minted id). A `reconnect()` whose first read is lost before any response, or
+  answered with a 5xx, is retried the same way; a 404 then means nothing is in flight, even after
+  a lost try. A 401 or other 4xx sets `error` and does not reconnect.
 - Each send fixes its `body` and `headers` (model, provider key) when it starts; every retry of it
   reuses them, so a setting changed afterwards applies to the next send. Each send is also bound
   to the user `authProvider.getUserId` returns when it starts: a retry checks that user is still

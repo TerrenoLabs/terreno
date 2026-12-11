@@ -105,6 +105,19 @@ export interface UseGptConversationOptions {
    * without reopening the chat. A change during a stream waits for the stream to end.
    */
   followVersion?: number | string;
+  /**
+   * What the open chat's synced row saved, read with `followVersion`: its message count and its
+   * pending ask. With it, a version change re-reads the chat only when the row holds something the
+   * view lacks (more messages, or a pending ask the view does not show), so the saves of a turn
+   * this hook already showed never read the chat again.
+   */
+  followSaved?: GptConversationFollowSaved;
+}
+
+/** The saved state of the open chat's synced row, which `followSaved` compares with the view. */
+export interface GptConversationFollowSaved {
+  messageCount: number;
+  pendingAsk?: {toolCallId: string; turnTaskId?: string};
 }
 
 /** A failed request, with the HTTP status and parsed JSON body the server answered with. */
@@ -961,6 +974,23 @@ const applyReplyFrame = (
     };
   }
   return view;
+};
+
+/**
+ * Whether a chat's synced row holds something the view lacks: more messages, or a pending ask
+ * the view does not show. The view's messages are the stored rows by index.
+ */
+const isSavedAhead = (
+  saved: GptConversationFollowSaved,
+  view: GptConversationView | undefined
+): boolean => {
+  if (!view) {
+    return true;
+  }
+  if (saved.messageCount > view.messages.length) {
+    return true;
+  }
+  return saved.pendingAsk !== undefined && !isSameAsk(view.pendingAsk, saved.pendingAsk);
 };
 
 /** What a run knew when a frame arrived, taken then so the view update stays pure. */
@@ -2001,6 +2031,8 @@ export const useGptConversation = (
       setError(undefined);
       setIsStreaming(true);
       let attempts = 0;
+      // True once a response of the stream was read, so a later 404 is a lost turn, not an idle chat.
+      let hasReadStream = false;
       // The next attempt sends the request again instead of resuming the history stream.
       let shouldResend = false;
       // The response being read resumes the history stream (it is not the request's own).
@@ -2046,14 +2078,15 @@ export const useGptConversation = (
             if (!isCurrent()) {
               return;
             }
-            if (!startedWithPost || !historyIdRef.current || startError instanceof NoRetryError) {
+            if (!historyIdRef.current || startError instanceof NoRetryError) {
               throw startError;
             }
             console.debug("Chat request failed before a response; resuming", startError);
             // A new chat's first send resumes by its minted id, which only this send knows. On a
             // chat that already exists, the history stream may show an earlier reply or another
-            // tab's turn, so only the same request (same `x-request-id`) can prove delivery.
-            shouldResend = !isNewChat;
+            // tab's turn, so only the same request (same `x-request-id`) can prove delivery. A
+            // reconnect sends nothing: its read is tried again within the same budget.
+            shouldResend = startedWithPost && !isNewChat;
             response = placeholder();
           }
           // A newer run or a chat switch let this one go while its request was going out.
@@ -2061,12 +2094,13 @@ export const useGptConversation = (
             letGo(response);
             return;
           }
-          if (startedWithPost && historyIdRef.current && response.status >= 500) {
+          if (historyIdRef.current && response.status >= 500) {
             // A server error before any frame is a drop like a lost request: the same request id
-            // goes out again on a chat that exists, and a new chat resumes by its minted id.
+            // goes out again on a chat that exists, a new chat resumes by its minted id, and a
+            // reconnect reads the stream again.
             console.debug("Chat request got a server error before any frame; retrying");
             void response.body?.cancel().catch(noop);
-            shouldResend = !isNewChat;
+            shouldResend = startedWithPost && !isNewChat;
             response = placeholder();
           }
           for (;;) {
@@ -2075,8 +2109,8 @@ export const useGptConversation = (
               return;
             }
             if (!response.ok) {
-              if (response.status === 404 && !startedWithPost && attempts === 0) {
-                // Nothing is in flight to resume.
+              if (response.status === 404 && !startedWithPost && !hasReadStream) {
+                // Nothing is in flight to resume, even when an earlier try of the read was lost.
                 return;
               }
               const failure = await failureOf(response, start.timeoutMs);
@@ -2084,6 +2118,9 @@ export const useGptConversation = (
                 throw new NoRetryError(failure);
               }
               throw new GptConversationError(failure);
+            }
+            if (!placeholders.has(response)) {
+              hasReadStream = true;
             }
             state.progressed = false;
             state.responseHadText = false;
@@ -2512,10 +2549,27 @@ export const useGptConversation = (
     });
   }, [baseUrl, buildHeaders, run, sendTimeoutMs]);
 
+  // Follow the turns another client runs in the open chat. The resume stream ends with the turn
+  // it follows, so an idle chat hears of a later turn only through `followVersion`. The version
+  // is tracked with the chat it belongs to: the first version seen for a chat is where it was
+  // opened, and a change while streaming waits until idle.
+  const followedRef = useRef<{historyId?: string; version?: number | string}>({});
+  const followVersion = options.followVersion;
+  const followVersionRef = useRef(followVersion);
+  followVersionRef.current = followVersion;
+  const followSavedRef = useRef(options.followSaved);
+  followSavedRef.current = options.followSaved;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
   const reset = useCallback<UseGptConversationResult["reset"]>(
     (nextHistoryId, initial) => {
       releasePrevious();
       runRef.current += 1;
+      // The chat opened now is followed from the version the screen names now. A screen that has
+      // not switched its `historyId` yet still names the previous chat's version: the chat's own
+      // version then reads as a change and costs one extra read, never a missed turn.
+      followedRef.current = {historyId: nextHistoryId, version: followVersionRef.current};
       historyIdRef.current = nextHistoryId;
       submittedRef.current = undefined;
       setView(
@@ -2544,18 +2598,15 @@ export const useGptConversation = (
     }
   }, [historyId, reset]);
 
-  // Follow the turns another client runs in the open chat. The resume stream ends with the turn
-  // it follows, so an idle chat hears of a later turn only through `followVersion`. The first
-  // version seen for a chat is where it was opened; a change while streaming waits until idle.
-  const followedRef = useRef<{historyId?: string; version?: number | string}>({});
-  const followVersion = options.followVersion;
+  // A version change re-reads the chat; `historyId` reruns it on a switch, so a chat opened at the
+  // same version as the last one starts from its own version.
   useEffect(() => {
     if (followVersion === undefined) {
       return;
     }
     const followed = followedRef.current;
     const openId = historyIdRef.current;
-    if (followed.historyId !== openId) {
+    if (followed.historyId !== openId || followed.version === undefined) {
       followedRef.current = {historyId: openId, version: followVersion};
       return;
     }
@@ -2563,9 +2614,14 @@ export const useGptConversation = (
       return;
     }
     followedRef.current = {historyId: openId, version: followVersion};
+    const saved = followSavedRef.current;
+    if (saved && !isSavedAhead(saved, viewRef.current)) {
+      // The row saved only what the view shows, such as this hook's own turn.
+      return;
+    }
     // A failed re-read shows as the hook's error, like any reconnect.
     reconnect().catch(noop);
-  }, [followVersion, isStreaming, reconnect]);
+  }, [followVersion, historyId, isStreaming, reconnect]);
 
   const abort = useCallback(
     async ({scope}: {scope?: "all" | "foreground"} = {}): Promise<void> => {

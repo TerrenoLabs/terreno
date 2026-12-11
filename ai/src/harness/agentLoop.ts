@@ -398,7 +398,8 @@ const toJsonValue = (value: unknown): unknown => {
  * Why a call may not run on `executed`, or undefined when every decision to run it covers exactly
  * those arguments (D78). Every approver kind is checked here, right before the tool runs: the
  * user's approval (`approved`) covers the stored call's arguments, a `needsApproval` rule that
- * cleared the call (`checked`) is asked again about rewritten ones, and an approval-bearing
+ * cleared the call (`checked`) is asked again about the exact value the tool receives (never a
+ * second parse of it, whose failure would read as "no approval needed"), and an approval-bearing
  * `beforeTool` hook (`approvalGate`) covers the arguments it let through (`boundHash`).
  */
 const unboundRunReason = async ({
@@ -425,23 +426,54 @@ const unboundRunReason = async ({
   if (boundHash !== undefined && executedHash !== boundHash) {
     return refusal;
   }
+  // The stored call is what every approver decided on, so it runs as decided.
   if (executedHash === hashToolInput(input)) {
     return undefined;
   }
   if (disposition === TOOL_DISPOSITIONS.approved) {
     return refusal;
   }
+  // Anything else is asked of the rule here, on the exact value the tool receives.
   if (
     disposition === TOOL_DISPOSITIONS.checked &&
-    (await callNeedsApproval({
-      call: {input: executed, toolCallId, toolName},
+    (await executionNeedsApproval({
+      args: executed,
       declared,
       loadMessages,
+      toolCallId,
     }))
   ) {
     return refusal;
   }
   return undefined;
+};
+
+/**
+ * Whether already validated execution arguments need approval. The arguments are not parsed
+ * again: a transforming schema can accept a hook's rewrite and fail its own output.
+ */
+const executionNeedsApproval = async ({
+  args,
+  declared,
+  loadMessages,
+  toolCallId,
+}: {
+  args: unknown;
+  declared: AnyHarnessToolDefinition;
+  loadMessages: () => Promise<ModelMessage[]>;
+  toolCallId: string;
+}): Promise<boolean> => {
+  const rule = declared.needsApproval;
+  if (typeof rule !== "function") {
+    return rule === true;
+  }
+  try {
+    // The rule's own copy: an edit it makes never reaches the arguments that run.
+    return (await rule(toolArgsCopy(args) as never, {loadMessages, toolCallId})) === true;
+  } catch {
+    // A rule that cannot decide keeps the call waiting for the user rather than running it.
+    return true;
+  }
 };
 
 /** Whether a call to a tool with a `needsApproval` rule must wait for the user's approval. */
@@ -454,27 +486,25 @@ const callNeedsApproval = async ({
   declared: AnyHarnessToolDefinition;
   loadMessages: () => Promise<ModelMessage[]>;
 }): Promise<boolean> => {
-  const rule = declared.needsApproval;
-  if (typeof rule !== "function") {
-    return rule === true;
+  if (typeof declared.needsApproval !== "function") {
+    return declared.needsApproval === true;
   }
+  let parsed: Awaited<ReturnType<typeof parseToolArgs>>;
   try {
-    const parsed = await parseToolArgs(declared.parameters, call.input);
-    // The call fails its own argument check when it runs, so there is nothing to approve.
-    if (!parsed.success) {
-      return false;
-    }
-    // The rule's own copy: an edit it makes never reaches the arguments that run.
-    return (
-      (await rule(toolArgsCopy(parsed.data) as never, {
-        loadMessages,
-        toolCallId: call.toolCallId,
-      })) === true
-    );
+    parsed = await parseToolArgs(declared.parameters, call.input);
   } catch {
-    // A rule that cannot decide keeps the call waiting for the user rather than running it.
     return true;
   }
+  // The call fails its own argument check when it runs, so there is nothing to approve.
+  if (!parsed.success) {
+    return false;
+  }
+  return executionNeedsApproval({
+    args: parsed.data,
+    declared,
+    loadMessages,
+    toolCallId: call.toolCallId,
+  });
 };
 
 const requireAgent = (context: AgentLoopContext, name: string): HarnessAgentDefinition => {

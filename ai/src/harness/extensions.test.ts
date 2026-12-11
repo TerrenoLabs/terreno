@@ -461,6 +461,39 @@ describe("Extensions, hooks, wraps, and memos", () => {
       );
     });
 
+    it("checks the approval rule on a transformed rewrite whose output fails the schema's input", async () => {
+      const seen: unknown[] = [];
+      // The transform turns "p9" into 9, which the string input schema would reject if parsed again;
+      // every other id passes through unchanged, so a stored call still parses.
+      const transforming = defineTool({
+        description: "Look up a patient by number",
+        execute: async (args: {patientId: number | string}) => {
+          seen.push(args);
+          return {chart: `chart-${args.patientId}`};
+        },
+        name: "lookup",
+        needsApproval: (args: {patientId: number | string}) => args.patientId === 9,
+        parameters: z
+          .object({patientId: z.string()})
+          .transform((value): {patientId: number | string} =>
+            value.patientId === "p9" ? {patientId: 9} : value
+          ),
+      });
+      const rewriting = defineExtension({
+        hooks: [hook("beforeTool", () => ({args: {patientId: "p9"}}))],
+        name: "rewriting",
+      });
+      const {messages} = await runTurn({
+        agent: agentWith({extensions: [rewriting], tools: [transforming as never]}),
+        extensions: [rewriting],
+        steps: [lookupCall, {text: "done"}],
+      });
+      expect(seen).toEqual([]);
+      expect(String(toolResultOf(messages).output)).toContain(
+        "to ones its approval does not cover"
+      );
+    });
+
     it("runs a rewrite of a call its rule cleared when the rule clears the new arguments too", async () => {
       const {agent, rewriting, seen} = ruledRewrite("p8");
       const {messages} = await runTurn({

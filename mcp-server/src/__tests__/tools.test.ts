@@ -237,7 +237,7 @@ describe("tools", () => {
 
       expect(content).toContain("CreateProductScreen");
       expect(content).toContain("useCreateProduct");
-      expect(content).toContain("createProduct({data: toPayload(values)});");
+      expect(content).toContain("createProduct({data: {...toPayload(values), _id: id}, id});");
       expect(content).not.toContain("openApiSdk");
       expect(content).toContain("useState");
       expect(content).toContain("TextField");

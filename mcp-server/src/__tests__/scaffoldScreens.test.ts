@@ -152,6 +152,22 @@ describe("planResource screens", () => {
     }
   });
 
+  test("the form screen mints the _id so the new list row links to its detail screen", () => {
+    const content = contentAt(planNote().entries, FORM_PATH);
+
+    expect(content).toContain('import {generateMutationId} from "@terreno/syncdb";');
+    expect(content).toContain("const id = generateMutationId();");
+    expect(content).toContain("createNote({data: {...toPayload(values), _id: id}, id});");
+  });
+
+  test("the detail screen's waiting state does not share the form's root test id", () => {
+    const content = contentAt(planNote().entries, DETAIL_PATH);
+
+    expect(content.match(/testID="note-detail-screen"/g)?.length).toBe(1);
+    expect(content).toContain('testID="note-detail-loading"');
+    expect(content).toContain('testID="note-detail-missing"');
+  });
+
   test("the detail screen reads, updates and deletes with confirmation", () => {
     const content = contentAt(planNote().entries, DETAIL_PATH);
 
@@ -381,7 +397,7 @@ const NOTES_OPENAPI = {
   components: {
     schemas: {
       CreateNoteBody: {
-        properties: {done: {type: "boolean"}, title: {type: "string"}},
+        properties: {_id: {type: "string"}, done: {type: "boolean"}, title: {type: "string"}},
         required: ["title"],
         type: "object",
       },

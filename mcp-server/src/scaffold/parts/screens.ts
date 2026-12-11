@@ -379,6 +379,7 @@ export const formScreen = (context: Pick<PlanContext, "spec">, names: Names): st
   const fields = context.spec.fields;
   const {name, testPrefix} = names;
   return `${uiImports(fields, ["Box", "Button", "Heading"])}
+import {generateMutationId} from "@terreno/syncdb";
 import {useRouter} from "expo-router";
 import type React from "react";
 import {useCallback, useState} from "react";
@@ -404,7 +405,9 @@ const ${name}FormScreen: React.FC = () => {
   );
 
   const handleSave = useCallback((): void => {
-    create${name}({data: toPayload(values)});
+    // Mint the id client-side: the optimistic row carries _id, so the list links to it at once.
+    const id = generateMutationId();
+    create${name}({data: {...toPayload(values), _id: id}, id});
     router.back();
   }, [create${name}, router, values]);
 
@@ -511,7 +514,7 @@ const ${name}DetailScreen: React.FC = () => {
 
   if (!values) {
     return (
-${rootBox({indent: 6, scroll: false, testID: `${testPrefix}-detail-screen`})}
+${rootBox({indent: 6, scroll: false, testID: `${testPrefix}-detail-loading`})}
         {isSyncing ? <Spinner /> : null}
 ${indentBlock(missingState, 8)}
       </Box>

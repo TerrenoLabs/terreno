@@ -49,6 +49,11 @@ cleanup() {
       echo "Last 50 lines of terreno dev output:" >&2
       tail -n 50 "$dev_log" >&2 || true
     fi
+    # Keep Playwright traces and screenshots for the workflow's failure artifact.
+    if [ -n "${BOOTSTRAP_ARTIFACTS_DIR:-}" ] && [ -d "$work_dir/app/frontend/test-results" ]; then
+      mkdir -p "$BOOTSTRAP_ARTIFACTS_DIR"
+      cp -R "$work_dir/app/frontend/test-results" "$BOOTSTRAP_ARTIFACTS_DIR/" || true
+    fi
   fi
   rm -rf "$work_dir"
   exit "$status"

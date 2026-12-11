@@ -3369,6 +3369,48 @@ describe("useGptConversation", () => {
     expect(calls.at(-1)?.body?.interrupt).toBe(true);
   });
 
+  it("keeps two bound sends in the order they were sent when the first one's account check is slow", async () => {
+    // The lookup of the signed-in user the first send's binding makes answers last.
+    let isNextLookupSlow = false;
+    const provider: AuthProvider = {
+      getToken: async () => "tok-u1",
+      getUserId: async () => {
+        if (isNextLookupSlow) {
+          isNextLookupSlow = false;
+          await new Promise((resolve) => setTimeout(resolve, 40));
+        }
+        return "u1";
+      },
+      onAuthChange: () => () => {},
+    };
+    const first = openStream();
+    responses.push(first);
+    responses.push(fixedStream([frame({text: "Only the total"}), frame({done: true})]));
+    const {result} = renderHook(() =>
+      useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
+    );
+    await act(async () => {
+      isNextLookupSlow = true;
+      const slow = result.current.bindSend();
+      const fast = result.current.bindSend();
+      void result.current.send({binding: slow, prompt: "summarize"});
+      void result.current.send({binding: fast, interrupt: true, prompt: "now"});
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body).toMatchObject({prompt: "summarize"});
+    first.handle?.push(frame({text: "Thinking"}));
+    first.handle?.push(
+      frame({requestId: calls[0].headers["x-request-id"], started: true, streamId: "s1"})
+    );
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1].body).toMatchObject({interrupt: true, prompt: "now"});
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    const prompts = (result.current.view?.messages ?? [])
+      .filter((row) => row.type === "user")
+      .map((row) => row.text);
+    expect(prompts).toEqual(["summarize", "now"]);
+  });
+
   it("sends a Send now pressed while the prompt before it is still going out after it", async () => {
     const first = openStream();
     responses.push(first);

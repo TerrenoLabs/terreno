@@ -1167,10 +1167,13 @@ interface BoundSendScript {
   hasAttachment: boolean;
   /** What the account becomes: another one, signed out, or no provider at all. */
   next: "other" | "signedOut" | "removed";
-  /** What the server would answer the bound send with if it went out. */
-  outcome: "accepted" | "refused";
-  /** When the send is made: before the hook has seen the change, or after it has. */
-  sendAt: "beforeSeen" | "afterSeen";
+  /** What the server answers the bound send with if it goes out: a turn, a 403, or `{error}`. */
+  outcome: "accepted" | "refused" | "errorFrame";
+  /**
+   * When the send is made: after the change, before or after the hook has seen it, or before the
+   * change with the server's answer held until after it.
+   */
+  sendAt: "beforeSeen" | "afterSeen" | "inFlight";
   /** How the change reaches the hook: a new provider, or an auth change of the same one. */
   via: "newProvider" | "authChange";
 }
@@ -1180,8 +1183,8 @@ const makeBoundSendScript = (rng: Rng): BoundSendScript => {
   return {
     hasAttachment: rng.chance(0.5),
     next,
-    outcome: rng.pick(["accepted", "refused"] as const),
-    sendAt: rng.pick(["beforeSeen", "afterSeen"] as const),
+    outcome: rng.pick(["accepted", "refused", "errorFrame"] as const),
+    sendAt: rng.pick(["beforeSeen", "afterSeen", "inFlight"] as const),
     // Removing the provider is always a new (absent) provider.
     via: next === "removed" ? "newProvider" : rng.pick(["newProvider", "authChange"] as const),
   };
@@ -1192,12 +1195,17 @@ const runBoundSendScenario = async (seed: number): Promise<void> => {
   const script = makeBoundSendScript(rng);
   const failures: string[] = [];
   const attachmentUrl = `https://files.test/${seed}/secret.pdf`;
-  installRoute((request) => {
-    if (!request.url.endsWith("/gpt/prompt")) {
-      return new Response("{}", {status: 404});
-    }
+  // The server's answer to the send, held until after the change when it is in flight.
+  let answer: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const answerFor = (request: Request): Response => {
     if (script.outcome === "refused") {
       return new Response(JSON.stringify({title: "Not yours"}), {status: 403});
+    }
+    if (script.outcome === "errorFrame") {
+      return finishedBody([sse({error: "Not yours"})]);
     }
     const requestId = request.headers["x-request-id"];
     return finishedBody([
@@ -1215,6 +1223,15 @@ const runBoundSendScenario = async (seed: number): Promise<void> => {
       sse({text: "<b1>"}, "3"),
       sse({done: true, historyId: "h1"}, "4"),
     ]);
+  };
+  installRoute(async (request, signal) => {
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return script.sendAt === "inFlight" ? hang(signal) : new Response("{}", {status: 404});
+    }
+    if (script.sendAt === "inFlight") {
+      await held;
+    }
+    return answerFor(request);
   });
   // The first account, through a provider whose account the scenario can change in place.
   let userId: string | null = "u1";
@@ -1271,6 +1288,13 @@ const runBoundSendScenario = async (seed: number): Promise<void> => {
         })
         .catch(() => {});
     };
+    if (script.sendAt === "inFlight") {
+      // Sent before the change; the server has not answered when the account changes.
+      await act(async () => {
+        sendBound();
+      });
+      await settle(20);
+    }
     const switchedAt = requests.length;
     await act(async () => {
       isSwitched = true;
@@ -1292,6 +1316,10 @@ const runBoundSendScenario = async (seed: number): Promise<void> => {
         sendBound();
       });
     }
+    if (script.sendAt === "inFlight") {
+      await settle(30);
+      answer();
+    }
     await settle(80);
     const leakedRender = rendersAfterSwitch.find(
       (shown) => shown.includes("secret-b") || shown.includes(attachmentUrl) || shown.includes("<b")
@@ -1310,6 +1338,15 @@ const runBoundSendScenario = async (seed: number): Promise<void> => {
       .filter((request) => request.headers["x-request-id"] === binding.requestId);
     if (posted.length > 0) {
       failures.push(`the bound send went out ${posted.length} times after the change`);
+    }
+    const oldToken = requests
+      .slice(switchedAt)
+      .filter((request) => request.headers.authorization === "Bearer tok-u1");
+    if (oldToken.length > 0) {
+      failures.push(`${oldToken.length} requests after the change carried the previous token`);
+    }
+    if (result.current.error?.message.includes("Not yours")) {
+      failures.push("the bound send's refusal showed after the change");
     }
   } finally {
     unmount();
@@ -1354,7 +1391,7 @@ describe("useGptConversation frame-sequence properties", () => {
   }, 60_000);
 
   it("a send bound before an account change never shows or goes out after it", async () => {
-    for (const seed of seedsFor(7000, 16)) {
+    for (const seed of seedsFor(7000, 24)) {
       await runBoundSendScenario(seed);
     }
     expectNoBrokenSeeds();

@@ -149,22 +149,44 @@ export const askIdOf = (pending: HarnessPendingToolCall): string =>
  * legacy engine wrote for an ask a migrated conversation answers (an approval, by its approval id).
  */
 export const clearPendingAsk = async ({
+  created,
   historyId,
   rowStatus,
+  session,
   toolCallId,
 }: {
   historyId: mongoose.Types.ObjectId;
   rowStatus?: "answered" | "cancelled";
   toolCallId: string;
-}): Promise<void> => {
-  await GptHistory.updateOne(
-    {_id: historyId, "pendingAsk.toolCallId": toolCallId},
-    {$unset: {pendingAsk: 1}}
+} & (
+  | {
+      created?: undefined;
+      /**
+       * The transaction that claims the answered call and starts its turn (`startWrites`): only
+       * there is the ask with this id surely the consumed one, since a provider can reuse it.
+       */
+      session: mongoose.ClientSession;
+    }
+  | {
+      /** When the ask that was read was made: a later ask that reuses its id is left alone. */
+      created: Date;
+      session?: undefined;
+    }
+)): Promise<void> => {
+  // Fenced to the one ask being settled, never to its provider id alone (D45).
+  const cleared = await GptHistory.updateOne(
+    {
+      _id: historyId,
+      "pendingAsk.toolCallId": toolCallId,
+      ...(created ? {"pendingAsk.created": created} : {}),
+    },
+    {$unset: {pendingAsk: 1}},
+    session ? {session} : {}
   );
-  if (!rowStatus) {
+  if (!rowStatus || (created && cleared.modifiedCount === 0)) {
     return;
   }
-  await settleLatestAskRow({historyId, status: rowStatus, toolCallId});
+  await settleLatestAskRow({historyId, session, status: rowStatus, toolCallId});
 };
 
 /** The call the conversation waits on, read fresh from storage. */

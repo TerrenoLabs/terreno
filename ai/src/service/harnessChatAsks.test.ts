@@ -7,11 +7,12 @@ import {
   it,
   mock,
   setDefaultTimeout,
+  spyOn,
 } from "bun:test";
 import {SyncApp, TerrenoApp} from "@terreno/api";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 import supertest from "supertest";
 
 import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
@@ -50,6 +51,7 @@ import type {GptRouteOptions} from "../types";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
 import {askOfPendingCall, cancelResultOf} from "./harnessChatAsks";
+import {finalizeInterruptedTurn} from "./harnessChatControl";
 
 setDefaultTimeout(30_000);
 
@@ -975,6 +977,144 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
 
       expect(refused.status).toBe(400);
       expect(model.doStream).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("an answer whose next turn asks again with the same provider id (D45)", () => {
+    /**
+     * Holds every history ask clear made outside a transaction until the history holds the next
+     * ask (kind `choice`), so a clear that is not fenced to the ask it consumed lands late.
+     */
+    const holdUnfencedAskClears = (historyId: () => string | undefined): {restore: () => void} => {
+      const original = GptHistory.updateOne.bind(GptHistory);
+      const spy = spyOn(GptHistory, "updateOne").mockImplementation(((
+        filter: Record<string, unknown>,
+        update: unknown,
+        options?: {session?: unknown}
+      ) => {
+        if (!("pendingAsk.toolCallId" in (filter ?? {})) || options?.session) {
+          return original(filter as never, update as never, options as never);
+        }
+        return (async () => {
+          for (let tries = 0; tries < 200; tries++) {
+            const id = historyId();
+            const pending = id ? await pendingAskOfHistory(id) : undefined;
+            if ((pending as {kind?: string} | undefined)?.kind === "choice") {
+              break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          return original(filter as never, update as never, options as never);
+        })();
+      }) as never);
+      return {restore: () => spy.mockRestore()};
+    };
+
+    it("keeps the next ask when an approval's answer starts a turn that asks with the reused id", async () => {
+      const execute = mock(async () => ({deleted: 2}));
+      const model = createScriptedModel({
+        steps: [
+          toolCallStep(DELETE_CALL),
+          toolCallStep({...PLAN_ASK_CALL, toolCallId: DELETE_CALL.toolCallId}),
+        ],
+      });
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(
+        buildApp({asks: true, harness, model, tools: hostTool(execute)}),
+        "notAdmin"
+      );
+      const paused = await post(agent, {prompt: "Delete my completed todos"});
+      const historyId = frameWith(paused, "started").historyId as string;
+      const ask = frameWith(paused, "ask").ask as Record<string, unknown>;
+      const held = holdUnfencedAskClears(() => historyId);
+
+      try {
+        await post(agent, {askResponse: {toolCallId: ask.toolCallId, ...APPROVE}, historyId});
+      } finally {
+        held.restore();
+      }
+
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(await pendingAskOfHistory(historyId)).toMatchObject({
+        kind: "choice",
+        toolCallId: DELETE_CALL.toolCallId,
+      });
+    });
+
+    it("keeps a later ask with the reused id when a stop clears the ask it found unanswerable", async () => {
+      const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL)]});
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+      const paused = await post(agent, {prompt: "Set up my workspace"});
+      const historyId = frameWith(paused, "started").historyId as string;
+      const turnTaskId = frameWith(paused, "started").streamId as string;
+      const history = await GptHistory.findById(historyId).lean();
+      const conversationId = history?.conversationId as mongoose.Types.ObjectId;
+      // The conversation no longer waits on the call, so the stop finds the ask unanswerable.
+      await ConversationModel.updateOne({_id: conversationId}, {$unset: {pendingToolCall: 1}});
+      const later = new Date(Date.now() + 60_000);
+      const original = GptHistory.updateOne.bind(GptHistory);
+      let isInjected = false;
+      const spy = spyOn(GptHistory, "updateOne").mockImplementation(((
+        filter: Record<string, unknown>,
+        update: unknown,
+        options?: unknown
+      ) => {
+        if (isInjected || !("pendingAsk.toolCallId" in (filter ?? {}))) {
+          return original(filter as never, update as never, options as never);
+        }
+        isInjected = true;
+        // A later turn asks again with the same provider id before the clear lands.
+        return (async () => {
+          await original(
+            {_id: historyId} as never,
+            {
+              $set: {"pendingAsk.created": later, "pendingAsk.kind": "choice"},
+            } as never
+          );
+          return original(filter as never, update as never, options as never);
+        })();
+      }) as never);
+
+      try {
+        await finalizeInterruptedTurn({
+          conversationId,
+          historyId: new mongoose.Types.ObjectId(historyId),
+          turnTaskId,
+        });
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(isInjected).toBe(true);
+      const kept = (await GptHistory.findById(historyId).lean())?.pendingAsk;
+      expect(kept?.toolCallId).toBe(PLAN_ASK_CALL.toolCallId);
+      expect(kept?.created?.getTime()).toBe(later.getTime());
+    });
+
+    it("keeps the next ask when a prompt cancels an ask and its turn asks with the reused id", async () => {
+      const model = createScriptedModel({
+        steps: [
+          toolCallStep(REGION_ASK_CALL),
+          toolCallStep({...PLAN_ASK_CALL, toolCallId: REGION_ASK_CALL.toolCallId}),
+        ],
+      });
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+      const paused = await post(agent, {prompt: "Set up my workspace"});
+      const historyId = frameWith(paused, "started").historyId as string;
+      const held = holdUnfencedAskClears(() => historyId);
+
+      try {
+        await post(agent, {historyId, prompt: "Actually, wait"});
+      } finally {
+        held.restore();
+      }
+
+      expect(await pendingAskOfHistory(historyId)).toMatchObject({
+        kind: "choice",
+        toolCallId: REGION_ASK_CALL.toolCallId,
+      });
     });
   });
 

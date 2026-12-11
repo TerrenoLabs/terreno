@@ -1090,18 +1090,23 @@ const resumePendingCall = async ({
         requestId,
         result,
         ...(checked.resultAttachments ? {resultAttachments: checked.resultAttachments} : {}),
+        // The answer's commit settles a client call's ask (the projection), and a turn that
+        // fails before any output puts it back. Any other ask is settled in the transaction
+        // that starts the turn, before that turn can ask again with a reused id.
+        ...(pending.kind === "client"
+          ? {}
+          : {
+              startWrites: (session: mongoose.ClientSession) =>
+                clearPendingAsk({
+                  historyId,
+                  rowStatus: response.action === "cancel" ? "cancelled" : "answered",
+                  session,
+                  toolCallId: askIdOf(pending),
+                }),
+            }),
         toolCallId: pending.toolCallId,
       },
     });
-    // The answer's commit settles a client call's ask (the projection), and a turn that fails
-    // before any output puts it back; clearing it here again could undo that restore.
-    if (pending.kind !== "client") {
-      await clearPendingAsk({
-        historyId,
-        rowStatus: response.action === "cancel" ? "cancelled" : "answered",
-        toolCallId: askIdOf(pending),
-      });
-    }
     const denied = result as {approved?: boolean; reason?: string};
     return {
       frames: [
@@ -1134,10 +1139,16 @@ const resumePendingCall = async ({
         content: prompt,
         requestId,
         result: cancelResultOf(pending),
+        startWrites: (session: mongoose.ClientSession) =>
+          clearPendingAsk({
+            historyId,
+            rowStatus: "cancelled",
+            session,
+            toolCallId: askIdOf(pending),
+          }),
         toolCallId: pending.toolCallId,
       },
     });
-    await clearPendingAsk({historyId, rowStatus: "cancelled", toolCallId: askIdOf(pending)});
     return {
       frames: [{askResolved: {action: "cancel", toolCallId: askIdOf(pending)}}],
       turn,

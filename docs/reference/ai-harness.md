@@ -1234,8 +1234,8 @@ calls one, the step's other tool calls run, then the turn ends with
 (`pendingToolCall`, `kind: "client" | "approval"`; `askId`, when set, is the id clients answer it by, for an approval migrated from a legacy chat). The conversation goes back to `idle`; the
 pending call lives in Mongo, so any instance can take the answer, even after a restart.
 
-`conversation.answerClientTool({toolCallId, result, requestId, content?, attachments?, resultAttachments?})`
-records `result` as the call's tool result and starts the next turn. `resultAttachments` are files
+`conversation.answerClientTool({toolCallId, result, requestId, content?, attachments?, resultAttachments?, startWrites?})`
+records `result` as the call's tool result and starts the next turn. `startWrites(session)` runs in the transaction that claims the call and starts the turn, for a host's own record of what the call stood for (`/gpt` settles the history's ask there): nothing the started turn writes exists yet, so a later call that reuses the provider's id is never settled by it (D51). `resultAttachments` are files
 kept beside the result (`HarnessToolResultPart.attachments`), not in it: only the answering
 turn's model-input loaders read them, and they are removed when that turn ends. A file too large
 to keep inline is kept in pieces: `keepAttachmentInPieces` (from `ai/src/harness/attachmentPieces.ts`)

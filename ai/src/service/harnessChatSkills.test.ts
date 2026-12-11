@@ -459,6 +459,16 @@ describe("durable /gpt/prompt: skills, generate_image and image models", () => {
       expect(imageModel.doGenerate).toHaveBeenCalledTimes(2);
     });
 
+    it("holds the per-turn limit when a later step reuses the first call's id (D45)", async () => {
+      const {agent, model} = await harnessChat({
+        options: imageOptions({maxCallsPerTurn: 1}),
+        steps: [imageCall("One", "c1"), imageCall("Two", "c1"), textStep("done")],
+      });
+      await post(agent, {prompt: "Draw two"});
+      expect(toolOutputsOf(model)[1]).toEqual({error: "Image limit reached for this turn"});
+      expect(imageModel.doGenerate).toHaveBeenCalledTimes(1);
+    });
+
     it("lets the built-in win over a host tool of the same name and warns", async () => {
       const warn = spyOn(logger, "warn").mockImplementation((() => {}) as never);
       try {

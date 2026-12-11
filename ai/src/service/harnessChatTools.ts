@@ -7,10 +7,9 @@ import {
   type ModelMessage,
   type Tool,
   type ToolResultPart,
-  tool,
 } from "ai";
 import mongoose from "mongoose";
-
+import {AGENT_TOOL_TASK_NAME} from "../harness/agentTaskNames";
 import {defineTool} from "../harness/defineTool";
 import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
@@ -333,21 +332,36 @@ const turnOfCall = async ({
   return message?.turnTaskId ?? undefined;
 };
 
+/** The turn that owns a tool call's own task: the call itself, never its reusable provider id. */
+const turnOfCallTask = async (callTaskId: string): Promise<mongoose.Types.ObjectId | undefined> => {
+  if (!mongoose.isValidObjectId(callTaskId)) {
+    return undefined;
+  }
+  const task = await registerHarnessTask().findById(callTaskId).select({ownership: 1}).lean();
+  return task?.ownership?.kind === "task" && task.ownership.id ? task.ownership.id : undefined;
+};
+
 /**
- * The turn a tool call runs in: the turn the tools were resolved for, else the turn whose model
- * made the call. They differ for an approved call, which runs in the answer's turn with that
- * request's key and session.
+ * The turn a tool call runs in: the turn the tools were resolved for, else the turn that owns the
+ * call's task, else (a caller that knows only the provider id) the turn whose model made the
+ * call. They differ for an approved call, which runs in the answer's turn with that request's
+ * key and session.
  */
 const executingTurnOf = async ({
+  callTaskId,
   scope,
   toolCallId,
 }: {
+  callTaskId?: string;
   scope: HarnessConversationToolScope;
   toolCallId: string;
-}): Promise<mongoose.Types.ObjectId | undefined> =>
-  scope.turnTaskId
-    ? new mongoose.Types.ObjectId(scope.turnTaskId)
-    : turnOfCall({conversationId: scope.conversationId, toolCallId});
+}): Promise<mongoose.Types.ObjectId | undefined> => {
+  if (scope.turnTaskId) {
+    return new mongoose.Types.ObjectId(scope.turnTaskId);
+  }
+  const owner = callTaskId ? await turnOfCallTask(callTaskId) : undefined;
+  return owner ?? turnOfCall({conversationId: scope.conversationId, toolCallId});
+};
 
 /** The session a turn's trace carries (the request's `sessionId`), if any. */
 const turnSessionIdOf = async (
@@ -365,35 +379,32 @@ const turnSessionIdOf = async (
 };
 
 /**
- * The number of a `generate_image` call within its turn, counted from the calls the turn's model
- * made so far in the order it made them. It holds across steps, restarts and instances, where an
- * in-memory count would restart each time the tool is rebuilt.
+ * The number of a `generate_image` call within its turn: its call task's place among the turn's
+ * `generate_image` call tasks, in the order they were created. A call is its own task, never its
+ * provider id, which a later step can reuse (D45). It holds across steps, restarts and instances,
+ * where an in-memory count would restart each time the tool is rebuilt.
  */
 const imageCallNumber = async ({
-  conversationId,
-  toolCallId,
+  callTaskId,
   turnTaskId,
 }: {
-  conversationId: string;
-  toolCallId: string;
+  callTaskId: string;
   turnTaskId: mongoose.Types.ObjectId | undefined;
 }): Promise<number> => {
-  const messages = turnTaskId
-    ? await registerHarnessMessage()
-        .find({conversationId, role: "assistant", turnTaskId})
-        .sort({seq: 1})
-        .select({parts: 1})
-        .lean()
-    : [];
-  const callIds = messages.flatMap((message) =>
-    message.parts.flatMap((part) =>
-      part.type === "tool-call" && part.toolName === GENERATE_IMAGE_TOOL_NAME
-        ? [part.toolCallId]
-        : []
-    )
-  );
-  const index = callIds.indexOf(toolCallId);
-  return index >= 0 ? index + 1 : callIds.length + 1;
+  if (!turnTaskId) {
+    return 1;
+  }
+  const calls = await registerHarnessTask()
+    .find({
+      "input.toolName": GENERATE_IMAGE_TOOL_NAME,
+      name: AGENT_TOOL_TASK_NAME,
+      "ownership.id": turnTaskId,
+    })
+    .sort({_id: 1})
+    .select({_id: 1})
+    .lean();
+  const index = calls.findIndex((call) => String(call._id) === callTaskId);
+  return index >= 0 ? index + 1 : calls.length + 1;
 };
 
 /**
@@ -461,17 +472,18 @@ const generateImageHarnessTool = async ({
   const userId = new mongoose.Types.ObjectId(scope.userId);
   const build = ({
     apiKey,
+    callTaskId,
     onImage,
     turnTaskId,
   }: {
     apiKey: string | undefined;
+    callTaskId?: string;
     onImage: (image: StoredGeneratedImage) => void;
     turnTaskId: mongoose.Types.ObjectId | undefined;
   }): Tool | undefined =>
     createGenerateImageTool({
       ...(apiKey ? {apiKey} : {}),
-      callNumber: (toolCallId) =>
-        imageCallNumber({conversationId: scope.conversationId, toolCallId, turnTaskId}),
+      ...(callTaskId ? {callNumber: () => imageCallNumber({callTaskId, turnTaskId})} : {}),
       fileStorageService: options.fileStorageService,
       imageGeneration,
       onImage: ({gcsKey, mimeType, url}) => onImage({...(gcsKey ? {gcsKey} : {}), mimeType, url}),
@@ -486,44 +498,50 @@ const generateImageHarnessTool = async ({
   if (!offered) {
     return undefined;
   }
-  const recording = tool({
-    ...(offered as Tool<unknown, unknown>),
-    execute: async (input: unknown, callOptions) => {
-      const turnTaskId = await turnOfCall({
-        conversationId: scope.conversationId,
-        toolCallId: callOptions.toolCallId,
-      });
-      const apiKey = await turnKeyOf({
-        conversationId: scope.conversationId,
-        credentials,
-        turnTaskId,
-      });
-      if (requiresApiKey && !apiKey) {
-        return {error: HARNESS_API_KEY_MISSING_ERROR};
-      }
-      let stored: StoredGeneratedImage | undefined;
-      try {
-        const run = build({
-          apiKey,
-          onImage: (image) => {
-            stored = image;
-          },
-          turnTaskId,
-        });
-        const result = await run?.execute?.(input, callOptions);
-        return stored ? withStoredImage(result, stored) : result;
-      } catch (error: unknown) {
-        // The tool task records what it throws, so the turn's key must not be in it.
-        throw redactCredential(error, apiKey);
-      }
-    },
-  } as Tool<unknown, unknown>);
-  const [converted] = toHarnessTools({[GENERATE_IMAGE_TOOL_NAME]: recording as Tool});
+  const [converted] = toHarnessTools({[GENERATE_IMAGE_TOOL_NAME]: offered});
   if (!converted) {
     return undefined;
   }
+  // Each call runs as its own task: its turn and its place in the per-turn limit come from that
+  // task, never from the provider's call id, which a later step can reuse (D45).
+  const execute = async (input: unknown, api: HarnessToolApi): Promise<unknown> => {
+    const turnTaskId = await executingTurnOf({
+      callTaskId: api.taskId,
+      scope: {...scope, turnTaskId: undefined},
+      toolCallId: api.toolCallId,
+    });
+    const apiKey = await turnKeyOf({
+      conversationId: scope.conversationId,
+      credentials,
+      turnTaskId,
+    });
+    if (requiresApiKey && !apiKey) {
+      return {error: HARNESS_API_KEY_MISSING_ERROR};
+    }
+    let stored: StoredGeneratedImage | undefined;
+    try {
+      const run = build({
+        apiKey,
+        callTaskId: api.taskId,
+        onImage: (image) => {
+          stored = image;
+        },
+        turnTaskId,
+      });
+      const result = await run?.execute?.(input as never, {
+        abortSignal: api.signal,
+        messages: await api.loadMessages(),
+        toolCallId: api.toolCallId,
+      });
+      return stored ? withStoredImage(result, stored) : result;
+    } catch (error: unknown) {
+      // The tool task records what it throws, so the turn's key must not be in it.
+      throw redactCredential(error, apiKey);
+    }
+  };
   return {
     ...converted,
+    execute,
     toModelOutput: (result: unknown) => ({
       type: "json" as const,
       value: (withoutStoredImage(result) ?? null) as JSONValue,
@@ -619,7 +637,11 @@ const withRedactedErrors = ({
         const apiKey = await turnKeyOf({
           conversationId: scope.conversationId,
           credentials,
-          turnTaskId: await executingTurnOf({scope, toolCallId: api.toolCallId}),
+          turnTaskId: await executingTurnOf({
+            callTaskId: api.taskId,
+            scope,
+            toolCallId: api.toolCallId,
+          }),
         });
         throw redactCredential(error, apiKey);
       }

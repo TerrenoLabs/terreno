@@ -21,6 +21,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
 import {redactModelFailure, streamErrorReadByCaller} from "../harness/modelCall";
+import {pairToolParts} from "../harness/toolModelOutput";
 import {AIRequest} from "../models/aiRequest";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {ModelPrice, PromptVersionRef, SpanRecord, TraceRecord} from "../observability/types";
@@ -65,23 +66,34 @@ export const TemperaturePresets = {
 const isModelAskCall = (prompt: GptHistoryPrompt): boolean =>
   prompt.type === "tool-call" && prompt.ask !== undefined && prompt.ask.origin !== "approval";
 
-/** Result rows of the model's ask tool calls, by tool call id. */
-const collectAskResults = (prompts: GptHistoryPrompt[]): Map<string, GptHistoryPrompt> => {
-  const askCallIds = new Set(
-    prompts
-      .filter((prompt) => isModelAskCall(prompt) && prompt.toolCallId)
-      .map((prompt) => prompt.toolCallId)
+/**
+ * The result row of each of the model's ask calls, by call row. A result answers its own call by
+ * order and turn (`pairToolParts`), never by id alone: a provider can reuse an ask's id (D45).
+ */
+const collectAskResults = (
+  prompts: GptHistoryPrompt[]
+): Map<GptHistoryPrompt, GptHistoryPrompt> => {
+  const pairs = pairToolParts(
+    prompts.flatMap((prompt) =>
+      (prompt.type === "tool-call" || prompt.type === "tool-result") && prompt.toolCallId
+        ? [
+            {
+              kind: prompt.type === "tool-call" ? ("call" as const) : ("result" as const),
+              ref: prompt,
+              toolCallId: prompt.toolCallId,
+              ...(prompt.streamId ? {turnTaskId: prompt.streamId} : {}),
+            },
+          ]
+        : []
+    )
   );
-  return new Map(
-    prompts
-      .filter(
-        (prompt): prompt is GptHistoryPrompt & {toolCallId: string} =>
-          prompt.type === "tool-result" &&
-          prompt.toolCallId !== undefined &&
-          askCallIds.has(prompt.toolCallId)
-      )
-      .map((prompt) => [prompt.toolCallId, prompt])
-  );
+  const results = new Map<GptHistoryPrompt, GptHistoryPrompt>();
+  for (const [result, call] of pairs) {
+    if (isModelAskCall(call)) {
+      results.set(call, result);
+    }
+  }
+  return results;
 };
 
 const getModelId = (model: LanguageModel): string => {
@@ -988,7 +1000,7 @@ export class AIService {
 
     for (const prompt of prompts) {
       if (isModelAskCall(prompt)) {
-        const askResult = prompt.toolCallId ? askResults.get(prompt.toolCallId) : undefined;
+        const askResult = askResults.get(prompt);
         if (!askResult || !prompt.toolCallId || !prompt.toolName) {
           continue;
         }

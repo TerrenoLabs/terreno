@@ -739,6 +739,41 @@ describe("AIService", () => {
           prompts
         );
 
+      it("pairs each ask with its own answer when a later turn reuses the ask's id (D45)", () => {
+        const askRow = (args: Record<string, unknown>) => ({
+          args,
+          ask: {kind: "choice" as const, status: "answered" as const},
+          text: "Tool call: ask_choice",
+          toolCallId: "call_reused",
+          toolName: "ask_choice",
+          type: "tool-call" as const,
+        });
+        const answerRow = (selected: string) => ({
+          result: {action: "accept", content: {selected: [selected]}},
+          text: "Tool result: ask_choice",
+          toolCallId: "call_reused",
+          toolName: "ask_choice",
+          type: "tool-result" as const,
+        });
+        const messages = buildMessages([
+          {text: "Set up my workspace", type: "user"},
+          askRow(planAsk),
+          answerRow("team"),
+          {text: "Team it is.", type: "assistant"},
+          {text: "Now the region", type: "user"},
+          askRow(regionAsk),
+          answerRow("eu"),
+          {text: "EU it is.", type: "assistant"},
+        ]);
+
+        const results = messages
+          .filter((message) => message.role === "tool")
+          .map((message) => JSON.stringify(message.content));
+        expect(results).toHaveLength(2);
+        expect(results[0]).toContain("team");
+        expect(results[1]).toContain("eu");
+      });
+
       it("includes a completed ask as a tool call and its result, and still skips host tool rows", () => {
         const messages = buildMessages([
           {text: "Set up my workspace", type: "user"},

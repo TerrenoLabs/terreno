@@ -104,14 +104,16 @@ const clearUnanswerableAsk = async ({
 }): Promise<void> => {
   const history = await GptHistory.findById(historyId).select({pendingAsk: 1}).lean();
   const toolCallId = history?.pendingAsk?.toolCallId;
-  if (!toolCallId) {
+  const created = history?.pendingAsk?.created;
+  if (!toolCallId || !created) {
     return;
   }
   const pending = await loadPendingCall(conversationId);
   if (pending && askIdOf(pending) === toolCallId) {
     return;
   }
-  await clearPendingAsk({historyId, toolCallId});
+  // Only the ask read above: a later turn's ask that reuses its id stays.
+  await clearPendingAsk({created, historyId, toolCallId});
 };
 
 /** Whether the turn's outcome committed `completed`: a stop that lost that race records nothing. */

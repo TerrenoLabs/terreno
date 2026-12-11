@@ -289,6 +289,7 @@ const startAnswerRecords = async ({
   result,
   resultAttachments = [],
   settings,
+  startWrites,
   trace,
 }: {
   attachments?: HarnessFilePart[];
@@ -301,6 +302,7 @@ const startAnswerRecords = async ({
   result: unknown;
   resultAttachments?: HarnessFilePart[];
   settings?: HarnessTurnSettings;
+  startWrites?: HarnessAnswerClientToolOptions["startWrites"];
   trace?: HarnessCreateTaskOptions["trace"];
 }): Promise<HarnessTaskDocument> => {
   const {models, turn} = context;
@@ -378,6 +380,7 @@ const startAnswerRecords = async ({
       if (!claimed) {
         throw new LostClaimSignal();
       }
+      await startWrites?.(session);
       const messages: HarnessMessageInput[] = [];
       const count = (isApproved ? 0 : 1) + (content ? 1 : 0);
       if (count === 0) {
@@ -764,6 +767,7 @@ export class HarnessConversationHandle {
       result,
       resultAttachments,
       settings,
+      startWrites,
       toolCallId,
       trace,
     } = options;
@@ -804,6 +808,7 @@ export class HarnessConversationHandle {
         result,
         resultAttachments,
         settings,
+        startWrites,
         trace,
       });
       wake();

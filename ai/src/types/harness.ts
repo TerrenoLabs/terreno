@@ -1393,6 +1393,12 @@ export interface HarnessAnswerClientToolOptions {
   result: unknown;
   /** Files kept beside the result for the answering turn's model-input loaders (see `HarnessToolResultPart.attachments`). */
   resultAttachments?: HarnessFilePart[];
+  /**
+   * Writes that settle what the consumed call stood for (a host's record of the ask), run in
+   * the transaction that claims the call and starts the turn. Nothing the started turn writes can
+   * exist yet, so a later call that reuses the provider's id is never settled by them.
+   */
+  startWrites?: (session: mongoose.ClientSession) => Promise<void>;
   toolCallId: string;
 }
 

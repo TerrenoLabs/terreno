@@ -238,6 +238,8 @@ describe("tools", () => {
       expect(content).toContain("CreateProductScreen");
       expect(content).toContain("useCreateProduct");
       expect(content).toContain("createProduct({data: {...toPayload(values), _id: id}, id});");
+      // An ObjectId id also satisfies collections synced with idFormats "objectId".
+      expect(content).toContain("const id = generateObjectId();");
       expect(content).not.toContain("openApiSdk");
       expect(content).toContain("useState");
       expect(content).toContain("TextField");

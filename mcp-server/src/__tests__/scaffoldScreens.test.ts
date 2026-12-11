@@ -155,8 +155,8 @@ describe("planResource screens", () => {
   test("the form screen mints the _id so the new list row links to its detail screen", () => {
     const content = contentAt(planNote().entries, FORM_PATH);
 
-    expect(content).toContain('import {generateMutationId} from "@terreno/syncdb";');
-    expect(content).toContain("const id = generateMutationId();");
+    expect(content).toContain('import {generateObjectId} from "@terreno/syncdb";');
+    expect(content).toContain("const id = generateObjectId();");
     expect(content).toContain("createNote({data: {...toPayload(values), _id: id}, id});");
   });
 

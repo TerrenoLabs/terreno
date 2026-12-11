@@ -379,7 +379,7 @@ export const formScreen = (context: Pick<PlanContext, "spec">, names: Names): st
   const fields = context.spec.fields;
   const {name, testPrefix} = names;
   return `${uiImports(fields, ["Box", "Button", "Heading"])}
-import {generateMutationId} from "@terreno/syncdb";
+import {generateObjectId} from "@terreno/syncdb";
 import {useRouter} from "expo-router";
 import type React from "react";
 import {useCallback, useState} from "react";
@@ -406,7 +406,9 @@ const ${name}FormScreen: React.FC = () => {
 
   const handleSave = useCallback((): void => {
     // Mint the id client-side: the optimistic row carries _id, so the list links to it at once.
-    const id = generateMutationId();
+    // A 24-hex ObjectId suits both id formats: a String _id takes any string, and an
+    // idFormats "objectId" collection accepts only this shape.
+    const id = generateObjectId();
     create${name}({data: {...toPayload(values), _id: id}, id});
     router.back();
   }, [create${name}, router, values]);

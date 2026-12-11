@@ -109,6 +109,27 @@ const BACKGROUND_TASK = defineTask<unknown, unknown, unknown>({
   version: 1,
 });
 
+/** Gates the abort handler of `STALLED_BACKGROUND_TASK`; afterEach releases it. */
+let stalledAbortGate = deferred();
+
+/** A background task whose abort handler does not return until its gate opens. */
+const STALLED_BACKGROUND_TASK = defineTask<unknown, unknown, unknown>({
+  abort: async () => {
+    await stalledAbortGate.promise;
+  },
+  initial: () => ({phase: "wait"}),
+  name: "test.gptControlStalledBackground",
+  phases: {
+    wait: {
+      run: async (_task, rt) => {
+        await rt.waitFor("never");
+        await rt.commit({terminal: {status: "completed"}});
+      },
+    },
+  },
+  version: 1,
+});
+
 type Frame = Record<string, unknown>;
 
 const parseAllFrames = (body: string): Frame[] =>
@@ -297,7 +318,7 @@ const openHarness = async (
   const harness = await Harness.open({
     commitWriters: [projectGptHistory],
     models: () => model as unknown as LanguageModel,
-    registry: [CHAT_AGENT, BACKGROUND_TASK],
+    registry: [CHAT_AGENT, BACKGROUND_TASK, STALLED_BACKGROUND_TASK],
     runner: new InProcessRunner({pollInterval: {milliseconds: 20}, ...lease}),
     ...(streaming ? {streaming} : {}),
     ...(testHooks ? {testHooks} : {}),
@@ -1256,6 +1277,46 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     ]);
   });
 
+  it("keeps the stopped reply when recovery force-ends a Send now's turn whose descendant's abort handler never returns (R16)", async () => {
+    stalledAbortGate = deferred();
+    releases.push(stalledAbortGate);
+    const {agent, arrived, harness, model} = await setup({
+      testHooks: {queuedStopWait: Duration.fromMillis(200)},
+    });
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const {conversationId, turnA} = await queueSendNowThenDie({
+      harness,
+      historyId,
+      requestId: "req-stuck-descendant",
+    });
+    // A descendant of turn A whose abort handler holds the abort of the whole tree.
+    const descendant = await harness.createTask(STALLED_BACKGROUND_TASK, {});
+    await TaskModel.updateOne(
+      {_id: descendant._id},
+      {$set: {"ownership.id": new mongoose.Types.ObjectId(turnA), "ownership.kind": "task"}}
+    );
+    await ConversationModel.updateOne(
+      {_id: conversationId, "queued.requestId": "req-stuck-descendant"},
+      {$set: {"queued.$.submittedAt": DateTime.now().minus({minutes: 1}).toJSDate()}}
+    );
+
+    endsInterrupted((await first).frames, historyId);
+    expect((await TaskModel.findById(turnA).lean())?.status).toBe("aborted");
+    expect(
+      await waitUntil(async () => {
+        const rows = await assistantRows(historyId);
+        return rows.at(-1)?.status === "complete" ? rows : false;
+      }, "the Send now prompt's reply")
+    ).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: B_REPLY},
+    ]);
+    // The Send now prompt's model request sees the stopped reply.
+    expect(promptText(model.doStream.mock.calls.at(-1)?.[0] as ModelCallOptions)).toContain(
+      PARTIAL
+    );
+  });
+
   it("stops the turn a Send now queued behind when the sender died and its retry arrives (D64)", async () => {
     const {agent, arrived, harness} = await setup();
     const {first, historyId} = await startTurnA(agent, arrived);
@@ -1488,6 +1549,35 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
         async () => (await TaskModel.findById(background._id))?.status === "aborted",
         "background task aborted"
       );
+    });
+
+    it("with scope all force-ends a background task whose abort handler outlasts the wait, so the count it reports is of stopped tasks", async () => {
+      stalledAbortGate = deferred();
+      releases.push(stalledAbortGate);
+      const {agent, arrived, harness, release} = await setup({interruptWaitMs: 300});
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const history = await GptHistory.findById(historyId);
+      const conversationId = history?.get("conversationId") as mongoose.Types.ObjectId;
+      const background = await harness.createTask(STALLED_BACKGROUND_TASK, {});
+      await TaskModel.updateOne(
+        {_id: background._id},
+        {$set: {background: true, "ownership.id": conversationId, "ownership.kind": "conversation"}}
+      );
+      await waitUntil(
+        async () => (await TaskModel.findById(background._id))?.status === "waiting",
+        "stalled background task waiting"
+      );
+
+      const aborted = await agent
+        .post(`/gpt/histories/${historyId}/abort`)
+        .send({reason: "stop everything", scope: "all"});
+      release.resolve();
+      await first;
+
+      expect(aborted.status).toBe(200);
+      expect(aborted.body.data.aborted).toEqual({background: 1, foreground: true});
+      // Its handler still has not returned, yet the task it reported is already terminal.
+      expect((await TaskModel.findById(background._id).lean())?.status).toBe("aborted");
     });
 
     it("with scope foreground leaves a background task running", async () => {
@@ -1792,7 +1882,14 @@ describe("harnessChatControl helpers", () => {
     const {harness} = await backgroundTaskOf(conversationId);
     const slowAbort = (): Promise<never> =>
       new Promise((_resolve, reject) => setTimeout(() => reject(new Error("late failure")), 60));
-    const fake = {abort: slowAbort} as unknown as Harness;
+    const forced: string[] = [];
+    const fake = {
+      abort: slowAbort,
+      forceAbort: async (taskId: string) => {
+        forced.push(taskId);
+        return null;
+      },
+    } as unknown as Harness;
 
     const result = await interruptConversation({
       conversationId,
@@ -1804,6 +1901,8 @@ describe("harnessChatControl helpers", () => {
     await pause(120);
 
     expect(result).toEqual({background: 1, isForegroundAborted: false});
+    // The task whose abort outlasted the wait is force-ended, not left running.
+    expect(forced).toHaveLength(1);
     expect(harness).toBeDefined();
   });
 

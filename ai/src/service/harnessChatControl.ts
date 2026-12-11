@@ -447,13 +447,13 @@ export const interruptConversation = async ({
       waitMs: wait,
     });
     isForegroundAborted = outcome !== "ended";
-    if (isForegroundAborted) {
+    if (outcome === "stopped") {
       await finalizeInterruptedTurn({conversationId, historyId, turnTaskId: activeId});
     }
-    // The abort outlasted the wait: the turn ends aborted now, after its partial reply is
-    // recorded, and frees the conversation, so the prompt that stopped it runs next instead of
-    // queueing behind it. The abort keeps running; when its handler records more of the reply,
-    // it updates the same interrupted row.
+    // The abort outlasted the wait: the turn ends aborted now and frees the conversation, so the
+    // prompt that stopped it runs next instead of queueing behind it. The forced abort records
+    // its partial reply first (the chat's turn abort handler), as recovery's does. The abort
+    // keeps running; when its handler records more of the reply, it updates the same row.
     if (outcome === "timeout") {
       await harness.forceAbort(activeId, {reason, userId});
     }
@@ -477,9 +477,15 @@ export const interruptConversation = async ({
         userId,
         waitMs: wait,
       });
-      if (outcome !== "ended") {
-        background += 1;
+      if (outcome === "ended") {
+        continue;
       }
+      // A background task whose abort outlasted the wait ends aborted now, so a reported abort
+      // is always a terminal task.
+      if (outcome === "timeout") {
+        await harness.forceAbort(String(task._id), {reason, userId});
+      }
+      background += 1;
     }
   }
   return {background, isForegroundAborted};

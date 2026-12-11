@@ -1091,8 +1091,11 @@ Ends a task whose `abort` has not returned, because its own or a descendant's ab
 still running. The task commits `aborted` at once with an `abort` span whose `output` carries
 `forced: true`, and its owner is settled: a turn's conversation is freed and its next queued turn
 starts. For an agent turn, tool calls with no result are marked aborted first, as the turn's
-abort handler does; the host's turn abort handlers (`addTurnAbortHandler`) are not run, so record
-what the stopped turn left before calling it. The abort still in flight then finds the task
+abort handler does, and the host's turn abort handlers (`addTurnAbortHandler`) run together for
+at most 2 seconds, so the chat records the stopped reply before the conversation frees; one that
+fails or does not return is logged and left behind. A descendant's abort handler is not run. A
+`/gpt` abort with `scope: "all"` force-ends a background task the same way when its abort
+outlasts the wait, so every task it reports is terminal. The abort still in flight then finds the task
 terminal: a handler that had not started does not run, and one that is running finishes but its
 commit is a no-op. Returns the task, unchanged when it had already ended, or `null` when there is
 no such task. Throws `harness-invalid-request` for a blank reason or a task whose abort was never
@@ -1364,8 +1367,8 @@ Rules:
   aborter holds it. The chat's Send now sets it with `queueFirst` (D64). Recovery's stop is
   bounded as the HTTP stop is: an abort handler (the turn's or a descendant's) that has not
   returned after 10 seconds no longer holds the sweep, and the turn is force-committed
-  `aborted` (`harness.forceAbort`), which frees the conversation for the entry; the abort keeps
-  running.
+  `aborted` (`harness.forceAbort`, which still records the stopped reply), which frees the
+  conversation for the entry; the abort keeps running.
 - Queued submissions start one per turn, oldest first, when a turn ends (completed,
   failed, or aborted). A start is one transaction: claim the idle conversation (fenced on
   the entry being first), remove the entry, insert the user message, create the turn.

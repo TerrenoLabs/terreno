@@ -11,6 +11,7 @@ import type {
   HarnessTaskView,
   HarnessTerminalStatus,
   HarnessTestHooks,
+  HarnessTurnAbortHandler,
   HarnessWaitPolicy,
 } from "../types/harness";
 import {
@@ -59,6 +60,8 @@ export interface HarnessEngine {
   extensions: Map<string, HarnessExtensionDefinition>;
   models: HarnessModels;
   testHooks?: HarnessTestHooks;
+  /** The host's turn abort handlers (`addTurnAbortHandler`); a forced abort runs them too. */
+  turnAbortHandlers: ReadonlyArray<HarnessTurnAbortHandler>;
   /** Tell the runner new work may be runnable. */
   wake: () => void;
 }
@@ -376,10 +379,65 @@ const forceAbortTop = async ({
   return aborted;
 };
 
+/** How long recovery waits on a Send now's stop before it force-ends the turn: the HTTP stop's. */
+const STOP_WAIT = Duration.fromObject({seconds: 10});
+
 /**
- * `forceAbortTop` for any task: an agent turn's unanswered tool calls are marked aborted first,
- * as its abort handler does, so the next turn's request never sees a call without its result.
- * The host's turn abort handlers are not run here.
+ * How long a forced abort waits on the host's turn abort handlers. Short: the stop already
+ * waited on the abort, and the chat's handler only writes the stopped reply.
+ */
+const FORCED_HANDLER_WAIT = Duration.fromObject({seconds: 2});
+
+/**
+ * Runs the host's turn abort handlers (the chat's, which records the stopped reply) for a turn
+ * whose own abort cannot run them because a descendant's handler holds it. They run together and
+ * at most `wait`: one that does not return, or fails, is logged and left behind, so it cannot
+ * hold up the stop either.
+ */
+const runTurnAbortHandlers = async ({
+  conversationId,
+  engine,
+  reason,
+  turnTaskId,
+}: {
+  conversationId: string;
+  engine: HarnessEngine;
+  reason: string;
+  turnTaskId: string;
+}): Promise<void> => {
+  if (engine.turnAbortHandlers.length === 0) {
+    return;
+  }
+  const running = Promise.all(
+    engine.turnAbortHandlers.map((handler) =>
+      handler({conversationId, reason, turnTaskId}).catch((error: unknown) => {
+        logFailureRef({
+          error,
+          level: "warn",
+          message: `A turn abort handler failed while turn ${turnTaskId} was force-aborted`,
+        });
+      })
+    )
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = FORCED_HANDLER_WAIT;
+  try {
+    await Promise.race([
+      running,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, wait.toMillis());
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+/**
+ * `forceAbortTop` for any task. For an agent turn, its own abort's work runs first: its
+ * unanswered tool calls are marked aborted, so the next turn's request never sees a call without
+ * its result, and the host's turn abort handlers run (bounded), so the stopped reply is recorded
+ * before the conversation frees. A descendant's abort handler is not run here.
  */
 export const forceAbortTask = ({
   engine,
@@ -398,11 +456,9 @@ export const forceAbortTask = ({
       if (task.name !== AGENT_TURN_TASK_NAME || typeof conversationId !== "string") {
         return;
       }
-      await markUnansweredToolCallsAborted({
-        conversationId,
-        models: engine.models,
-        turnTaskId: String(task._id),
-      });
+      const turnTaskId = String(task._id);
+      await markUnansweredToolCallsAborted({conversationId, models: engine.models, turnTaskId});
+      await runTurnAbortHandlers({conversationId, engine, reason, turnTaskId});
     },
     engine,
     reason,
@@ -649,12 +705,6 @@ const QUEUE_SWEEP_BATCH_SIZE = 100;
  */
 const QUEUED_STOP_GRACE = Duration.fromObject({seconds: 30});
 
-/**
- * How long recovery waits on that stop's abort before it ends the turn without it, as the HTTP
- * stop waits by default.
- */
-const QUEUED_STOP_WAIT = Duration.fromObject({seconds: 10});
-
 /** The reason recovery records on a turn it stops for a Send now whose sender died. */
 const QUEUED_STOP_REASON = "interrupted";
 
@@ -700,7 +750,7 @@ const applyQueuedStops = async (engine: HarnessEngine): Promise<number> => {
       const outcome = await boundedAbort({
         abort: () => abortTaskTree({engine, reason: QUEUED_STOP_REASON, top: turn}),
         taskId: String(turn._id),
-        wait: engine.testHooks?.queuedStopWait ?? QUEUED_STOP_WAIT,
+        wait: engine.testHooks?.queuedStopWait ?? STOP_WAIT,
       });
       if (outcome === "timeout") {
         await forceAbortTask({engine, reason: QUEUED_STOP_REASON, taskId: turn._id});

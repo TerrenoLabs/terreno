@@ -1037,6 +1037,7 @@ describe("Harness ownership tree", () => {
           docs: new Map(),
           extensions: new Map(),
           models,
+          turnAbortHandlers: [],
           wake: () => {
             wakes.count += 1;
           },

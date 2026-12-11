@@ -437,6 +437,8 @@ export class Harness {
       extensions,
       models,
       testHooks,
+      // The same array `addTurnAbortHandler` adds to, so a forced abort sees later handlers.
+      turnAbortHandlers,
       wake: () => runner.wake(),
     };
   }
@@ -647,9 +649,10 @@ export class Harness {
   /**
    * End a task whose `abort` has not returned (a task or a descendant whose abort handler does
    * not finish): commit it `aborted` now and free its conversation, so a queued turn can start.
-   * Only for a task whose abort was requested. An agent turn's unanswered tool calls are marked
-   * aborted first, as its abort handler does; the host's turn abort handlers are not run here, so
-   * record what the stopped turn left before calling this. The abort still in flight finds the
+   * Only for a task whose abort was requested. For an agent turn, its unanswered tool calls are
+   * marked aborted first, as its abort handler does, and the host's turn abort handlers run for
+   * at most 2 seconds (so the chat records the stopped reply); a descendant's abort handler does
+   * not run. The abort still in flight finds the
    * task terminal and commits nothing. Returns the task; one that already ended is returned as
    * it is.
    */

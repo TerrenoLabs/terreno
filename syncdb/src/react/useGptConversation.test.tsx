@@ -2436,6 +2436,32 @@ describe("useGptConversation", () => {
       expect(result.current.error).toBeUndefined();
     });
 
+    it("drops the transcript when the auth provider is removed", async () => {
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+          frame({view: {historyId: "h1", messages: [{text: "secret", type: "user"}]}}),
+          frame({done: true}),
+        ])
+      );
+      const auth = switchableAuth();
+      const {rerender, result} = renderHook(
+        ({provider}: {provider: AuthProvider | undefined}) =>
+          useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"}),
+        {initialProps: {provider: auth.provider as AuthProvider | undefined}}
+      );
+      await act(async () => {
+        await result.current.send({prompt: "secret"});
+      });
+      expect(result.current.view?.messages).toHaveLength(1);
+
+      await act(async () => {
+        rerender({provider: undefined});
+      });
+
+      await waitFor(() => expect(result.current.view).toBeUndefined());
+    });
+
     it.each([
       ["another account", "u2", true],
       ["the same account", "u1", false],
@@ -2710,6 +2736,8 @@ describe("useGptConversation", () => {
       });
       if (!isDetached) {
         failure = result.current.error;
+        // The old account's prompt and attachments never reach the screen.
+        expect(result.current.view?.messages ?? []).toHaveLength(0);
       }
 
       expect(calls).toHaveLength(0);

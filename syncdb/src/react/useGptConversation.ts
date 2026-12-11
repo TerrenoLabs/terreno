@@ -247,6 +247,11 @@ interface Submission {
    * still signed in, so a prompt is never saved under the account that signs in after.
    */
   owner?: Promise<string | null>;
+  /**
+   * The account epoch the send was made in (see `accountEpochRef`). Once the account the hook
+   * holds state for changes, the send shows nothing and never goes out.
+   */
+  accountEpoch: number;
 }
 
 /** What `bindSend` fixed for one send: its settings, request id and signed-in user. */
@@ -1769,6 +1774,10 @@ export const useGptConversation = (
   // Changes whenever the open chat or the signed-in account does, so work started for one chat
   // (an abort) never writes to the next one.
   const chatEpochRef = useRef(0);
+  // Changes only when the account the hook holds state for does (another account, signed out, or
+  // no auth provider). Every send is stamped with it, and a send, its run's writes to the view
+  // and its requests stop once it moved: one value that every account check reads.
+  const accountEpochRef = useRef(0);
   // False once the screen unmounted: a send still being delivered then reports nothing to it.
   const isMountedRef = useRef(true);
   // Read when a send starts, so a changed key or model applies to the next send.
@@ -1824,6 +1833,7 @@ export const useGptConversation = (
     previous?.release();
     runRef.current += 1;
     chatEpochRef.current += 1;
+    accountEpochRef.current += 1;
     chatIssuedRef.current.clear();
     historyIdRef.current = historyIdPropRef.current;
     submittedRef.current = undefined;
@@ -1836,44 +1846,55 @@ export const useGptConversation = (
   // provider: a screen that passes another provider is checked against the account before it.
   const knownUserIdRef = useRef<string | null | undefined>(undefined);
 
+  /**
+   * The one place the hook learns which account is signed in: stops every send bound to another
+   * account and, when the account it held state for changed, drops that state and moves the
+   * account epoch. Called by the auth observer and by a bound send that checks its account.
+   */
+  const adoptAccount = useCallback(
+    (userId: string | null): void => {
+      for (const bound of boundSendsRef.current) {
+        void bound.owner.then((owner) => {
+          if (owner !== userId) {
+            bound.abort();
+          }
+        });
+      }
+      const previousUserId = knownUserIdRef.current;
+      knownUserIdRef.current = userId;
+      if (previousUserId !== undefined && previousUserId !== userId) {
+        clearForIdentityChange();
+      }
+    },
+    [clearForIdentityChange]
+  );
+
   // The hook's state belongs to the signed-in user: when that user changes, through an auth
-  // change or a new auth provider, the previous user's transcript, stream and send queue are
-  // dropped, and their sends, including one waiting to retry, are stopped.
+  // change, a new auth provider or the provider's removal, the previous user's transcript, stream
+  // and send queue are dropped, and their sends, including one waiting to retry, are stopped.
   useEffect(() => {
-    if (!authProvider) {
-      return;
-    }
     let isActive = true;
+    // With no auth provider there is no account: the identity is null, and a previous account's
+    // state is dropped the same way as on a sign-out.
     const observe = (): void => {
       void currentUserId().then((userId) => {
-        if (!isActive) {
-          return;
-        }
-        for (const bound of boundSendsRef.current) {
-          void bound.owner.then((owner) => {
-            if (owner !== userId) {
-              bound.abort();
-            }
-          });
-        }
-        const previousUserId = knownUserIdRef.current;
-        knownUserIdRef.current = userId;
-        if (previousUserId !== undefined && previousUserId !== userId) {
-          clearForIdentityChange();
+        if (isActive) {
+          adoptAccount(userId);
         }
       });
     };
     observe();
-    const unsubscribe = authProvider.onAuthChange(observe);
+    const unsubscribe = authProvider?.onAuthChange(observe);
     return () => {
       isActive = false;
-      unsubscribe();
+      unsubscribe?.();
     };
-  }, [authProvider, clearForIdentityChange, currentUserId]);
+  }, [adoptAccount, authProvider, currentUserId]);
 
   /** Fixes the settings a send goes out with, for it and every retry of it. */
   const freezeSubmission = useCallback(
     (): Submission => ({
+      accountEpoch: accountEpochRef.current,
       body: extraRef.current.body ? {...extraRef.current.body} : undefined,
       headers: extraRef.current.headers ? {...extraRef.current.headers} : undefined,
       owner: authProvider ? currentUserId() : undefined,
@@ -1892,7 +1913,13 @@ export const useGptConversation = (
         ...(submission ? submission.headers : extraRef.current.headers),
         ...extra,
       };
+      if (submission && submission.accountEpoch !== accountEpochRef.current) {
+        throw sessionChangedError();
+      }
       const token = await authProvider?.getToken();
+      if (submission && submission.accountEpoch !== accountEpochRef.current) {
+        throw sessionChangedError();
+      }
       if (submission?.owner !== undefined) {
         const [owner, userId] = await Promise.all([submission.owner, currentUserId()]);
         if (owner !== userId) {
@@ -2337,7 +2364,11 @@ export const useGptConversation = (
         boundSendsRef.current.add(bound);
       }
       const runId = ++runRef.current;
-      const isCurrent = (): boolean => runRef.current === runId && !controller.signal.aborted;
+      // The run writes to the view only while the account it was made for is still the hook's.
+      const accountEpoch = submission?.accountEpoch ?? accountEpochRef.current;
+      const isOwnAccount = (): boolean => accountEpochRef.current === accountEpoch;
+      const isCurrent = (): boolean =>
+        runRef.current === runId && isOwnAccount() && !controller.signal.aborted;
       // Responses that stand in for a lost request; they carry nothing to hand on.
       const placeholders = new WeakSet<Response>();
       const placeholder = (): Response => {
@@ -2634,7 +2665,7 @@ export const useGptConversation = (
             }
           }
           advance(state, "drop");
-          if (runRef.current === runId) {
+          if (runRef.current === runId && isOwnAccount()) {
             setIsStreaming(false);
             setView((prev) =>
               prev?.streaming && state.phase !== "done" ? {...prev, status: "idle"} : prev
@@ -2645,7 +2676,7 @@ export const useGptConversation = (
       /** A let-go send that failed for good: its chat shows it when open; `send` rejects. */
       const reportLost = (lostError: unknown): Error => {
         const lost = lostError instanceof Error ? lostError : new Error(String(lostError));
-        if (isMountedRef.current && historyIdRef.current === chatId) {
+        if (isMountedRef.current && isOwnAccount() && historyIdRef.current === chatId) {
           shownInChat.add(lost);
           setError(lost);
         }
@@ -2713,8 +2744,97 @@ export const useGptConversation = (
     [baseUrl, buildHeaders, sendTimeoutMs]
   );
 
+  /**
+   * Whether a send bound earlier may still show and go out: its account epoch is the hook's, and
+   * its account is the one signed in now. Checking the account goes through `adoptAccount`, so a
+   * change the auth observer has not seen yet drops the previous account's state first.
+   */
+  const isBindingCurrent = useCallback(
+    async (binding: Submission): Promise<boolean> => {
+      if (binding.accountEpoch !== accountEpochRef.current) {
+        return false;
+      }
+      if (binding.owner === undefined) {
+        return true;
+      }
+      const [owner, userId] = await Promise.all([binding.owner, currentUserId()]);
+      if (!isMountedRef.current) {
+        return false;
+      }
+      adoptAccount(userId);
+      return owner === userId && binding.accountEpoch === accountEpochRef.current;
+    },
+    [adoptAccount, currentUserId]
+  );
+
+  const sendDetached = useCallback(
+    async ({
+      attachments,
+      binding,
+      historyId: target,
+      prompt,
+    }: GptConversationDetachedSendInput): Promise<void> => {
+      if (binding && binding.accountEpoch !== accountEpochRef.current) {
+        throw sessionChangedError();
+      }
+      const submission = binding ?? freezeSubmission();
+      const chatId = target ?? generateObjectId();
+      const request = postPrompt(
+        {historyId: chatId, prompt, ...(attachments ? {attachments} : {})},
+        submission
+      );
+      // Posted only after the server confirmed the send before it to the same chat (or that one
+      // failed for good), so it receives the prompts of a chat the user left in the order sent.
+      let markIssued: () => void = noop;
+      const issued = new Promise<void>((resolve) => {
+        markIssued = resolve;
+      });
+      const previousOnChat = queueOnChat(chatId, issued);
+      // Not tied to this chat's stream: a chat switch or Send now here does not cancel it. A
+      // change of signed-in user does.
+      const controller = new AbortController();
+      const bound =
+        submission.owner !== undefined
+          ? {abort: () => controller.abort(), owner: submission.owner}
+          : undefined;
+      if (bound) {
+        boundSendsRef.current.add(bound);
+      }
+      try {
+        await previousOnChat;
+        await deliverSend({
+          request,
+          requestId: submission.requestId,
+          signal: controller.signal,
+        });
+      } finally {
+        markIssued();
+        if (bound) {
+          boundSendsRef.current.delete(bound);
+        }
+      }
+    },
+    [freezeSubmission, postPrompt, queueOnChat]
+  );
+
   const send = useCallback(
     async ({attachments, binding, interrupt, prompt}: GptConversationSendInput): Promise<void> => {
+      if (binding) {
+        // A send bound under an account that has since changed shows nothing and mints nothing.
+        const chatEpoch = chatEpochRef.current;
+        const chatId = historyIdRef.current;
+        if (!(await isBindingCurrent(binding))) {
+          if (isMountedRef.current) {
+            setError(sessionChangedError());
+          }
+          return;
+        }
+        // The user left the chat while its account was checked: it goes to that chat off screen.
+        if (chatEpochRef.current !== chatEpoch) {
+          await sendDetached({attachments, binding, historyId: chatId, prompt});
+          return;
+        }
+      }
       // A new chat mints its id, so a send cut before any frame can still be resumed by it.
       const isNewChat = !historyIdRef.current;
       if (!historyIdRef.current) {
@@ -2758,54 +2878,7 @@ export const useGptConversation = (
         submission,
       });
     },
-    [freezeSubmission, postPrompt, run]
-  );
-
-  const sendDetached = useCallback(
-    async ({
-      attachments,
-      binding,
-      historyId: target,
-      prompt,
-    }: GptConversationDetachedSendInput): Promise<void> => {
-      const submission = binding ?? freezeSubmission();
-      const chatId = target ?? generateObjectId();
-      const request = postPrompt(
-        {historyId: chatId, prompt, ...(attachments ? {attachments} : {})},
-        submission
-      );
-      // Posted only after the server confirmed the send before it to the same chat (or that one
-      // failed for good), so it receives the prompts of a chat the user left in the order sent.
-      let markIssued: () => void = noop;
-      const issued = new Promise<void>((resolve) => {
-        markIssued = resolve;
-      });
-      const previousOnChat = queueOnChat(chatId, issued);
-      // Not tied to this chat's stream: a chat switch or Send now here does not cancel it. A
-      // change of signed-in user does.
-      const controller = new AbortController();
-      const bound =
-        submission.owner !== undefined
-          ? {abort: () => controller.abort(), owner: submission.owner}
-          : undefined;
-      if (bound) {
-        boundSendsRef.current.add(bound);
-      }
-      try {
-        await previousOnChat;
-        await deliverSend({
-          request,
-          requestId: submission.requestId,
-          signal: controller.signal,
-        });
-      } finally {
-        markIssued();
-        if (bound) {
-          boundSendsRef.current.delete(bound);
-        }
-      }
-    },
-    [freezeSubmission, postPrompt, queueOnChat]
+    [freezeSubmission, isBindingCurrent, postPrompt, run, sendDetached]
   );
 
   const isPendingAsk = useCallback((identity: GptConversationAskIdentity): boolean => {

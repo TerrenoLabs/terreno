@@ -936,14 +936,17 @@ const runSavedFollowScenario = async (seed: number): Promise<void> => {
 // ---------------------------------------------------------------------------------------------
 
 interface ProviderSwapScript {
-  /** What the next provider's account is: another one, signed out, or the same one. */
-  next: "other" | "signedOut" | "same";
+  /**
+   * What the next provider's account is: another one, signed out, the same one, or no provider
+   * at all (the screen stops passing one).
+   */
+  next: "other" | "signedOut" | "same" | "removed";
   /** When the swap lands: before the reply's first frame, mid-reply, or after `done`. */
   when: "beforeFrames" | "midReply" | "afterDone";
 }
 
 const makeProviderSwapScript = (rng: Rng): ProviderSwapScript => ({
-  next: rng.pick(["other", "signedOut", "same"] as const),
+  next: rng.pick(["other", "signedOut", "same", "removed"] as const),
   when: rng.pick(["beforeFrames", "midReply", "afterDone"] as const),
 });
 
@@ -966,19 +969,22 @@ const runProviderSwapScenario = async (seed: number): Promise<void> => {
     return hang(signal);
   });
   const first = providerFor("u1", "tok-1");
-  const next =
-    script.next === "same"
-      ? providerFor("u1", "tok-1b")
-      : providerFor(script.next === "other" ? "u2" : null, "tok-2");
+  const nextProviders: Record<ProviderSwapScript["next"], AuthProvider | undefined> = {
+    other: providerFor("u2", "tok-2"),
+    removed: undefined,
+    same: providerFor("u1", "tok-1b"),
+    signedOut: providerFor(null, "tok-2"),
+  };
+  const next = nextProviders[script.next];
   const {result, rerender, unmount} = renderHook(
-    ({provider}: {provider: AuthProvider}) =>
+    ({provider}: {provider: AuthProvider | undefined}) =>
       useGptConversation({
         authProvider: provider,
         baseUrl: BASE_URL,
         historyId: "h1",
         sendTimeoutMs: 1000,
       }),
-    {initialProps: {provider: first}}
+    {initialProps: {provider: first as AuthProvider | undefined}}
   );
   const swap = async (): Promise<void> => {
     await act(async () => {
@@ -1152,6 +1158,165 @@ const runDownloadScenario = async (seed: number): Promise<void> => {
   report("downloads", seed, script, failures);
 };
 
+// ---------------------------------------------------------------------------------------------
+// Family G: a send bound under one account is sent after the account changed.
+// ---------------------------------------------------------------------------------------------
+
+interface BoundSendScript {
+  /** Whether the send carries an attachment, which must never show either. */
+  hasAttachment: boolean;
+  /** What the account becomes: another one, signed out, or no provider at all. */
+  next: "other" | "signedOut" | "removed";
+  /** What the server would answer the bound send with if it went out. */
+  outcome: "accepted" | "refused";
+  /** When the send is made: before the hook has seen the change, or after it has. */
+  sendAt: "beforeSeen" | "afterSeen";
+  /** How the change reaches the hook: a new provider, or an auth change of the same one. */
+  via: "newProvider" | "authChange";
+}
+
+const makeBoundSendScript = (rng: Rng): BoundSendScript => {
+  const next = rng.pick(["other", "signedOut", "removed"] as const);
+  return {
+    hasAttachment: rng.chance(0.5),
+    next,
+    outcome: rng.pick(["accepted", "refused"] as const),
+    sendAt: rng.pick(["beforeSeen", "afterSeen"] as const),
+    // Removing the provider is always a new (absent) provider.
+    via: next === "removed" ? "newProvider" : rng.pick(["newProvider", "authChange"] as const),
+  };
+};
+
+const runBoundSendScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeBoundSendScript(rng);
+  const failures: string[] = [];
+  const attachmentUrl = `https://files.test/${seed}/secret.pdf`;
+  installRoute((request) => {
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return new Response("{}", {status: 404});
+    }
+    if (script.outcome === "refused") {
+      return new Response(JSON.stringify({title: "Not yours"}), {status: 403});
+    }
+    const requestId = request.headers["x-request-id"];
+    return finishedBody([
+      sse({historyId: "h1", requestId, started: true, streamId: "s2"}, "1"),
+      sse(
+        {
+          view: {
+            historyId: "h1",
+            messages: [{text: String(request.body?.prompt), type: "user"}],
+            status: "busy",
+          },
+        },
+        "2"
+      ),
+      sse({text: "<b1>"}, "3"),
+      sse({done: true, historyId: "h1"}, "4"),
+    ]);
+  });
+  // The first account, through a provider whose account the scenario can change in place.
+  let userId: string | null = "u1";
+  const listeners = new Set<() => void>();
+  const first: AuthProvider = {
+    getToken: async () => `tok-${userId}`,
+    getUserId: async () => userId,
+    onAuthChange: (callback) => {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+  };
+  const nextUserId = script.next === "other" ? "u2" : null;
+  const nextProvider =
+    script.next === "removed" ? undefined : providerFor(nextUserId, `tok-${nextUserId}`);
+  // Every render's rows once the account changed: none may hold the bound send's content.
+  let isSwitched = false;
+  const rendersAfterSwitch: string[] = [];
+  const {result, rerender, unmount} = renderHook(
+    ({provider}: {provider: AuthProvider | undefined}) => {
+      const conversation = useGptConversation({
+        authProvider: provider,
+        baseUrl: BASE_URL,
+        historyId: "h1",
+        sendTimeoutMs: 500,
+      });
+      if (isSwitched) {
+        rendersAfterSwitch.push(
+          shownRows(conversation.view)
+            .map((row) => `${String(row.text ?? "")}${JSON.stringify(row.content ?? "")}`)
+            .join("|")
+        );
+      }
+      return conversation;
+    },
+    {initialProps: {provider: first as AuthProvider | undefined}}
+  );
+  try {
+    await settle(20);
+    await act(async () => {
+      result.current.reset("h1", {messages: [{text: "hello-a", type: "user"}]});
+    });
+    // The user pressed send under the first account; the attachment is still being read.
+    const binding = result.current.bindSend();
+    await settle(10);
+    const sendBound = (): void => {
+      void result.current
+        .send({
+          ...(script.hasAttachment
+            ? {attachments: [{filename: "secret.pdf", type: "file", url: attachmentUrl}]}
+            : {}),
+          binding,
+          prompt: "secret-b",
+        })
+        .catch(() => {});
+    };
+    const switchedAt = requests.length;
+    await act(async () => {
+      isSwitched = true;
+      if (script.via === "newProvider") {
+        rerender({provider: nextProvider});
+      } else {
+        userId = nextUserId;
+        for (const listener of listeners) {
+          listener();
+        }
+      }
+      if (script.sendAt === "beforeSeen") {
+        sendBound();
+      }
+    });
+    if (script.sendAt === "afterSeen") {
+      await settle(30);
+      await act(async () => {
+        sendBound();
+      });
+    }
+    await settle(80);
+    const leakedRender = rendersAfterSwitch.find(
+      (shown) => shown.includes("secret-b") || shown.includes(attachmentUrl) || shown.includes("<b")
+    );
+    if (leakedRender !== undefined) {
+      failures.push(`a render after the change showed the bound send: ${leakedRender}`);
+    }
+    const final = shownRows(result.current.view)
+      .map((row) => String(row.text ?? ""))
+      .join("|");
+    if (final.includes("hello-a")) {
+      failures.push(`the previous account's rows still show: ${final}`);
+    }
+    const posted = requests
+      .slice(switchedAt)
+      .filter((request) => request.headers["x-request-id"] === binding.requestId);
+    if (posted.length > 0) {
+      failures.push(`the bound send went out ${posted.length} times after the change`);
+    }
+  } finally {
+    unmount();
+  }
+  report("boundSend", seed, script, failures);
+};
+
 describe("useGptConversation frame-sequence properties", () => {
   it("replays, rewinds, stalls and server errors never duplicate text, rewind the cursor, or retry past the budget", async () => {
     for (const seed of seedsFor(1000, 14)) {
@@ -1184,6 +1349,13 @@ describe("useGptConversation frame-sequence properties", () => {
   it("a provider swap to another account leaves none of the previous account's rows or stream", async () => {
     for (const seed of seedsFor(5000, 12)) {
       await runProviderSwapScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 60_000);
+
+  it("a send bound before an account change never shows or goes out after it", async () => {
+    for (const seed of seedsFor(7000, 16)) {
+      await runBoundSendScenario(seed);
     }
     expectNoBrokenSeeds();
   }, 60_000);

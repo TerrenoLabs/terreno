@@ -517,7 +517,7 @@ Exported types: `UseGptConversationOptions`, `UseGptConversationResult`,
 |-----------------------------|-------------|
 | `historyId` | The chat to follow; omit for a new chat. Changing it to another chat than the one the hook follows works like `reset(historyId)`: the previous chat's stream is let go and its late frames are ignored, so the next send goes to the new chat. Following the id the hook minted or the server named is not a change |
 | `baseUrl` | API origin (default `baseUrl` from `@terreno/syncdb/config`) |
-| `authProvider` | Adds `Authorization: Bearer` from `getToken`. The hook's state belongs to the signed-in account: an auth change, or a new provider whose `getUserId` names another account (or none), drops the transcript and stream and stops the previous account's sends; a new provider for the same account keeps them |
+| `authProvider` | Adds `Authorization: Bearer` from `getToken`. The hook's state belongs to the signed-in account: an auth change, or a new provider whose `getUserId` names another account (or none), or no provider at all (the screen stops passing one), drops the transcript and stream and stops the previous account's sends; a new provider for the same account keeps them. Each such change moves one account epoch that every send, its writes to the view and its requests check |
 | `body` | JSON fields merged into every `/gpt/prompt` body, such as `model`; read when a send starts |
 | `headers` | Headers on every request, such as `x-ai-api-key`; read when a send starts |
 | `followVersion` | The open chat's saved version, such as its synced history row's `updated`. The first value seen for a chat is where it was opened. When it changes while the hook is idle on that chat, the hook calls `reconnect()`, so a turn another tab or device sends shows here (live, when it is still running) without reopening the chat. A change while a stream runs waits until it ends. The version is tracked with its chat: a switch (a new `historyId` or `reset()`) starts the next chat from the version named then, so a chat opened at the same version as the last one still follows its next change. Omit it and an idle chat shows later turns only after `reconnect()` or `reset()` |
@@ -613,7 +613,10 @@ Exported types: `UseGptConversationOptions`, `UseGptConversationResult`,
 - `bindSend()` fixes all of that (settings, request id, signed-in user) when the user presses
   send, for a send that goes out later, such as after its attachments are read. Pass the result
   as `binding` to one `send` or `sendDetached`: it never goes out under an account that signed in
-  in between, and uses the model and key chosen at the press.
+  in between, and uses the model and key chosen at the press. A bound `send` checks its account
+  before it shows anything: one bound before the account changed (another account, signed out, or
+  the provider removed) sets `error` and shows neither its prompt nor its attachments, whether or
+  not the hook had already seen the change. A bound `sendDetached` made after the change rejects.
   Unmounting closes the reader; a send not yet confirmed is still delivered.
 - A legacy resume (`{resumed: true}`) streams its reply from the start. The hook takes the saved
   assistant row of that reply (same `streamId`, or the trailing `status: "streaming"` row) out of

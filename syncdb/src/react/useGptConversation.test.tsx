@@ -1434,15 +1434,17 @@ describe("useGptConversation", () => {
       });
       await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
 
-      // Only the live read of the resumed stream still listens on the run's signal.
-      const runSignal = calls[1].signal as AbortSignal;
-      expect(counts.get(runSignal)).toBe(1);
+      // Only the live read of the resumed stream still listens: on the run's signal and on the
+      // read's own.
+      const listening = (): number[] =>
+        [...counts.values()].filter((count) => count !== 0).sort((a, b) => a - b);
+      expect(listening()).toEqual([1, 1]);
       await act(async () => {
         second.handle?.push(frame({done: true}, 3));
         second.handle?.close();
       });
       await waitFor(() => expect(result.current.isStreaming).toBe(false));
-      expect(counts.get(runSignal)).toBe(0);
+      expect(listening()).toEqual([]);
     } finally {
       AbortSignal.prototype.addEventListener = originalAdd;
       AbortSignal.prototype.removeEventListener = originalRemove;
@@ -3992,6 +3994,87 @@ describe("useGptConversation", () => {
         "stalled a",
         "stalled b",
       ]);
+    }, 10000);
+
+    it("gives a send with inline attachments time to upload before its try times out", async () => {
+      // The server answers after 600 ms, three times the bare timeout: the upload of a 32 kB body
+      // is still within its allowance, so the send goes out once.
+      const slowAnswer = (init?: RequestInit): FakeResponse => {
+        const requestId = new Headers(init?.headers).get("x-request-id") ?? "";
+        return {
+          get response(): Response {
+            return new Promise<Response>((resolve) => {
+              setTimeout(() => resolve(withRequestId(started().response, requestId)), 600);
+            }) as unknown as Response;
+          },
+        };
+      };
+      answerByPrompt({"upload a": [slowAnswer, started()]});
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 200})
+      );
+      await act(async () => {
+        await result.current.sendDetached({
+          attachments: [{data: `data:image/png;base64,${"A".repeat(32_000)}`, type: "image"}],
+          historyId: "h1",
+          prompt: "upload a",
+        });
+      });
+      expect(posted("upload a")).toEqual(["upload a"]);
+    }, 10000);
+
+    it("tries a new chat's stalled resume again, and then sends the chat's next prompt", async () => {
+      const fake = globalThis.fetch;
+      let mintedId: string | undefined;
+      const resumes: Array<FakeResponse | ((init?: RequestInit) => FakeResponse)> = [
+        stalled,
+        fixedStream([frame({text: "Hello"}, 1), frame({done: true}, 2)]),
+      ];
+      const prompts: Record<string, FakeResponse[]> = {
+        "new chat a": [lostRequest()],
+        "new chat b": [started()],
+      };
+      globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+        const url = String(input);
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        if (body?.prompt === "new chat a") {
+          mintedId = body.historyId;
+        }
+        let next: FakeResponse | ((init?: RequestInit) => FakeResponse) | undefined;
+        if (mintedId && url.includes(`/gpt/histories/${mintedId}/stream`)) {
+          next = resumes.shift();
+        } else {
+          next = prompts[String(body?.prompt)]?.shift();
+        }
+        if (!next) {
+          throw new TypeError("Not a request of this test");
+        }
+        responses.unshift(typeof next === "function" ? next(init) : next);
+        return fake(input as RequestInfo, init);
+      }) as typeof fetch;
+      const {result} = renderHook(() =>
+        useGptConversation({
+          authProvider,
+          baseUrl: BASE_URL,
+          historyId: undefined,
+          sendTimeoutMs: 200,
+        })
+      );
+      await act(async () => {
+        void result.current.send({prompt: "new chat a"}).catch(() => {});
+      });
+      await waitFor(() => expect(mintedId).toBeDefined());
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        second = result.current.sendDetached({historyId: mintedId, prompt: "new chat b"});
+      });
+      await act(async () => {
+        await second;
+      });
+      expect(resumes).toHaveLength(0);
+      expect(posted("new chat a", "new chat b")).toEqual(["new chat a", "new chat b"]);
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.error).toBeUndefined();
     }, 10000);
 
     it("holds a later send to its chat until its first frame, past a body that fails after an OK", async () => {

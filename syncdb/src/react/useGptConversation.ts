@@ -11,6 +11,11 @@ const MAX_RECONNECTS = 5;
 const BACKOFF_SECONDS = [1, 2, 4, 4, 4];
 /** How long one try of a send waits for the server's response before it is sent again. */
 const SEND_TIMEOUT_MS = 30_000;
+/**
+ * The slowest upload a try still waits for. A body with inline attachments (base64 data URLs) adds
+ * its upload time at this rate to the timeout, so a slow link is not taken for a stalled one.
+ */
+const SLOW_UPLOAD_BYTES_PER_SECOND = 16_000;
 
 const noop = (): void => {};
 
@@ -1128,11 +1133,18 @@ const viewShowsReply = (view: GptConversationView): boolean => {
  * `{resumed}` frame whose stream id is `requestId` proves it too. Rejects
  * with the message of an `{error}` frame that comes first.
  */
-const isStartedFor = async (response: Response, requestId: string): Promise<boolean> => {
+const isStartedFor = async (
+  response: Response,
+  requestId: string,
+  signal: AbortSignal
+): Promise<boolean> => {
   if (!response.body) {
     return false;
   }
   const controller = new AbortController();
+  // A change of signed-in user stops the read too.
+  const stop = (): void => controller.abort();
+  signal.addEventListener("abort", stop, {once: true});
   let isMatch = false;
   let isDecided = false;
   let failure: string | undefined;
@@ -1174,6 +1186,11 @@ const isStartedFor = async (response: Response, requestId: string): Promise<bool
     if (!isDecided) {
       throw readError;
     }
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+  if (signal.aborted && !isDecided) {
+    throw new NoRetryError({message: "The message was stopped before the server started it"});
   }
   if (failure !== undefined) {
     throw new GptConversationError({message: failure});
@@ -1203,8 +1220,9 @@ const sendTimedOutError = (): GptConversationError =>
 
 /**
  * Bounds each try of `request`: one with no response within `timeoutMs` is aborted and rejects
- * with `sendTimedOutError`, so a stalled connection never holds its chat's later sends. A response
- * that arrives in time keeps `signal` alone, so its stream may run as long as the reply does.
+ * with `sendTimedOutError`, so a stalled connection never holds its chat's later sends. Once the
+ * try settles, `signal` no longer reaches it: whoever reads the response stops its body, so its
+ * stream may run as long as the reply does and leaves no listener on `signal` behind.
  */
 const withTimeout =
   (request: SendRequest, timeoutMs: number): SendRequest =>
@@ -1233,7 +1251,10 @@ const withTimeout =
         void late.body?.cancel().catch(noop);
       }
     }, noop);
-    return Promise.race([sending, expiry]).finally(() => clearTimeout(timer));
+    return Promise.race([sending, expiry]).finally(() => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", forward);
+    });
   };
 
 /**
@@ -1285,7 +1306,7 @@ const deliverSend = async ({
     // not this send's: send it again.
     let isStarted: boolean;
     try {
-      isStarted = await isStartedFor(response, requestId);
+      isStarted = await isStartedFor(response, requestId, signal);
     } catch (readError) {
       // An `{error}` frame is the server's answer. A body that fails before its first frame is a
       // drop like a lost request: send it again under the same request id.
@@ -2011,11 +2032,17 @@ export const useGptConversation = (
                   const query = state.streamId
                     ? `?streamId=${encodeURIComponent(state.streamId)}`
                     : "";
-                  response = await fetch(`${baseUrl}/gpt/histories/${id}/stream${query}`, {
-                    headers: await buildHeaders(extra, submission),
-                    method: "GET",
-                    signal: controller.signal,
-                  });
+                  const resumeHeaders = await buildHeaders(extra, submission);
+                  // A resume that stalls before its headers is a drop too: it is tried again.
+                  response = await withTimeout(
+                    (signal) =>
+                      fetch(`${baseUrl}/gpt/histories/${id}/stream${query}`, {
+                        headers: resumeHeaders,
+                        method: "GET",
+                        signal,
+                      }),
+                    sendTimeoutMs
+                  )(controller.signal, noop);
                   if (response.status === 404 && state.droppedFrom === "sendPending") {
                     // The history does not exist, so the server never received the send: send it
                     // again. It carries the same request id, so a send still on its way is not
@@ -2112,7 +2139,7 @@ export const useGptConversation = (
         }
       }
     },
-    [baseUrl, buildHeaders, consume, queueOnChat, releasePrevious, showSavedReply]
+    [baseUrl, buildHeaders, consume, queueOnChat, releasePrevious, sendTimeoutMs, showSavedReply]
   );
 
   /**
@@ -2121,20 +2148,23 @@ export const useGptConversation = (
   const postPrompt = useCallback(
     (body: Record<string, unknown>, submission: Submission) => {
       const payload = JSON.stringify({...submission.body, ...body});
-      return withTimeout(async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
-        const headers = await buildHeaders(
-          {"Content-Type": "application/json", [REQUEST_ID_HEADER]: submission.requestId},
-          submission
-        );
-        const sent = fetch(`${baseUrl}/gpt/prompt`, {
-          body: payload,
-          headers,
-          method: "POST",
-          signal,
-        });
-        onIssued();
-        return sent;
-      }, sendTimeoutMs);
+      return withTimeout(
+        async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
+          const headers = await buildHeaders(
+            {"Content-Type": "application/json", [REQUEST_ID_HEADER]: submission.requestId},
+            submission
+          );
+          const sent = fetch(`${baseUrl}/gpt/prompt`, {
+            body: payload,
+            headers,
+            method: "POST",
+            signal,
+          });
+          onIssued();
+          return sent;
+        },
+        sendTimeoutMs + Math.ceil((payload.length / SLOW_UPLOAD_BYTES_PER_SECOND) * 1000)
+      );
     },
     [baseUrl, buildHeaders, sendTimeoutMs]
   );

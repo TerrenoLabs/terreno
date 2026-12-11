@@ -35,6 +35,7 @@ import {chatCredentialsOf} from "../service/conversationCredentials";
 import {linkHistory, migrateOnDemand, runHarnessChatTurn} from "../service/harnessChat";
 import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
 import {conversationBelongsTo} from "../service/harnessChatRequests";
+import {logFailureRef} from "../service/safeLog";
 import type {
   GptHistoryDocument,
   GptHistoryPrompt,
@@ -423,7 +424,7 @@ const runHarnessHeadlessTurn = async ({
   });
   const isPastDeadline = (): boolean => DateTime.now() >= deadline;
   let isDone = false;
-  const result = await collectBufferedTurn({
+  const collected = collectBufferedTurn({
     fallbackHistoryId: historyId,
     run: (sink) =>
       runHarnessChatTurn({
@@ -443,7 +444,32 @@ const runHarnessHeadlessTurn = async ({
         },
       }),
   });
-  if (!isDone && isPastDeadline()) {
+  // The deadline bounds the whole request, preparing the turn included: a host hook that hangs
+  // before the turn starts gets the same 504, and whatever it then does runs on unwatched.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<undefined>((resolve) => {
+    timer = setTimeout(
+      () => resolve(undefined),
+      Math.max(0, deadline.diff(DateTime.now()).toMillis())
+    );
+  });
+  let result: TurnResult | undefined;
+  try {
+    result = await Promise.race([collected, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!result) {
+    collected.catch((error: unknown) => {
+      logFailureRef({
+        context: {historyId},
+        error,
+        level: "warn",
+        message: "Headless turn failed after its request timed out",
+      });
+    });
+  }
+  if (!result || (!isDone && isPastDeadline())) {
     throw new APIError({
       detail:
         "The turn keeps running; read its reply from GET /gpt/histories/{id} or resume it with GET /gpt/histories/{id}/stream.",

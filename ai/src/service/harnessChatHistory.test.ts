@@ -594,6 +594,41 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       }
     });
 
+    it("answers 504 when preparing the turn outlasts headlessTurnTimeoutMs", async () => {
+      await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+      await served.close();
+      const hang = deferred();
+      model = createScriptedModel({steps: [textStep("late")]});
+      const harness = await openHarness(model);
+      served = await serveApp(
+        buildApp({
+          chatOptions: {
+            // A host hook that hangs while the turn is prepared, before the turn starts.
+            defaultSystemPrompt: async () => {
+              await hang.promise;
+              return "late";
+            },
+            headlessTurnTimeoutMs: 500,
+          },
+          harness,
+          model,
+        })
+      );
+      agent = await authAsUser(served.url, "notAdmin");
+      const {historyId} = await createMigrated();
+
+      try {
+        const res = await agent
+          .post(`/gpt/histories/${historyId}/turn`)
+          .send({prompt: "more"})
+          .timeout(5000);
+
+        expect(res.status).toBe(504);
+      } finally {
+        hang.resolve();
+      }
+    });
+
     it("returns the generated title when the history had none", async () => {
       const created = await agent
         .post("/gpt/histories")

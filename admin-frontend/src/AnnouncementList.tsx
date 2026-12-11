@@ -1,6 +1,5 @@
 import {
   Box,
-  Button,
   type ColumnSortInterface,
   DataTable,
   type DataTableCellData,
@@ -186,17 +185,13 @@ export const AnnouncementList: React.FC<AnnouncementListProps> = ({
   const totalPages = listData ? Math.ceil(listData.total / DEFAULT_LIMIT) : 1;
 
   return (
-    <AdminScreenPage title="Announcements">
-      <Box alignItems="center" direction="row" justifyContent="end" padding={3}>
-        {onCreateNew && (
-          <Button
-            onClick={onCreateNew}
-            testID="announcement-list-create-button"
-            text="Create New"
-            variant="primary"
-          />
-        )}
-      </Box>
+    <AdminScreenPage
+      rightButton={onCreateNew ? "Create New" : undefined}
+      rightButtonOnClick={onCreateNew}
+      rightButtonTestID="announcement-list-create-button"
+      rightButtonVariant="primary"
+      title="Announcements"
+    >
       {isLoading ? (
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />

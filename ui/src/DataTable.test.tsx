@@ -753,6 +753,21 @@ describe("DataTable", () => {
     Platform.OS = originalOS;
   });
 
+  it("bottom-aligns the toolbar so filter buttons line up with the titled search input", () => {
+    const {getByTestId} = renderWithTheme(
+      <DataTable
+        columns={sampleColumns}
+        data={sampleData}
+        onSearchChange={() => {}}
+        search=""
+        searchFields={["name"]}
+      />
+    );
+    expect(StyleSheet.flatten(getByTestId("data-table-toolbar").props.style)).toMatchObject({
+      alignItems: "flex-end",
+    });
+  });
+
   it("renders the web additional filters trigger when toolbar-only filters are provided", () => {
     const originalOS = Platform.OS;
     const globalScope = globalThis as {document?: unknown; HTMLElement?: unknown};

@@ -1006,6 +1006,10 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     [rowVariants, selectedIds]
   );
 
+  const handleCreate = useCallback((): void => {
+    router.push(`${resolvedRouteBase}/${modelName}/create` as Href);
+  }, [modelName, resolvedRouteBase]);
+
   if (isConfigLoading || !modelConfig) {
     return (
       <AdminScreenPage backHref={resolvedRouteBase}>
@@ -1022,7 +1026,14 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   const allPageSelected = pageIds.length > 0 && pageIds.every((id: string) => selectedIds.has(id));
 
   return (
-    <AdminScreenPage backHref={resolvedRouteBase} title={modelConfig.displayName}>
+    <AdminScreenPage
+      backHref={resolvedRouteBase}
+      rightButton={createEnabled ? "Create" : undefined}
+      rightButtonOnClick={handleCreate}
+      rightButtonTestID="admin-create-button"
+      rightButtonVariant="primary"
+      title={modelConfig.displayName}
+    >
       {isWindowed && syncCollection && adminContext?.syncConflicts ? (
         <AdminConflictSheet
           collection={syncCollection}
@@ -1032,26 +1043,16 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
         />
       ) : null}
       <Box gap={3} padding={0} testID={`admin-list-${modelName}`}>
-        {createEnabled || isWindowed ? (
+        {isWindowed ? (
           <Box alignItems="center" direction="row" gap={2} wrap>
-            {createEnabled ? (
-              <Button
-                onClick={() => router.push(`${resolvedRouteBase}/${modelName}/create` as Href)}
-                testID="admin-create-button"
-                text="Create"
-                variant="primary"
-              />
-            ) : null}
-            {isWindowed ? (
-              <Button
-                onClick={() => {
-                  void handleRefresh();
-                }}
-                testID="admin-table-refresh"
-                text="Refresh"
-                variant="outline"
-              />
-            ) : null}
+            <Button
+              onClick={() => {
+                void handleRefresh();
+              }}
+              testID="admin-table-refresh"
+              text="Refresh"
+              variant="outline"
+            />
           </Box>
         ) : null}
 

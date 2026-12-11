@@ -1003,7 +1003,7 @@ const DataTableComponent: FC<DataTableProps> = ({
   filterValues,
   onFilterValuesChange,
   onQueryChange,
-  toolbarAlign = "center",
+  toolbarAlign = "end",
 }) => {
   const {theme} = useTheme();
   const tableTestIDs = resolveDataTableTestIDsFromProps({testID, testIDs});
@@ -1218,6 +1218,7 @@ const DataTableComponent: FC<DataTableProps> = ({
           marginBottom={2}
           paddingX={2}
           paddingY={2}
+          testID="data-table-toolbar"
           wrap
         >
           {showSearch ? (

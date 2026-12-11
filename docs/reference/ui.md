@@ -1439,6 +1439,31 @@ Set `backButton` to render the standard header back arrow. By default it calls `
 </Page>
 ```
 
+### Page Header Right Button
+
+`rightButton` puts one action on the right of the header row, across from the title.
+`rightButtonVariant` sets its style (default `muted`) and `rightButtonTestID` its testID.
+Use it for the page's main action, such as Create, instead of a button floating above the content.
+
+```typescript
+<Page
+  backButton
+  rightButton="Create"
+  rightButtonOnClick={handleCreate}
+  rightButtonTestID="todos-create-button"
+  rightButtonVariant="primary"
+  title="Todos"
+>
+  <TodoList />
+</Page>
+```
+
+### DataTable Toolbar Alignment
+
+The search field and filter buttons sit at the bottom of the toolbar row by default
+(`toolbarAlign="end"`), so a button lines up with the search input under its title. Pass
+`toolbarAlign="center"` to center them instead.
+
 ### Button Press Animation
 
 Buttons use a scale animation by default. Set `pressAnimation="opacity"` for an opacity response or

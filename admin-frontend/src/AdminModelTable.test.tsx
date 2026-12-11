@@ -372,7 +372,7 @@ describe("AdminModelTable", () => {
     expect(toJSON()).toBeDefined();
   });
 
-  it("renders the in-page create button and pushes to the create route on click", async () => {
+  it("renders the header create button and pushes to the create route on click", async () => {
     configState.config = fullConfig;
     const table = renderWithTheme(<AdminModelTable baseUrl="/admin" modelName="User" />);
     await act(async () => {

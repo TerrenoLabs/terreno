@@ -167,6 +167,9 @@ Rules every admin page follows:
 4. **No extra nav.** Do not draw tabs, a second sidebar, or links back to Home. The shell owns
    navigation.
 5. **testIDs.** Give the root a testID: `{screen}-screen`, for example `admin-feature-map-screen`.
+6. **Main action in the header.** Put the page's create (or add) action in the header row with
+   `rightButton`, `rightButtonOnClick`, `rightButtonTestID`, and `rightButtonVariant="primary"`.
+   Do not float a lone button above the content.
 
 If the screen has extra URL segments (for example `/comms/:id`), add Expo files
 for those paths. Otherwise `[model]/[id]` treats the id as a generic document.

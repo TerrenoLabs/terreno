@@ -2960,6 +2960,10 @@ export interface PageProps extends WithTestID, LoadingProps {
   footer?: ReactNode;
   rightButton?: string;
   rightButtonOnClick?: () => void;
+  /** Style of the header right button. Defaults to `muted`. */
+  rightButtonVariant?: ButtonProps["variant"];
+  /** testID for the header right button. */
+  rightButtonTestID?: string;
   children?: ReactChildren;
   onError?: (error: Error, stack: string) => void;
   /**
@@ -3396,8 +3400,8 @@ export interface DataTableProps extends WithTestID {
    */
   getRowTestID?: (row: DataTableCellData[], rowIndex: number) => string | number;
   /**
-   * Vertical alignment of the search field and Filters button. `end` lines the button up with
-   * the search input when the field has a title.
+   * Vertical alignment of the search field and Filters button. Defaults to `end`, which lines
+   * the button up with the search input below its title.
    */
   toolbarAlign?: "center" | "end";
   /** Toolbar search string (controlled). Omit with `searchFields` to hide search. */

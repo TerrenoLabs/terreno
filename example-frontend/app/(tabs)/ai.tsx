@@ -667,7 +667,8 @@ const AiScreen: React.FC = () => {
     const pendingAskId = conversationView.pendingAsk?.toolCallId;
     const answeredId =
       lastActionRef.current.kind === "answer" ? lastActionRef.current.toolCallId : undefined;
-    const askOf = (id: string) => shown.find((message) => message.ask?.toolCallId === id)?.ask;
+    // The latest row with a call id is its ask: a provider can reuse the id of an earlier ask.
+    const askOf = (id: string) => shown.findLast((message) => message.ask?.toolCallId === id)?.ask;
     const missedPendingAsk = pendingAskId !== undefined && !askOf(pendingAskId);
     const missedAskResolution = answeredId !== undefined && askOf(answeredId)?.status === "pending";
     const isStalePending = askIdsAtStartRef.current.some((id) => askOf(id)?.status === "pending");

@@ -618,6 +618,8 @@ interface AskFrame {
   origin?: string;
   simple?: Record<string, unknown>;
   toolCallId: string;
+  /** The turn that asked; an ask of another turn is not the view's pending ask (D55, D59). */
+  turnTaskId?: string;
 }
 
 /**
@@ -625,11 +627,24 @@ interface AskFrame {
  * the same call id. The turn that asked comes only from `next`: a provider can reuse a call id in
  * a later turn, and that ask must not inherit the earlier one's turn.
  */
+/**
+ * Whether two asks are the same ask: the same call id, and the same asking turn when both name
+ * one. A provider can reuse a call id in a later turn, so the id alone does not identify an ask.
+ */
+const isSameAsk = (
+  a: {toolCallId?: unknown; turnTaskId?: unknown} | undefined,
+  b: {toolCallId?: unknown; turnTaskId?: unknown} | undefined
+): boolean =>
+  a !== undefined &&
+  b !== undefined &&
+  a.toolCallId === b.toolCallId &&
+  (a.turnTaskId === undefined || b.turnTaskId === undefined || a.turnTaskId === b.turnTaskId);
+
 const mergePendingAsk = (
   prior: GptConversationView["pendingAsk"],
   next: NonNullable<GptConversationView["pendingAsk"]>
 ): NonNullable<GptConversationView["pendingAsk"]> => {
-  if (prior?.toolCallId !== next.toolCallId) {
+  if (!prior || !isSameAsk(prior, next)) {
     return next;
   }
   const {turnTaskId: _priorTurn, ...kept} = prior;
@@ -641,10 +656,11 @@ const pendingAskOf = (
   ask: AskFrame,
   prior?: GptConversationView["pendingAsk"]
 ): NonNullable<GptConversationView["pendingAsk"]> => ({
-  ...(prior?.toolCallId === ask.toolCallId ? prior : {}),
+  ...(isSameAsk(prior, ask) ? prior : {}),
   input: ask.input ?? {},
   ...(ask.simple ? {simple: ask.simple} : {}),
   toolCallId: ask.toolCallId,
+  ...(ask.turnTaskId ? {turnTaskId: ask.turnTaskId} : {}),
 });
 
 /** Commits the reply so far, then adds the pending ask as a tool-call row. */
@@ -750,7 +766,9 @@ const restoreAsk = (view: GptConversationView, toolCallId: string): GptConversat
  * marker gets one so the approval controls show.
  */
 const withAskMarker = (view: GptConversationView, ask: AskFrame): GptConversationView => {
-  if (view.pendingAsk?.toolCallId !== ask.toolCallId) {
+  // An older turn's ask replayed after a newer turn asked with the same call id is not this
+  // view's ask, so it must not supply the card, the input or the row's controls.
+  if (!isSameAsk(view.pendingAsk, ask)) {
     return view;
   }
   const row =
@@ -922,14 +940,17 @@ const applyReplyFrame = (
     return finalizeStreaming(view, "interrupted");
   }
   if (frame.done === true) {
-    const pendingAsk = frame.pendingAsk as {toolCallId: string} | undefined;
+    const pendingAsk = frame.pendingAsk as {toolCallId: string; turnTaskId?: string} | undefined;
     const next = finalizeStreaming(view, "complete");
     if (!pendingAsk) {
       return next;
     }
     return {
       ...restoreAsk(next, pendingAsk.toolCallId),
-      pendingAsk: {...(view.pendingAsk ?? {}), ...pendingAsk},
+      pendingAsk: {
+        ...(isSameAsk(view.pendingAsk, pendingAsk) ? view.pendingAsk : {}),
+        ...pendingAsk,
+      },
     };
   }
   return view;
@@ -1132,7 +1153,7 @@ const isNewReplyItem = (frame: Record<string, unknown>, state: StreamState): boo
   const call = frame.toolCall as {toolCallId?: string} | undefined;
   const outcome = frame.toolResult as {toolCallId?: string} | undefined;
   const media = (frame.image ?? frame.file) as {url?: string} | undefined;
-  const ask = frame.ask as {toolCallId?: string} | undefined;
+  const ask = frame.ask as {toolCallId?: string; turnTaskId?: string} | undefined;
   const resolved = frame.askResolved as {toolCallId?: string} | undefined;
   const key = call
     ? `call:${call.toolCallId}`
@@ -1141,7 +1162,7 @@ const isNewReplyItem = (frame: Record<string, unknown>, state: StreamState): boo
       : media
         ? `media:${media.url}`
         : ask
-          ? `ask:${ask.toolCallId}`
+          ? `ask:${ask.toolCallId}:${ask.turnTaskId ?? ""}`
           : resolved
             ? `resolved:${resolved.toolCallId}`
             : undefined;

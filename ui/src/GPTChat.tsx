@@ -1209,12 +1209,12 @@ const AskFocusTarget = ({
   );
 };
 
-/** The ask's answer, taken from its `tool-result` message when the host did not set `response`. */
-const withStoredResponse = (ask: ChatAsk, results: Map<string, unknown>): ChatAsk => {
-  if (ask.response || !results.has(ask.toolCallId)) {
+/** The ask's answer, taken from its own `tool-result` message when the host did not set `response`. */
+const withStoredResponse = (ask: ChatAsk, result: GPTChatMessage | undefined): ChatAsk => {
+  if (ask.response || !result?.toolResult) {
     return ask;
   }
-  const stored = askResponseSchema.safeParse(results.get(ask.toolCallId));
+  const stored = askResponseSchema.safeParse(result.toolResult.result);
   return stored.success ? {...ask, response: stored.data} : ask;
 };
 
@@ -1375,6 +1375,46 @@ const ChatMessageRow = memo(
 );
 ChatMessageRow.displayName = "ChatMessageRow";
 
+/** Each tool call row paired with its own result row, by position in the transcript. */
+interface ToolRowPairs {
+  /** The call row index a result row answers. */
+  callOfResult: Map<number, number>;
+  /** The result row index that answers a call row. */
+  resultOfCall: Map<number, number>;
+}
+
+/**
+ * Pairs every tool call (an ask or a host tool) with the first result after it that has its call
+ * id. A provider can reuse a call id in a later call, so a result never pairs past the next call
+ * that reuses the id, and the call id alone never identifies a call.
+ */
+const pairToolRows = (messages: GPTChatMessage[]): ToolRowPairs => {
+  const callOfResult = new Map<number, number>();
+  const resultOfCall = new Map<number, number>();
+  const openCallById = new Map<string, number>();
+  messages.forEach((message, index) => {
+    if (message.role === "tool-call") {
+      const id = message.ask?.toolCallId ?? message.toolCall?.toolCallId;
+      if (id !== undefined) {
+        openCallById.set(id, index);
+      }
+      return;
+    }
+    const id = message.role === "tool-result" ? message.toolResult?.toolCallId : undefined;
+    if (id === undefined) {
+      return;
+    }
+    const callIndex = openCallById.get(id);
+    if (callIndex === undefined) {
+      return;
+    }
+    openCallById.delete(id);
+    callOfResult.set(index, callIndex);
+    resultOfCall.set(callIndex, index);
+  });
+  return {callOfResult, resultOfCall};
+};
+
 /**
  * The assistant rows of the reply still being written, the one source of which replies are live.
  * The reply runs from its turn's last boundary (a user message, or an ask that was answered or
@@ -1385,28 +1425,25 @@ ChatMessageRow.displayName = "ChatMessageRow";
 const liveReplyRows = ({
   isReplyLive,
   messages,
+  pairs,
 }: {
   isReplyLive: boolean;
   messages: GPTChatMessage[];
+  pairs: ToolRowPairs;
 }): {latest: number; rows: Set<number>} => {
   const rows = new Set<number>();
   if (!isReplyLive) {
     return {latest: -1, rows};
   }
-  const resolvedAskIds = new Set(
-    messages
-      .filter((message) => message.role === "tool-call" && message.ask?.status !== "pending")
-      .map((message) => message.ask?.toolCallId)
-      .filter((id): id is string => id !== undefined)
-  );
+  const isResolvedAskRow = (message: GPTChatMessage | undefined): boolean =>
+    message?.role === "tool-call" && message.ask !== undefined && message.ask.status !== "pending";
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    const isResolvedAsk =
-      message?.role === "tool-call" &&
-      message.ask !== undefined &&
-      message.ask.status !== "pending";
-    const isResolvedAskResult =
-      message?.role === "tool-result" && resolvedAskIds.has(message.toolResult?.toolCallId ?? "");
+    const isResolvedAsk = isResolvedAskRow(message);
+    // Only the result paired with a resolved ask's own call ends the reply: a later tool may
+    // reuse the provider call id of an earlier ask.
+    const callIndex = pairs.callOfResult.get(index);
+    const isResolvedAskResult = callIndex !== undefined && isResolvedAskRow(messages[callIndex]);
     if (!message || message.role === "user" || isResolvedAsk || isResolvedAskResult) {
       break;
     }
@@ -1462,38 +1499,13 @@ const MessageList = memo(
     toolLabel,
     uiBlocks,
   }: MessageListProps): React.ReactElement => {
-    const askToolCallIds = new Set<string>();
-    const toolResults = new Map<string, unknown>();
-    const toolCallIds = new Set<string>();
-    for (const message of currentMessages) {
-      if (message.role === "tool-call" && message.ask) {
-        askToolCallIds.add(message.ask.toolCallId);
-      }
-      if (message.role === "tool-call" && message.toolCall && !message.ask) {
-        toolCallIds.add(message.toolCall.toolCallId);
-      }
-      if (message.role === "tool-result" && message.toolResult) {
-        toolResults.set(message.toolResult.toolCallId, message.toolResult.result);
-      }
-    }
-    const pairedToolResults = new Map<string, ToolResultInfo>();
-    const pairedResultIndexes = new Set<number>();
-    currentMessages.forEach((message, index) => {
-      const toolResult = message.toolResult;
-      if (message.role !== "tool-result" || !toolResult) {
-        return;
-      }
-      if (!toolCallIds.has(toolResult.toolCallId) || askToolCallIds.has(toolResult.toolCallId)) {
-        return;
-      }
-      if (pairedToolResults.has(toolResult.toolCallId)) {
-        return;
-      }
-      pairedToolResults.set(toolResult.toolCallId, toolResult);
-      pairedResultIndexes.add(index);
-    });
+    const pairs = pairToolRows(currentMessages);
+    const resultOf = (callIndex: number): GPTChatMessage | undefined => {
+      const resultIndex = pairs.resultOfCall.get(callIndex);
+      return resultIndex === undefined ? undefined : currentMessages[resultIndex];
+    };
 
-    const live = liveReplyRows({isReplyLive: isStreaming, messages: currentMessages});
+    const live = liveReplyRows({isReplyLive: isStreaming, messages: currentMessages, pairs});
     const rows = currentMessages.flatMap((message, sourceIndex) => {
       const messageKey = message.id ?? `msg-${sourceIndex}`;
       const extras = appendedByMessage[messageKey] ?? [];
@@ -1513,20 +1525,14 @@ const MessageList = memo(
           if (message.role === "tool-call" && message.ask) {
             return (
               <AskTranscriptItem
-                ask={withStoredResponse(message.ask, toolResults)}
+                ask={withStoredResponse(message.ask, resultOf(sourceIndex))}
                 errors={askErrors?.[message.ask.toolCallId]}
-                key={`ask-${message.ask.toolCallId}`}
+                // Keyed by row: a later ask may reuse the call id, and must not keep this card's state.
+                key={`ask-${message.ask.toolCallId}-${sourceIndex}`}
                 onAskSubmit={onAskSubmit}
                 resolveAskFiles={resolveAskFiles}
               />
             );
-          }
-          if (
-            message.role === "tool-result" &&
-            message.toolResult &&
-            askToolCallIds.has(message.toolResult.toolCallId)
-          ) {
-            return null;
           }
           if (message.role === "tool-call" && message.toolCall) {
             return (
@@ -1534,12 +1540,13 @@ const MessageList = memo(
                 key={`msg-${index}`}
                 toolCall={message.toolCall}
                 toolLabel={toolLabel}
-                toolResult={pairedToolResults.get(message.toolCall.toolCallId)}
+                toolResult={resultOf(sourceIndex)?.toolResult}
               />
             );
           }
           if (message.role === "tool-result" && message.toolResult) {
-            if (pairedResultIndexes.has(sourceIndex)) {
+            // A paired result shows on its call's row (an ask's answer is its card's summary).
+            if (pairs.callOfResult.has(sourceIndex)) {
               return null;
             }
             return (
@@ -2059,6 +2066,18 @@ export const GPTChat = ({
   const [blockHistoryId, setBlockHistoryId] = useState(currentHistoryId);
   const historyIdRef = useRef(currentHistoryId);
   historyIdRef.current = currentHistoryId;
+  // Set when a prompt went out for a chat that has no id yet: the id that appears next is that
+  // chat's own, even when sync already lists it in the sidebar.
+  const sentFirstPromptRef = useRef(false);
+  const submit = useCallback(
+    (text: string): void => {
+      if (historyIdRef.current === undefined) {
+        sentFirstPromptRef.current = true;
+      }
+      onSubmit(text);
+    },
+    [onSubmit]
+  );
   if (blockHistoryId !== currentHistoryId) {
     setBlockHistoryId(currentHistoryId);
     setBlockOverrides({});
@@ -2067,7 +2086,9 @@ export const GPTChat = ({
     // A new chat getting its first id is the same conversation: keep what the user queued. An id
     // already in the list is another chat the user opened, so the queue stays with the new chat.
     const isFirstIdOfNewChat =
-      blockHistoryId === undefined && !histories.some((history) => history.id === currentHistoryId);
+      blockHistoryId === undefined &&
+      (sentFirstPromptRef.current || !histories.some((history) => history.id === currentHistoryId));
+    sentFirstPromptRef.current = false;
     if (!isFirstIdOfNewChat) {
       setQueue([]);
       setQueueHoldReason(null);
@@ -2096,6 +2117,7 @@ export const GPTChat = ({
 
   const handleCreateHistory = useCallback((): void => {
     clearQueue();
+    sentFirstPromptRef.current = false;
     onCreateHistory();
   }, [clearQueue, onCreateHistory]);
 
@@ -2104,6 +2126,7 @@ export const GPTChat = ({
     (id: string): void => {
       if (id !== currentHistoryId) {
         clearQueue();
+        sentFirstPromptRef.current = false;
       }
       onSelectHistory(id);
     },
@@ -2128,8 +2151,8 @@ export const GPTChat = ({
       return;
     }
     clearQueue();
-    onSubmit(queue.join(QUEUE_SEPARATOR));
-  }, [clearQueue, currentMessages, isStreaming, lastTurnFailed, onSubmit, queue, queueHoldReason]);
+    submit(queue.join(QUEUE_SEPARATOR));
+  }, [clearQueue, currentMessages, isStreaming, lastTurnFailed, submit, queue, queueHoldReason]);
 
   const runBlockCallback = useCallback(
     async (event: BlockChatEvent): Promise<void> => {
@@ -2188,7 +2211,7 @@ export const GPTChat = ({
           enqueue(event.action.text);
           return;
         }
-        onSubmit(event.action.text);
+        submit(event.action.text);
         return;
       }
       if (event.action.kind === "callback") {
@@ -2197,7 +2220,7 @@ export const GPTChat = ({
       }
       onBlockAction?.(event);
     },
-    [enqueue, isStreaming, onBlockAction, onSubmit, runBlockCallback]
+    [enqueue, isStreaming, onBlockAction, submit, runBlockCallback]
   );
 
   const handleSubmit = useCallback((): void => {
@@ -2216,9 +2239,9 @@ export const GPTChat = ({
     }
     setIsScrolledUp(false);
     clearQueue();
-    onSubmit(prompt);
+    submit(prompt);
     setInputValue("");
-  }, [clearQueue, enqueue, inputValue, isStreaming, onSubmit, queue]);
+  }, [clearQueue, enqueue, inputValue, isStreaming, submit, queue]);
 
   const handleSendNow = useCallback((): void => {
     const prompt = [...queue, inputValue.trim()].filter(Boolean).join(QUEUE_SEPARATOR);
@@ -2417,9 +2440,9 @@ export const GPTChat = ({
         enqueue(prompt);
         return;
       }
-      onSubmit(prompt);
+      submit(prompt);
     },
-    [enqueue, isStreaming, onSubmit]
+    [enqueue, isStreaming, submit]
   );
 
   const handleOpenApiKeyModal = useCallback(() => {

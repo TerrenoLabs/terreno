@@ -45,16 +45,22 @@ const toChatAsk = ({
  * ask's input comes from `pendingAsk`, which the server validated when it paused the turn.
  */
 export const askFromHistoryPrompt = ({
+  isLatestCall = true,
   pendingAsk,
   prompt,
 }: {
+  /**
+   * False when a later row reuses this row's call id: the pending ask is that later row's, so
+   * this one takes none of its input or card.
+   */
+  isLatestCall?: boolean;
   pendingAsk?: GptHistory["pendingAsk"];
   prompt: HistoryPrompt;
 }): ChatAsk | undefined => {
   if (prompt.type !== "tool-call" || !prompt.ask || !prompt.toolCallId) {
     return undefined;
   }
-  const isPendingAsk = pendingAsk?.toolCallId === prompt.toolCallId;
+  const isPendingAsk = isLatestCall && pendingAsk?.toolCallId === prompt.toolCallId;
   const status = prompt.ask.status === "pending" && !isPendingAsk ? "cancelled" : prompt.ask.status;
   return toChatAsk({
     input: (isPendingAsk ? pendingAsk?.input : undefined) ?? prompt.args ?? {},

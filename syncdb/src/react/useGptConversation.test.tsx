@@ -2597,6 +2597,117 @@ describe("useGptConversation", () => {
     expect(result.current.error).toBeUndefined();
   });
 
+  it("ignores a replayed ask of an older turn that reuses the call id of the view's pending ask", async () => {
+    responses.push(
+      fixedStream([
+        frame({
+          view: {
+            messages: [],
+            pendingAsk: {input: {prompt: "New"}, toolCallId: "t1", turnTaskId: "turn-new"},
+            status: "busy",
+          },
+        }),
+        frame({
+          ask: {input: {prompt: "Old"}, kind: "choice", toolCallId: "t1", turnTaskId: "turn-old"},
+          historyId: "h1",
+        }),
+        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "t1"}}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "choose"});
+    });
+
+    expect(result.current.view?.pendingAsk).toMatchObject({
+      input: {prompt: "New"},
+      turnTaskId: "turn-new",
+    });
+  });
+
+  it("keeps no card or input of an older turn's ask when a view names a newer ask with its call id", async () => {
+    responses.push(
+      fixedStream([
+        frame({
+          view: {
+            messages: [],
+            pendingAsk: {toolCallId: "t1", turnTaskId: "turn-old"},
+            status: "busy",
+          },
+        }),
+        frame({
+          ask: {
+            input: {prompt: "Old"},
+            kind: "choice",
+            simple: {title: "Old"},
+            toolCallId: "t1",
+            turnTaskId: "turn-old",
+          },
+          historyId: "h1",
+        }),
+        // A later turn asks again with the same provider call id; the view names it by id only.
+        frame({
+          view: {
+            messages: [],
+            pendingAsk: {toolCallId: "t1", turnTaskId: "turn-new"},
+            status: "busy",
+          },
+        }),
+        frame({done: true, historyId: "h1"}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "choose"});
+    });
+
+    expect(result.current.view?.pendingAsk).toEqual({toolCallId: "t1", turnTaskId: "turn-new"});
+  });
+
+  it("answerAsk names the turn an ask frame carried, with no view to name it", async () => {
+    responses.push(
+      fixedStream([
+        frame({
+          ask: {input: {prompt: "Pick"}, kind: "choice", toolCallId: "t1", turnTaskId: "turn-5"},
+          historyId: "h1",
+        }),
+        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "t1"}}),
+      ]),
+      fixedStream([frame({done: true})])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "choose"});
+    });
+    await act(async () => {
+      await result.current.answerAsk({action: "accept", toolCallId: "t1"});
+    });
+
+    expect(calls[1].body?.askResponse).toEqual({
+      action: "accept",
+      toolCallId: "t1",
+      turnTaskId: "turn-5",
+    });
+  });
+
+  it("takes nothing of another ask when {done} names a pending ask with another call id", async () => {
+    responses.push(
+      fixedStream([
+        frame({
+          ask: {input: {prompt: "First"}, kind: "choice", toolCallId: "t1", turnTaskId: "turn-1"},
+          historyId: "h1",
+        }),
+        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "t2"}}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "choose"});
+    });
+
+    expect(result.current.view?.pendingAsk).toEqual({toolCallId: "t2"});
+  });
+
   it("builds an ask, then resolves it with the answer this client sent", async () => {
     responses.push(
       fixedStream([

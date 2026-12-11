@@ -54,6 +54,50 @@ describe("mapHistoryToChat", () => {
   });
 });
 
+describe("mapHistoryToChat asks that reuse a call id", () => {
+  it("gives the pending ask's input and card only to the latest row with its call id", () => {
+    const oldInput = {options: [{id: "a", label: "A"}], prompt: "Old question?", select: "one"};
+    const newInput = {options: [{id: "b", label: "B"}], prompt: "New question?", select: "one"};
+    const history = {
+      ...historyWith([
+        {
+          args: oldInput,
+          ask: {kind: "choice", status: "answered"},
+          toolCallId: "call_x",
+          toolName: "ask_choice",
+          type: "tool-call",
+        },
+        {
+          result: {action: "accept"},
+          toolCallId: "call_x",
+          toolName: "ask_choice",
+          type: "tool-result",
+        },
+        {
+          args: newInput,
+          ask: {kind: "choice", status: "pending"},
+          toolCallId: "call_x",
+          toolName: "ask_choice",
+          type: "tool-call",
+        },
+      ] as GptHistory["prompts"]),
+      pendingAsk: {
+        created: "2026-12-03T10:05:00.000Z",
+        input: newInput,
+        kind: "choice",
+        simple: {buttons: [], question: "New question?", title: "New"},
+        toolCallId: "call_x",
+      },
+    } as GptHistory;
+
+    const chat = mapHistoryToChat(history);
+
+    expect(chat.prompts[0]?.ask).toMatchObject({input: oldInput, status: "answered"});
+    expect(chat.prompts[0]?.ask?.simple).toBeUndefined();
+    expect(chat.prompts[2]?.ask).toMatchObject({input: newInput, status: "pending"});
+  });
+});
+
 describe("block captions on assistant replies", () => {
   const captionOf = (text: string): string | undefined =>
     mapHistoryToChat(historyWith([{text, type: "assistant"}])).prompts[0]?.blockNote;

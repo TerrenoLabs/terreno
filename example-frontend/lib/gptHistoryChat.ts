@@ -72,7 +72,10 @@ const mapPromptToChat = ({
   prompt: HistoryPrompt;
   rows: HistoryPrompt[];
 }): GPTChatMessage => {
-  const rawAsk = askFromHistoryPrompt({pendingAsk, prompt: p});
+  const isLatestCall = !rows
+    .slice(index + 1)
+    .some((row) => row.type === "tool-call" && row.toolCallId === p.toolCallId);
+  const rawAsk = askFromHistoryPrompt({isLatestCall, pendingAsk, prompt: p});
   const answer =
     rawAsk && rawAsk.status === "answered" && !rawAsk.response
       ? (answerRowOf({ask: p, index, rows})?.result as AskResponse | undefined)

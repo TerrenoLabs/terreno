@@ -1495,6 +1495,44 @@ describe("GPTChat asks", () => {
     assert.isOk(getByLabelText("Tool: lookup"));
   });
 
+  it("summarizes each answered ask from its own result when a later ask reuses its call id", () => {
+    const {getByText} = renderChat({
+      currentMessages: [
+        userMessage,
+        askMessage(planAsk({status: "answered"})),
+        askResultMessage({action: "accept", content: {selected: ["starter"]}}),
+        {content: "And the next workspace?", role: "user"},
+        askMessage(planAsk({status: "answered"})),
+        askResultMessage({action: "accept", content: {selected: ["team"]}}),
+      ],
+    });
+
+    assert.isOk(getByText("You chose: Starter"));
+    assert.isOk(getByText("You chose: Team"));
+  });
+
+  it("pairs a later tool's result with its call when the tool reuses an answered ask's call id", () => {
+    const {getByLabelText, queryByText} = renderChat({
+      currentMessages: [
+        askMessage(planAsk({status: "answered"})),
+        askResultMessage({action: "decline"}),
+        {
+          content: "Tool call: todoStats",
+          role: "tool-call",
+          toolCall: {args: {}, toolCallId: "call_plan", toolName: "todoStats"},
+        },
+        {
+          content: "Tool result: todoStats",
+          role: "tool-result",
+          toolResult: {result: {count: 2}, toolCallId: "call_plan", toolName: "todoStats"},
+        },
+      ],
+    });
+
+    assert.isOk(getByLabelText("Tool: todoStats"));
+    assert.isNull(queryByText("Running todoStats"));
+  });
+
   it("shows the errors for the matching ask inline", () => {
     const {getByText} = renderChat({
       askErrors: {
@@ -2013,6 +2051,50 @@ blocks:
     }
   });
 
+  it("hides the controls of a live reply whose tool reuses the call id of an earlier answered ask", () => {
+    const {getByTestId, queryByTestId} = renderChat({
+      currentMessages: [
+        {content: "Hi", role: "user"},
+        {content: "Pick a plan", id: "m1", role: "assistant"},
+        {
+          ask: {
+            input: {options: [{id: "pro", label: "Pro"}], prompt: "Which plan?", select: "one"},
+            kind: "choice",
+            response: {action: "accept", content: {selected: "pro"}},
+            status: "answered",
+            toolCallId: "call_x",
+          },
+          content: "Tool call: ask_choice",
+          role: "tool-call",
+          toolCall: {args: {prompt: "Which plan?"}, toolCallId: "call_x", toolName: "ask_choice"},
+        },
+        {
+          content: "Tool result: ask_choice",
+          role: "tool-result",
+          toolResult: {result: {action: "accept"}, toolCallId: "call_x", toolName: "ask_choice"},
+        },
+        {content: "Count them", role: "user"},
+        {content: "Checking.", id: "m5", role: "assistant"},
+        {
+          content: "Tool call: todoStats",
+          role: "tool-call",
+          toolCall: {args: {}, toolCallId: "call_x", toolName: "todoStats"},
+        },
+        {
+          content: "Tool result: todoStats",
+          role: "tool-result",
+          toolResult: {result: {count: 2}, toolCallId: "call_x", toolName: "todoStats"},
+        },
+        {content: "You have 2.", id: "m8", role: "assistant"},
+      ],
+      isStreaming: true,
+      onRateFeedback: () => {},
+    });
+    assert.isOk(getByTestId("gpt-copy-msg-1"));
+    assert.isNull(queryByTestId("gpt-copy-msg-5"));
+    assert.isNull(queryByTestId("gpt-rate-up-5"));
+  });
+
   it("hides the controls of every part of a live reply split by a tool", () => {
     const {queryByTestId} = renderChat({
       currentMessages: [
@@ -2524,6 +2606,21 @@ describe("GPTChat message queue", () => {
     utils.rerender(chat({currentHistoryId: "h-new", isStreaming: false, onSubmit}));
 
     assert.deepEqual(onSubmit.mock.calls, [["a"]]);
+  });
+
+  it("keeps the queue when the first id of a new chat is already in the sidebar from sync", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(
+      chat({currentHistoryId: undefined, isStreaming: false, onSubmit})
+    );
+    await send(utils, "first");
+    utils.rerender(chat({currentHistoryId: undefined, isStreaming: true, onSubmit}));
+    await send(utils, "queued");
+
+    // The history reached the sidebar (h1 is in the default list) before the screen adopted it.
+    utils.rerender(chat({currentHistoryId: "h1", isStreaming: true, onSubmit}));
+
+    assert.isOk(utils.getByTestId("gpt-queue-item-0"));
   });
 
   it("drops a new chat's queue when the user picks another chat in the sidebar", async () => {

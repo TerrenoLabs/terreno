@@ -8,7 +8,8 @@
  * chat's id. It waits for the prompt before it under any of them, so a new chat whose id lands
  * while its first prompt prepares, or a chat left and opened again, keeps its order. A prompt
  * entered before its chat's id was known is linked to that id once it lands (`linkChat`), so the
- * chat opened again later waits for it too.
+ * chat opened again later waits for it too, and the session remembers the id (`chatOf`), so that
+ * prompt goes to the chat it was typed in, never to a new one, after the user left and came back.
  */
 const sessionChainKey = (session: number): string => `session:${session}`;
 
@@ -23,15 +24,21 @@ export interface SendChains {
   /**
    * Records that the chat typed in as `session` is `historyId`: a prompt entered later under the
    * chat's id waits for every prompt still preparing in that session, as well as for the chat's
-   * own earlier prompts. Nothing changes when the session holds no prompt.
+   * own earlier prompts. The session remembers the id
+   * either way (`chatOf`); its order changes only when it holds a prompt.
    */
   linkChat: (args: {historyId: string; session: number}) => void;
+  /** The chat id the session `session` learned through `linkChat`, if any. */
+  chatOf: (session: number) => string | undefined;
   /** How many keys still hold a prompt; a released tail lets its key go. */
   size: () => number;
 }
 
 export const createSendChains = (): SendChains => {
   const tails = new Map<string, Promise<void>>();
+  // The chat id each chat session turned out to be, so a prompt typed in it before the id was
+  // known finds its chat after the session ended.
+  const sessionChats = new Map<number, string>();
   /** Lets `key` go once `tail` settles, unless a later prompt took it over. */
   const releaseWhenSettled = (key: string, tail: Promise<void>): void => {
     void tail.then(() => {
@@ -41,6 +48,7 @@ export const createSendChains = (): SendChains => {
     });
   };
   return {
+    chatOf: (session) => sessionChats.get(session),
     enter: (keys) => {
       const unique = [...new Set(keys)];
       const previous = Promise.all(unique.map((key) => tails.get(key) ?? Promise.resolve())).then(
@@ -62,6 +70,7 @@ export const createSendChains = (): SendChains => {
       return {previous, release: resolve};
     },
     linkChat: ({historyId, session}) => {
+      sessionChats.set(session, historyId);
       const sessionTail = tails.get(sessionChainKey(session));
       if (!sessionTail) {
         return;

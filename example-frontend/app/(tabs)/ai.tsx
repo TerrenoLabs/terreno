@@ -40,6 +40,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
+import {usePromptChats} from "@/hooks/usePromptChats";
 import {useSyncDbReady} from "@/hooks/useSyncDbReady";
 import {prepareAttachments} from "@/lib/chatAttachments";
 import {applyToOpenChat, type ChatSelection, promptTargetFor} from "@/lib/chatSelection";
@@ -60,7 +61,6 @@ import {
 } from "@/lib/gptHistoryChat";
 import {selectGptMascotIndex} from "@/lib/gptMascot";
 import {createPhotoImageResolver} from "@/lib/photoLibraryImages";
-import {createSendChains, type SendChains, sendChainKeys} from "@/lib/sendChains";
 import {
   useAiModelsQuery,
   useLazyGetGptDatasetsByIdQuery,
@@ -201,10 +201,6 @@ const AiScreenBody: React.FC = () => {
   const turnRef = useRef(0);
   // The open chat's id, read by async steps that must check which chat is open when they finish.
   const openHistoryIdRef = useRef<string | undefined>(undefined);
-  // Orders the prompts of each chat while they prepare attachments, so a Send now pressed while an
-  // earlier prompt in that chat still reads its files goes out after it, and stops it. Another
-  // chat's prompts never wait on it.
-  const sendChainsRef = useRef<SendChains>(createSendChains());
   // Prompts still preparing their attachments; the chat counts them as a reply in flight, so
   // Send now and the queue work from the moment a prompt is sent.
   const [preparingCount, setPreparingCount] = useState<number>(0);
@@ -731,14 +727,15 @@ const AiScreenBody: React.FC = () => {
     }
   }, [conversationView?.historyId, currentHistoryId]);
 
-  // A prompt sent before the open chat's id was known waits under its session only; once the id
-  // lands, link the session to it so the chat opened again later waits for that prompt too.
-  const landedHistoryId = conversationView?.historyId;
-  useEffect(() => {
-    if (landedHistoryId) {
-      sendChainsRef.current.linkChat({historyId: landedHistoryId, session: chatSession});
-    }
-  }, [chatSession, landedHistoryId]);
+  // Orders the prompts of each chat while they prepare attachments, so a Send now pressed while an
+  // earlier prompt in that chat still reads its files goes out after it, and stops it. Another
+  // chat's prompts never wait on it. Once the open chat's id lands, a prompt sent before it did
+  // waits for and goes to that chat, also after the user left the chat and opened it again.
+  const {
+    claimChat,
+    enter: enterPromptChat,
+    resolve: resolvePromptChat,
+  } = usePromptChats({chatSession, landedHistoryId: conversationView?.historyId});
 
   /**
    * Sends a prompt turn. `interrupt` asks the server to stop the reply still streaming. A prompt
@@ -752,10 +749,7 @@ const AiScreenBody: React.FC = () => {
       // The model, key and account are the ones set when the user pressed send.
       const binding = bindConversationSend();
       const chatSession = typedIn.session;
-      const historyId = typedIn.historyId;
-      const {previous, release: resolveHandedOff} = sendChainsRef.current.enter(
-        sendChainKeys({historyId, session: chatSession})
-      );
+      const {previous, release: resolveHandedOff} = enterPromptChat(typedIn);
       let isHandedOff = false;
       const markHandedOff = (): void => {
         if (isHandedOff) {
@@ -794,11 +788,14 @@ const AiScreenBody: React.FC = () => {
         await previous;
         const apiAttachments = prepared.attachments;
         const attachmentsBody = apiAttachments.length > 0 ? apiAttachments : undefined;
+        // The chat it was typed in, by the id that chat learned while this prompt prepared: a
+        // prompt typed in a new chat goes to that chat once its id is known, never to a new one.
+        const sentFrom = resolvePromptChat(typedIn);
         const target = promptTargetFor({
           current: currentSelection(),
           deletedHistoryIds: deletedHistoryIdsRef.current,
           interrupt,
-          typedIn,
+          typedIn: sentFrom,
         });
         if (target !== "conversation") {
           // The user opened another chat while this prompt was being prepared. A plain prompt
@@ -814,7 +811,7 @@ const AiScreenBody: React.FC = () => {
             await sendDetachedConversation({
               attachments: attachmentsBody,
               binding,
-              historyId,
+              historyId: sentFrom.historyId ?? claimChat(chatSession),
               prompt,
             });
           } catch (error) {
@@ -854,8 +851,11 @@ const AiScreenBody: React.FC = () => {
     [
       attachments,
       bindConversationSend,
+      claimChat,
       currentSelection,
+      enterPromptChat,
       fileUploadsEnabled,
+      resolvePromptChat,
       sendConversation,
       sendDetachedConversation,
     ]

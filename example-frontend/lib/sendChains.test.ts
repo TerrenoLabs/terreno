@@ -109,4 +109,12 @@ describe("createSendChains", () => {
     await settlesSoon(Promise.resolve());
     expect(chains.size()).toBe(0);
   });
+
+  it("remembers the chat a session turned out to be, with or without a prompt in it", () => {
+    const chains = createSendChains();
+    expect(chains.chatOf(1)).toBeUndefined();
+    chains.linkChat({historyId: "a", session: 1});
+    expect(chains.chatOf(1)).toBe("a");
+    expect(chains.chatOf(2)).toBeUndefined();
+  });
 });

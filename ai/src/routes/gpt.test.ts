@@ -3053,6 +3053,7 @@ describe("/gpt/prompt asks", () => {
       "simple",
       "toolCallId",
       "toolName",
+      "turnTaskId",
     ];
 
     const CLIENT_PENDING_ASK = {

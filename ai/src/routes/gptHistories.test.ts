@@ -744,6 +744,7 @@ describe("/gpt/histories headless turns", () => {
         "prompt",
         "surface",
         "toolCallId",
+        "turnTaskId",
       ]);
       expect(turnBody.properties.surface).toMatchObject({enum: ["full", "compact"]});
       const turnData = turn.responses["200"].content["application/json"].schema.properties.data;
@@ -764,6 +765,7 @@ describe("/gpt/histories headless turns", () => {
         "simple",
         "title",
         "toolCallId",
+        "turnTaskId",
       ]);
     });
   });

@@ -5,6 +5,7 @@ import type {AuthProvider} from "../types";
 import {
   GptConversationError,
   type GptConversationMessage,
+  isShownInChat,
   streamingRows,
   useGptConversation,
 } from "./useGptConversation";
@@ -3709,6 +3710,66 @@ describe("useGptConversation", () => {
         await second;
       });
       expect(calls.map((call) => call.body?.prompt)).toEqual(["first", "first", "first", "second"]);
+    }, 10000);
+
+    it("shows a failure once, in the chat, when the user came back to it", async () => {
+      responses.push(
+        lostRequest(),
+        lostRequest(),
+        jsonResponse(400, {title: "The prompt is too long"})
+      );
+      const {result} = renderConversation();
+      let sending: Promise<void> | undefined;
+      await act(async () => {
+        sending = result.current.send({prompt: "first"});
+        void sending.catch(() => {});
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      await act(async () => {
+        result.current.reset("h2");
+      });
+      await act(async () => {
+        result.current.reset("h1");
+      });
+      let failure: unknown;
+      await act(async () => {
+        await sending?.catch((caught: unknown) => {
+          failure = caught;
+        });
+      });
+      expect(result.current.error).toBe(failure as Error);
+      expect(isShownInChat(failure)).toBe(true);
+    }, 10000);
+
+    it("leaves a failure to the caller when the user is on another chat", async () => {
+      responses.push(
+        lostRequest(),
+        lostRequest(),
+        jsonResponse(400, {title: "The prompt is too long"})
+      );
+      const {result} = renderConversation();
+      let sending: Promise<void> | undefined;
+      await act(async () => {
+        sending = result.current.send({prompt: "first"});
+        void sending.catch(() => {});
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      await act(async () => {
+        result.current.reset("h2");
+      });
+      let failure: unknown;
+      await act(async () => {
+        await sending?.catch((caught: unknown) => {
+          failure = caught;
+        });
+      });
+      expect(failure).toBeInstanceOf(GptConversationError);
+      expect(result.current.error).toBeUndefined();
+      expect(isShownInChat(failure)).toBe(false);
     }, 10000);
   });
 });

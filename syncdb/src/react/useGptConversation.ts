@@ -145,6 +145,18 @@ export interface UseGptConversationResult {
 
 class NoRetryError extends GptConversationError {}
 
+// Failures of a send let go off screen that the hook also shows as `error`, because the user is
+// back on that send's chat.
+const shownInChat = new WeakSet<object>();
+
+/**
+ * Whether a send's rejection is already on screen as the hook's `error`: the send was let go
+ * (the user left its chat), failed later, and the user is back on its chat. A screen that also
+ * reports failed sends of chats the user left skips these, so the failure shows once.
+ */
+export const isShownInChat = (failure: unknown): boolean =>
+  typeof failure === "object" && failure !== null && shownInChat.has(failure);
+
 /**
  * What a send was made with, fixed when the user sent it: its extra body fields (such as the
  * model) and headers (such as the provider key). Every retry of the send reuses them, so a
@@ -2024,6 +2036,7 @@ export const useGptConversation = (
       const reportLost = (lostError: unknown): Error => {
         const lost = lostError instanceof Error ? lostError : new Error(String(lostError));
         if (isMountedRef.current && historyIdRef.current === chatId) {
+          shownInChat.add(lost);
           setError(lost);
         }
         return lost;

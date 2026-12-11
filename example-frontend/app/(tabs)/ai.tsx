@@ -55,6 +55,7 @@ import {
 import {
   historyIdOf,
   isReplyLive,
+  leftChatNotice,
   leftChatSendFailure,
   mapHistoryToChat,
   mapViewToChat,
@@ -782,10 +783,15 @@ const AiScreen: React.FC = () => {
         try {
           await sending;
         } catch (error) {
-          // The hook shows a failure in the chat that is open; one in a chat the user left
-          // shows here, since that chat's transcript is no longer on screen.
-          if (chatSessionRef.current !== chatSession) {
-            setLeftChatError(leftChatSendFailure(prompt));
+          // The hook shows a failure in the chat that is open, including when the user left
+          // and came back to it; one in a chat the user is not on shows here.
+          const notice = leftChatNotice({
+            failure: error,
+            hasLeftChat: chatSessionRef.current !== chatSession,
+            notice: leftChatSendFailure(prompt),
+          });
+          if (notice) {
+            setLeftChatError(notice);
           }
           throw error;
         }
@@ -834,12 +840,17 @@ const AiScreen: React.FC = () => {
       try {
         await answerConversationAsk({...response, toolCallId});
       } catch (error) {
-        // An answer delivered after its chat was left can fail there; the open chat shows it.
+        // An answer delivered after its chat was left can fail there. The hook shows it when the
+        // user is back on that chat; otherwise it shows here.
         console.error("Error answering the question:", error);
-        if (chatSessionRef.current !== chatSession) {
-          setLeftChatError(
-            "Your answer did not reach the chat you gave it in. Open that chat and answer again."
-          );
+        const notice = leftChatNotice({
+          failure: error,
+          hasLeftChat: chatSessionRef.current !== chatSession,
+          notice:
+            "Your answer did not reach the chat you gave it in. Open that chat and answer again.",
+        });
+        if (notice) {
+          setLeftChatError(notice);
         }
       }
     },

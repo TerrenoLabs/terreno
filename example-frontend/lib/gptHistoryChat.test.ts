@@ -2,7 +2,13 @@ import {describe, expect, it} from "bun:test";
 
 import type {GptHistory} from "@/types/gptHistory";
 
-import {isReplyLive, leftChatSendFailure, mapHistoryToChat, mapViewToChat} from "./gptHistoryChat";
+import {
+  isReplyLive,
+  leftChatNotice,
+  leftChatSendFailure,
+  mapHistoryToChat,
+  mapViewToChat,
+} from "./gptHistoryChat";
 
 const historyWith = (prompts: GptHistory["prompts"]): GptHistory =>
   ({
@@ -281,5 +287,19 @@ describe("leftChatSendFailure", () => {
 
   it("shortens a long prompt", () => {
     expect(leftChatSendFailure("x".repeat(80))).toContain(`"${"x".repeat(60)}…"`);
+  });
+});
+
+describe("leftChatNotice", () => {
+  it("shows a failure of a chat the user left and is not back on", () => {
+    expect(
+      leftChatNotice({failure: new Error("lost"), hasLeftChat: true, notice: "Send it again."})
+    ).toBe("Send it again.");
+  });
+
+  it("shows nothing when the user never left the chat, which shows the failure", () => {
+    expect(
+      leftChatNotice({failure: new Error("lost"), hasLeftChat: false, notice: "Send it again."})
+    ).toBeUndefined();
   });
 });

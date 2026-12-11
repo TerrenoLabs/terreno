@@ -1,5 +1,5 @@
 import {parseBlocks} from "@terreno/blocks";
-import {type GptConversationView, streamingRows} from "@terreno/syncdb/react";
+import {type GptConversationView, isShownInChat, streamingRows} from "@terreno/syncdb/react";
 import type {GPTChatHistory, GPTChatMessage, MessageContentPart} from "@terreno/ui";
 
 import {askFromHistoryPrompt} from "@/lib/gptAsks";
@@ -127,3 +127,18 @@ export const leftChatSendFailure = (prompt: string): string => {
       : trimmed;
   return `Your message "${quoted}" did not reach the chat you sent it in. Open that chat and send it again.`;
 };
+
+/**
+ * The notice the screen shows for a send or answer that failed after the user left its chat, or
+ * undefined when the user never left it or is back on it, where the chat already shows the
+ * failure (`isShownInChat`). Each failure shows once.
+ */
+export const leftChatNotice = ({
+  failure,
+  hasLeftChat,
+  notice,
+}: {
+  failure: unknown;
+  hasLeftChat: boolean;
+  notice: string;
+}): string | undefined => (hasLeftChat && !isShownInChat(failure) ? notice : undefined);

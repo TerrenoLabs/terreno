@@ -1,4 +1,13 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
 import {z} from "@terreno/api";
 import type {LanguageModel} from "ai";
 import mongoose from "mongoose";
@@ -303,6 +312,122 @@ describe("Client-side tools", () => {
       conversation.answerClientTool({requestId: "r4", result: {}, toolCallId: "call_pick"})
     ).rejects.toBeDefined();
     expect(model.doStream).toHaveBeenCalledTimes(2);
+  });
+
+  describe("a call id a later turn reuses", () => {
+    /**
+     * Once, right before the claim that consumes or settles the pending call, a later turn's call
+     * with the same provider id takes its place, as if it committed between the read and the claim.
+     */
+    const replaceCallBeforeClaim = (conversationId: string) => {
+      const later = {
+        toolCallId: "call_pick",
+        toolName: "pickOther",
+        turnTaskId: new mongoose.Types.ObjectId(),
+      };
+      const original = ConversationModel.findOneAndUpdate.bind(ConversationModel);
+      let isDone = false;
+      const spy = spyOn(ConversationModel, "findOneAndUpdate").mockImplementation(((
+        filter: Record<string, unknown>,
+        ...rest: unknown[]
+      ) => {
+        if (!isDone && "pendingToolCall.toolCallId" in filter) {
+          isDone = true;
+          return ConversationModel.updateOne(
+            {_id: conversationId},
+            {
+              $set: {
+                "pendingToolCall.toolName": later.toolName,
+                "pendingToolCall.turnTaskId": later.turnTaskId,
+              },
+            }
+          ).then(() => (original as (...args: unknown[]) => unknown)(filter, ...rest));
+        }
+        return (original as (...args: unknown[]) => unknown)(filter, ...rest);
+      }) as never);
+      return {later, spy};
+    };
+
+    it("refuses an answer that names the turn of an earlier call with the id", async () => {
+      const model = createScriptedModel({
+        steps: [toolCallStep(PICK_CALL), toolCallStep(PICK_CALL), textStep("Done.")],
+      });
+      const agent = agentWith([buildPickPlan()]);
+      const harness = await openHarness(model, agent);
+      const conversation = await harness.createConversation({
+        agent,
+        userId: new mongoose.Types.ObjectId(),
+      });
+      const first = await conversation.submit({content: "Set me up", requestId: "r1"});
+      await harness.waitForTask(first._id, {timeout: {seconds: 10}});
+      const answered = await conversation.answerClientTool({
+        requestId: "r2",
+        result: {plan: "team"},
+        toolCallId: "call_pick",
+        turnTaskId: String(first._id),
+      });
+      await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+
+      await expect(
+        conversation.answerClientTool({
+          requestId: "r3",
+          result: {plan: "solo"},
+          toolCallId: "call_pick",
+          turnTaskId: String(first._id),
+        })
+      ).rejects.toMatchObject({code: "harness-client-tool-not-pending"});
+      const pending = (await ConversationModel.findById(conversation.id).lean())?.pendingToolCall;
+      expect(String(pending?.turnTaskId)).toBe(String(answered._id));
+      expect(model.doStream).toHaveBeenCalledTimes(2);
+    });
+
+    it("never consumes a later call that took the read call's place before the claim", async () => {
+      const model = createScriptedModel({steps: [toolCallStep(PICK_CALL), textStep("Done.")]});
+      const agent = agentWith([buildPickPlan()]);
+      const harness = await openHarness(model, agent);
+      const conversation = await harness.createConversation({
+        agent,
+        userId: new mongoose.Types.ObjectId(),
+      });
+      const first = await conversation.submit({content: "Set me up", requestId: "r1"});
+      await harness.waitForTask(first._id, {timeout: {seconds: 10}});
+      const {later, spy} = replaceCallBeforeClaim(conversation.id);
+      try {
+        await expect(
+          conversation.answerClientTool({
+            requestId: "r2",
+            result: {plan: "team"},
+            toolCallId: "call_pick",
+          })
+        ).rejects.toMatchObject({code: "harness-client-tool-not-pending"});
+      } finally {
+        spy.mockRestore();
+      }
+      const pending = (await ConversationModel.findById(conversation.id).lean())?.pendingToolCall;
+      expect(String(pending?.turnTaskId)).toBe(String(later.turnTaskId));
+    });
+
+    it("a prompt settles the call that is pending when it claims, not the one it read", async () => {
+      const model = createScriptedModel({steps: [toolCallStep(PICK_CALL), textStep("Moving on.")]});
+      const agent = agentWith([buildPickPlan()]);
+      const harness = await openHarness(model, agent);
+      const conversation = await harness.createConversation({
+        agent,
+        userId: new mongoose.Types.ObjectId(),
+      });
+      const first = await conversation.submit({content: "Set me up", requestId: "r1"});
+      await harness.waitForTask(first._id, {timeout: {seconds: 10}});
+      const {later, spy} = replaceCallBeforeClaim(conversation.id);
+      let second: Awaited<ReturnType<typeof conversation.submit>>;
+      try {
+        second = await conversation.submit({content: "Never mind", requestId: "r2"});
+      } finally {
+        spy.mockRestore();
+      }
+      await harness.waitForTask(second._id, {timeout: {seconds: 10}});
+      const settled = await MessageModel.find({conversationId: conversation.id, role: "tool"});
+      expect(settled.map((message) => message.toolName)).toEqual([later.toolName]);
+    });
   });
 
   it("runs a tool with execute in the same step and still ends the turn on the client tool", async () => {

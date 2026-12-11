@@ -47,6 +47,11 @@ const ASK_RESPONSE_BODY: OpenApiSchemaProperty = {
     content: {description: "The answer, when action is accept", type: "object"},
     reason: {description: "Why the ask was cancelled, when action is cancel", type: "string"},
     toolCallId: {description: "The pending ask's toolCallId", type: "string"},
+    turnTaskId: {
+      description:
+        "The turn that asked, as the stream's pendingAsk names it. An answer naming an earlier turn's ask is stale (409)",
+      type: "string",
+    },
   },
   type: "object",
 };

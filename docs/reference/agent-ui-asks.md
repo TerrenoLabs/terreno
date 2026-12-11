@@ -797,7 +797,7 @@ The `turn` body holds exactly one of three shapes, plus an optional `surface`
 | Body | Runs the same turn as `POST /gpt/prompt` with |
 | --- | --- |
 | `{prompt}` | `{historyId, prompt}`. A pending ask is first cancelled with `user_sent_message`. |
-| `{askResponse: {toolCallId, action, content?, reason?}}` | `{historyId, askResponse}` |
+| `{askResponse: {toolCallId, turnTaskId?, action, content?, reason?}}` | `{historyId, askResponse}` |
 | `{toolCallId, buttonId}` | `{historyId, askResponse}`, where the answer is the `response` stored on that button of the pending ask's simple card |
 
 `turn` uses the same system prompt, tools, stored rows, and `AIRequest` log as `/gpt/prompt`. In

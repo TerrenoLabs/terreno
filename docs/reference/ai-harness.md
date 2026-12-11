@@ -1234,7 +1234,7 @@ calls one, the step's other tool calls run, then the turn ends with
 (`pendingToolCall`, `kind: "client" | "approval"`; `askId`, when set, is the id clients answer it by, for an approval migrated from a legacy chat). The conversation goes back to `idle`; the
 pending call lives in Mongo, so any instance can take the answer, even after a restart.
 
-`conversation.answerClientTool({toolCallId, result, requestId, content?, attachments?, resultAttachments?, startWrites?})`
+`conversation.answerClientTool({toolCallId, result, requestId, turnTaskId?, content?, attachments?, resultAttachments?, startWrites?})`
 records `result` as the call's tool result and starts the next turn. `startWrites(session)` runs in the transaction that claims the call and starts the turn, for a host's own record of what the call stood for (`/gpt` settles the history's ask there): nothing the started turn writes exists yet, so a later call that reuses the provider's id is never settled by it (D51). `resultAttachments` are files
 kept beside the result (`HarnessToolResultPart.attachments`), not in it: only the answering
 turn's model-input loaders read them, and they are removed when that turn ends. A file too large
@@ -1246,7 +1246,10 @@ references (a one-day TTL removes pieces whose answer never committed). For an a
 other answer is the tool's result. `content` adds a user message after the result, in the same
 turn. A repeated `requestId` returns the turn it started. A call the conversation is not waiting
 on (never made, already answered, or answered by a request that won the race) throws a 409
-(`harness-client-tool-not-pending`). When the model makes several waiting calls in one step, only
+(`harness-client-tool-not-pending`). `turnTaskId` names the turn that made the call (`null` for a
+call no turn made); a call with the same id from another turn is not the one answered, and gets the
+409 too. The claim matches the call id and its turn, so a later turn's call that reuses the id is
+never consumed, nor settled by a new prompt, in place of the call that was read (D55). When the model makes several waiting calls in one step, only
 the first waits; the others get their tool's `supersededResult`.
 
 A new prompt settles the waiting call instead of answering it: whether it is submitted once the

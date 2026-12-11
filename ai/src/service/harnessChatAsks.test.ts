@@ -357,6 +357,41 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
     expect(model.doStream).toHaveBeenCalledTimes(2);
   });
 
+  it("names the turn that asked in the view's pending ask", async () => {
+    const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL), textStep("Done.")]});
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+    const paused = await post(agent, {prompt: "Set up my workspace"}, {"x-terreno-chat-view": "1"});
+    const turnTaskId = frameWith(paused, "started").streamId as string;
+    const views = paused.frames
+      .filter((frame) => "view" in frame.data)
+      .map((frame) => frame.data.view as {pendingAsk?: unknown});
+    expect(views.at(-1)?.pendingAsk).toEqual({toolCallId: "call_plan", turnTaskId});
+  });
+
+  it("rejects a delayed answer that names an earlier turn's ask when a later ask reuses the call id", async () => {
+    const model = createScriptedModel({
+      steps: [toolCallStep(PLAN_ASK_CALL), toolCallStep(PLAN_ASK_CALL), textStep("Done.")],
+    });
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+    const paused = await post(agent, {prompt: "Set up my workspace"});
+    const historyId = frameWith(paused, "started").historyId as string;
+    const firstTurn = frameWith(paused, "started").streamId as string;
+    const body = {
+      askResponse: {toolCallId: "call_plan", turnTaskId: firstTurn, ...TEAM_ANSWER},
+      historyId,
+    };
+    expect((await post(agent, body)).status).toBe(200);
+    // The same call id is pending again, asked by the next turn.
+    expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_plan");
+
+    const delayed = await post(agent, body);
+    expect(delayed.status).toBe(409);
+    expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_plan");
+    expect(model.doStream).toHaveBeenCalledTimes(2);
+  });
+
   describe("an answer whose turn fails", () => {
     /** A scripted model that throws on every call while `isDown` is set. */
     const flakyModel = (steps: ReturnType<typeof textStep>[]) => {

@@ -1079,8 +1079,13 @@ const resumePendingCall = async ({
 }): Promise<ResumedTurn | undefined> => {
   const pending = await loadPendingCall(conversation.document._id);
   if (answer) {
+    // An answer that names the turn that asked is for that ask only: a later turn's ask may
+    // reuse the call id.
+    const isAskNamed =
+      !answer.turnTaskId ||
+      (pending?.turnTaskId && String(pending.turnTaskId) === answer.turnTaskId);
     const ask =
-      pending && askIdOf(pending) === answer.toolCallId
+      pending && isAskNamed && askIdOf(pending) === answer.toolCallId
         ? askOfPendingCall({options, pending})
         : undefined;
     if (!pending || !ask) {
@@ -1203,7 +1208,12 @@ const answerPendingCall = async ({
   request: Parameters<HarnessConversationHandle["answerClientTool"]>[0];
 }): Promise<ResumedTurn["turn"]> => {
   try {
-    return await conversation.answerClientTool(request);
+    // Bound to the call that was read and checked: a later turn's call that reuses its id is
+    // never consumed in its place.
+    return await conversation.answerClientTool({
+      ...request,
+      turnTaskId: pending.turnTaskId ? String(pending.turnTaskId) : null,
+    });
   } catch (error: unknown) {
     if (
       request.content === undefined &&

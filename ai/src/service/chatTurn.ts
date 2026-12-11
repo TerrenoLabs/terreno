@@ -220,6 +220,8 @@ interface GeneratedImage {
 export interface AskAnswer {
   response: Record<string, unknown>;
   toolCallId: string;
+  /** The turn that asked, as the view named it; an answer to an earlier ask of the same call id is stale. */
+  turnTaskId?: string;
 }
 
 /**
@@ -448,11 +450,14 @@ export const parseAskAnswer = (value: unknown): AskAnswer => {
   if (!isRecord(value)) {
     throw new APIError({status: 400, title: "askResponse must be an object"});
   }
-  const {toolCallId, ...response} = value;
+  const {toolCallId, turnTaskId, ...response} = value;
   if (typeof toolCallId !== "string" || toolCallId.length === 0) {
     throw new APIError({status: 400, title: "askResponse.toolCallId is required"});
   }
-  return {response, toolCallId};
+  if (turnTaskId !== undefined && (typeof turnTaskId !== "string" || turnTaskId.length === 0)) {
+    throw new APIError({status: 400, title: "askResponse.turnTaskId must be a non-empty string"});
+  }
+  return {response, toolCallId, ...(turnTaskId ? {turnTaskId} : {})};
 };
 
 /** Checks which kind of turn the body asks for. Throws a 400 when it is neither or both. */

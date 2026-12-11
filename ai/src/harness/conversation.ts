@@ -153,6 +153,19 @@ const settingsSet = (
  * (queued submissions run first); a queued start on its entry being first in line, which
  * it removes. Throws `LostClaimSignal` when another writer changed the conversation first.
  */
+/**
+ * The filter that matches the conversation while it waits on `pending` itself: the same call id
+ * from the same turn. A provider can reuse a call id in a later turn, so the id alone could match
+ * a newer call than the one that was read.
+ */
+const pendingCallFilter = (pending: HarnessPendingToolCall | undefined): Record<string, unknown> =>
+  pending
+    ? {
+        "pendingToolCall.toolCallId": pending.toolCallId,
+        "pendingToolCall.turnTaskId": pending.turnTaskId ?? {$exists: false},
+      }
+    : {"pendingToolCall.toolCallId": {$exists: false}};
+
 const startTurnRecords = async ({
   attachments = [],
   content,
@@ -205,7 +218,7 @@ const startTurnRecords = async ({
           ...(isQueued ? {"queued.0.requestId": requestId} : {"queued.0": {$exists: false}}),
           // Fenced on the call read above: a call the previous turn committed after that read
           // loses this claim, and the retry reads and settles it.
-          "pendingToolCall.toolCallId": settled ? settled.toolCallId : {$exists: false},
+          ...pendingCallFilter(settled),
         },
         {
           $inc: {seq: settled ? 2 : 1},
@@ -370,7 +383,7 @@ const startAnswerRecords = async ({
         {
           _id: conversationId,
           closed: {$ne: true},
-          "pendingToolCall.toolCallId": pending.toolCallId,
+          ...pendingCallFilter(pending),
           status: HARNESS_CONVERSATION_STATUSES.idle,
         },
         {
@@ -776,6 +789,7 @@ export class HarnessConversationHandle {
       startWrites,
       toolCallId,
       trace,
+      turnTaskId,
     } = options;
     if (typeof toolCallId !== "string" || !toolCallId || !requestId?.trim()) {
       throw harnessError({
@@ -799,7 +813,10 @@ export class HarnessConversationHandle {
         detail: `Conversation ${this.id} is not waiting on tool call ${toolCallId}`,
         kind: "clientToolNotPending",
       });
-    if (!pending || pending.toolCallId !== toolCallId) {
+    // An answer that names the turn that made the call is for that call only.
+    const isOtherTurn =
+      turnTaskId !== undefined && String(pending?.turnTaskId ?? "") !== (turnTaskId ?? "");
+    if (!pending || pending.toolCallId !== toolCallId || isOtherTurn) {
       throw notPending();
     }
     try {

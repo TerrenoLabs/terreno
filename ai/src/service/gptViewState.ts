@@ -8,6 +8,15 @@ import {resolveStoredAttachmentUrls} from "./chatTurn";
 /** The request header that opts a chat stream into `{view}` frames. */
 export const CHAT_VIEW_HEADER = "x-terreno-chat-view";
 
+/**
+ * The ask a chat waits on. `turnTaskId` names the turn that asked, so an answer can name the ask
+ * itself: a provider may hand out the same call id to a later turn's ask.
+ */
+export interface GptViewPendingAsk {
+  toolCallId: string;
+  turnTaskId?: string;
+}
+
 export interface GptChatViewToolCall {
   args?: unknown;
   result?: unknown;
@@ -31,7 +40,7 @@ export interface GptChatViewStreaming {
 export interface GptChatViewState {
   historyId: string;
   messages: GptHistoryPrompt[];
-  pendingAsk?: {toolCallId: string};
+  pendingAsk?: GptViewPendingAsk;
   queued: number;
   status: "idle" | "busy";
   streaming?: GptChatViewStreaming;
@@ -46,7 +55,7 @@ export type GptChatViewEvent =
   | {messages: GptHistoryPrompt[]; type: "turnEnd"}
   | {messages: GptHistoryPrompt[]; type: "messages"}
   | {queued: number; type: "queued"}
-  | {pendingAsk: {toolCallId: string} | undefined; type: "pendingAsk"}
+  | {pendingAsk: GptViewPendingAsk | undefined; type: "pendingAsk"}
   | {type: "busy"};
 
 export const createGptChatView = (historyId: string): GptChatViewState => ({
@@ -186,20 +195,34 @@ export const viewEventOfFrame = (frame: Record<string, unknown>): GptChatViewEve
  * signed.
  */
 const loadViewMessages = async ({
+  conversationId,
   fileStorageService,
   historyId,
 }: {
+  conversationId: mongoose.Types.ObjectId;
   fileStorageService?: GptRouteOptions["fileStorageService"];
   historyId: mongoose.Types.ObjectId;
-}): Promise<{messages: GptHistoryPrompt[]; pendingAsk?: {toolCallId: string}}> => {
+}): Promise<{messages: GptHistoryPrompt[]; pendingAsk?: GptViewPendingAsk}> => {
   const history = await GptHistory.findById(historyId)
     .select({"pendingAsk.toolCallId": 1, prompts: 1, userId: 1})
     .lean();
   const prompts = (history?.prompts ?? []) as GptHistoryPrompt[];
   const toolCallId = history?.pendingAsk?.toolCallId;
+  const pending = toolCallId
+    ? (
+        await registerHarnessConversation()
+          .findById(conversationId)
+          .select({pendingToolCall: 1})
+          .lean()
+      )?.pendingToolCall
+    : undefined;
+  const turnTaskId =
+    pending && (pending.askId ?? pending.toolCallId) === toolCallId && pending.turnTaskId
+      ? String(pending.turnTaskId)
+      : undefined;
   return {
     messages: await resolveStoredAttachmentUrls(prompts, history?.userId, fileStorageService),
-    ...(toolCallId ? {pendingAsk: {toolCallId}} : {}),
+    ...(toolCallId ? {pendingAsk: {toolCallId, ...(turnTaskId ? {turnTaskId} : {})}} : {}),
   };
 };
 
@@ -250,7 +273,7 @@ export const createViewTracker = ({
   let view = createGptChatView(String(historyId));
   const refresh = async (): Promise<void> => {
     const [{messages, pendingAsk}, queued] = await Promise.all([
-      loadViewMessages({fileStorageService, historyId}),
+      loadViewMessages({conversationId, fileStorageService, historyId}),
       loadQueuedCount(conversationId),
     ]);
     view = reduceGptChatView(view, {messages, type: "messages"});

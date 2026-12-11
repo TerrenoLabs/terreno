@@ -1412,6 +1412,12 @@ export interface HarnessAnswerClientToolOptions {
    */
   startWrites?: (session: mongoose.ClientSession) => Promise<void>;
   toolCallId: string;
+  /**
+   * The turn that made the call. A provider can reuse a call id in a later turn, so an answer
+   * that names its turn is refused (409) when the call waiting now is another turn's. `null`
+   * names a call no turn made (one migrated from a legacy chat).
+   */
+  turnTaskId?: string | null;
 }
 
 export interface HarnessSendOptions extends HarnessSubmitOptions {

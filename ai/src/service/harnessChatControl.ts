@@ -1,6 +1,7 @@
 import {APIError, isAPIError} from "@terreno/api";
 import {DateTime, Duration} from "luxon";
 import mongoose from "mongoose";
+import {AGENT_TURN_TASK_NAME} from "../harness/agentTaskNames";
 import {type BoundedAbortOutcome, boundedAbort} from "../harness/boundedAbort";
 import {HARNESS_ERRORS} from "../harness/errors";
 import {liveTextOfTurn} from "../harness/events";
@@ -129,9 +130,10 @@ const isTurnCompleted = async ({
     .session(session)) !== null;
 
 /**
- * Whether another turn wrote to the conversation after the stopped turn's last message: the
- * next turn's user message carries its own task id, so a turn that started after a forced stop
- * freed the conversation counts once it is committed.
+ * Whether another agent turn wrote to the conversation after the stopped turn's last message:
+ * the next turn's user message carries its own task id, so a turn that started after a forced
+ * stop freed the conversation counts once it is committed. A message of no turn (a compaction or
+ * reset boundary written during the stopped turn) does not.
  */
 const isOvertakenByLaterTurn = async ({
   conversationId,
@@ -147,10 +149,20 @@ const isOvertakenByLaterTurn = async ({
   if (lastSeq === undefined) {
     return false;
   }
-  const later = await registerHarnessMessage()
-    .exists({conversationId, seq: {$gt: lastSeq}, turnTaskId: {$ne: turnTaskId}})
+  const writers = (await registerHarnessMessage()
+    .distinct("turnTaskId", {
+      conversationId,
+      seq: {$gt: lastSeq},
+      turnTaskId: {$exists: true, $ne: turnTaskId},
+    })
+    .session(session)) as mongoose.Types.ObjectId[];
+  if (writers.length === 0) {
+    return false;
+  }
+  const laterTurn = await registerHarnessTask()
+    .exists({_id: {$in: writers}, name: AGENT_TURN_TASK_NAME})
     .session(session);
-  return later !== null;
+  return laterTurn !== null;
 };
 
 /** The request id of the assistant message that holds a stopped turn's partial reply. */

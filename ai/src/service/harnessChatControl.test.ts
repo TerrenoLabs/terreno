@@ -16,6 +16,7 @@ import {DateTime, Duration} from "luxon";
 import mongoose from "mongoose";
 import supertest from "supertest";
 
+import {AGENT_TURN_TASK_NAME} from "../harness/agentTaskNames";
 import {HARNESS_ERRORS} from "../harness/errors";
 import {
   defineAgent,
@@ -1962,7 +1963,7 @@ describe("harnessChatControl helpers", () => {
     });
     await TaskModel.collection.insertOne({
       _id: new mongoose.Types.ObjectId(turnTaskId),
-      name: "agent.turn",
+      name: AGENT_TURN_TASK_NAME,
       status: "running",
     });
     const history = await GptHistory.create({
@@ -2016,6 +2017,11 @@ describe("harnessChatControl helpers", () => {
       {returnDocument: "after"}
     );
     const turnB = String(new mongoose.Types.ObjectId());
+    await TaskModel.collection.insertOne({
+      _id: new mongoose.Types.ObjectId(turnB),
+      name: AGENT_TURN_TASK_NAME,
+      status: "completed",
+    });
     const seq = next?.seq as number;
     await MessageModel.create([
       {
@@ -2062,6 +2068,26 @@ describe("harnessChatControl helpers", () => {
       .lean();
     expect(messages.map(({seq}) => seq)).toEqual([1, 2, 3, 4]);
     expect(messages.some(({requestId}) => requestId?.startsWith("interrupted:"))).toBe(false);
+  });
+
+  it("still records a stopped turn's reply after a compaction boundary written during that turn", async () => {
+    const fixture = await stoppedTurnFixture({toolCall: true});
+    // An overflow compaction inside the turn writes a boundary with no turn of its own.
+    await ConversationModel.updateOne({_id: fixture.conversationId}, {$inc: {seq: 1}});
+    await MessageModel.create({
+      conversationId: fixture.conversationId,
+      parts: [{coversToSeq: 1, kind: "compaction", text: "summary", type: "boundary"}],
+      role: "system",
+      seq: 3,
+    });
+
+    await finalizeInterruptedTurn(fixture);
+
+    const rows = await storedRows(String(fixture.historyId));
+    expect(rows.map(({type}) => type)).toEqual(["user", "assistant", "tool-result"]);
+    expect(await assistantRows(String(fixture.historyId))).toEqual([
+      {status: "interrupted", text: PARTIAL},
+    ]);
   });
 
   it("grows a stopped turn's recorded reply in place when it writes late, after a later turn", async () => {

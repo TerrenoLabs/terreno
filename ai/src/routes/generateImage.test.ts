@@ -518,7 +518,7 @@ describe("generate_image tool", () => {
         );
         // A provider error can echo a storage key or the prompt, so only its kind is logged.
         const logged = error.mock.calls.find((call) => String(call[0]).includes("generate_image"));
-        expect(logged?.[1]).toEqual({error: "Error"});
+        expect(logged?.[1]).toEqual({errorName: "Error", errorRef: expect.any(String)});
       } finally {
         error.mockRestore();
       }

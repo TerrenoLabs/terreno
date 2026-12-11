@@ -1,6 +1,7 @@
 import {Duration} from "luxon";
 import mongoose from "mongoose";
 
+import {isKeptInPieces, loadAttachmentPieces} from "../harness/attachmentPieces";
 import {HarnessEventHub} from "../harness/eventHub";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import type {GptRouteOptions} from "../types";
@@ -162,7 +163,24 @@ export const framesOfEvent = ({
 };
 
 /**
- * Frames ready to send: a stored image's or file's `url` replaced by a signed URL for its
+ * A file frame whose bytes were kept in pieces, with its `url` the `data:` URL the legacy engine
+ * streams. Pieces that expired send an empty `url`: the frame stays, so every replay of the event
+ * keeps the same frame indices. Other frames pass through unchanged.
+ */
+const inlineKeptFile = async (frame: ChatTurnEvent): Promise<ChatTurnEvent> => {
+  if (!("file" in frame) || !isKeptInPieces(frame.file.url)) {
+    return frame;
+  }
+  const bytes = await loadAttachmentPieces({type: "file", url: frame.file.url});
+  const url = bytes
+    ? `data:${frame.file.mimeType};base64,${Buffer.from(bytes).toString("base64")}`
+    : "";
+  return {file: {...frame.file, url}};
+};
+
+/**
+ * Frames ready to send: a file kept in pieces inlined as its `data:` URL, and a stored image's or
+ * file's `url` replaced by a signed URL for its
  * `gcsKey`, which is never persisted. Only a key the chat's owner uploaded (a `FileAttachment`
  * of `ownerId`) is signed, so a tool result that names another user's object never gets a URL
  * for it; any other key, and every key without storage that signs, sends the stored URL. Other
@@ -177,6 +195,7 @@ export const signFrames = async ({
   frames: ChatTurnEvent[];
   ownerId: mongoose.Types.ObjectId | undefined;
 }): Promise<ChatTurnEvent[]> => {
+  frames = await Promise.all(frames.map(inlineKeptFile));
   const keys = frames.flatMap((frame) => {
     if ("file" in frame && frame.file.gcsKey !== undefined) {
       return [frame.file.gcsKey];

@@ -51,6 +51,10 @@ export const keepAttachmentInPieces = async ({
   };
 };
 
+/** Whether `url` names a file `keepAttachmentInPieces` kept, rather than holding or linking it. */
+export const isKeptInPieces = (url: string | undefined): boolean =>
+  url?.startsWith(PIECES_URL_PREFIX) === true;
+
 /** The pieces key a kept part names, if it names one. */
 const fileKeyOf = (part: Pick<HarnessFilePart, "url"> | undefined): string | undefined =>
   part?.url?.startsWith(PIECES_URL_PREFIX) ? part.url.slice(PIECES_URL_PREFIX.length) : undefined;

@@ -383,6 +383,43 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       expect(harnessSeen).toEqual(legacySeen);
     });
 
+    it("streams a file over Mongo's document limit without file storage, as the legacy engine does", async () => {
+      // About 17 MB as base64: past the 16 MiB a single document (the tool's result) can hold.
+      const largeBase64 = Buffer.alloc(13 * 1024 * 1024, "patient-export;").toString("base64");
+      const largeExport = (): ReturnType<typeof tool> =>
+        tool({
+          description: "Export the report as a CSV file",
+          execute: async () => ({
+            fileData: `data:text/csv;base64,${largeBase64}`,
+            filename: "export.csv",
+            mimeType: "text/csv",
+          }),
+          inputSchema: z.object({}),
+        } as never);
+      const legacyModel = createScriptedModel({steps: steps()});
+      const legacyAgent = await authAsUser(
+        buildLegacyApp({model: legacyModel, tools: {exportReport: largeExport()}}),
+        "notAdmin"
+      );
+      const harnessModel = createScriptedModel({steps: steps()});
+      const {harness} = await openProcess({model: harnessModel});
+      const harnessAgent = await authAsUser(
+        buildHarnessApp({harness, model: harnessModel, tools: {exportReport: largeExport()}}),
+        "notAdmin"
+      );
+
+      const fromLegacy = await post(legacyAgent, {prompt: "Export"});
+      const fromHarness = await post(harnessAgent, {prompt: "Export"});
+
+      expect(kindsOf(fromHarness)).toEqual(kindsOf(fromLegacy));
+      const legacyFile = frameWith(fromLegacy, "file") as {file?: {url?: string}};
+      expect(legacyFile.file?.url?.length).toBeGreaterThan(16 * 1024 * 1024);
+      expect(frameWith(fromHarness, "file")).toEqual(legacyFile);
+      expect(frameWith(fromHarness, "toolResult")).toEqual(frameWith(fromLegacy, "toolResult"));
+      const history = await GptHistory.findById(historyIdOf(fromHarness)).lean();
+      expect(JSON.stringify(history)).not.toContain(largeBase64.slice(0, 64));
+    });
+
     it("hands a host tool the model messages that led to its call, as the legacy engine does", async () => {
       const seen: {harness: unknown[]; legacy: unknown[]} = {harness: [], legacy: []};
       const echoTool = (into: unknown[]): ReturnType<typeof tool> =>

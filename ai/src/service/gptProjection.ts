@@ -1,6 +1,7 @@
 import {ASK_CANCEL_REASONS, ASK_KINDS} from "@terreno/blocks";
 import type mongoose from "mongoose";
 
+import {isKeptInPieces} from "../harness/attachmentPieces";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {pairToolParts, toolPartRefsOf} from "../harness/toolModelOutput";
@@ -146,9 +147,10 @@ const rowsFor = ({messages, model, traceIds, uiBlocks}: ProjectOptions): GptHist
             media.push({...image, type: "image"});
           }
           // A returned file stays downloadable from the transcript when it is a stored key or a
-          // link; a file kept as a data URL holds its bytes, which the history never stores.
+          // link; a file kept as a data URL or in pieces holds its bytes, which the history never
+          // stores (the legacy engine only streams such a file).
           const file = storedFileOf(part.output);
-          if (file && !file.url.startsWith("data:")) {
+          if (file && !file.url.startsWith("data:") && !isKeptInPieces(file.url)) {
             media.push({...file, type: "file"});
           }
         }

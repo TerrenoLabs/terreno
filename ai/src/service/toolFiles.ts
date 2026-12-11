@@ -1,5 +1,6 @@
 import type mongoose from "mongoose";
 
+import {keepAttachmentInPieces} from "../harness/attachmentPieces";
 import type {GptRouteOptions} from "../types";
 import {decodeDataUrl} from "./askFiles";
 import {uploadToStorage} from "./safeLog";
@@ -60,8 +61,10 @@ export const withoutStoredFile = (result: unknown): unknown => {
 
 /**
  * Moves a tool result's `fileData` beside the result. A `data:` file is uploaded when storage can
- * and the chat has an owner; otherwise the file is kept as returned. Any other result is returned
- * unchanged.
+ * and the chat has an owner; otherwise its bytes are kept in bounded pieces
+ * (`keepAttachmentInPieces`) and the result names them, so a file of any size commits with the
+ * tool's result, and `signFrames` streams it as the `data:` URL the legacy engine sends. A link is
+ * kept as returned. Any other result is returned unchanged.
  */
 export const storeToolFileData = async ({
   fileStorageService,
@@ -95,6 +98,10 @@ export const storeToolFileData = async ({
       ...visible,
       [STORED_FILE_KEY]: {filename, gcsKey: uploaded.gcsKey, mimeType, url: uploaded.url},
     };
+  }
+  if (bytes) {
+    const kept = await keepAttachmentInPieces({bytes, filename, mediaType: mimeType});
+    return {...visible, [STORED_FILE_KEY]: {filename, mimeType, url: kept.url}};
   }
   return {...visible, [STORED_FILE_KEY]: {filename, mimeType, url: fileData}};
 };

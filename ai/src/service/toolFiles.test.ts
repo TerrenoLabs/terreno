@@ -133,6 +133,22 @@ describe("tool files", () => {
     });
   });
 
+  it("keeps a data URL file's bytes in pieces without storage and streams it as that data URL", async () => {
+    const recorded = await storeToolFileData({
+      fileStorageService: undefined,
+      result: {fileData: CSV_DATA_URL, filename: "report.csv", mimeType: "text/csv"},
+      userId: new mongoose.Types.ObjectId(),
+    });
+
+    expect(JSON.stringify(recorded)).not.toContain(Buffer.from(CSV).toString("base64"));
+    const [file] = await signFrames({
+      fileStorageService: undefined,
+      frames: toolFinished(recorded),
+      ownerId: undefined,
+    });
+    expect(file).toEqual({file: {filename: "report.csv", mimeType: "text/csv", url: CSV_DATA_URL}});
+  });
+
   it("sends the file before the result, with a signed URL and no storage key", async () => {
     const storage = fakeStorage();
     const ownerId = new mongoose.Types.ObjectId();

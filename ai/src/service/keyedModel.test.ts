@@ -60,6 +60,41 @@ describe("redactCredential", () => {
     expect(cleaned.frozen.text).not.toContain(KEY);
   });
 
+  it("redacts a frozen error every time it is reached, as a RetryError repeats its last error", () => {
+    const inner = Object.freeze(new Error(`bad key ${KEY}`));
+    const outer = {errors: [inner], lastError: inner};
+
+    const cleaned = redactCredential(outer, KEY);
+
+    expect(cleaned.errors[0]?.message).not.toContain(KEY);
+    expect(cleaned.lastError.message).not.toContain(KEY);
+    expect(cleaned.lastError).toBe(cleaned.errors[0] as Error);
+  });
+
+  it("redacts a frozen error whose cause reaches back to it", () => {
+    const holder: {error?: Error} = {};
+    const error = new Error(`bad key ${KEY}`, {cause: holder});
+    holder.error = error;
+    Object.freeze(error);
+
+    const cleaned = redactCredential(error, KEY);
+
+    expect(cleaned.message).not.toContain(KEY);
+    const back = (cleaned.cause as {error: Error}).error;
+    expect(back).toBe(cleaned);
+    expect(back.message).not.toContain(KEY);
+  });
+
+  it("redacts a frozen object reached through two fields of a writable one", () => {
+    const shared = Object.freeze({text: KEY});
+    const value = {first: shared, second: {nested: shared}};
+
+    const cleaned = redactCredential(value, KEY);
+
+    expect(cleaned.first.text).not.toContain(KEY);
+    expect(cleaned.second.nested.text).not.toContain(KEY);
+  });
+
   it("returns a clean copy of an immutable error", () => {
     const frozen = Object.freeze(new Error(`bad key ${KEY}`, {cause: `inner ${KEY}`}));
     const cleaned = redactCredential(frozen, KEY);

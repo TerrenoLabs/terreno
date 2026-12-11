@@ -496,7 +496,15 @@ describe("Agent turns", () => {
         {timeout: {seconds: 10}}
       );
       expect(done.status).toBe("failed");
-      expect(done.outcome?.error).toBe("[sensitive] The model call failed");
+      expect(done.outcome?.error).toBe(
+        "[sensitive] The model's answer did not match the requested structure"
+      );
+      // The span records a failure under the logged ref, with none of the answer.
+      const llm = await SpanModel.findExactlyOne({kind: "LLM", traceId: done.traceId});
+      expect(llm.status).toBe("error");
+      expect(llm.error).toBe(done.outcome?.error);
+      expect(typeof (llm.output as {errorRef?: unknown}).errorRef).toBe("string");
+      expect(JSON.stringify(llm.toObject())).not.toContain(MARKER);
     }
   });
 

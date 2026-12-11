@@ -1,4 +1,5 @@
-import {beforeEach, describe, expect, it} from "bun:test";
+import {beforeEach, describe, expect, it, spyOn} from "bun:test";
+import {logger} from "@terreno/api";
 import mongoose from "mongoose";
 
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
@@ -251,6 +252,47 @@ describe("signFrames", () => {
       },
       {text: "unchanged"},
     ]);
+  });
+
+  it("sends the stored URL, and logs only a ref, when storage fails to sign", async () => {
+    const marker = "bucket-PHI-4471/patient-scan.png";
+    await FileAttachment.create({
+      filename: "mine.png",
+      gcsKey: "uploads/mine.png",
+      mimeType: "image/png",
+      size: 1,
+      url: "gs://mine.png",
+      userId: ownerId,
+    } as never);
+    const logged: unknown[][] = [];
+    const spies = (["error", "warn", "info", "debug"] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+        logged.push(args);
+      }) as never)
+    );
+    try {
+      const frames = await signFrames({
+        fileStorageService: {
+          getSignedUrl: async (): Promise<string> => {
+            throw new Error(`storage denied for ${marker}`);
+          },
+        } as unknown as GptRouteOptions["fileStorageService"],
+        frames: [
+          {image: {gcsKey: "uploads/mine.png", mimeType: "image/png", url: "gs://mine.png"}},
+        ],
+        ownerId,
+      });
+
+      expect(frames).toEqual([{image: {mimeType: "image/png", url: "gs://mine.png"}}]);
+      expect(JSON.stringify(logged)).not.toContain(marker);
+      expect(
+        logged.some(([, meta]) => typeof (meta as {errorRef?: string})?.errorRef === "string")
+      ).toBe(true);
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
   });
 
   it("sends the stored URL without storage that signs, and passes frames without keys through", async () => {

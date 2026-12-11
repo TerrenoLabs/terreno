@@ -18,6 +18,10 @@ import {retryDelayMs} from "./retryBackoff";
  */
 const SENSITIVE_ERROR_PLACEHOLDER = "[sensitive] The model call failed";
 
+/** What a sensitive turn stores when the model answered but not with the requested structure. */
+export const SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER =
+  "[sensitive] The model's answer did not match the requested structure";
+
 /** One try of one model, as recorded on the LLM span. */
 export interface ModelCallAttempt {
   attempt: number;
@@ -251,7 +255,7 @@ export const withoutAttemptErrors = (attempts: ModelCallAttempt[]): ModelCallAtt
 export interface RedactedModelFailure {
   /** Attempts without their provider text. */
   attempts: ModelCallAttempt[];
-  /** Always `SENSITIVE_ERROR_PLACEHOLDER`. */
+  /** The fixed placeholder: `SENSITIVE_ERROR_PLACEHOLDER` unless the caller names another. */
   error: string;
   /** Opaque id that ties the stored failure to its log line. */
   errorRef: string;
@@ -268,6 +272,7 @@ export const redactModelFailure = ({
   cause,
   context = {},
   label,
+  placeholder,
 }: {
   attempts?: ModelCallAttempt[];
   cause: unknown;
@@ -275,6 +280,8 @@ export const redactModelFailure = ({
   context?: Record<string, string | undefined>;
   /** What failed, for the log line: "turn", "compaction", "block repair", ... */
   label: string;
+  /** The fixed text stored in place of the failure; the model-call placeholder by default. */
+  placeholder?: string;
 }): RedactedModelFailure => {
   const errorRef = randomUUID();
   const inner = cause instanceof HarnessModelCallError ? cause.cause : cause;
@@ -288,5 +295,9 @@ export const redactModelFailure = ({
     statusCode: last?.statusCode,
     ...context,
   });
-  return {attempts: withoutAttemptErrors(attempts), error: SENSITIVE_ERROR_PLACEHOLDER, errorRef};
+  return {
+    attempts: withoutAttemptErrors(attempts),
+    error: placeholder ?? SENSITIVE_ERROR_PLACEHOLDER,
+    errorRef,
+  };
 };

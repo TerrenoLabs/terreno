@@ -115,6 +115,7 @@ import {
   isContextOverflowError,
   redactModelFailure,
   redactSecret,
+  SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER,
   withoutAttemptErrors,
 } from "./modelCall";
 import {queueResetContinue, writeResetBoundary} from "./reset";
@@ -1462,7 +1463,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
    * What a turn stores for an answer that failed its structured output (the SDK's schema check, a
    * JSON parse, or the agent's own schema): these diagnostics quote the model's answer, so a
    * sensitive conversation (D35) gets the fixed placeholder, logged under an opaque ref, as a
-   * failed model call does; any other gets the diagnostic with the turn's key redacted.
+   * failed model call does; any other gets the diagnostic with the turn's key redacted. The turn's
+   * LLM span then records the failure (`status: "error"`) under the same ref, and on a sensitive
+   * conversation without the answer's text or calls.
    */
   const structuredOutputFailure = async ({
     conversationId,
@@ -1472,15 +1475,20 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     conversationId: string;
     diagnostic: string;
     turnTaskId: string;
-  }): Promise<string> => {
+  }): Promise<{error: string; errorRef?: string; isSensitive: boolean}> => {
     if (await isSensitiveModelCall({conversationId, models, taskId: turnTaskId})) {
-      return redactModelFailure({
+      const {error, errorRef} = redactModelFailure({
         cause: undefined,
         context: {turnTaskId},
         label: "structured output",
-      }).error;
+        placeholder: SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER,
+      });
+      return {error, errorRef, isSensitive: true};
     }
-    return redactTurnKey({conversationId, turnTaskId, value: diagnostic});
+    return {
+      error: await redactTurnKey({conversationId, turnTaskId, value: diagnostic}),
+      isSensitive: false,
+    };
   };
 
   /** A phase whose thrown error leaves with the turn's key redacted. */
@@ -2106,87 +2114,91 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       ...toolCalls.map((toolCall): HarnessToolCallPart => ({...toolCall, type: "tool-call"})),
     ];
 
-    const writes: HarnessCommitWrites = async (writeContext) => {
-      const {session, task: turn, traceStartedAt} = writeContext;
-      await steering.write(writeContext);
-      await prompt.write(writeContext);
-      const seq = await allocateSeqs({conversationId, count: 1, models, session});
-      await insertMessages({
-        messages: [
-          {
-            conversationId: conversation._id,
-            parts,
-            role: HARNESS_MESSAGE_ROLES.assistant,
-            seq,
-            turnTaskId: turn._id,
-          },
-        ],
-        models,
-        session,
-      });
-      const endedAt = DateTime.now();
-      const {inputTokens, outputTokens} = result.usage;
-      await models.span.create(
-        [
-          {
-            durationMs: endedAt.diff(startedAt).toMillis(),
-            endedAt: endedAt.toJSDate(),
-            input: spanInput,
-            kind: "LLM",
-            name: `${call.model.provider}/${call.model.modelId}`,
-            output: {
-              attempts: isSensitiveTurn ? withoutAttemptErrors(call.attempts) : call.attempts,
-              finishReason: result.finishReason,
-              text,
-              toolCalls,
+    /** The turn's writes; `failure` makes its LLM span record a failed structured output. */
+    const writesWith =
+      (failure?: {error: string; errorRef?: string; isSensitive: boolean}): HarnessCommitWrites =>
+      async (writeContext) => {
+        const {session, task: turn, traceStartedAt} = writeContext;
+        await steering.write(writeContext);
+        await prompt.write(writeContext);
+        const seq = await allocateSeqs({conversationId, count: 1, models, session});
+        await insertMessages({
+          messages: [
+            {
+              conversationId: conversation._id,
+              parts,
+              role: HARNESS_MESSAGE_ROLES.assistant,
+              seq,
+              turnTaskId: turn._id,
             },
-            parentSpanId: turn.rootSpanId,
-            startedAt: startedAt.toJSDate(),
-            startOffsetMs: startedAt.diff(traceStartedAt).toMillis(),
-            status: "ok",
-            traceId: turn.traceId,
-            usage: {
-              costUsd: costUsd({
+          ],
+          models,
+          session,
+        });
+        const endedAt = DateTime.now();
+        const {inputTokens, outputTokens} = result.usage;
+        await models.span.create(
+          [
+            {
+              durationMs: endedAt.diff(startedAt).toMillis(),
+              endedAt: endedAt.toJSDate(),
+              input: spanInput,
+              kind: "LLM",
+              name: `${call.model.provider}/${call.model.modelId}`,
+              ...(failure ? {error: failure.error} : {}),
+              output: {
+                attempts:
+                  isSensitiveTurn || failure?.isSensitive
+                    ? withoutAttemptErrors(call.attempts)
+                    : call.attempts,
+                finishReason: result.finishReason,
+                ...(failure?.errorRef ? {errorRef: failure.errorRef} : {}),
+                ...(failure?.isSensitive ? {} : {text, toolCalls}),
+              },
+              parentSpanId: turn.rootSpanId,
+              startedAt: startedAt.toJSDate(),
+              startOffsetMs: startedAt.diff(traceStartedAt).toMillis(),
+              status: failure ? "error" : "ok",
+              traceId: turn.traceId,
+              usage: {
+                costUsd: costUsd({
+                  inputTokens,
+                  modelId: call.model.modelId,
+                  outputTokens,
+                  priceMap: context.priceMap(),
+                }),
                 inputTokens,
-                modelId: call.model.modelId,
+                model: call.model.modelId,
                 outputTokens,
-                priceMap: context.priceMap(),
-              }),
-              inputTokens,
-              model: call.model.modelId,
-              outputTokens,
+              },
             },
-          },
-        ],
-        {session}
-      );
-    };
+          ],
+          {session}
+        );
+      };
+    const writes = writesWith();
 
     if (toolCalls.length > 0) {
       await commit({phase: "tools", state: {step, text, toolCalls}}, writes);
       return;
     }
-    const finalWrites: HarnessCommitWrites = async (writeContext) => {
-      await writes(writeContext);
-      await releaseConversationIn(writeContext);
-    };
+    const finalWritesWith =
+      (failure?: Parameters<typeof writesWith>[0]): HarnessCommitWrites =>
+      async (writeContext) => {
+        await writesWith(failure)(writeContext);
+        await releaseConversationIn(writeContext);
+      };
+    const finalWrites = finalWritesWith();
     const structured = outputSchema
       ? {error: result.invalidOutput, output: result.output}
       : parseStructuredOutput(agent, text);
     if (structured.error) {
-      await commit(
-        {
-          terminal: {
-            error: await structuredOutputFailure({
-              conversationId,
-              diagnostic: structured.error,
-              turnTaskId: rt.taskId,
-            }),
-            status: "failed",
-          },
-        },
-        finalWrites
-      );
+      const failure = await structuredOutputFailure({
+        conversationId,
+        diagnostic: structured.error,
+        turnTaskId: rt.taskId,
+      });
+      await commit({terminal: {error: failure.error, status: "failed"}}, finalWritesWith(failure));
       return;
     }
     if (hasFinalizers()) {

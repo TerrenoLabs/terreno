@@ -37,6 +37,7 @@ import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessMessage} from "./models/harnessMessage";
 import {registerHarnessOwner} from "./models/harnessOwner";
 import {registerHarnessTask} from "./models/harnessTask";
+import {subagentResult} from "./subagent";
 
 // Each test runs whole parent + subagent turns on a real replica set. A timed-out test
 // makes Bun kill mongod, so leave room for a loaded machine.
@@ -676,9 +677,50 @@ describe("rt.runAgent (subagents)", () => {
       const done = await harness.waitForTask(created._id, {timeout: {seconds: 10}});
 
       expect(done.status).toBe("failed");
-      expect(done.outcome?.error).toContain("[sensitive] The model call failed");
+      expect(done.outcome?.error).toContain(
+        "[sensitive] The model's answer did not match the requested structure"
+      );
       expect(done.outcome?.error).not.toContain(MARKER);
+      if (definition === notJson) {
+        // The child's SDK schema failure is recorded as a failed model span, under the logged
+        // ref, with none of the answer.
+        const llmSpans = await SpanModel.find({kind: "LLM", traceId: done.traceId});
+        expect(llmSpans.map(({status}) => status)).toEqual(["error"]);
+        expect(typeof (llmSpans[0]?.output as {errorRef?: unknown} | undefined)?.errorRef).toBe(
+          "string"
+        );
+        expect(JSON.stringify(llmSpans.map((span) => span.toObject()))).not.toContain(MARKER);
+      }
     }
+  });
+
+  it("names the logged ref, never the answer, when a sensitive subagent's result fails its schema", () => {
+    const MARKER = "PHI-SUBAGENT-3390";
+    const agent = summarizerWith();
+    let thrown: unknown;
+    try {
+      subagentResult({
+        agent,
+        conversationId: "c1",
+        isSensitive: true,
+        outcome: {
+          id: "t1",
+          result: {finishReason: "stop", output: {risk: MARKER, summary: "ok"}, steps: 1, text: ""},
+          status: "completed",
+        } as never,
+        schema: SummarySchema,
+      });
+    } catch (error: unknown) {
+      thrown = error;
+    }
+    const failure = thrown as HarnessSubagentError;
+    expect(failure).toBeInstanceOf(HarnessSubagentError);
+    expect(failure.message).toContain(
+      "[sensitive] The model's answer did not match the requested structure"
+    );
+    expect(failure.message).not.toContain(MARKER);
+    expect(failure.errorRef).toMatch(/^[0-9a-f-]{36}$/);
+    expect(failure.message).toContain(`(ref ${failure.errorRef})`);
   });
 
   it("gives two runAgent calls in one phase distinct child conversations", async () => {

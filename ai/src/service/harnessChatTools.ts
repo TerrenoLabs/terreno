@@ -37,6 +37,7 @@ import {
   withStoredImage,
 } from "./generateImageTool";
 import {redactCredential} from "./keyedModel";
+import {logFailureRef} from "./safeLog";
 import {resolveTurnSkills} from "./skills";
 import {storeToolFileData, withoutStoredFile} from "./toolFiles";
 
@@ -665,10 +666,9 @@ const chatTools = async ({
         byName.set(tool.name, withToolFiles({options, scope, tool}));
       }
     } catch (error: unknown) {
-      // MCP discovery failing must not stop the chat.
-      logger.warn("MCP tool discovery failed", {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      // MCP discovery failing must not stop the chat. A server's error can quote its URL or the
+      // request, so the log gets a ref.
+      logFailureRef({error, level: "warn", message: "MCP tool discovery failed"});
     }
   }
   if (options.createConversationTools && scope.userId) {

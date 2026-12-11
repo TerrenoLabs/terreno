@@ -1,6 +1,3 @@
-import {randomUUID} from "node:crypto";
-
-import {logger} from "@terreno/api";
 import type express from "express";
 import {DateTime, Duration} from "luxon";
 import mongoose from "mongoose";
@@ -26,9 +23,9 @@ import {
   type TurnFrameState,
   turnTaskIdOfEvent,
 } from "./harnessTurnFrames";
+import {logFailureRef, RESUME_FAILED_ERROR} from "./safeLog";
 
 /** The `{error}` code a resume stream sends when reading or signing its frames fails. */
-const RESUME_FAILED_ERROR = "resume-failed";
 
 const FIRST_TURN_WAIT = Duration.fromObject({seconds: 10});
 const EVENT_PAGE_SIZE = 200;
@@ -530,11 +527,7 @@ export const streamHarnessResume = async ({
   } catch (error: unknown) {
     // Storage and database errors can carry provider diagnostics or file names: the log gets
     // the error's name and an opaque reference, and the client gets a stable code.
-    const errorRef = randomUUID();
-    logger.error("Error resuming harness stream", {
-      errorName: error instanceof Error ? error.name : typeof error,
-      errorRef,
-    });
+    const errorRef = logFailureRef({error, message: "Error resuming harness stream"});
     writeFrame(res, {error: RESUME_FAILED_ERROR, errorRef});
     writeFrame(res, {done: true, historyId: historyIdText});
   } finally {

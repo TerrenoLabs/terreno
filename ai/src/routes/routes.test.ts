@@ -1,6 +1,6 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
+import {afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
 import {createVertex} from "@ai-sdk/google-vertex";
-import {TerrenoApp} from "@terreno/api";
+import {logger, TerrenoApp} from "@terreno/api";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import {assert} from "chai";
 import type express from "express";
@@ -1663,6 +1663,38 @@ describe("AI Routes", () => {
       expect(res.status).toBe(403);
       expect(res.body.title).toBe("File uploads are disabled");
       expect(await GptHistory.countDocuments({})).toBe(0);
+    });
+
+    it("answers a non-API failure with fixed text and a ref, never its diagnostic", async () => {
+      const marker = "bucket-PHI-5520/intake.pdf";
+      const gated = buildApp({
+        fileUploadsEnabled: async () => {
+          throw new Error(`flag store failed for ${marker}`);
+        },
+      });
+      const logged: unknown[][] = [];
+      const spies = (["error", "warn"] as const).map((level) =>
+        spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+          logged.push(args);
+        }) as never)
+      );
+      try {
+        const agent = await authAsUser(gated, "notAdmin");
+        const res = await agent.post("/gpt/prompt").send({
+          attachments: [{mimeType: "image/png", type: "image", url: "data:image/png;base64,aGk="}],
+          prompt: "What is this?",
+        });
+
+        expect(res.status).toBe(500);
+        expect(JSON.stringify(res.body)).not.toContain(marker);
+        expect(typeof res.body.errorRef).toBe("string");
+        expect(JSON.stringify(logged)).not.toContain(marker);
+        expect(JSON.stringify(logged)).toContain(res.body.errorRef);
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
     });
 
     it("rejects client-only attachment URLs before streaming", async () => {

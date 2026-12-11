@@ -77,7 +77,7 @@ import {
   UI_BLOCKS_REPAIR_SYSTEM_PROMPT,
   uiBlocksSystemPrompt,
 } from "./prompts";
-import {fileLogRef, safeErrorName} from "./safeLog";
+import {fileLogRef, signedUrlOrStored} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 import {INTERRUPTED_TOOL_RESULT, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
@@ -1107,15 +1107,14 @@ export const resolveStoredAttachmentUrls = async (
             });
             return part;
           }
-          try {
-            return {...part, url: await fileStorageService.getSignedUrl(part.gcsKey)};
-          } catch (error) {
-            logger.warn("Could not sign stored attachment URL", {
-              error: safeErrorName(error),
-              fileRef: fileLogRef(part.gcsKey),
-            });
-            return part;
-          }
+          return {
+            ...part,
+            url: await signedUrlOrStored({
+              gcsKey: part.gcsKey,
+              getSignedUrl: (key) => fileStorageService.getSignedUrl(key),
+              stored: part.url,
+            }),
+          };
         })
       );
       return {...plain, content};

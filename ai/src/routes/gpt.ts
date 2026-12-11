@@ -32,6 +32,7 @@ import {conversationBelongsTo} from "../service/harnessChatRequests";
 import {registerHarnessChatTools} from "../service/harnessChatTools";
 import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {redactCredential} from "../service/keyedModel";
+import {logFailureRef, PROMPT_FAILED_ERROR, RESUME_FAILED_ERROR} from "../service/safeLog";
 import {isTurnRunning} from "../service/turnInterrupts";
 import type {GptHistoryDocument, GptRouteOptions} from "../types";
 import {addGptActionRoutes} from "./gptActions";
@@ -275,10 +276,8 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         break;
       }
     } catch (error) {
-      logger.error("Error resuming GPT stream", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      res.write(sseEvent({error: error instanceof Error ? error.message : "Unknown error"}));
+      const errorRef = logFailureRef({error, message: "Error resuming GPT stream"});
+      res.write(sseEvent({error: RESUME_FAILED_ERROR, errorRef}));
     }
     res.end();
   };
@@ -357,10 +356,26 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         // Catch-all for errors thrown before or after SSE streaming. A caller's key never
         // reaches the log or the response.
         const error = redactCredential(caught, req.header("x-ai-api-key"));
-        const message = error instanceof Error ? error.message : String(error);
-        const status = isAPIError(error) ? error.status : 500;
-        const stack = error instanceof Error ? error.stack : undefined;
-        logger.error("GPT prompt handler error", {error: message, stack, status});
+        if (!isAPIError(error)) {
+          // Any other error can be a provider's or storage's, quoting the request, an object
+          // name or a file: the log and the client get fixed text and an opaque ref (D43).
+          const errorRef = logFailureRef({error, message: "GPT prompt handler error"});
+          if (sink.isOpen()) {
+            res.write(`data: ${JSON.stringify({error: PROMPT_FAILED_ERROR, errorRef})}\n\n`);
+            res.end();
+            return;
+          }
+          res.status(500).json({
+            detail: PROMPT_FAILED_ERROR,
+            errorRef,
+            status: 500,
+            title: "Internal server error",
+          });
+          return;
+        }
+        const message = error.message;
+        const {status} = error;
+        logger.error("GPT prompt handler error", {error: message, stack: error.stack, status});
 
         if (sink.isOpen()) {
           // Already sent SSE headers — send error as SSE event
@@ -369,12 +384,12 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           return;
         }
         // Haven't started SSE — send a normal JSON error response
-        const fields = isAPIError(error) ? error.meta?.fields : undefined;
+        const fields = error.meta?.fields;
         res.status(status).json({
-          detail: (isAPIError(error) ? error.detail : undefined) ?? message,
+          detail: error.detail ?? message,
           ...(fields ? {fields} : {}),
           status,
-          title: isAPIError(error) ? error.title : "Internal server error",
+          title: error.title,
         });
       }
     }

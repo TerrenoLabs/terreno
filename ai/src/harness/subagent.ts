@@ -25,7 +25,7 @@ import {conversationAgentSnapshot} from "./conversation";
 import {HarnessDefinitionError} from "./definitionError";
 import {errorMessage} from "./errors";
 import {insertMessages} from "./events";
-import {redactModelFailure} from "./modelCall";
+import {redactModelFailure, SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER} from "./modelCall";
 
 /** A subagent run by `rt.runAgent` did not produce a usable answer. */
 export class HarnessSubagentError extends Error {
@@ -34,6 +34,8 @@ export class HarnessSubagentError extends Error {
   /** Terminal status of the subagent's turn task. */
   readonly status: HarnessChildOutcome["status"];
   readonly turnTaskId: string;
+  /** The opaque ref of a redacted diagnostic's log line, when the message holds a placeholder. */
+  errorRef?: string;
 
   constructor({
     agentName,
@@ -230,14 +232,23 @@ export const subagentResult = <Result>({
   }
   const parsed = schema.safeParse(result.output);
   if (!parsed.success) {
-    const diagnostic = isSensitive
-      ? redactModelFailure({
-          cause: undefined,
-          context: {conversationId},
-          label: "subagent output",
-        }).error
-      : parsed.error.message;
-    throw fail(`Subagent "${agent.name}" output does not match its schema: ${diagnostic}`);
+    if (!isSensitive) {
+      throw fail(
+        `Subagent "${agent.name}" output does not match its schema: ${parsed.error.message}`
+      );
+    }
+    // The diagnostic quotes the answer: the error names the ref its log line carries instead.
+    const {error, errorRef} = redactModelFailure({
+      cause: undefined,
+      context: {conversationId},
+      label: "subagent output",
+      placeholder: SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER,
+    });
+    const failure = fail(
+      `Subagent "${agent.name}" output does not match its schema: ${error} (ref ${errorRef})`
+    );
+    failure.errorRef = errorRef;
+    throw failure;
   }
   return parsed.data;
 };

@@ -818,10 +818,13 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
         }))
       );
       const errors: unknown[][] = [];
-      const errorSpy = spyOn(logger, "error").mockImplementation(((...args: unknown[]) => {
-        errors.push(args);
-      }) as never);
-      spies.push(errorSpy);
+      for (const level of ["error", "warn"] as const) {
+        spies.push(
+          spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+            errors.push(args);
+          }) as never)
+        );
+      }
       return {base: last.seq, errors, historyId, owner, turn};
     };
 
@@ -833,27 +836,45 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       await FileAttachment.deleteMany({gcsKey: GCS_KEY});
     });
 
-    const expectGenericFailure = (frames: Frame[], errors: unknown[][]): void => {
+    const expectStoredUrl = (frames: Frame[], errors: unknown[][]): void => {
       const keys = frames.map((frame) => Object.keys(frame.data)[0]);
-      expect(keys.slice(-2)).toEqual(["error", "done"]);
-      const failure = frames.at(-2)?.data as {error: string; errorRef: string};
-      expect(failure.error).toBe(RESUME_FAILED_ERROR);
+      // Signing fails for one image only: it keeps its stored URL and the stream goes on.
+      expect(keys).toContain("image");
+      expect(keys.at(-1)).toBe("done");
+      expect(keys).not.toContain("error");
       expect(JSON.stringify(frames)).not.toContain(MARKER);
-      const logged = errors.filter(([message]) => message === "Error resuming harness stream");
-      expect(logged).toHaveLength(1);
-      expect(logged[0][1]).toEqual({errorName: "Error", errorRef: failure.errorRef});
       expect(JSON.stringify(errors)).not.toContain(MARKER);
     };
 
-    it("sends a generic error and done, never the storage error, when the first replay fails", async () => {
+    it("sends the stored URL and done, never the storage error, when the first replay signs", async () => {
       const {errors, historyId, owner, turn} = await seedStoredImageTurn();
 
       const resumed = await read(owner.get(`/gpt/histories/${historyId}/stream?streamId=${turn}`));
 
-      expectGenericFailure(resumed.frames, errors);
+      expectStoredUrl(resumed.frames, errors);
     });
 
-    it("sends a generic error and done, never the storage error, when a live event fails", async () => {
+    it("sends a generic error and a ref, never the database error, when a replay read fails", async () => {
+      const {errors, historyId, owner, turn} = await seedStoredImageTurn();
+      spies.push(
+        spyOn(FileAttachment, "find").mockImplementation((() => {
+          throw new Error(`read failed for ${MARKER}`);
+        }) as never)
+      );
+
+      const resumed = await read(owner.get(`/gpt/histories/${historyId}/stream?streamId=${turn}`));
+
+      const keys = resumed.frames.map((frame) => Object.keys(frame.data)[0]);
+      expect(keys.slice(-2)).toEqual(["error", "done"]);
+      const failure = resumed.frames.at(-2)?.data as {error: string; errorRef: string};
+      expect(failure.error).toBe(RESUME_FAILED_ERROR);
+      expect(JSON.stringify(resumed.frames)).not.toContain(MARKER);
+      const logged = errors.filter(([message]) => message === "Error resuming harness stream");
+      expect(logged[0]?.[1]).toEqual({errorName: "Error", errorRef: failure.errorRef});
+      expect(JSON.stringify(errors)).not.toContain(MARKER);
+    });
+
+    it("sends the stored URL and done, never the storage error, when a live event signs", async () => {
       const {base, errors, historyId, owner, turn} = await seedStoredImageTurn();
 
       const resumed = await read(
@@ -862,7 +883,7 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
           .set("Last-Event-ID", String(base))
       );
 
-      expectGenericFailure(resumed.frames, errors);
+      expectStoredUrl(resumed.frames, errors);
     });
   });
 

@@ -5,6 +5,44 @@ import {redactSecret} from "../harness/modelCall";
 /** How deep `redactCredential` walks an error's fields and causes. */
 const MAX_REDACT_DEPTH = 6;
 
+/** Whether `key` of `value` can be written: an own or inherited setter, or a writable data field. */
+const canWrite = (value: object, key: PropertyKey): boolean => {
+  for (let holder: object | null = value; holder; holder = Object.getPrototypeOf(holder)) {
+    const descriptor = Object.getOwnPropertyDescriptor(holder, key);
+    if (!descriptor) {
+      continue;
+    }
+    if ("get" in descriptor || "set" in descriptor) {
+      return descriptor.set !== undefined;
+    }
+    return holder === value
+      ? descriptor.writable === true && !Object.isFrozen(value)
+      : Object.isExtensible(value) && descriptor.writable === true;
+  }
+  return Object.isExtensible(value);
+};
+
+/** The keys `redactValue` reads: own keys (symbols too), and an error's message, stack and cause. */
+const keysOf = (value: object): Set<PropertyKey> => {
+  // Symbol keys too: AI SDK errors are recognized by symbol markers a copy must keep.
+  const keys = new Set<PropertyKey>(
+    Array.isArray(value) ? value.map((_item, index) => String(index)) : Reflect.ownKeys(value)
+  );
+  if (value instanceof Error) {
+    // `stack` captured the message when the error was built, so both need redacting.
+    keys.add("message");
+    keys.add("stack");
+    keys.add("cause");
+  }
+  return keys;
+};
+
+/**
+ * One redaction pass. `seen` maps every object reached to what stands in for it: the object
+ * itself when it is cleaned in place, or its redacted copy when it cannot be. The entry is made
+ * before the object's fields are walked, so a repeat visit (an AI SDK RetryError's `lastError` is
+ * also in its `errors`) and a cycle back to it get the same redacted value.
+ */
 const redactValue = ({
   depth,
   secret,
@@ -13,63 +51,64 @@ const redactValue = ({
 }: {
   depth: number;
   secret: string;
-  seen: Set<object>;
+  seen: WeakMap<object, unknown>;
   value: unknown;
 }): unknown => {
   if (typeof value === "string") {
     return redactSecret(value, secret);
   }
-  if (value === null || typeof value !== "object" || depth > MAX_REDACT_DEPTH || seen.has(value)) {
+  if (value === null || typeof value !== "object" || depth > MAX_REDACT_DEPTH) {
     return value;
   }
-  seen.add(value);
-  const isError = value instanceof Error;
+  if (seen.has(value)) {
+    return seen.get(value);
+  }
   const record = value as Record<PropertyKey, unknown>;
-  // Symbol keys too: AI SDK errors are recognized by symbol markers a copy must keep.
-  const keys = new Set<PropertyKey>(
-    Array.isArray(value) ? value.map((_item, index) => String(index)) : Reflect.ownKeys(value)
-  );
-  if (isError) {
-    // `stack` captured the message when the error was built, so both need redacting.
-    keys.add("message");
-    keys.add("stack");
-    keys.add("cause");
-  }
-  const changes = new Map<PropertyKey, unknown>();
-  for (const key of keys) {
-    const current = record[key];
-    const next = redactValue({depth: depth + 1, secret, seen, value: current});
-    if (next !== current) {
-      changes.set(key, next);
-    }
-  }
-  let isImmutable = false;
-  for (const [key, next] of changes) {
-    try {
-      record[key] = next;
-    } catch {
-      // A frozen object in strict mode, or a getter with no setter.
-    }
-    // A frozen object or a getter ignores the write, or throws, and keeps the secret.
-    isImmutable ||= record[key] !== next;
-  }
+  const keys = keysOf(value);
+  const isImmutable = [...keys].some((key) => !canWrite(value, key));
   if (!isImmutable) {
+    seen.set(value, value);
+    for (const key of keys) {
+      const current = record[key];
+      const next = redactValue({depth: depth + 1, secret, seen, value: current});
+      if (next === current) {
+        continue;
+      }
+      try {
+        record[key] = next;
+      } catch {
+        // A setter that throws: the check below keeps the field's secret out.
+      }
+      if (record[key] !== next && typeof current === "string") {
+        // A write the object ignored after all: the field is hidden rather than kept.
+        try {
+          Object.defineProperty(value, key, {configurable: true, value: next, writable: true});
+        } catch {
+          // Nothing more can be done to this field.
+        }
+      }
+    }
     return value;
   }
   // The original cannot be cleaned, so a new value with the redacted fields stands in for it,
-  // with the original's prototype (an error stays an instance of its class).
+  // with the original's prototype (an error stays an instance of its class). It is registered
+  // before its fields are walked, so a field that reaches back to the original gets the copy.
   const copy = (Array.isArray(value) ? [] : Object.create(Object.getPrototypeOf(value))) as Record<
     PropertyKey,
     unknown
   >;
+  seen.set(value, copy);
   for (const key of keys) {
-    if (!changes.has(key) && !Object.hasOwn(value, key)) {
+    const isOwn = Object.hasOwn(value, key);
+    const current = record[key];
+    const next = redactValue({depth: depth + 1, secret, seen, value: current});
+    if (!isOwn && next === current) {
       continue;
     }
     Object.defineProperty(copy, key, {
       configurable: true,
       enumerable: Object.getOwnPropertyDescriptor(value, key)?.enumerable ?? false,
-      value: changes.has(key) ? changes.get(key) : record[key],
+      value: next,
       writable: true,
     });
   }
@@ -93,7 +132,7 @@ export const redactCredential = <T>(
   );
   let result: unknown = value;
   for (const secret of list) {
-    result = redactValue({depth: 0, secret, seen: new Set(), value: result});
+    result = redactValue({depth: 0, secret, seen: new WeakMap(), value: result});
   }
   return result as T;
 };

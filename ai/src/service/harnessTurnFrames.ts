@@ -12,6 +12,7 @@ import {
 } from "../types/harness";
 import {type ChatTurnEvent, ownedUploadKeys} from "./chatTurn";
 import {storedImageOf, withoutStoredImage} from "./generateImageTool";
+import {signedUrlOrStored} from "./safeLog";
 import {storedFileOf, withoutStoredFile} from "./toolFiles";
 
 /** The payload fields of the `delta`, `tool.*` and `turn.*` events a chat stream reads. */
@@ -195,7 +196,11 @@ export const signFrames = async ({
     if (!owned.has(gcsKey) || !fileStorageService || !("getSignedUrl" in fileStorageService)) {
       return stored;
     }
-    return fileStorageService.getSignedUrl(gcsKey);
+    return signedUrlOrStored({
+      gcsKey,
+      getSignedUrl: (key) => fileStorageService.getSignedUrl(key),
+      stored,
+    });
   };
   return Promise.all(
     frames.map(async (frame) => {

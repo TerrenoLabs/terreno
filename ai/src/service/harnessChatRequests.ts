@@ -198,7 +198,14 @@ const claimUnlessFound = async <T>({
   if (!held) {
     return undefined;
   }
-  const after = await read();
+  let after: T | undefined;
+  try {
+    after = await read();
+  } catch (error: unknown) {
+    // The caller never gets the handles, so nothing else would stop the heartbeat or free the claim.
+    await held.release().catch(() => undefined);
+    throw error;
+  }
   if (after !== undefined) {
     await held.release();
     return after;

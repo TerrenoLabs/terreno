@@ -411,8 +411,13 @@ const abortTask = async ({
   const timeout = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => resolve("timeout"), waitMs.toMillis());
   });
-  const settled = await Promise.race([aborting, timeout]);
-  clearTimeout(timer);
+  let settled: AbortOutcome | "timeout";
+  try {
+    settled = await Promise.race([aborting, timeout]);
+  } finally {
+    // An abort that fails at once must not leave its timer holding the process for the wait.
+    clearTimeout(timer);
+  }
   if (settled !== "timeout") {
     return settled;
   }

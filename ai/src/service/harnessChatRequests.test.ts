@@ -346,6 +346,40 @@ describe("claimChatRequest", () => {
     expect(await GptRequestClaim.countDocuments({})).toBe(0);
   });
 
+  it("frees the claim it just took when the read that follows fails, so the same request id can retry", async () => {
+    const historyId = new mongoose.Types.ObjectId().toHexString();
+    const original = GptHistory.findById.bind(GptHistory);
+    let reads = 0;
+    const spy = spyOn(GptHistory, "findById").mockImplementation(((
+      ...args: Parameters<typeof original>
+    ) => {
+      reads += 1;
+      if (reads === 2) {
+        return {
+          select: () => ({
+            lean: async () => {
+              throw new Error("read failed");
+            },
+          }),
+        };
+      }
+      return original(...args);
+    }) as never);
+    try {
+      await expect(
+        claimChatRequest({historyId, isClosed: open, requestId: "r9", userId})
+      ).rejects.toThrow("read failed");
+      expect(await GptRequestClaim.countDocuments({})).toBe(0);
+      const retry = await claimChatRequest({historyId, isClosed: open, requestId: "r9", userId});
+      expect(retry.kind).toBe("first");
+      if (retry.kind === "first") {
+        await retry.release();
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("acknowledges a queued request once, then joins the turn it starts", async () => {
     const conversationId = new mongoose.Types.ObjectId();
     const history = await GptHistory.create({conversationId, prompts: [], userId});
@@ -420,6 +454,35 @@ describe("claimLegacyRequest", () => {
       spy.mockRestore();
     }
     expect(await GptRequestClaim.countDocuments({})).toBe(0);
+  });
+
+  it("frees the claim it just took when the read that follows fails, so the same request id can retry", async () => {
+    const history = await GptHistory.create({prompts: [], userId});
+    const historyId = String(history._id);
+    const original = GptHistory.findOneOrNone.bind(GptHistory);
+    let reads = 0;
+    const spy = spyOn(GptHistory, "findOneOrNone").mockImplementation((async (
+      ...args: Parameters<typeof original>
+    ) => {
+      reads += 1;
+      if (reads === 2) {
+        throw new Error("read failed");
+      }
+      return original(...args);
+    }) as never);
+    try {
+      await expect(
+        claimLegacyRequest({historyId, isClosed: open, requestId: "r9", userId})
+      ).rejects.toThrow("read failed");
+      expect(await GptRequestClaim.countDocuments({})).toBe(0);
+      const retry = await claimLegacyRequest({historyId, isClosed: open, requestId: "r9", userId});
+      expect(retry.kind).toBe("first");
+      if (retry.kind === "first") {
+        await retry.release();
+      }
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("keeps a live holder's claim while its first part outlasts the stale window", async () => {

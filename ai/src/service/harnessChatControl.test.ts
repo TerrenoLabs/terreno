@@ -1045,6 +1045,55 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(userRows.map((row) => row.text)).toEqual([FIRST_PROMPT, "Third", SECOND_PROMPT]);
   });
 
+  it("clears the abort's wait timer when the abort fails at once", async () => {
+    const {agent, arrived, harness, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const history = await GptHistory.findById(historyId).lean();
+    const conversationId = history?.conversationId as mongoose.Types.ObjectId;
+    const running = await registerHarnessConversation().findById(conversationId).lean();
+    const realAbort = harness.abort.bind(harness);
+    spyOn(harness, "abort").mockImplementation(async () => {
+      throw new Error("abort refused");
+    });
+    const waitMs = 54_321;
+    const waitTimers: ReturnType<typeof setTimeout>[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const setTimeoutSpy = spyOn(globalThis, "setTimeout").mockImplementation(((
+      handler: () => void,
+      delay?: number
+    ) => {
+      const timer = realSetTimeout(handler, delay);
+      if (delay === waitMs) {
+        waitTimers.push(timer);
+      }
+      return timer;
+    }) as never);
+    const clearTimeoutSpy = spyOn(globalThis, "clearTimeout");
+    try {
+      await expect(
+        interruptConversation({
+          conversationId,
+          harness,
+          historyId: new mongoose.Types.ObjectId(historyId),
+          turnTaskId: String(running?.activeTurnTaskId),
+          waitMs,
+        })
+      ).rejects.toThrow("abort refused");
+
+      expect(waitTimers).toHaveLength(1);
+      expect(clearTimeoutSpy.mock.calls.map(([timer]) => timer)).toContain(waitTimers[0]);
+    } finally {
+      for (const timer of waitTimers) {
+        clearTimeout(timer);
+      }
+      setTimeoutSpy.mockRestore();
+      clearTimeoutSpy.mockRestore();
+      (harness.abort as unknown) = realAbort;
+      release.resolve();
+      await first;
+    }
+  });
+
   it("logs only the shape of an abort that fails after its wait, never its message", async () => {
     const {agent, arrived, harness, release} = await setup();
     const {first, historyId} = await startTurnA(agent, arrived);

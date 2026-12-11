@@ -16,7 +16,7 @@ import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
-import {submittedRequestIdOf, turnKeyBinding} from "../harness/turnRequests";
+import {turnKeyBinding} from "../harness/turnRequests";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import type {GptRouteOptions} from "../types";
 import {
@@ -418,8 +418,10 @@ const imageCallNumber = async ({
 };
 
 /**
- * The key a call's own turn runs on: the key bound to the request that started the turn. A later
- * request's key (queued behind the turn) never reaches it. Undefined for a turn with no bound key.
+ * The key a call's own turn runs on: the key bound to the request that started the chat turn that
+ * owns it (`turnKeyBinding`), so a subagent's turn and its tool calls use the chat request's key,
+ * as its model calls do (D78). A later request's key (queued behind the turn) never reaches it.
+ * Undefined for a turn with no bound key; never the chat's latest key or the server's.
  */
 const turnKeyOf = async ({
   conversationId,
@@ -433,9 +435,17 @@ const turnKeyOf = async ({
   if (!credentials || !turnTaskId) {
     return undefined;
   }
-  const turn = await registerHarnessTask().findById(turnTaskId).select({requestId: 1}).lean();
-  const requestId = submittedRequestIdOf({conversationId, taskRequestId: turn?.requestId});
-  return requestId ? credentials.getForRequest({conversationId, requestId}) : undefined;
+  const binding = await turnKeyBinding({
+    conversation: {_id: new mongoose.Types.ObjectId(conversationId)},
+    models: {task: registerHarnessTask()},
+    taskId: String(turnTaskId),
+  });
+  return binding.requestId
+    ? credentials.getForRequest({
+        conversationId: binding.conversationId,
+        requestId: binding.requestId,
+      })
+    : undefined;
 };
 
 /**

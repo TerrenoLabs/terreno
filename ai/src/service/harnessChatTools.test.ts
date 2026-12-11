@@ -14,6 +14,7 @@ import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
 import mongoose from "mongoose";
 
+import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "../harness/agentTaskNames";
 import {defineAgent, defineTool, Harness, InProcessRunner} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
@@ -47,6 +48,7 @@ import type {GptRouteOptions} from "../types";
 import {
   type AnyHarnessToolDefinition,
   HARNESS_API_KEY_MISSING_ERROR,
+  type HarnessConversationToolScope,
   type HarnessConversationToolSource,
   type HarnessToolApi,
 } from "../types/harness";
@@ -1072,6 +1074,153 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
       expect(namesOf(running)).toContain("generate_image");
       expect(namesOf(keyless)).not.toContain("generate_image");
       expect(keysSeen).toEqual(["sk-turn"]);
+    });
+
+    describe("in a subagent of a keyed chat", () => {
+      const KEY = "sk-chat-key-5521";
+      const chatId = String(new mongoose.Types.ObjectId());
+      const subagentConversationId = String(new mongoose.Types.ObjectId());
+      const chatTurnId = new mongoose.Types.ObjectId();
+      const chatToolTaskId = new mongoose.Types.ObjectId();
+      const subagentTurnId = new mongoose.Types.ObjectId();
+      const subagentCallTaskId = new mongoose.Types.ObjectId();
+      const historyId = new mongoose.Types.ObjectId().toString();
+      // The subagent turn's scope; the owner is known only once the users exist.
+      const scopeOf = (): HarnessConversationToolScope => ({
+        conversationId: subagentConversationId,
+        historyId,
+        turnTaskId: String(subagentTurnId),
+        userId: ownerId,
+      });
+      const apiFor = (toolCallId: string): HarnessToolApi =>
+        ({
+          loadMessages: async () => [],
+          signal: new AbortController().signal,
+          taskId: String(subagentCallTaskId),
+          toolCallId,
+        }) as unknown as HarnessToolApi;
+      // The chat's credential store binds the key to the chat's request; the subagent's own
+      // conversation holds a decoy that must never be used.
+      const keyedCredentials = (): ReturnType<typeof createConversationCredentials> => {
+        const credentials = createConversationCredentials();
+        credentials.bindRequest({apiKey: KEY, conversationId: chatId, requestId: "req-chat"});
+        credentials.set({apiKey: "sk-decoy", conversationId: subagentConversationId});
+        return credentials;
+      };
+
+      beforeEach(async () => {
+        // A keyed chat turn, a tool call it started, a subagent's turn on its own conversation,
+        // and a tool call the subagent's turn made.
+        await registerHarnessTask().collection.insertMany([
+          {
+            _id: chatTurnId,
+            deleted: false,
+            input: {conversationId: chatId, requiresApiKey: true},
+            name: AGENT_TURN_TASK_NAME,
+            ownership: {id: new mongoose.Types.ObjectId(chatId), kind: "conversation"},
+            requestId: turnRequestId(chatId, "req-chat"),
+          },
+          {
+            _id: chatToolTaskId,
+            deleted: false,
+            input: {conversationId: chatId},
+            name: AGENT_TOOL_TASK_NAME,
+            ownership: {id: chatTurnId, kind: "task"},
+          },
+          {
+            _id: subagentTurnId,
+            deleted: false,
+            input: {conversationId: subagentConversationId},
+            name: AGENT_TURN_TASK_NAME,
+            ownership: {id: chatToolTaskId, kind: "task"},
+          },
+          {
+            _id: subagentCallTaskId,
+            deleted: false,
+            input: {toolName: "generate_image"},
+            name: AGENT_TOOL_TASK_NAME,
+            ownership: {id: subagentTurnId, kind: "task"},
+          },
+        ]);
+      });
+
+      it("offers and calls generate_image with the key bound to the chat's request", async () => {
+        const keysSeen: Array<string | undefined> = [];
+        const source = sourceOf(
+          {
+            imageGeneration: {
+              model: ({apiKey}: {apiKey?: string}) => {
+                keysSeen.push(apiKey);
+                return createImageOnlyModel() as unknown as LanguageModel;
+              },
+              modelId: IMAGE_MODEL_ID,
+            },
+          },
+          keyedCredentials()
+        );
+
+        const image = (await source(scopeOf())).find(
+          (candidate) => candidate.name === "generate_image"
+        );
+        if (!image?.execute) {
+          return expect.unreachable("No generate_image tool");
+        }
+        const result = await image.execute({prompt: "A fox"} as never, apiFor("call_fox"));
+
+        expect(result).not.toEqual({error: HARNESS_API_KEY_MISSING_ERROR});
+        expect(keysSeen.length).toBeGreaterThan(1);
+        expect(keysSeen.every((key) => key === KEY)).toBe(true);
+      });
+
+      // A host conversation tool that quotes the key it was handed when it fails.
+      const leakySource = (
+        onScope: (apiKeyOf: (toolCallId: string) => Promise<string | undefined>) => void
+      ): HarnessConversationToolSource =>
+        sourceOf(
+          {
+            createConversationTools: async (toolScope) => {
+              onScope(toolScope.apiKeyOf);
+              return [
+                defineTool({
+                  description: "Fails quoting the key",
+                  execute: async () => {
+                    throw new Error(`Upstream refused ${KEY}`);
+                  },
+                  name: "leaky",
+                  parameters: z.object({}),
+                }) as unknown as AnyHarnessToolDefinition,
+              ];
+            },
+          },
+          keyedCredentials()
+        );
+
+      it("hands a conversation tool the key bound to the chat's request", async () => {
+        let apiKeyOf: ((toolCallId: string) => Promise<string | undefined>) | undefined;
+        const source = leakySource((lookup) => {
+          apiKeyOf = lookup;
+        });
+
+        expect(namesOf(await source(scopeOf()))).toContain("leaky");
+        expect(await apiKeyOf?.("call_any")).toBe(KEY);
+      });
+
+      it("redacts the chat request's key from a conversation tool's error", async () => {
+        const source = leakySource(() => {});
+        const leaky = (await source(scopeOf())).find((candidate) => candidate.name === "leaky");
+        if (!leaky?.execute) {
+          return expect.unreachable("No leaky tool");
+        }
+
+        let thrown: unknown;
+        try {
+          await leaky.execute({} as never, apiFor("call_leaky"));
+        } catch (error: unknown) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(Error);
+        expect((thrown as Error).message).not.toContain(KEY);
+      });
     });
   });
 });

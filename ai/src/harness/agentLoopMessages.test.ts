@@ -1,7 +1,9 @@
 import {describe, expect, it} from "bun:test";
+import mongoose from "mongoose";
 
 import type {HarnessFilePart} from "../types/harness";
-import {NO_LOADED_INPUTS, userMessageOf} from "./agentLoop";
+import {markUnansweredToolCallsAborted, NO_LOADED_INPUTS, userMessageOf} from "./agentLoop";
+import {registerHarnessMessage} from "./models/harnessMessage";
 
 const PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo=";
 
@@ -62,5 +64,34 @@ describe("userMessageOf", () => {
       content: "hi",
       role: "user",
     });
+  });
+});
+
+describe("markUnansweredToolCallsAborted", () => {
+  it("aborts a later step's call that reuses an id an earlier step answered", async () => {
+    const MessageModel = registerHarnessMessage();
+    const conversationId = new mongoose.Types.ObjectId();
+    const turnTaskId = new mongoose.Types.ObjectId();
+    const call = {input: {}, toolCallId: "call-1", toolName: "lookup", type: "tool-call"};
+    await MessageModel.collection.insertMany([
+      {conversationId, parts: [call], role: "assistant", seq: 1, turnTaskId},
+      {
+        conversationId,
+        parts: [{output: {}, toolCallId: "call-1", toolName: "lookup", type: "tool-result"}],
+        role: "tool",
+        seq: 2,
+        turnTaskId,
+      },
+      {conversationId, parts: [call], role: "assistant", seq: 3, turnTaskId},
+    ]);
+
+    await markUnansweredToolCallsAborted({
+      conversationId: String(conversationId),
+      models: {message: MessageModel} as never,
+      turnTaskId: String(turnTaskId),
+    });
+
+    const aborted = await MessageModel.find({conversationId, role: "assistant"}).sort({seq: 1});
+    expect(aborted.map((message) => Boolean(message.aborted))).toEqual([false, true]);
   });
 });

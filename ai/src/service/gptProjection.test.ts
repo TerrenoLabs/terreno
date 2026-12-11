@@ -413,4 +413,70 @@ describe("projectGptHistory", () => {
     const row = (await GptHistory.findById(historyId))?.prompts.find((r) => r.type === "tool-call");
     expect(row?.ask).toMatchObject({kind: "confirm", status: "cancelled"});
   });
+
+  it("leaves an ask pending when only an earlier call that reused its id has a result", async () => {
+    const {conversationId, historyId} = await seedHistory();
+    const call = {input: {}, toolCallId: "c1", toolName: "ask_confirm", type: "tool-call"};
+    await commit({
+      conversationId,
+      messages: [
+        {parts: [call], role: "assistant", seq: 1},
+        {
+          parts: [
+            {
+              output: {action: "accept"},
+              toolCallId: "c1",
+              toolName: "ask_confirm",
+              type: "tool-result",
+            },
+          ],
+          role: "tool",
+          seq: 2,
+        },
+        {parts: [call], role: "assistant", seq: 3},
+      ],
+    });
+    const asks = (await GptHistory.findById(historyId))?.prompts
+      .filter((row) => row.type === "tool-call")
+      .map((row) => row.ask?.status);
+    expect(asks).toEqual(["answered", "pending"]);
+  });
+
+  it("settles only the latest pending ask row when an earlier row reused its id", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const askRow = {
+      args: {},
+      ask: {kind: "confirm", status: "pending"},
+      text: "Tool call: ask_confirm",
+      toolCallId: "c1",
+      toolName: "ask_confirm",
+      type: "tool-call",
+    };
+    const history = await GptHistory.create({
+      conversationId,
+      prompts: [askRow, {text: "again", type: "user"}, askRow],
+      userId,
+    });
+    await commit({
+      conversationId,
+      messages: [
+        {
+          parts: [
+            {
+              output: {action: "accept"},
+              toolCallId: "c1",
+              toolName: "ask_confirm",
+              type: "tool-result",
+            },
+          ],
+          role: "tool",
+          seq: 1,
+        },
+      ],
+    });
+    const asks = (await GptHistory.findById(history._id))?.prompts
+      .filter((row) => row.type === "tool-call")
+      .map((row) => row.ask?.status);
+    expect(asks).toEqual(["pending", "answered"]);
+  });
 });

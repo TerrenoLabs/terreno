@@ -346,7 +346,10 @@ export const completePausedTurn = ({
 }): ModelMessage[] => {
   const answeredIds = new Set<string>();
   const respondedApprovalIds = new Set<string>();
-  for (const message of responseMessages) {
+  // Only what follows the paused step answers its calls: an earlier step's result for a call
+  // that used the same id answers that earlier call (D40).
+  const stepIndex = responseMessages.findLastIndex((message) => message.role === "assistant");
+  for (const message of responseMessages.slice(stepIndex + 1)) {
     if (typeof message.content === "string" || message.role === "system") {
       continue;
     }

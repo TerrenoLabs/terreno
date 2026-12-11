@@ -128,6 +128,8 @@ import {
   recordToolModelOutput,
   type ToolPartRef,
   toolModelOutputOf,
+  toolPartRefsOf,
+  unansweredCalls,
 } from "./toolModelOutput";
 import {submittedRequestIdOf} from "./turnRequests";
 
@@ -446,26 +448,16 @@ export const markUnansweredToolCallsAborted = async ({
   models: HarnessModels;
   turnTaskId: string;
 }): Promise<void> => {
-  const messages = await models.message.find({conversationId, turnTaskId}).sort({seq: 1});
-  const answered = new Set<string>();
-  for (const message of messages) {
-    if (message.role !== HARNESS_MESSAGE_ROLES.tool) {
-      continue;
-    }
-    if (message.toolCallId) {
-      answered.add(message.toolCallId);
-    }
-    for (const part of message.parts) {
-      if (part.type === "tool-result") {
-        answered.add(part.toolCallId);
-      }
-    }
-  }
+  // Plain rows, so each part keeps one identity for the pairing below.
+  const messages = await models.message.find({conversationId, turnTaskId}).sort({seq: 1}).lean();
+  // Each call is matched to its own result by order (D40), so a later step's call that reuses an
+  // id an earlier step answered is still unanswered.
+  const open = new Set<object>(
+    unansweredCalls(toolPartRefsOf(messages.filter((message) => !message.aborted)))
+  );
   const orphanIds = messages
     .filter((message) => message.role === HARNESS_MESSAGE_ROLES.assistant && !message.aborted)
-    .filter((message) =>
-      message.parts.some((part) => part.type === "tool-call" && !answered.has(part.toolCallId))
-    )
+    .filter((message) => message.parts.some((part) => open.has(part)))
     .map((message) => message._id);
   if (orphanIds.length === 0) {
     return;

@@ -591,6 +591,24 @@ describe("asks", () => {
       ]);
     });
 
+    it("answers the paused step's ask though an earlier step's call used the same id", () => {
+      const earlier = [
+        {content: [askCall("call_plan")], role: "assistant" as const},
+        {content: [answerResult("call_plan", {action: "decline"})], role: "tool" as const},
+      ];
+      expect(
+        completePausedTurn({
+          answer: TEAM_ANSWER,
+          responseMessages: [...earlier, {content: [askCall("call_plan")], role: "assistant"}],
+          toolCallId: "call_plan",
+        })
+      ).toEqual([
+        ...earlier,
+        {content: [askCall("call_plan")], role: "assistant"},
+        {content: [answerResult("call_plan", TEAM_ANSWER)], role: "tool"},
+      ]);
+    });
+
     it("merges the answer into the step's tool message, in call order", () => {
       expect(
         completePausedTurn({

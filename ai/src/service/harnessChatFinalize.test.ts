@@ -33,7 +33,11 @@ import {
   type HarnessTurnOutcomeWrite,
 } from "../types/harness";
 import {projectGptHistory} from "./gptProjection";
-import {createChatTurnFinalizer, finishedTurnFrames} from "./harnessChat";
+import {
+  createAnswerRestoreWriter,
+  createChatTurnFinalizer,
+  finishedTurnFrames,
+} from "./harnessChat";
 import {interruptConversation} from "./harnessChatControl";
 import type {TurnEventPayload} from "./harnessTurnFrames";
 
@@ -686,6 +690,68 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     expect((await GptHistory.findById(history._id).lean())?.pendingAsk?.toolCallId).toBe(
       "call_confirm"
     );
+  });
+
+  it("puts back only the answer of the restored ask, not an earlier turn's ask that reused its id", async () => {
+    const writer = createAnswerRestoreWriter({options: {asks: true}});
+    const conversationId = new mongoose.Types.ObjectId();
+    const askCall = (status: string) => ({
+      args: {prompt: "Delete it?"},
+      ask: {kind: "confirm", status},
+      text: "Tool call: ask_confirm",
+      toolCallId: "call_confirm",
+      toolName: "ask_confirm",
+      type: "tool-call",
+    });
+    const askResult = (action: string) => ({
+      result: {action},
+      text: "Tool result: ask_confirm",
+      toolCallId: "call_confirm",
+      toolName: "ask_confirm",
+      type: "tool-result",
+    });
+    const history = await GptHistory.create({
+      conversationId,
+      prompts: [
+        {text: "first", type: "user"},
+        askCall("answered"),
+        askResult("decline"),
+        {text: "second", type: "user"},
+        askCall("answered"),
+        askResult("accept"),
+      ],
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await writer({
+          conversationId,
+          pending: {
+            input: {prompt: "Delete it?"},
+            kind: "client",
+            toolCallId: "call_confirm",
+            toolName: "ask_confirm",
+          },
+          session,
+          turnTaskId: new mongoose.Types.ObjectId(),
+        });
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    const stored = await GptHistory.findById(history._id).lean();
+    expect(
+      stored?.prompts.map((row) => [row.type, row.ask?.status ?? null, row.result ?? null])
+    ).toEqual([
+      ["user", null, null],
+      ["tool-call", "answered", null],
+      ["tool-result", null, {action: "decline"}],
+      ["user", null, null],
+      ["tool-call", "pending", null],
+    ]);
+    expect(stored?.pendingAsk?.toolCallId).toBe("call_confirm");
   });
 
   it("skips a conversation of another agent or with no history", async () => {

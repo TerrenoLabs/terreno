@@ -9,6 +9,7 @@ import {registerHarnessConversation} from "../harness/models/harnessConversation
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {toolPartRefsOf, unansweredCalls} from "../harness/toolModelOutput";
 import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
 import {
@@ -80,25 +81,14 @@ const streamedTextOf = async ({
   return liveTextOfTurn(turnTaskId) || written;
 };
 
-/** Tool calls of the turn that have no tool result message. */
-const openToolCallsOf = (messages: ReadonlyArray<HarnessMessageDocument>): OpenToolCall[] => {
-  const answered = new Set<string>();
-  for (const message of messages) {
-    for (const part of message.parts) {
-      if (part.type === "tool-result") {
-        answered.add(part.toolCallId);
-      }
-    }
-  }
-  return messages
-    .filter((message) => message.role === "assistant")
-    .flatMap((message) => message.parts)
-    .flatMap((part) =>
-      part.type === "tool-call" && !answered.has(part.toolCallId)
-        ? [{toolCallId: part.toolCallId, toolName: part.toolName}]
-        : []
-    );
-};
+/**
+ * Tool calls of the turn that have no tool result message, each paired with its own result by
+ * order (`unansweredCalls`): a call that reuses an id an earlier step already answered stays open.
+ */
+const openToolCallsOf = (messages: ReadonlyArray<HarnessMessageDocument>): OpenToolCall[] =>
+  unansweredCalls(toolPartRefsOf(messages)).flatMap((part) =>
+    part.type === "tool-call" ? [{toolCallId: part.toolCallId, toolName: part.toolName}] : []
+  );
 
 /**
  * Clears a pending ask the conversation does not wait on. A turn interrupted while it finalized
@@ -280,12 +270,28 @@ export const finalizeInterruptedTurn = async ({
         .session(session)
         .lean();
       const rows = current?.prompts ?? [];
-      const answeredRows = new Set(
-        rows.filter((row) => row.type === "tool-result").map((row) => row.toolCallId)
-      );
-      const openCalls = openToolCallsOf(messages).filter(
-        (call) => !answeredRows.has(call.toolCallId)
-      );
+      // The calls still open, read in the transaction, so a result committed since counts. A
+      // call is matched to its own result by order, never by id alone (D40): a provider can reuse
+      // an id an earlier turn or step already answered. The cancelled rows an earlier stop of this
+      // turn recorded carry the turn's id, so a retry adds none twice.
+      const turnMessages = await messageModel
+        .find({conversationId, turnTaskId})
+        .sort({seq: 1})
+        .session(session);
+      const recordedCancels = new Map<string, number>();
+      for (const row of rows) {
+        if (row.type === "tool-result" && row.streamId === turnTaskId && row.toolCallId) {
+          recordedCancels.set(row.toolCallId, (recordedCancels.get(row.toolCallId) ?? 0) + 1);
+        }
+      }
+      const openCalls = openToolCallsOf(turnMessages).filter((call) => {
+        const left = recordedCancels.get(call.toolCallId) ?? 0;
+        if (left === 0) {
+          return true;
+        }
+        recordedCancels.set(call.toolCallId, left - 1);
+        return false;
+      });
       const replyRowIndex = rows.findLastIndex(
         (row) => row.type === "assistant" && String(row.streamId) === turnTaskId
       );
@@ -331,6 +337,8 @@ export const finalizeInterruptedTurn = async ({
       for (const call of openCalls) {
         push.push({
           result: INTERRUPTED_TOOL_RESULT,
+          // Names the stopped turn, so a later stop of it knows this call is answered.
+          streamId: turnTaskId,
           text: `Tool result: ${call.toolName}`,
           toolCallId: call.toolCallId,
           toolName: call.toolName,

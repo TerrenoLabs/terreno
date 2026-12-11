@@ -3,6 +3,7 @@ import type mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {pairToolParts, toolPartRefsOf} from "../harness/toolModelOutput";
 import {GptHistory} from "../models/gptHistory";
 import type {HarnessCommitWriter, HarnessFilePart, HarnessMessageDocument} from "../types/harness";
 import type {GptHistoryPrompt, MessageContentPart} from "../types/index";
@@ -35,23 +36,61 @@ const contentPartOf = (part: HarnessFilePart): MessageContentPart => {
  * one whose result is a `cancel` is cancelled; otherwise it is answered.
  */
 const askMarkerOf = ({
+  callRef,
   results,
-  toolCallId,
   toolName,
 }: {
+  callRef: string;
+  /** The output of each call's own result, by the call's place (`pairToolParts`). */
   results: ReadonlyMap<string, unknown>;
-  toolCallId: string;
   toolName: string;
 }): GptHistoryPrompt["ask"] => {
   const kind = ASK_KINDS.find((candidate) => `ask_${candidate}` === toolName);
   if (!kind) {
     return undefined;
   }
-  if (!results.has(toolCallId)) {
+  if (!results.has(callRef)) {
     return {kind, status: "pending"};
   }
-  const output = results.get(toolCallId) as {action?: string} | undefined;
+  const output = results.get(callRef) as {action?: string} | undefined;
   return {kind, status: output?.action === "cancel" ? "cancelled" : "answered"};
+};
+
+/**
+ * Each tool call's own result in `messages` (in the order given), paired by order and turn, as
+ * the agent loop pairs them (`pairToolParts`): a provider can reuse a call id (D40). Parts are
+ * named by their place (`message:part`), since a document's subdocuments need not keep their
+ * identity between reads.
+ */
+const toolPairsOf = (
+  messages: ReadonlyArray<HarnessMessageDocument>
+): {callOutputs: Map<string, unknown>; pairedResults: Set<string>} => {
+  const refs = messages.flatMap((message, messageIndex) =>
+    toolPartRefsOf([
+      {
+        parts: message.parts.map((part, partIndex) => ({
+          ref: `${messageIndex}:${partIndex}` as string,
+          toolCallId: "toolCallId" in part ? part.toolCallId : undefined,
+          type: part.type,
+        })),
+        turnTaskId: message.turnTaskId,
+      },
+    ]).map((entry) => ({...entry, ref: entry.ref.ref}))
+  );
+  const outputs = new Map<string, unknown>(
+    messages.flatMap((message, messageIndex) =>
+      message.parts.flatMap((part, partIndex) =>
+        part.type === "tool-result" ? [[`${messageIndex}:${partIndex}`, part.output] as const] : []
+      )
+    )
+  );
+  const callOutputs = new Map<string, unknown>();
+  const pairedResults = new Set<string>();
+  for (const [result, call] of pairToolParts(refs)) {
+    callOutputs.set(call, outputs.get(result));
+    pairedResults.add(result);
+  }
+  return {callOutputs, pairedResults};
 };
 
 /**
@@ -75,15 +114,10 @@ interface ProjectOptions {
  */
 const rowsFor = ({messages, model, traceIds, uiBlocks}: ProjectOptions): GptHistoryPrompt[] => {
   const rows: GptHistoryPrompt[] = [];
-  const results = new Map<string, unknown>();
-  for (const message of messages) {
-    for (const part of message.parts) {
-      if (part.type === "tool-result") {
-        results.set(part.toolCallId, part.output);
-      }
-    }
-  }
-  for (const message of [...messages].sort((a, b) => a.seq - b.seq)) {
+  const ordered = [...messages].sort((a, b) => a.seq - b.seq);
+  // Each call's own result, paired by order and turn: a provider can reuse a call id (D40).
+  const {callOutputs: results} = toolPairsOf(ordered);
+  for (const [messageIndex, message] of ordered.entries()) {
     const text = textOf(message);
     if (message.role === "user" && text) {
       const files = message.parts.filter((part) => part.type === "file");
@@ -162,11 +196,11 @@ const rowsFor = ({messages, model, traceIds, uiBlocks}: ProjectOptions): GptHist
       }
       rows.push(row);
     }
-    for (const part of message.parts) {
+    for (const [partIndex, part] of message.parts.entries()) {
       if (part.type === "tool-call") {
         const ask = askMarkerOf({
+          callRef: `${messageIndex}:${partIndex}`,
           results,
-          toolCallId: part.toolCallId,
           toolName: part.toolName,
         });
         rows.push({
@@ -260,6 +294,42 @@ const fillImageReplyRow = async ({
 };
 
 /**
+ * Settles the latest pending ask row of `toolCallId`. A provider can reuse a call id (D40), so an
+ * earlier row with the same id is never touched: an ask is answered on its own, latest, row.
+ */
+export const settleLatestAskRow = async ({
+  historyId,
+  session,
+  status,
+  toolCallId,
+}: {
+  historyId: mongoose.Types.ObjectId;
+  session?: mongoose.ClientSession;
+  status: "answered" | "cancelled";
+  toolCallId: string;
+}): Promise<void> => {
+  const history = await GptHistory.findById(historyId)
+    .select({prompts: 1})
+    .session(session ?? null)
+    .lean();
+  const index = (history?.prompts ?? []).findLastIndex(
+    (row) => row.type === "tool-call" && row.toolCallId === toolCallId
+  );
+  if (index < 0) {
+    return;
+  }
+  await GptHistory.updateOne(
+    {
+      _id: historyId,
+      [`prompts.${index}.ask.status`]: "pending",
+      [`prompts.${index}.toolCallId`]: toolCallId,
+    },
+    {$set: {[`prompts.${index}.ask.status`]: status}},
+    session ? {session} : {}
+  );
+};
+
+/**
  * Commit writer that keeps `GptHistory.prompts` in step with a harness conversation's
  * transcript. It appends only the rows a commit adds (`$push`), inside the commit's
  * transaction, so a failure rolls the message back too, and the rows a client already
@@ -291,13 +361,12 @@ export const projectGptHistory: HarnessCommitWriter = async ({
   if (rows.length === 0) {
     return;
   }
-  // An ask asked in an earlier commit is answered by a result in this one: settle its row.
-  const settled = new Set(
-    rows.filter((row) => row.type === "tool-call").map((row) => row.toolCallId)
-  );
-  for (const message of messages) {
-    for (const part of message.parts) {
-      if (part.type !== "tool-result" || settled.has(part.toolCallId)) {
+  // An ask asked in an earlier commit is answered by a result in this one: settle its row. A
+  // result whose call is in this commit was settled with that call's row.
+  const {pairedResults} = toolPairsOf(messages);
+  for (const [messageIndex, message] of messages.entries()) {
+    for (const [partIndex, part] of message.parts.entries()) {
+      if (part.type !== "tool-result" || pairedResults.has(`${messageIndex}:${partIndex}`)) {
         continue;
       }
       const isAsk = ASK_KINDS.some((kind) => `ask_${kind}` === part.toolName);
@@ -305,24 +374,12 @@ export const projectGptHistory: HarnessCommitWriter = async ({
         continue;
       }
       const output = part.output as {action?: string} | undefined;
-      await GptHistory.updateOne(
-        {_id: history._id},
-        {
-          $set: {
-            "prompts.$[row].ask.status": output?.action === "cancel" ? "cancelled" : "answered",
-          },
-        },
-        {
-          arrayFilters: [
-            {
-              "row.ask.status": "pending",
-              "row.toolCallId": part.toolCallId,
-              "row.type": "tool-call",
-            },
-          ],
-          session,
-        }
-      );
+      await settleLatestAskRow({
+        historyId: history._id,
+        session,
+        status: output?.action === "cancel" ? "cancelled" : "answered",
+        toolCallId: part.toolCallId,
+      });
     }
   }
   const pushed = await fillImageReplyRow({historyId: history._id, rows, session});

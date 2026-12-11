@@ -1763,8 +1763,10 @@ export const registerChatTurnFinalizer = ({
  * Puts a chat's ask back when the turn its answer started failed before any output, in the
  * failure commit: the answer's result row leaves the history, the ask's row is pending again,
  * and the history waits on the ask, so the user can answer it again.
+ *
+ * @internal Test seam. Production registers it through `registerChatTurnFinalizer`.
  */
-const createAnswerRestoreWriter =
+export const createAnswerRestoreWriter =
   ({options}: {options: GptRouteOptions}): HarnessAnswerRestoreWriter =>
   async ({conversationId, pending, session}) => {
     const history = await GptHistory.exists({conversationId}).session(session);
@@ -1772,25 +1774,40 @@ const createAnswerRestoreWriter =
       return;
     }
     const {toolCallId} = pending;
-    await GptHistory.updateOne(
-      {_id: history._id},
-      {$pull: {prompts: {toolCallId, type: "tool-result"}}},
-      {session}
+    // Only the answer's own rows change: the last result row for the call (the answer, which no
+    // output followed) and the last row of its ask. A provider can reuse a call id, so an earlier
+    // turn's result or ask with the same id stays as it is (D40).
+    const current = await GptHistory.findById(history._id)
+      .select({prompts: 1})
+      .session(session)
+      .lean();
+    const rows = current?.prompts ?? [];
+    const resultIndex = rows.findLastIndex(
+      (row) => row.type === "tool-result" && row.toolCallId === toolCallId
     );
-    await GptHistory.updateOne(
-      {_id: history._id},
-      {$set: {"prompts.$[row].ask.status": "pending"}},
-      {
-        arrayFilters: [
-          {
-            "row.ask.status": {$in: ["answered", "cancelled"]},
-            "row.toolCallId": askIdOf(pending),
-            "row.type": "tool-call",
-          },
-        ],
-        session,
-      }
+    if (resultIndex >= 0) {
+      await GptHistory.updateOne(
+        {_id: history._id, [`prompts.${resultIndex}.toolCallId`]: toolCallId},
+        {$unset: {[`prompts.${resultIndex}`]: 1}},
+        {session}
+      );
+      await GptHistory.updateOne({_id: history._id}, {$pull: {prompts: null}}, {session});
+    }
+    const askIndex = rows.findLastIndex(
+      (row, index) =>
+        row.type === "tool-call" &&
+        row.toolCallId === askIdOf(pending) &&
+        (resultIndex < 0 || index < resultIndex)
     );
+    const askStatus = rows[askIndex]?.ask?.status;
+    if (askIndex >= 0 && (askStatus === "answered" || askStatus === "cancelled")) {
+      // The result row before it, if any, was removed, so the ask's index is unchanged.
+      await GptHistory.updateOne(
+        {_id: history._id, [`prompts.${askIndex}.toolCallId`]: askIdOf(pending)},
+        {$set: {[`prompts.${askIndex}.ask.status`]: "pending"}},
+        {session}
+      );
+    }
     const ask = askOfPendingCall({options, pending});
     if (ask) {
       await writePendingAsk({ask, historyId: history._id, session});

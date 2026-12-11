@@ -17,6 +17,7 @@ import type {HarnessPendingToolCall} from "../types/harness";
 import type {AskOrigin} from "../types/index";
 import {invalidAskResponseError} from "./askFiles";
 import {approvalAskInput, approvalResponseOf, askKindFromToolName, parseAsk} from "./asks";
+import {settleLatestAskRow} from "./gptProjection";
 
 /** The ask a pending tool call stands for: the model's `ask_<kind>` call, or a server-made approval. */
 export type HarnessAsk = Ask & {
@@ -163,15 +164,7 @@ export const clearPendingAsk = async ({
   if (!rowStatus) {
     return;
   }
-  await GptHistory.updateOne(
-    {_id: historyId},
-    {$set: {"prompts.$[row].ask.status": rowStatus}},
-    {
-      arrayFilters: [
-        {"row.ask.status": "pending", "row.toolCallId": toolCallId, "row.type": "tool-call"},
-      ],
-    }
-  );
+  await settleLatestAskRow({historyId, status: rowStatus, toolCallId});
 };
 
 /** The call the conversation waits on, read fresh from storage. */

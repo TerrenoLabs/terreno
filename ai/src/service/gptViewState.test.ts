@@ -20,6 +20,26 @@ const USER_ROW: GptHistoryPrompt = {text: "hi", type: "user"};
 const REPLY_ROW: GptHistoryPrompt = {status: "complete", text: "Hello world", type: "assistant"};
 
 describe("gptViewState reducer", () => {
+  it("keeps a later step's call that reuses an answered call's id, and pairs each result with its own call", () => {
+    const events = [
+      {args: {q: 1}, toolCallId: "c1", toolName: "lookup", type: "toolCall"},
+      {result: "first", toolCallId: "c1", type: "toolResult"},
+      {args: {q: 2}, toolCallId: "c1", toolName: "lookup", type: "toolCall"},
+      // A replayed frame of the open call is the same call, not a new one.
+      {args: {q: 2}, toolCallId: "c1", toolName: "lookup", type: "toolCall"},
+      {result: "second", toolCallId: "c1", type: "toolResult"},
+    ] as const;
+    const view = events.reduce(
+      (current, event) => reduceGptChatView(current, event),
+      createGptChatView("h1")
+    );
+
+    expect(view.streaming?.toolCalls).toEqual([
+      {args: {q: 1}, result: "first", toolCallId: "c1", toolName: "lookup"},
+      {args: {q: 2}, result: "second", toolCallId: "c1", toolName: "lookup"},
+    ]);
+  });
+
   it("starts idle and empty", () => {
     expect(createGptChatView(HISTORY_ID)).toEqual({
       historyId: HISTORY_ID,

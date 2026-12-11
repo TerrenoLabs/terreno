@@ -55,6 +55,7 @@ import {
   interruptedTurnFrames,
   submitOrQueue,
 } from "./harnessChatControl";
+import {INTERRUPTED_TOOL_RESULT} from "./turnInterrupts";
 
 setDefaultTimeout(30_000);
 
@@ -1585,6 +1586,61 @@ describe("harnessChatControl helpers", () => {
     expect(
       await interruptedTurnFrames({conversationId, sentText: "", turnTaskId: String(turnTaskId)})
     ).toEqual([{interrupted: true}]);
+  });
+
+  it("cancels an open call that reuses an id an earlier turn or step already answered", async () => {
+    const callPart = {input: {}, toolCallId: "call-1", toolName: "lookup", type: "tool-call"};
+    const resultPart = {
+      output: {found: true},
+      toolCallId: "call-1",
+      toolName: "lookup",
+      type: "tool-result",
+    };
+    const resultRow = {
+      result: {found: true},
+      text: "Tool result: lookup",
+      toolCallId: "call-1",
+      toolName: "lookup",
+      type: "tool-result",
+    };
+    const callRow = {
+      args: {},
+      text: "Tool call: lookup",
+      toolCallId: "call-1",
+      toolName: "lookup",
+      type: "tool-call",
+    };
+    for (const isSameTurn of [false, true]) {
+      const conversationId = new mongoose.Types.ObjectId();
+      const earlier = new mongoose.Types.ObjectId();
+      const stopped = new mongoose.Types.ObjectId();
+      // The answered call is in an earlier turn, or in an earlier step of the stopped turn.
+      const answeredTurn = isSameTurn ? stopped : earlier;
+      await ConversationModel.collection.insertOne({_id: conversationId, seq: 4});
+      const history = await GptHistory.create({
+        prompts: [callRow, resultRow, callRow],
+        userId: new mongoose.Types.ObjectId(),
+      });
+      await MessageModel.collection.insertMany([
+        {conversationId, parts: [callPart], role: "assistant", seq: 1, turnTaskId: answeredTurn},
+        {conversationId, parts: [resultPart], role: "tool", seq: 2, turnTaskId: answeredTurn},
+        {conversationId, parts: [callPart], role: "assistant", seq: 3, turnTaskId: stopped},
+      ]);
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await finalizeInterruptedTurn({
+          conversationId,
+          historyId: history._id,
+          turnTaskId: String(stopped),
+        });
+      }
+
+      const rows = (await GptHistory.findById(history._id).lean())?.prompts ?? [];
+      const results = rows.filter((row) => row.type === "tool-result");
+      // The earlier answer stays, and the open call gets exactly one cancelled result.
+      expect(results).toHaveLength(2);
+      expect(results[1]?.result).toEqual(INTERRUPTED_TOOL_RESULT);
+    }
   });
 
   it("marks a whole committed reply Stopped, unless the turn's completion committed first", async () => {

@@ -59,6 +59,10 @@ export const createGptChatView = (historyId: string): GptChatViewState => ({
 const streamingOf = (view: GptChatViewState): GptChatViewStreaming =>
   view.streaming ?? {text: "", toolCalls: []};
 
+/** The latest call with `toolCallId` that has no result yet, or -1. */
+const openCallIndex = (calls: ReadonlyArray<GptChatViewToolCall>, toolCallId: string): number =>
+  calls.findLastIndex((call) => call.toolCallId === toolCallId && !("result" in call));
+
 /** Returns the view after one event; the input view is never mutated. */
 export const reduceGptChatView = (
   view: GptChatViewState,
@@ -74,29 +78,37 @@ export const reduceGptChatView = (
       };
     case "replaceText":
       return {...view, status: "busy", streaming: {...streaming, text: event.text}};
-    case "toolCall":
+    case "toolCall": {
+      // A frame for a call still waiting on its result is that call again (a replayed frame);
+      // a call whose id an answered call already used is a new call (D40).
+      const open = openCallIndex(streaming.toolCalls, event.toolCallId);
+      const call = {args: event.args, toolCallId: event.toolCallId, toolName: event.toolName};
       return {
         ...view,
         status: "busy",
         streaming: {
           ...streaming,
-          toolCalls: [
-            ...streaming.toolCalls.filter((call) => call.toolCallId !== event.toolCallId),
-            {args: event.args, toolCallId: event.toolCallId, toolName: event.toolName},
-          ],
+          toolCalls:
+            open >= 0
+              ? streaming.toolCalls.map((current, index) => (index === open ? call : current))
+              : [...streaming.toolCalls, call],
         },
       };
-    case "toolResult":
+    }
+    case "toolResult": {
+      // A result answers the latest call with its id that has no result yet.
+      const open = openCallIndex(streaming.toolCalls, event.toolCallId);
       return {
         ...view,
         status: "busy",
         streaming: {
           ...streaming,
-          toolCalls: streaming.toolCalls.map((call) =>
-            call.toolCallId === event.toolCallId ? {...call, result: event.result} : call
+          toolCalls: streaming.toolCalls.map((call, index) =>
+            index === open ? {...call, result: event.result} : call
           ),
         },
       };
+    }
     case "media":
       return {
         ...view,

@@ -5770,6 +5770,7 @@ export type GetHarnessApprovalsRes = {
     extension?: string;
     key: string;
     payload?: unknown;
+    payloadHash?: string;
     reason?: string;
     rootTaskId: string;
     status: "approved" | "expired" | "pending" | "rejected";
@@ -5835,6 +5836,7 @@ export type GetHarnessApprovalsByIdRes = {
   extension?: string;
   key: string;
   payload?: unknown;
+  payloadHash?: string;
   reason?: string;
   rootTaskId: string;
   status: "approved" | "expired" | "pending" | "rejected";
@@ -5901,12 +5903,14 @@ export type GetHarnessConversationsRes = {
       };
       name: string;
       outputSchema?: string;
+      toolChoice?: "auto" | "none" | "required";
       tools?: string[];
     };
     closed?: boolean;
     compactionTaskId?: string;
     historyId?: string;
     migratedFrom?: string;
+    migratedSensitive?: boolean;
     migratedSeq?: number;
     ownerKey?: string;
     ownership?: {
@@ -6006,12 +6010,14 @@ export type GetHarnessConversationsByIdRes = {
     };
     name: string;
     outputSchema?: string;
+    toolChoice?: "auto" | "none" | "required";
     tools?: string[];
   };
   closed?: boolean;
   compactionTaskId?: string;
   historyId?: string;
   migratedFrom?: string;
+  migratedSensitive?: boolean;
   migratedSeq?: number;
   ownerKey?: string;
   ownership?: {

@@ -577,9 +577,13 @@ describe("per-request API keys on the durable engine", () => {
       const res = await agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "hi"});
 
       expect(res.status).toBe(500);
-      expect(JSON.stringify(res.body)).toContain("Factory rejected key");
+      // Only fixed text and a ref leave the server or reach the log (D43).
+      const {detail, errorRef} = res.body as {detail?: string; errorRef?: string};
+      expect(detail).toBe("prompt-failed");
+      expect(errorRef).toBeString();
+      expect(JSON.stringify(res.body)).not.toContain("Factory rejected key");
       expect(JSON.stringify(res.body)).not.toContain(KEY_ONE);
-      expect(logs.text()).toContain("Factory rejected key");
+      expect(logs.text()).toContain(String(errorRef));
       expect(logs.text()).not.toContain(KEY_ONE);
       expect(await storedText()).not.toContain(KEY_ONE);
     } finally {
@@ -607,9 +611,13 @@ describe("per-request API keys on the durable engine", () => {
       const res = await agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "hi"});
 
       expect(res.status).toBe(500);
-      expect(JSON.stringify(res.body)).toContain("Factory rejected key");
+      // Only fixed text and a ref leave the server or reach the log (D43).
+      const {detail, errorRef} = res.body as {detail?: string; errorRef?: string};
+      expect(detail).toBe("prompt-failed");
+      expect(errorRef).toBeString();
+      expect(JSON.stringify(res.body)).not.toContain("Factory rejected key");
       expect(JSON.stringify(res.body)).not.toContain(KEY_ONE);
-      expect(logs.text()).toContain("Factory rejected key");
+      expect(logs.text()).toContain(String(errorRef));
       expect(logs.text()).not.toContain(KEY_ONE);
     } finally {
       logs.restore();

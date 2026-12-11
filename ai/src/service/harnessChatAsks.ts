@@ -16,34 +16,48 @@ import type {GptRouteOptions} from "../types";
 import type {HarnessPendingToolCall} from "../types/harness";
 import type {AskOrigin} from "../types/index";
 import {invalidAskResponseError} from "./askFiles";
+import {type AskIdentity, askIdentityOf} from "./askIdentity";
 import {approvalAskInput, approvalResponseOf, askKindFromToolName, parseAsk} from "./asks";
 import {settleLatestAskRow} from "./gptProjection";
 
-/** The ask a pending tool call stands for: the model's `ask_<kind>` call, or a server-made approval. */
-export type HarnessAsk = Ask & {
-  origin?: AskOrigin;
-  simple: SimpleCard;
-  toolCallId: string;
-  toolName?: string;
-  /** The turn that asked, when the pending call records it. */
-  turnTaskId?: string;
-};
+/**
+ * The ask a pending tool call stands for: the model's `ask_<kind>` call, or a server-made approval.
+ * Its `AskIdentity` names the chat, the turn that asked and the call.
+ */
+export type HarnessAsk = Ask &
+  AskIdentity & {
+    origin?: AskOrigin;
+    simple: SimpleCard;
+    toolName?: string;
+  };
 
 /**
  * The ask the conversation waits on, or undefined when the pending call is not an ask this
  * chat offers (asks turned off since, or an input that no longer parses).
  */
 export const askOfPendingCall = ({
+  askingTurn,
+  historyId,
   options,
   pending,
 }: {
+  /**
+   * The turn that asked when the pending call does not record it: the turn that just paused on
+   * it, or undefined for a call restored or migrated without one. Never a later answering turn.
+   */
+  askingTurn: string | undefined;
+  historyId: {toString(): string};
   options: GptRouteOptions;
   pending: HarnessPendingToolCall;
 }): HarnessAsk | undefined => {
   const {toolName} = pending;
-  const toolCallId = askIdOf(pending);
   // The ask belongs to the turn that made the call, never to a later turn that restores it.
-  const asker = pending.turnTaskId ? {turnTaskId: String(pending.turnTaskId)} : {};
+  const asker = askIdentityOf({
+    historyId,
+    toolCallId: askIdOf(pending),
+    turnTaskId: pending.turnTaskId ?? askingTurn,
+  });
+  const {toolCallId} = asker;
   try {
     if (pending.kind === "approval") {
       const ask: Ask = {
@@ -61,7 +75,6 @@ export const askOfPendingCall = ({
         ...ask,
         origin: "approval",
         simple: toSimpleCard({...ask, toolCallId}),
-        toolCallId,
         toolName,
         ...asker,
       };
@@ -71,7 +84,7 @@ export const askOfPendingCall = ({
       return undefined;
     }
     const ask = parseAsk({input: pending.input, kind});
-    return {...ask, simple: toSimpleCard({...ask, toolCallId}), toolCallId, ...asker};
+    return {...ask, simple: toSimpleCard({...ask, toolCallId}), ...asker};
   } catch {
     return undefined;
   }
@@ -116,18 +129,14 @@ export const cancelResultOf = (pending: HarnessPendingToolCall): unknown =>
 /** Records the ask on the history so clients can list it and answer after a reload. */
 export const writePendingAsk = async ({
   ask,
-  historyId,
   session,
-  turnTaskId,
 }: {
+  /** The ask, with the chat it belongs to and the turn an answer names (D55). */
   ask: HarnessAsk;
-  historyId: mongoose.Types.ObjectId;
   /** The transaction of the turn's outcome commit, when written from a finalizer. */
   session?: mongoose.ClientSession;
-  /** The turn that made the pending call; an answer names it (D55). Absent for a migrated call. */
-  turnTaskId?: mongoose.Types.ObjectId | string;
 }): Promise<void> => {
-  const {input, kind, origin, simple, toolCallId, toolName} = ask;
+  const {historyId, input, kind, origin, simple, toolCallId, toolName, turnTaskId} = ask;
   await GptHistory.updateOne(
     {_id: historyId},
     {
@@ -140,7 +149,7 @@ export const writePendingAsk = async ({
           responseMessages: [],
           simple,
           toolCallId,
-          ...(turnTaskId ? {turnTaskId: String(turnTaskId)} : {}),
+          ...(turnTaskId ? {turnTaskId} : {}),
           ...(origin ? {approvalId: toolCallId, origin, toolName} : {}),
         },
       },

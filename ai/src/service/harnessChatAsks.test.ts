@@ -325,9 +325,11 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
 
       expect(resumed.status).toBe(200);
       expect(kinds(resumed)[0]).toBe("askResolved");
+      // The resolution names the turn that asked, so a client settles only that ask.
       expect(frameWith(resumed, "askResolved").askResolved).toEqual({
         action: answer.action,
         toolCallId: call.toolCallId,
+        turnTaskId: frameWith(paused, "started").streamId,
       });
       expect(kinds(resumed)).toContain("text");
       expect(kinds(resumed).at(-1)).toBe("done");
@@ -562,6 +564,17 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       expect(frameWith(failed, "done").pendingAsk).toEqual({
         toolCallId: "call_plan",
         turnTaskId: askingTurn,
+      });
+      // A client that reconnects to the failed turn gets the same identity on its `{done}`.
+      const resumed = await agent
+        .get(`/gpt/histories/${historyId}/stream?streamId=${frameWith(failed, "started").streamId}`)
+        .buffer(true)
+        .parse(collect as never);
+      const resumedFrames = parseFrames(resumed.body as string).map((frame) => frame.data);
+      expect(resumedFrames.at(-1)).toEqual({
+        done: true,
+        historyId,
+        pendingAsk: {toolCallId: "call_plan", turnTaskId: askingTurn},
       });
       const fromCard = await post(agent, {
         askResponse: {toolCallId: "call_plan", turnTaskId: askingTurn, ...TEAM_ANSWER},
@@ -1335,9 +1348,18 @@ describe("harnessChatAsks helpers", () => {
   it("has no ask for a pending call that is not one this chat offers", () => {
     const pending = {input: {}, kind: "client" as const, toolCallId: "c1", toolName: "pickPlan"};
 
-    expect(askOfPendingCall({options: {asks: true} as GptRouteOptions, pending})).toBeUndefined();
     expect(
       askOfPendingCall({
+        askingTurn: undefined,
+        historyId: "h1",
+        options: {asks: true} as GptRouteOptions,
+        pending,
+      })
+    ).toBeUndefined();
+    expect(
+      askOfPendingCall({
+        askingTurn: undefined,
+        historyId: "h1",
         options: {asks: true} as GptRouteOptions,
         pending: {...pending, input: {}, toolName: "ask_choice"},
       })

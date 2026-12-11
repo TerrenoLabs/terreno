@@ -38,6 +38,7 @@ import {
 } from "../types/harness";
 import {AIService} from "./aiService";
 import {resolveAskFiles, storedFilesAnswer} from "./askFiles";
+import {type AskIdentity, askIdentityFrame, askIdentityOf} from "./askIdentity";
 import {resolveAskKinds, resolveMaxFileSizeBytes} from "./asks";
 import {conversationUiBlocksOf, isHoldingStreamText, publicReplyText} from "./blockDrafts";
 import {
@@ -932,7 +933,8 @@ export const createChatTurnFinalizer =
       conversation.uiBlocks === false ? undefined : resolveUiBlocks(options.uiBlocks);
     const ask =
       finishReason === "client-tool" && pendingToolCall
-        ? askOfPendingCall({options, pending: pendingToolCall})
+        ? // The turn that finished waiting on the call is the one that made it.
+          askOfPendingCall({askingTurn: turnId, historyId, options, pending: pendingToolCall})
         : undefined;
     // The reply and the ask must land; the follow-up model (repair, title) is optional. A host
     // factory, a repair or a title that fails leaves the reply unrepaired and the chat untitled,
@@ -999,13 +1001,7 @@ export const createChatTurnFinalizer =
         );
       }
       if (ask) {
-        // The turn that finished waiting on the call is the one that made it.
-        await writePendingAsk({
-          ask,
-          historyId,
-          session,
-          turnTaskId: pendingToolCall?.turnTaskId ?? turnId,
-        });
+        await writePendingAsk({ask, session});
       }
     });
     const chat: ChatTurnFinalized = {
@@ -1107,7 +1103,7 @@ const resumePendingCall = async ({
       (pending?.turnTaskId && String(pending.turnTaskId) === answer.turnTaskId);
     const ask =
       pending && isAskNamed && askIdOf(pending) === answer.toolCallId
-        ? askOfPendingCall({options, pending})
+        ? askOfPendingCall({askingTurn: undefined, historyId, options, pending})
         : undefined;
     if (!pending || !ask) {
       throw staleAskError(answer.toolCallId);
@@ -1144,7 +1140,7 @@ const resumePendingCall = async ({
     const denied = result as {approved?: boolean; reason?: string};
     return {
       frames: [
-        {askResolved: {action: response.action, toolCallId: askIdOf(pending)}},
+        {askResolved: {action: response.action, ...askIdentityFrame(ask)}},
         ...(pending.kind === "approval" && denied.approved === false
           ? [
               {
@@ -1184,7 +1180,20 @@ const resumePendingCall = async ({
       },
     });
     return {
-      frames: [{askResolved: {action: "cancel", toolCallId: askIdOf(pending)}}],
+      frames: [
+        {
+          askResolved: {
+            action: "cancel",
+            ...askIdentityFrame(
+              askIdentityOf({
+                historyId,
+                toolCallId: askIdOf(pending),
+                turnTaskId: pending.turnTaskId,
+              })
+            ),
+          },
+        },
+      ],
       turn,
     };
   } catch (error: unknown) {
@@ -1196,15 +1205,21 @@ const resumePendingCall = async ({
   }
 };
 
-/** The ask a queued turn cancelled with `user_sent_message` when it started, if any. */
+/**
+ * The ask a queued turn cancelled with `user_sent_message` when it started, if any, named by the
+ * turn that asked it: the turn of the latest call with its id before the cancel.
+ */
 const settledAskOf = async ({
   conversationId,
+  historyId,
   turnTaskId,
 }: {
   conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
   turnTaskId: string;
-}): Promise<string | undefined> => {
-  const [settled] = await registerHarnessMessage()
+}): Promise<AskIdentity | undefined> => {
+  const messages = registerHarnessMessage();
+  const [settled] = await messages
     .find({
       conversationId,
       "parts.output.reason": "user_sent_message",
@@ -1212,10 +1227,28 @@ const settledAskOf = async ({
       turnTaskId,
     })
     .sort({seq: 1})
-    .select({toolCallId: 1})
+    .select({seq: 1, toolCallId: 1})
     .limit(1)
     .lean();
-  return settled?.toolCallId ?? undefined;
+  if (!settled?.toolCallId) {
+    return undefined;
+  }
+  const [call] = await messages
+    .find({
+      conversationId,
+      "parts.toolCallId": settled.toolCallId,
+      role: "assistant",
+      seq: {$lt: settled.seq},
+    })
+    .sort({seq: -1})
+    .select({turnTaskId: 1})
+    .limit(1)
+    .lean();
+  return askIdentityOf({
+    historyId,
+    toolCallId: settled.toolCallId,
+    turnTaskId: call?.turnTaskId,
+  });
 };
 
 /** `answerClientTool`, with a lost race reported as the 409 for an ask that is no longer pending. */
@@ -1371,14 +1404,7 @@ const streamTurn = async ({
           {
             done: true,
             historyId: historyIdText,
-            ...(pendingAsk
-              ? {
-                  pendingAsk: {
-                    toolCallId: pendingAsk.toolCallId,
-                    ...(pendingAsk.turnTaskId ? {turnTaskId: pendingAsk.turnTaskId} : {}),
-                  },
-                }
-              : {}),
+            ...(pendingAsk ? {pendingAsk: askIdentityFrame(pendingAsk)} : {}),
             ...(title ? {title} : {}),
           },
           {id: event.seq}
@@ -1753,9 +1779,11 @@ const runClaimedChatTurn = async ({
     turnTaskId = startedId;
     // A queued prompt that started while the previous turn waited on an ask settled that ask
     // (the projection cleared it from the history in the same commit).
-    const staleAskId = resumed ? undefined : await settledAskOf({conversationId, turnTaskId});
-    if (staleAskId) {
-      sink.emit({askResolved: {action: "cancel", toolCallId: staleAskId}});
+    const staleAsk = resumed
+      ? undefined
+      : await settledAskOf({conversationId, historyId, turnTaskId});
+    if (staleAsk) {
+      sink.emit({askResolved: {action: "cancel", ...askIdentityFrame(staleAsk)}});
     }
   } catch (error: unknown) {
     await discardNewChat();
@@ -1778,7 +1806,8 @@ const runClaimedChatTurn = async ({
 /** The frames that end a finished turn's stream, and what its `{done}` frame carries. */
 export interface FinishedTurnFrames {
   frames: ChatTurnEvent[];
-  pendingAsk?: HarnessAsk;
+  /** The ask the turn ends waiting on: `{done}` sends it through `askIdentityFrame`. */
+  pendingAsk?: AskIdentity;
   title?: string;
 }
 
@@ -1847,17 +1876,19 @@ export const finishedTurnFrames = async ({
   // put back, the turn that first asked it (unknown for a migrated call, so then none), never the
   // failed answering turn, whose id the answer check would refuse.
   const isRestored = !chat?.ask && payload.status === "failed";
-  const found =
-    chat?.ask ??
-    (isRestored
-      ? await restoredAskOf({conversationId, options, turnTaskId})
+  // A finalized ask stored before asks carried their identity names neither chat nor turn: it
+  // is this turn's own.
+  const pendingAsk: HarnessAsk | undefined = chat?.ask
+    ? {
+        ...chat.ask,
+        historyId: String(historyId),
+        turnTaskId: chat.ask.turnTaskId ?? turnTaskId,
+      }
+    : isRestored
+      ? await restoredAskOf({conversationId, historyId, options, turnTaskId})
       : payload.outcome?.result?.finishReason === "client-tool"
-        ? await pendingAskOf({conversationId, options})
-        : undefined);
-  const askingTurn = found?.turnTaskId ?? (isRestored ? undefined : turnTaskId);
-  const pendingAsk = found
-    ? {...found, ...(askingTurn ? {turnTaskId: askingTurn} : {})}
-    : undefined;
+        ? await pendingAskOf({conversationId, historyId, options, turnTaskId})
+        : undefined;
   if (pendingAsk) {
     frames.push({ask: pendingAsk, historyId: String(historyId)});
   }
@@ -1881,13 +1912,20 @@ export const finishedTurnFrames = async ({
  */
 const pendingAskOf = async ({
   conversationId,
+  historyId,
   options,
+  turnTaskId,
 }: {
   conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
   options: GptRouteOptions;
+  /** The turn that ended waiting on the call, which made it. */
+  turnTaskId: string;
 }): Promise<HarnessAsk | undefined> => {
   const pending = await loadPendingCall(conversationId);
-  return pending ? askOfPendingCall({options, pending}) : undefined;
+  return pending
+    ? askOfPendingCall({askingTurn: turnTaskId, historyId, options, pending})
+    : undefined;
 };
 
 /**
@@ -1897,10 +1935,12 @@ const pendingAskOf = async ({
  */
 const restoredAskOf = async ({
   conversationId,
+  historyId,
   options,
   turnTaskId,
 }: {
   conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
   options: GptRouteOptions;
   turnTaskId: string;
 }): Promise<HarnessAsk | undefined> => {
@@ -1914,7 +1954,10 @@ const restoredAskOf = async ({
     role: "assistant",
     turnTaskId,
   });
-  return hasOutput ? undefined : askOfPendingCall({options, pending: answered});
+  // The failed answering turn did not ask: the ask names the turn that first asked it, if known.
+  return hasOutput
+    ? undefined
+    : askOfPendingCall({askingTurn: undefined, historyId, options, pending: answered});
 };
 
 /** Harnesses that already finalize chat turns; the first route options registered win. */
@@ -2000,14 +2043,10 @@ export const createAnswerRestoreWriter =
         {session}
       );
     }
-    const ask = askOfPendingCall({options, pending});
+    // A restored ask keeps the turn that first asked it, never the failed answering turn.
+    const ask = askOfPendingCall({askingTurn: undefined, historyId: history._id, options, pending});
     if (ask) {
-      await writePendingAsk({
-        ask,
-        historyId: history._id,
-        session,
-        turnTaskId: pending.turnTaskId,
-      });
+      await writePendingAsk({ask, session});
     }
   };
 

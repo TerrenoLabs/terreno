@@ -48,6 +48,7 @@ import {
   resolveAskFiles,
   storedFilesAnswer,
 } from "./askFiles";
+import {type AskIdentityFrame, askIdentityFrame, askIdentityOf} from "./askIdentity";
 import {
   approvalAskInput,
   askKindFromToolName,
@@ -94,14 +95,15 @@ interface ChatTurnAskEvent {
 }
 
 interface ChatTurnAskResolvedEvent {
-  askResolved: {action: AskResponse["action"]; toolCallId: string};
+  /** The settled ask and, on the durable engine, the turn that asked it. */
+  askResolved: {action: AskResponse["action"]} & AskIdentityFrame;
 }
 
 interface ChatTurnDoneEvent {
   done: true;
   historyId?: string;
   /** The ask the turn ends waiting on, and the turn that asked it when the engine records it. */
-  pendingAsk?: {toolCallId: string; turnTaskId?: string};
+  pendingAsk?: AskIdentityFrame;
   title?: string;
 }
 
@@ -2996,9 +2998,10 @@ export const collectBufferedTurn = async ({
           pendingAsk: {
             kind: ask.kind,
             simple: ask.simple,
-            toolCallId: ask.toolCallId,
             // The turn that asked, so a follow-up answer names it and cannot reach a later ask.
-            ...(ask.turnTaskId ? {turnTaskId: String(ask.turnTaskId)} : {}),
+            ...askIdentityFrame(
+              askIdentityOf({historyId, toolCallId: ask.toolCallId, turnTaskId: ask.turnTaskId})
+            ),
           },
         }
       : {}),

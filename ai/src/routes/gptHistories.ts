@@ -24,6 +24,7 @@ import type mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {GptHistory} from "../models/gptHistory";
+import {askIdentityFrame, askIdentityOf} from "../service/askIdentity";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {
   collectBufferedTurn,
@@ -369,8 +370,13 @@ const listPendingAsks = async (req: express.Request): Promise<PendingAskListItem
             kind: pendingAsk.kind,
             simple: pendingAsk.simple,
             ...(title ? {title} : {}),
-            toolCallId: pendingAsk.toolCallId,
-            ...(pendingAsk.turnTaskId ? {turnTaskId: pendingAsk.turnTaskId} : {}),
+            ...askIdentityFrame(
+              askIdentityOf({
+                historyId: _id,
+                toolCallId: pendingAsk.toolCallId,
+                turnTaskId: pendingAsk.turnTaskId,
+              })
+            ),
           },
         ]
       : []

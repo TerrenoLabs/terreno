@@ -663,8 +663,8 @@ With asks on, `POST /gpt/prompt` adds these events to the stream. The full event
 | Event | When | Shape |
 | --- | --- | --- |
 | `{ask}` | The turn paused on a valid ask. Sent after the turn is saved, just before `{done}`. `historyId` names the conversation that waits on the ask, so a client can answer before `{done}` arrives, even on a new chat. | `{ask: {toolCallId, kind, input, simple, origin?, toolName?}, historyId}`. An [approval ask](#approval-asks) adds `origin: "approval"` and the host `toolName`. |
-| `{askResolved}` | First event of a turn that answered the pending ask or cancelled it with a new `prompt` | `{askResolved: {toolCallId, action}}` |
-| `pendingAsk` on `{done}` | The turn ended waiting on an answer. After `{askResolved}` and `{error}`, it names the answered ask when the answer was [undone](#answer-an-ask); the stream sent no `{ask}` for it, so reload the conversation to show it again. | `{done: true, historyId, title?, pendingAsk: {toolCallId}}` |
+| `{askResolved}` | First event of a turn that answered the pending ask or cancelled it with a new `prompt`. On the durable engine it names the turn that asked (`turnTaskId`), so a client settles only that ask when a later call reuses the id | `{askResolved: {toolCallId, turnTaskId?, action}}` |
+| `pendingAsk` on `{done}` | The turn ended waiting on an answer. After `{askResolved}` and `{error}`, it names the answered ask when the answer was [undone](#answer-an-ask); the stream sent no `{ask}` for it, so reload the conversation to show it again. | `{done: true, historyId, title?, pendingAsk: {toolCallId, turnTaskId?}}` (the same on a resumed stream) |
 
 Ask tool calls never produce `{toolCall}` or `{toolResult}` events, and an invalid ask produces
 no event. A host tool that needs approval sends its `{toolCall}` when the model calls it, and its

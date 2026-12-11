@@ -6,6 +6,7 @@ import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {GptHistory} from "../models/gptHistory";
 import type {GptRouteOptions} from "../types";
 import {HARNESS_EVENT_TYPES} from "../types/harness";
+import {askIdentityFrame, askIdentityOf} from "./askIdentity";
 import {isHoldingStreamText} from "./blockDrafts";
 import type {ChatTurnEvent} from "./chatTurn";
 import {createViewTracker} from "./gptViewState";
@@ -253,14 +254,25 @@ export const streamHarnessResume = async ({
     if (!turnTaskId) {
       await tracker?.send();
       // A chat with no turn (an untouched migrated chat) can still wait on an ask.
-      const waiting = await GptHistory.findById(historyId)
-        .select({"pendingAsk.toolCallId": 1})
-        .lean();
-      const pendingToolCallId = waiting?.pendingAsk?.toolCallId;
+      const waiting = (
+        await GptHistory.findById(historyId)
+          .select({"pendingAsk.toolCallId": 1, "pendingAsk.turnTaskId": 1})
+          .lean()
+      )?.pendingAsk;
       writeFrame(res, {
         done: true,
         historyId: historyIdText,
-        ...(pendingToolCallId ? {pendingAsk: {toolCallId: pendingToolCallId}} : {}),
+        ...(waiting?.toolCallId
+          ? {
+              pendingAsk: askIdentityFrame(
+                askIdentityOf({
+                  historyId,
+                  toolCallId: waiting.toolCallId,
+                  turnTaskId: waiting.turnTaskId,
+                })
+              ),
+            }
+          : {}),
       });
       res.end();
       return;
@@ -319,7 +331,7 @@ export const streamHarnessResume = async ({
           frame: {
             done: true,
             historyId: historyIdText,
-            ...(pendingAsk ? {pendingAsk: {toolCallId: pendingAsk.toolCallId}} : {}),
+            ...(pendingAsk ? {pendingAsk: askIdentityFrame(pendingAsk)} : {}),
             ...(title ? {title} : {}),
           },
         }

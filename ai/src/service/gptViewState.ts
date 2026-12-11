@@ -3,6 +3,7 @@ import type mongoose from "mongoose";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {GptHistory} from "../models/gptHistory";
 import type {GptHistoryPrompt, GptRouteOptions} from "../types";
+import {type AskIdentityFrame, askIdentityFrame, askIdentityOf} from "./askIdentity";
 import {resolveStoredAttachmentUrls} from "./chatTurn";
 
 /** The request header that opts a chat stream into `{view}` frames. */
@@ -12,10 +13,7 @@ export const CHAT_VIEW_HEADER = "x-terreno-chat-view";
  * The ask a chat waits on. `turnTaskId` names the turn that asked, so an answer can name the ask
  * itself: a provider may hand out the same call id to a later turn's ask.
  */
-export interface GptViewPendingAsk {
-  toolCallId: string;
-  turnTaskId?: string;
-}
+export type GptViewPendingAsk = AskIdentityFrame;
 
 export interface GptChatViewToolCall {
   args?: unknown;
@@ -217,12 +215,14 @@ const loadViewMessages = async ({
       )?.pendingToolCall
     : undefined;
   const turnTaskId =
-    pending && (pending.askId ?? pending.toolCallId) === toolCallId && pending.turnTaskId
-      ? String(pending.turnTaskId)
+    pending && (pending.askId ?? pending.toolCallId) === toolCallId
+      ? pending.turnTaskId
       : undefined;
   return {
     messages: await resolveStoredAttachmentUrls(prompts, history?.userId, fileStorageService),
-    ...(toolCallId ? {pendingAsk: {toolCallId, ...(turnTaskId ? {turnTaskId} : {})}} : {}),
+    ...(toolCallId
+      ? {pendingAsk: askIdentityFrame(askIdentityOf({historyId, toolCallId, turnTaskId}))}
+      : {}),
   };
 };
 

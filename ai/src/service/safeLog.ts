@@ -76,7 +76,7 @@ export const PROMPT_FAILED_ERROR = "prompt-failed";
 export const RESUME_FAILED_ERROR = "resume-failed";
 
 /** The fixed detail a failed upload to file storage answers with. */
-export const UPLOAD_FAILED_ERROR = "upload-failed";
+const UPLOAD_FAILED_ERROR = "upload-failed";
 
 /**
  * Runs one upload to file storage: every upload (a prompt's attachment, an ask's files answer, a

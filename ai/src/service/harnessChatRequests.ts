@@ -156,7 +156,7 @@ export const claimChatRequest = async ({
  * Takes the claim on `key`, or takes over one whose holder went stale. Returns the release of
  * the claim taken, or undefined while another request holds it.
  */
-export const takeRequestClaim = async ({
+const takeRequestClaim = async ({
   key,
   staleAfter = DEFAULT_CLAIM_STALE_AFTER,
 }: {

@@ -1,8 +1,19 @@
-import {describe, expect, it} from "bun:test";
+import {describe, expect, it, spyOn} from "bun:test";
 
-import {APIError} from "@terreno/api";
+import {APIError, logger} from "@terreno/api";
 
-import {aiLog, fileLogRef, safeErrorName} from "./safeLog";
+import {aiLog, fileLogRef, logFailureRef} from "./safeLog";
+
+/** The `errorName` `logFailureRef` logs for `error`. */
+const safeErrorName = (error: unknown): unknown => {
+  const warn = spyOn(logger, "warn");
+  try {
+    logFailureRef({error, level: "warn", message: "probe"});
+    return (warn.mock.calls[0]?.[1] as {errorName?: unknown} | undefined)?.errorName;
+  } finally {
+    warn.mockRestore();
+  }
+};
 
 describe("safeLog", () => {
   it("names a stored file by a stable reference that holds neither the key nor the filename", () => {

@@ -30,7 +30,7 @@ const TRUSTED_ERROR_NAMES: ReadonlySet<string> = new Set([
  * The kind of a failure, without its message: a storage or model provider error can echo a
  * storage key, a filename or the prompt.
  */
-export const safeErrorName = (error: unknown): string => {
+const safeErrorName = (error: unknown): string => {
   if (!(error instanceof Error)) {
     return typeof error;
   }

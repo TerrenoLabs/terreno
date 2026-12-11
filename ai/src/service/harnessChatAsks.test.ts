@@ -520,7 +520,11 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       expect(failed.status).toBe(200);
       expect(kinds(failed)).toContain("error");
       expect(frameWith(failed, "ask").ask).toMatchObject({toolCallId: "call_plan"});
-      expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_plan");
+      // The ask put back still names the turn that asked it, not the failed answer's turn.
+      expect(await pendingAskOfHistory(historyId)).toMatchObject({
+        toolCallId: "call_plan",
+        turnTaskId: frameWith(paused, "started").streamId as string,
+      });
       const rows = (await GptHistory.findById(historyId).lean())?.prompts ?? [];
       expect(rows.filter((row) => row.type === "tool-result")).toHaveLength(0);
       expect(rows.find((row) => row.toolCallId === "call_plan")?.ask?.status).toBe("pending");

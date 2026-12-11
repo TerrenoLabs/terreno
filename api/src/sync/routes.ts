@@ -31,6 +31,7 @@ import {
   resolveUserStreamsForEntry,
 } from "./streams";
 import {runSyncBatch, runSyncMutation} from "./syncBatch";
+import {syncErrorKind} from "./syncLog";
 import type {
   SyncEntitiesResponse,
   SyncEntityPayload,
@@ -203,7 +204,7 @@ const resolveSyncQueryFilter = async ({
   } catch (error: unknown) {
     logger.error("[sync] queryFilter threw for a sync read; denying the read", {
       collection: entry.collectionTag,
-      error: String(error),
+      errorKind: syncErrorKind(error),
       userId: String(user.id),
     });
     return {denied: true};

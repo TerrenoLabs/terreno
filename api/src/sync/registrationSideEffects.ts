@@ -13,6 +13,7 @@ import type {ModelRouterOptions} from "../api";
 import {APIError, errorDetail} from "../errors";
 import {logger} from "../logger";
 import {getScopeField} from "./streams";
+import {syncErrorKind} from "./syncLog";
 import type {SyncConfig} from "./types";
 
 type IndexCreationTask = () => Promise<void>;
@@ -108,7 +109,9 @@ export const applySyncRegistrationSideEffects = <T>({
     try {
       await model.collection.createIndex(indexSpec);
     } catch (error: unknown) {
-      logger.error(`[sync] Failed to create sync index for ${name}`, {error: String(error)});
+      logger.error(`[sync] Failed to create sync index for ${name}`, {
+        errorKind: syncErrorKind(error),
+      });
       throw new APIError({
         cause: error,
         code: "sync-snapshot-index-failed",

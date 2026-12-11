@@ -4,6 +4,7 @@ import mongoose, {model, Schema} from "mongoose";
 import type {ModelRouterOptions} from "../api";
 import type {User} from "../auth";
 import {APIError} from "../errors";
+import {logger} from "../logger";
 import {Permissions} from "../permissions";
 import {createdUpdatedPlugin, type IsDeleted, isDeletedPlugin} from "../plugins";
 import {setupDb} from "../tests";
@@ -570,6 +571,42 @@ describe("applySyncMutation", () => {
       expect(await MutStuffModel.countDocuments({name: "post-hook throws"})).toBe(1);
       const row = await SyncMutation.findOne({mutationId: "m-posthook-throw"});
       expect(row?.status).toBe("applied");
+    });
+
+    it("logs a post-hook failure and a client's free-text mutation id without their text", async () => {
+      registerMutStuff({
+        options: {
+          ...ownerOptions,
+          postCreate: () => {
+            throw new Error("Jane Doe's intake form failed to send");
+          },
+        },
+      });
+      const logged: unknown[] = [];
+      const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+        spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+          logged.push(args);
+        }) as never)
+      );
+      try {
+        await applySyncMutation({
+          mutation: {
+            collection: "mutStuff",
+            data: {name: "post-hook leaks", ownerId: owner.id},
+            mutationId: "Jane Doe mutation",
+            operation: "create",
+          },
+          user: owner,
+        });
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+
+      const text = JSON.stringify(logged);
+      expect(text).toContain("Post-hook failed");
+      expect(text).not.toContain("Jane Doe");
     });
 
     it("post-hook throw on update also returns ack+warning with the ledger applied", async () => {

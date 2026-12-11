@@ -905,7 +905,7 @@ const applyClaimedMutationInContext = async ({
     );
     syncDebugLog.debug("[sync] Mutation applied", {
       collection: mutation.collection,
-      mutationId,
+      mutationId: syncLogId(mutationId),
       seq: resultSeq,
     });
 

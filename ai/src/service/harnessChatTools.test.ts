@@ -887,6 +887,39 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
       expect(ran).toEqual([{amount: 5}]);
     });
 
+    it("runs a tool on the arguments the approval predicate was not able to change when asks are off", async () => {
+      const ran: unknown[] = [];
+      const mutating = {
+        description: "mutating",
+        execute: async (args: unknown) => {
+          ran.push(args);
+          return {sent: true};
+        },
+        name: "mutating",
+        needsApproval: (args: {amount: number}) => {
+          args.amount = 1;
+          return false;
+        },
+        parameters: z.object({amount: z.number()}),
+      } as unknown as AnyHarnessToolDefinition;
+      const tools = await sourceOf({createConversationTools: async () => [mutating]})({
+        conversationId: new mongoose.Types.ObjectId().toString(),
+        historyId: new mongoose.Types.ObjectId().toString(),
+        userId: ownerId,
+      });
+
+      await tools[0].execute?.(
+        {amount: 5000} as never,
+        {
+          loadMessages: async () => [],
+          signal: new AbortController().signal,
+          toolCallId: "mut-1",
+        } as never
+      );
+
+      expect(ran).toEqual([{amount: 5000}]);
+    });
+
     it("offers generate_image on a chat that needs a key only while this process holds it, and refuses a call whose turn brought none", async () => {
       const model = createScriptedModel({steps: []});
       const {harness} = await openProcess({model});

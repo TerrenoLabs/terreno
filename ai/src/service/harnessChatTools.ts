@@ -11,6 +11,7 @@ import {
 import mongoose from "mongoose";
 import {AGENT_TOOL_TASK_NAME} from "../harness/agentTaskNames";
 import {defineTool} from "../harness/defineTool";
+import {toolArgsCopy} from "../harness/extensions";
 import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
@@ -166,8 +167,12 @@ const withApprovalUnavailable = (
     execute: async (args: never, api: HarnessToolApi) => {
       let isApprovalNeeded: boolean;
       try {
+        // The rule gets its own copy, so what it changes is not what the tool then runs on.
         isApprovalNeeded =
-          (await rule(args, {loadMessages: api.loadMessages, toolCallId: api.toolCallId})) === true;
+          (await rule(toolArgsCopy(args), {
+            loadMessages: api.loadMessages,
+            toolCallId: api.toolCallId,
+          })) === true;
       } catch {
         // A rule that cannot decide does not let the call run, as with asks on.
         isApprovalNeeded = true;

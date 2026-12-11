@@ -28,6 +28,7 @@ import {
   tool,
 } from "ai";
 
+import {toolArgsCopy} from "../harness/extensions";
 import type {AsksOptions} from "../types";
 import {askFilesToolModelOutput} from "./askFiles";
 import {
@@ -234,7 +235,7 @@ export const approvalAskInput = ({
   try {
     // The host's builder gets its own copy: the arguments the user approves are the call's own.
     const parsed = askInputSchemaFor({kind: "confirm", surface}).safeParse(
-      approval(structuredClone(input))
+      approval(toolArgsCopy(input))
     );
     if (parsed.success) {
       return parsed.data as ConfirmAskInput;

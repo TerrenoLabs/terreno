@@ -228,6 +228,11 @@ const rows = {
     "MCP request log misconfigured",
     "Register the request log model before MCP admin tracking.",
   ],
+  "mcp-server-misconfigured": [
+    500,
+    "MCP server misconfigured",
+    "Check the `mcpServer` option: a non-empty `name`, and a non-empty `title` when set.",
+  ],
   "method-disabled": [
     405,
     "Method disabled",

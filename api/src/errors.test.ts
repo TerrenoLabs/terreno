@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
+import {beforeEach, describe, expect, it, mock} from "bun:test";
 import * as Sentry from "@sentry/bun";
 import express, {type NextFunction, type Request, type Response} from "express";
 import mongoose, {Schema} from "mongoose";
@@ -566,26 +566,24 @@ describe("apiErrorMiddleware", () => {
       setFingerprint: mock(() => {}),
       setTag: mock(() => {}),
     };
-    const withScopeSpy = spyOn(Sentry, "withScope").mockImplementation(((
-      callback: (s: unknown) => void
-    ) => callback(scope)) as unknown as typeof Sentry.withScope);
-    try {
-      const err = new APIError({code: "todo-sync-failed", status: 502, title: "Sync failed"});
-      apiErrorMiddleware(err, req, res as unknown as Response, next as unknown as NextFunction);
-      expect(scope.setFingerprint).toHaveBeenCalledWith([
-        "TodoSyncFailed",
-        "todo-sync-failed",
-        "502",
-      ]);
-      expect(scope.setTag).toHaveBeenCalledWith("http.status_code", "502");
-      expect(scope.setTag).toHaveBeenCalledWith("api_error.code", "todo-sync-failed");
-      expect(scope.setContext).toHaveBeenCalledWith(
-        "apiError",
-        expect.objectContaining({status: 502, title: "Sync failed"})
-      );
-    } finally {
-      withScopeSpy.mockRestore();
-    }
+    // The preload's withScope is already a mock: a spyOn + mockRestore on it would leave later
+    // suites with a withScope that never runs its callback, so override one call instead.
+    (Sentry.withScope as unknown as ReturnType<typeof mock>).mockImplementationOnce(
+      (callback: (s: unknown) => void) => callback(scope)
+    );
+    const err = new APIError({code: "todo-sync-failed", status: 502, title: "Sync failed"});
+    apiErrorMiddleware(err, req, res as unknown as Response, next as unknown as NextFunction);
+    expect(scope.setFingerprint).toHaveBeenCalledWith([
+      "TodoSyncFailed",
+      "todo-sync-failed",
+      "502",
+    ]);
+    expect(scope.setTag).toHaveBeenCalledWith("http.status_code", "502");
+    expect(scope.setTag).toHaveBeenCalledWith("api_error.code", "todo-sync-failed");
+    expect(scope.setContext).toHaveBeenCalledWith(
+      "apiError",
+      expect.objectContaining({status: 502, title: "Sync failed"})
+    );
   });
 
   it("does not capture the exception when disableExternalErrorTracking is true", () => {

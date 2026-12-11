@@ -311,6 +311,12 @@ production, or in production with `TerrenoApp({exposeErrorHints: true})`.
 - Title: MCP request log misconfigured
 - Hint: Register the request log model before MCP admin tracking.
 
+## mcp-server-misconfigured
+
+- Status: 500
+- Title: MCP server misconfigured
+- Hint: Check the `mcpServer` option: a non-empty `name`, and a non-empty `title` when set.
+
 ## method-disabled
 
 - Status: 405

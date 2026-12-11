@@ -742,7 +742,16 @@ const chatTools = async ({
       }
       const offered = isApprovalEnabled ? tool : withApprovalUnavailable(tool);
       if (offered) {
-        byName.set(tool.name, withRedactedErrors({credentials, scope, tool: offered}));
+        // A conversation tool's `fileData` result takes the same file path as a route tool's, so
+        // its bytes never reach the model's JSON or the projected history.
+        byName.set(
+          tool.name,
+          withToolFiles({
+            options,
+            scope,
+            tool: withRedactedErrors({credentials, scope, tool: offered}),
+          })
+        );
       }
     }
   }

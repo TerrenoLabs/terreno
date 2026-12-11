@@ -1051,7 +1051,10 @@ Why: [Durable agent harness](../explanation/durable-agent-harness.md).
 `addGptRoutes({harness})` / `AiApp({harness})` runs `/gpt/prompt` on the harness, with
 `GptHistory.prompts` kept as a projection of the transcript (`commitWriters: [projectGptHistory]`),
 steering (`interrupt`, queueing, `POST /gpt/histories/:id/abort`), and resume from any instance by
-`Last-Event-ID`. `createRequestTools` is not supported there; use `createConversationTools`.
+`Last-Event-ID`. `createRequestTools` is not supported there; use `createConversationTools`. `GET /gpt/tools` calls
+`createConversationTools` with an empty `historyId` to list the user's tools, so a factory must
+not parse `historyId` as an id or read the chat while it builds them (a factory that throws lists
+none). Its tools' `fileData` results go through the chat's file adapter, like a route tool's.
 API: [Chat on the harness](ai-harness.md#chat-on-the-harness).
 The chat view reducer (`createGptChatView`, `reduceGptChatView`, `viewEventOfFrame`) and
 `finalizeInterruptedTurn` (closes the reply a steered turn stopped) are exported from `@terreno/ai`

@@ -561,6 +561,43 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
     }
   });
 
+  it("keeps a conversation tool's fileData out of the model JSON, the result and the history, and sends its file frame", async () => {
+    const CSV_BASE64 = Buffer.from("name,count\nwidgets,7\n").toString("base64");
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_export", toolName: "exportReport"}),
+        textStep("Here is the export."),
+      ],
+    });
+    const {harness} = await openProcess({model});
+    const createConversationTools = () => [
+      defineTool({
+        description: "Export the report as a CSV file",
+        execute: async () => ({
+          fileData: `data:text/csv;base64,${CSV_BASE64}`,
+          filename: "report.csv",
+          mimeType: "text/csv",
+          rows: 1,
+        }),
+        name: "exportReport",
+        parameters: z.object({}),
+      }),
+    ];
+    const agent = await authAsUser(
+      buildApp({createConversationTools, harness, model} as never),
+      "notAdmin"
+    );
+
+    const streamed = await post(agent, {prompt: "Export"});
+
+    expect(kinds(streamed)).toContain("file");
+    expect(asJson(frameWith(streamed, "toolResult"))).not.toContain(CSV_BASE64);
+    const history = await GptHistory.findById(frameWith(streamed, "started").historyId).lean();
+    expect(JSON.stringify(history)).not.toContain(CSV_BASE64);
+    expect(JSON.stringify(history)).toContain("report.csv");
+    expect(JSON.stringify(model.doStream.mock.calls)).not.toContain(CSV_BASE64);
+  });
+
   it("gives a resumed turn's user-scoped tool the same userId on a new harness instance", async () => {
     const model = createScriptedModel({
       steps: [

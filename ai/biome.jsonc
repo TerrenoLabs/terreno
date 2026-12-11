@@ -29,7 +29,7 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@opentelemetry/api": "Write spans through observability/spanContent.ts, which redacts a sensitive call's content (D76).",
+                  "@opentelemetry/api": "Write spans through observability/spanContent.ts, which redacts a sensitive call's content (D77).",
                   "@terreno/api": {
                     "importNames": ["logger"],
                     "message": "Log through aiLog or logFailureRef from service/safeLog.ts, which accept no error or content (D72)."
@@ -44,7 +44,7 @@
     {
       // Every span and trace in the package is written through `observability/spanContent.ts`,
       // which redacts a sensitive call's content, and the AI SDK's telemetry settings come only
-      // from its `telemetryOf` (D76). Tests may write spans directly.
+      // from its `telemetryOf` (D77). Tests may write spans directly.
       "includes": [
         "src/**/*.ts",
         "!src/observability/spanContent.ts",

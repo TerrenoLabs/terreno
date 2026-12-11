@@ -655,6 +655,17 @@ runAt <= now}`).
 
 ### Spans
 
+Every span and trace write goes through `observability/spanContent.ts` (`createSpans`,
+`createTrace`, `updateSpan`, `updateTrace`, `addTracePromptRefs`). Each takes a required
+`redactContent`: on a sensitive trace, input and output are stored as `{redacted: "sensitive"}`
+and an error as a fixed text, except values marked content-free (`contentFree` for ids, counts
+and decisions; `contentFreeError` for the documented placeholders). A sensitive trace's approval
+span keeps `{approvalId, definitionKey}` and `{decision, decidedBy}`, not the title or reason.
+Lint refuses direct `span`/`trace` model writes, `setAttribute`, `setAttributes`,
+`recordException` and `@opentelemetry/api` in `src/`, and requires `experimental_telemetry` to
+come from `telemetryOf`, which turns AI SDK telemetry off for a sensitive call. The local trace
+store keeps a sensitive trace's I/O, flagged, in the app's own database (D77).
+
 | When | Span (same transaction) |
 | --- | --- |
 | The task starts waiting | `CHAIN` named after the phase, `output: {waiting: {kind, key?, timeoutAt?}}`. |
@@ -723,6 +734,13 @@ not positive, an `approvers` option) fails the task without a retry. Approvers g
 definition, never on the call; see [Approvers](#approvers).
 
 ### How an approval runs
+
+An approval covers exact arguments. `runTool` parses the stored call once and hands the parsed
+arguments to the `beforeTool` hooks; before the tool runs, it refuses the call (a tool error the
+model sees) when the arguments it would execute differ from what the approval covered: the hash a
+`beforeTool` hook's approval bound, the input a user approved, or, for a call no one approved, a
+check that now says it needs approval. So a tool whose argument schema transforms its input (a
+non-idempotent `transform`) cannot run on an approval (D78).
 
 1. The call takes the next wait key `<step>:<n>` (shared with `rt.waitFor` and `rt.sleep`).
    Its event is `terreno.approval:<key>:<step>:<n>`.
@@ -1493,7 +1511,7 @@ await harness.start();
 | Settled asks | A tool result for the call `GptHistory.pendingAsk` names clears the pending ask in the same commit (`projectGptHistory`), so a queued prompt that cancels an ask clears it with no client attached. |
 | Errors before the stream | 400 bad body, 404 unknown history, 403 another user's history. |
 | View header | `x-terreno-chat-view: 1` adds `{view}` frames (messages, streaming reply with the media its tools sent, queued count, pending ask, status) rebuilt from the projection and the turn's events, so two clients on one chat show the same view at a turn boundary. The view's stored attachments are signed as `GET /gpt/histories/:id` signs them. Without the header, no `{view}` frame is sent. |
-| Tools | Route tools, MCP tools and `createConversationTools` resolve from the stored conversation at every step, so a turn resumed on another instance gets the same tools. `createConversationTools({apiKeyOf, historyId, sessionIdOf, userId})` gets `apiKeyOf(toolCallId)`, which returns the per-request key of the turn the call runs in (undefined when it brought none; an approved call runs in the answer's turn, so it gets the key and session that request brought), so a tool that calls a provider for the user uses the pasted key as it would on the legacy engine, and `sessionIdOf(toolCallId)`, the session that turn's trace carries (`sessionId` or `x-ai-session-id`), so the tool's own AI calls join it. Build per-user tools from the owner loaded by `userId` (the example backend adds the owner's MCP tools this way). An error such a tool throws has that key redacted before it is stored on the tool's task and event, streamed, or shown to the model, as `generate_image` does. `/gpt` drops, with a warning, a conversation tool it could not answer: one with no `execute` (its call would pause the turn with nothing for a client to answer), one named with the reserved `ask_` prefix (the ask tool keeps the name), and one with `needsApproval: true` while asks are off. One whose `needsApproval` is a predicate is kept with asks off, as AI SDK and MCP tools are (D23): a call the predicate marks, or a predicate that throws, does not run and answers `{approved: false, reason: "approval_unavailable"}`. `createRequestTools` is built from the HTTP request, which a crashed turn cannot rebuild: it is ignored with a warning when `createConversationTools` is set, and otherwise the route fails with 500 `harness-request-tools-unsupported`. `GET /gpt/tools` lists the `createConversationTools` tools too, built for the signed-in user only (`userId` is the caller, `historyId` is empty, and `apiKeyOf` and `sessionIdOf` give undefined, since nothing runs); a factory that throws lists none and is logged by ref. |
+| Tools | Route tools, MCP tools and `createConversationTools` resolve from the stored conversation at every step, so a turn resumed on another instance gets the same tools. `createConversationTools({apiKeyOf, historyId, sessionIdOf, userId})` gets `apiKeyOf(toolCallId)`, which returns the per-request key of the turn the call runs in (undefined when it brought none; an approved call runs in the answer's turn, so it gets the key and session that request brought), so a tool that calls a provider for the user uses the pasted key as it would on the legacy engine, and `sessionIdOf(toolCallId)`, the session that turn's trace carries (`sessionId` or `x-ai-session-id`), so the tool's own AI calls join it. Build per-user tools from the owner loaded by `userId` (the example backend adds the owner's MCP tools this way). An error such a tool throws has that key redacted before it is stored on the tool's task and event, streamed, or shown to the model, as `generate_image` does. `/gpt` drops, with a warning, a route, MCP or conversation tool it could not answer: one with no `execute` (its call would pause the turn with nothing for a client to answer), one named with the reserved `ask_` prefix while asks are on, whichever kinds are offered (the ask tools own the namespace), and one with `needsApproval: true` while asks are off. `GET /gpt/tools` and the legacy engine decide with the same rule (`chatToolRefusal`, D78); the legacy engine keeps a tool with no `execute` (its client answers the call) and one that needs approval with asks off (the call is streamed and never runs). One whose `needsApproval` is a predicate is kept with asks off, as AI SDK and MCP tools are (D23): a call the predicate marks, or a predicate that throws, does not run and answers `{approved: false, reason: "approval_unavailable"}`. `createRequestTools` is built from the HTTP request, which a crashed turn cannot rebuild: it is ignored with a warning when `createConversationTools` is set, and otherwise the route fails with 500 `harness-request-tools-unsupported`. `GET /gpt/tools` lists the `createConversationTools` tools too, built for the signed-in user only (`userId` is the caller, `historyId` is empty, and `apiKeyOf` and `sessionIdOf` give undefined, since nothing runs); a factory that throws lists none and is logged by ref. |
 | Queueing | A prompt sent while a turn runs queues on the conversation. A prompt with attachments cannot queue and answers 409. See [Interrupting on the durable engine](ai.md#interrupting-on-the-durable-engine). |
 | Abort | `POST /gpt/histories/:id/abort` (owner only) stops the foreground turn, or with `scope: "all"` its background tasks too. Nothing running answers 409 `harness-conversation-idle`. |
 | Unmigrated history | A history with `prompts` and no `conversationId` is migrated on demand (`migrateGptHistory`, one transaction), then the turn runs on it. |
@@ -1562,8 +1580,11 @@ requests. Each turn also keeps the requirement its submission had when it was ac
 (`input.requiresApiKey` on the turn task: its own key, or the chat's default then), and a queued
 entry records it in the commit that queues it, so a keyed request that starts ahead of an
 entry (a Send now) never moves that entry onto a key it was not sent with. A task a turn starts
-(a tool call, a subagent, a compaction) uses its turn's requirement; a turn from before the field
-and a task no turn started use the conversation's flag. On a conversation with `requiresApiKey`, each turn
+(a tool call, a subagent, a compaction) uses its owning turn's requirement and key: the walk up
+its ownership stops at the first agent turn whose input records `requiresApiKey`, and the key is
+looked up by that turn's conversation and submitted request id (`turnKeyBinding`, `apiKeyFor`),
+so a subagent on its own conversation uses the key the chat's request brought (D78). A turn from
+before the field and a task no turn started use the conversation's flag. On a conversation with `requiresApiKey`, each turn
 asks with the id it was submitted with (`send`, `submit` or `answerClientTool`), and compaction
 asks with the id of the turn that started it, so both use the turn's own key even after another
 request brought a different one. When

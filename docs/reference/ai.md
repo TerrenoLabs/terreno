@@ -631,7 +631,10 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   `preDelete`, and the host's `postDelete` runs last: a crash or a failing host hook at any
   point never leaves a deleted history with an open conversation. When the soft delete itself
   fails after the close (a `409` `delete-conflict` or a write error), the chat is reopened, so the
-  listed chat takes prompts again; the prompts the close dropped from its queue stay dropped. A
+  listed chat takes prompts again, unless another delete of it is still in flight (each delete
+  holds a token in the conversation's `deletesInFlight` until it finishes; the reopen is one write
+  conditional on the failed delete's token being the last, D78); the prompts the close dropped
+  from its queue stay dropped. A
   failure to close the conversation answers a retryable `503` with no error text and deletes
   nothing. A delete inside a sync or bulk transaction that rolls back after its soft delete
   succeeded is not reopened: the chat stays closed (read-only, every send `404`) until a retried

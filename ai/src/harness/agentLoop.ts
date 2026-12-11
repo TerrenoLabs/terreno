@@ -396,7 +396,7 @@ const toJsonValue = (value: unknown): unknown => {
 
 /**
  * Why a call may not run on `executed`, or undefined when every decision to run it covers exactly
- * those arguments (D77). Every approver kind is checked here, right before the tool runs: the
+ * those arguments (D78). Every approver kind is checked here, right before the tool runs: the
  * user's approval (`approved`) covers the stored call's arguments, a `needsApproval` rule that
  * cleared the call (`checked`) is asked again about rewritten ones, and an approval-bearing
  * `beforeTool` hook (`approvalGate`) covers the arguments it let through (`boundHash`).

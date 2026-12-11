@@ -4,7 +4,7 @@ import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
 
 /**
  * The one place `@terreno/ai` writes a span or a trace, and the one source of the AI SDK's
- * OpenTelemetry settings (D76). Lint refuses `span.create`, `trace.updateOne`, `ObsSpan.create`,
+ * OpenTelemetry settings (D77). Lint refuses `span.create`, `trace.updateOne`, `ObsSpan.create`,
  * `setAttribute`, `recordException`, an `@opentelemetry/api` import and any
  * `experimental_telemetry` other than `telemetryOf(...)` elsewhere in the package
  * (`ai/biome/span-content.grit`, `ai/biome/telemetry-settings.grit`).

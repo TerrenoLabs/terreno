@@ -3,7 +3,7 @@ language js(typescript)
 
 // Every span and trace `@terreno/ai` stores or exports goes through the writers in
 // src/observability/spanContent.ts, which swap a sensitive call's input, output and error text
-// for fixed values (D76). A direct write here could store a sensitive call's content.
+// for fixed values (D77). A direct write here could store a sensitive call's content.
 or {
     `$m.span.create($...)`,
     `$m.span.updateOne($...)`,
@@ -25,7 +25,7 @@ or {
 } as $write where {
     register_diagnostic(
         span = $write,
-        message = "Write spans and traces through spanContent.ts, which redacts a sensitive call's content (D76).",
+        message = "Write spans and traces through spanContent.ts, which redacts a sensitive call's content (D77).",
         severity = "error"
     )
 }

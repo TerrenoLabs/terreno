@@ -2,13 +2,13 @@ engine biome(1.0)
 language js(typescript)
 
 // The AI SDK's OpenTelemetry settings come only from `telemetryOf` (spanContent.ts): the SDK
-// records a failed call's message and stack on its span, so a sensitive call must emit none (D76).
+// records a failed call's message and stack on its span, so a sensitive call must emit none (D77).
 JsPropertyObjectMember() as $member where {
     $member <: `experimental_telemetry: $value`,
     not $value <: `telemetryOf($...)`,
     register_diagnostic(
         span = $member,
-        message = "Pass experimental_telemetry: telemetryOf(...) from spanContent.ts, which turns telemetry off for a sensitive call (D76).",
+        message = "Pass experimental_telemetry: telemetryOf(...) from spanContent.ts, which turns telemetry off for a sensitive call (D77).",
         severity = "error"
     )
 }

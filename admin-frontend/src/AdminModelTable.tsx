@@ -322,6 +322,22 @@ const EmptyContent: React.FC = () => (
   </Box>
 );
 
+/** Each declared filter at its starting value: a boolean's `defaultValue`, otherwise empty. */
+const buildDefaultFilterState = (modelConfig: AdminModelConfig): AdminListFilterState => {
+  const state: AdminListFilterState = {};
+  for (const f of modelConfig.filters ?? []) {
+    if (f.kind === "boolean") {
+      state[f.field] = f.defaultValue;
+    } else if (f.kind === "dateRange") {
+      state[`${f.field}_gte`] = "";
+      state[`${f.field}_lte`] = "";
+    } else {
+      state[f.field] = "";
+    }
+  }
+  return state;
+};
+
 /**
  * Table view for a specific admin model with pagination, sorting, filters, search,
  * optional bulk actions, and CRUD row actions.
@@ -349,6 +365,9 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   const [searchText, setSearchText] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filterState, setFilterState] = useState<AdminListFilterState>({});
+  // The model whose filters filterState holds. Until the reset effect catches up, the table
+  // uses that model's default filters, so the first request already has e.g. archived=false.
+  const [filtersModelName, setFiltersModelName] = useState<string | undefined>();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const navigation = useNavigation();
 
@@ -395,18 +414,8 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     if (!modelConfig) {
       return;
     }
-    const next: AdminListFilterState = {};
-    for (const f of modelConfig.filters ?? []) {
-      if (f.kind === "boolean") {
-        next[f.field] = f.defaultValue;
-      } else if (f.kind === "dateRange") {
-        next[`${f.field}_gte`] = "";
-        next[`${f.field}_lte`] = "";
-      } else {
-        next[f.field] = "";
-      }
-    }
-    setFilterState(next);
+    setFilterState(buildDefaultFilterState(modelConfig));
+    setFiltersModelName(modelConfig.name);
     setSelectedIds(new Set());
     setPage(1);
     setSearchText("");
@@ -442,19 +451,26 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     [sortColumn, displayFields, modelConfig]
   );
 
+  const activeFilterState = useMemo((): AdminListFilterState => {
+    if (!modelConfig || filtersModelName === modelConfig.name) {
+      return filterState;
+    }
+    return buildDefaultFilterState(modelConfig);
+  }, [filterState, filtersModelName, modelConfig]);
+
   const listParams = useMemo(() => {
     if (!modelConfig) {
       return undefined;
     }
     return buildAdminListQueryParams({
-      filterState,
+      filterState: activeFilterState,
       limit: pageLimit,
       modelConfig,
       page,
       searchDebounced: debouncedSearch,
       sort: sortString,
     });
-  }, [debouncedSearch, filterState, modelConfig, page, pageLimit, sortString]);
+  }, [activeFilterState, debouncedSearch, modelConfig, page, pageLimit, sortString]);
 
   const {useListQuery, useDeleteMutation, useUpdateMutation, useBulkPatchMutation} =
     useAdminModelApi(modelConfig?.routePath ?? "", modelName);
@@ -1090,7 +1106,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
                 customColumnComponentMap={customColumnComponentMap}
                 data={isListLoading ? [] : data}
                 emptyContent={isListLoading ? <LoadingContent /> : <EmptyContent />}
-                filterValues={filterState}
+                filterValues={activeFilterState}
                 onFilterValuesChange={handleFilterValuesChange}
                 onSearchChange={
                   modelConfig.searchFields && modelConfig.searchFields.length > 0

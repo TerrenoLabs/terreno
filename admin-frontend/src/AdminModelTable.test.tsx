@@ -247,6 +247,27 @@ describe("AdminModelTable", () => {
     expect(listQueryArgs.at(-1)).toMatchObject({active: false});
   });
 
+  it("never requests the list before a boolean filter's default value is applied", () => {
+    configState.config = {
+      ...fullConfig,
+      models: [
+        {
+          ...fullConfig.models[0],
+          filters: [{defaultValue: false, field: "active", kind: "boolean" as const}],
+          listFields: ["email"],
+        },
+      ],
+    };
+    listQueryArgs.length = 0;
+    renderWithTheme(<AdminModelTable baseUrl="/admin" modelName="User" />);
+
+    const requested = listQueryArgs.filter((params) => params !== undefined);
+    expect(requested.length).toBeGreaterThan(0);
+    for (const params of requested) {
+      expect(params).toMatchObject({active: false});
+    }
+  });
+
   it("maps reference filters into DataTable additional filters", () => {
     configState.config = {
       ...fullConfig,

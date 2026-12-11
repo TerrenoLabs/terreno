@@ -371,4 +371,5 @@ Status: approved 2026-12-02 (chat)
 Scope additions D9–D20: approved 2026-12-10 (chat)
 Scope additions D21–D28: approved 2026-12-10 (chat)
 Scope additions D29 and later: pre-approved 2026-12-10 (chat) when a review fix only restores legacy-engine parity or closes a security or PHI gap; any other addition needs its own approval
+Public API and behavior additions approved 2026-12-11 (chat): @terreno/api soft delete answers 409 delete-conflict on a version race for every modelRouter model (D60); useGptConversation followVersion and followSaved (D62, D66); send({stopRunning}) with the stop intent persisted on the queued prompt (D64); the GPTChat chatSession prop; GET /gpt/tools listing durable-chat conversation tools for the signed-in user (D71); the addGptActionRoutes export and CHAT_DEMO_MODEL=true on the CircleCI e2e backend
 Cut: 2 rounds, 19 findings: 19 fixed, 0 moved, 0 rebutted

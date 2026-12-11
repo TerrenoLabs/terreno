@@ -1,4 +1,4 @@
-import {type BlocksDocument, parseBlocks} from "@terreno/blocks";
+import type {BlocksDocument} from "@terreno/blocks";
 import {useSession} from "@terreno/syncdb/auth";
 import {baseUrl} from "@terreno/syncdb/config";
 import {useFeatureFlags} from "@terreno/syncdb/flags";
@@ -38,20 +38,22 @@ import {
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useSyncDbReady} from "@/hooks/useSyncDbReady";
 import {bearerAuthHeaders} from "@/lib/authHeaders";
+import {type ChatTurn, createChatTurn} from "@/lib/chatTurn";
 import {fileUploadsEnabledFromFlags} from "@/lib/fileUploads";
 import {
   answerHistoryId,
   askErrorsFromBody,
-  askFromHistoryPrompt,
   askMessage,
   createAskFilesResolver,
   createAskFileUploader,
   errorDetailFromBody,
   readJson,
+  withInterruptedReply,
   withoutEmptyAssistant,
   withResolvedAsk,
   withToolResult,
 } from "@/lib/gptAsks";
+import {componentCaption, historyIdOf, mapHistoryToChat} from "@/lib/gptHistoryChat";
 import {selectGptMascotIndex} from "@/lib/gptMascot";
 import {createPhotoImageResolver} from "@/lib/photoLibraryImages";
 import {
@@ -77,24 +79,6 @@ interface ChatMessageWithTrace extends GPTChatMessage {
 interface AiModelsResponse {
   models?: Array<{label: string; value: string}>;
 }
-
-const componentCaption = (text: string): string | undefined => {
-  const parsed = parseBlocks(text);
-  if (!parsed.ok) {
-    return undefined;
-  }
-  const value = parsed.value;
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("blocks" in value) ||
-    !Array.isArray(value.blocks)
-  ) {
-    return undefined;
-  }
-  const count = value.blocks.length;
-  return count === 1 ? "1 component" : `${count} components`;
-};
 
 /** Row text for built-in AI tools; other tools keep GPTChat's default label. */
 const toolLabel = ({args, result, toolName}: ToolLabelInput): string | undefined => {
@@ -122,6 +106,8 @@ interface TurnRequest {
    * it first, so the saved conversation is shown after the turn.
    */
   pendingAskId?: string;
+  /** The turn this request belongs to; a released turn stops reading and writing. */
+  turn: ChatTurn;
   /** The answer this turn sends, so its `{askResolved}` event can show what the user chose. */
   submitted?: AskSubmission;
 }
@@ -131,46 +117,9 @@ type TurnOutcome =
   | {fields: AskErrors[string]; kind: "invalidAnswer"}
   | {detail: string; kind: "conflict"};
 
-/** The synced row's id: the entity key, which is the ObjectId `_id` as a hex string. */
-const historyIdOf = (history: GptHistory): string => history._id;
-
 /** Bearer header for the SSE and rating requests, from the same session the sync client uses. */
 const sessionAuthHeaders = (): Promise<Record<string, string>> =>
   bearerAuthHeaders(authProvider.getToken);
-
-const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
-  id: historyIdOf(history),
-  prompts: history.prompts.map((p) => {
-    const ask = askFromHistoryPrompt({pendingAsk: history.pendingAsk, prompt: p});
-    const blockNote = p.type === "assistant" ? componentCaption(p.text ?? "") : undefined;
-    return {
-      ...(ask ? {ask} : {}),
-      ...(blockNote ? {blockNote} : {}),
-      content: p.text ?? "",
-      contentParts: p.content?.map((c): MessageContentPart => {
-        if (c.type === "text") {
-          return {text: c.text ?? "", type: "text"};
-        }
-        if (c.type === "image") {
-          return {mimeType: c.mimeType, type: "image", url: c.url ?? ""};
-        }
-        return {filename: c.filename, mimeType: c.mimeType ?? "", type: "file", url: c.url ?? ""};
-      }),
-      rating: p.rating,
-      role: p.type,
-      // Kept on the message so passive signals (copy) reach the reply's trace.
-      ...(p.traceId ? {traceId: p.traceId} : {}),
-      ...(p.toolCallId && p.type === "tool-call"
-        ? {toolCall: {args: p.args ?? {}, toolCallId: p.toolCallId, toolName: p.toolName ?? ""}}
-        : {}),
-      ...(p.toolCallId && p.type === "tool-result"
-        ? {toolResult: {result: p.result, toolCallId: p.toolCallId, toolName: p.toolName ?? ""}}
-        : {}),
-    };
-  }),
-  title: history.title,
-  updated: history.updated,
-});
 
 const IMAGE_MIME_PREFIXES = ["image/"];
 
@@ -210,6 +159,8 @@ interface GptStreamEvent {
   file?: {filename?: string; mimeType?: string; url: string};
   historyId?: string;
   image?: {mimeType?: string; url: string};
+  /** Another prompt sent with `interrupt: true` stopped this reply; `{done}` follows. */
+  interrupted?: boolean;
   /** Resume only: the persisted reply was rewritten; `text` is the whole reply. */
   replace?: boolean;
   resumed?: boolean;
@@ -303,12 +254,22 @@ const AiScreen: React.FC = () => {
   >("gptCurrentHistoryId", null);
   const hasRestoredHistoryRef = useRef(false);
   const resumeAbortRef = useRef<AbortController | null>(null);
+  // The /gpt/prompt turn being read, so Send now can stop reading it.
+  const promptTurnRef = useRef<ChatTurn | null>(null);
   const [currentMessages, setCurrentMessages] = useState<GPTChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
+  // True when the last turn ended in an error, so GPTChat holds messages queued during it.
+  const [lastTurnFailed, setLastTurnFailed] = useState<boolean>(false);
   const [askErrors, setAskErrors] = useState<AskErrors>({});
   // Bumped when a turn starts or another conversation opens, so a late reload of the saved
   // conversation never replaces newer messages.
   const transcriptVersionRef = useRef(0);
+  // Bumped whenever the user opens another chat, starts a new one, or deletes the open one, so a
+  // Send now that waited on an earlier turn knows the chat it was pressed in is gone.
+  const chatSessionRef = useRef(0);
+  // Set while a Send now waits for the turn before it to go out, so a second Send now pressed in
+  // that wait queues behind it (and stops it) instead of posting alongside it.
+  const sendNowWaitRef = useRef<Promise<void> | null>(null);
   // The conversation each streamed ask waits in, so it can be answered before `{done}` arrives.
   const askHistoryIdsRef = useRef(new Map<string, string>());
   const [geminiApiKey, setGeminiApiKey] = useStoredState<string>("geminiApiKey", "");
@@ -420,7 +381,9 @@ const AiScreen: React.FC = () => {
     };
 
     return (data: GptStreamEvent): void => {
-      if (data.started && data.historyId) {
+      if (data.interrupted) {
+        setCurrentMessages(withInterruptedReply);
+      } else if (data.started && data.historyId) {
         // The backend saved the turn before streaming; a reload can now resume it
         setCurrentHistoryId(data.historyId);
       } else if (data.replace && typeof data.text === "string") {
@@ -473,19 +436,15 @@ const AiScreen: React.FC = () => {
         });
       } else if (data.done) {
         // Clean up trailing empty assistant messages
-        setCurrentMessages((prev) =>
-          prev.filter(
-            (m) =>
-              m.content || (m.contentParts && m.contentParts.length > 0) || m.role !== "assistant"
-          )
-        );
+        setCurrentMessages(withoutEmptyAssistant);
         if (data.historyId) {
           setCurrentHistoryId(data.historyId);
         }
       } else if (data.error) {
         console.error("SSE error:", data.error);
+        setLastTurnFailed(true);
         setCurrentMessages((prev) => [
-          ...prev.filter((m) => m.content || m.role !== "assistant"),
+          ...withoutEmptyAssistant(prev),
           {content: `Error: ${data.error}`, role: "assistant"},
         ]);
       }
@@ -517,6 +476,8 @@ const AiScreen: React.FC = () => {
       } catch (err) {
         if (!controller.signal.aborted) {
           console.error("Error resuming reply:", err);
+          // A reply that could not be resumed ended badly, so messages queued during it hold.
+          setLastTurnFailed(true);
         }
       } finally {
         if (resumeAbortRef.current === controller) {
@@ -528,6 +489,13 @@ const AiScreen: React.FC = () => {
     [createStreamEventHandler, stopResume]
   );
 
+  /** The chat is done with its turn: it keeps running on the server but no longer writes here. */
+  const releasePromptTurn = useCallback((): void => {
+    const turn = promptTurnRef.current;
+    promptTurnRef.current = null;
+    void turn?.release();
+  }, []);
+
   const handleSelectHistory = useCallback(
     (id: string) => {
       const history = histories.find((h) => h.id === id);
@@ -536,8 +504,12 @@ const AiScreen: React.FC = () => {
       }
       hasRestoredHistoryRef.current = true;
       stopResume();
+      // A turn still running in the chat being left no longer owns the streaming state.
+      releasePromptTurn();
+      chatSessionRef.current += 1;
       transcriptVersionRef.current += 1;
       setIsStreaming(false);
+      setLastTurnFailed(false);
       setCurrentHistoryId(id);
       setCurrentMessages(history.prompts);
       const streamingReply = findStreamingReply(historyRows.find((h) => historyIdOf(h) === id));
@@ -545,17 +517,20 @@ const AiScreen: React.FC = () => {
         void resumeStream(id, streamingReply.text);
       }
     },
-    [histories, historyRows, resumeStream, stopResume]
+    [histories, historyRows, releasePromptTurn, resumeStream, stopResume]
   );
 
   const handleCreateHistory = useCallback(() => {
     hasRestoredHistoryRef.current = true;
     stopResume();
+    releasePromptTurn();
+    chatSessionRef.current += 1;
     transcriptVersionRef.current += 1;
     setIsStreaming(false);
+    setLastTurnFailed(false);
     setCurrentHistoryId(undefined);
     setCurrentMessages([]);
-  }, [stopResume]);
+  }, [releasePromptTurn, stopResume]);
 
   // Below the desktop floor the history sidebar would squeeze the chat into a strip, so the
   // chat takes the full width and history moves into a sheet opened from the header.
@@ -632,12 +607,15 @@ const AiScreen: React.FC = () => {
       }
       if (currentHistoryId === id) {
         stopResume();
+        releasePromptTurn();
+        chatSessionRef.current += 1;
         setIsStreaming(false);
+        setLastTurnFailed(false);
         setCurrentHistoryId(undefined);
         setCurrentMessages([]);
       }
     },
-    [currentHistoryId, isSyncDbReady, removeHistory, stopResume]
+    [currentHistoryId, isSyncDbReady, releasePromptTurn, removeHistory, stopResume]
   );
 
   // Local-first rename: the sidebar shows the new title now and the outbox sends it.
@@ -771,7 +749,12 @@ const AiScreen: React.FC = () => {
    * pending come back as outcomes instead of errors.
    */
   const runTurn = useCallback(
-    async ({body, pendingAskId: askBeforeTurn, submitted}: TurnRequest): Promise<TurnOutcome> => {
+    async ({
+      body,
+      pendingAskId: askBeforeTurn,
+      submitted,
+      turn,
+    }: TurnRequest): Promise<TurnOutcome> => {
       const headers: Record<string, string> = {
         ...(await sessionAuthHeaders()),
         "Content-Type": "application/json",
@@ -779,11 +762,17 @@ const AiScreen: React.FC = () => {
       if (geminiApiKey) {
         headers["x-ai-api-key"] = geminiApiKey;
       }
+      // Never aborted: a request cut off before it went out would lose the user's prompt.
+      turn.markSent();
       const response = await fetch(`${baseUrl}/gpt/prompt`, {
         body: JSON.stringify(body),
         headers,
         method: "POST",
       });
+      if (turn.isReleased()) {
+        void response.body?.cancel();
+        return {kind: "streamed"};
+      }
 
       if (response.status === 400 && submitted) {
         const fields = askErrorsFromBody(await readJson(response));
@@ -826,6 +815,11 @@ const AiScreen: React.FC = () => {
         buffer = lines.pop() ?? "";
 
         for (const line of lines) {
+          // A turn the chat let go (Send now, or leaving the chat) never writes over what replaced it.
+          if (turn.isReleased()) {
+            void reader.cancel();
+            return {kind: "streamed"};
+          }
           const trimmed = line.trim();
           if (!trimmed.startsWith("data: ")) {
             continue;
@@ -834,7 +828,13 @@ const AiScreen: React.FC = () => {
           try {
             const data = JSON.parse(trimmed.slice(6));
 
-            if (data.replace === "text" && typeof data.text === "string") {
+            if (data.interrupted) {
+              // Another tab's Send now stopped this reply; `{done}` follows.
+              setCurrentMessages(withInterruptedReply);
+            } else if (data.started && typeof data.historyId === "string") {
+              // The turn is saved, so a Send now during it continues this conversation.
+              setCurrentHistoryId(data.historyId);
+            } else if (data.replace === "text" && typeof data.text === "string") {
               hasVisibleEvents = true;
               assistantText = data.text;
               const updatedText = assistantText;
@@ -950,6 +950,7 @@ const AiScreen: React.FC = () => {
             } else if (data.error) {
               hasVisibleEvents = true;
               console.error("SSE error:", data.error);
+              setLastTurnFailed(true);
               setCurrentMessages((prev) => [
                 ...withoutEmptyAssistant(prev),
                 {content: `Error: ${data.error}`, role: "assistant"},
@@ -961,7 +962,7 @@ const AiScreen: React.FC = () => {
         }
       }
 
-      if (!finishedHistoryId) {
+      if (!finishedHistoryId || turn.isReleased()) {
         return {kind: "streamed"};
       }
       // A turn that streams only `{done}` still saved rows, such as an ask the server cancelled
@@ -977,8 +978,28 @@ const AiScreen: React.FC = () => {
     [geminiApiKey, syncConversation]
   );
 
-  const handleSubmit = useCallback(
-    async (prompt: string) => {
+  /** Starts a turn. The newest turn owns the streaming state; Send now aborts the one before. */
+  const beginTurn = useCallback((): ChatTurn => {
+    const turn = createChatTurn();
+    promptTurnRef.current = turn;
+    setLastTurnFailed(false);
+    setIsStreaming(true);
+    return turn;
+  }, []);
+
+  /** Ends a turn's streaming state, unless a newer turn (Send now) already replaced it. */
+  const endTurn = useCallback((turn: ChatTurn): void => {
+    turn.markEnded();
+    if (promptTurnRef.current !== turn) {
+      return;
+    }
+    promptTurnRef.current = null;
+    setIsStreaming(false);
+  }, []);
+
+  /** Sends a prompt turn. `interrupt` asks the server to stop the reply still streaming. */
+  const sendPrompt = useCallback(
+    async (prompt: string, {interrupt}: {interrupt: boolean}): Promise<void> => {
       const pendingAskId = currentMessages.find((message) => message.ask?.status === "pending")?.ask
         ?.toolCallId;
       const currentAttachments = fileUploadsEnabled ? [...attachments] : [];
@@ -999,7 +1020,7 @@ const AiScreen: React.FC = () => {
       };
       transcriptVersionRef.current += 1;
       setCurrentMessages((prev) => [...prev, userMessage]);
-      setIsStreaming(true);
+      const turn = beginTurn();
 
       try {
         // Convert local file URIs to base64 data URLs for the API
@@ -1019,28 +1040,96 @@ const AiScreen: React.FC = () => {
           body: {
             attachments: apiAttachments.length > 0 ? apiAttachments : undefined,
             historyId: currentHistoryId,
+            ...(interrupt ? {interrupt: true} : {}),
             model: selectedModel,
             prompt,
           },
           pendingAskId,
+          turn,
         });
-        if (outcome.kind === "conflict") {
+        if (outcome.kind === "conflict" && !turn.isReleased()) {
           setCurrentMessages((prev) => [
             ...withoutEmptyAssistant(prev),
             {content: outcome.detail, role: "assistant"},
           ]);
         }
       } catch (err) {
+        // Send now stopped this turn on purpose; the next turn already shows its own state.
+        if (turn.isReleased()) {
+          return;
+        }
         console.error("Error sending prompt:", err);
+        setLastTurnFailed(true);
         setCurrentMessages((prev) => [
           ...withoutEmptyAssistant(prev),
           {content: "Failed to get response. Please try again.", role: "assistant"},
         ]);
       } finally {
-        setIsStreaming(false);
+        endTurn(turn);
       }
     },
-    [attachments, currentHistoryId, currentMessages, fileUploadsEnabled, runTurn, selectedModel]
+    [
+      attachments,
+      beginTurn,
+      currentHistoryId,
+      currentMessages,
+      endTurn,
+      fileUploadsEnabled,
+      runTurn,
+      selectedModel,
+    ]
+  );
+
+  const handleSubmit = useCallback(
+    (prompt: string): Promise<void> => sendPrompt(prompt, {interrupt: false}),
+    [sendPrompt]
+  );
+
+  // Send now: stop reading the reply in flight, mark it Stopped, and send the prompt as the next
+  // turn with `interrupt`, so the server stops and saves that reply first. A turn still in setup
+  // (encoding attachments) is sent first, so the server saves its prompt before stopping it.
+  const handleSendNow = useCallback(
+    async (prompt: string): Promise<void> => {
+      const chatSession = chatSessionRef.current;
+      const earlierSendNow = sendNowWaitRef.current;
+      let markStarted = (): void => {};
+      const started = new Promise<void>((resolve) => {
+        markStarted = resolve;
+      });
+      sendNowWaitRef.current = started;
+      try {
+        // An earlier Send now is still waiting; once its turn has started, this one stops it.
+        if (earlierSendNow) {
+          await earlierSendNow;
+        }
+        const turn = promptTurnRef.current;
+        const isReplyInFlight = turn !== null || resumeAbortRef.current !== null;
+        if (isReplyInFlight) {
+          promptTurnRef.current = null;
+          stopResume();
+          await turn?.release();
+        }
+        // The user opened another chat while the earlier prompt was still going out. That turn
+        // keeps running in its own chat; nothing here may land in the chat now on screen.
+        if (chatSessionRef.current !== chatSession) {
+          console.info("Send now dropped: the chat it was pressed in is no longer open.");
+          return;
+        }
+        if (isReplyInFlight) {
+          setCurrentMessages(withInterruptedReply);
+        }
+        // sendPrompt starts its turn before its first await, so a waiting Send now sees it.
+        const sending = sendPrompt(prompt, {interrupt: true});
+        markStarted();
+        await sending;
+      } finally {
+        markStarted();
+        if (sendNowWaitRef.current === started) {
+          sendNowWaitRef.current = null;
+        }
+      }
+    },
+    [sendPrompt, stopResume]
   );
 
   const handleAskSubmit = useCallback(
@@ -1056,7 +1145,7 @@ const AiScreen: React.FC = () => {
       }
       transcriptVersionRef.current += 1;
       setAskErrors(({[toolCallId]: _cleared, ...rest}) => rest);
-      setIsStreaming(true);
+      const turn = beginTurn();
 
       try {
         const outcome = await runTurn({
@@ -1066,24 +1155,29 @@ const AiScreen: React.FC = () => {
             model: selectedModel,
           },
           submitted: submission,
+          turn,
         });
         if (outcome.kind === "invalidAnswer") {
           setAskErrors((prev) => ({...prev, [toolCallId]: outcome.fields}));
-        } else if (outcome.kind === "conflict") {
+        } else if (outcome.kind === "conflict" && !turn.isReleased()) {
           // Another tab or device already resolved the ask; show how it ended.
           await syncConversation(historyId);
         }
       } catch (err) {
+        if (turn.isReleased()) {
+          return;
+        }
         console.error("Error answering the question:", err);
+        setLastTurnFailed(true);
         setCurrentMessages((prev) => [
           ...withoutEmptyAssistant(prev),
           {content: "Failed to send your answer. Please try again.", role: "assistant"},
         ]);
       } finally {
-        setIsStreaming(false);
+        endTurn(turn);
       }
     },
-    [currentHistoryId, runTurn, selectedModel, syncConversation]
+    [beginTurn, currentHistoryId, endTurn, runTurn, selectedModel, syncConversation]
   );
 
   const handleBlockAction = useCallback((event: BlockChatEvent): void => {
@@ -1173,6 +1267,7 @@ const AiScreen: React.FC = () => {
         histories={histories}
         hostActions={["exportDataset", "export_csv", "scaleStepper", "toggleChecklist"]}
         isStreaming={isStreaming}
+        lastTurnFailed={lastTurnFailed}
         mascot={mascot}
         mcpTools={mcpTools}
         onAskSubmit={handleAskSubmit}
@@ -1188,6 +1283,7 @@ const AiScreen: React.FC = () => {
         onRateFeedback={handleRateFeedback}
         onRemoveAttachment={handleRemoveAttachment}
         onSelectHistory={handleSelectHistory}
+        onSendNow={handleSendNow}
         onSubmit={handleSubmit}
         onUpdateTitle={handleUpdateTitle}
         resolveAskFiles={resolveAskFiles}
@@ -1196,9 +1292,8 @@ const AiScreen: React.FC = () => {
         selectedModel={selectedModel}
         showHistory={isDesktopLayout}
         suggestedPrompts={[
-          "Tell me a dad joke about TypeScript",
-          "Make a pun about React hooks",
-          "Tell me a witty joke about MongoDB",
+          "Tell me a joke about Mondays",
+          "What time is it in Tokyo?",
           "Help me pick a plan",
           "Archive old chats",
           "Draft an announcement",

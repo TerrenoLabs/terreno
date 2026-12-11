@@ -16,13 +16,7 @@ export const HarnessRunsScreenWidget: React.FC<AdminScreenWidgetProps> = ({route
   );
 
   return (
-    <AdminScreenPage
-      backHref={routeBase || "/admin"}
-      color="transparent"
-      maxWidth="100%"
-      padding={4}
-      title="Runs"
-    >
+    <AdminScreenPage backHref={routeBase || "/admin"} padding={4} title="Runs">
       <HarnessRuns onOpenTrace={handleOpenTrace} showHeading={false} />
     </AdminScreenPage>
   );

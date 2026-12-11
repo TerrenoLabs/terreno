@@ -101,6 +101,40 @@ describe("generateInputSchema", () => {
     const jsonSchema = z.toJSONSchema(schema) as JSONSchemaWithProperties;
     expect(jsonSchema.properties?.limit?.description).toContain("25");
   });
+
+  it("names the list combinators and/or rather than $and/$or", () => {
+    const schema = generateInputSchema(model, "list", config, ["status", "completed"]);
+    const jsonSchema = z.toJSONSchema(schema) as JSONSchemaWithProperties;
+
+    expect(jsonSchema.properties?.and?.description).toContain("Match all");
+    expect(jsonSchema.properties?.or?.description).toContain("Match any");
+    expect(jsonSchema.properties?.$and).toBeUndefined();
+    expect(jsonSchema.properties?.$or).toBeUndefined();
+  });
+
+  it("keeps $and/$or args from older clients when parsing list input", () => {
+    const schema = generateInputSchema(model, "list", config, ["status"]);
+    const result = schema.safeParse({$and: [{status: "active"}]});
+
+    expect(result.success).toBe(true);
+    expect(result.data).toEqual({$and: [{status: "active"}]});
+  });
+
+  it("lets a queryField named and/or keep its property instead of the alias", () => {
+    const schema = generateInputSchema(model, "list", config, ["and", "status"]);
+    const jsonSchema = z.toJSONSchema(schema) as JSONSchemaWithProperties;
+
+    expect(jsonSchema.properties?.and?.description).toContain("Filter by and");
+    expect(jsonSchema.properties?.or?.description).toContain("Match any");
+  });
+
+  it("omits and/or when the list has no filterable fields", () => {
+    const schema = generateInputSchema(model, "list", config);
+    const jsonSchema = z.toJSONSchema(schema) as JSONSchemaWithProperties;
+
+    expect(jsonSchema.properties?.and).toBeUndefined();
+    expect(jsonSchema.properties?.or).toBeUndefined();
+  });
 });
 
 describe("generateToolDescription", () => {

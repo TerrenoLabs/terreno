@@ -429,10 +429,13 @@ describe("AiPromptEditorScreen", () => {
       );
       await flushObservabilityRequests();
       expect(loaded.getByTestId("ai-prompt-overview")).toBeTruthy();
-      // The first load bootstraps; the follow-up pins the latest version server-side.
+      // Detail is never filtered by version, so the Traces tab lists every version's traces.
       const detailCalls = server.callsTo(DETAIL_ROUTE);
       assert.deepEqual(detailCalls[0]?.params, {name: "summarize"});
-      assert.deepEqual(detailCalls[detailCalls.length - 1]?.query, {promptVersion: "1"});
+      assert.equal(
+        detailCalls.some((call) => call.query.promptVersion !== undefined),
+        false
+      );
       fireEvent.press(loaded.getByText("Versions"));
       expect(loaded.getByTestId("ai-prompt-save-next")).toBeTruthy();
       fireEvent.press(loaded.getByText("Playground"));

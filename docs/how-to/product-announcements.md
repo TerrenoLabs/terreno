@@ -58,6 +58,7 @@ For release-driven batches, use an [announcement release pack](../reference/anno
 | `displayMode` | Select | `modal`, `banner`, or `feed` |
 | `audienceType` | Select | `all`, `staff`, or `patient` — composed with `matchAudience` |
 | `acknowledgementPolicy` | Select | `required` or `dismiss-only`. On **create**, pre-filled from `GET /announcements/config` (`defaultAcknowledgementPolicy`); defaults to `dismiss-only` when config is unavailable |
+| `minAppVersion` | Text (optional) | Semver such as `2.4.0`. Hidden until the user's app reports that version or later; apps that report none never see it. Cleared with `null` on edit when empty |
 | `minBuildNumber` | Number (optional) | Minimum client build; cleared with `null` on edit when empty |
 | `platforms` | Multiselect | One or more of iOS, Android, and web; at least one is required |
 | `audience` | JSON textarea (advanced) | Opaque metadata for `matchAudience`; use audience type for staff/patient/all |
@@ -66,7 +67,7 @@ For release-driven batches, use an [announcement release pack](../reference/anno
 
 `AnnouncementOverview` calls `GET /announcements/overview` (through the `AdminProvider` fetch client) and shows:
 
-- Launch workflow guidance (draft → targeting → preview → publish) with a primary **Create announcement** action
+- A primary **Create announcement** action
 - Summary cards for published, drafts, impressions, acknowledgements, and CTA clicks
 - A paginated table with per-row metrics and an edit action
 - Optional quick links to the raw acknowledgement, impression, and click-event admin tables
@@ -80,6 +81,16 @@ Register the screen through `AnnouncementsApp.adminContribution()` (`customScree
 <img alt="Announcement overview with delivery metrics" src="/img/announcements/admin-overview.png" />
 
 <img alt="Platform multiselect in the announcement editor" src="/img/announcements/admin-editor-platforms.png" />
+
+## Publish release notes before the release ships
+
+Set `minAppVersion` to the app version that carries the feature, then publish. The note stays hidden from every app below that version, so you can write and publish notes while the release is still in review.
+
+1. Set `expo.version` in `app.json` / `app.config.ts` to a semver such as `2.4.0`. `@terreno/ui` sends it as `?appVersion=` on every announcement request.
+2. Set **Minimum app version** to `2.4.0` in the admin editor, or import a [release pack](../reference/announcement-release-packs.md) whose `release.version` is `2.4.0` (it becomes each note's `minAppVersion`).
+3. Publish. Apps on `2.3.x` never see the note; `2.4.0` and later do.
+
+Apps that send no `appVersion` (older `@terreno/ui`, custom clients) never see gated notes. Send it from custom clients too. Details: [Query `appVersion`](../reference/announcements.md#query-appversion).
 
 ## Frontend
 

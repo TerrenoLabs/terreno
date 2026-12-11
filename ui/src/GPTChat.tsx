@@ -7,7 +7,7 @@ import {
   parseBlocksPartial,
 } from "@terreno/blocks";
 import {DateTime} from "luxon";
-import React, {useCallback, useEffect, useRef, useState} from "react";
+import React, {memo, useCallback, useEffect, useRef, useState} from "react";
 import {
   AccessibilityInfo,
   findNodeHandle,
@@ -42,6 +42,7 @@ import {IconButton} from "./IconButton";
 import {LabeledCheckBox} from "./LabeledCheckBox";
 import {MarkdownView} from "./MarkdownView";
 import {Modal} from "./Modal";
+import {isSupportedDesktopWidth} from "./ResponsiveBreakpoint";
 import {SelectField} from "./SelectField";
 import {Spinner} from "./Spinner";
 import {Text} from "./Text";
@@ -124,6 +125,11 @@ export interface GPTChatMessage {
   content: string;
   /** Stable id for block actions. Falls back to the message index. */
   id?: string;
+  /**
+   * Set on an assistant message whose reply was stopped before it finished (Send now). The chat
+   * shows a "Stopped" caption under the partial reply, even when it has no text.
+   */
+  isInterrupted?: boolean;
   contentParts?: MessageContentPart[];
   rating?: "up" | "down";
   /** A comment already sent with `rating`; shows the sent state instead of the comment field. */
@@ -167,6 +173,11 @@ export interface GPTChatProps {
   /** Callback names the host will run. A callback outside this list is disabled. */
   hostActions?: readonly string[];
   isStreaming?: boolean;
+  /**
+   * True when the last turn ended in an error. Messages queued during that turn are held instead
+   * of sent when the reply ends, until the user presses Send.
+   */
+  lastTurnFailed?: boolean;
   /** Available MCP tools to display in the tools panel. */
   mcpTools?: MCPToolDetail[];
   mcpServers?: MCPServerStatus[];
@@ -197,6 +208,12 @@ export interface GPTChatProps {
   onMessageSignal?: (promptIndex: number, signal: "copied") => void;
   onRemoveAttachment?: (index: number) => void;
   onSelectHistory: (id: string) => void;
+  /**
+   * Stops the running reply and sends `prompt` (everything queued, then the composer text, joined
+   * by a blank line) as the next turn. When set, a "Send now" button shows during a reply and
+   * beside a held queue. Without it, messages typed during a reply only queue.
+   */
+  onSendNow?: (prompt: string) => void;
   onSubmit: (prompt: string) => void;
   onUpdateTitle?: (id: string, title: string) => void;
   /**
@@ -1206,27 +1223,118 @@ const AskTranscriptItem = ({
   );
 };
 
-const MessageList = ({
-  allowHtml,
-  appendedByMessage,
-  askErrors,
-  blockOverrides,
-  currentMessages,
-  handleCopyMessage,
-  hostActions,
-  imageHosts,
-  isStreaming,
-  onAskSubmit,
-  onBlockEvent,
-  onRateComment,
-  onRateFeedback,
-  pendingElements,
-  resolveAskFiles,
-  resolveDataset,
-  resolveImage,
-  toolLabel,
-  uiBlocks,
-}: {
+interface ChatMessageRowProps {
+  allowHtml?: boolean;
+  handleCopyMessage: (message: GPTChatMessage, index: number) => void;
+  hostActions?: readonly string[];
+  imageHosts?: readonly string[];
+  /** True for the assistant reply still streaming in a `uiBlocks` chat. */
+  isLive: boolean;
+  message: GPTChatMessage;
+  messageId: string;
+  onBlockEvent: (event: BlockChatEvent) => void;
+  onRateComment?: (promptIndex: number, comment: string) => void | Promise<void>;
+  onRateFeedback?: (promptIndex: number, rating: "up" | "down" | null) => void;
+  overrides?: Record<string, Block>;
+  pendingElementIds?: readonly string[];
+  /** Position in the rendered transcript; names content-part testIDs for appended messages. */
+  rowIndex: number;
+  resolveDataset?: BlocksViewProps["resolveDataset"];
+  resolveImage?: BlocksViewProps["resolveImage"];
+  /** Index in `currentMessages`, or -1 for a message appended by a block callback. */
+  sourceIndex: number;
+  uiBlocks: boolean;
+}
+
+// Memoized so a streaming reply or a composer keystroke re-renders only the message that changed.
+const ChatMessageRow = memo(
+  ({
+    allowHtml,
+    handleCopyMessage,
+    hostActions,
+    imageHosts,
+    isLive,
+    message,
+    messageId,
+    onBlockEvent,
+    onRateComment,
+    onRateFeedback,
+    overrides,
+    pendingElementIds,
+    resolveDataset,
+    resolveImage,
+    rowIndex,
+    sourceIndex,
+    uiBlocks,
+  }: ChatMessageRowProps): React.ReactElement | null => {
+    const isUser = message.role === "user";
+    const hasBody =
+      Boolean(message.content.trim()) ||
+      Boolean(message.contentParts?.length) ||
+      Boolean(message.blockNote) ||
+      (message.role === "assistant" && Boolean(message.isInterrupted)) ||
+      (uiBlocks && isLive && message.role === "assistant");
+    if (!hasBody) {
+      return null;
+    }
+    const body = (
+      <>
+        <ContentPartsPreview
+          hasContent={Boolean(message.content)}
+          messageIndex={sourceIndex >= 0 ? sourceIndex : rowIndex}
+          parts={message.contentParts}
+        />
+        {message.content || (uiBlocks && isLive && message.role === "assistant") ? (
+          <MessageText
+            allowHtml={allowHtml}
+            content={message.content}
+            hostActions={hostActions}
+            imageHosts={imageHosts}
+            isPartial={isLive}
+            messageId={messageId}
+            onBlockEvent={onBlockEvent}
+            overrides={overrides}
+            pendingElementIds={pendingElementIds}
+            resolveDataset={resolveDataset}
+            resolveImage={resolveImage}
+            role={message.role}
+            uiBlocks={uiBlocks}
+          />
+        ) : null}
+        {message.blockNote ? (
+          <Text color="secondaryLight" size="sm" testID={`gpt-block-note-${messageId}`}>
+            {message.blockNote}
+          </Text>
+        ) : null}
+        {message.role === "assistant" && message.isInterrupted ? (
+          <Text color="secondaryLight" size="sm" testID={`gpt-message-stopped-${sourceIndex}`}>
+            Stopped
+          </Text>
+        ) : null}
+        <AssistantActions
+          handleCopyMessage={handleCopyMessage}
+          index={sourceIndex}
+          message={message}
+          onRateComment={onRateComment}
+          onRateFeedback={onRateFeedback}
+        />
+      </>
+    );
+    if (isUser) {
+      return (
+        <Box alignItems="end" width="100%">
+          <Box color="neutralLight" maxWidth="80%" paddingX={3} paddingY={2} rounding="xl">
+            {body}
+          </Box>
+        </Box>
+      );
+    }
+    return <Box width="100%">{body}</Box>;
+  }
+);
+ChatMessageRow.displayName = "ChatMessageRow";
+
+interface MessageListProps {
   allowHtml?: boolean;
   appendedByMessage: Record<string, GPTChatMessage[]>;
   askErrors?: Record<string, AskValidationError[]>;
@@ -1246,179 +1354,164 @@ const MessageList = ({
   resolveImage?: BlocksViewProps["resolveImage"];
   toolLabel?: GPTChatProps["toolLabel"];
   uiBlocks: boolean;
-}): React.ReactElement => {
-  const askToolCallIds = new Set<string>();
-  const toolResults = new Map<string, unknown>();
-  const toolCallIds = new Set<string>();
-  for (const message of currentMessages) {
-    if (message.role === "tool-call" && message.ask) {
-      askToolCallIds.add(message.ask.toolCallId);
-    }
-    if (message.role === "tool-call" && message.toolCall && !message.ask) {
-      toolCallIds.add(message.toolCall.toolCallId);
-    }
-    if (message.role === "tool-result" && message.toolResult) {
-      toolResults.set(message.toolResult.toolCallId, message.toolResult.result);
-    }
-  }
-  const pairedToolResults = new Map<string, ToolResultInfo>();
-  const pairedResultIndexes = new Set<number>();
-  currentMessages.forEach((message, index) => {
-    const toolResult = message.toolResult;
-    if (message.role !== "tool-result" || !toolResult) {
-      return;
-    }
-    if (!toolCallIds.has(toolResult.toolCallId) || askToolCallIds.has(toolResult.toolCallId)) {
-      return;
-    }
-    if (pairedToolResults.has(toolResult.toolCallId)) {
-      return;
-    }
-    pairedToolResults.set(toolResult.toolCallId, toolResult);
-    pairedResultIndexes.add(index);
-  });
+}
 
-  // The live reply stays partial after an ask is appended, so a draft document does not
-  // validate as a finished message while the turn is still streaming.
-  const liveAssistantIndex = ((): number => {
-    if (!uiBlocks || !isStreaming) {
-      return -1;
-    }
-    for (let index = currentMessages.length - 1; index >= 0; index -= 1) {
-      const role = currentMessages[index]?.role;
-      if (role === "assistant") {
-        return index;
+// Memoized so composer keystrokes and sidebar state do not re-render the transcript.
+const MessageList = memo(
+  ({
+    allowHtml,
+    appendedByMessage,
+    askErrors,
+    blockOverrides,
+    currentMessages,
+    handleCopyMessage,
+    hostActions,
+    imageHosts,
+    isStreaming,
+    onAskSubmit,
+    onBlockEvent,
+    onRateComment,
+    onRateFeedback,
+    pendingElements,
+    resolveAskFiles,
+    resolveDataset,
+    resolveImage,
+    toolLabel,
+    uiBlocks,
+  }: MessageListProps): React.ReactElement => {
+    const askToolCallIds = new Set<string>();
+    const toolResults = new Map<string, unknown>();
+    const toolCallIds = new Set<string>();
+    for (const message of currentMessages) {
+      if (message.role === "tool-call" && message.ask) {
+        askToolCallIds.add(message.ask.toolCallId);
       }
-      if (role === "user") {
+      if (message.role === "tool-call" && message.toolCall && !message.ask) {
+        toolCallIds.add(message.toolCall.toolCallId);
+      }
+      if (message.role === "tool-result" && message.toolResult) {
+        toolResults.set(message.toolResult.toolCallId, message.toolResult.result);
+      }
+    }
+    const pairedToolResults = new Map<string, ToolResultInfo>();
+    const pairedResultIndexes = new Set<number>();
+    currentMessages.forEach((message, index) => {
+      const toolResult = message.toolResult;
+      if (message.role !== "tool-result" || !toolResult) {
+        return;
+      }
+      if (!toolCallIds.has(toolResult.toolCallId) || askToolCallIds.has(toolResult.toolCallId)) {
+        return;
+      }
+      if (pairedToolResults.has(toolResult.toolCallId)) {
+        return;
+      }
+      pairedToolResults.set(toolResult.toolCallId, toolResult);
+      pairedResultIndexes.add(index);
+    });
+
+    // The live reply stays partial after an ask is appended, so a draft document does not
+    // validate as a finished message while the turn is still streaming.
+    const liveAssistantIndex = ((): number => {
+      if (!uiBlocks || !isStreaming) {
         return -1;
       }
-    }
-    return -1;
-  })();
-  const rows = currentMessages.flatMap((message, sourceIndex) => {
-    const messageKey = message.id ?? `msg-${sourceIndex}`;
-    const extras = appendedByMessage[messageKey] ?? [];
-    return [
-      {message, messageKey, sourceIndex},
-      ...extras.map((extra) => ({
-        message: extra,
-        messageKey: extra.id ?? `${messageKey}-extra`,
-        sourceIndex: -1 as const,
-      })),
-    ];
-  });
+      for (let index = currentMessages.length - 1; index >= 0; index -= 1) {
+        const role = currentMessages[index]?.role;
+        if (role === "assistant") {
+          return index;
+        }
+        if (role === "user") {
+          return -1;
+        }
+      }
+      return -1;
+    })();
+    const rows = currentMessages.flatMap((message, sourceIndex) => {
+      const messageKey = message.id ?? `msg-${sourceIndex}`;
+      const extras = appendedByMessage[messageKey] ?? [];
+      return [
+        {message, messageKey, sourceIndex},
+        ...extras.map((extra) => ({
+          message: extra,
+          messageKey: extra.id ?? `${messageKey}-extra`,
+          sourceIndex: -1 as const,
+        })),
+      ];
+    });
 
-  return (
-    <>
-      {rows.map(({message, messageKey, sourceIndex}, index) => {
-        if (message.role === "tool-call" && message.ask) {
-          return (
-            <AskTranscriptItem
-              ask={withStoredResponse(message.ask, toolResults)}
-              errors={askErrors?.[message.ask.toolCallId]}
-              key={`ask-${message.ask.toolCallId}`}
-              onAskSubmit={onAskSubmit}
-              resolveAskFiles={resolveAskFiles}
-            />
-          );
-        }
-        if (
-          message.role === "tool-result" &&
-          message.toolResult &&
-          askToolCallIds.has(message.toolResult.toolCallId)
-        ) {
-          return null;
-        }
-        if (message.role === "tool-call" && message.toolCall) {
-          return (
-            <ToolTurnRow
-              key={`msg-${index}`}
-              toolCall={message.toolCall}
-              toolLabel={toolLabel}
-              toolResult={pairedToolResults.get(message.toolCall.toolCallId)}
-            />
-          );
-        }
-        if (message.role === "tool-result" && message.toolResult) {
-          if (pairedResultIndexes.has(sourceIndex)) {
+    return (
+      <>
+        {rows.map(({message, messageKey, sourceIndex}, index) => {
+          if (message.role === "tool-call" && message.ask) {
+            return (
+              <AskTranscriptItem
+                ask={withStoredResponse(message.ask, toolResults)}
+                errors={askErrors?.[message.ask.toolCallId]}
+                key={`ask-${message.ask.toolCallId}`}
+                onAskSubmit={onAskSubmit}
+                resolveAskFiles={resolveAskFiles}
+              />
+            );
+          }
+          if (
+            message.role === "tool-result" &&
+            message.toolResult &&
+            askToolCallIds.has(message.toolResult.toolCallId)
+          ) {
             return null;
           }
-          return (
-            <ToolTurnRow
-              key={`msg-${index}`}
-              toolLabel={toolLabel}
-              toolResult={message.toolResult}
-            />
-          );
-        }
-
-        const messageId = messageKey;
-        const isUser = message.role === "user";
-        const isLive = liveAssistantIndex >= 0 && sourceIndex === liveAssistantIndex;
-        const hasBody =
-          Boolean(message.content.trim()) ||
-          Boolean(message.contentParts?.length) ||
-          Boolean(message.blockNote) ||
-          (uiBlocks && isLive && message.role === "assistant");
-        if (!hasBody) {
-          return null;
-        }
-        const body = (
-          <>
-            <ContentPartsPreview
-              hasContent={Boolean(message.content)}
-              messageIndex={sourceIndex >= 0 ? sourceIndex : index}
-              parts={message.contentParts}
-            />
-            {message.content || (uiBlocks && isLive && message.role === "assistant") ? (
-              <MessageText
-                allowHtml={allowHtml}
-                content={message.content}
-                hostActions={hostActions}
-                imageHosts={imageHosts}
-                isPartial={isLive}
-                messageId={messageId}
-                onBlockEvent={onBlockEvent}
-                overrides={blockOverrides[messageId]}
-                pendingElementIds={pendingElements[messageId]}
-                resolveDataset={resolveDataset}
-                resolveImage={resolveImage}
-                role={message.role}
-                uiBlocks={uiBlocks}
+          if (message.role === "tool-call" && message.toolCall) {
+            return (
+              <ToolTurnRow
+                key={`msg-${index}`}
+                toolCall={message.toolCall}
+                toolLabel={toolLabel}
+                toolResult={pairedToolResults.get(message.toolCall.toolCallId)}
               />
-            ) : null}
-            {message.blockNote ? (
-              <Text color="secondaryLight" size="sm" testID={`gpt-block-note-${messageId}`}>
-                {message.blockNote}
-              </Text>
-            ) : null}
-            <AssistantActions
+            );
+          }
+          if (message.role === "tool-result" && message.toolResult) {
+            if (pairedResultIndexes.has(sourceIndex)) {
+              return null;
+            }
+            return (
+              <ToolTurnRow
+                key={`msg-${index}`}
+                toolLabel={toolLabel}
+                toolResult={message.toolResult}
+              />
+            );
+          }
+
+          return (
+            <ChatMessageRow
+              allowHtml={allowHtml}
               handleCopyMessage={handleCopyMessage}
-              index={sourceIndex}
+              hostActions={hostActions}
+              imageHosts={imageHosts}
+              isLive={liveAssistantIndex >= 0 && sourceIndex === liveAssistantIndex}
+              key={messageKey}
               message={message}
+              messageId={messageKey}
+              onBlockEvent={onBlockEvent}
               onRateComment={sourceIndex >= 0 ? onRateComment : undefined}
               onRateFeedback={sourceIndex >= 0 ? onRateFeedback : undefined}
+              overrides={blockOverrides[messageKey]}
+              pendingElementIds={pendingElements[messageKey]}
+              resolveDataset={resolveDataset}
+              resolveImage={resolveImage}
+              rowIndex={index}
+              sourceIndex={sourceIndex}
+              uiBlocks={uiBlocks}
             />
-          </>
-        );
-        if (isUser) {
-          return (
-            <Box alignItems="end" key={messageKey} width="100%">
-              <Box color="neutralLight" maxWidth="80%" paddingX={3} paddingY={2} rounding="xl">
-                {body}
-              </Box>
-            </Box>
           );
-        }
-        return (
-          <Box key={messageKey} width="100%">
-            {body}
-          </Box>
-        );
-      })}
-    </>
-  );
-};
+        })}
+      </>
+    );
+  }
+);
+MessageList.displayName = "MessageList";
 
 const StreamingIndicator = ({isStreaming}: {isStreaming: boolean}): React.ReactElement | null => {
   if (!isStreaming) {
@@ -1635,12 +1728,201 @@ const ApiKeyModal = ({
   );
 };
 
+interface HistorySidebarProps {
+  availableModels?: Array<{label: string; value: string}>;
+  currentHistoryId?: string;
+  editingHistoryId: string | null;
+  editingTitle: string;
+  handleFinishRename: () => void;
+  handleOpenApiKeyModal: () => void;
+  handleStartRename: (id: string, title: string) => void;
+  histories: GPTChatHistory[];
+  mcpServers?: MCPServerStatus[];
+  onCreateHistory: () => void;
+  onDeleteHistory: (id: string) => void;
+  onGeminiApiKeyChange?: (key: string) => void;
+  onMemoryEdit?: (memory: string) => void;
+  onModelChange?: (modelId: string) => void;
+  onSelectHistory: (id: string) => void;
+  onUpdateTitle?: (id: string, title: string) => void;
+  selectedModel?: string;
+  setEditingTitle: (title: string) => void;
+  systemMemory?: string;
+}
+
+// Memoized so composer keystrokes and transcript updates do not re-render every history row.
+const HistorySidebar = memo(
+  ({
+    availableModels,
+    currentHistoryId,
+    editingHistoryId,
+    editingTitle,
+    handleFinishRename,
+    handleOpenApiKeyModal,
+    handleStartRename,
+    histories,
+    mcpServers,
+    onCreateHistory,
+    onDeleteHistory,
+    onGeminiApiKeyChange,
+    onMemoryEdit,
+    onModelChange,
+    onSelectHistory,
+    onUpdateTitle,
+    selectedModel,
+    setEditingTitle,
+    systemMemory,
+  }: HistorySidebarProps): React.ReactElement => {
+    return (
+      <Box
+        border="default"
+        color="base"
+        minWidth={250}
+        overflow="scrollY"
+        padding={3}
+        testID="gpt-history-sidebar"
+        width="30%"
+      >
+        <SidebarModelSelector
+          availableModels={availableModels}
+          onModelChange={onModelChange}
+          selectedModel={selectedModel}
+        />
+
+        <Box alignItems="center" direction="row" justifyContent="between" marginBottom={3}>
+          <Heading size="sm">Chats</Heading>
+          <Box direction="row" gap={1}>
+            <SidebarToolbarButtons
+              handleOpenApiKeyModal={handleOpenApiKeyModal}
+              mcpServers={mcpServers}
+              onGeminiApiKeyChange={onGeminiApiKeyChange}
+              onMemoryEdit={onMemoryEdit}
+              systemMemory={systemMemory}
+            />
+            <IconButton
+              accessibilityLabel="New chat"
+              iconName="plus"
+              onClick={onCreateHistory}
+              testID="gpt-new-chat-button"
+            />
+          </Box>
+        </Box>
+
+        {histories.map((history) => (
+          <Box
+            accessibilityHint="Opens this chat history"
+            accessibilityLabel={`Select chat: ${history.title ?? "New Chat"}`}
+            alignItems="center"
+            color={history.id === currentHistoryId ? "primary" : undefined}
+            direction="row"
+            justifyContent="between"
+            key={history.id}
+            marginBottom={1}
+            onClick={() => onSelectHistory(history.id)}
+            padding={2}
+            rounding="md"
+            testID={`gpt-history-${history.id}`}
+          >
+            <HistoryItemTitle
+              currentHistoryId={currentHistoryId}
+              editingHistoryId={editingHistoryId}
+              editingTitle={editingTitle}
+              handleFinishRename={handleFinishRename}
+              history={history}
+              setEditingTitle={setEditingTitle}
+            />
+            <Box marginLeft={1}>
+              <HistoryItemActions
+                editingHistoryId={editingHistoryId}
+                handleFinishRename={handleFinishRename}
+                handleStartRename={handleStartRename}
+                history={history}
+                isSelected={history.id === currentHistoryId}
+                onDeleteHistory={onDeleteHistory}
+                onUpdateTitle={onUpdateTitle}
+              />
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    );
+  }
+);
+HistorySidebar.displayName = "HistorySidebar";
+
 // ============================================================
 // Main Component
 // ============================================================
 
 /** Pixels of content below the viewport before "Scroll to bottom" appears. */
 const SCROLL_TO_BOTTOM_THRESHOLD = 100;
+/** Separator between queued messages when they go out as one prompt. */
+const QUEUE_SEPARATOR = "\n\n";
+
+type QueueHoldReason = "ask" | "error";
+
+const QUEUE_HOLD_TEXT: Record<QueueHoldReason, string> = {
+  ask: "Waiting for your answer above.",
+  error: "The last reply failed.",
+};
+
+const queueHoldText = (reason: QueueHoldReason, canSendNow: boolean): string =>
+  `${QUEUE_HOLD_TEXT[reason]} ${canSendNow ? "Send now" : "Press Send"} to send anyway.`;
+
+const hasPendingAsk = (messages: GPTChatMessage[]): boolean =>
+  messages.some((message) => message.ask?.status === "pending");
+
+const MessageQueue = ({
+  canSendNow,
+  holdReason,
+  onRemove,
+  queue,
+}: {
+  canSendNow: boolean;
+  holdReason: QueueHoldReason | null;
+  onRemove: (index: number) => void;
+  queue: string[];
+}): React.ReactElement | null => {
+  if (queue.length === 0) {
+    return null;
+  }
+  return (
+    <Box gap={1} marginBottom={2}>
+      <Box border="default" gap={1} padding={2} rounding="md" testID="gpt-queue">
+        <Text color="secondaryDark" size="sm">
+          Queued — sends when the reply finishes
+        </Text>
+        {queue.map((item, index) => (
+          <Box
+            alignItems="center"
+            direction="row"
+            gap={2}
+            justifyContent="between"
+            key={`queue-${index}`}
+          >
+            <Box flex="grow">
+              <Text size="sm" testID={`gpt-queue-item-${index}`}>
+                {item}
+              </Text>
+            </Box>
+            <IconButton
+              accessibilityLabel="Remove queued message"
+              iconName="xmark"
+              onClick={() => onRemove(index)}
+              testID={`gpt-queue-remove-${index}`}
+              variant="muted"
+            />
+          </Box>
+        ))}
+      </Box>
+      {holdReason ? (
+        <Text color="secondaryDark" size="sm" testID="gpt-queue-held">
+          {queueHoldText(holdReason, canSendNow)}
+        </Text>
+      ) : null}
+    </Box>
+  );
+};
 /** Height the composer grows to before its text scrolls. */
 const COMPOSER_MAX_HEIGHT = 200;
 
@@ -1654,6 +1936,7 @@ export const GPTChat = ({
   histories,
   hostActions,
   isStreaming = false,
+  lastTurnFailed = false,
   mcpTools,
   mcpServers,
   onAskSubmit,
@@ -1670,6 +1953,7 @@ export const GPTChat = ({
   onRateFeedback,
   onRemoveAttachment,
   onSelectHistory,
+  onSendNow,
   onSubmit,
   onUpdateTitle,
   resolveAskFiles,
@@ -1701,6 +1985,8 @@ export const GPTChat = ({
   const [blockOverrides, setBlockOverrides] = useState<Record<string, Record<string, Block>>>({});
   const [pendingElements, setPendingElements] = useState<Record<string, string[]>>({});
   const [appendedByMessage, setAppendedByMessage] = useState<Record<string, GPTChatMessage[]>>({});
+  const [queue, setQueue] = useState<string[]>([]);
+  const [queueHoldReason, setQueueHoldReason] = useState<QueueHoldReason | null>(null);
   const [blockHistoryId, setBlockHistoryId] = useState(currentHistoryId);
   const historyIdRef = useRef(currentHistoryId);
   historyIdRef.current = currentHistoryId;
@@ -1709,7 +1995,58 @@ export const GPTChat = ({
     setBlockOverrides({});
     setPendingElements({});
     setAppendedByMessage({});
+    // A new chat getting its first id is the same conversation: keep what the user queued.
+    if (blockHistoryId !== undefined) {
+      setQueue([]);
+      setQueueHoldReason(null);
+    }
   }
+
+  const clearQueue = useCallback((): void => {
+    setQueue([]);
+    setQueueHoldReason(null);
+  }, []);
+
+  const enqueue = useCallback((text: string): void => {
+    setQueue((current) => [...current, text]);
+  }, []);
+
+  const handleRemoveQueued = useCallback(
+    (index: number): void => {
+      const next = queue.filter((_item, itemIndex) => itemIndex !== index);
+      setQueue(next);
+      if (next.length === 0) {
+        setQueueHoldReason(null);
+      }
+    },
+    [queue]
+  );
+
+  const handleCreateHistory = useCallback((): void => {
+    clearQueue();
+    onCreateHistory();
+  }, [clearQueue, onCreateHistory]);
+
+  // When a reply ends, send everything queued during it as one prompt, unless the turn ended
+  // waiting on an ask or failed; then hold the queue until the user sends it explicitly.
+  const wasStreamingRef = useRef(isStreaming);
+  useEffect(() => {
+    const wasStreaming = wasStreamingRef.current;
+    wasStreamingRef.current = isStreaming;
+    if (!wasStreaming || isStreaming || queue.length === 0 || queueHoldReason) {
+      return;
+    }
+    if (hasPendingAsk(currentMessages)) {
+      setQueueHoldReason("ask");
+      return;
+    }
+    if (lastTurnFailed) {
+      setQueueHoldReason("error");
+      return;
+    }
+    clearQueue();
+    onSubmit(queue.join(QUEUE_SEPARATOR));
+  }, [clearQueue, currentMessages, isStreaming, lastTurnFailed, onSubmit, queue, queueHoldReason]);
 
   const runBlockCallback = useCallback(
     async (event: BlockChatEvent): Promise<void> => {
@@ -1764,6 +2101,10 @@ export const GPTChat = ({
   const handleBlockEvent = useCallback(
     (event: BlockChatEvent): void => {
       if (event.action.kind === "reply") {
+        if (isStreaming) {
+          enqueue(event.action.text);
+          return;
+        }
         onSubmit(event.action.text);
         return;
       }
@@ -1773,18 +2114,73 @@ export const GPTChat = ({
       }
       onBlockAction?.(event);
     },
-    [onBlockAction, onSubmit, runBlockCallback]
+    [enqueue, isStreaming, onBlockAction, onSubmit, runBlockCallback]
   );
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = useCallback((): void => {
     const trimmed = inputValue.trim();
-    if (!trimmed || isStreaming) {
+    if (isStreaming) {
+      if (!trimmed) {
+        return;
+      }
+      enqueue(trimmed);
+      setInputValue("");
+      return;
+    }
+    const prompt = [...queue, trimmed].filter(Boolean).join(QUEUE_SEPARATOR);
+    if (!prompt) {
       return;
     }
     setIsScrolledUp(false);
-    onSubmit(trimmed);
+    clearQueue();
+    onSubmit(prompt);
     setInputValue("");
-  }, [inputValue, isStreaming, onSubmit]);
+  }, [clearQueue, enqueue, inputValue, isStreaming, onSubmit, queue]);
+
+  const handleSendNow = useCallback((): void => {
+    const prompt = [...queue, inputValue.trim()].filter(Boolean).join(QUEUE_SEPARATOR);
+    if (!prompt || !onSendNow) {
+      return;
+    }
+    setIsScrolledUp(false);
+    clearQueue();
+    setInputValue("");
+    onSendNow(prompt);
+  }, [clearQueue, inputValue, onSendNow, queue]);
+
+  const isSendNowVisible = Boolean(onSendNow) && (isStreaming || queueHoldReason !== null);
+  // A new chat has no id until its first reply starts, and the server can only stop a turn it can
+  // find by id, so Send now waits for the id rather than starting a second conversation.
+  const isSendNowBlocked = isStreaming && !currentHistoryId;
+  const {width: windowWidth} = useWindowDimensions();
+  // Below the desktop floor, Send now and Queue beside the input leave it no room to type, so
+  // they move to their own row under it.
+  const hasActionRow = isSendNowVisible && !isSupportedDesktopWidth({width: windowWidth});
+  const composerActions = (
+    <>
+      {isSendNowVisible ? (
+        <Box justifyContent="center" testID="gpt-composer-send-now">
+          <Button
+            disabled={(!inputValue.trim() && queue.length === 0) || isSendNowBlocked}
+            iconName="forward"
+            onClick={handleSendNow}
+            testID="gpt-send-now"
+            text="Send now"
+            variant="outline"
+          />
+        </Box>
+      ) : null}
+      <Box justifyContent="center" testID="gpt-composer-send">
+        <Button
+          disabled={!inputValue.trim() && (isStreaming || queue.length === 0)}
+          iconName="paper-plane"
+          onClick={handleSubmit}
+          testID="gpt-submit"
+          text={isStreaming ? "Queue" : "Send"}
+        />
+      </Box>
+    </>
+  );
 
   // On web: Enter sends, Shift+Enter inserts a new line
   const handleSubmitRef = useRef(handleSubmit);
@@ -1935,11 +2331,12 @@ export const GPTChat = ({
   const handleSuggestedPrompt = useCallback(
     (prompt: string) => {
       if (isStreaming) {
+        enqueue(prompt);
         return;
       }
       onSubmit(prompt);
     },
-    [isStreaming, onSubmit]
+    [enqueue, isStreaming, onSubmit]
   );
 
   const handleOpenApiKeyModal = useCallback(() => {
@@ -1958,77 +2355,27 @@ export const GPTChat = ({
     <Box direction="row" flex="grow" testID={testID}>
       {/* Sidebar */}
       {showHistory && (
-        <Box
-          border="default"
-          color="base"
-          minWidth={250}
-          overflow="scrollY"
-          padding={3}
-          testID="gpt-history-sidebar"
-          width="30%"
-        >
-          <SidebarModelSelector
-            availableModels={availableModels}
-            onModelChange={onModelChange}
-            selectedModel={selectedModel}
-          />
-
-          <Box alignItems="center" direction="row" justifyContent="between" marginBottom={3}>
-            <Heading size="sm">Chats</Heading>
-            <Box direction="row" gap={1}>
-              <SidebarToolbarButtons
-                handleOpenApiKeyModal={handleOpenApiKeyModal}
-                mcpServers={mcpServers}
-                onGeminiApiKeyChange={onGeminiApiKeyChange}
-                onMemoryEdit={onMemoryEdit}
-                systemMemory={systemMemory}
-              />
-              <IconButton
-                accessibilityLabel="New chat"
-                iconName="plus"
-                onClick={onCreateHistory}
-                testID="gpt-new-chat-button"
-              />
-            </Box>
-          </Box>
-
-          {histories.map((history) => (
-            <Box
-              accessibilityHint="Opens this chat history"
-              accessibilityLabel={`Select chat: ${history.title ?? "New Chat"}`}
-              alignItems="center"
-              color={history.id === currentHistoryId ? "primary" : undefined}
-              direction="row"
-              justifyContent="between"
-              key={history.id}
-              marginBottom={1}
-              onClick={() => onSelectHistory(history.id)}
-              padding={2}
-              rounding="md"
-              testID={`gpt-history-${history.id}`}
-            >
-              <HistoryItemTitle
-                currentHistoryId={currentHistoryId}
-                editingHistoryId={editingHistoryId}
-                editingTitle={editingTitle}
-                handleFinishRename={handleFinishRename}
-                history={history}
-                setEditingTitle={setEditingTitle}
-              />
-              <Box marginLeft={1}>
-                <HistoryItemActions
-                  editingHistoryId={editingHistoryId}
-                  handleFinishRename={handleFinishRename}
-                  handleStartRename={handleStartRename}
-                  history={history}
-                  isSelected={history.id === currentHistoryId}
-                  onDeleteHistory={onDeleteHistory}
-                  onUpdateTitle={onUpdateTitle}
-                />
-              </Box>
-            </Box>
-          ))}
-        </Box>
+        <HistorySidebar
+          availableModels={availableModels}
+          currentHistoryId={currentHistoryId}
+          editingHistoryId={editingHistoryId}
+          editingTitle={editingTitle}
+          handleFinishRename={handleFinishRename}
+          handleOpenApiKeyModal={handleOpenApiKeyModal}
+          handleStartRename={handleStartRename}
+          histories={histories}
+          mcpServers={mcpServers}
+          onCreateHistory={handleCreateHistory}
+          onDeleteHistory={onDeleteHistory}
+          onGeminiApiKeyChange={onGeminiApiKeyChange}
+          onMemoryEdit={onMemoryEdit}
+          onModelChange={onModelChange}
+          onSelectHistory={onSelectHistory}
+          onUpdateTitle={onUpdateTitle}
+          selectedModel={selectedModel}
+          setEditingTitle={setEditingTitle}
+          systemMemory={systemMemory}
+        />
       )}
 
       {/* Chat Panel */}
@@ -2095,6 +2442,12 @@ export const GPTChat = ({
             scrollToBottom={scrollToBottom}
           />
           <AttachmentSection attachments={attachments} onRemoveAttachment={onRemoveAttachment} />
+          <MessageQueue
+            canSendNow={Boolean(onSendNow)}
+            holdReason={queueHoldReason}
+            onRemove={handleRemoveQueued}
+            queue={queue}
+          />
 
           {/* Input */}
           <Box direction="row" gap={2} testID="gpt-composer">
@@ -2123,7 +2476,6 @@ export const GPTChat = ({
             <Box flex="grow" justifyContent="center">
               <TextArea
                 blurOnSubmit={false}
-                disabled={isStreaming}
                 grow
                 inputRef={handleInputRef}
                 maxHeight={COMPOSER_MAX_HEIGHT}
@@ -2133,16 +2485,13 @@ export const GPTChat = ({
                 value={inputValue}
               />
             </Box>
-            <Box justifyContent="center" testID="gpt-composer-send">
-              <Button
-                disabled={!inputValue.trim() || isStreaming}
-                iconName="paper-plane"
-                onClick={handleSubmit}
-                testID="gpt-submit"
-                text="Send"
-              />
-            </Box>
+            {hasActionRow ? null : composerActions}
           </Box>
+          {hasActionRow ? (
+            <Box direction="row" gap={2} justifyContent="end" testID="gpt-composer-actions">
+              {composerActions}
+            </Box>
+          ) : null}
         </Box>
       </Box>
 

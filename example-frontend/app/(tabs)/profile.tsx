@@ -1,4 +1,3 @@
-import {useBooleanFlagDetails} from "@openfeature/react-sdk";
 import type {ApiError} from "@terreno/syncdb/api";
 import {canOpenAdminPage} from "@terreno/syncdb/app";
 import {SIGN_OUT_FAILED_MESSAGE, useSession} from "@terreno/syncdb/auth";
@@ -9,7 +8,6 @@ import {
   BooleanField,
   Box,
   Button,
-  Card,
   FormContainer,
   Heading,
   Page,
@@ -72,7 +70,6 @@ const ProfileScreen: React.FC = () => {
     socket: null,
     userId,
   });
-  const darkModeFlagDetails = useBooleanFlagDetails("dark-mode-toggle", false);
   const featureFlagEntries = useMemo(
     (): Array<{key: string; value: boolean | string | null}> =>
       Object.keys(flags)
@@ -292,7 +289,7 @@ const ProfileScreen: React.FC = () => {
           </Box>
         )}
 
-        <Card marginBottom={6}>
+        <Box marginBottom={8}>
           <FormContainer gap={4} testID="profile-account-form">
             <Heading size="lg">Account Details</Heading>
 
@@ -345,8 +342,7 @@ const ProfileScreen: React.FC = () => {
             )}
 
             <Text color="secondaryLight" size="sm">
-              Change your password, linked sign-in methods, passkeys, two-factor authentication and
-              signed-in devices in Security.
+              Password, passkeys, two-factor authentication, and signed-in devices.
             </Text>
             <Box alignItems="start">
               <Button
@@ -358,9 +354,9 @@ const ProfileScreen: React.FC = () => {
               />
             </Box>
           </FormContainer>
-        </Card>
+        </Box>
 
-        <Card marginBottom={6} testID="profile-roles-card">
+        <Box marginBottom={8} testID="profile-roles-card">
           <Box gap={4}>
             <Box alignItems="center" direction="row" justifyContent="between" wrap>
               <Heading size="lg">Roles</Heading>
@@ -386,9 +382,9 @@ const ProfileScreen: React.FC = () => {
               </Box>
             )}
           </Box>
-        </Card>
+        </Box>
 
-        <Card marginBottom={6}>
+        <Box marginBottom={8}>
           <FormContainer gap={4} onSubmit={handleSaveApiKey} testID="profile-gemini-form">
             <Heading size="lg">Gemini API Key</Heading>
             <Text color="secondaryLight" size="sm">
@@ -429,9 +425,9 @@ const ProfileScreen: React.FC = () => {
               />
             </Box>
           </FormContainer>
-        </Card>
+        </Box>
 
-        <Card marginBottom={6} testID="profile-dark-mode-card">
+        <Box marginBottom={8} testID="profile-dark-mode-card">
           <Box gap={4}>
             <Heading size="lg">Appearance</Heading>
             <BooleanField
@@ -444,16 +440,11 @@ const ProfileScreen: React.FC = () => {
               value={colorSchemeSetting === "dark"}
             />
           </Box>
-        </Card>
+        </Box>
 
-        <Card marginBottom={6} testID="profile-feature-flags-card">
+        <Box marginBottom={8} testID="profile-feature-flags-card">
           <Box gap={3}>
-            <Heading size="lg">Feature Flags</Heading>
-            <Text color="secondaryLight" size="sm">
-              OpenFeature sample: &quot;dark-mode-toggle&quot; → value{" "}
-              {String(darkModeFlagDetails.value)} (reason:{" "}
-              {String(darkModeFlagDetails.reason ?? "")})
-            </Text>
+            <Heading size="lg">Feature flags</Heading>
             {isFeatureFlagsLoading && <Text color="secondaryLight">Loading feature flags...</Text>}
             {!isFeatureFlagsLoading && Boolean(featureFlagsError) && (
               <Text color="error">Failed to load feature flags</Text>
@@ -482,10 +473,10 @@ const ProfileScreen: React.FC = () => {
                 </Box>
               ))}
           </Box>
-        </Card>
+        </Box>
 
         {__DEV__ && (
-          <Card marginBottom={6} testID="profile-test-push-card">
+          <Box marginBottom={8} testID="profile-test-push-card">
             <Box gap={4}>
               <Heading size="lg">Push notifications</Heading>
               <Text color="secondaryLight" size="sm">
@@ -510,10 +501,10 @@ const ProfileScreen: React.FC = () => {
                 text="Send test push"
               />
             </Box>
-          </Card>
+          </Box>
         )}
 
-        <Card marginBottom={6}>
+        <Box marginBottom={8}>
           <Box gap={4}>
             <Heading size="lg">Session</Heading>
             <Text color="secondaryLight" testID="profile-logged-in-as">
@@ -554,10 +545,10 @@ const ProfileScreen: React.FC = () => {
               variant="secondary"
             />
           </Box>
-        </Card>
+        </Box>
 
         {isAdmin && (
-          <Card marginBottom={6}>
+          <Box marginBottom={8}>
             <Box gap={4}>
               <Heading size="lg">Developer</Heading>
               <Button
@@ -568,7 +559,7 @@ const ProfileScreen: React.FC = () => {
                 variant="secondary"
               />
             </Box>
-          </Card>
+          </Box>
         )}
       </Box>
     </Page>

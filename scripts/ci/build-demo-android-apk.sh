@@ -9,6 +9,9 @@
 #
 # Needs ANDROID_HOME with the platform, build-tools, and NDK versions react-native pins
 # (node_modules/react-native/gradle/libs.versions.toml) and a JDK 17+.
+# --build-cache replays unchanged task outputs from ~/.gradle/caches/build-cache-1 (CircleCI saves
+# that directory); expo prebuild regenerates android/ every run, so up-to-date checks alone never hit.
+# --profile writes a per-task timing report to demo/android/build/reports/profile.
 # Prints the APK path on the last line.
 set -euo pipefail
 
@@ -34,6 +37,8 @@ NODE_ENV=production ./gradlew assembleRelease \
   -Pandroid.enableShrinkResourcesInReleaseBuilds=false \
   -x lintVitalAnalyzeRelease \
   --no-daemon \
+  --build-cache \
+  --profile \
   --console=plain
 
 echo "$repo_root/demo/android/app/build/outputs/apk/release/app-release.apk"

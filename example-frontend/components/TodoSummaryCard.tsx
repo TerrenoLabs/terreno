@@ -205,10 +205,6 @@ export const TodoSummaryCard: React.FC<TodoSummaryCardProps> = ({dependencies}) 
     <Card marginBottom={6} testID="todos-summary-card">
       <Box gap={3}>
         <Heading size="md">Summarize my todos</Heading>
-        <Text color="secondaryLight" size="sm">
-          Runs the seeded example-summarize production prompt and records a trace in AI
-          Observability.
-        </Text>
         <Button
           disabled={!summaryInput || isLoading}
           fullWidth

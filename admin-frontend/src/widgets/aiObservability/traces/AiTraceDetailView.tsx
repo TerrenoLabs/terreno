@@ -1,5 +1,7 @@
 import {Accordion, Badge, Box, Button, Heading, Text} from "@terreno/ui";
-import React, {useCallback, useMemo, useState} from "react";
+import React, {memo, useCallback, useMemo, useState} from "react";
+import {type SectionCollapse, useSectionCollapse} from "../shell/sectionCollapseStore";
+import {IoValue} from "./IoValue";
 import {
   durationBarPercent,
   type FlatSpan,
@@ -40,12 +42,15 @@ const spanColumnStyle = (grow: number): SpanColumnStyle => ({
 const SPAN_LIST_COLUMN = spanColumnStyle(2);
 const SPAN_DETAIL_COLUMN = spanColumnStyle(3);
 
-const SpanRow: React.FC<{
+interface SpanRowProps {
   maxDuration: number;
   onSelect: (span: TraceSpanNode) => void;
   row: FlatSpan;
   selected: boolean;
-}> = ({maxDuration, onSelect, row, selected}) => {
+}
+
+/** Memoized so selecting a span re-renders the two rows whose highlight changed, not every row. */
+const SpanRow: React.FC<SpanRowProps> = memo(({maxDuration, onSelect, row, selected}) => {
   const handleSelect = useCallback((): void => {
     onSelect(row.span);
   }, [onSelect, row.span]);
@@ -72,7 +77,8 @@ const SpanRow: React.FC<{
       <Text size="sm">{row.span.durationMs != null ? `${row.span.durationMs} ms` : "—"}</Text>
     </Box>
   );
-};
+});
+SpanRow.displayName = "SpanRow";
 
 const SCORE_SOURCE_LABELS: Record<string, string> = {
   code: "Code",
@@ -99,21 +105,28 @@ const hasDisplayValue = (value: unknown): boolean => {
 };
 
 /**
- * A titled, pretty-printed JSON section. Renders nothing when there is no value, so empty
- * model parameters or metadata do not add a blank section.
+ * A titled I/O section, shown as fields or pretty-printed JSON. Renders nothing when there is no
+ * value, so empty model parameters or metadata do not add a blank section. A section starts open
+ * unless the user closed it on an earlier trace.
  */
 const JsonSection: React.FC<{
-  collapsed: boolean;
+  collapse: SectionCollapse;
+  sectionId: string;
   testID: string;
   title: string;
   value: unknown;
-}> = ({collapsed, testID, title, value}) => {
+}> = ({collapse, sectionId, testID, title, value}) => {
   if (!hasDisplayValue(value)) {
     return null;
   }
   return (
-    <Accordion isCollapsed={collapsed} testID={testID} title={title}>
-      <Text size="sm">{stringifyIo(value)}</Text>
+    <Accordion
+      isCollapsed={collapse.isCollapsed(sectionId)}
+      onToggle={collapse.onToggle(sectionId)}
+      testID={testID}
+      title={title}
+    >
+      <IoValue testID={`${testID}-value`} value={value} />
     </Accordion>
   );
 };
@@ -137,7 +150,20 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
     setSelectedId(span.id);
   }, []);
 
-  const ioCollapsed = Boolean(detail.sensitive || selected?.sensitive);
+  const collapse = useSectionCollapse();
+  // The root span usually carries the trace's own I/O; skip trace-level sections the selected
+  // span's detail already shows, and bring them back when another span is selected.
+  const showTraceField = (traceValue: unknown, spanValue: unknown): boolean => {
+    return (
+      hasDisplayValue(traceValue) &&
+      (!selected || stringifyIo(traceValue) !== stringifyIo(spanValue))
+    );
+  };
+  const showTraceInput = showTraceField(detail.input, selected?.input);
+  const showTraceOutput = showTraceField(detail.output, selected?.output);
+  const showTraceMetadata = showTraceField(detail.metadata, selected?.metadata);
+  const showTraceSection =
+    detail.prompts.length > 0 || showTraceInput || showTraceOutput || showTraceMetadata;
 
   return (
     <Box gap={3} testID="ai-trace-detail">
@@ -169,37 +195,48 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
         </Box>
         <Button onClick={onBack} text="Back to traces" variant="secondary" />
       </Box>
-      <Box gap={2} testID="ai-trace-io">
-        <Heading size="sm">Trace</Heading>
-        {detail.prompts.length > 0 ? (
-          <Box gap={1} testID="ai-trace-prompts">
-            <Text size="sm">Prompts</Text>
-            {detail.prompts.map((prompt) => (
-              <Text color="secondaryDark" key={`${prompt.name}-${prompt.version}`} size="sm">
-                {promptLabel(prompt)}
-              </Text>
-            ))}
-          </Box>
-        ) : undefined}
-        <JsonSection
-          collapsed={ioCollapsed}
-          testID="ai-trace-input"
-          title={ioCollapsed ? "Input (sensitive)" : "Input"}
-          value={detail.input}
-        />
-        <JsonSection
-          collapsed={ioCollapsed}
-          testID="ai-trace-output"
-          title={ioCollapsed ? "Output (sensitive)" : "Output"}
-          value={detail.output}
-        />
-        <JsonSection
-          collapsed={ioCollapsed}
-          testID="ai-trace-metadata"
-          title={ioCollapsed ? "Metadata (sensitive)" : "Metadata"}
-          value={detail.metadata}
-        />
-      </Box>
+      {showTraceSection ? (
+        <Box gap={2} testID="ai-trace-io">
+          <Heading size="sm">Trace</Heading>
+          {detail.prompts.length > 0 ? (
+            <Box gap={1} testID="ai-trace-prompts">
+              <Text size="sm">Prompts</Text>
+              {detail.prompts.map((prompt) => (
+                <Text color="secondaryDark" key={`${prompt.name}-${prompt.version}`} size="sm">
+                  {promptLabel(prompt)}
+                </Text>
+              ))}
+            </Box>
+          ) : undefined}
+          {showTraceInput ? (
+            <JsonSection
+              collapse={collapse}
+              sectionId="trace.input"
+              testID="ai-trace-input"
+              title="Input"
+              value={detail.input}
+            />
+          ) : undefined}
+          {showTraceOutput ? (
+            <JsonSection
+              collapse={collapse}
+              sectionId="trace.output"
+              testID="ai-trace-output"
+              title="Output"
+              value={detail.output}
+            />
+          ) : undefined}
+          {showTraceMetadata ? (
+            <JsonSection
+              collapse={collapse}
+              sectionId="trace.metadata"
+              testID="ai-trace-metadata"
+              title="Metadata"
+              value={detail.metadata}
+            />
+          ) : undefined}
+        </Box>
+      ) : undefined}
       <Box direction="row" gap={4} testID="ai-trace-span-columns" wrap={false}>
         <Box
           dangerouslySetInlineStyle={{__style: SPAN_LIST_COLUMN}}
@@ -234,34 +271,32 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
                 }${selected.usage?.model ? ` · ${selected.usage.model}` : ""}`}
               </Text>
               {selected.error ? <Text color="error">{selected.error}</Text> : undefined}
-              {stringifyIo(selected.input) ? (
-                <Accordion
-                  isCollapsed={ioCollapsed}
-                  testID="ai-trace-span-input"
-                  title={ioCollapsed ? "Input (sensitive)" : "Input"}
-                >
-                  <Text size="sm">{stringifyIo(selected.input)}</Text>
-                </Accordion>
-              ) : undefined}
-              {stringifyIo(selected.output) ? (
-                <Accordion
-                  isCollapsed={ioCollapsed}
-                  testID="ai-trace-span-output"
-                  title={ioCollapsed ? "Output (sensitive)" : "Output"}
-                >
-                  <Text size="sm">{stringifyIo(selected.output)}</Text>
-                </Accordion>
-              ) : undefined}
               <JsonSection
-                collapsed={ioCollapsed}
+                collapse={collapse}
+                sectionId="span.input"
+                testID="ai-trace-span-input"
+                title="Input"
+                value={selected.input}
+              />
+              <JsonSection
+                collapse={collapse}
+                sectionId="span.output"
+                testID="ai-trace-span-output"
+                title="Output"
+                value={selected.output}
+              />
+              <JsonSection
+                collapse={collapse}
+                sectionId="span.modelParameters"
                 testID="ai-trace-span-model-parameters"
                 title="Model parameters"
                 value={selected.modelParameters}
               />
               <JsonSection
-                collapsed={ioCollapsed}
+                collapse={collapse}
+                sectionId="span.metadata"
                 testID="ai-trace-span-metadata"
-                title={ioCollapsed ? "Metadata (sensitive)" : "Metadata"}
+                title="Metadata"
                 value={selected.metadata}
               />
             </>
@@ -289,18 +324,7 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
                   <Text>{String(score.value)}</Text>
                   <Badge status="neutral" value={scoreSourceLabel(score.source)} />
                 </Box>
-                {comment && detail.sensitive ? (
-                  // A user's comment on a sensitive trace may hold PHI, so it starts collapsed like I/O.
-                  <Accordion
-                    isCollapsed
-                    testID={`ai-trace-score-comment-toggle-${index}`}
-                    title="Comment (sensitive)"
-                  >
-                    {comment}
-                  </Accordion>
-                ) : (
-                  comment
-                )}
+                {comment}
               </Box>
             );
           })

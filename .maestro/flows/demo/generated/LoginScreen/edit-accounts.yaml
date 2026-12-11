@@ -17,8 +17,8 @@ tags:
       id: "demo-preview-root"
     path: "LoginScreen/edit-accounts"
 - assertVisible:
-    text: ".*Welcome back.*"
+    text: ".*Sign in.*"
 - assertVisible:
-    text: ".*Pick up where you left off\\..*"
+    text: ".*Choose an account\\..*"
 - assertVisible:
     text: "Remove Grace Hopper, Google, from this device"

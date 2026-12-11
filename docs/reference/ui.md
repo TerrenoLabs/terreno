@@ -405,11 +405,14 @@ Steps: [Show release notes with WhatsNewBanner](../how-to/whats-new-banner.md).
 | Prop | Type | Description |
 |---|---|---|
 | `releases` | `WhatsNewRelease[]` | `{version, body, date?}` entries, newest first. `body` is Markdown |
+| `currentVersion` | `string` | Semver of the running app (`Constants.expoConfig?.version`). Releases newer than it are hidden; an equal one shows. Non-semver release versions always show. Omit to show every release |
 | `storageKey` | `string` | Device storage key for the last seen version. Default `@TerrenoUI:whatsNew:lastSeenVersion` |
 | `title` | `string` | Modal title. Default `What's new` |
 | `onOpen` | `() => void` | Called when the viewer opens the notes |
 | `testID` | `string` | Default `whats-new-banner`. Children: `-text`, `-open-button`, `-dismiss`, `-modal`, `-release-<version>` |
 
+`getLiveWhatsNewReleases({releases, currentVersion})` returns the releases at or below
+`currentVersion` (all of them when it is omitted or not semver).
 `getUnseenWhatsNewReleases({releases, lastSeenVersion})` returns the releases newer than
 `lastSeenVersion`; an unknown or missing version counts as nothing seen.
 
@@ -878,6 +881,45 @@ Operator steps: [Add a GPT chat mascot](../how-to/add-gpt-chat-mascot.md). Demo 
 Blocks playground: `BlocksPlayground`.
 The example AI screen demonstrates a consumer selecting one of four bundled mascot
 images once per mount.
+
+#### Typing during a reply
+
+The composer stays enabled while `isStreaming` is true. During a reply the submit button
+(`gpt-submit`) reads **Queue**. Pressing it (or Enter on web) adds the trimmed text to a queue
+shown above the composer (`gpt-queue`). Each item (`gpt-queue-item-{i}`) has a remove control
+(`gpt-queue-remove-{i}`). Suggested prompts and block `reply` actions pressed during a reply
+queue the same way.
+
+When `isStreaming` turns false, the whole queue goes to `onSubmit` once, as one prompt with the
+items joined by a blank line (`"\n\n"`). The queue holds instead, with a line saying why
+(`gpt-queue-held`), when the reply ended on a pending ask or the host passes
+`lastTurnFailed`. A held queue stays held, even across the turn that answers the ask, until
+the user presses **Send**. Send then sends the queue plus any typed text as one prompt. The
+queue lives in memory only: it is cleared when `currentHistoryId` changes from one conversation
+to another or **New chat** is pressed. It is kept when a new chat gets its first id (the id goes
+from unset to set).
+
+Pass `onSendNow` to show **Send now** (`gpt-send-now`) beside the submit button during a reply
+and beside a held queue. It is disabled while the input and queue are both empty, and while a
+new chat's first reply streams before `currentHistoryId` is set (the server stops a reply by its
+conversation id). Below the desktop width (`isSupportedDesktopWidth`), Send now and Queue move to
+their own row under the input (`gpt-composer-actions`) so the input keeps its width. Pressing it
+calls `onSendNow` once with the queued items, then the input text, joined by a blank line, and
+clears both, so the end of the reply sends nothing more. The host stops the running reply (for
+`@terreno/ai`, post the prompt with `interrupt: true`) and marks the partial reply
+`isInterrupted`. Without `onSendNow`, messages typed during a reply only queue.
+
+An assistant message with `isInterrupted: true` shows a **Stopped** caption under it
+(`gpt-message-stopped-{index}`, where `index` is the message's position in `currentMessages`),
+even when the partial reply has no text.
+
+| Prop or field | Type | Description |
+| --- | --- | --- |
+| `lastTurnFailed` | `boolean` | True when the last turn ended in an error. A queue left from that turn is held instead of sent. |
+| `onSendNow` | `(prompt: string) => void` | Stops the running reply and sends `prompt` as the next turn. Shows the Send now button. |
+| `GPTChatMessage.isInterrupted` | `boolean` | The reply was stopped before it finished. Shows "Stopped" under the message. |
+
+Demo story: `GPTChat` → `Steering`.
 
 #### Asks
 
@@ -1724,8 +1766,8 @@ optional because apps remember only the method by default; a row without them re
 email is masked (`j***@n***.io`).
 
 The submit button reads "Sign in", and "Signing in" while `loading`. The footer is "New here?"
-plus `signUpLinkText` (default "Create an account"). With accounts on the device, the title
-defaults to "Welcome back"; otherwise "Sign in". One divider, "or sign in another way", appears
+plus `signUpLinkText` (default "Create an account"). The title defaults to "Sign in"; with
+accounts on the device the subtitle reads "Choose an account." One divider, "or sign in another way", appears
 when a returning user expands methods. One divider, "or use your email", appears only when both
 methods and the email form are on screen.
 

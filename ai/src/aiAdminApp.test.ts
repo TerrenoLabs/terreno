@@ -20,7 +20,7 @@ describe("AIAdminApp", () => {
     );
     expect(routePaths).toContain("/aiRequestsExplorer");
     expect(plugin.adminContribution().customScreens).toEqual([
-      {displayName: "AI Requests", icon: "robot", name: "ai-requests"},
+      {displayName: "AI Requests", group: "AI Observability", icon: "robot", name: "ai-requests"},
     ]);
   });
 });
@@ -63,7 +63,7 @@ describe("AIAdminApp skills admin", () => {
 
   it("keeps the AI Requests screen alongside the skills model", () => {
     expect(new AIAdminApp().adminContribution().customScreens).toEqual([
-      {displayName: "AI Requests", icon: "robot", name: "ai-requests"},
+      {displayName: "AI Requests", group: "AI Observability", icon: "robot", name: "ai-requests"},
     ]);
   });
 

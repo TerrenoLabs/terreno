@@ -22,6 +22,7 @@ import type express from "express";
 import type {Application} from "express";
 import {DateTime} from "luxon";
 import type {Model} from "mongoose";
+import {parseQueryAppVersion} from "./appVersion";
 import {announcementHelpRoutes} from "./helpRoutes";
 import {Announcement, toAnnouncementPublic} from "./models/announcement";
 import {AnnouncementAcknowledgement} from "./models/announcementAcknowledgement";
@@ -34,7 +35,7 @@ import {
   matchAudienceByType,
   matchesPlatform,
   parseQueryVersion,
-  passesMinBuildNumber,
+  passesClientVersion,
   selectPendingAnnouncements,
 } from "./pending";
 import {
@@ -118,6 +119,7 @@ const hasPrimaryAction = (announcement: AnnouncementDocument): boolean => {
 
 const requireVisibleAnnouncement = async ({
   announcement,
+  appVersion,
   isStaff,
   matchAudience,
   platform,
@@ -125,6 +127,7 @@ const requireVisibleAnnouncement = async ({
   user,
 }: {
   announcement: AnnouncementDocument | null;
+  appVersion?: string;
   isStaff: (user: unknown) => boolean;
   matchAudience: (user: unknown, announcement: AnnouncementDocument) => boolean | Promise<boolean>;
   platform: AnnouncementPlatform;
@@ -137,6 +140,7 @@ const requireVisibleAnnouncement = async ({
 
   const visible = await isAnnouncementVisibleToUser({
     announcement,
+    appVersion,
     isStaff,
     matchAudience,
     platform,
@@ -186,6 +190,8 @@ const platformQueryParameter: OpenApiSchemaProperty = {
 
 const PLATFORM_QUERY_DESCRIPTION = "Client platform. Defaults from the User-Agent, then web.";
 const VERSION_QUERY_DESCRIPTION = "Client build number, compared with each announcement's minimum.";
+const APP_VERSION_QUERY_DESCRIPTION =
+  "Client app version (semver). Announcements with a minAppVersion stay hidden until it is reached, and when it is omitted.";
 
 export class AnnouncementsApp implements TerrenoPlugin {
   private options: AnnouncementsOptions;
@@ -345,6 +351,7 @@ export class AnnouncementsApp implements TerrenoPlugin {
           const userId = getUserId(user as {_id?: unknown; id?: string});
           const platform = parsePlatform(ctx);
           const queryVersion = parseQueryVersion(ctx.query.version);
+          const appVersion = parseQueryAppVersion(ctx.query.appVersion);
           const published = (await Announcement.find({status: "published"}).lean()) as Array<
             AnnouncementDocument & {requiresAcknowledgement?: boolean}
           >;
@@ -369,6 +376,7 @@ export class AnnouncementsApp implements TerrenoPlugin {
               version: ack.version,
             })),
             announcements: audienceFiltered,
+            appVersion,
             defaultAcknowledgementPolicy,
             impressions: impressions.map((impression) => ({
               announcementId: impression.announcementId.toString(),
@@ -399,6 +407,7 @@ export class AnnouncementsApp implements TerrenoPlugin {
         handler: async (ctx) => {
           const platform = parsePlatform(ctx);
           const queryVersion = parseQueryVersion(ctx.query.version);
+          const appVersion = parseQueryAppVersion(ctx.query.appVersion);
           const limit = Math.min(Math.max(Number(ctx.query.limit ?? 20), 1), 100);
           const page = Math.max(Number(ctx.query.page ?? 1), 1);
           const published = (await Announcement.find({status: "published"}).lean()) as Array<
@@ -417,7 +426,7 @@ export class AnnouncementsApp implements TerrenoPlugin {
             if (!matchesPlatform({announcement, platform})) {
               continue;
             }
-            if (!passesMinBuildNumber({announcement, queryVersion})) {
+            if (!passesClientVersion({announcement, appVersion, queryVersion})) {
               continue;
             }
             visible.push(announcement);
@@ -455,6 +464,7 @@ export class AnnouncementsApp implements TerrenoPlugin {
           const userId = getUserId(user as {_id?: unknown; id?: string});
           const announcement = await requireVisibleAnnouncement({
             announcement: await Announcement.findById(ctx.params.id),
+            appVersion: parseQueryAppVersion(ctx.query.appVersion),
             isStaff,
             matchAudience,
             platform: parsePlatform(ctx),
@@ -493,6 +503,7 @@ export class AnnouncementsApp implements TerrenoPlugin {
           const platform = body.platform ?? parsePlatform(ctx);
           const announcement = await requireVisibleAnnouncement({
             announcement: await Announcement.findById(ctx.params.id),
+            appVersion: parseQueryAppVersion(ctx.query.appVersion),
             isStaff,
             matchAudience,
             platform,
@@ -524,6 +535,7 @@ export class AnnouncementsApp implements TerrenoPlugin {
           const platform = bodyPlatform ?? parsePlatform(ctx);
           const announcement = await requireVisibleAnnouncement({
             announcement: await Announcement.findById(ctx.params.id),
+            appVersion: parseQueryAppVersion(ctx.query.appVersion),
             isStaff,
             matchAudience,
             platform,
@@ -633,6 +645,11 @@ export class AnnouncementsApp implements TerrenoPlugin {
           description: PLATFORM_QUERY_DESCRIPTION,
         })
         .withQueryParameter("version", {type: "integer"}, {description: VERSION_QUERY_DESCRIPTION})
+        .withQueryParameter(
+          "appVersion",
+          {type: "string"},
+          {description: APP_VERSION_QUERY_DESCRIPTION}
+        )
         .withResponse(
           200,
           {
@@ -658,6 +675,11 @@ export class AnnouncementsApp implements TerrenoPlugin {
         })
         .withQueryParameter("version", {type: "integer"}, {description: VERSION_QUERY_DESCRIPTION})
         .withQueryParameter(
+          "appVersion",
+          {type: "string"},
+          {description: APP_VERSION_QUERY_DESCRIPTION}
+        )
+        .withQueryParameter(
           "limit",
           {type: "integer"},
           {description: "Page size, 1 to 100 (default 20)"}
@@ -681,6 +703,11 @@ export class AnnouncementsApp implements TerrenoPlugin {
           description: PLATFORM_QUERY_DESCRIPTION,
         })
         .withQueryParameter("version", {type: "integer"}, {description: VERSION_QUERY_DESCRIPTION})
+        .withQueryParameter(
+          "appVersion",
+          {type: "string"},
+          {description: APP_VERSION_QUERY_DESCRIPTION}
+        )
         .withResponse(200, recordedResponse("acknowledged"), {required: ["data"]})
         .build(),
       [`POST ${basePath}/:id/impression`]: userRouteDocs()
@@ -690,6 +717,11 @@ export class AnnouncementsApp implements TerrenoPlugin {
           description: "Used when the body has no platform. Defaults from the User-Agent.",
         })
         .withQueryParameter("version", {type: "integer"}, {description: VERSION_QUERY_DESCRIPTION})
+        .withQueryParameter(
+          "appVersion",
+          {type: "string"},
+          {description: APP_VERSION_QUERY_DESCRIPTION}
+        )
         .withRequestBody({platform: platformQueryParameter}, {required: false})
         .withResponse(200, recordedResponse("recorded"), {required: ["data"]})
         .build(),
@@ -700,6 +732,11 @@ export class AnnouncementsApp implements TerrenoPlugin {
           description: "Used when the body has no platform. Defaults from the User-Agent.",
         })
         .withQueryParameter("version", {type: "integer"}, {description: VERSION_QUERY_DESCRIPTION})
+        .withQueryParameter(
+          "appVersion",
+          {type: "string"},
+          {description: APP_VERSION_QUERY_DESCRIPTION}
+        )
         .withRequestBody({
           action: {enum: ["primaryAction"], required: true, type: "string"},
           platform: platformQueryParameter,

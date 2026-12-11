@@ -1,19 +1,17 @@
 import {
   Box,
   Button,
-  Card,
   DataTable,
   type DataTableCellData,
   type DataTableColumn,
   type DataTableCustomComponentMap,
-  Heading,
   IconButton,
   Link,
-  Page,
   Spinner,
   Text,
 } from "@terreno/ui";
-import React, {useCallback, useMemo, useState} from "react";
+import React, {useCallback, useMemo, useRef, useState} from "react";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {CommsStatCard} from "./comms/CommsStatCard";
 import {unwrapAdminEnvelope, useAdminRpc, useAdminRpcQuery} from "./useAdminRpc";
 
@@ -122,10 +120,16 @@ export const AnnouncementOverview: React.FC<AnnouncementOverviewProps> = ({
     url: `${ANNOUNCEMENT_OVERVIEW_ROUTE}?page=${page}&limit=${DEFAULT_LIMIT}`,
   });
 
+  // Callers pass an inline `onEdit`. The cell reads it through a ref so the cell component
+  // keeps its identity; a new component type would remount every action cell in the table.
+  const onEditRef = useRef(onEdit);
+  onEditRef.current = onEdit;
+  const hasEdit = Boolean(onEdit);
+
   const ActionsCell: React.FC<{column: DataTableColumn; cellData: DataTableCellData}> = useCallback(
     ({cellData}: {column: DataTableColumn; cellData: DataTableCellData}) => {
       const {id} = cellData.value as {id: string};
-      if (!onEdit) {
+      if (!hasEdit) {
         return null;
       }
       return (
@@ -133,14 +137,14 @@ export const AnnouncementOverview: React.FC<AnnouncementOverviewProps> = ({
           <IconButton
             accessibilityLabel="Edit announcement"
             iconName="pen-to-square"
-            onClick={() => onEdit(id)}
+            onClick={() => onEditRef.current?.(id)}
             tooltipText="Edit"
             variant="muted"
           />
         </Box>
       );
     },
-    [onEdit]
+    [hasEdit]
   );
 
   const customColumnComponentMap: DataTableCustomComponentMap = useMemo(
@@ -148,39 +152,49 @@ export const AnnouncementOverview: React.FC<AnnouncementOverviewProps> = ({
     [ActionsCell]
   );
 
-  const columns: DataTableColumn[] = [
-    ...DATA_COLUMNS,
-    ...(onEdit ? [{columnType: ACTIONS_COLUMN_TYPE, sortable: false, title: "", width: 60}] : []),
-  ];
+  const columns: DataTableColumn[] = useMemo(
+    () => [
+      ...DATA_COLUMNS,
+      ...(hasEdit
+        ? [{columnType: ACTIONS_COLUMN_TYPE, sortable: false, title: "", width: 60}]
+        : []),
+    ],
+    [hasEdit]
+  );
 
-  const rows = ((overview?.data ?? []) as AnnouncementOverviewRow[]).map((row) => {
-    const metrics = row.metrics ?? {acknowledgements: 0, clicks: 0, impressions: 0};
-    const dataCells: DataTableCellData[] = DATA_COLUMN_KEYS.map((key) => {
-      if (key === "impressions") {
-        return {value: formatCount(metrics.impressions)};
-      }
-      if (key === "acknowledgements") {
-        return {value: formatCount(metrics.acknowledgements)};
-      }
-      if (key === "clicks") {
-        return {value: formatCount(metrics.clicks)};
-      }
-      return {value: row[key] ?? ""};
-    });
-    if (onEdit) {
-      dataCells.push({value: {id: row._id}});
-    }
-    return dataCells;
-  });
+  // Built once per fetched page so the table's memoized rows and cells keep their props.
+  const overviewRows = overview?.data;
+  const rows = useMemo(
+    () =>
+      ((overviewRows ?? []) as AnnouncementOverviewRow[]).map((row) => {
+        const metrics = row.metrics ?? {acknowledgements: 0, clicks: 0, impressions: 0};
+        const dataCells: DataTableCellData[] = DATA_COLUMN_KEYS.map((key) => {
+          if (key === "impressions") {
+            return {value: formatCount(metrics.impressions)};
+          }
+          if (key === "acknowledgements") {
+            return {value: formatCount(metrics.acknowledgements)};
+          }
+          if (key === "clicks") {
+            return {value: formatCount(metrics.clicks)};
+          }
+          return {value: row[key] ?? ""};
+        });
+        if (hasEdit) {
+          dataCells.push({value: {id: row._id}});
+        }
+        return dataCells;
+      }),
+    [hasEdit, overviewRows]
+  );
 
   const totalPages = overview ? Math.ceil(overview.total / DEFAULT_LIMIT) : 1;
   const totals = overview?.totals;
 
   return (
-    <Page color="transparent" maxWidth="100%" padding={0}>
+    <AdminScreenPage title="Overview">
       <Box gap={4} padding={4}>
-        <Box alignItems="center" direction="row" justifyContent="between">
-          <Heading size="md">Announcements</Heading>
+        <Box alignItems="center" direction="row" justifyContent="end">
           {onCreate ? (
             <Button
               iconName="plus"
@@ -191,20 +205,6 @@ export const AnnouncementOverview: React.FC<AnnouncementOverviewProps> = ({
             />
           ) : null}
         </Box>
-
-        <Card color="base" padding={4}>
-          <Box gap={2}>
-            <Heading size="sm">Launch workflow</Heading>
-            <Text color="secondaryDark" size="sm">
-              Draft your announcement, choose audience, surface, acknowledgement policy, and
-              platforms, preview the content in the editor, then publish when you are ready.
-            </Text>
-            <Text color="secondaryDark" size="sm">
-              1. Create draft → 2. Target audience/surface/policy/platforms → 3. Preview → 4.
-              Publish
-            </Text>
-          </Box>
-        </Card>
 
         {isLoading ? (
           <Box
@@ -297,6 +297,6 @@ export const AnnouncementOverview: React.FC<AnnouncementOverviewProps> = ({
           </>
         )}
       </Box>
-    </Page>
+    </AdminScreenPage>
   );
 };

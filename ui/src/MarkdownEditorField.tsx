@@ -1,5 +1,5 @@
 import type React from "react";
-import {useMemo, useRef} from "react";
+import {memo, useCallback, useMemo, useRef} from "react";
 import {
   Platform,
   Pressable,
@@ -11,13 +11,15 @@ import {
 } from "react-native";
 
 import {Box} from "./Box";
-import type {ErrorTextProps, HelperTextProps} from "./Common";
+import type {ErrorTextProps, HelperTextProps, IconName} from "./Common";
 import {FieldError} from "./fieldElements/FieldError";
 import {FieldHelperText} from "./fieldElements/FieldHelperText";
 import {FieldTitle} from "./fieldElements/FieldTitle";
+import {Icon} from "./Icon";
 import {MarkdownView} from "./MarkdownView";
 import {Text} from "./Text";
 import {useTheme} from "./Theme";
+import {useStableCallback} from "./useStableCallback";
 
 interface MarkdownEditorFieldProps extends HelperTextProps, ErrorTextProps {
   title?: string;
@@ -32,25 +34,81 @@ interface MarkdownEditorFieldProps extends HelperTextProps, ErrorTextProps {
 }
 
 interface ToolbarButton {
+  /** Visible text, unless iconName is set. */
   label: string;
+  /** Screen reader name for the button. */
+  accessibilityLabel: string;
+  iconName?: IconName;
   insert: (value: string) => string;
 }
 
 const TOOLBAR_BUTTONS: ToolbarButton[] = [
-  {insert: (v) => `${v}**text**`, label: "B"},
-  {insert: (v) => `${v}_text_`, label: "I"},
-  {insert: (v) => `${v}~~text~~`, label: "~"},
-  {insert: (v) => `${v}\`code\``, label: "<>"},
-  {insert: (v) => (v ? `${v}\n# text` : "# text"), label: "H1"},
-  {insert: (v) => (v ? `${v}\n## text` : "## text"), label: "H2"},
-  {insert: (v) => (v ? `${v}\n- item` : "- item"), label: "•"},
-  {insert: (v) => (v ? `${v}\n> text` : "> text"), label: ">"},
-  {insert: (v) => `${v}[text](url)`, label: "🔗"},
+  {accessibilityLabel: "Bold", insert: (v) => `${v}**text**`, label: "B"},
+  {accessibilityLabel: "Italic", insert: (v) => `${v}_text_`, label: "I"},
+  {accessibilityLabel: "Strikethrough", insert: (v) => `${v}~~text~~`, label: "~"},
+  {accessibilityLabel: "Code", insert: (v) => `${v}\`code\``, label: "<>"},
+  {accessibilityLabel: "Heading 1", insert: (v) => (v ? `${v}\n# text` : "# text"), label: "H1"},
+  {accessibilityLabel: "Heading 2", insert: (v) => (v ? `${v}\n## text` : "## text"), label: "H2"},
+  {accessibilityLabel: "Bulleted list", insert: (v) => (v ? `${v}\n- item` : "- item"), label: "•"},
+  {accessibilityLabel: "Quote", insert: (v) => (v ? `${v}\n> text` : "> text"), label: ">"},
+  {accessibilityLabel: "Link", iconName: "link", insert: (v) => `${v}[text](url)`, label: "Link"},
 ];
 
 const DEFAULT_MAX_HEIGHT = 500;
 const MIN_PANE_HEIGHT = 200;
 const TOOLBAR_MIN_HEIGHT = 34;
+
+interface ToolbarButtonViewProps {
+  button: ToolbarButton;
+  monoFont?: string;
+  onInsert: (button: ToolbarButton) => void;
+}
+
+// Memoized so typing in the editor does not re-render every toolbar button.
+const ToolbarButtonView: React.FC<ToolbarButtonViewProps> = memo(({button, monoFont, onInsert}) => {
+  const {theme} = useTheme();
+  const handlePress = useCallback((): void => {
+    onInsert(button);
+  }, [button, onInsert]);
+
+  return (
+    <Pressable
+      accessibilityLabel={button.accessibilityLabel}
+      accessibilityRole="button"
+      onPress={handlePress}
+      style={({pressed}) => ({
+        alignItems: "center",
+        backgroundColor: pressed ? theme.border.default : "transparent",
+        borderColor: theme.border.default,
+        borderRadius: 3,
+        borderWidth: 1,
+        justifyContent: "center",
+        minHeight: 24,
+        minWidth: 28,
+        paddingHorizontal: 5,
+        paddingVertical: 3,
+      })}
+    >
+      {button.iconName ? (
+        <Icon color="primary" iconName={button.iconName} size="sm" />
+      ) : (
+        <RNText
+          style={{
+            color: theme.text.primary,
+            fontFamily: monoFont,
+            fontSize: 12,
+            fontWeight: button.label === "B" ? "700" : "400",
+            lineHeight: 14,
+            textAlign: "center",
+          }}
+        >
+          {button.label}
+        </RNText>
+      )}
+    </Pressable>
+  );
+});
+ToolbarButtonView.displayName = "ToolbarButtonView";
 
 export const MarkdownEditorField: React.FC<MarkdownEditorFieldProps> = ({
   title,
@@ -72,6 +130,10 @@ export const MarkdownEditorField: React.FC<MarkdownEditorFieldProps> = ({
     () => (isWeb ? "monospace" : Platform.select({android: "monospace", ios: "Menlo"})),
     [isWeb]
   );
+
+  const handleInsert = useStableCallback((button: ToolbarButton): void => {
+    onChange(button.insert(value));
+  });
 
   const paneContainerStyle = {
     flex: 1,
@@ -138,35 +200,12 @@ export const MarkdownEditorField: React.FC<MarkdownEditorFieldProps> = ({
               }}
             >
               {TOOLBAR_BUTTONS.map((button) => (
-                <Pressable
+                <ToolbarButtonView
+                  button={button}
                   key={button.label}
-                  onPress={() => onChange(button.insert(value))}
-                  style={({pressed}) => ({
-                    alignItems: "center",
-                    backgroundColor: pressed ? theme.border.default : "transparent",
-                    borderColor: theme.border.default,
-                    borderRadius: 3,
-                    borderWidth: 1,
-                    justifyContent: "center",
-                    minHeight: 24,
-                    minWidth: 28,
-                    paddingHorizontal: 5,
-                    paddingVertical: 3,
-                  })}
-                >
-                  <RNText
-                    style={{
-                      color: theme.text.primary,
-                      fontFamily: monoFont,
-                      fontSize: 12,
-                      fontWeight: button.label === "B" ? "700" : "400",
-                      lineHeight: 14,
-                      textAlign: "center",
-                    }}
-                  >
-                    {button.label}
-                  </RNText>
-                </Pressable>
+                  monoFont={monoFont}
+                  onInsert={handleInsert}
+                />
               ))}
             </View>
           )}

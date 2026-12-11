@@ -175,9 +175,14 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
     offset: number;
     requestedStreamId: string | undefined;
   }): AsyncGenerator<Record<string, unknown>> {
+    // Without a streamId, follow the reply still streaming, or the latest reply when the user
+    // stopped it and nothing replaced it (an interrupt whose new turn failed), so a reconnecting
+    // client still gets its final text.
+    const latestReply = history.prompts.findLast((p) => p.type === "assistant");
     const reply = requestedStreamId
       ? history.prompts.find((p) => p.streamId === requestedStreamId)
-      : history.prompts.findLast((p) => p.status === "streaming");
+      : (history.prompts.findLast((p) => p.status === "streaming") ??
+        (latestReply?.status === "interrupted" ? latestReply : undefined));
     const streamId = reply?.streamId;
     yield {historyId, resumed: true, ...(streamId ? {streamId} : {})};
 
@@ -233,6 +238,9 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         }
         if (currentReply?.status === "error") {
           yield {error: "The reply was interrupted before it finished"};
+        }
+        if (currentReply?.status === "interrupted") {
+          yield {interrupted: true};
         }
         yield {done: true, historyId, ...(current.title ? {title: current.title} : {})};
         return;
@@ -488,6 +496,11 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           type: "array",
         },
         historyId: {type: "string"},
+        interrupt: {
+          description:
+            "Stop the reply this conversation is still streaming, keeping its partial text, before running this prompt",
+          type: "boolean",
+        },
         model: {type: "string"},
         projectId: {type: "string"},
         prompt: {type: "string"},

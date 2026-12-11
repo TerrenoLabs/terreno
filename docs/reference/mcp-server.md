@@ -309,6 +309,9 @@ Return bundled Terreno lockstep upgrade notes between two semver versions (markd
 Search Terreno update notes before answering what changed in a release. It always searches the
 bundled `@terreno/*` upgrade markdown. When `TERRENO_HELP_API_URL` is set (optional
 `TERRENO_HELP_API_TOKEN`), it also searches product announcements from a Terreno backend help API.
+Announcement requests send the app's version as `appVersion`, so notes for releases the app has
+not reached stay hidden: `TERRENO_HELP_APP_VERSION` when set, else `expo.version` from the
+project's frontend `app.json`. With neither, the API answers as if the app runs the latest release.
 
 | Input | Type | Required | Description |
 | --- | --- | --- | --- |

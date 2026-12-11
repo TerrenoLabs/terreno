@@ -7,6 +7,6 @@
     "rootDir": "..",
     "types": ["bun-types"]
   },
-  "include": ["renderAudit"],
+  "include": ["renderAudit", "../src/types/**/*.d.ts"],
   "exclude": []
 }

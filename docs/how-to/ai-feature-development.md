@@ -151,13 +151,13 @@ Do this in parallel with steps 1–6 once the feature is reachable.
    `onRateComment` and `onMessageSignal`. Set `feedbackReview: {evaluatorName}` on
    `ObservabilityApp` and every thumbs down also lands in **Review queue** (see
    [Observe LLM calls](observe-llm-calls.md)).
-5. In **Admin → AI Observability → Traces**, filter by time, prompt dropdown, status, user, session, score presence, data sensitivity, thumbs, signal, or comment. Score and sensitivity dropdowns include both positive and negative states. Rows show a status dot, `sensitive` badge, error line, `N prompts`, tokens, cost, and latency. Open a row for the span tree (kind, indent, duration bar). Sensitive I/O disclosures start **collapsed**.
+5. In **Admin → AI Observability → Traces**, filter by time, prompt dropdown, status, user, session, score presence, data sensitivity, thumbs, signal, or comment. Score and sensitivity dropdowns include both positive and negative states. Rows show a status dot, `sensitive` badge, error line, `N prompts`, tokens, cost, and latency. Open a row for the span tree (kind, indent, duration bar). JSON input and output show as `key:` fields. Sections start open and stay the way you left them on the next trace, sensitive traces included.
 6. Select one or more traces. The bulk bar warns when any selected row is `sensitive`. Choose **Send to human review**, read the queue explanation, and pick a human evaluator. The evaluator's dimensions become the score fields and its instructions guide the reviewer. Confirming posts `POST /ai/observability/traces/review` with `reason: "manual"`. Automatic (`llm-judge` / `json-assert`) evaluators cannot enter this queue.
 7. Open **Review queue**. Tabs show Pending / In progress / Done / Skipped counts, and pending
    items are oldest-first. Select the header **Review oldest pending**.
-8. On each item, compare **What the AI was given** with **What the AI wrote**. Long fields begin
-   collapsed with a word count; structured outputs retain field labels and reviewer notes. Use
-   **Raw JSON** only when the field view is insufficient.
+8. On each item, compare **What the AI was given** with **What the AI wrote**. Long fields sit in a
+   section with a word count; structured outputs retain field labels and reviewer notes. Close
+   **Raw JSON** or a long field once and it stays closed on the next item.
 9. Score every required evaluator dimension on the same screen. The segmented **Yes** / **No**
    control, the numeric slider, and categorical pills sit in a fixed column on the left of each
    question. On web, `Y` / `N` answer the highlighted question as soon as the item opens, `Enter`

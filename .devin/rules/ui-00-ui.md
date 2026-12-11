@@ -456,6 +456,10 @@ const [value, setValue, isLoading] = useStoredState<string>("key", "default");
 ## Conventions
 
 - Use `Box` for all layout — never raw `View`
+- No decorative slop: no eyebrow labels, stack or roadmap copy, always-on badges, looping
+  pulses, gradients or glass blur, cards inside cards, emoji labels, or marketing verbs.
+  Run the `ui-smell-check` skill after designing or changing UI, and on any new UI rule or
+  component default
 - Use `Text`/`Heading` from @terreno/ui — never raw React Native `Text`
 - Use theme values via props (`color`, `border`, `rounding`) — not inline hex colors
 - Use spacing props (`padding`, `margin`, `gap`) — not `style={{padding: 16}}`

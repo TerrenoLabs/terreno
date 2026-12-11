@@ -5,6 +5,7 @@ import type {Application, NextFunction, Request, Response} from "express";
 
 import type {TerrenoUserModel, User} from "../auth";
 import type {BetterAuthInstance} from "../betterAuthSetup";
+import {APIError} from "../errors";
 import {logger} from "../logger";
 import {MCP_OAUTH_ACCESS_TOKEN_PREFIX} from "../models/mcpOAuthToken";
 import {setRequestContext} from "../requestContext";
@@ -31,6 +32,45 @@ import {
 } from "./oauthMetadata";
 import {getAllMCPTools, type MCPToolDefinition} from "./toolGenerator";
 
+/**
+ * `mcpServer` TerrenoApp option: how the MCP server names itself to clients. `name` and `title`
+ * are sent as `serverInfo` in the `initialize` result; with `mcpOAuth` on, `title` (or `name`)
+ * is also the RFC 9728 `resource_name` in the protected-resource metadata.
+ */
+export interface McpServerAppOption {
+  /** Programmatic server name sent as `serverInfo.name`, for example `"wrist-workout"`. */
+  name: string;
+  /** Human-readable name sent as `serverInfo.title`, for example `"WristWorkout"`. */
+  title?: string;
+}
+
+/** `serverInfo.name` when the app does not set `mcpServer`. */
+export const DEFAULT_MCP_SERVER_NAME = "terreno-api-mcp";
+
+/**
+ * Validate the `mcpServer` TerrenoApp option at boot. Returns undefined while unset, so the
+ * server keeps the default name and the metadata has no `resource_name`.
+ */
+export const resolveMcpServerOption = (
+  option: McpServerAppOption | undefined
+): McpServerAppOption | undefined => {
+  if (option === undefined) {
+    return undefined;
+  }
+  const invalid = (detail: string): APIError =>
+    new APIError({code: "mcp-server-misconfigured", detail, status: 500, title: detail});
+  if (typeof option.name !== "string" || option.name.trim() === "") {
+    throw invalid("mcpServer.name must be a non-empty string");
+  }
+  if (
+    option.title !== undefined &&
+    (typeof option.title !== "string" || option.title.trim() === "")
+  ) {
+    throw invalid("mcpServer.title must be a non-empty string when set");
+  }
+  return {name: option.name, ...(option.title !== undefined ? {title: option.title} : {})};
+};
+
 export interface MCPServerOptions {
   /** When false, MCP refuses `TOKEN_SECRET` JWTs. */
   legacyAuth?: boolean;
@@ -48,6 +88,8 @@ export interface MCPServerOptions {
    * otherwise a plain JSON 401 with no `WWW-Authenticate` header.
    */
   requireAuth?: boolean;
+  /** Name and title sent as `serverInfo`. Default name: `terreno-api-mcp`, no title. */
+  serverInfo?: McpServerAppOption;
   /** When set, each tool call writes a metadata-only `McpRequestLog` row. */
   requestLog?: ResolvedMcpRequestLogOptions;
   /**
@@ -119,7 +161,7 @@ const createMcpRuntime = (options: MCPServerOptions): McpRuntime | undefined => 
           recordMcpToolCall({...record, auth}, options.requestLog as ResolvedMcpRequestLogOptions);
         }
       : undefined;
-    return createMcpServerInstance(served, auth?.user, onToolCall);
+    return createMcpServerInstance(served, options.serverInfo, auth?.user, onToolCall);
   };
 
   // The 2026-07-28 handler is stateless: it creates one server per request and also serves
@@ -297,12 +339,14 @@ const errorName = (error: unknown): string => {
 
 const createMcpServerInstance = (
   tools: MCPToolDefinition[],
+  serverInfo: McpServerAppOption | undefined,
   user?: User,
   onToolCall?: (record: Omit<McpToolCallRecord, "auth">) => void
 ): McpServer => {
   const server = new McpServer(
     {
-      name: "terreno-api-mcp",
+      name: serverInfo?.name ?? DEFAULT_MCP_SERVER_NAME,
+      ...(serverInfo?.title ? {title: serverInfo.title} : {}),
       version: "1.0.0",
     },
     {

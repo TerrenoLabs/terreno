@@ -1,9 +1,10 @@
-import {describe, expect, it, mock} from "bun:test";
+import {beforeEach, describe, expect, it, mock} from "bun:test";
 import {fireEvent} from "@testing-library/react-native";
 import React from "react";
 import {renderWithTheme} from "../../../../../ui/src/test-utils";
+import {resetSectionCollapseStoreForTests} from "../shell/sectionCollapseStore";
 import {AiTraceDetailView} from "./AiTraceDetailView";
-import type {TraceDetail, TraceScore} from "./traceTypes";
+import type {TraceDetail, TraceScore, TraceSpanNode} from "./traceTypes";
 
 const buildDetail = (scores: TraceScore[], sensitive = false): TraceDetail => ({
   flaggedForDataset: false,
@@ -87,16 +88,10 @@ describe("AiTraceDetailView scores", () => {
     expect(getByText("Missed the point")).toBeTruthy();
   });
 
-  it("hides the comment on a sensitive trace until the disclosure is opened", () => {
-    const {getByTestId, queryByTestId, queryByText, getByText} = renderDetail(
-      buildDetail([thumbsDown], true)
-    );
-    expect(queryByText("Too long")).toBeNull();
-
-    // The disclosure may be an Accordion (toggle child) or a plain button; accept either.
-    const id = "ai-trace-score-comment-toggle-0";
-    fireEvent.press(queryByTestId(`${id}.toggle`) ?? getByTestId(id));
+  it("shows the comment on a sensitive trace without any disclosure", () => {
+    const {queryByTestId, getByText} = renderDetail(buildDetail([thumbsDown], true));
     expect(getByText("Too long")).toBeTruthy();
+    expect(queryByTestId("ai-trace-score-comment-toggle-0")).toBeNull();
   });
 
   it("shows a non-sensitive comment without any disclosure", () => {
@@ -116,5 +111,77 @@ describe("AiTraceDetailView tags", () => {
   it("omits the tags line when there are none", () => {
     const {queryByTestId} = renderDetail({...buildDetail([]), tags: []});
     expect(queryByTestId("ai-trace-tags")).toBeNull();
+  });
+});
+
+const buildSpan = (overrides: Partial<TraceSpanNode>): TraceSpanNode => ({
+  children: [],
+  id: "span-1",
+  kind: "generation",
+  name: "llm",
+  startedAt: "2026-09-01T12:00:00.000Z",
+  status: "ok",
+  ...overrides,
+});
+
+const withSpan = (span: TraceSpanNode, sensitive = false): TraceDetail => ({
+  ...buildDetail([], sensitive),
+  spanCount: 1,
+  spans: [span],
+});
+
+describe("AiTraceDetailView I/O sections", () => {
+  beforeEach(() => {
+    resetSectionCollapseStoreForTests();
+  });
+
+  it("opens I/O sections and shows JSON objects as labelled fields", () => {
+    const view = renderDetail(
+      withSpan(
+        buildSpan({
+          input: {messages: [{content: "Summarize this", role: "user"}], options: {}, tags: []},
+          output: '{"summary": "Short"}',
+        })
+      )
+    );
+    expect(view.getByTestId("ai-trace-span-input-value-fields")).toBeTruthy();
+    expect(view.getByText("messages:")).toBeTruthy();
+    expect(view.getByText("role:")).toBeTruthy();
+    expect(view.getByText("tags: []")).toBeTruthy();
+    expect(view.getByText("options: {}")).toBeTruthy();
+    expect(view.getByTestId("ai-trace-span-output-value-fields")).toBeTruthy();
+    expect(view.getByText("summary:")).toBeTruthy();
+  });
+
+  it("shows plain text and empty-looking values as JSON text", () => {
+    const view = renderDetail(withSpan(buildSpan({input: "Summarize this", output: []})));
+    expect(view.getByTestId("ai-trace-span-input-value-json")).toBeTruthy();
+    expect(view.getByText("Summarize this")).toBeTruthy();
+    expect(view.getByTestId("ai-trace-span-output-value-json")).toBeTruthy();
+  });
+
+  it("opens the next trace with the sections the user closed still closed", () => {
+    const first = renderDetail(withSpan(buildSpan({input: {a: 1}, output: {b: 2}})));
+    fireEvent.press(first.getByTestId("ai-trace-span-input.toggle"));
+    expect(first.queryByTestId("ai-trace-span-input-value-fields")).toBeNull();
+    first.unmount();
+
+    const next = renderDetail(withSpan(buildSpan({id: "span-2", input: {c: 3}, output: {d: 4}})));
+    expect(next.queryByTestId("ai-trace-span-input-value-fields")).toBeNull();
+    expect(next.getByTestId("ai-trace-span-output-value-fields")).toBeTruthy();
+  });
+
+  it("opens sensitive I/O like any other section", () => {
+    const view = renderDetail(withSpan(buildSpan({input: {a: 1}}), true));
+    expect(view.getByTestId("ai-trace-span-input-value-fields")).toBeTruthy();
+  });
+
+  it("saves toggles made on sensitive I/O for the next trace", () => {
+    const sensitive = renderDetail(withSpan(buildSpan({input: {a: 1}}), true));
+    fireEvent.press(sensitive.getByTestId("ai-trace-span-input.toggle"));
+    sensitive.unmount();
+
+    const next = renderDetail(withSpan(buildSpan({id: "span-2", input: {b: 2}})));
+    expect(next.queryByTestId("ai-trace-span-input-value-fields")).toBeNull();
   });
 });

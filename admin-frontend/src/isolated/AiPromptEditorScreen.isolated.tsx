@@ -230,58 +230,42 @@ describe("AiPromptEditorScreenWidget", () => {
     await flushObservabilityRequests();
   };
 
-  it("drops the previous version pin when the prompt name changes", async () => {
+  const expectNoVersionFilter = (): void => {
+    expect(detailArgs.some((arg) => arg.promptVersion !== undefined)).toBe(false);
+  };
+
+  it("requests the next prompt's detail when the prompt name changes", async () => {
     const view = renderWithTheme(<AiPromptEditorScreenWidget {...widgetProps()} />);
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
+    await waitForDetailArg({name: "summarize"});
     fireEvent.press(view.getByText("Versions"));
     fireEvent.press(view.getByTestId("ai-prompt-version-1"));
-    await waitForDetailArg({name: "summarize", promptVersion: 1});
+    await flushObservabilityRequests();
 
     detailArgs.length = 0;
     readExpoSearchParams.current = () => ({name: "triage-intake"});
     view.rerender(<AiPromptEditorScreenWidget {...widgetProps()} />);
 
     await waitForDetailArg({name: "triage-intake"});
-    expect(detailArgs.some((arg) => arg.name === "triage-intake" && arg.promptVersion === 1)).toBe(
-      false
-    );
+    expectNoVersionFilter();
   });
 
-  it("requests prompt detail with latest promptVersion after bootstrap", async () => {
-    renderWithTheme(<AiPromptEditorScreenWidget {...widgetProps()} />);
+  // Traces from every version show on the Traces tab; pinning to the latest version hid every
+  // trace whenever production still ran an older version.
+  it("never filters prompt detail by version, so traces from every version load", async () => {
+    const view = renderWithTheme(<AiPromptEditorScreenWidget {...widgetProps()} />);
     await waitForDetailArg({name: "summarize"});
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
-  });
 
-  it("keeps the hub mounted while a version pin reloads detail", async () => {
-    const view = renderWithTheme(<AiPromptEditorScreenWidget {...widgetProps()} />);
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
     fireEvent.press(view.getByText("Versions"));
-    expect(view.getByTestId("ai-prompt-version-1")).toBeTruthy();
-
-    respondToDetail = (): Promise<unknown> => holdRequest();
     fireEvent.press(view.getByTestId("ai-prompt-version-1"));
-    await waitForDetailArg({name: "summarize", promptVersion: 1});
+    await flushObservabilityRequests();
 
-    expect(view.queryByTestId("ai-prompt-editor-loading")).toBeNull();
     expect(view.getByTestId("ai-prompt-hub")).toBeTruthy();
-    expect(view.getByTestId("ai-prompt-version-1")).toBeTruthy();
-    await releaseHeldRequests();
+    expectNoVersionFilter();
   });
 
-  it("refetches detail with the selected promptVersion when another version is chosen", async () => {
+  it("keeps detail unfiltered after save as next", async () => {
     const view = renderWithTheme(<AiPromptEditorScreenWidget {...widgetProps()} />);
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
-
-    fireEvent.press(view.getByText("Versions"));
-    fireEvent.press(view.getByTestId("ai-prompt-version-1"));
-
-    await waitForDetailArg({name: "summarize", promptVersion: 1});
-  });
-
-  it("pins detail queries to the new version after save as next", async () => {
-    const view = renderWithTheme(<AiPromptEditorScreenWidget {...widgetProps()} />);
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
+    await waitForDetailArg({name: "summarize"});
 
     fireEvent.press(view.getByText("Versions"));
     fireEvent.changeText(view.getByTestId("ai-prompt-template"), "Summarize {{text}} v3 draft");
@@ -297,7 +281,7 @@ describe("AiPromptEditorScreenWidget", () => {
       (saved?.body as {template?: string} | undefined)?.template,
       "Summarize {{text}} v3 draft"
     );
-    await waitForDetailArg({name: "summarize", promptVersion: 3});
+    expectNoVersionFilter();
   });
 
   it("shows missing name, loading, and fatal load error with retry", async () => {
@@ -341,7 +325,7 @@ describe("AiPromptEditorScreenWidget", () => {
     const view = renderWithTheme(
       <AiPromptEditorScreenWidget {...widgetProps()} apiKey="saved-key" />
     );
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
+    await waitForDetailArg({name: "summarize"});
 
     fireEvent.press(view.getByText("Versions"));
     await act(async () => {
@@ -387,7 +371,7 @@ describe("AiPromptEditorScreenWidget", () => {
         playgroundApiKeyHint="Save a Gemini API key on Profile."
       />
     );
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
+    await waitForDetailArg({name: "summarize"});
     fireEvent.press(blocked.getByText("Versions"));
     fireEvent.press(within(blocked.getByTestId("ai-prompt-editor")).getByText("Playground"));
     expect(blocked.getByTestId("ai-prompt-playground-blocked")).toHaveTextContent(
@@ -400,7 +384,7 @@ describe("AiPromptEditorScreenWidget", () => {
 
   it("navigates to trace and experiment detail from relationship tables", async () => {
     const view = renderWithTheme(<AiPromptEditorScreenWidget {...widgetProps()} />);
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
+    await waitForDetailArg({name: "summarize"});
 
     fireEvent.press(view.getByText("Traces"));
     await act(async () => {
@@ -424,7 +408,7 @@ describe("AiPromptEditorScreenWidget", () => {
     const view = renderWithTheme(
       <AiPromptEditorScreenWidget {...widgetProps()} apiKey="saved-key" />
     );
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
+    await waitForDetailArg({name: "summarize"});
     assert.isFunction(capturedHubActions.onSaveVersion);
     assert.isFunction(capturedHubActions.onSetProduction);
     assert.isFunction(capturedHubActions.onRunPlayground);
@@ -444,19 +428,35 @@ describe("AiPromptEditorScreenWidget", () => {
   });
 
   it("shows relationship refresh loading and error states while keeping version history", async () => {
-    // The unpinned bootstrap request loads; the pinned refresh stays in flight.
-    respondToDetail = (request): unknown =>
-      request.query.promptVersion === undefined ? detail : holdRequest();
+    const saveNextVersion = async (view: ReturnType<typeof renderWithTheme>): Promise<void> => {
+      fireEvent.changeText(view.getByTestId("ai-prompt-template"), "Summarize {{text}} v3 draft");
+      await act(async () => {
+        fireEvent.press(view.getByTestId("ai-prompt-save-next"));
+        await Promise.resolve();
+      });
+      await flushObservabilityRequests();
+    };
+
+    // The first request loads; the refresh a save triggers stays in flight.
+    let detailCalls = 0;
+    respondToDetail = (): unknown => {
+      detailCalls += 1;
+      return detailCalls === 1 ? detail : holdRequest();
+    };
     const loadingRelations = renderWithTheme(<AiPromptEditorScreenWidget {...widgetProps()} />);
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
+    await waitForDetailArg({name: "summarize"});
+    fireEvent.press(loadingRelations.getByText("Versions"));
+    await saveNextVersion(loadingRelations);
     fireEvent.press(loadingRelations.getByText("Traces"));
     expect(loadingRelations.getByTestId("ai-prompt-traces-loading")).toBeTruthy();
     loadingRelations.unmount();
     await releaseHeldRequests();
 
-    // The pinned refresh fails after the bootstrap request loaded the prompt.
-    respondToDetail = (request): unknown => {
-      if (request.query.promptVersion === undefined) {
+    // The refresh fails after the first request loaded the prompt.
+    detailCalls = 0;
+    respondToDetail = (): unknown => {
+      detailCalls += 1;
+      if (detailCalls === 1) {
         return detail;
       }
       throw {data: {title: "Server error"}, status: 500};
@@ -465,10 +465,14 @@ describe("AiPromptEditorScreenWidget", () => {
     const erroredRelations = renderWithTheme(
       <AiPromptEditorScreenWidget {...widgetProps()} server={createServer()} />
     );
-    await waitForDetailArg({name: "summarize", promptVersion: 2});
+    await waitForDetailArg({name: "summarize"});
+    fireEvent.press(erroredRelations.getByText("Versions"));
+    await saveNextVersion(erroredRelations);
     fireEvent.press(erroredRelations.getByText("Traces"));
     expect(erroredRelations.getByTestId("ai-prompt-traces-error")).toBeTruthy();
     fireEvent.press(erroredRelations.getByText("Versions"));
-    expect(erroredRelations.getByTestId("ai-prompt-version-2")).toBeTruthy();
+    // The refresh error keeps the loaded prompt on screen instead of the fatal load error.
+    expect(erroredRelations.getByTestId("ai-prompt-versions")).toBeTruthy();
+    expect(erroredRelations.queryByText(/Could not load summarize/)).toBeNull();
   });
 });

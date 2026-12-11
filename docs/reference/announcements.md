@@ -53,7 +53,7 @@ Legacy MongoDB documents that still store `requiresAcknowledgement: true` map to
 
 ## Models
 
-- **Announcement** — `title`, `body` (markdown), `status` (`draft` | `published` | `archived`), `version`, `priority`, `displayMode` (`modal` | `banner` | `feed`, default `modal`), `audienceType` (`staff` | `patient` | `all`, default `all`), `acknowledgementPolicy`, optional `minBuildNumber`, `audience` (Mixed), `publishAt`, `expiresAt`, `platforms`, `primaryAction`, and optional imported `release` metadata plus `releaseSlug`
+- **Announcement** — `title`, `body` (markdown), `status` (`draft` | `published` | `archived`), `version`, `priority`, `displayMode` (`modal` | `banner` | `feed`, default `modal`), `audienceType` (`staff` | `patient` | `all`, default `all`), `acknowledgementPolicy`, optional `minAppVersion` (semver) and `minBuildNumber`, `audience` (Mixed), `publishAt`, `expiresAt`, `platforms`, `primaryAction`, and optional imported `release` metadata plus `releaseSlug`
 - **AnnouncementAcknowledgement** — per-user acknowledgement at a specific `version`
 - **AnnouncementImpression** — per-view analytics row
 - **AnnouncementClickEvent** — per-click analytics row (`action: "primaryAction"`, `version` at click time, optional `platform`)
@@ -81,11 +81,11 @@ The plugin applies `matchAudienceByType` before `matchAudience`. When `isStaff` 
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/announcements/pending` | Current interrupt (`modal` or `banner` only) + `remainingCount` (`platform` query: `ios` \| `android` \| `web`; optional `version` build number) |
-| GET | `/announcements/feed` | Paginated published changelog — all display modes (`platform` and optional `version` as above; `limit` 1–100, default 20; `page` from 1). Returns `{data, more, page, total}`; `more` is true when a later page has items. |
+| GET | `/announcements/pending` | Current interrupt (`modal` or `banner` only) + `remainingCount` (`platform` query: `ios` \| `android` \| `web`; optional `version` build number; optional [`appVersion`](#query-appversion) semver) |
+| GET | `/announcements/feed` | Paginated published changelog — all display modes (`platform`, optional `version`, and optional `appVersion` as above; `limit` 1–100, default 20; `page` from 1). Returns `{data, more, page, total}`; `more` is true when a later page has items. |
 | POST | `/announcements/:id/acknowledge` | Record acknowledgement (idempotent per version). Same visibility as pending/feed; **404** when not visible. |
 | POST | `/announcements/:id/impression` | Record a view (`{ platform? }`). Same visibility as pending/feed; **404** when not visible. **400** for unknown keys or an invalid `platform`. |
-| POST | `/announcements/:id/click` | Record a primary-action click (`{ action: "primaryAction", platform? }`; optional `?version=` for min-build visibility). Returns **404** when not visible (checked before action/CTA validation). **400** when `action` is invalid, `primaryAction` is absent, or an explicit `platform` value is invalid. |
+| POST | `/announcements/:id/click` | Record a primary-action click (`{ action: "primaryAction", platform? }`; optional `?version=` and `?appVersion=` for visibility). Returns **404** when not visible (checked before action/CTA validation). **400** when `action` is invalid, `primaryAction` is absent, or an explicit `platform` value is invalid. |
 
 `current` and feed items include resolved `requiresAcknowledgement` (boolean) and `displayMode` derived from policy resolution and stored fields above.
 
@@ -97,7 +97,21 @@ Optional integer build number on `GET /pending`, `GET /feed`, and help routes. W
 - `?version=10` (or higher) shows it
 - omitting `version` does **not** hide gated items
 
-`POST /announcements/:id/acknowledge`, `POST /announcements/:id/impression`, and `POST /announcements/:id/click` use the same visibility rules as pending/feed (schedule, expiry, platform, min build, `audienceType`, and `matchAudience`). All three return **404** when the announcement is not visible to the caller, so targeted IDs cannot be confirmed by writing event rows. Impression and click bodies are validated with strict Zod schemas (`{ platform? }` and `{ action: "primaryAction", platform? }`); unknown keys or invalid values return **400** `Validation failed` with per-field messages in `meta.fields`. Click validates `platform` first, then checks visibility before validating `action` and the CTA. Returns **400** when `action` is not `"primaryAction"`, the announcement has no `primaryAction`, or an explicit body `platform` is not `ios` / `android` / `web` (omit `platform` to use query/user-agent resolution). Each click inserts a new row (not idempotent). Acknowledge is idempotent per `(userId, announcementId, version)`.
+### Query `appVersion`
+
+Optional semver app version (`2.4.0`, `v2.4.0`, `2.4.0-beta.1`) on `GET /pending`, `GET /feed`, the acknowledge / impression / click actions, and help routes. `@terreno/ui` sends it from `Constants.expoConfig.version`. Use it to publish release notes before the release ships: tie each note to the version that carries the feature with `minAppVersion`, and it stays hidden until the user's app runs that version.
+
+When an announcement has `minAppVersion` set:
+
+- `?appVersion=2.3.9` hides the item when `minAppVersion` is `2.4.0`
+- `?appVersion=2.4.0` (or higher) shows it; comparison follows semver precedence, so `2.10.0` > `2.9.0` and `2.4.0-rc.1` < `2.4.0`
+- on pending, feed, and the acknowledge / impression / click actions, omitting `appVersion` or sending a value that is not semver **hides** gated items. Unlike `version`, this gate fails closed: a client that reports no app version predates the gate and does not have the feature
+
+Help routes (`/help/search`, `/help/:id`) are the exception: without `appVersion` they answer as if the caller runs the latest release, so support tools and the MCP server that cannot tell the user's app version still find every note.
+
+Announcements without `minAppVersion` are unaffected. `minAppVersion` must be semver; the API returns **400** otherwise.
+
+`POST /announcements/:id/acknowledge`, `POST /announcements/:id/impression`, and `POST /announcements/:id/click` use the same visibility rules as pending/feed (schedule, expiry, platform, min build, min app version, `audienceType`, and `matchAudience`). All three return **404** when the announcement is not visible to the caller, so targeted IDs cannot be confirmed by writing event rows. Impression and click bodies are validated with strict Zod schemas (`{ platform? }` and `{ action: "primaryAction", platform? }`); unknown keys or invalid values return **400** `Validation failed` with per-field messages in `meta.fields`. Click validates `platform` first, then checks visibility before validating `action` and the CTA. Returns **400** when `action` is not `"primaryAction"`, the announcement has no `primaryAction`, or an explicit body `platform` is not `ios` / `android` / `web` (omit `platform` to use query/user-agent resolution). Each click inserts a new row (not idempotent). Acknowledge is idempotent per `(userId, announcementId, version)`.
 
 ## Admin routes
 
@@ -160,12 +174,15 @@ Set these environment variables on the MCP server to include live announcements:
 |----------|-------------|
 | `TERRENO_HELP_API_URL` | Backend base URL (e.g. `http://localhost:4000`) |
 | `TERRENO_HELP_API_TOKEN` | Optional Bearer token for authenticated help routes |
+| `TERRENO_HELP_APP_VERSION` | Optional app version sent as `appVersion`. Without it, the tools read `expo.version` from the project's frontend `app.json` (or a root `app.json`); when neither exists they send none |
+
+Help routes treat a missing `appVersion` as the latest release: notes with a `minAppVersion` stay searchable. With `appVersion`, notes above that version are hidden, as in the feed.
 
 ## Consumer UI
 
 `@terreno/ui` exports `AnnouncementNavigator`, `AnnouncementScreen`, `AnnouncementBanner`, `useAnnouncements`, and `useAcknowledgeAnnouncement`. These are app-level product surfaces — they are not registered in the isolated UI component demo. Wire them in a consumer app (`example-frontend`) with a real API.
 
-- Pending and feed requests send the current client platform (`ios`, `android`, or `web`) and, when available, the app build number from `Constants.expoConfig.extra.buildNumber` (same source as `useUpgradeCheck`).
+- Pending and feed requests send the current client platform (`ios`, `android`, or `web`), the app build number from `Constants.expoConfig.extra.buildNumber` when available (same source as `useUpgradeCheck`), and the app version from `Constants.expoConfig.version` as [`appVersion`](#query-appversion) when set.
 - `requiresAcknowledgement` on pending/feed items is resolved server-side from `acknowledgementPolicy` and `defaultAcknowledgementPolicy`; the navigator trusts that flag.
 - Feed failures do not block the modal queue — only pending errors surface in `AnnouncementNavigator`.
 - Markdown bodies support YouTube and Loom embeds via `MarkdownView`; ordinary links open with `Linking.openURL`.
@@ -176,9 +193,9 @@ Sends acknowledgement, impression, and primary-action click events through the `
 
 | Method | Route | Notes |
 |--------|-------|-------|
-| `acknowledge(id)` | `POST /announcements/:id/acknowledge` | Refetches the pending announcement in every mounted `useAnnouncements` on the same client. Query includes `platform` and, when available, `version` (same visibility gate as pending/feed). |
-| `recordImpression(id)` | `POST /announcements/:id/impression` | Sends current `platform` in body |
-| `recordClick(id)` | `POST /announcements/:id/click` | Body `{ action: "primaryAction", platform }`; query includes `platform` and, when available, `version` (same visibility gate as pending/feed) |
+| `acknowledge(id)` | `POST /announcements/:id/acknowledge` | Refetches the pending announcement in every mounted `useAnnouncements` on the same client. Query includes `platform` and, when available, `version` and `appVersion` (same visibility gate as pending/feed). |
+| `recordImpression(id)` | `POST /announcements/:id/impression` | Sends current `platform` in body; query includes `platform` and, when available, `version` and `appVersion` (same visibility gate as pending/feed) |
+| `recordClick(id)` | `POST /announcements/:id/click` | Body `{ action: "primaryAction", platform }`; query includes `platform` and, when available, `version` and `appVersion` (same visibility gate as pending/feed) |
 
 `AnnouncementNavigator` wires `onPrimaryAction` for modal and banner surfaces: it calls `recordClick` once per primary CTA press (only when `primaryAction` is present), then opens the URL with `Linking`. Click POST failures log `console.warn` and do not block navigation. Standalone `AnnouncementScreen` / `AnnouncementBanner` usage without `onPrimaryAction` still opens the URL directly.
 

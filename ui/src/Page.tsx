@@ -1,5 +1,5 @@
 import {router} from "expo-router";
-import React from "react";
+import React, {memo} from "react";
 import {SafeAreaView} from "react-native-safe-area-context";
 
 import type {ActionSheet} from "./ActionSheet";
@@ -12,16 +12,33 @@ import {IconButton} from "./IconButton";
 import {Spinner} from "./Spinner";
 import {Text} from "./Text";
 
-export class Page extends React.Component<PageProps, {}> {
-  actionSheetRef: React.RefObject<ActionSheet | null> = React.createRef();
+interface PageHeaderProps {
+  backButton?: boolean;
+  closeButton?: boolean;
+  onBack: () => void;
+  onClose: () => void;
+  onRightButton: () => void;
+  rightButton?: string;
+  title?: string;
+}
 
-  renderHeader() {
-    if (!this.props.title && !this.props.backButton) {
+// Memoized so the header buttons skip the page's re-renders when only its children change.
+const PageHeader = memo(
+  ({
+    backButton,
+    closeButton,
+    onBack,
+    onClose,
+    onRightButton,
+    rightButton,
+    title,
+  }: PageHeaderProps): React.ReactElement | null => {
+    if (!title && !backButton) {
       return null;
     }
     return (
       <Box direction="row" display="flex" position="relative" width="100%">
-        {this.props.backButton && (
+        {backButton && (
           <Box
             alignItems="center"
             display="block"
@@ -35,27 +52,21 @@ export class Page extends React.Component<PageProps, {}> {
               accessibilityHint="Navigate back"
               accessibilityLabel="Back"
               iconName="chevron-left"
-              onClick={() => {
-                if (this.props.onBack) {
-                  this.props.onBack();
-                  return;
-                }
-                router.back();
-              }}
+              onClick={onBack}
             />
           </Box>
         )}
-        {this.props.closeButton && (
+        {closeButton && (
           <Box alignItems="center" display="block" justifyContent="center" paddingY={3}>
             <IconButton
               accessibilityHint="Close page"
               accessibilityLabel=""
               iconName="xmark"
-              onClick={() => router.back()}
+              onClick={onClose}
             />
           </Box>
         )}
-        {Boolean(this.props.title) && (
+        {Boolean(title) && (
           <Box
             dangerouslySetInlineStyle={{__style: {pointerEvents: "box-none"}}}
             direction="column"
@@ -63,21 +74,40 @@ export class Page extends React.Component<PageProps, {}> {
             flex="grow"
             justifyContent="center"
           >
-            <Heading align="center">{this.props.title}</Heading>
+            <Heading align="center">{title}</Heading>
           </Box>
         )}
-        {this.props.rightButton && (
+        {rightButton && (
           <Box alignItems="center" display="block" justifyContent="center" paddingY={3}>
-            <Button
-              onClick={() => this.props.rightButtonOnClick?.()}
-              text={this.props.rightButton}
-              variant="muted"
-            />
+            <Button onClick={onRightButton} text={rightButton} variant="muted" />
           </Box>
         )}
       </Box>
     );
   }
+);
+PageHeader.displayName = "PageHeader";
+
+export class Page extends React.Component<PageProps, {}> {
+  actionSheetRef: React.RefObject<ActionSheet | null> = React.createRef();
+
+  // Instance handlers keep one identity across renders and read the newest props, so the
+  // header buttons do not re-render every time the page's children change.
+  handleBack = (): void => {
+    if (this.props.onBack) {
+      this.props.onBack();
+      return;
+    }
+    router.back();
+  };
+
+  handleClose = (): void => {
+    router.back();
+  };
+
+  handleRightButton = (): void => {
+    this.props.rightButtonOnClick?.();
+  };
 
   renderContent() {
     // Without a loadingComponent, Page keeps its centered spinner and optional loadingText.
@@ -134,7 +164,15 @@ export class Page extends React.Component<PageProps, {}> {
           testID={this.props.testID}
           width="100%"
         >
-          {this.renderHeader()}
+          <PageHeader
+            backButton={this.props.backButton}
+            closeButton={this.props.closeButton}
+            onBack={this.handleBack}
+            onClose={this.handleClose}
+            onRightButton={this.handleRightButton}
+            rightButton={this.props.rightButton}
+            title={this.props.title}
+          />
           {this.renderContent()}
         </Box>
         {Boolean(this.props.footer) && (

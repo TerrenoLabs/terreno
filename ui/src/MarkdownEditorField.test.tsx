@@ -13,15 +13,15 @@ interface ToolbarPressableInstance {
 }
 
 const TOOLBAR_CASES: {label: string; empty: string; existing: string}[] = [
-  {empty: "**text**", existing: "Draft**text**", label: "B"},
-  {empty: "_text_", existing: "Draft_text_", label: "I"},
-  {empty: "~~text~~", existing: "Draft~~text~~", label: "~"},
-  {empty: "`code`", existing: "Draft`code`", label: "<>"},
-  {empty: "# text", existing: "Draft\n# text", label: "H1"},
-  {empty: "## text", existing: "Draft\n## text", label: "H2"},
-  {empty: "- item", existing: "Draft\n- item", label: "•"},
-  {empty: "> text", existing: "Draft\n> text", label: ">"},
-  {empty: "[text](url)", existing: "Draft[text](url)", label: "🔗"},
+  {empty: "**text**", existing: "Draft**text**", label: "Bold"},
+  {empty: "_text_", existing: "Draft_text_", label: "Italic"},
+  {empty: "~~text~~", existing: "Draft~~text~~", label: "Strikethrough"},
+  {empty: "`code`", existing: "Draft`code`", label: "Code"},
+  {empty: "# text", existing: "Draft\n# text", label: "Heading 1"},
+  {empty: "## text", existing: "Draft\n## text", label: "Heading 2"},
+  {empty: "- item", existing: "Draft\n- item", label: "Bulleted list"},
+  {empty: "> text", existing: "Draft\n> text", label: "Quote"},
+  {empty: "[text](url)", existing: "Draft[text](url)", label: "Link"},
 ];
 
 describe("MarkdownEditorField", () => {
@@ -112,20 +112,20 @@ describe("MarkdownEditorField", () => {
   for (const {label, empty, existing} of TOOLBAR_CASES) {
     it(`inserts markdown for the ${label} toolbar button`, () => {
       const onChange = mock((_text: string) => {});
-      const {getByText} = renderWithTheme(<MarkdownEditorField onChange={onChange} />);
+      const {getByLabelText} = renderWithTheme(<MarkdownEditorField onChange={onChange} />);
 
-      fireEvent.press(getByText(label));
+      fireEvent.press(getByLabelText(label));
 
       expect(onChange).toHaveBeenCalledWith(empty);
     });
 
     it(`appends markdown for the ${label} toolbar button when a value exists`, () => {
       const onChange = mock((_text: string) => {});
-      const {getByText} = renderWithTheme(
+      const {getByLabelText} = renderWithTheme(
         <MarkdownEditorField onChange={onChange} value="Draft" />
       );
 
-      fireEvent.press(getByText(label));
+      fireEvent.press(getByLabelText(label));
 
       expect(onChange).toHaveBeenCalledWith(existing);
     });

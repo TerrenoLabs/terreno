@@ -10,7 +10,7 @@ import {
   Text,
   TextField,
 } from "@terreno/ui";
-import React, {useCallback, useMemo, useState} from "react";
+import React, {useCallback, useMemo, useRef, useState} from "react";
 import {AdminScreenPage} from "../AdminScreenPage";
 import {MemberSecurityPanel} from "./MemberSecurityPanel";
 import {normalizeListData} from "./normalizeListData";
@@ -87,7 +87,12 @@ export const OrgMembersScreen: React.FC<OrgMembersScreenProps> = ({
   const [attachMember, {isLoading: isAttaching}] = useMemberAttachMutation();
   const [updateMember, {isLoading: isUpdating}] = useMemberUpdateMutation();
   const [removeMember, {isLoading: isRemoving}] = useMemberRemoveMutation();
-  const handleInvite = useCallback((): void => {}, []);
+
+  // The member mutation hooks hand back a new trigger on every render. The row handlers read
+  // them through a ref so the actions cell keeps its component identity and the table rows do
+  // not remount on every keystroke in the add-member modal.
+  const latestRef = useRef({removeMember, updateMember});
+  latestRef.current = {removeMember, updateMember};
 
   const handleDismiss = useCallback((): void => {
     setIsAddOpen(false);
@@ -117,32 +122,36 @@ export const OrgMembersScreen: React.FC<OrgMembersScreenProps> = ({
     async (membership: OrgMembership): Promise<void> => {
       try {
         setActionError(undefined);
-        await updateMember({
-          body: {roleName: membership.roleName === "org-admin" ? "member" : "org-admin"},
-          id: organizationId,
-          memberId: membership._id,
-        }).unwrap();
+        await latestRef.current
+          .updateMember({
+            body: {roleName: membership.roleName === "org-admin" ? "member" : "org-admin"},
+            id: organizationId,
+            memberId: membership._id,
+          })
+          .unwrap();
       } catch (mutationError) {
         setActionError(mutationErrorTitle(mutationError, "Could not update member."));
       }
     },
-    [organizationId, updateMember]
+    [organizationId]
   );
 
   const handleReactivate = useCallback(
     async (membership: OrgMembership): Promise<void> => {
       try {
         setActionError(undefined);
-        await updateMember({
-          body: {status: "active"},
-          id: organizationId,
-          memberId: membership._id,
-        }).unwrap();
+        await latestRef.current
+          .updateMember({
+            body: {status: "active"},
+            id: organizationId,
+            memberId: membership._id,
+          })
+          .unwrap();
       } catch (mutationError) {
         setActionError(mutationErrorTitle(mutationError, "Could not reactivate member."));
       }
     },
-    [organizationId, updateMember]
+    [organizationId]
   );
 
   const handleSecurityClose = useCallback((): void => {
@@ -158,16 +167,18 @@ export const OrgMembersScreen: React.FC<OrgMembersScreenProps> = ({
     async (membership: OrgMembership): Promise<void> => {
       try {
         setActionError(undefined);
-        await removeMember({
-          body: {},
-          id: organizationId,
-          memberId: membership._id,
-        }).unwrap();
+        await latestRef.current
+          .removeMember({
+            body: {},
+            id: organizationId,
+            memberId: membership._id,
+          })
+          .unwrap();
       } catch (mutationError) {
         setActionError(mutationErrorTitle(mutationError, "Could not remove member."));
       }
     },
-    [organizationId, removeMember]
+    [organizationId]
   );
 
   const ActionsCell: React.FC<{
@@ -230,35 +241,31 @@ export const OrgMembersScreen: React.FC<OrgMembersScreenProps> = ({
     () => ({[ACTION_COLUMN]: ActionsCell}),
     [ActionsCell]
   );
-  const rows = memberships.map((membership) => {
-    const user = membershipUser(membership);
-    return [
-      {value: memberLabel(user)},
-      {value: user.email ?? ""},
-      {value: membership.roleName},
-      {value: membership.status},
-      {value: membership},
-    ];
-  });
+  const rows = useMemo(
+    (): DataTableCellData[][] =>
+      memberships.map((membership) => {
+        const user = membershipUser(membership);
+        return [
+          {value: memberLabel(user)},
+          {value: user.email ?? ""},
+          {value: membership.roleName},
+          {value: membership.status},
+          {value: membership},
+        ];
+      }),
+    [memberships]
+  );
 
   return (
-    <AdminScreenPage
-      backHref={`${routeBase}/orgs/${organizationId}`}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      title="Organization members"
-    >
+    <AdminScreenPage backHref={`${routeBase}/orgs/${organizationId}`} title="Organization members">
       <Box gap={4} padding={4}>
         <Box direction="row" gap={2} justifyContent="end">
-          <Button disabled onClick={handleInvite} text="Invite" variant="outline" />
           <Button
             onClick={() => setIsAddOpen(true)}
             testID="org-members-add"
             text="Add existing user"
           />
         </Box>
-        <Text color="secondaryDark">Invitations will be available in a future release.</Text>
         {actionError ? (
           <Text color="error" testID="org-members-action-error">
             {actionError}

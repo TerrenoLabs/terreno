@@ -97,14 +97,7 @@ export const JobsJobDetail: React.FC<JobsJobDetailProps> = ({jobId, routeBase = 
   }, [job]);
 
   return (
-    <AdminScreenPage
-      backHref={`${routeBase}/jobs`}
-      color="transparent"
-      maxWidth="100%"
-      padding={0}
-      scroll
-      title="Job detail"
-    >
+    <AdminScreenPage backHref={`${routeBase}/jobs`} scroll title="Job detail">
       <Box gap={4} padding={4} testID="jobs-job-detail">
         {isLoading ? (
           <Box alignItems="center" padding={6} testID="jobs-detail-loading">

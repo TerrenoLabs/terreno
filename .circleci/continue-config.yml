@@ -363,6 +363,22 @@ commands:
             bun test scripts/check-demo-coverage.test.ts
             bun run check:demo-coverage
 
+  decide_test_mode:
+    description: >-
+      Export TERRENO_TEST_MODE: coverage when the package's own files changed (or on master),
+      testsuite when only upstream packages changed. See docs/how-to/smarter-testing.md.
+    parameters:
+      package:
+        type: string
+    steps:
+      - run:
+          name: Decide test mode (<< parameters.package >>)
+          command: |
+            set -euo pipefail
+            git fetch origin master --quiet || true
+            mode="$(bun scripts/ci/testsuite/testMode.ts --package "<< parameters.package >>")"
+            echo "export TERRENO_TEST_MODE=$mode" >> "$BASH_ENV"
+
   check_new_file_lcov:
     description: Fail if new source files in this package are below 90% in the package LCOV
     parameters:
@@ -371,7 +387,12 @@ commands:
     steps:
       - run:
           name: Gate new files from << parameters.package >> LCOV
-          command: bash scripts/ci/check-new-file-coverage-lcov.sh "<< parameters.package >>"
+          command: |
+            if [ "${TERRENO_TEST_MODE:-coverage}" != "coverage" ]; then
+              echo "Only upstream packages changed; no LCOV to gate (TERRENO_TEST_MODE=$TERRENO_TEST_MODE)"
+              exit 0
+            fi
+            bash scripts/ci/check-new-file-coverage-lcov.sh "<< parameters.package >>"
 
   prepare_mongo_binary:
     description: Restore or download the mongod binary that mongodb-memory-server starts
@@ -819,6 +840,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: api
       - wait_for_mongo
       # The api type fixtures compile a consumer against comms/dist (CommsApp takes a userModel).
       - compile_packages:
@@ -831,6 +854,15 @@ jobs:
             CI: "true"
           command: |
             set -euo pipefail
+            mkdir -p coverage-nodes
+            if [ "$TERRENO_TEST_MODE" != "coverage" ]; then
+              # Only upstream packages changed: run the suite without coverage. The testsuite CLI
+              # splits test atoms across nodes by CIRCLE_NODE_INDEX, so every node runs its part.
+              # persist_to_workspace fails on an empty directory, so leave a marker.
+              touch coverage-nodes/.testsuite
+              circleci testsuite run "api"
+              exit 0
+            fi
             bun ../scripts/check-coverage.ts \
               --node="$((CIRCLE_NODE_INDEX + 1))/${CIRCLE_NODE_TOTAL}" \
               --out=coverage-nodes
@@ -860,6 +892,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: api
       - attach_workspace:
           at: ~/project
       - run:
@@ -867,6 +901,10 @@ jobs:
           working_directory: ~/project/api
           command: |
             set -euo pipefail
+            if [ "$TERRENO_TEST_MODE" != "coverage" ]; then
+              echo "Only upstream packages changed; api-tests ran the testsuite without coverage"
+              exit 0
+            fi
             # --nodes must equal api-tests `parallelism`.
             bun ../scripts/check-coverage.ts --merge=coverage-nodes --nodes=4
             bash ../scripts/upload-codecov.sh api
@@ -878,6 +916,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: ai
       - wait_for_mongo
       - compile_packages:
           packages: api admin-backend blocks
@@ -890,8 +930,12 @@ jobs:
             set -euo pipefail
             bun run lint
             bun run compile
-            bun run test:coverage
-            bash ../scripts/upload-codecov.sh ai
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bun run test:coverage
+              bash ../scripts/upload-codecov.sh ai
+            else
+              circleci testsuite run "ai"
+            fi
       - check_new_file_lcov:
           package: ai
 
@@ -900,6 +944,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: blocks
       - run:
           name: Lint / compile / test blocks
           working_directory: ~/project/blocks
@@ -909,8 +955,12 @@ jobs:
             set -euo pipefail
             bun run lint
             bun run compile
-            bun run test:coverage
-            bash ../scripts/upload-codecov.sh blocks
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bun run test:coverage
+              bash ../scripts/upload-codecov.sh blocks
+            else
+              circleci testsuite run "blocks"
+            fi
       - check_new_file_lcov:
           package: blocks
 
@@ -919,6 +969,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: ui
       - compile_packages:
           packages: blocks
       - run:
@@ -931,10 +983,16 @@ jobs:
             bun run lint
             bun run compile
             bun run types
-            bun run test:coverage
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bun run test:coverage
+            else
+              circleci testsuite run "ui"
+            fi
             bun run typecheck:benchmarks
             bun run performance:renders
-            bash ../scripts/upload-codecov.sh ui
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bash ../scripts/upload-codecov.sh ui
+            fi
       - check_new_file_lcov:
           package: ui
       - demo_lint_and_typecheck
@@ -1091,6 +1149,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: admin-backend
       - wait_for_mongo
       - compile_packages:
           packages: api jobs
@@ -1103,7 +1163,11 @@ jobs:
             set -euo pipefail
             bun run lint
             bun run compile
-            bun run test:coverage
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bun run test:coverage
+            else
+              circleci testsuite run "admin-backend"
+            fi
       - check_new_file_lcov:
           package: admin-backend
 
@@ -1112,6 +1176,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: admin-frontend
       - compile_packages:
           packages: blocks ui syncdb
       - run:
@@ -1123,7 +1189,11 @@ jobs:
             set -euo pipefail
             bun run lint
             bun run compile
-            bun run test:coverage
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bun run test:coverage
+            else
+              circleci testsuite run "admin-frontend"
+            fi
       - check_new_file_lcov:
           package: admin-frontend
 
@@ -1132,6 +1202,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: syncdb
       - compile_packages:
           packages: blocks ui
       - run:
@@ -1142,8 +1214,12 @@ jobs:
           command: |
             bun run lint
             bun run compile
-            bun run test:coverage
-            bash ../scripts/upload-codecov.sh syncdb
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bun run test:coverage
+              bash ../scripts/upload-codecov.sh syncdb
+            else
+              circleci testsuite run "syncdb"
+            fi
       - check_new_file_lcov:
           package: syncdb
 
@@ -1228,6 +1304,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: comms
       - compile_packages:
           packages: api
       - run:
@@ -1239,8 +1317,12 @@ jobs:
             set -euo pipefail
             bun run lint
             bun run compile
-            bun run test:coverage
-            bash ../scripts/upload-codecov.sh comms
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bun run test:coverage
+              bash ../scripts/upload-codecov.sh comms
+            else
+              circleci testsuite run "comms"
+            fi
       - check_new_file_lcov:
           package: comms
 
@@ -1249,6 +1331,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: jobs
       - compile_packages:
           packages: api
       - run:
@@ -1260,7 +1344,11 @@ jobs:
             set -euo pipefail
             bun run lint
             bun run compile
-            bun run test:coverage
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bun run test:coverage
+            else
+              circleci testsuite run "jobs"
+            fi
       - check_new_file_lcov:
           package: jobs
 
@@ -1285,6 +1373,8 @@ jobs:
     steps:
       - checkout
       - install_bun_and_deps
+      - decide_test_mode:
+          package: mcp-server
       - run:
           name: Compile workspace
           command: bun run compile
@@ -1301,8 +1391,12 @@ jobs:
             set -euo pipefail
             bun run lint
             bun run compile
-            bun run test:coverage
-            bash ../scripts/upload-codecov.sh mcp-server
+            if [ "$TERRENO_TEST_MODE" = "coverage" ]; then
+              bun run test:coverage
+              bash ../scripts/upload-codecov.sh mcp-server
+            else
+              circleci testsuite run "mcp-server"
+            fi
       - check_new_file_lcov:
           package: mcp-server
 
@@ -2460,9 +2554,22 @@ jobs:
       EXPO_NO_TELEMETRY: "1"
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.workers.max=2 -Dkotlin.daemon.jvm.options=-Xmx2g"
       TERRENO_METRO_FROM_SOURCE: "1"
+      # CMake reads these as the initial compiler launcher, so the NDK builds of Skia, Reanimated,
+      # Worklets and react-native's own C++ go through ccache without touching the generated
+      # android/ project (expo prebuild rewrites it every run).
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: /home/circleci/.ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPILERCHECK: content
     steps:
       - checkout
       - install_bun_and_deps
+      - run:
+          name: Install ccache
+          command: |
+            command -v ccache > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ccache; }
+            ccache --version | head -1
       - run:
           name: Unit test the generator and Android check logic
           command: bun test scripts/demo/maestroFlows.test.ts scripts/demo/androidReport.test.ts scripts/demo/demoSnapshots.test.ts
@@ -2477,10 +2584,17 @@ jobs:
             yes | sdkmanager --licenses > /dev/null || true
             sdkmanager "platforms;android-${compile_sdk}.0" "build-tools;${build_tools}" "ndk;${ndk}" \
               || sdkmanager "platforms;android-${compile_sdk}" "build-tools;${build_tools}" "ndk;${ndk}"
+      # Keyed on bun.lock only: the Gradle build cache and ccache are content-addressed, so a
+      # fallback restore from an older lockfile still serves every unchanged task and object file.
+      # (demo/app.json was in the key before; it only affects prebuild output, never these caches.)
       - restore_cache:
           keys:
-            - demo-android-gradle-v1-{{ checksum "bun.lock" }}-{{ checksum "demo/app.json" }}
-            - demo-android-gradle-v1-
+            - demo-android-gradle-v2-{{ checksum "bun.lock" }}
+            - demo-android-gradle-v2-
+      - restore_cache:
+          keys:
+            - demo-android-ccache-v1-{{ checksum "bun.lock" }}
+            - demo-android-ccache-v1-
       - run:
           name: Build the standalone demo APK
           no_output_timeout: 40m
@@ -2490,11 +2604,19 @@ jobs:
             bash scripts/ci/build-demo-android-apk.sh | tee /tmp/apk-build.log
             mkdir -p /tmp/demo-apk
             cp demo/android/app/build/outputs/apk/release/app-release.apk /tmp/demo-apk/
+            ccache --show-stats
       - save_cache:
-          key: demo-android-gradle-v1-{{ checksum "bun.lock" }}-{{ checksum "demo/app.json" }}
+          key: demo-android-gradle-v2-{{ checksum "bun.lock" }}
           paths:
             - ~/.gradle/caches
             - ~/.gradle/wrapper
+      - save_cache:
+          key: demo-android-ccache-v1-{{ checksum "bun.lock" }}
+          paths:
+            - ~/.ccache
+      - store_artifacts:
+          path: demo/android/build/reports/profile
+          destination: demo-android-gradle-profile
       - persist_to_workspace:
           root: /tmp/demo-apk
           paths:

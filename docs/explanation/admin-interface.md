@@ -30,7 +30,8 @@ origin in `apiBase` — that would rewrite in-app navigation.
 | Kind | Source of truth | Frontend |
 | --- | --- | --- |
 | Model changelist / form | `modelRouter({admin: ...})` or plugin `adminContribution()` | `AdminScreenRouter` → `AdminModelTable` / `AdminModelForm` (list filters live on `DataTable`, not a side drawer) |
-| Custom screen | `AdminApp.customScreens` or plugin `customScreens` (`name` + `displayName`) | Matching `AdminProvider.widgets.screens[name]`, or a dedicated Expo route |
+| Custom screen | `AdminApp.customScreens` or plugin `customScreens` (`name` + `displayName`, optional `group` and `adminAccess`) | Matching `AdminProvider.widgets.screens[name]`, or a dedicated Expo route |
+| Frontend-only screen | `AdminProvider.screens` entry (component + `name`, `displayName`, optional `group`) | Same entry; no backend change. Visible to every `admin:access` user |
 | Platform tool | Built-in (`scripts`, `roles`, `version`, `configuration`, audit log, feature flags, jobs) | Sidebar **Platform** section; visibility from `/admin/config.platformTools` (jobs is lifted from `customScreens`) |
 | Home widget | `AdminApp.home.slots` IDs | `AdminProvider.widgets.home` (built-ins already registered) |
 
@@ -44,11 +45,16 @@ app-level nav inside admin.
 
 Order in the rail:
 
-1. **Home** → `{routeBase}/`
-2. **Models** grouped by `admin.group` (ungrouped models land in **General**). Custom screens with `group` render inside the matching group **before** model links for that group. A grouped screen with no models still gets its own group heading.
-3. **Screens** — only `customScreens` **without** `group` (plus optional host extras)
-4. **Platform** — Scripts (`/__scripts`), Migrations (`/__migrations` when
-   `migrations.enabled`), Roles, Version, Audit Log, Feature Flags, Jobs, Configuration
+1. **Home** → `{routeBase}/`, then **Organizations** for operators. These links have no header.
+2. **One section per group.** Models with `admin.group` and custom screens with `group` share a section when their group names match. Screens come first, then models. Sections are sorted by name.
+3. **Models**: models with no group. It sorts last among the groups. A fresh app with no models shows a gray "No models" line here.
+4. **Screens**: custom screens with no `group`, from the backend and from `AdminProvider.screens`. It shows "No screens" when there are none.
+5. **Platform**: Scripts (`/__scripts`), Migrations (`/__migrations` when
+   `migrations.enabled`), Roles, Version, Audit Log, Feature Flags, Jobs, Configuration.
+
+Every section header is a small uppercase label with a chevron, and its links are indented beneath it. Headers are never styled like links. Each header collapses its section. The collapsed set is stored on the device (`terreno-admin-sidebar-collapsed`), and new sections start open. The current page's link is highlighted.
+
+Give every new model or screen a `group` named after the feature it belongs to, such as "Billing" or "AI Observability". Leave it out only for a one-off tool. A long ungrouped **Models** or **Screens** list is the clutter that groups prevent.
 
 Audit log and Feature Flags are models, but the shell lifts them into Platform so
 operators do not hunt for them among business collections. The Platform Audit Log
@@ -61,10 +67,15 @@ canvas (`neutral-050`, or `neutral-900` in dark mode so `surface.base` cards sta
 The colorful teal rail has no dark palette, so dark mode always uses the clinical rail.
 Host apps must give React Navigation a theme that follows the Terreno color scheme
 (the example app uses `buildNavigationTheme` with a transparent background inside the
-admin `Stack`); otherwise its default light screen containers cover the canvas. Nested `Page` screens use `color="transparent"` and
-`padding={0}` so cards sit on that canvas. Custom screens wrap content in
-`AdminScreenPage`; the back arrow uses `router.push(routeBase)` rather than
-`router.back()` because sidebar clicks do not always leave history on web.
+admin `Stack`); otherwise its default light screen containers cover the canvas. `AdminScreenPage` defaults to
+`color="transparent"`, `maxWidth="100%"`, and `padding={0}` so cards sit on that canvas.
+
+Every page except Home has the same chrome, `AdminScreenPage`: a title that matches the
+sidebar label and a back arrow. Top-level pages (model tables, Scripts, Version, custom
+screens) go back to Home. Detail pages (model forms, `/comms/:id`, job detail, org members)
+go back to their parent list. The arrow uses `router.push(backHref)` rather than
+`router.back()` because sidebar clicks do not always leave history on web. On phones the rail
+is a drawer, and the back arrow is the visible way out.
 Nested model stacks (`app/admin/[model]/_layout.tsx` and `admin-spa/app/[model]/_layout.tsx`)
 set `headerShown: false` so Expo does not title the screen `index` or add a second back arrow.
 Page components do not draw their own navigator arrows.
@@ -74,7 +85,8 @@ Page components do not draw their own navigator arrows.
 | Concern | Location |
 | --- | --- |
 | Which models appear | `modelRouter` `admin` block, or plugin `adminContribution()` |
-| Extra non-CRUD pages | `AdminApp.customScreens` + `widgets.screens` with the **same** `name`. Optional `group` places the screen in that sidebar group (see **Models** above). |
+| Extra non-CRUD pages | `AdminApp.customScreens` + `widgets.screens` with the **same** `name`. Optional `group` places the screen in that sidebar group (see the rail order above). |
+| A screen to show off quickly, with no backend change | One `AdminProvider.screens` entry (component, `name`, `displayName`, `group`) |
 | Home dashboard composition | `AdminApp.home.slots` |
 | Field widgets | `admin.fieldOverrides.widget` + `widgets.fields` |
 | Expo files | `app/admin/_layout.tsx` (shell once) or per-route shell in admin-spa |

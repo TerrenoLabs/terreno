@@ -5,7 +5,7 @@ import type {
   MCPToolDetail,
   SelectedFile,
 } from "@terreno/ui";
-import {Box, GPTChat, Heading, Text} from "@terreno/ui";
+import {Box, Button, GPTChat, Heading, Icon, Text} from "@terreno/ui";
 import type React from "react";
 import {useCallback, useState} from "react";
 
@@ -106,9 +106,9 @@ const GPTChatFrame: React.FC<{children: React.ReactNode; height?: number}> = ({
 
 const DEMO_MASCOT: React.ReactElement = (
   <Box alignItems="center" gap={3}>
-    <Heading size="2xl">🦊</Heading>
+    <Icon color="secondaryLight" iconName="comments" size="2xl" />
     <Text align="center" color="secondaryDark" size="sm">
-      Demo fox — supplied by the story, not by GPTChat.
+      Mascot slot: the story supplies this, not GPTChat.
     </Text>
   </Box>
 );
@@ -341,7 +341,10 @@ export const GPTChatStreaming: React.FC = (): React.ReactElement => {
   return (
     <Box gap={2} width="100%">
       <Heading size="sm">Streaming</Heading>
-      <Text>Assistant is streaming. Input submit is ignored while `isStreaming` is true.</Text>
+      <Text>
+        Assistant is streaming. Type and press Queue to queue a message; it sends when the reply
+        finishes. See Steering for Send now.
+      </Text>
       <GPTChatFrame>
         <GPTChat
           currentHistoryId="h1"
@@ -353,6 +356,78 @@ export const GPTChatStreaming: React.FC = (): React.ReactElement => {
           onSelectHistory={noop}
           onSubmit={noop}
           testID="demo-gpt-chat-streaming"
+        />
+      </GPTChatFrame>
+    </Box>
+  );
+};
+
+const STOPPED_MESSAGES: GPTChatMessage[] = [
+  {content: "Plan a long weekend trip in Europe", role: "user"},
+  {
+    content: "Here are three options for the trip: 1. Lisbon, for food and",
+    isInterrupted: true,
+    role: "assistant",
+  },
+  {content: "Only look at Portugal", role: "user"},
+  {content: "Portugal it is. Lisbon and Porto both", role: "assistant"},
+];
+
+/** A live reply with a stopped reply above it. Messages sent during the reply queue up. */
+export const GPTChatSteering: React.FC = (): React.ReactElement => {
+  const [messages, setMessages] = useState<GPTChatMessage[]>(STOPPED_MESSAGES);
+  const [isStreaming, setIsStreaming] = useState(true);
+
+  const handleSubmit = useCallback((prompt: string): void => {
+    setMessages((current) => [...current, {content: prompt, role: "user"}]);
+  }, []);
+
+  const handleSendNow = useCallback((prompt: string): void => {
+    setMessages((current) => {
+      const last = current[current.length - 1];
+      const stopped: GPTChatMessage[] =
+        last?.role === "assistant"
+          ? [...current.slice(0, -1), {...last, isInterrupted: true}]
+          : current;
+      return [
+        ...stopped,
+        {content: prompt, role: "user"},
+        {content: "Starting over with that", role: "assistant"},
+      ];
+    });
+  }, []);
+
+  const handleToggleStreaming = useCallback((): void => {
+    setIsStreaming((current) => !current);
+  }, []);
+
+  return (
+    <Box gap={2} width="100%">
+      <Heading size="sm">Queue and Send now</Heading>
+      <Text>
+        The first reply was stopped with Send now. The last reply is still streaming: type and press
+        Queue to add to the queue above the composer, or Send now to stop it.
+      </Text>
+      <Box alignItems="start">
+        <Button
+          onClick={handleToggleStreaming}
+          testID="demo-gpt-chat-steering-toggle"
+          text={isStreaming ? "Finish the reply" : "Start a reply"}
+          variant="outline"
+        />
+      </Box>
+      <GPTChatFrame>
+        <GPTChat
+          currentHistoryId="h1"
+          currentMessages={messages}
+          histories={STATIC_HISTORIES}
+          isStreaming={isStreaming}
+          onCreateHistory={noop}
+          onDeleteHistory={noop}
+          onSelectHistory={noop}
+          onSendNow={handleSendNow}
+          onSubmit={handleSubmit}
+          testID="demo-gpt-chat-steering"
         />
       </GPTChatFrame>
     </Box>

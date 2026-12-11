@@ -13,6 +13,10 @@ A branch may not add a `mock.module` call to a shared suite, meaning any `*.test
 `*.spec.*` file outside an `isolated/` directory. Existing calls are grandfathered. The
 check only counts lines the branch adds.
 
+Render audits (`<package>/benchmarks/renderAudit/*.audit.test.tsx`) are not shared suites.
+They sit outside each package's test root, and `performance:renders` runs every audit file in
+a process of its own, so a `mock.module` there cannot reach another file.
+
 ```bash
 bun run check:test-isolation            # vs merge-base with origin/master
 ```

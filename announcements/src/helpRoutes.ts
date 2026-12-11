@@ -8,15 +8,37 @@ import {
   z,
 } from "@terreno/api";
 import type express from "express";
+import {parseQueryAppVersion} from "./appVersion";
 import {buildHelpStatusFilter, matchesHelpQueries, toHelpDetail, toHelpSummary} from "./help";
 import {Announcement} from "./models/announcement";
 import {
   isAnnouncementVisibleNow,
   matchAudienceByType,
   parseQueryVersion,
+  passesClientVersion,
   passesMinBuildNumber,
 } from "./pending";
 import type {AcknowledgementPolicy, AnnouncementDocument, MatchAudienceFunction} from "./types";
+
+/**
+ * Help callers (MCP, CLI, support tools) often do not know the user's app version. Without
+ * `appVersion` they are treated as running the latest release, so gated notes stay searchable;
+ * with it, notes above that version are hidden like in the feed.
+ */
+const passesHelpVersion = ({
+  announcement,
+  appVersion,
+  queryVersion,
+}: {
+  announcement: AnnouncementDocument;
+  appVersion?: string;
+  queryVersion?: number;
+}): boolean => {
+  if (appVersion === undefined) {
+    return passesMinBuildNumber({announcement, queryVersion});
+  }
+  return passesClientVersion({announcement, appVersion, queryVersion});
+};
 
 const defaultIsStaff = (user: unknown): boolean => (user as {admin?: boolean}).admin === true;
 
@@ -99,6 +121,7 @@ export const announcementHelpRoutes = ({
       handler: async (ctx) => {
         const includeArchived = parseIncludeArchived(ctx.query);
         const queryVersion = parseQueryVersion(ctx.query.version);
+        const appVersion = parseQueryAppVersion(ctx.query.appVersion);
         const statuses = buildHelpStatusFilter(includeArchived);
         const announcement = (await Announcement.findById(ctx.params.id).lean()) as
           | (AnnouncementDocument & {requiresAcknowledgement?: boolean})
@@ -109,7 +132,7 @@ export const announcementHelpRoutes = ({
         if (!isAnnouncementHelpVisible(announcement)) {
           throw notFound();
         }
-        if (!passesMinBuildNumber({announcement, queryVersion})) {
+        if (!passesHelpVersion({announcement, appVersion, queryVersion})) {
           throw notFound();
         }
         const matchesAudience = await matchesAnnouncementAudience(ctx.user, announcement);
@@ -127,6 +150,7 @@ export const announcementHelpRoutes = ({
         const includeArchived = parseIncludeArchived(ctx.query);
         const limit = parseLimit(ctx.query);
         const queryVersion = parseQueryVersion(ctx.query.version);
+        const appVersion = parseQueryAppVersion(ctx.query.appVersion);
         const statuses = buildHelpStatusFilter(includeArchived);
 
         const candidates = (await Announcement.find({status: {$in: statuses}}).lean()) as Array<
@@ -137,7 +161,7 @@ export const announcementHelpRoutes = ({
           if (!isAnnouncementHelpVisible(doc)) {
             continue;
           }
-          if (!passesMinBuildNumber({announcement: doc, queryVersion})) {
+          if (!passesHelpVersion({announcement: doc, appVersion, queryVersion})) {
             continue;
           }
           const matchesAudience = await matchesAnnouncementAudience(ctx.user, doc);

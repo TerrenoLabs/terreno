@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it} from "bun:test";
+import {afterAll, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import {Duration} from "luxon";
 import mongoose from "mongoose";
 
@@ -8,9 +8,20 @@ import {registerHarnessTask} from "../harness/models/harnessTask";
 import {turnRequestId} from "../harness/turnRequests";
 import {GptHistory} from "../models/gptHistory";
 import {GptRequestClaim} from "../models/gptRequestClaim";
-import {claimChatRequest} from "./harnessChatRequests";
+import {claimChatRequest, claimLegacyRequest} from "./harnessChatRequests";
 
 const open = (): boolean => false;
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Closed after `checks` looks, so a waiting request gives up instead of hanging the test. */
+const closedAfter = (checks: number): (() => boolean) => {
+  let seen = 0;
+  return () => {
+    seen += 1;
+    return seen > checks;
+  };
+};
 
 describe("claimChatRequest", () => {
   const userId = new mongoose.Types.ObjectId();
@@ -229,5 +240,212 @@ describe("claimChatRequest", () => {
     });
 
     expect(claim.kind).toBe("first");
+  });
+
+  it("keeps a live holder's claim from going stale while its first part runs", async () => {
+    const historyId = new mongoose.Types.ObjectId().toHexString();
+    const staleAfter = Duration.fromMillis(300);
+    const holder = await claimChatRequest({
+      historyId,
+      isClosed: open,
+      requestId: "r1",
+      staleAfter,
+      userId,
+    });
+    expect(holder.kind).toBe("first");
+    // Well past the stale window: only the holder's heartbeat keeps the claim.
+    await sleep(900);
+
+    const retry = await claimChatRequest({
+      historyId,
+      isClosed: closedAfter(3),
+      requestId: "r1",
+      staleAfter,
+      userId,
+    });
+
+    expect(retry.kind).toBe("closed");
+    if (holder.kind === "first") {
+      await holder.release();
+    }
+    expect(await GptRequestClaim.countDocuments({})).toBe(0);
+  });
+
+  it("lets a retry take over once the holder stops keeping its claim alive", async () => {
+    const historyId = new mongoose.Types.ObjectId().toHexString();
+    const staleAfter = Duration.fromMillis(150);
+    const holder = await claimChatRequest({
+      historyId,
+      isClosed: open,
+      requestId: "r1",
+      staleAfter,
+      userId,
+    });
+    if (holder.kind === "first") {
+      holder.stop();
+    }
+    await sleep(400);
+
+    const retry = await claimChatRequest({
+      historyId,
+      isClosed: open,
+      requestId: "r1",
+      staleAfter,
+      userId,
+    });
+
+    expect(retry.kind).toBe("first");
+    if (retry.kind === "first") {
+      // The first holder's release frees only its own claim, never the one taken over.
+      if (holder.kind === "first") {
+        await holder.release();
+      }
+      expect(await GptRequestClaim.countDocuments({})).toBe(1);
+      await retry.release();
+    }
+  });
+
+  it("joins a turn a holder started and released between the retry's read and its claim", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const history = await GptHistory.create({conversationId, prompts: [], userId});
+    await registerHarnessConversation().collection.insertOne({
+      _id: conversationId,
+      historyId: history._id,
+      userId,
+    });
+    const turnTaskId = new mongoose.Types.ObjectId();
+    const TaskModel = registerHarnessTask();
+    const original = TaskModel.findOneOrNone.bind(TaskModel);
+    let isFirst = true;
+    const spy = spyOn(TaskModel, "findOneOrNone").mockImplementation((async (
+      ...args: Parameters<typeof original>
+    ) => {
+      const found = await original(...args);
+      if (isFirst) {
+        isFirst = false;
+        // The holder's turn starts right after this read misses it.
+        await TaskModel.collection.insertOne({
+          _id: turnTaskId,
+          deleted: false,
+          requestId: turnRequestId(String(conversationId), "r1"),
+        });
+      }
+      return found;
+    }) as never);
+    try {
+      const claim = await claimChatRequest({
+        historyId: String(history._id),
+        isClosed: open,
+        requestId: "r1",
+        userId,
+      });
+      expect(claim).toMatchObject({kind: "join", turnTaskId: String(turnTaskId)});
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await GptRequestClaim.countDocuments({})).toBe(0);
+  });
+
+  it("acknowledges a queued request once, then joins the turn it starts", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const history = await GptHistory.create({conversationId, prompts: [], userId});
+    await registerHarnessConversation().collection.insertOne({
+      _id: conversationId,
+      queued: [{requestId: "later"}],
+    });
+    const turnTaskId = new mongoose.Types.ObjectId();
+    setTimeout(() => {
+      void registerHarnessMessage().collection.insertOne({
+        conversationId,
+        requestId: "later",
+        turnTaskId,
+      });
+    }, 200);
+    let acknowledged = 0;
+
+    const claim = await claimChatRequest({
+      historyId: String(history._id),
+      isClosed: open,
+      onQueued: () => {
+        acknowledged += 1;
+      },
+      requestId: "later",
+      userId,
+    });
+
+    expect(acknowledged).toBe(1);
+    expect(claim).toMatchObject({kind: "join", turnTaskId: String(turnTaskId)});
+  });
+});
+
+describe("claimLegacyRequest", () => {
+  const userId = new mongoose.Types.ObjectId();
+
+  // Later files in a shared test database count histories from a clean slate.
+  afterAll(async () => {
+    await Promise.all([GptRequestClaim.deleteMany({}), GptHistory.collection.deleteMany({})]);
+  });
+
+  beforeEach(async () => {
+    await Promise.all([GptRequestClaim.deleteMany({}), GptHistory.collection.deleteMany({})]);
+  });
+
+  it("streams the reply a holder saved and released between the retry's read and its claim", async () => {
+    const history = await GptHistory.create({prompts: [], userId});
+    const historyId = String(history._id);
+    const holder = await claimLegacyRequest({historyId, isClosed: open, requestId: "r1", userId});
+    expect(holder.kind).toBe("first");
+    const original = GptHistory.findOneOrNone.bind(GptHistory);
+    let isFirst = true;
+    const spy = spyOn(GptHistory, "findOneOrNone").mockImplementation((async (
+      ...args: Parameters<typeof original>
+    ) => {
+      const found = await original(...args);
+      if (isFirst) {
+        isFirst = false;
+        // The holder saves its reply and releases right after this read misses it.
+        await GptHistory.collection.updateOne({_id: history._id}, {
+          $push: {prompts: {status: "complete", streamId: "r1", text: "Hi", type: "assistant"}},
+        } as never);
+        if (holder.kind === "first") {
+          await holder.release();
+        }
+      }
+      return found;
+    }) as never);
+    try {
+      const retry = await claimLegacyRequest({historyId, isClosed: open, requestId: "r1", userId});
+      expect(retry.kind).toBe("reply");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await GptRequestClaim.countDocuments({})).toBe(0);
+  });
+
+  it("keeps a live holder's claim while its first part outlasts the stale window", async () => {
+    const history = await GptHistory.create({prompts: [], userId});
+    const historyId = String(history._id);
+    const staleAfter = Duration.fromMillis(300);
+    const holder = await claimLegacyRequest({
+      historyId,
+      isClosed: open,
+      requestId: "r1",
+      staleAfter,
+      userId,
+    });
+    await sleep(900);
+
+    const retry = await claimLegacyRequest({
+      historyId,
+      isClosed: closedAfter(3),
+      requestId: "r1",
+      staleAfter,
+      userId,
+    });
+
+    expect(retry.kind).toBe("closed");
+    if (holder.kind === "first") {
+      await holder.release();
+    }
   });
 });

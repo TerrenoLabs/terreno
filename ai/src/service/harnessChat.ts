@@ -1398,6 +1398,9 @@ export const runHarnessChatTurn = async (args: HarnessChatTurnArgs): Promise<voi
     }
     // The route logs and returns what it catches, so no caller key may be in it.
     throw redactCredential(error, [args.req.header("x-ai-api-key"), claim.heldApiKey]);
+  } finally {
+    // Accepted, the request's turn or queue entry answers a retry; failed, it was released.
+    claim.stop?.();
   }
 };
 
@@ -1416,6 +1419,8 @@ interface ClaimState {
   heldApiKey?: string;
   isAccepted: boolean;
   release?: () => Promise<void>;
+  /** Stops keeping the request's claim alive, once the request is done with it. */
+  stop?: () => void;
 }
 
 const MODEL_NOT_AVAILABLE = "model is not available";
@@ -1536,6 +1541,16 @@ const runClaimedChatTurn = async ({
     ? await claimChatRequest({
         historyId: body.historyId,
         isClosed,
+        // A retry of a queued prompt acknowledges it again: the first acknowledgement may have
+        // been lost, and a later Send now must not wait behind this request's turn (D6, D54).
+        onQueued: () => {
+          sink.open();
+          sink.emit({
+            historyId: new mongoose.Types.ObjectId(String(body.historyId)).toHexString(),
+            queued: true,
+            requestId: sentRequestId,
+          });
+        },
         requestId: sentRequestId,
         userId,
       })
@@ -1568,6 +1583,7 @@ const runClaimedChatTurn = async ({
     return;
   }
   claim.release = claimed?.release;
+  claim.stop = claimed?.stop;
   const attachments = await prepareAttachments({body, options, req, userId});
   const {conversation, historyId, isNew} = await resolveChat({body, options, userId});
   const conversationId = conversation.document._id;

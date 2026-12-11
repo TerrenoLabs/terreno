@@ -5,7 +5,7 @@ import type {GptRequestClaimDocument, GptRequestClaimModel} from "../types";
 const gptRequestClaimSchema = new mongoose.Schema<GptRequestClaimDocument, GptRequestClaimModel>(
   {
     claimedAt: {
-      description: "When the claim was taken or taken over",
+      description: "When the claim was taken, taken over, or last kept alive by its holder",
       required: true,
       type: Date,
     },
@@ -13,6 +13,11 @@ const gptRequestClaimSchema = new mongoose.Schema<GptRequestClaimDocument, GptRe
       description: "When Mongo removes the claim (TTL)",
       required: true,
       type: Date,
+    },
+    holder: {
+      description:
+        "Id of the request holding the claim; only it keeps the claim alive or releases it",
+      type: String,
     },
     key: {
       description: "The owner, the history and the request id the claim is for",

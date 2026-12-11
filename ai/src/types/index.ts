@@ -664,10 +664,15 @@ export type AIDatasetSchema = mongoose.Schema<AIDatasetDocument, AIDatasetModel,
  * a retry that overlaps it joins its turn instead of repeating its uploads, key or interrupt.
  */
 export interface GptRequestClaimDocument extends mongoose.Document<mongoose.Types.ObjectId> {
-  /** When the claim was taken (or taken over); a claim that never led to a turn goes stale. */
+  /**
+   * When the claim was taken, taken over, or last kept alive by its holder; a claim whose holder
+   * stopped keeping it alive before its request was accepted goes stale.
+   */
   claimedAt: Date;
   /** When Mongo removes the claim; by then the request's turn answers a retry on its own. */
   expiresAt: Date;
+  /** The request holding the claim: only it keeps the claim alive or releases it. */
+  holder?: string;
   /** `<userId>:<historyId>:<requestId>`. */
   key: string;
 }

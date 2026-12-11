@@ -1,3 +1,5 @@
+import {randomUUID} from "node:crypto";
+
 import {APIError} from "@terreno/api";
 import {DateTime, Duration} from "luxon";
 import mongoose from "mongoose";
@@ -13,8 +15,13 @@ import {isDuplicateKeyError} from "./chatTurn";
 
 /** How long a claim is kept; by then the request's turn (or queue entry) answers a retry. */
 const CLAIM_TTL = Duration.fromObject({days: 1});
-/** A claim that started no turn in this long belongs to a request that died; a retry takes over. */
+/**
+ * A claim its holder has not kept alive in this long belongs to a request that died; a retry
+ * takes over. A live holder keeps it alive every third of this, however slow its first part is.
+ */
 const DEFAULT_CLAIM_STALE_AFTER = Duration.fromObject({minutes: 2});
+/** How many times per stale window a holder keeps its claim alive. */
+const HEARTBEATS_PER_STALE_WINDOW = 3;
 /** How often a retry looks for the turn the request it repeats is starting. */
 const JOIN_POLL_INTERVAL_MS = 50;
 
@@ -28,11 +35,7 @@ interface AcceptedRequest {
 
 /** What a request with an `x-request-id` does: run its effects, join its turn, or stop. */
 export type ChatRequestClaim =
-  | {
-      kind: "first";
-      /** Frees the claim when the request failed before its turn was accepted. */
-      release: () => Promise<void>;
-    }
+  | ({kind: "first"} & HeldRequestClaim)
   | {
       conversationId: mongoose.Types.ObjectId;
       historyId: mongoose.Types.ObjectId;
@@ -61,7 +64,7 @@ export const conversationBelongsTo = async ({
 };
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-const unclaimed: ChatRequestClaim = {kind: "first", release: async () => {}};
+const unclaimed: ChatRequestClaim = {kind: "first", release: async () => {}, stop: () => {}};
 
 /** The turn a request with `requestId` started on the chat, or its queued entry. */
 const acceptedRequestOf = async ({
@@ -114,12 +117,18 @@ const acceptedRequestOf = async ({
 export const claimChatRequest = async ({
   historyId,
   isClosed,
+  onQueued,
   requestId,
   staleAfter = DEFAULT_CLAIM_STALE_AFTER,
   userId,
 }: {
   historyId: unknown;
   isClosed: () => boolean;
+  /**
+   * Called once when the request is found queued: the retry acknowledges it as the first
+   * request did, since the first request's acknowledgement may never have reached the client.
+   */
+  onQueued?: () => void;
   requestId: string;
   staleAfter?: Duration;
   userId: mongoose.Types.ObjectId | undefined;
@@ -131,7 +140,7 @@ export const claimChatRequest = async ({
   const chatId = new mongoose.Types.ObjectId(historyId);
   // Keyed by the normalized id, so two spellings of one history (hex letter case) share a claim.
   const key = `${userId ? String(userId) : ""}:${chatId.toHexString()}:${requestId}`;
-  while (!isClosed()) {
+  const read = async (): Promise<ChatRequestClaim | "queued" | undefined> => {
     const accepted = await acceptedRequestOf({historyId: chatId, requestId, userId});
     if (accepted.turnTaskId && accepted.conversationId) {
       return {
@@ -141,52 +150,130 @@ export const claimChatRequest = async ({
         turnTaskId: accepted.turnTaskId,
       };
     }
-    if (!accepted.isQueued) {
-      const release = await takeRequestClaim({key, staleAfter});
-      if (release) {
-        return {kind: "first", release};
-      }
+    return accepted.isQueued ? "queued" : undefined;
+  };
+  let isAcknowledged = false;
+  while (!isClosed()) {
+    const found = await claimUnlessFound({key, read, staleAfter});
+    if (found !== "queued" && found !== undefined) {
+      return found;
+    }
+    if (found === "queued" && !isAcknowledged) {
+      isAcknowledged = true;
+      onQueued?.();
     }
     await sleep(JOIN_POLL_INTERVAL_MS);
   }
   return {kind: "closed"};
 };
 
+/** A claim a request holds: kept alive until it is released or stopped. */
+export interface HeldRequestClaim {
+  /** Stops keeping the claim alive and frees it, for a request that failed before acceptance. */
+  release: () => Promise<void>;
+  /** Stops keeping the claim alive and leaves it, for a request whose acceptance answers retries. */
+  stop: () => void;
+}
+
 /**
- * Takes the claim on `key`, or takes over one whose holder went stale. Returns the release of
- * the claim taken, or undefined while another request holds it.
+ * The one step of every claim loop: what `read` finds for the request (its turn, reply or
+ * queued entry), or else the claim, taken or taken over. `read` runs again once the claim is
+ * taken, and the claim is released when it finds something: a holder that committed its work and
+ * released between the first read and the claim must not leave its request to run twice.
+ */
+const claimUnlessFound = async <T>({
+  key,
+  read,
+  staleAfter,
+}: {
+  key: string;
+  read: () => Promise<T | undefined>;
+  staleAfter: Duration;
+}): Promise<T | ({kind: "first"} & HeldRequestClaim) | undefined> => {
+  const found = await read();
+  if (found !== undefined) {
+    return found;
+  }
+  const held = await takeRequestClaim({key, staleAfter});
+  if (!held) {
+    return undefined;
+  }
+  const after = await read();
+  if (after !== undefined) {
+    await held.release();
+    return after;
+  }
+  return {kind: "first", ...held};
+};
+
+/**
+ * Takes the claim on `key`, or takes over one whose holder went stale, under a new holder id.
+ * The holder keeps it alive every third of `staleAfter` until it releases or stops, so a live
+ * request is never taken over however long its first part takes. Undefined while another
+ * request holds it.
  */
 const takeRequestClaim = async ({
   key,
-  staleAfter = DEFAULT_CLAIM_STALE_AFTER,
+  staleAfter,
 }: {
   key: string;
-  staleAfter?: Duration;
-}): Promise<(() => Promise<void>) | undefined> => {
+  staleAfter: Duration;
+}): Promise<HeldRequestClaim | undefined> => {
+  const holder = randomUUID();
   const now = DateTime.now();
   const claimedAt = now.toJSDate();
   const expiresAt = now.plus(CLAIM_TTL).toJSDate();
-  const release = async (): Promise<void> => {
-    await GptRequestClaim.deleteOne({claimedAt, key});
-  };
+  let isTaken = false;
   try {
-    await GptRequestClaim.create({claimedAt, expiresAt, key});
-    return release;
+    await GptRequestClaim.create({claimedAt, expiresAt, holder, key});
+    isTaken = true;
   } catch (error: unknown) {
     if (!isDuplicateKeyError(error)) {
       throw error;
     }
   }
-  const takenOver = await GptRequestClaim.findOneAndUpdate(
-    {claimedAt: {$lte: now.minus(staleAfter).toJSDate()}, key},
-    {$set: {claimedAt, expiresAt}}
+  if (!isTaken) {
+    const takenOver = await GptRequestClaim.findOneAndUpdate(
+      {claimedAt: {$lte: now.minus(staleAfter).toJSDate()}, key},
+      {$set: {claimedAt, expiresAt, holder}}
+    );
+    if (!takenOver) {
+      return undefined;
+    }
+  }
+  const heartbeat = setInterval(
+    () => {
+      GptRequestClaim.updateOne({holder, key}, {$set: {claimedAt: DateTime.now().toJSDate()}}).then(
+        (kept) => {
+          // Taken over (the holder missed its window): nothing left to keep alive.
+          if (kept.matchedCount === 0) {
+            clearInterval(heartbeat);
+          }
+        },
+        () => {
+          // A missed beat is retried on the next one; the claim stays the holder's until stale.
+        }
+      );
+    },
+    Math.max(1, staleAfter.toMillis() / HEARTBEATS_PER_STALE_WINDOW)
   );
-  return takenOver ? release : undefined;
+  heartbeat.unref?.();
+  const stop = (): void => {
+    clearInterval(heartbeat);
+  };
+  return {
+    release: async (): Promise<void> => {
+      stop();
+      // Only this holder's claim: one taken over since belongs to the request that took it.
+      await GptRequestClaim.deleteOne({holder, key});
+    },
+    stop,
+  };
 };
 
 /** What a legacy `/gpt/prompt` with an `x-request-id` does: run, stream the reply, or stop. */
 export type LegacyRequestClaim =
-  | {kind: "first"; release: () => Promise<void>}
+  | ({kind: "first"} & HeldRequestClaim)
   | {history: GptHistoryDocument; kind: "reply"}
   | {kind: "closed"}
   | {kind: "unclaimed"};
@@ -195,7 +282,8 @@ export type LegacyRequestClaim =
  * Claims a legacy `/gpt/prompt` on its owner, history and `x-request-id` before it saves
  * anything, so two instances retrying one submission run it once (D53). A request that finds
  * the claim taken waits for the reply row the holder saves (keyed by `streamId`) and streams it;
- * when the holder failed (it released the claim) or died (the claim went stale), it runs.
+ * when the holder failed (it released the claim) or died (it stopped keeping the claim alive and
+ * it went stale), it runs (D57).
  */
 export const claimLegacyRequest = async ({
   historyId,
@@ -216,18 +304,18 @@ export const claimLegacyRequest = async ({
   const chatId = new mongoose.Types.ObjectId(historyId);
   // Its own key space: a legacy claim never stands for a durable request with the same id.
   const key = `legacy:${userId ? String(userId) : ""}:${chatId.toHexString()}:${requestId}`;
-  while (!isClosed()) {
+  const read = async (): Promise<LegacyRequestClaim | undefined> => {
     const history = await GptHistory.findOneOrNone({
       _id: chatId,
       "prompts.streamId": requestId,
       ...(userId ? {userId} : {}),
     });
-    if (history) {
-      return {history, kind: "reply"};
-    }
-    const release = await takeRequestClaim({key, staleAfter});
-    if (release) {
-      return {kind: "first", release};
+    return history ? {history, kind: "reply"} : undefined;
+  };
+  while (!isClosed()) {
+    const found = await claimUnlessFound({key, read, staleAfter});
+    if (found) {
+      return found;
     }
     await sleep(JOIN_POLL_INTERVAL_MS);
   }

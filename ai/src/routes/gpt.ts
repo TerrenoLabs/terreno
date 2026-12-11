@@ -92,6 +92,10 @@ const createSseSink = (res: express.Response): SseSink => {
     },
     isOpen: () => isOpen,
     open: () => {
+      // Opened once: a retry that acknowledges its queued prompt opens before it joins its turn.
+      if (isOpen) {
+        return;
+      }
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Connection", "keep-alive");

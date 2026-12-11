@@ -521,6 +521,38 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(secondResult.frames.at(-1)).toMatchObject({done: true, historyId});
   });
 
+  it("acknowledges a queued prompt again on a retry whose first acknowledgement was lost (D54)", async () => {
+    const {agent, arrived, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const send = () =>
+      readLive(
+        agent
+          .post("/gpt/prompt")
+          .set("x-request-id", "req-lost-ack")
+          .send({historyId, prompt: SECOND_PROMPT})
+      );
+    const original = send();
+    await waitUntil(
+      () => original.frames.some((frame) => frame.queued === true),
+      "first acknowledgement"
+    );
+
+    // The client never saw that frame and retries; turn A still holds the conversation.
+    const retry = send();
+    const ack = await waitUntil(
+      () => retry.frames.find((frame) => frame.queued === true) ?? false,
+      "retry acknowledgement"
+    );
+    expect(ack).toEqual({historyId, queued: true, requestId: "req-lost-ack"});
+    expect(textOf(retry.frames)).toBe("");
+
+    release.resolve();
+    await first;
+    const [, retried] = await Promise.all([original.result, retry.result]);
+    expect(retried.frames.filter((frame) => frame.queued === true)).toHaveLength(1);
+    expect(textOf(retried.frames)).toBe(B_REPLY);
+  });
+
   it("records a Stopped reply for a turn stopped before its first delta or tool call", async () => {
     const arrived = deferred();
     const model = createScriptedModel({steps: []});

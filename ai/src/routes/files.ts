@@ -37,7 +37,7 @@ const requestUserId = (req: express.Request): mongoose.Types.ObjectId =>
  */
 export type FileStorageServiceSource = FileStorageService | (() => FileStorageService | undefined);
 
-const resolveFileStorageService = (source: FileStorageServiceSource): FileStorageService => {
+export const resolveFileStorageService = (source: FileStorageServiceSource): FileStorageService => {
   const service = typeof source === "function" ? source() : source;
   if (!service) {
     throw new APIError({status: 503, title: "File storage is not configured"});

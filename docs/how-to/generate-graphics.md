@@ -59,4 +59,6 @@ or a model call fails.
 
 The example's chat model picker lists Gemini 4 Neon, Gemini 4 Argon and Nano Banana 2.1 in
 its fallback set; that set is used when the backend cannot reach Google's live model list. The
-chat's `generate_image` tool is unchanged: it draws with `gemini-3-pro-image` (Nano Banana Pro).
+chat's `generate_image` tool and the artifact library draw with `gemini-nano-banana-3` (Nano Banana 3),
+which stays out of the picker because an image-output chat model gets no tools. This script keeps
+Nano Banana 2.1 as its default.

@@ -23,6 +23,7 @@ import {
   terrenoUserModel,
   UserModel,
 } from "../tests/helpers";
+import {addArtifactRoutes} from "./artifacts";
 
 // In-memory @google-cloud/storage so the real FileStorageService runs. It must be registered
 // before the service module loads.
@@ -1688,5 +1689,59 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
       expect(files).toHaveLength(1);
       expect(toBase64(files[0].data)).toBe(MAYA_PNG_BASE64);
     });
+  });
+});
+
+describe("addArtifactRoutes with a storage getter", () => {
+  let storage: InstanceType<typeof FileStorageServiceClass> | undefined;
+
+  beforeAll(async () => {
+    FileStorageServiceClass = (await fileStorageModule).FileStorageService;
+    await ensureTestUsers();
+  });
+
+  beforeEach(async () => {
+    gcs.reset();
+    storage = undefined;
+    await mongoose.connection.collection("artifacts").deleteMany({});
+    await mongoose.connection.collection("artifactversions").deleteMany({});
+  });
+
+  const buildApp = (): express.Application => {
+    const model = createImageOnlyModel();
+    return new TerrenoApp({
+      configureApp: (router) =>
+        addArtifactRoutes(router as unknown as express.Router, {
+          artifacts: {},
+          fileStorageService: () => storage,
+          imageGeneration: {model: () => model as unknown as LanguageModel, modelId: MODEL_ID},
+        }),
+      skipListen: true,
+      userModel: terrenoUserModel,
+    }).build();
+  };
+
+  it("answers 503 File storage is not configured while the getter returns undefined", async () => {
+    const agent = await authAsUser(buildApp(), "notAdmin");
+    const generate = await agent.post("/gpt/artifacts/generate").send(generateBody());
+    expectAPIError(generate, {status: 503, title: "File storage is not configured"});
+    const list = await agent.get("/gpt/artifacts");
+    expectAPIError(list, {status: 503, title: "File storage is not configured"});
+    expect(await mongoose.connection.collection("artifacts").countDocuments({})).toBe(0);
+  });
+
+  it("still validates the body before checking storage (400, not 503)", async () => {
+    const agent = await authAsUser(buildApp(), "notAdmin");
+    const res = await agent.post("/gpt/artifacts/generate").send({});
+    expect(res.status).toBe(400);
+  });
+
+  it("uses storage configured after the routes were mounted", async () => {
+    const app = buildApp();
+    const agent = await authAsUser(app, "notAdmin");
+    storage = new FileStorageServiceClass({bucketName: BUCKET});
+    const res = await agent.post("/gpt/artifacts/generate").send(generateBody());
+    expect(res.status).toBe(201);
+    expect(res.body.data.currentVersion.displayUrl.startsWith(SIGNED_URL_PREFIX)).toBe(true);
   });
 });

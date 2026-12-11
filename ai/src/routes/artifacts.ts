@@ -45,12 +45,18 @@ import {
   type ArtifactVersionDocument,
   type ArtifactVersionResponse,
 } from "../types/artifacts";
+import {type FileStorageServiceSource, resolveFileStorageService} from "./files";
 
 export const ARTIFACTS_PATH = "/gpt/artifacts";
 
 export interface ArtifactRouteOptions {
   artifacts: ArtifactsOptions;
-  fileStorageService: FileStorageService;
+  /**
+   * A storage service, or a function that returns the current one. With a function the routes
+   * stay mounted (and in OpenAPI) and answer 503 `File storage is not configured` while it
+   * returns `undefined`.
+   */
+  fileStorageService: FileStorageServiceSource;
   imageGeneration?: ImageGenerationOptions;
   openApiOptions?: Record<string, unknown>;
 }
@@ -261,7 +267,9 @@ const serializeArtifacts = async (
  * Every route needs a signed-in user; `resolveArtifactRole` decides what each caller may do.
  */
 export const addArtifactRoutes = (router: express.Router, options: ArtifactRouteOptions): void => {
-  const {artifacts, fileStorageService, imageGeneration, openApiOptions} = options;
+  const {artifacts, imageGeneration, openApiOptions} = options;
+  // Resolved per request, so storage configured at runtime is picked up and its absence is a 503.
+  const storage = (): FileStorageService => resolveFileStorageService(options.fileStorageService);
 
   // Without organizations the header is dropped, so orgContextMiddleware never looks it up.
   const ignoreOrgHeaderWhenOff: express.RequestHandler = (req, _res, next) => {
@@ -288,7 +296,7 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
             throw new APIError({status: 401, title: "Unauthorized"});
           }
           const {artifact, version} = await generateArtifact({
-            fileStorageService,
+            fileStorageService: storage(),
             imageGeneration,
             input: body as z.infer<typeof generateBodySchema>,
             options: artifacts,
@@ -299,7 +307,7 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
           });
           return serializeArtifact(
             artifact,
-            await serializeVersion(version, fileStorageService),
+            await serializeVersion(version, storage()),
             []
           ) as unknown as z.infer<typeof artifactResponseSchema>;
         },
@@ -328,13 +336,13 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
               user: user as ArtifactAccessUser | undefined,
               userId,
             },
-            fileStorageService,
+            fileStorageService: storage(),
             input: body as z.infer<typeof renderBodySchema>,
             template: doc as ArtifactDocument,
           });
           return serializeArtifact(
             artifact,
-            await serializeVersion(version, fileStorageService),
+            await serializeVersion(version, storage()),
             []
           ) as unknown as z.infer<typeof artifactResponseSchema>;
         },
@@ -358,14 +366,14 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
           }
           const {artifact} = await reviseArtifact({
             artifact: doc as ArtifactDocument,
-            fileStorageService,
+            fileStorageService: storage(),
             imageGeneration,
             options: artifacts,
             prompt: (body as z.infer<typeof reviseBodySchema>).prompt,
             req,
             userId,
           });
-          const [serialized] = await serializeArtifacts([artifact], fileStorageService);
+          const [serialized] = await serializeArtifacts([artifact], storage());
           return serialized as unknown as z.infer<typeof artifactResponseSchema>;
         },
         method: "POST",
@@ -381,6 +389,7 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
           "an org admin can share. Every email must belong to a registered user (on an org " +
           "artifact, an active member); any failure is one generic 400.",
         handler: async ({body, doc}) => {
+          const fileStorageService = storage();
           const input = body as z.infer<typeof shareBodySchema>;
           const artifact = await shareArtifact({
             access: input.access,
@@ -398,7 +407,7 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
       versions: {
         description:
           "Every version of the artifact, newest first, each with a one-hour signed displayUrl.",
-        handler: async ({doc}) => listVersions(doc as ArtifactDocument, fileStorageService),
+        handler: async ({doc}) => listVersions(doc as ArtifactDocument, storage()),
         method: "GET",
         permissions: [Permissions.IsAuthenticated, requireArtifactRole("viewer")],
         response: versionListResponseSchema,
@@ -413,7 +422,13 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
       read: [Permissions.IsAuthenticated, requireArtifactRole("viewer")],
       update: [Permissions.IsAuthenticated, requireArtifactRole("editor")],
     },
+    // Writes check storage first, so a missing bucket is a 503 before anything changes.
+    preDelete: (doc) => {
+      storage();
+      return doc;
+    },
     preUpdate: (body) => {
+      storage();
       const blocked = Object.keys(body ?? {}).filter((key) => !UPDATABLE_FIELDS.has(key));
       if (blocked.length > 0) {
         throw new APIError({
@@ -428,9 +443,9 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
     queryFilter: (user) => artifactListFilter(user as ArtifactAccessUser | undefined),
     responseHandler: async (value) => {
       if (Array.isArray(value)) {
-        return (await serializeArtifacts(value, fileStorageService)) as unknown as JSONValue;
+        return (await serializeArtifacts(value, storage())) as unknown as JSONValue;
       }
-      const [artifact] = await serializeArtifacts([value], fileStorageService);
+      const [artifact] = await serializeArtifacts([value], storage());
       return artifact as unknown as JSONValue;
     },
     sort: "-created",

@@ -49,6 +49,9 @@ new AiApp({
 
 - `artifacts` mounts `/gpt/artifacts` only when `fileStorageService` and `gcsBucket` are both
   set. Otherwise the server logs a warning and the routes are 404.
+  To keep the routes in OpenAPI when storage is configured at runtime, call `addArtifactRoutes`
+  with a getter for `fileStorageService`; the routes answer 503 `File storage is not configured`
+  until it returns a service (the example backend does this).
 - Without `imageGeneration`, generate and revise return 503 `Image generation is not configured`.
   Renders and given template SVG still work.
 - Set `organizations: true` only when `TerrenoApp` has `organizations` on

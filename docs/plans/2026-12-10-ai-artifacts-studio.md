@@ -336,7 +336,7 @@ components, and its criteria are written in T15.
   - Blast radius: none
   - Test skills: terreno-backend-tests
 
-- [ ] **T14** — Example backend on Nano Banana 3 with artifacts on; regenerate the SDK
+- [x] **T14** — Example backend on Nano Banana 3 with artifacts on; regenerate the SDK
   - Depends on: T7, T13
   - Files: example-backend/src/api/ai.ts, example-backend/src/server.ts, example-backend/src/api/ai.test.ts, example-frontend/store/apiSdk.ts, example-frontend/store/syncDbSdk.ts
   - Criteria: the example uses `gemini-nano-banana-3` as `imageGeneration.modelId` and the artifacts image model, and sets `artifacts.svgModel` to the chat Gemini model. It is **not** added to the chat model picker, because an image-output model turns off chat tools (`chatTurn.ts` `supportsTools`), which would hide the artifact tools. It enables `artifacts` and seeds the built-in skills. `bun run sdk` and `bun run sync-sdk` are both rerun.

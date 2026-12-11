@@ -191,6 +191,8 @@ const AiScreenBody: React.FC = () => {
   // Bumped whenever the user opens another chat, starts a new one, or deletes the open one, so a
   // prompt still preparing its attachments knows the chat it was sent in is gone.
   const chatSessionRef = useRef(0);
+  // The same counter as state, for the chat component: a change drops its queue.
+  const [chatSession, setChatSession] = useState<number>(0);
   // Bumped whenever the signed-in account changes, so a prompt pressed before is dropped.
   const accountRef = useRef(0);
   // Bumped whenever a turn starts in the open chat (a prompt, an answer, or a reattach), so a
@@ -369,6 +371,7 @@ const AiScreenBody: React.FC = () => {
   const switchConversation = useCallback(
     (historyId: string | undefined, saved?: GptHistory): void => {
       chatSessionRef.current += 1;
+      setChatSession(chatSessionRef.current);
       openHistoryIdRef.current = historyId;
       setPreparingCount(0);
       resetConversation(historyId, saved ? seedFromHistory(saved) : undefined);
@@ -975,6 +978,7 @@ const AiScreenBody: React.FC = () => {
         askErrors={askErrors}
         attachments={fileUploadsEnabled ? attachments : []}
         availableModels={availableModels}
+        chatSession={chatSession}
         currentHistoryId={currentHistoryId}
         currentMessages={currentMessages}
         geminiApiKey={geminiApiKey}

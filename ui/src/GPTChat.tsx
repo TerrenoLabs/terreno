@@ -166,6 +166,12 @@ export interface GPTChatProps {
   askErrors?: Record<string, AskValidationError[]>;
   attachments?: SelectedFile[];
   availableModels?: Array<{label: string; value: string}>;
+  /**
+   * Changes whenever the host opens another chat or starts a new one by its own means (a chat
+   * picker outside the sidebar). A change drops the queue, so what was typed in one chat is never
+   * sent in the chat the user opened. A new chat getting its first id is not such a change.
+   */
+  chatSession?: number | string;
   currentHistoryId?: string;
   currentMessages: GPTChatMessage[];
   geminiApiKey?: string;
@@ -2005,6 +2011,7 @@ export const GPTChat = ({
   askErrors,
   attachments = [],
   availableModels,
+  chatSession,
   currentHistoryId,
   currentMessages,
   geminiApiKey,
@@ -2078,6 +2085,15 @@ export const GPTChat = ({
     },
     [onSubmit]
   );
+  // The host opened another chat by its own means: what was queued stays with the chat it was
+  // typed in, and the next id is not this chat's first.
+  const [seenChatSession, setSeenChatSession] = useState(chatSession);
+  if (seenChatSession !== chatSession) {
+    setSeenChatSession(chatSession);
+    sentFirstPromptRef.current = false;
+    setQueue([]);
+    setQueueHoldReason(null);
+  }
   if (blockHistoryId !== currentHistoryId) {
     setBlockHistoryId(currentHistoryId);
     setBlockOverrides({});

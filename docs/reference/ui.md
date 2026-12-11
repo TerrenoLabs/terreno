@@ -904,7 +904,9 @@ chat gets its first id after the user sent from it: a prompt sent through `onSub
 it in `histories`. Picking a chat in the sidebar or **New chat** clears that mark. Without such a
 send, a change from unset to a chat already in `histories` is the user opening that chat (for
 example from the host's own chat picker), so the queue is dropped rather than sent there. A host
-picker used after the first send but before its id lands is not told apart from the first id.
+that opens chats by its own means (a picker outside the sidebar) passes `chatSession`, a value it
+changes on every such switch: a change drops the queue and the first-send mark, so a chat opened
+that way before the new chat's id lands never receives the new chat's queue.
 
 Pass `onSendNow` to show **Send now** (`gpt-send-now`) beside the submit button during a reply
 and beside a held queue. It is disabled while the input and queue are both empty, and while a
@@ -927,6 +929,7 @@ even when the partial reply has no text.
 
 | Prop or field | Type | Description |
 | --- | --- | --- |
+| `chatSession` | `number \| string` | Changes whenever the host opens another chat or starts a new one by its own means (outside the sidebar). A change drops the queue; a new chat getting its first id is not a change. |
 | `lastTurnFailed` | `boolean` | True when the last turn ended in an error. A queue left from that turn is held instead of sent. |
 | `onSendNow` | `(prompt: string) => void` | Stops the running reply and sends `prompt` as the next turn. Shows the Send now button. |
 | `GPTChatMessage.isInterrupted` | `boolean` | The reply was stopped before it finished. Shows "Stopped" under the message. |

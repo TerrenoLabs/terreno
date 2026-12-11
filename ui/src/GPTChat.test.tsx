@@ -2623,6 +2623,23 @@ describe("GPTChat message queue", () => {
     assert.isOk(utils.getByTestId("gpt-queue-item-0"));
   });
 
+  it("drops a new chat's queue when the host's own picker opens another chat before the id lands", async () => {
+    const onSubmit = mock((_prompt: string) => {});
+    const utils = renderWithTheme(
+      chat({chatSession: 1, currentHistoryId: undefined, isStreaming: false, onSubmit})
+    );
+    await send(utils, "first");
+    utils.rerender(
+      chat({chatSession: 1, currentHistoryId: undefined, isStreaming: true, onSubmit})
+    );
+    await send(utils, "queued");
+
+    // The host opened h1 from its own chat picker (a mobile sheet), not GPTChat's sidebar.
+    utils.rerender(chat({chatSession: 2, currentHistoryId: "h1", isStreaming: true, onSubmit}));
+
+    assert.isNull(utils.queryByTestId("gpt-queue-item-0"));
+  });
+
   it("drops a new chat's queue when the user picks another chat in the sidebar", async () => {
     const onSubmit = mock((_prompt: string) => {});
     const onSelectHistory = mock((_id: string) => {});

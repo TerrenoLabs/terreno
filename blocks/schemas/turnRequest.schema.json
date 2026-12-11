@@ -25,6 +25,11 @@
               "type": "string",
               "minLength": 1,
               "description": "The pending ask's toolCallId."
+            },
+            "turnTaskId": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The turn that asked, as the pending ask names it. A provider can reuse a call id in a later turn; an answer that names an earlier turn's ask is stale (409). Omitted, the answer is for the ask pending now."
             }
           },
           "required": [
@@ -45,6 +50,11 @@
               "type": "string",
               "minLength": 1,
               "description": "The pending ask's toolCallId."
+            },
+            "turnTaskId": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The turn that asked, as the pending ask names it. A provider can reuse a call id in a later turn; an answer that names an earlier turn's ask is stale (409). Omitted, the answer is for the ask pending now."
             }
           },
           "required": [
@@ -69,6 +79,11 @@
               "type": "string",
               "minLength": 1,
               "description": "The pending ask's toolCallId."
+            },
+            "turnTaskId": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The turn that asked, as the pending ask names it. A provider can reuse a call id in a later turn; an answer that names an earlier turn's ask is stale (409). Omitted, the answer is for the ask pending now."
             }
           },
           "required": [
@@ -102,6 +117,11 @@
       "type": "string",
       "minLength": 1,
       "description": "The pending ask's toolCallId."
+    },
+    "turnTaskId": {
+      "description": "The turn that asked the ask whose button was pressed, as the pending ask names it. Send it with toolCallId and buttonId; an answer naming an earlier turn's ask is stale (409). Omitted, the press is for the ask pending now.",
+      "type": "string",
+      "minLength": 1
     }
   },
   "additionalProperties": false

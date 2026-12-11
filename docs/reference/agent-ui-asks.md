@@ -785,7 +785,7 @@ turned asks on gets no new endpoints: `AiApp` registers them when its `asks` opt
 
 | Endpoint | Permission | Returns in `data` |
 | --- | --- | --- |
-| `GET /gpt/histories/pendingAsks` | `IsAuthenticated` | The caller's pending asks, newest first: `[{historyId, title?, toolCallId, kind, simple, created}]`. `created` is an ISO 8601 UTC timestamp. Deleted conversations are left out. |
+| `GET /gpt/histories/pendingAsks` | `IsAuthenticated` | The caller's pending asks, newest first: `[{historyId, title?, toolCallId, turnTaskId?, kind, simple, created}]`. `created` is an ISO 8601 UTC timestamp. `turnTaskId` names the turn that asked, on the durable engine. Deleted conversations are left out. |
 | `POST /gpt/histories/:id/turn` | `IsOwner`. An admin who does not own the history gets 403, because a turn speaks as the conversation's owner. | `{historyId, text, title?, pendingAsk?: {toolCallId, kind, simple}, error?}`, once the turn finishes |
 
 An [approval ask](#approval-asks) appears here as a plain `confirm` with its simple card; these
@@ -798,7 +798,14 @@ The `turn` body holds exactly one of three shapes, plus an optional `surface`
 | --- | --- |
 | `{prompt}` | `{historyId, prompt}`. A pending ask is first cancelled with `user_sent_message`. |
 | `{askResponse: {toolCallId, turnTaskId?, action, content?, reason?}}` | `{historyId, askResponse}` |
-| `{toolCallId, buttonId}` | `{historyId, askResponse}`, where the answer is the `response` stored on that button of the pending ask's simple card |
+| `{toolCallId, buttonId, turnTaskId?}` | `{historyId, askResponse}`, where the answer is the `response` stored on that button of the pending ask's simple card |
+
+A provider can reuse a call id in a later turn, so an answer is bound to the turn that asked, as on
+`/gpt/prompt` (D55, D61). Send the `turnTaskId` the pending ask names (in `pendingAsks`, or in the
+history's `pendingAsk`). An answer or a press that names another turn's ask than the one waiting
+gets `409`. Without `turnTaskId`, the answer is bound to the turn of the ask the history shows when
+the request reads it, so it never reaches a later ask that reuses the call id either. `turnTaskId`
+beside a `prompt` or a full `askResponse` returns 400 (an `askResponse` carries its own).
 
 `turn` uses the same system prompt, tools, stored rows, and `AIRequest` log as `/gpt/prompt`. In
 the result:
@@ -825,7 +832,7 @@ caller, even when the app validates request bodies.
 | 403 | `Access denied` | `action-access-denied` | The history belongs to another user |
 | 403 | `Not authorized to access this history` | | An admin sent a turn to another user's history |
 | 404 | `Document not found` | `document-not-found` | No history has that id |
-| 409 | `This ask is no longer pending` | | `toolCallId` is not the ask the history waits on: it was answered, cancelled, or never asked. A `prompt` never gets 409. |
+| 409 | `This ask is no longer pending` | | `toolCallId` is not the ask the history waits on: it was answered, cancelled, or never asked, or `turnTaskId` names another turn's ask. A `prompt` never gets 409. |
 
 A small client asks and answers with the button's id:
 

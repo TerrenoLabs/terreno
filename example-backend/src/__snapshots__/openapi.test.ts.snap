@@ -28021,6 +28021,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                 "description": "Host tool an approval ask asks to run",
                                 "type": "string",
                               },
+                              "turnTaskId": {
+                                "description": "Durable turn that asked; an answer naming it cannot reach a later ask that reuses the call id",
+                                "type": "string",
+                              },
                             },
                             "readOnly": true,
                             "required": [
@@ -28373,6 +28377,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                         "description": "Host tool an approval ask asks to run",
                         "type": "string",
                       },
+                      "turnTaskId": {
+                        "description": "Durable turn that asked; an answer naming it cannot reach a later ask that reuses the call id",
+                        "type": "string",
+                      },
                     },
                     "readOnly": true,
                     "required": [
@@ -28640,6 +28648,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                         },
                         "toolName": {
                           "description": "Host tool an approval ask asks to run",
+                          "type": "string",
+                        },
+                        "turnTaskId": {
+                          "description": "Durable turn that asked; an answer naming it cannot reach a later ask that reuses the call id",
                           "type": "string",
                         },
                       },
@@ -29065,6 +29077,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "minLength": 1,
                             "type": "string",
                           },
+                          "turnTaskId": {
+                            "description": "The turn that asked, on the durable engine. Send it back with the answer, so the answer cannot reach a later ask that reuses toolCallId.",
+                            "minLength": 1,
+                            "type": "string",
+                          },
                         },
                         "required": [
                           "created",
@@ -29288,6 +29305,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                         },
                         "toolName": {
                           "description": "Host tool an approval ask asks to run",
+                          "type": "string",
+                        },
+                        "turnTaskId": {
+                          "description": "Durable turn that asked; an answer naming it cannot reach a later ask that reuses the call id",
                           "type": "string",
                         },
                       },
@@ -29623,6 +29644,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                         "description": "Host tool an approval ask asks to run",
                         "type": "string",
                       },
+                      "turnTaskId": {
+                        "description": "Durable turn that asked; an answer naming it cannot reach a later ask that reuses the call id",
+                        "type": "string",
+                      },
                     },
                     "readOnly": true,
                     "required": [
@@ -29890,6 +29915,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                         },
                         "toolName": {
                           "description": "Host tool an approval ask asks to run",
+                          "type": "string",
+                        },
+                        "turnTaskId": {
+                          "description": "Durable turn that asked; an answer naming it cannot reach a later ask that reuses the call id",
                           "type": "string",
                         },
                       },
@@ -30518,6 +30547,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "minLength": 1,
                             "type": "string",
                           },
+                          "turnTaskId": {
+                            "description": "The turn that asked, as the pending ask names it. A provider can reuse a call id in a later turn; an answer that names an earlier turn's ask is stale (409). Omitted, the answer is for the ask pending now.",
+                            "minLength": 1,
+                            "type": "string",
+                          },
                         },
                         "required": [
                           "action",
@@ -30537,6 +30571,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "toolCallId": {
                             "description": "The pending ask's toolCallId.",
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "turnTaskId": {
+                            "description": "The turn that asked, as the pending ask names it. A provider can reuse a call id in a later turn; an answer that names an earlier turn's ask is stale (409). Omitted, the answer is for the ask pending now.",
                             "minLength": 1,
                             "type": "string",
                           },
@@ -30563,6 +30602,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           },
                           "toolCallId": {
                             "description": "The pending ask's toolCallId.",
+                            "minLength": 1,
+                            "type": "string",
+                          },
+                          "turnTaskId": {
+                            "description": "The turn that asked, as the pending ask names it. A provider can reuse a call id in a later turn; an answer that names an earlier turn's ask is stale (409). Omitted, the answer is for the ask pending now.",
                             "minLength": 1,
                             "type": "string",
                           },
@@ -30595,6 +30639,11 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   },
                   "toolCallId": {
                     "description": "The pending ask's toolCallId.",
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "turnTaskId": {
+                    "description": "The turn that asked the ask whose button was pressed, as the pending ask names it. Send it with toolCallId and buttonId; an answer naming an earlier turn's ask is stale (409). Omitted, the press is for the ask pending now.",
                     "minLength": 1,
                     "type": "string",
                   },
@@ -30887,6 +30936,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       },
                       "toolCallId": {
                         "description": "The pending ask's toolCallId",
+                        "type": "string",
+                      },
+                      "turnTaskId": {
+                        "description": "The turn that asked, as the stream's pendingAsk names it. An answer naming an earlier turn's ask is stale (409)",
                         "type": "string",
                       },
                     },
@@ -33306,6 +33359,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
                             "type": "boolean",
                           },
+                          "hasForks": {
+                            "description": "Set when a fork is made from this conversation: a fork reads its messages by reference, so they are never removed (a migration rollback keeps the conversation)",
+                            "type": "boolean",
+                          },
                           "historyId": {
                             "description": "GptHistory that projects this conversation; tools resolve the chat from it on any instance",
                             "format": "objectid",
@@ -33681,6 +33738,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     },
                     "deleted": {
                       "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "hasForks": {
+                      "description": "Set when a fork is made from this conversation: a fork reads its messages by reference, so they are never removed (a migration rollback keeps the conversation)",
                       "type": "boolean",
                     },
                     "historyId": {

@@ -153,6 +153,11 @@ interface GptHistoryPendingAskState {
   toolCallId: string;
   /** The host tool an `approval` ask asks to run. */
   toolName?: string;
+  /**
+   * The durable turn that asked (the harness call's `turnTaskId`). An answer may name it, so it
+   * cannot reach a later turn's ask that reuses `toolCallId`.
+   */
+  turnTaskId?: string;
 }
 
 /** The ask a history is waiting on. At most one per history. */

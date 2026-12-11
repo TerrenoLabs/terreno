@@ -5908,6 +5908,7 @@ export type GetHarnessConversationsRes = {
     };
     closed?: boolean;
     compactionTaskId?: string;
+    hasForks?: boolean;
     historyId?: string;
     migratedFrom?: string;
     migratedSensitive?: boolean;
@@ -6015,6 +6016,7 @@ export type GetHarnessConversationsByIdRes = {
   };
   closed?: boolean;
   compactionTaskId?: string;
+  hasForks?: boolean;
   historyId?: string;
   migratedFrom?: string;
   migratedSensitive?: boolean;
@@ -7024,6 +7026,7 @@ export type GpthistoriesPendingAsksRes = {
   };
   title?: string;
   toolCallId: string;
+  turnTaskId?: string;
 }[];
 
 export const gpthistoriesPendingAsksRequest = (): ApiRequestArgs => ({
@@ -7058,20 +7061,24 @@ export type GpthistoriesTurnArgs = {
           action: "accept";
           content: Record<string, unknown>;
           toolCallId: string;
+          turnTaskId?: string;
         }
       | {
           action: "decline";
           toolCallId: string;
+          turnTaskId?: string;
         }
       | {
           action: "cancel";
           reason?: string;
           toolCallId: string;
+          turnTaskId?: string;
         };
     buttonId?: string;
     prompt?: string;
     surface?: "full" | "compact";
     toolCallId?: string;
+    turnTaskId?: string;
   };
 };
 

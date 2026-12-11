@@ -261,9 +261,10 @@ const hostTool = (execute: () => Promise<unknown>): Record<string, Tool> => ({
 
 const pendingAskOfHistory = async (
   historyId: string
-): Promise<{toolCallId?: string} | undefined> => {
+): Promise<{toolCallId?: string; turnTaskId?: string} | undefined> => {
   const history = await GptHistory.findById(historyId).lean();
-  return (history as unknown as {pendingAsk?: {toolCallId?: string}} | null)?.pendingAsk;
+  return (history as unknown as {pendingAsk?: {toolCallId?: string; turnTaskId?: string}} | null)
+    ?.pendingAsk;
 };
 
 describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
@@ -390,6 +391,95 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
     expect(delayed.status).toBe(409);
     expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_plan");
     expect(model.doStream).toHaveBeenCalledTimes(2);
+  });
+
+  it("records the asking turn on the history's pending ask and in the pending-ask list", async () => {
+    const model = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL), textStep("Done.")]});
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+    const paused = await post(agent, {prompt: "Set up my workspace"});
+    const historyId = frameWith(paused, "started").historyId as string;
+    const turnTaskId = frameWith(paused, "started").streamId as string;
+
+    expect(await pendingAskOfHistory(historyId)).toMatchObject({
+      toolCallId: "call_plan",
+      turnTaskId,
+    });
+    const listed = await agent.get("/gpt/histories/pendingAsks").expect(200);
+    expect(listed.body.data).toEqual([
+      expect.objectContaining({historyId, toolCallId: "call_plan", turnTaskId}),
+    ]);
+  });
+
+  describe("a headless answer when a later ask reuses the call id", () => {
+    const pauseTwice = async (): Promise<{
+      agent: Agent;
+      firstTurn: string;
+      historyId: string;
+      model: ScriptedModel;
+    }> => {
+      const model = createScriptedModel({
+        steps: [toolCallStep(PLAN_ASK_CALL), toolCallStep(PLAN_ASK_CALL), textStep("Done.")],
+      });
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+      const paused = await post(agent, {prompt: "Set up my workspace"});
+      const historyId = frameWith(paused, "started").historyId as string;
+      const firstTurn = frameWith(paused, "started").streamId as string;
+      await agent
+        .post(`/gpt/histories/${historyId}/turn`)
+        .send({askResponse: {toolCallId: "call_plan", turnTaskId: firstTurn, ...TEAM_ANSWER}})
+        .expect(200);
+      // The same call id is pending again, asked by the next turn.
+      const pending = (await pendingAskOfHistory(historyId)) as {turnTaskId?: string};
+      expect(pending.turnTaskId).toBeDefined();
+      expect(pending.turnTaskId).not.toBe(firstTurn);
+      return {agent, firstTurn, historyId, model};
+    };
+
+    it("refuses an answer and a button press that name the earlier turn's ask", async () => {
+      const {agent, firstTurn, historyId, model} = await pauseTwice();
+
+      const answered = await agent
+        .post(`/gpt/histories/${historyId}/turn`)
+        .send({askResponse: {toolCallId: "call_plan", turnTaskId: firstTurn, ...TEAM_ANSWER}});
+      const pressed = await agent
+        .post(`/gpt/histories/${historyId}/turn`)
+        .send({buttonId: "option:team", toolCallId: "call_plan", turnTaskId: firstTurn});
+
+      expect(answered.status).toBe(409);
+      expect(pressed.status).toBe(409);
+      expect((await pendingAskOfHistory(historyId))?.toolCallId).toBe("call_plan");
+      expect(model.doStream).toHaveBeenCalledTimes(2);
+    });
+
+    it("binds a press that names no turn to the ask the history shows", async () => {
+      const {agent, firstTurn, historyId, model} = await pauseTwice();
+      // The history still shows the earlier turn's ask, as a read before the next turn asked did.
+      await GptHistory.collection.updateOne(
+        {_id: new mongoose.Types.ObjectId(historyId)},
+        {$set: {"pendingAsk.turnTaskId": firstTurn}}
+      );
+
+      const pressed = await agent
+        .post(`/gpt/histories/${historyId}/turn`)
+        .send({buttonId: "option:team", toolCallId: "call_plan"});
+
+      expect(pressed.status).toBe(409);
+      expect(model.doStream).toHaveBeenCalledTimes(2);
+    });
+
+    it("answers the ask pending now when the press names no turn", async () => {
+      const {agent, historyId, model} = await pauseTwice();
+
+      const pressed = await agent
+        .post(`/gpt/histories/${historyId}/turn`)
+        .send({buttonId: "option:team", toolCallId: "call_plan"});
+
+      expect(pressed.status).toBe(200);
+      expect(pressed.body.data).toMatchObject({historyId, text: "Done."});
+      expect(model.doStream).toHaveBeenCalledTimes(3);
+    });
   });
 
   describe("an answer whose turn fails", () => {

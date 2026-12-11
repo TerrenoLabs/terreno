@@ -112,11 +112,14 @@ export const writePendingAsk = async ({
   ask,
   historyId,
   session,
+  turnTaskId,
 }: {
   ask: HarnessAsk;
   historyId: mongoose.Types.ObjectId;
   /** The transaction of the turn's outcome commit, when written from a finalizer. */
   session?: mongoose.ClientSession;
+  /** The turn that made the pending call; an answer names it (D55). Absent for a migrated call. */
+  turnTaskId?: mongoose.Types.ObjectId | string;
 }): Promise<void> => {
   const {input, kind, origin, simple, toolCallId, toolName} = ask;
   await GptHistory.updateOne(
@@ -131,6 +134,7 @@ export const writePendingAsk = async ({
           responseMessages: [],
           simple,
           toolCallId,
+          ...(turnTaskId ? {turnTaskId: String(turnTaskId)} : {}),
           ...(origin ? {approvalId: toolCallId, origin, toolName} : {}),
         },
       },

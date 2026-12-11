@@ -94,6 +94,43 @@ describe("turnRequestSchema", () => {
   });
 });
 
+describe("turnRequestSchema turnTaskId", () => {
+  it("accepts the asking turn on an answer and on a button press", () => {
+    expect(
+      requestIssues({
+        askResponse: {action: "decline", toolCallId: "call_1", turnTaskId: "turn-1"},
+      })
+    ).toEqual([]);
+    expect(requestIssues({buttonId: "yes", toolCallId: "call_1", turnTaskId: "turn-1"})).toEqual(
+      []
+    );
+  });
+
+  it("rejects an empty turn, and a turn sent beside a prompt or inside a full answer's body", () => {
+    expect(
+      requestIssues({buttonId: "yes", toolCallId: "call_1", turnTaskId: ""}).map(({path}) => path)
+    ).toEqual(["turnTaskId"]);
+    expect(
+      requestIssues({
+        askResponse: {action: "decline", toolCallId: "call_1", turnTaskId: ""},
+      }).map(({path}) => path)
+    ).toEqual(["askResponse.turnTaskId"]);
+    expect(requestIssues({prompt: "Hi", turnTaskId: "turn-1"})).toEqual([
+      {
+        code: "custom",
+        message: "Send turnTaskId with toolCallId and buttonId; an askResponse carries its own.",
+        path: "turnTaskId",
+      },
+    ]);
+    expect(
+      requestIssues({
+        askResponse: {action: "decline", toolCallId: "call_1"},
+        turnTaskId: "turn-1",
+      }).map(({path}) => path)
+    ).toEqual(["turnTaskId"]);
+  });
+});
+
 describe("turnResultSchema", () => {
   it("accepts a finished turn and a turn that paused on an ask", () => {
     expect(turnResultSchema.safeParse({historyId: "h1", text: "Done."}).success).toBe(true);
@@ -132,6 +169,11 @@ describe("pendingAskListItemSchema", () => {
 
   it("accepts a pending ask with its card", () => {
     expect(pendingAskListItemSchema.safeParse(item).success).toBe(true);
+  });
+
+  it("accepts the turn that asked, and rejects an empty one", () => {
+    expect(pendingAskListItemSchema.safeParse({...item, turnTaskId: "turn-1"}).success).toBe(true);
+    expect(pendingAskListItemSchema.safeParse({...item, turnTaskId: ""}).success).toBe(false);
   });
 
   it("requires created to be an ISO 8601 UTC timestamp", () => {

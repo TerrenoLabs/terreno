@@ -83,6 +83,11 @@ const pendingAskSchema = new mongoose.Schema(
       type: String,
     },
     toolName: {description: "Host tool an approval ask asks to run", type: String},
+    turnTaskId: {
+      description:
+        "Durable turn that asked; an answer naming it cannot reach a later ask that reuses the call id",
+      type: String,
+    },
   },
   // `minimize` would drop empty objects the AI SDK requires on replay, such as a tool call's `input: {}`.
   {_id: false, minimize: false, strict: "throw"}

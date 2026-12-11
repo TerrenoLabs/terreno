@@ -10,6 +10,7 @@ import {
   z,
 } from "@terreno/api";
 import {
+  type AskResponseWithToolCallId,
   type PendingAskListItem,
   pendingAskListSchema,
   resolveButtonAnswer,
@@ -355,6 +356,7 @@ const listPendingAsks = async (req: express.Request): Promise<PendingAskListItem
       "pendingAsk.kind": 1,
       "pendingAsk.simple": 1,
       "pendingAsk.toolCallId": 1,
+      "pendingAsk.turnTaskId": 1,
       title: 1,
     })
     .sort({"pendingAsk.created": -1})
@@ -369,6 +371,7 @@ const listPendingAsks = async (req: express.Request): Promise<PendingAskListItem
             simple: pendingAsk.simple,
             ...(title ? {title} : {}),
             toolCallId: pendingAsk.toolCallId,
+            ...(pendingAsk.turnTaskId ? {turnTaskId: pendingAsk.turnTaskId} : {}),
           },
         ]
       : []
@@ -377,6 +380,49 @@ const listPendingAsks = async (req: express.Request): Promise<PendingAskListItem
 
 /** How long a durable headless turn is waited on by default (10 minutes). */
 const DEFAULT_HEADLESS_TURN_TIMEOUT_MS = 600_000;
+
+/**
+ * The pending ask a button press answers, refused (409) when the press names another turn's ask
+ * than the one this history shows: a provider can reuse a call id in a later turn (D55).
+ */
+const pressedAskOf = ({
+  history,
+  toolCallId,
+  turnTaskId,
+}: {
+  history: GptHistoryDocument;
+  toolCallId: string;
+  turnTaskId?: string;
+}): NonNullable<GptHistoryDocument["pendingAsk"]> => {
+  const {pendingAsk} = history;
+  const isOtherTurn =
+    turnTaskId !== undefined &&
+    pendingAsk?.turnTaskId !== undefined &&
+    pendingAsk.turnTaskId !== turnTaskId;
+  if (!pendingAsk || pendingAsk.toolCallId !== toolCallId || isOtherTurn) {
+    throw staleAskError(toolCallId);
+  }
+  return pendingAsk;
+};
+
+/**
+ * The answer bound to the turn that asked, as `/gpt/prompt` binds one (D55): the turn the request
+ * names, or else the turn of the ask this history waits on when that ask has the answered call id.
+ * The conversation then takes the answer only while that turn's call is the one pending.
+ */
+const answerOfTurn = ({
+  answer,
+  history,
+}: {
+  answer: AskResponseWithToolCallId;
+  history: GptHistoryDocument;
+}): AskResponseWithToolCallId => {
+  const {pendingAsk} = history;
+  if (answer.turnTaskId || !pendingAsk?.turnTaskId || pendingAsk.toolCallId !== answer.toolCallId) {
+    return answer;
+  }
+  return {...answer, turnTaskId: pendingAsk.turnTaskId};
+};
 
 /** The headless turn on the durable engine: the same turn `/gpt/prompt` runs, buffered. */
 const runHarnessHeadlessTurn = async ({
@@ -390,14 +436,11 @@ const runHarnessHeadlessTurn = async ({
   history: GptHistoryDocument;
   req: express.Request;
 }): Promise<TurnResult> => {
-  const {askResponse, buttonId, prompt, surface, toolCallId} = body;
+  const {askResponse, buttonId, prompt, surface, toolCallId, turnTaskId} = body;
   const historyId = history._id.toString();
-  let answer = askResponse;
+  let answer = askResponse ? answerOfTurn({answer: askResponse, history}) : undefined;
   if (buttonId !== undefined && toolCallId !== undefined) {
-    const {pendingAsk} = history;
-    if (pendingAsk?.toolCallId !== toolCallId) {
-      throw staleAskError(toolCallId);
-    }
+    const pendingAsk = pressedAskOf({history, toolCallId, turnTaskId});
     const {errors, response} = resolveButtonAnswer({buttonId, card: pendingAsk.simple});
     if (!response) {
       throw new APIError({
@@ -408,7 +451,10 @@ const runHarnessHeadlessTurn = async ({
         title: "Unknown buttonId",
       });
     }
-    answer = {...response, toolCallId};
+    answer = answerOfTurn({
+      answer: {...response, toolCallId, ...(turnTaskId ? {turnTaskId} : {})},
+      history,
+    });
   }
   const turnBody = answer
     ? {askResponse: answer, historyId, surface}
@@ -512,10 +558,7 @@ const runHeadlessTurn = async ({
       req,
     });
   }
-  const {pendingAsk} = history;
-  if (pendingAsk?.toolCallId !== toolCallId) {
-    throw staleAskError(toolCallId);
-  }
+  const pendingAsk = pressedAskOf({history, toolCallId, turnTaskId: body.turnTaskId});
   const {errors, response} = resolveButtonAnswer({buttonId, card: pendingAsk.simple});
   if (!response) {
     throw new APIError({

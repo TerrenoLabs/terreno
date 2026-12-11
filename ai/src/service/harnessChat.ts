@@ -988,7 +988,13 @@ export const createChatTurnFinalizer =
         );
       }
       if (ask) {
-        await writePendingAsk({ask, historyId, session});
+        // The turn that finished waiting on the call is the one that made it.
+        await writePendingAsk({
+          ask,
+          historyId,
+          session,
+          turnTaskId: pendingToolCall?.turnTaskId ?? turnId,
+        });
       }
     });
     const chat: ChatTurnFinalized = {
@@ -1957,7 +1963,12 @@ export const createAnswerRestoreWriter =
     }
     const ask = askOfPendingCall({options, pending});
     if (ask) {
-      await writePendingAsk({ask, historyId: history._id, session});
+      await writePendingAsk({
+        ask,
+        historyId: history._id,
+        session,
+        turnTaskId: pending.turnTaskId,
+      });
     }
   };
 

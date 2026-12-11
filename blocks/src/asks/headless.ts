@@ -18,17 +18,36 @@ export const askSurfaceSchema = z
 
 const toolCallIdSchema = z.string().min(1).describe("The pending ask's toolCallId.");
 
-/** An answer to a pending ask: the answer envelope plus the ask's `toolCallId`. */
+const turnTaskIdSchema = z
+  .string()
+  .min(1)
+  .describe(
+    "The turn that asked, as the pending ask names it. A provider can reuse a call id in a later turn; an answer that names an earlier turn's ask is stale (409). Omitted, the answer is for the ask pending now."
+  );
+
+/**
+ * An answer to a pending ask: the answer envelope plus the ask's `toolCallId` and, optionally,
+ * the `turnTaskId` of the turn that asked.
+ */
 export const askResponseWithToolCallIdSchema = z.discriminatedUnion("action", [
-  askAcceptResponseSchema.extend({toolCallId: toolCallIdSchema}),
-  askDeclineResponseSchema.extend({toolCallId: toolCallIdSchema}),
-  askCancelResponseSchema.extend({toolCallId: toolCallIdSchema}),
+  askAcceptResponseSchema.extend({
+    toolCallId: toolCallIdSchema,
+    turnTaskId: turnTaskIdSchema.optional(),
+  }),
+  askDeclineResponseSchema.extend({
+    toolCallId: toolCallIdSchema,
+    turnTaskId: turnTaskIdSchema.optional(),
+  }),
+  askCancelResponseSchema.extend({
+    toolCallId: toolCallIdSchema,
+    turnTaskId: turnTaskIdSchema.optional(),
+  }),
 ]);
 
 export type AskResponseWithToolCallId = z.infer<typeof askResponseWithToolCallIdSchema>;
 
 type TurnRequestFields = Partial<
-  Record<"askResponse" | "buttonId" | "prompt" | "toolCallId", unknown>
+  Record<"askResponse" | "buttonId" | "prompt" | "toolCallId" | "turnTaskId", unknown>
 >;
 
 /** Puts every issue on a field, because clients show request errors next to the field they name. */
@@ -55,6 +74,13 @@ const checkTurnRequest = (body: TurnRequestFields, ctx: z.RefinementCtx): void =
   if (hasButton && body.buttonId === undefined) {
     ctx.addIssue({code: "custom", message: "Send buttonId with toolCallId.", path: ["buttonId"]});
   }
+  if (!hasButton && body.turnTaskId !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Send turnTaskId with toolCallId and buttonId; an askResponse carries its own.",
+      path: ["turnTaskId"],
+    });
+  }
 };
 
 /** The body of `POST /gpt/histories/:id/turn`. */
@@ -75,6 +101,11 @@ export const turnRequestSchema = z
       .describe("A new message from the user. It cancels the pending ask, if there is one."),
     surface: askSurfaceSchema.optional(),
     toolCallId: toolCallIdSchema.optional(),
+    turnTaskId: turnTaskIdSchema
+      .optional()
+      .describe(
+        "The turn that asked the ask whose button was pressed, as the pending ask names it. Send it with toolCallId and buttonId; an answer naming an earlier turn's ask is stale (409). Omitted, the press is for the ask pending now."
+      ),
   })
   .strict()
   .superRefine(checkTurnRequest)
@@ -121,6 +152,13 @@ export const pendingAskListItemSchema = z
     simple: simpleCardSchema,
     title: z.string().optional().describe("The conversation's title, once it has one."),
     toolCallId: z.string().min(1),
+    turnTaskId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "The turn that asked, on the durable engine. Send it back with the answer, so the answer cannot reach a later ask that reuses toolCallId."
+      ),
   })
   .strict();
 

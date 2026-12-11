@@ -1372,7 +1372,9 @@ export interface HarnessTurnAbortContext {
 
 /**
  * Work every aborted agent turn does before its abort commits and frees the conversation, so a
- * queued turn that starts next sees it. It runs once per abort and must be idempotent.
+ * queued turn that starts next sees it. It must be idempotent and safe to run concurrently with
+ * itself: a forced abort (`forceAbort`) runs it while the abort it overtook may still be inside
+ * the same handler, and waits on it for at most 2 seconds.
  */
 export type HarnessTurnAbortHandler = (context: HarnessTurnAbortContext) => Promise<void>;
 

@@ -1598,8 +1598,10 @@ returns an object has it merged into the result's `finalized`. Register finalize
 `harness.addTurnAbortHandler(handler)` adds work every aborted agent turn does before the abort
 commits and frees the conversation (after the turn's unanswered tool calls are marked
 `aborted`), so a queued turn that starts next sees it. The handler receives
-`{conversationId, reason, turnTaskId}`, runs once per abort, and must be idempotent; a handler
-that throws is logged and the turn is still aborted. When the turn was in its `request` phase,
+`{conversationId, reason, turnTaskId}` and must be idempotent; a handler that throws is logged
+and the turn is still aborted. A forced abort (`forceAbort`, which recovery's and the HTTP
+stop's waits end in) runs the handlers again, for at most 2 seconds, while the abort it overtook
+may still be inside them, so a handler must also be safe to run twice at once. When the turn was in its `request` phase,
 the abort first waits for that request's `sealed` delta, so a handler reads every character the
 model streamed before the stop, even text still inside the `deltaFlushInterval` window. The wait
 ends when the runner's lease expires (plus one second) if the runner died and never seals.

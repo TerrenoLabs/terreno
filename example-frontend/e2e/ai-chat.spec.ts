@@ -14,6 +14,7 @@ import {
   type HeldGptStream,
   holdGptStream,
   type MockAsk,
+  mockedChatRead,
   mockFileUploads,
   mockGptAskStream,
   mockGptBlocks,
@@ -357,9 +358,11 @@ test.describe("AI Chat", () => {
       title: "Choosing a plan",
     });
 
+    const turnEndRead = mockedChatRead(page);
     await page.getByTestId("gpt-input").fill("Help me pick a plan");
     await page.getByTestId("gpt-submit").click();
     await expect(page.getByTestId("gpt-ask-call_plan")).toBeVisible();
+    await turnEndRead;
 
     await gpt.answerElsewhere({
       content: {selected: ["enterprise"]},
@@ -427,9 +430,11 @@ test.describe("AI Chat", () => {
       continuation: "You picked the Team plan.",
     });
 
+    const turnEndRead = mockedChatRead(page);
     await page.getByTestId("gpt-input").fill("Help me pick a plan");
     await page.getByTestId("gpt-submit").click();
     await expect(page.getByTestId("gpt-ask-call_plan")).toBeVisible();
+    await turnEndRead;
 
     await gpt.answerRacesNextPrompt({
       content: {selected: ["enterprise"]},

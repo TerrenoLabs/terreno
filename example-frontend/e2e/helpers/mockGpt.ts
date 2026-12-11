@@ -385,6 +385,16 @@ export const mockUnsavedHistories = async (page: Page): Promise<void> => {
 };
 
 /**
+ * Resolves once the app reads a mocked chat's saved rows, which it does when each legacy turn
+ * ends. A test that changes what the mock serves (another tab answered) waits for this first, so
+ * the read that ends the turn sees the chat as that turn left it.
+ */
+export const mockedChatRead = (page: Page): Promise<unknown> =>
+  page.waitForResponse(
+    (response) => MOCK_HISTORY_URL.test(response.url()) && response.request().method() === "GET"
+  );
+
+/**
  * Serves `history` from `GET /gpt/histories/:id`, which the app reads when a turn's stream left
  * rows out, and from the REST list. The sidebar reads synced rows, so a mocked history never
  * appears there.

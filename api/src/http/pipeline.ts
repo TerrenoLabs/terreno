@@ -1,9 +1,16 @@
 import {randomUUID} from "node:crypto";
 import type jwt from "jsonwebtoken";
+import qs from "qs";
 import type {TerrenoUserModel} from "../auth";
 import {isUserDisabled} from "../authGuards";
 import type {BetterAuthInstance} from "../betterAuthSetup";
-import {APIError, isAPIError, UnauthorizedError} from "../errors";
+import {
+  APIError,
+  bodyParserErrorToAPIError,
+  isAPIError,
+  mongooseErrorToAPIError,
+  UnauthorizedError,
+} from "../errors";
 import {loadMongoose} from "../lazyMongoose";
 import {lazyRequire} from "../lazyRequire";
 import {logger} from "../logger";
@@ -24,7 +31,9 @@ export interface FetchPipelineOptions {
   /** The app a handler reads `locals` and settings from (`ctx.app`). */
   app?: TerrenoAppHandle;
   /** The client address of a request, as the app's trust-proxy setting defines it. */
-  ip?: (request: Request) => string | undefined;
+  /** Most elements the query string may put in one array (qs `arrayLimit`). Defaults to 200. */
+  arrayLimit?: number;
+  ip?: (request: Request, peerIp?: string) => string | undefined;
   /** Better Auth instance. A session cookie or bearer on the request resolves to the app user. */
   betterAuth?: Pick<BetterAuthInstance, "api">;
   /** Legacy Passport/JWT auth. `false` stops the pipeline from verifying `TOKEN_SECRET` bearers. */
@@ -225,11 +234,20 @@ const jsonResponse = ({
   });
 };
 
+/** Client errors that arrive as library errors: Mongoose validation and cast, body parsing. */
+const toKnownAPIError = (error: unknown): unknown => {
+  if (isAPIError(error) || !(error instanceof Error)) {
+    return error;
+  }
+  return mongooseErrorToAPIError(error) ?? bodyParserErrorToAPIError(error) ?? error;
+};
+
 /** The error every transport answers with: the APIError body plus the `requestId`. */
 export const errorPayload = (
-  error: unknown,
+  rawError: unknown,
   requestId: string
 ): {body: Record<string, unknown>; status: number} => {
+  const error = toKnownAPIError(rawError);
   if (isAPIError(error)) {
     return {body: {...error.toJSON(), requestId}, status: error.status};
   }
@@ -247,7 +265,7 @@ const reportError = ({error, requestId}: {error: unknown; requestId: string}): v
 };
 
 const errorResponse = ({
-  error,
+  error: rawError,
   omitRequestId = false,
   requestId,
 }: {
@@ -256,6 +274,8 @@ const errorResponse = ({
   omitRequestId?: boolean;
   requestId: string;
 }): Response => {
+  // Normalized first, so a client's bad input is a 400 that never reaches Sentry.
+  const error = toKnownAPIError(rawError);
   reportError({error, requestId});
   const {body, status} = errorPayload(error, requestId);
   if (!omitRequestId) {
@@ -263,6 +283,11 @@ const errorResponse = ({
   }
   const {requestId: _omitted, ...bodyWithoutRequestId} = body;
   return jsonResponse({body: bodyWithoutRequestId, requestId, status});
+};
+
+/** The query exactly as Express's `qs` parser gives it: repeated keys are arrays, brackets nest. */
+const parseQuery = (request: Request, arrayLimit: number | undefined): RouteInput["query"] => {
+  return qs.parse(new URL(request.url).search.slice(1), {arrayLimit: arrayLimit ?? 200}) as never;
 };
 
 const readBody = async (request: Request): Promise<unknown> => {
@@ -374,7 +399,7 @@ export const executeRoute = async ({
           })
       : undefined,
     params,
-    query: raw ? raw.req.query : Object.fromEntries(new URL(request.url).searchParams),
+    query: raw ? raw.req.query : parseQuery(request, options.arrayLimit),
     raw,
     rawBody,
     request,
@@ -456,21 +481,30 @@ const withStackHeaders = ({ctx, response}: {ctx: StackContext; response: Respons
  * and `{data}` wrapping.
  */
 export const handleFetchRequest = async ({
-  options,
+  options: baseOptions,
+  peerIp,
   request,
   stack,
   table,
 }: {
   options: FetchPipelineOptions;
+  /** The connection's socket address, from the runtime. */
+  peerIp?: string;
   request: Request;
   stack: StackStage[];
   table: RouteTable;
 }): Promise<Response> => {
   const requestId = request.headers.get(REQUEST_ID_HEADER) ?? randomUUID();
+  // Handlers read `ctx.ip`: the forwarded address the trust setting allows, else the socket's.
+  const options: FetchPipelineOptions = {
+    ...baseOptions,
+    ip: (req) => baseOptions.ip?.(req, peerIp) ?? peerIp,
+  };
   return runWithRequestContext({requestId}, async () => {
     let userPromise: Promise<RegisteredUser | undefined> | undefined;
     const ctx: StackContext = {
       headers: new Headers(),
+      peerIp,
       request,
       requestId,
       resolveUser: () => {

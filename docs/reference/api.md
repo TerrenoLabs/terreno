@@ -214,6 +214,8 @@ new TerrenoApp({
 | `limits.apiMax` | 600 / 15 min | modelRouter and other HTTP |
 | `trustProxy` | `false` | Express `trust proxy`. Use `1` on Cloud Run. Unauthenticated key is `req.ip` |
 
+Under `app.fetch` / `toFetch` the key is the socket address Bun passes as `fetch`'s second argument, or the `X-Forwarded-For` entry the `trustProxy` setting allows (a subnet string or list trusts a hop only when it is in those subnets, walking in from the socket). With no address at all, anonymous callers are not limited and one warning is logged, rather than sharing one bucket.
+
 Skip: `GET /health`, `/healthz`, `/openapi.json`, `/swagger` (trailing slashes and letter case ignored). 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
 
 #### Per-route limits

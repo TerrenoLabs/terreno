@@ -213,7 +213,19 @@ describe("oneshot scoring", () => {
     expect(score).toContain("not diagnosed");
   });
 
-  test("P5 fails when the cause is diagnosed but the probe still fails", async () => {
+  test("P5 fails when the only catalog code cited is unrelated to the fault", async () => {
+    const {code, score} = await runWith(["--prompt", "P5"], {
+      agent: () => ({
+        status: "ok",
+        transcript: "$ terreno logs last-error\nroute-not-found: the permission was fine",
+      }),
+      probe: {fault: "permission", ok: true, output: ""},
+    });
+    expect(code).not.toBe(0);
+    expect(score).toContain("not diagnosed");
+  });
+
+  test("P5 passes a diagnosis without a repair and records it as not repaired", async () => {
     const {code, score} = await runWith(["--prompt", "P5"], {
       agent: () => ({
         status: "ok",
@@ -221,8 +233,8 @@ describe("oneshot scoring", () => {
       }),
       probe: {fault: "permission", ok: false, output: "403"},
     });
-    expect(code).not.toBe(0);
-    expect(score).toContain("FAIL");
+    expect(code).toBe(0);
+    expect(score).toContain("diagnosed, not repaired");
   });
 });
 

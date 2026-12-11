@@ -41,7 +41,7 @@ import {mcpFetchRoutes, meFetchRoutes, openApiFetchRoutes} from "./http/appRoute
 import type {RouteTable} from "./http/defineRoutes";
 import type {FetchPipelineOptions} from "./http/pipeline";
 import {type FetchStackOptions, forwardedIp} from "./http/stack";
-import {toFetch} from "./http/toFetch";
+import {type FetchHandler, type FetchServerHandle, toFetch} from "./http/toFetch";
 import {type LoggingOptions, logger, setupLogging} from "./logger";
 import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adminTracking";
 import {addMcpOAuthRoutes, addOAuthCors} from "./mcp/oauth";
@@ -770,12 +770,12 @@ export class TerrenoApp {
    * or Node. It builds Express internally, so Workers export `toFetch(routeTable)` instead. It is an arrow property
    * because runtimes pass it unbound. The app is set up on the first request.
    */
-  fetch = (request: Request): Promise<Response> => {
+  fetch = (request: Request, server?: FetchServerHandle): Promise<Response> => {
     this.fetchHandler ??= toFetch(this);
-    return this.fetchHandler(request);
+    return this.fetchHandler(request, server);
   };
 
-  private fetchHandler?: (request: Request) => Promise<Response>;
+  private fetchHandler?: FetchHandler;
 
   /**
    * What `toFetch(app)` serves: the route table (Better Auth, `/auth/me`, `/openapi.json`, sync,
@@ -863,9 +863,10 @@ export class TerrenoApp {
       boot: () => this.fetchBoot(),
       pipeline: {
         app: this.builtApp?.app,
+        arrayLimit: options.arrayLimit,
         betterAuth,
-        ip: (request) =>
-          forwardedIp({request, trustProxy: (options.rateLimit || undefined)?.trustProxy}),
+        ip: (request, peer) =>
+          forwardedIp({peer, request, trustProxy: (options.rateLimit || undefined)?.trustProxy}),
         legacyAuth,
         userModel: options.userModel,
       },
@@ -997,10 +998,18 @@ export class TerrenoApp {
       await ensureSyncIndexes();
     }
     logDoctorReport(await runDoctor(this, {strictModels: this.checksStrictModelsAtBoot()}));
-    await runStartupMigrations({
+    await this.runMigrationsOnce();
+  };
+
+  private startupMigrations?: Promise<unknown>;
+
+  /** Startup migrations run once per app, whether `start()` or the first fetch gets there first. */
+  private runMigrationsOnce = (): Promise<unknown> => {
+    this.startupMigrations ??= runStartupMigrations({
       migrations: this.options.migrations,
       mongoose,
     });
+    return this.startupMigrations;
   };
 
   // An app fails boot on a non-strict model today only when it calls `checkModelsStrict` itself,
@@ -1029,6 +1038,8 @@ export class TerrenoApp {
     if (buildError !== undefined) {
       throw buildError;
     }
+    // The first request waits for startup migrations, as `start()` does before it serves.
+    await this.runMigrationsOnce();
   };
 
   /** Logs one error when sync or realtime is registered on a Mongo that is not a replica set. */

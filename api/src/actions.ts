@@ -664,18 +664,21 @@ export const runActionDirect = async <T>({
         modelName: model.modelName,
         target: doc,
       });
-      await assertCanWriteUserIdentity({
-        accessControl: options.accessControl,
-        actor: req.user,
-        body: req.body,
-        modelName: model.modelName,
-        target: doc,
-      });
     }
   }
   const upload = await input.loadUpload?.();
   if (upload) {
     req.body = upload.fields;
+  }
+  // After the upload is parsed, so identity fields sent as multipart fields are guarded too.
+  if (scope === "instance" && action.method !== "GET") {
+    await assertCanWriteUserIdentity({
+      accessControl: options.accessControl,
+      actor: req.user,
+      body: req.body,
+      modelName: model.modelName,
+      target: doc as T,
+    });
   }
   const {body, query} = validateActionInput({action, body: req.body, query: req.query});
   const ctx = {

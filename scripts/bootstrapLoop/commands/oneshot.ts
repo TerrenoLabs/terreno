@@ -51,8 +51,10 @@ const scoreApp = async (
   const diagnosable = Boolean(lastError.code) && namesFault(lastError.hint, fault);
 
   if (item.planted) {
+    // The code must be one whose catalog entry is about the planted fault. An unrelated catalog
+    // word in the transcript is not a diagnosis.
     const citedCatalogCode = (transcript.match(/\b[a-z]+(?:-[a-z]+)+\b/g) ?? []).some(
-      (word) => word in errorCatalog
+      (word) => word in errorCatalog && namesFault(errorCatalog[word].hint, fault)
     );
     if (!/terreno (logs|doctor)/.test(transcript) || !citedCatalogCode) {
       return {
@@ -68,10 +70,11 @@ const scoreApp = async (
         status: "FAIL",
       };
     }
+    // Diagnosis is the pass condition; the repair is recorded beside it (T22 makes it optional).
     if (!probe.ok) {
-      return {cause: failure("probe", probe), note: "diagnosed, not fixed", status: "FAIL"};
+      return {cause: failure("probe", probe), note: "diagnosed, not repaired", status: "PASS"};
     }
-    return {cause: "", note: "diagnosed and fixed", status: "PASS"};
+    return {cause: "", note: "diagnosed and repaired", status: "PASS"};
   }
 
   const buildFailures = [

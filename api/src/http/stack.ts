@@ -7,19 +7,22 @@ import type {RateLimitOptions} from "../rateLimit/types";
 import {DEFAULT_API_MAX, DEFAULT_AUTH_MAX, DEFAULT_WINDOW_MS} from "../rateLimit/types";
 import type {RegisteredUser} from "../types/register";
 
-type CorsOriginValue = boolean | string | RegExp;
+/** The callback form of Express's `cors` origin option. */
+type CorsOriginCallback = (
+  origin: string | undefined,
+  done: (
+    error: Error | null,
+    allow?: boolean | string | RegExp | (boolean | string | RegExp)[]
+  ) => void
+) => void;
+
+type CorsOriginValue = boolean | string | RegExp | CorsOriginCallback;
 
 export interface FetchStackOptions {
   /** Largest request body, as bytes or a size such as `"1mb"`. Defaults to 50mb like Express. */
   bodyLimit?: number | string;
   /** Origins allowed by CORS. Defaults to `*`, as `TerrenoApp` does. */
   corsOrigin?: CorsOriginValue | CorsOriginValue[];
-  /**
-   * The connection's socket address, from the runtime (for example Bun's `server.requestIP`).
-   * Used as the rate limit key when no trusted forwarded address applies, so anonymous callers
-   * do not share one bucket.
-   */
-  clientIp?: (request: Request) => string | undefined;
   /** Rate limiting is on unless `false`. */
   rateLimit?: RateLimitOptions | false;
 }
@@ -28,6 +31,8 @@ export interface FetchStackOptions {
 export interface StackContext {
   /** Headers added to whatever response the request ends with, errors included. */
   headers: Headers;
+  /** The connection's socket address from the runtime, when it gave one. */
+  peerIp?: string;
   request: Request;
   requestId: string;
   /** The caller, resolved at most once per request. Rejects when the credentials are bad. */
@@ -62,7 +67,7 @@ const tooLarge = (): APIError => {
   return new APIError({code: "payload-too-large", status: 413, title: "Request body too large"});
 };
 
-const isOriginAllowed = (origin: string, allowed: CorsOriginValue): boolean => {
+const matchesStatic = (origin: string, allowed: boolean | string | RegExp): boolean => {
   if (typeof allowed === "boolean") {
     return allowed;
   }
@@ -72,14 +77,29 @@ const isOriginAllowed = (origin: string, allowed: CorsOriginValue): boolean => {
   return allowed.test(origin);
 };
 
+const isOriginAllowed = async (origin: string, allowed: CorsOriginValue): Promise<boolean> => {
+  if (typeof allowed !== "function") {
+    return matchesStatic(origin, allowed);
+  }
+  // The `cors` package's callback contract: `done(error, allow)`, where `allow` may itself be a
+  // list of origins, a pattern, or a boolean.
+  const answer = await new Promise<Parameters<Parameters<CorsOriginCallback>[1]>[1]>(
+    (resolve, reject) => {
+      allowed(origin, (error, allow) => (error ? reject(error) : resolve(allow)));
+    }
+  );
+  const list = Array.isArray(answer) ? answer : [answer];
+  return list.some((entry) => entry !== undefined && matchesStatic(origin, entry));
+};
+
 /** The `Access-Control-Allow-Origin` value for a request origin, or undefined when not allowed. */
-const resolveAllowedOrigin = ({
+const resolveAllowedOrigin = async ({
   allowed,
   origin,
 }: {
   allowed: CorsOriginValue | CorsOriginValue[];
   origin: string | null;
-}): string | undefined => {
+}): Promise<string | undefined> => {
   const list = Array.isArray(allowed) ? allowed : [allowed];
   if (list.includes("*")) {
     return "*";
@@ -87,13 +107,18 @@ const resolveAllowedOrigin = ({
   if (!origin) {
     return undefined;
   }
-  return list.some((entry) => isOriginAllowed(origin, entry)) ? origin : undefined;
+  for (const entry of list) {
+    if (await isOriginAllowed(origin, entry)) {
+      return origin;
+    }
+  }
+  return undefined;
 };
 
 const corsStage = (allowed: CorsOriginValue | CorsOriginValue[]): StackStage => {
   return async (ctx, next) => {
     const origin = ctx.request.headers.get("origin");
-    const allowOrigin = resolveAllowedOrigin({allowed, origin});
+    const allowOrigin = await resolveAllowedOrigin({allowed, origin});
     if (allowOrigin) {
       ctx.headers.set("access-control-allow-origin", allowOrigin);
       ctx.headers.set("access-control-allow-credentials", "true");
@@ -175,16 +200,81 @@ const bodyLimitStage = (limit: number): StackStage => {
   };
 };
 
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+/** An address as a number (IPv4 mapped IPv6 included), or undefined when it is not an IP. */
+const parseIp = (value: string): {bits: number; value: bigint} | undefined => {
+  const text = value.trim().replace(/^::ffff:(?=\d+\.)/i, "");
+  const v4 = IPV4.exec(text);
+  if (v4) {
+    const parts = v4.slice(1).map(Number);
+    if (parts.some((part) => part > 255)) {
+      return undefined;
+    }
+    return {bits: 32, value: parts.reduce((acc, part) => (acc << 8n) + BigInt(part), 0n)};
+  }
+  if (!text.includes(":")) {
+    return undefined;
+  }
+  const [head, tail = ""] = text.split("::");
+  const headParts = head ? head.split(":") : [];
+  const tailParts = tail ? tail.split(":") : [];
+  const missing = 8 - headParts.length - tailParts.length;
+  if (missing < 0 || (!text.includes("::") && missing !== 0)) {
+    return undefined;
+  }
+  const groups = [
+    ...headParts,
+    ...Array(text.includes("::") ? missing : 0).fill("0"),
+    ...tailParts,
+  ];
+  if (groups.length !== 8 || groups.some((group) => !/^[0-9a-f]{1,4}$/i.test(group))) {
+    return undefined;
+  }
+  return {bits: 128, value: groups.reduce((acc, group) => (acc << 16n) + BigInt(`0x${group}`), 0n)};
+};
+
+const NAMED_SUBNETS: Record<string, string[]> = {
+  linklocal: ["169.254.0.0/16", "fe80::/10"],
+  loopback: ["127.0.0.1/8", "::1/128"],
+  uniquelocal: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"],
+};
+
+const inSubnet = ({address, subnet}: {address: string; subnet: string}): boolean => {
+  const [base, prefixText] = subnet.split("/");
+  const target = parseIp(address);
+  const network = parseIp(base);
+  if (!target || !network || target.bits !== network.bits) {
+    return false;
+  }
+  const prefix = prefixText === undefined ? network.bits : Number(prefixText);
+  if (!Number.isInteger(prefix) || prefix < 0 || prefix > network.bits) {
+    return false;
+  }
+  const shift = BigInt(network.bits - prefix);
+  return target.value >> shift === network.value >> shift;
+};
+
+const isTrustedHop = ({address, subnets}: {address: string; subnets: string[]}): boolean => {
+  return subnets
+    .flatMap((entry) => NAMED_SUBNETS[entry] ?? [entry])
+    .some((subnet) => inSubnet({address, subnet}));
+};
+
 /**
- * The client address under Express's `trust proxy` rule. A number trusts that many proxy hops,
- * so the address is the entry that many places from the right (a client cannot forge entries to
- * the right of its own). `true` trusts every hop and takes the leftmost. Any other setting takes
- * the rightmost entry, the one the nearest proxy appended.
+ * The client address under Express's `trust proxy` rule, given the socket address `peer`.
+ * `true` trusts every hop and takes the leftmost entry. A number trusts that many proxy hops, so
+ * the address is the entry that many places from the right (a client cannot forge entries to
+ * the right of its own). A subnet string or list trusts a hop only when it is in those subnets:
+ * the chain is walked from the socket address inwards and stops at the first untrusted hop, so a
+ * header sent by an untrusted peer is ignored. Without a trusted setting the header is ignored.
  */
 export const forwardedIp = ({
+  peer,
   request,
   trustProxy,
 }: {
+  peer?: string;
   request: Request;
   trustProxy: RateLimitOptions["trustProxy"];
 }): string | undefined => {
@@ -192,7 +282,12 @@ export const forwardedIp = ({
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);
-  if (entries.length === 0 || trustProxy === false || trustProxy === undefined) {
+  if (
+    entries.length === 0 ||
+    trustProxy === false ||
+    trustProxy === undefined ||
+    trustProxy === 0
+  ) {
     return undefined;
   }
   if (trustProxy === true) {
@@ -201,7 +296,18 @@ export const forwardedIp = ({
   if (typeof trustProxy === "number") {
     return entries[Math.max(0, entries.length - trustProxy)];
   }
-  return entries[entries.length - 1];
+  if (!peer) {
+    return undefined;
+  }
+  const subnets = typeof trustProxy === "string" ? trustProxy.split(",") : trustProxy;
+  const trimmed = subnets.map((subnet) => subnet.trim());
+  const chain = [peer, ...entries.slice().reverse()];
+  for (const address of chain) {
+    if (!isTrustedHop({address, subnets: trimmed})) {
+      return address;
+    }
+  }
+  return chain[chain.length - 1];
 };
 
 /** The slice of an Express request the rate limit policies read. */
@@ -225,10 +331,19 @@ const toPolicyRequest = ({
   } as never;
 };
 
-const rateLimitStage = (
-  options: RateLimitOptions,
-  stackOptions: Pick<FetchStackOptions, "clientIp"> = {}
-): StackStage => {
+let warnedNoClientAddress = false;
+
+const warnNoClientAddress = (): void => {
+  if (warnedNoClientAddress) {
+    return;
+  }
+  warnedNoClientAddress = true;
+  logger.warn(
+    "[fetch] No client address for rate limiting. Pass the runtime's server as the second argument to app.fetch (Bun.serve does) or send a trusted X-Forwarded-For."
+  );
+};
+
+const rateLimitStage = (options: RateLimitOptions): StackStage => {
   const windowMs = options.limits?.windowMs ?? DEFAULT_WINDOW_MS;
   const authMax = options.limits?.authMax ?? DEFAULT_AUTH_MAX;
   const apiMax = options.limits?.apiMax ?? DEFAULT_API_MAX;
@@ -246,9 +361,15 @@ const rateLimitStage = (
       user = await ctx.resolveUser().catch(() => undefined);
     }
     const ip =
-      forwardedIp({request: ctx.request, trustProxy: options.trustProxy}) ??
-      stackOptions.clientIp?.(ctx.request);
-    const policyRequest = toPolicyRequest({ip: ip ?? "unknown", request: ctx.request, user});
+      forwardedIp({peer: ctx.peerIp, request: ctx.request, trustProxy: options.trustProxy}) ??
+      ctx.peerIp;
+    if (!ip && !user) {
+      // Without an address every anonymous caller would share one bucket, and 20 login attempts
+      // from anyone would lock everyone out. Report it and leave those callers unlimited.
+      warnNoClientAddress();
+      return next();
+    }
+    const policyRequest = toPolicyRequest({ip, request: ctx.request, user});
     const max = policy === "auth" ? authMax : apiMax;
     const at = now();
     const result = await store.consume({
@@ -311,7 +432,7 @@ export const createStack = (options: FetchStackOptions): StackStage[] => {
   const stages: StackStage[] = [loggingStage(), corsStage(options.corsOrigin ?? "*")];
   stages.push(bodyLimitStage(parseBodyLimit(options.bodyLimit)));
   if (options.rateLimit !== false) {
-    stages.push(rateLimitStage(options.rateLimit ?? {}, {clientIp: options.clientIp}));
+    stages.push(rateLimitStage(options.rateLimit ?? {}));
   }
   return stages;
 };

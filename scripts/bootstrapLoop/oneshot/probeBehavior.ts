@@ -159,7 +159,24 @@ export const checkDueBefore = async (request: Request): Promise<string | undefin
   if (!field) {
     return "dueBefore: no due date field accepted a value on a todo";
   }
-  await post("/todos", {[field]: late, title: "probe-late"}, "owner", request);
+  const lateMade = await post("/todos", {[field]: late, title: "probe-late"}, "owner", request);
+  if (!lateMade.ok) {
+    return `dueBefore: the later todo was not created (${lateMade.status})`;
+  }
+  // The unfiltered list proves both rows exist with their dates, so a filtered list that lacks
+  // the later one means the filter excluded it, not that it was never saved.
+  const baseline = await request("/todos", {}, "owner");
+  if (!baseline.ok) {
+    return `dueBefore: the unfiltered list answered ${baseline.status}`;
+  }
+  const stored = asList(await json(baseline));
+  const dateOf = (title: string): number | undefined => {
+    const value = stored.find((row) => row.title === title)?.[field as string];
+    return typeof value === "string" ? Date.parse(value) : undefined;
+  };
+  if (dateOf("probe-early") !== Date.parse(early) || dateOf("probe-late") !== Date.parse(late)) {
+    return "dueBefore: the unfiltered list does not hold both todos with their due dates";
+  }
   const res = await request("/todos?dueBefore=2050-01-01", {}, "owner");
   if (!res.ok) {
     return `dueBefore: ${res.status}`;

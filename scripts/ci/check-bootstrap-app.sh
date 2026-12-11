@@ -180,6 +180,13 @@ wait_for "the web app to answer" web_is_ok
 step "regenerate the SDK online and type-check the frontend"
 (cd "$app_dir/frontend" && bun run sdk && bun x tsc --noEmit)
 
+step "export the web app for production (includes the generated Note resource)"
+(cd "$app_dir/frontend" && bun x expo export --platform web --output-dir "$app_dir/web-export")
+if [ ! -f "$app_dir/web-export/index.html" ]; then
+  echo "expo export produced no index.html." >&2
+  exit 1
+fi
+
 step "sign in as test@example.com through Better Auth"
 sign_in_body="$(curl -fsS -X POST http://127.0.0.1:4000/api/auth/sign-in/email \
   -H 'content-type: application/json' \

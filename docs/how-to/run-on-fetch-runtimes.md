@@ -10,17 +10,41 @@
 
 ## 1. Export the handler
 
-```typescript
-import {defineRoutes, TerrenoApp, toFetch} from "@terreno/api";
+Bun or Node, the whole app (`server` is Bun's second argument; it gives rate limiting each
+caller's socket address, so pass the whole `fetch`, not a wrapper that drops it):
 
-// Bun.serve or Node: the whole app.
+```typescript
+import {TerrenoApp} from "@terreno/api";
+
 const app = new TerrenoApp({userModel: User}).register(todoRouter);
 Bun.serve({fetch: app.fetch, port: 4000});
-
-// Workers: a route table, with no Express in the bundle (the workerd test does this).
-const routes = defineRoutes("", {"GET /hello": {handler: () => ({hello: "world"})}});
-export default {fetch: toFetch(routes)};
 ```
+
+Workers, in a separate module with no `TerrenoApp` or `Bun` in it. Every route declares
+`permissions`; a route that is open to anyone also sets `allowAnonymous: true`. This is the shape
+`api/src/http/fixtures/workerApp.fixture.ts` has, which `workers.test.ts` bundles and runs on
+workerd:
+
+```typescript
+import {defineRoutes, Permissions, toFetch} from "@terreno/api";
+
+const routes = defineRoutes("", {
+  "GET /hello": {
+    allowAnonymous: true,
+    handler: () => ({hello: "world"}),
+    permissions: [Permissions.IsAny],
+  },
+});
+
+const handle = toFetch(routes, {rateLimit: false});
+export default {fetch: (request: Request): Promise<Response> => handle(request)};
+```
+
+The workerd test imports those names from the package's source modules rather than the package
+root, and no root-import bundle has been run on workerd. If your bundle pulls Express in through
+`@terreno/api`, import from the same modules the fixture does. Outside Bun, `toFetch` has no
+socket address: set `rateLimit: false` and rate limit at the platform, or send a trusted
+`X-Forwarded-For` with `trustProxy`.
 
 `toFetch(app)` returns the same handler as `app.fetch`. Do not export `app.fetch` on Workers:
 it builds the Express app, which does not run there.

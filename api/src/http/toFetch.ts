@@ -27,6 +27,13 @@ export const toRouteTable = (source: RouteSource): RouteTable => {
   return source.fetchRoutes;
 };
 
+/** What Bun passes `fetch` as its second argument; other runtimes pass nothing. */
+export interface FetchServerHandle {
+  requestIP?: (request: Request) => {address: string} | null;
+}
+
+export type FetchHandler = (request: Request, server?: FetchServerHandle) => Promise<Response>;
+
 /**
  * Serves route tables, modelRouter registrations, or a whole `TerrenoApp` as a standard
  * `(Request) => Response` handler: `Bun.serve({fetch: toFetch(todoRouter)})`. An app brings its
@@ -35,12 +42,19 @@ export const toRouteTable = (source: RouteSource): RouteTable => {
 export const toFetch = (
   source: FetchSource | FetchSource[],
   options: FetchPipelineOptions & FetchStackOptions = {}
-): ((request: Request) => Promise<Response>) => {
+): FetchHandler => {
   const sources = Array.isArray(source) ? source : [source];
   const routes: RouteTable["routes"] = [];
   let pipeline: FetchPipelineOptions = {};
   let stackOptions: FetchStackOptions = {};
   const bootChecks: (() => Promise<void>)[] = [];
+  // Every route runs behind one pipeline (auth, user model, settings), so a second app's settings
+  // would silently replace the first's and its routes would be authenticated by the wrong app.
+  if (sources.filter(isFetchApp).length > 1) {
+    throw new Error(
+      "toFetch serves one TerrenoApp at a time. Register the other app's plugins on one app, or serve each app on its own handler."
+    );
+  }
   for (const entry of sources) {
     if (!isFetchApp(entry)) {
       routes.push(...toRouteTable(entry).routes);
@@ -59,12 +73,13 @@ export const toFetch = (
   const stack = createStack(merged);
   // The doctor runs once, on the first request; an error report fails every request with the whole list.
   let booted: Promise<void> | undefined;
-  return async (request: Request): Promise<Response> => {
+  return async (request: Request, server?: FetchServerHandle): Promise<Response> => {
     if (bootChecks.length > 0) {
       booted ??= Promise.all(bootChecks.map((check) => check())).then(() => undefined);
       await booted;
     }
-    return handleFetchRequest({options: merged, request, stack, table});
+    const peerIp = server?.requestIP?.(request)?.address;
+    return handleFetchRequest({options: merged, peerIp, request, stack, table});
   };
 };
 

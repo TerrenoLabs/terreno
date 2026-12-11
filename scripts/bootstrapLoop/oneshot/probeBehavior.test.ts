@@ -100,7 +100,7 @@ describe("P3 projects", () => {
 });
 
 describe("P4 dueBefore", () => {
-  const server = (filters: boolean): Request => {
+  const server = (filters: boolean, rejectLate = false): Request => {
     const rows: {title: string; dueDate: string}[] = [];
     return async (path, init) => {
       if (init?.method === "POST") {
@@ -108,14 +108,22 @@ describe("P4 dueBefore", () => {
         if (!body.dueDate) {
           return no(400);
         }
+        if (rejectLate && body.title === "probe-late") {
+          return no(422);
+        }
         rows.push({dueDate: body.dueDate, title: body.title});
         return ok({}, 201);
       }
-      return ok(filters ? rows.filter((row) => row.dueDate < "2050") : rows);
+      return ok(
+        filters && path.includes("dueBefore") ? rows.filter((row) => row.dueDate < "2050") : rows
+      );
     };
   };
   test("passes when only the earlier todo comes back", async () => {
     expect(await checkDueBefore(server(true))).toBeUndefined();
+  });
+  test("fails when the later todo was never created", async () => {
+    expect(await checkDueBefore(server(true, true))).toContain("later todo was not created");
   });
   test("fails when the filter ignores the date", async () => {
     expect(await checkDueBefore(server(false))).toContain("after the cutoff");

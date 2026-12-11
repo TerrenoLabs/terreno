@@ -28,7 +28,6 @@ import {registerHarnessConversation} from "../harness/models/harnessConversation
 import {registerHarnessEvent, registerHarnessEventStream} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
-import {QUEUED_STOP_GRACE} from "../harness/ownership";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {Project} from "../models/project";
@@ -1175,10 +1174,8 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       {_id: conversationId, "queued.requestId": "req-sender-died"},
       {
         $set: {
-          "queued.$.submittedAt": DateTime.now()
-            .minus(QUEUED_STOP_GRACE)
-            .minus({seconds: 1})
-            .toJSDate(),
+          // Past the harness's 30-second grace.
+          "queued.$.submittedAt": DateTime.now().minus({minutes: 1}).toJSDate(),
         },
       }
     );

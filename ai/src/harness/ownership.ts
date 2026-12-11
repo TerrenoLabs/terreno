@@ -611,10 +611,10 @@ const QUEUE_SWEEP_BATCH_SIZE = 100;
  * How long a Send now's own request has to stop the turn it queued behind before recovery does.
  * Longer than that request's wait on the abort, so a live sender is never raced.
  */
-export const QUEUED_STOP_GRACE = Duration.fromObject({seconds: 30});
+const QUEUED_STOP_GRACE = Duration.fromObject({seconds: 30});
 
 /** The reason recovery records on a turn it stops for a Send now whose sender died. */
-export const QUEUED_STOP_REASON = "interrupted";
+const QUEUED_STOP_REASON = "interrupted";
 
 /**
  * Stop each turn a Send now queued behind but did not stop: the entry records its target in the

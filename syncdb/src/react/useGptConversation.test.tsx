@@ -3356,4 +3356,359 @@ describe("useGptConversation", () => {
       );
     });
   });
+
+  describe("a legacy reply finishes into the rows the server stores, for every end", () => {
+    const CALL = frame({toolCall: {args: {}, toolCallId: "c1", toolName: "stats"}});
+    const RESULT = frame({toolResult: {result: {count: 2}, toolCallId: "c1", toolName: "stats"}});
+    const rowsOf = (messages: GptConversationMessage[] | undefined): unknown[] =>
+      (messages ?? []).map((row) => [
+        row.type,
+        String(row.toolCallId ?? row.text ?? ""),
+        row.status,
+      ]);
+
+    /** Sends "count" into a legacy stream of `frames`, then returns the finished rows. */
+    const finishedRows = async (frames: string[]): Promise<unknown[]> => {
+      responses.push(fixedStream(frames));
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.send({prompt: "count"});
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      return rowsOf(result.current.view?.messages);
+    };
+
+    it("complete: the tool rows as they ran, then the reply", async () => {
+      expect(
+        await finishedRows([CALL, RESULT, frame({text: "You have 2."}), frame({done: true})])
+      ).toEqual([
+        ["user", "count", undefined],
+        ["tool-call", "c1", undefined],
+        ["tool-result", "c1", undefined],
+        ["assistant", "You have 2.", "complete"],
+      ]);
+    });
+
+    it("complete: no reply row when the reply holds only a file a tool sent", async () => {
+      // The server stores only the model's text and generated images on the reply row.
+      expect(
+        await finishedRows([
+          CALL,
+          RESULT,
+          frame({file: {filename: "report.csv", mimeType: "text/csv", url: "https://f/r.csv"}}),
+          frame({done: true}),
+        ])
+      ).toEqual([
+        ["user", "count", undefined],
+        ["tool-call", "c1", undefined],
+        ["tool-result", "c1", undefined],
+      ]);
+    });
+
+    it("error after tools: the reply keeps its place as an error, before the tool rows", async () => {
+      expect(
+        await finishedRows([
+          frame({text: "Checking."}),
+          CALL,
+          RESULT,
+          frame({error: "The model is unavailable"}),
+          frame({done: true}),
+        ])
+      ).toEqual([
+        ["user", "count", undefined],
+        ["assistant", "Checking.", "error"],
+        ["tool-call", "c1", undefined],
+        ["tool-result", "c1", undefined],
+      ]);
+    });
+
+    it("error after tools with no text: only the tool rows", async () => {
+      expect(
+        await finishedRows([
+          CALL,
+          RESULT,
+          frame({error: "The model is unavailable"}),
+          frame({done: true}),
+        ])
+      ).toEqual([
+        ["user", "count", undefined],
+        ["tool-call", "c1", undefined],
+        ["tool-result", "c1", undefined],
+      ]);
+    });
+
+    it("a model error the turn finishes anyway: text after the error is a complete reply after the tools", async () => {
+      expect(
+        await finishedRows([
+          CALL,
+          RESULT,
+          frame({error: "The model stopped"}),
+          frame({text: "Partial."}),
+          frame({done: true}),
+        ])
+      ).toEqual([
+        ["user", "count", undefined],
+        ["tool-call", "c1", undefined],
+        ["tool-result", "c1", undefined],
+        ["assistant", "Partial.", "complete"],
+      ]);
+    });
+
+    it("interrupted after tools: a cancelled result for each unanswered call, then the reply", async () => {
+      responses.push(
+        fixedStream([
+          CALL,
+          RESULT,
+          frame({toolCall: {args: {}, toolCallId: "c2", toolName: "slow"}}),
+          frame({interrupted: true}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.send({prompt: "count"});
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(rowsOf(result.current.view?.messages)).toEqual([
+        ["user", "count", undefined],
+        ["tool-call", "c1", undefined],
+        ["tool-result", "c1", undefined],
+        ["tool-call", "c2", undefined],
+        ["tool-result", "c2", undefined],
+        ["assistant", "", "interrupted"],
+      ]);
+      expect(result.current.view?.messages[4]?.result).toEqual({
+        cancelled: true,
+        reason: "interrupted",
+      });
+    });
+
+    it("ask after tools: the tool rows, the reply, then the pending ask", async () => {
+      expect(
+        await finishedRows([
+          CALL,
+          RESULT,
+          frame({text: "Pick one."}),
+          frame({ask: {input: {prompt: "Which?"}, kind: "choice", toolCallId: "a1"}}),
+          frame({done: true, pendingAsk: {toolCallId: "a1"}}),
+        ])
+      ).toEqual([
+        ["user", "count", undefined],
+        ["tool-call", "c1", undefined],
+        ["tool-result", "c1", undefined],
+        ["assistant", "Pick one.", "complete"],
+        ["tool-call", "a1", undefined],
+      ]);
+    });
+
+    it("error before any output on a prompt: no reply row", async () => {
+      expect(
+        await finishedRows([frame({error: "The model is unavailable"}), frame({done: true})])
+      ).toEqual([["user", "count", undefined]]);
+    });
+
+    it("error before any output on an answer: the ask is pending again, with no result row", async () => {
+      responses.push(
+        fixedStream([
+          frame({askResolved: {action: "accept", toolCallId: "a1"}}),
+          frame({error: "The model is unavailable"}),
+          frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "a1"}}),
+        ])
+      );
+      const {result} = renderConversation();
+      await act(async () => {
+        result.current.reset("h1", {
+          messages: [
+            {text: "count", type: "user"},
+            {
+              args: {},
+              ask: {kind: "confirm", status: "pending"},
+              toolCallId: "a1",
+              toolName: "ask_confirm",
+              type: "tool-call",
+            },
+          ],
+          pendingAsk: {toolCallId: "a1"},
+        });
+      });
+      await act(async () => {
+        await result.current.answerAsk({action: "accept", toolCallId: "a1"});
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(rowsOf(result.current.view?.messages)).toEqual([
+        ["user", "count", undefined],
+        ["tool-call", "a1", undefined],
+      ]);
+      expect(result.current.view?.messages[1]?.ask).toEqual({kind: "confirm", status: "pending"});
+      expect(result.current.view?.pendingAsk?.toolCallId).toBe("a1");
+    });
+  });
+
+  describe("a provider that uses a tool call id again in a later turn", () => {
+    const EARLIER: GptConversationMessage[] = [
+      {text: "first", type: "user"},
+      {args: {}, toolCallId: "call_0", toolName: "stats", type: "tool-call"},
+      {result: {count: 1}, toolCallId: "call_0", toolName: "stats", type: "tool-result"},
+      {status: "complete", text: "One.", type: "assistant"},
+    ];
+    const shape = (rows: GptConversationMessage[]): string[] =>
+      rows.map((row) => `${row.type}:${String(row.toolCallId ?? row.text ?? "")}`);
+
+    it("keeps the new turn's call and result from legacy frames, live and finished", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      await act(async () => {
+        result.current.reset("h1", {messages: EARLIER});
+      });
+      await act(async () => {
+        void result.current.send({prompt: "again"});
+      });
+      await act(async () => {
+        stream.handle?.push(frame({toolCall: {args: {}, toolCallId: "call_0", toolName: "stats"}}));
+        stream.handle?.push(
+          frame({toolResult: {result: {count: 2}, toolCallId: "call_0", toolName: "stats"}})
+        );
+        // A replay of the same turn's frames still shows once.
+        stream.handle?.push(frame({toolCall: {args: {}, toolCallId: "call_0", toolName: "stats"}}));
+      });
+      await waitFor(() =>
+        expect(shape(result.current.view ? streamingRows(result.current.view) : [])).toEqual([
+          "tool-call:call_0",
+          "tool-result:call_0",
+        ])
+      );
+      await act(async () => {
+        stream.handle?.push(frame({text: "Two."}));
+        stream.handle?.push(frame({done: true}));
+        stream.handle?.close();
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(shape(result.current.view?.messages ?? [])).toEqual([
+        ...shape(EARLIER),
+        "user:again",
+        "tool-call:call_0",
+        "tool-result:call_0",
+        "assistant:Two.",
+      ]);
+    });
+
+    it("keeps the new turn's call and result from frames after a server view", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "again"});
+      });
+      await act(async () => {
+        stream.handle?.push(
+          frame(
+            {
+              view: {
+                historyId: "h1",
+                messages: [...EARLIER, {text: "again", type: "user"}],
+                queued: 0,
+                status: "busy",
+              },
+            },
+            1
+          )
+        );
+        stream.handle?.push(
+          frame({toolCall: {args: {}, toolCallId: "call_0", toolName: "stats"}}, 2)
+        );
+        stream.handle?.push(
+          frame({toolResult: {result: {count: 2}, toolCallId: "call_0", toolName: "stats"}}, 3)
+        );
+      });
+      await waitFor(() =>
+        expect(shape(result.current.view ? streamingRows(result.current.view) : [])).toEqual([
+          "tool-call:call_0",
+          "tool-result:call_0",
+        ])
+      );
+    });
+
+    it("keeps a call that reuses an id from before an answered ask, in the answer's turn", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      await act(async () => {
+        result.current.reset("h1", {
+          messages: [
+            {text: "first", type: "user"},
+            {args: {}, toolCallId: "call_0", toolName: "stats", type: "tool-call"},
+            {result: {count: 1}, toolCallId: "call_0", toolName: "stats", type: "tool-result"},
+            {
+              args: {},
+              ask: {kind: "confirm", status: "pending"},
+              toolCallId: "a1",
+              toolName: "ask_confirm",
+              type: "tool-call",
+            },
+          ],
+          pendingAsk: {toolCallId: "a1"},
+        });
+      });
+      await act(async () => {
+        void result.current.answerAsk({action: "accept", toolCallId: "a1"});
+      });
+      await act(async () => {
+        stream.handle?.push(frame({askResolved: {action: "accept", toolCallId: "a1"}}));
+        stream.handle?.push(frame({toolCall: {args: {}, toolCallId: "call_0", toolName: "stats"}}));
+      });
+      await waitFor(() =>
+        expect(shape(result.current.view ? streamingRows(result.current.view) : [])).toEqual([
+          "tool-call:call_0",
+        ])
+      );
+    });
+  });
+
+  describe("a send let go before the server confirmed it", () => {
+    const failedBody = (): FakeResponse => ({
+      response: new Response(
+        new ReadableStream<Uint8Array>({
+          pull: (controller) => controller.error(new TypeError("network error")),
+        }),
+        {headers: {"content-type": "text/event-stream"}, status: 200}
+      ),
+    });
+    const started = (): FakeResponse =>
+      fixedStream([
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s"}),
+        frame({done: true}),
+      ]);
+    const lostRequest = (): FakeResponse => ({
+      get response(): Response {
+        return Promise.reject(new TypeError("Network request failed")) as unknown as Response;
+      },
+    });
+
+    it("holds a later send to its chat until its first frame, past a body that fails after an OK", async () => {
+      responses.push(failedBody(), failedBody(), started(), started());
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "first"}).catch(() => {});
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      // The first body fails before any frame; the run backs off, then the user leaves the chat.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      await act(async () => {
+        result.current.reset("h2");
+      });
+      // Off screen, the send goes out again: the server answers OK, then the body fails too.
+      await waitFor(() => expect(calls).toHaveLength(2));
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        second = result.current.sendDetached({historyId: "h1", prompt: "second"});
+      });
+      await act(async () => {
+        await second;
+      });
+      expect(calls.map((call) => call.body?.prompt)).toEqual(["first", "first", "first", "second"]);
+    }, 10000);
+  });
 });

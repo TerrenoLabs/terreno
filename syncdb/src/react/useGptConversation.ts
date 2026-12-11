@@ -188,9 +188,10 @@ interface ActiveRun {
    */
   release: () => void;
   /**
-   * While its send waits to go out again (its last try was lost before any response), resolves
-   * once a try gets a response or the send settles; otherwise undefined. A send that follows to
-   * the same chat waits for it, so the server receives them in order.
+   * While its send waits to go out again (a try was lost, or its body failed before its first
+   * frame), resolves once the server's first frame confirms the send or the send fails for good;
+   * otherwise undefined. A send that follows to the same chat waits for it, so the server
+   * receives them in order.
    */
   resendGate: () => Promise<void> | undefined;
 }
@@ -238,6 +239,34 @@ const emptyStreaming = (): Streaming => ({text: "", toolCalls: []});
 /** The key that tells a tool row of one call apart from the rest of the transcript. */
 const toolRowKey = (row: GptConversationMessage): string =>
   `${row.type}:${String(row.toolCallId ?? "")}`;
+
+/**
+ * The transcript rows of the turn in flight: those after the latest user message, or after the
+ * result of the latest ask the user answered (an answer starts a turn with no user message).
+ * Providers may use a tool call id again in a later turn, so a tool row is the same row only
+ * when it has the same id in the same turn. Every place that dedupes tool rows by id looks only
+ * here and at the reply in flight: `closedRows` (which `finalizeStreaming` and `streamingRows`
+ * read) and `holdsToolRow` (`applyReplyFrame`). Lookups by id (`applyAskResolvedFrame`,
+ * `withAskMarker`, `restoreAsk`) take the latest call with that id. The run's `seenItems`
+ * (`isNewReplyItem`) belongs to one send, so one turn.
+ */
+const turnRows = (messages: GptConversationMessage[]): GptConversationMessage[] => {
+  const start = lastIndexWhere(messages, (message, index) => {
+    if (message.type === "user") {
+      return true;
+    }
+    if (message.type !== "tool-result") {
+      return false;
+    }
+    const call = messages
+      .slice(0, index)
+      .reverse()
+      .find((row) => row.type === "tool-call" && row.toolCallId === message.toolCallId);
+    const ask = call?.ask as {status?: string} | undefined;
+    return ask !== undefined && ask.status !== "pending";
+  });
+  return messages.slice(start + 1);
+};
 
 /** A server view's tool calls as transcript rows: each call, then its result once it has one. */
 const toolCallRows = (calls: GptConversationToolCall[]): GptConversationMessage[] =>
@@ -304,7 +333,11 @@ const closedRows = (view: GptConversationView): GptConversationMessage[] => {
   if (!streaming) {
     return [];
   }
-  const known = new Set(view.messages.filter((row) => row.toolCallId).map(toolRowKey));
+  const known = new Set(
+    turnRows(view.messages)
+      .filter((row) => row.toolCallId)
+      .map(toolRowKey)
+  );
   return [...toolCallRows(streaming.toolCalls), ...(streaming.rows ?? [])].filter(
     (row) => !row.toolCallId || !known.has(toolRowKey(row))
   );
@@ -325,68 +358,117 @@ export const streamingRows = (view: GptConversationView): GptConversationMessage
   return open ? [...closedRows(view), open] : closedRows(view);
 };
 
+/** How a reply ended, which decides the rows the legacy engine stores for it. */
+type ReplyEnd = "complete" | "error" | "interrupted";
+
+/** The result the legacy engine stores for a tool call a stopped turn left without one. */
+const INTERRUPTED_TOOL_RESULT = {cancelled: true, reason: "interrupted"};
+
+/** Whether the server stores this part on the reply row: only images the model generated are. */
+const isStoredPart = (part: Record<string, unknown>): boolean =>
+  part.type === "image" && part.filename === undefined;
+
 /**
- * Turns the reply in flight into the rows the server stores for it, so message indexes match the
- * stored `prompts` rows that ratings name. The legacy engine (`chatTurn`) saves a turn's tool
- * rows in the order they ran, then one assistant row whose text joins the text of every step, so
- * the text segments that show apart while the reply streams (`streamingRows`) are joined here,
- * after the tool rows, with all of their files and images.
+ * The rows the legacy engine (`chatTurn`) stores for a reply, in its order, so message indexes
+ * match the stored `prompts` rows that ratings name:
+ *
+ * | End | Stored rows |
+ * | --- | --- |
+ * | `complete` | the tool rows as they ran, then the reply when it has text or a generated image |
+ * | `error` | the reply (kept in its place) when it has text or a generated image, then the tool rows |
+ * | `interrupted` | the tool rows, a cancelled result for each call left without one, then the reply, even empty |
+ *
+ * An ask (`applyAskFrame`) follows the `complete` rows. An error before any output stores no
+ * reply row, and an answer's turn that fails that way puts its ask back (`restoreAsk`).
  */
-const finalizeStreaming = (view: GptConversationView, status: string): GptConversationView => {
+const storedReplyRows = ({
+  end,
+  reply,
+  toolRows,
+}: {
+  end: ReplyEnd;
+  reply: GptConversationMessage;
+  toolRows: GptConversationMessage[];
+}): GptConversationMessage[] => {
+  if (end === "interrupted") {
+    const answered = new Set(
+      toolRows.filter((row) => row.type === "tool-result").map((row) => row.toolCallId)
+    );
+    const cancelled = toolRows
+      .filter((row) => row.type === "tool-call" && !answered.has(row.toolCallId))
+      .map((call) => ({
+        result: INTERRUPTED_TOOL_RESULT,
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        type: "tool-result",
+      }));
+    return [...toolRows, ...cancelled, reply];
+  }
+  const parts = Array.isArray(reply.content)
+    ? (reply.content as Array<Record<string, unknown>>)
+    : [];
+  const hasReply = Boolean(reply.text) || parts.some(isStoredPart);
+  if (!hasReply) {
+    return toolRows;
+  }
+  return end === "error" ? [reply, ...toolRows] : [...toolRows, reply];
+};
+
+/**
+ * Finishes the reply in flight into the rows the server stores for it (`storedReplyRows`). The
+ * text segments that show apart while the reply streams (`streamingRows`) are joined into one
+ * reply row with all of their files and images, as the legacy engine joins every step's text.
+ */
+const finalizeStreaming = (view: GptConversationView, end: ReplyEnd): GptConversationView => {
   const {streaming, ...rest} = view;
   if (!streaming) {
     return {...rest, status: "idle"};
   }
-  const segments = [
-    ...closedRows(view).filter((row) => row.type === "assistant"),
-    ...(openSegmentRow(streaming, status) ? [openSegmentRow(streaming, status)] : []),
-  ] as GptConversationMessage[];
-  const toolRows = closedRows(view).filter((row) => row.type !== "assistant");
+  const closed = closedRows(view);
+  const open = openSegmentRow(streaming, end);
+  const segments = [...closed.filter((row) => row.type === "assistant"), ...(open ? [open] : [])];
+  const toolRows = closed.filter((row) => row.type !== "assistant");
   const text = segments.map((row) => String(row.text ?? "")).join("");
   const parts = segments.flatMap((row) =>
     Array.isArray(row.content) ? (row.content as Array<Record<string, unknown>>) : []
   );
   const content = parts.length > 0 ? {content: parts} : {};
   const seed = streaming.seed;
-  if (seed) {
-    // The saved row keeps its place and its other fields (stream id, rating, trace).
-    const keepsStopped = seed.row.status === "interrupted";
-    const reply: GptConversationMessage = {
-      ...seed.row,
-      ...content,
-      status: keepsStopped ? "interrupted" : status,
-      text: text || seed.row.text,
-    };
-    const messages = [
-      ...view.messages.slice(0, seed.index),
-      ...toolRows,
-      reply,
-      ...view.messages.slice(seed.index),
-    ];
-    return {...rest, messages, status: "idle"};
-  }
-  // A reply the user stopped keeps an empty row, so its "Stopped" caption shows.
-  const hasReply = segments.length > 0 || status === "interrupted";
+  // A resumed reply keeps its saved row's place and its other fields (stream id, rating, trace).
+  const reply: GptConversationMessage = seed
+    ? {
+        ...seed.row,
+        ...content,
+        status: seed.row.status === "interrupted" ? "interrupted" : end,
+        text: text || seed.row.text,
+      }
+    : {...content, status: end, text, type: "assistant"};
+  const rows = storedReplyRows({end, reply, toolRows});
+  const at = seed ? seed.index : view.messages.length;
   return {
     ...rest,
-    messages: [
-      ...view.messages,
-      ...toolRows,
-      ...(hasReply ? [{...content, status, text, type: "assistant"}] : []),
-    ],
+    messages: [...view.messages.slice(0, at), ...rows, ...view.messages.slice(at)],
     status: "idle",
   };
 };
 
-/** The index of the latest user message, or -1. */
-const lastUserIndex = (messages: GptConversationMessage[]): number => {
+/** The index of the last message that matches, or -1. */
+const lastIndexWhere = (
+  messages: GptConversationMessage[],
+  matches: (message: GptConversationMessage, index: number) => boolean
+): number => {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.type === "user") {
+    const message = messages[index];
+    if (message && matches(message, index)) {
       return index;
     }
   }
   return -1;
 };
+
+/** The index of the latest user message, or -1. */
+const lastUserIndex = (messages: GptConversationMessage[]): number =>
+  lastIndexWhere(messages, (message) => message.type === "user");
 
 /**
  * The reply's text is about to be replaced by the whole reply (a `replace` frame, or a legacy
@@ -546,7 +628,10 @@ const applyAskResolvedFrame = ({
   toolCallId: string;
   view: GptConversationView;
 }): GptConversationView => {
-  const index = view.messages.findIndex((message) => message.toolCallId === toolCallId);
+  const index = lastIndexWhere(
+    view.messages,
+    (message) => message.type === "tool-call" && message.toolCallId === toolCallId
+  );
   const row = view.messages[index];
   if (!row) {
     return view;
@@ -576,6 +661,37 @@ const applyAskResolvedFrame = ({
 };
 
 /**
+ * A `{done}` that names a pending ask the view shows answered: the answer's turn failed before
+ * any output, and the server put the ask back (`restorePendingAsk`), dropping the answer's result
+ * row and marking the call pending again. The view does the same.
+ */
+const restoreAsk = (view: GptConversationView, toolCallId: string): GptConversationView => {
+  const index = lastIndexWhere(
+    view.messages,
+    (message) => message.type === "tool-call" && message.toolCallId === toolCallId
+  );
+  const row = view.messages[index];
+  const priorAsk = row?.ask as Record<string, unknown> | undefined;
+  if (!row || !priorAsk || priorAsk.status === "pending") {
+    return view;
+  }
+  const {response: _dropped, ...ask} = priorAsk;
+  const resultIndex = view.messages.findIndex(
+    (message, i) => i > index && message.type === "tool-result" && message.toolCallId === toolCallId
+  );
+  return {
+    ...view,
+    messages: view.messages.flatMap((message, i) =>
+      i === resultIndex
+        ? []
+        : i === index
+          ? [{...message, ask: {...ask, status: "pending"}}]
+          : [message]
+    ),
+  };
+};
+
+/**
  * The server view names a pending ask by id only, and marks only `ask_<kind>` rows, so a host
  * tool that waits for approval has no ask on its row. The `{ask}` frame sent with the view
  * carries the full ask: its validated input and card go on the pending ask, and a row with no
@@ -585,7 +701,13 @@ const withAskMarker = (view: GptConversationView, ask: AskFrame): GptConversatio
   if (view.pendingAsk?.toolCallId !== ask.toolCallId) {
     return view;
   }
-  const row = view.messages.find((message) => message.toolCallId === ask.toolCallId);
+  const row =
+    view.messages[
+      lastIndexWhere(
+        view.messages,
+        (message) => message.type === "tool-call" && message.toolCallId === ask.toolCallId
+      )
+    ];
   if (!row) {
     return applyAskFrame(view, ask);
   }
@@ -667,9 +789,9 @@ const closeSegment = (streaming: Streaming): Streaming => {
   return {...streaming, parts: undefined, rows: [...(streaming.rows ?? []), row], text: ""};
 };
 
-/** Whether the reply in flight (or the transcript) already holds this tool row. */
+/** Whether the reply in flight (or the turn in the transcript) already holds this tool row. */
 const holdsToolRow = (view: GptConversationView, row: GptConversationMessage): boolean =>
-  [...view.messages, ...(view.streaming?.rows ?? [])].some(
+  [...turnRows(view.messages), ...(view.streaming?.rows ?? [])].some(
     (held) => held.toolCallId !== undefined && toolRowKey(held) === toolRowKey(row)
   );
 
@@ -755,7 +877,10 @@ const applyReplyFrame = (
     if (!pendingAsk) {
       return next;
     }
-    return {...next, pendingAsk: {...(view.pendingAsk ?? {}), ...pendingAsk}};
+    return {
+      ...restoreAsk(next, pendingAsk.toolCallId),
+      pendingAsk: {...(view.pendingAsk ?? {}), ...pendingAsk},
+    };
   }
   return view;
 };
@@ -812,8 +937,10 @@ const applyFrame = (
     return prev ? withAskMarker(prev, frame.ask as AskFrame) : prev;
   }
   if (typeof frame.error === "string") {
-    // An error frame ends the reply, but the frames after it still apply until `done`.
-    return prev ? finalizeStreaming(prev, "complete") : prev;
+    // An error frame ends the reply, but the frames after it still apply until `done`. A legacy
+    // turn that fails keeps what the client saw as an `error` reply; text after the error is a
+    // model error the turn finished anyway, which `{done}` saves as a complete reply after it.
+    return prev ? finalizeStreaming(prev, context.sawView ? "complete" : "error") : prev;
   }
   const base = prev ?? emptyView(context.historyId);
   if (!context.sawView) {
@@ -1045,19 +1172,17 @@ type SendRequest = (signal: AbortSignal, onIssued: () => void) => Promise<Respon
  * `{started}` frame names it (or a legacy `{resumed}` frame does). A try lost before any
  * response, a 5xx, or a body that fails before its first frame goes out again, up to
  * `MAX_RECONNECTS` tries; a refusal or an `{error}` frame is final. `first` is a response a try
- * already got. `onResponse` runs when a try gets an answer the server did not refuse.
+ * already got. `onRetry` runs before each try that sends it again.
  */
 const deliverSend = async ({
   first,
-  onIssued = noop,
-  onResponse = noop,
+  onRetry = noop,
   request,
   requestId,
   signal,
 }: {
   first?: Response;
-  onIssued?: () => void;
-  onResponse?: () => void;
+  onRetry?: () => void;
   request: SendRequest;
   requestId: string;
   signal: AbortSignal;
@@ -1070,12 +1195,13 @@ const deliverSend = async ({
       pending = undefined;
     } else {
       try {
-        response = await request(signal, onIssued);
+        response = await request(signal, noop);
       } catch (sendError) {
         // Cut before any response: send it again; the request id keeps it to one prompt.
         if (attempt + 1 >= MAX_RECONNECTS || sendError instanceof NoRetryError) {
           throw sendError;
         }
+        onRetry();
         await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
         continue;
       }
@@ -1084,12 +1210,12 @@ const deliverSend = async ({
       if (response.status >= 500 && attempt + 1 < MAX_RECONNECTS) {
         // A server error is a drop too: send it again under the same request id.
         void response.body?.cancel().catch(noop);
+        onRetry();
         await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
         continue;
       }
       throw new GptConversationError(await failureOf(response));
     }
-    onResponse();
     // The server owns the turn once its `{started}` frame names this send. Any other answer is
     // not this send's: send it again.
     let isStarted: boolean;
@@ -1106,6 +1232,7 @@ const deliverSend = async ({
         throw readError;
       }
       console.debug("Chat response failed before its first frame; retrying");
+      onRetry();
       await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
       continue;
     }
@@ -1115,6 +1242,7 @@ const deliverSend = async ({
     if (attempt + 1 >= MAX_RECONNECTS) {
       throw new GptConversationError({message: "The server did not start the message"});
     }
+    onRetry();
     await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
   }
 };
@@ -1169,6 +1297,18 @@ export const useGptConversation = (
       return previous;
     },
     []
+  );
+
+  /** Holds the next send to `historyId` until `held` settles too, after what it already waits on. */
+  const holdOnChat = useCallback(
+    (historyId: string | undefined, held: Promise<void>): void => {
+      if (!historyId) {
+        return;
+      }
+      const prior = chatIssuedRef.current.get(historyId);
+      queueOnChat(historyId, prior ? Promise.all([prior, held]).then(noop) : held);
+    },
+    [queueOnChat]
   );
 
   const currentUserId = useCallback(
@@ -1245,10 +1385,10 @@ export const useGptConversation = (
     }
     const gate = previous.resendGate();
     if (gate) {
-      queueOnChat(previous.chatId, gate);
+      holdOnChat(previous.chatId, gate);
     }
     previous.release();
-  }, [queueOnChat]);
+  }, [holdOnChat]);
 
   // Close the stream and stop reconnecting when the screen unmounts; a send not yet confirmed
   // is still delivered.
@@ -1540,16 +1680,44 @@ export const useGptConversation = (
       const delivery = new AbortController();
       const requestSignal = startedWithPost ? delivery.signal : controller.signal;
       let isReleased = false;
-      // Open unless the send waits to go out again after a try lost before any response.
-      let gate: Deferred | undefined;
-      const awaitResend = (): void => {
-        if (startedWithPost && !gate) {
-          gate = deferred();
-        }
+      const state: StreamState = {
+        expectedRequestId: startedWithPost ? submission?.requestId : undefined,
+        isOwnResponse: startedWithPost,
+        // A send is pending until a frame shows the server has it; a reconnect sends nothing.
+        phase: startedWithPost ? "sendPending" : "confirmed",
+        progressed: false,
+        responseHadText: false,
+        sawReply: false,
+        sawView: false,
+        seenItems: new Set(),
+        textLength: 0,
       };
+      /** Whether the server has not yet confirmed this run's send with a frame. */
+      const isUnconfirmed = (): boolean =>
+        startedWithPost &&
+        (state.phase === "sendPending" ||
+          (state.phase === "dropped" && state.droppedFrom === "sendPending"));
+      // Closed once the send must go out again (a try was lost, or its body failed before its
+      // first frame), so a later send to its chat waits until the server's first frame confirms
+      // this one or it fails for good. An OK response alone does not open it: its body can still
+      // fail before that frame, and then the send goes out again.
+      let gate: Deferred | undefined;
+      // Set once the send is confirmed or failed for good: from then on nothing holds the chat.
+      let isGateSettled = false;
       const openGate = (): void => {
+        isGateSettled = true;
         gate?.resolve();
         gate = undefined;
+      };
+      const awaitResend = (): void => {
+        if (!startedWithPost || isGateSettled || gate) {
+          return;
+        }
+        gate = deferred();
+        // Let go already: the chat's next send waits for this one from now on.
+        if (isReleased) {
+          holdOnChat(chatId, gate.promise);
+        }
       };
       activeRunRef.current = {
         chatId,
@@ -1580,18 +1748,6 @@ export const useGptConversation = (
         const stand = new Response("", {status: 200});
         placeholders.add(stand);
         return stand;
-      };
-      const state: StreamState = {
-        expectedRequestId: startedWithPost ? submission?.requestId : undefined,
-        isOwnResponse: startedWithPost,
-        // A send is pending until a frame shows the server has it; a reconnect sends nothing.
-        phase: startedWithPost ? "sendPending" : "confirmed",
-        progressed: false,
-        responseHadText: false,
-        sawReply: false,
-        sawView: false,
-        seenItems: new Set(),
-        textLength: 0,
       };
       setError(undefined);
       setIsStreaming(true);
@@ -1699,6 +1855,10 @@ export const useGptConversation = (
               if (state.phase !== "done") {
                 console.debug("Chat stream read failed; resuming", readError);
               }
+            }
+            if (!isUnconfirmed()) {
+              // A frame confirmed the send: a later send to its chat may go out.
+              openGate();
             }
             if (!isCurrent()) {
               return;
@@ -1819,9 +1979,6 @@ export const useGptConversation = (
                   shouldResend = isResend;
                   continue;
                 }
-                if (isResend) {
-                  openGate();
-                }
                 break;
               } catch (fetchError) {
                 if (!isCurrent()) {
@@ -1842,14 +1999,10 @@ export const useGptConversation = (
             failure = caught;
           }
         } finally {
-          const isUnconfirmed =
-            state.phase === "sendPending" ||
-            (state.phase === "dropped" && state.droppedFrom === "sendPending");
           isHandingOff =
             isReleased &&
-            startedWithPost &&
             submission !== undefined &&
-            isUnconfirmed &&
+            isUnconfirmed() &&
             !delivery.signal.aborted &&
             !(failure instanceof NoRetryError);
           if (!isHandingOff) {
@@ -1885,7 +2038,7 @@ export const useGptConversation = (
       try {
         await deliverSend({
           first: handOffFrom,
-          onResponse: openGate,
+          onRetry: awaitResend,
           request: start,
           requestId: submission.requestId,
           signal: delivery.signal,
@@ -1991,8 +2144,8 @@ export const useGptConversation = (
         {historyId: chatId, prompt, ...(attachments ? {attachments} : {})},
         submission
       );
-      // Posted only after the send before it to the same chat has gone out, so the server
-      // receives the prompts of a chat the user left in the order they were sent.
+      // Posted only after the server confirmed the send before it to the same chat (or that one
+      // failed for good), so it receives the prompts of a chat the user left in the order sent.
       let markIssued: () => void = noop;
       const issued = new Promise<void>((resolve) => {
         markIssued = resolve;
@@ -2011,13 +2164,11 @@ export const useGptConversation = (
       try {
         await previousOnChat;
         await deliverSend({
-          onIssued: markIssued,
           request,
           requestId: submission.requestId,
           signal: controller.signal,
         });
       } finally {
-        // A send that failed before it went out must not hold the chat's next send.
         markIssued();
         if (bound) {
           boundSendsRef.current.delete(bound);

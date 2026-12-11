@@ -722,6 +722,31 @@ describe("GPTChat", () => {
     assert.isOk(getByText("notes.txt"));
   });
 
+  it("shows an expired file as an expired download with no download action", () => {
+    const messages: GPTChatMessage[] = [
+      {
+        content: "",
+        contentParts: [
+          {
+            expired: true,
+            filename: "report.csv",
+            mimeType: "text/csv",
+            type: "file",
+            url: "data:text/csv;base64,YQ==",
+          },
+        ],
+        role: "assistant",
+      },
+    ];
+    const {getByLabelText, getByTestId, queryByLabelText} = renderChat({
+      currentMessages: messages,
+    });
+
+    assert.isOk(getByLabelText("File: report.csv, download expired"));
+    assert.isOk(getByTestId("gpt-message-file-expired-0-0"));
+    assert.isNull(queryByLabelText("File: report.csv"));
+  });
+
   it("downloads a file content part on press", async () => {
     const messages: GPTChatMessage[] = [
       {

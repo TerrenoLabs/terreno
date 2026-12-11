@@ -120,8 +120,20 @@ interface ChatTurnErrorEvent {
 }
 
 interface ChatTurnFileEvent {
-  /** `gcsKey` is set only inside the durable engine, like an image's; clients never receive it. */
-  file: {filename: string; gcsKey?: string; mimeType: string; url: string};
+  /**
+   * `gcsKey` is set only inside the durable engine, like an image's; clients never receive it. A
+   * file the durable engine kept in pieces carries `id`, the same on every replay, which a client
+   * keys the frame by instead of its `url`; once its pieces expired, the frame stays in place with
+   * `expired: true` and an empty `url`.
+   */
+  file: {
+    expired?: boolean;
+    filename: string;
+    gcsKey?: string;
+    id?: string;
+    mimeType: string;
+    url: string;
+  };
 }
 
 interface ChatTurnImageEvent {

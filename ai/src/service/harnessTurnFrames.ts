@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import {Duration} from "luxon";
 import mongoose from "mongoose";
 
@@ -164,18 +165,22 @@ export const framesOfEvent = ({
 
 /**
  * A file frame whose bytes were kept in pieces, with its `url` the `data:` URL the legacy engine
- * streams. Pieces that expired send an empty `url`: the frame stays, so every replay of the event
- * keeps the same frame indices. Other frames pass through unchanged.
+ * streams and an `id` derived from the pieces' name, the same on every replay, which a client keys
+ * the frame by. Pieces that expired send the frame in place marked `expired` with an empty `url`,
+ * so every replay keeps the same frame indices and the client shows the download as expired
+ * rather than twice. Other frames pass through unchanged.
  */
 const inlineKeptFile = async (frame: ChatTurnEvent): Promise<ChatTurnEvent> => {
   if (!("file" in frame) || !isKeptInPieces(frame.file.url)) {
     return frame;
   }
+  const id = `kept-${createHash("sha256").update(frame.file.url).digest("hex").slice(0, 24)}`;
   const bytes = await loadAttachmentPieces({type: "file", url: frame.file.url});
-  const url = bytes
-    ? `data:${frame.file.mimeType};base64,${Buffer.from(bytes).toString("base64")}`
-    : "";
-  return {file: {...frame.file, url}};
+  if (!bytes) {
+    return {file: {...frame.file, expired: true, id, url: ""}};
+  }
+  const url = `data:${frame.file.mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
+  return {file: {...frame.file, id, url}};
 };
 
 /**

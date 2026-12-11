@@ -1,6 +1,7 @@
 import {beforeEach, describe, expect, it} from "bun:test";
 import mongoose from "mongoose";
 
+import {registerHarnessAttachmentPiece} from "../harness/models/harnessAttachmentPiece";
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions} from "../types";
 import {framesOfEvent, signFrames} from "./harnessTurnFrames";
@@ -146,7 +147,62 @@ describe("tool files", () => {
       frames: toolFinished(recorded),
       ownerId: undefined,
     });
-    expect(file).toEqual({file: {filename: "report.csv", mimeType: "text/csv", url: CSV_DATA_URL}});
+    expect(file).toEqual({
+      file: {
+        filename: "report.csv",
+        id: expect.stringMatching(/^kept-[0-9a-f]{24}$/),
+        mimeType: "text/csv",
+        url: CSV_DATA_URL,
+      },
+    });
+  });
+
+  it("keeps the type a data URL file names when the tool names none, kept in pieces or uploaded", async () => {
+    const pdfUrl = `data:application/pdf;base64,${Buffer.from("%PDF-1.4").toString("base64")}`;
+    const kept = await storeToolFileData({
+      fileStorageService: undefined,
+      result: {fileData: pdfUrl, filename: "report.pdf"},
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const [file] = await signFrames({
+      fileStorageService: undefined,
+      frames: toolFinished(kept),
+      ownerId: undefined,
+    });
+    expect(file).toMatchObject({file: {mimeType: "application/pdf", url: pdfUrl}});
+
+    const storage = fakeStorage();
+    await storeToolFileData({
+      fileStorageService: storage.service,
+      result: {fileData: pdfUrl, filename: "report.pdf"},
+      userId: new mongoose.Types.ObjectId(),
+    });
+    expect(storage.uploads[0]?.mimeType).toBe("application/pdf");
+  });
+
+  it("sends a kept file whose pieces expired in place, marked expired, under the id its live frame had", async () => {
+    const recorded = await storeToolFileData({
+      fileStorageService: undefined,
+      result: {fileData: CSV_DATA_URL, filename: "report.csv", mimeType: "text/csv"},
+      userId: new mongoose.Types.ObjectId(),
+    });
+    const frames = toolFinished(recorded);
+    const [live] = await signFrames({fileStorageService: undefined, frames, ownerId: undefined});
+    await registerHarnessAttachmentPiece().deleteMany({});
+
+    const replayed = await signFrames({fileStorageService: undefined, frames, ownerId: undefined});
+
+    expect(replayed).toHaveLength(frames.length);
+    expect(replayed[0]).toEqual({
+      file: {
+        expired: true,
+        filename: "report.csv",
+        id: (live as {file: {id: string}}).file.id,
+        mimeType: "text/csv",
+        url: "",
+      },
+    });
+    expect(replayed[1]).toEqual(frames[1]);
   });
 
   it("sends the file before the result, with a signed URL and no storage key", async () => {

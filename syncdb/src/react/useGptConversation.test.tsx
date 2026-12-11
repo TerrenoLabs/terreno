@@ -3318,6 +3318,85 @@ describe("useGptConversation", () => {
     ]);
   }, 8000);
 
+  it("shows a kept file once by its id when a replay after its pieces expired marks it expired", async () => {
+    const first = openStream();
+    const second = openStream();
+    responses.push(first, second);
+    const {result} = renderConversation();
+    await act(async () => {
+      void result.current.send({prompt: "export"});
+    });
+    const kept = {filename: "report.csv", id: "kept-1", mimeType: "text/csv"};
+    await act(async () => {
+      first.handle?.push(
+        frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"})
+      );
+      first.handle?.push(frame({text: "Your export"}));
+      first.handle?.push(frame({file: {...kept, url: "data:text/csv;base64,YQ=="}}));
+      first.handle?.close();
+    });
+    await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+    await act(async () => {
+      second.handle?.push(frame({historyId: "h1", resumed: true, streamId: "s1"}));
+      second.handle?.push(frame({text: "Your export"}));
+      second.handle?.push(frame({file: {...kept, expired: true, url: ""}}));
+      second.handle?.push(frame({done: true, historyId: "h1"}));
+      second.handle?.close();
+    });
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    const files = (result.current.view?.messages ?? []).flatMap((row) =>
+      Array.isArray(row.content)
+        ? (row.content as Array<Record<string, unknown>>).filter((part) => part.type === "file")
+        : []
+    );
+    expect(files).toEqual([
+      {
+        filename: "report.csv",
+        id: "kept-1",
+        mimeType: "text/csv",
+        type: "file",
+        url: "data:text/csv;base64,YQ==",
+      },
+    ]);
+  }, 8000);
+
+  it("shows a kept file whose pieces expired before any live frame as an expired download", async () => {
+    responses.push(
+      fixedStream([
+        frame({text: "Your export"}),
+        frame({
+          file: {
+            expired: true,
+            filename: "report.csv",
+            id: "kept-1",
+            mimeType: "text/csv",
+            url: "",
+          },
+        }),
+        frame({done: true}),
+      ])
+    );
+    const {result} = renderConversation();
+    await act(async () => {
+      await result.current.send({prompt: "export"});
+    });
+    const files = (result.current.view?.messages ?? []).flatMap((row) =>
+      Array.isArray(row.content)
+        ? (row.content as Array<Record<string, unknown>>).filter((part) => part.type === "file")
+        : []
+    );
+    expect(files).toEqual([
+      {
+        expired: true,
+        filename: "report.csv",
+        id: "kept-1",
+        mimeType: "text/csv",
+        type: "file",
+        url: "",
+      },
+    ]);
+  });
+
   it("reset drops the view and points at another chat", async () => {
     responses.push(fixedStream([frame({text: "a"}), frame({done: true})]));
     const {result} = renderConversation();
@@ -3411,85 +3490,6 @@ describe("useGptConversation", () => {
     expect(prompts).toEqual(["summarize", "now"]);
   });
 
-  it("sends a Send now pressed while the prompt before it is still going out after it", async () => {
-    const first = openStream();
-    responses.push(first);
-    responses.push(fixedStream([frame({text: "Only the total"}), frame({done: true})]));
-    const {result} = renderConversation();
-    await act(async () => {
-      // Both sends start in one tick, before the first request has gone out.
-      void result.current.send({prompt: "summarize"});
-      void result.current.send({interrupt: true, prompt: "now"});
-    });
-    await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0].body).toMatchObject({prompt: "summarize"});
-    expect(calls[0].signalAborted).toBe(false);
-    // Send now posts only once the server confirmed the prompt before it.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    expect(calls).toHaveLength(1);
-    // The stopped turn's stream is read only until it shows the server has the send.
-    expect(first.handle?.isCancelled()).toBe(false);
-    first.handle?.push(
-      frame({requestId: calls[0].headers["x-request-id"], started: true, streamId: "s1"})
-    );
-    await waitFor(() => expect(first.handle?.isCancelled()).toBe(true));
-    await waitFor(() => expect(calls).toHaveLength(2));
-    expect(calls[1].body).toMatchObject({interrupt: true, prompt: "now"});
-    await waitFor(() => expect(result.current.isStreaming).toBe(false));
-    const texts = (result.current.view?.messages ?? []).map((row) => row.text);
-    expect(texts).toContain("Only the total");
-  });
-
-  it("still sends a prompt going out when the chat is reset, and keeps its reply off screen", async () => {
-    const first = openStream();
-    responses.push(first);
-    const {result} = renderConversation();
-    await act(async () => {
-      void result.current.send({prompt: "left chat"});
-      result.current.reset("h2");
-    });
-    await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0].signalAborted).toBe(false);
-    expect(calls[0].body).toMatchObject({historyId: "h1", prompt: "left chat"});
-    // The left chat's stream is read only until it shows the server has the send.
-    first.handle?.push(
-      frame({requestId: calls[0].headers["x-request-id"], started: true, streamId: "s1"})
-    );
-    first.handle?.push(frame({text: "Not shown"}));
-    await waitFor(() => expect(first.handle?.isCancelled()).toBe(true));
-    expect(calls).toHaveLength(1);
-    expect(result.current.view).toBeUndefined();
-    expect(result.current.isStreaming).toBe(false);
-  });
-
-  /** A response whose headers arrive, then whose body fails before its first frame. */
-  const failedBody = (): FakeResponse => ({
-    response: new Response(
-      new ReadableStream<Uint8Array>({
-        pull: (controller) => controller.error(new TypeError("network error")),
-      }),
-      {headers: {"content-type": "text/event-stream"}, status: 200}
-    ),
-  });
-
-  const PRE_ACK_FAILURES: Array<[string, () => FakeResponse]> = [
-    ["its body fails before any frame", failedBody],
-    ["it closes cleanly before any frame", () => fixedStream([])],
-    ["the server answers it with a 5xx", () => jsonResponse(503, {title: "Unavailable"})],
-  ];
-
-  const SEND_KINDS: Array<
-    [string, (conversation: ReturnType<typeof useGptConversation>) => Promise<void>]
-  > = [
-    ["a prompt", (conversation) => conversation.send({prompt: "second"})],
-    ["a Send now", (conversation) => conversation.send({interrupt: true, prompt: "second"})],
-    ["an answer", (conversation) => conversation.answerAsk({action: "accept", toolCallId: "t1"})],
-    [
-      "a detached send",
-      (conversation) => conversation.sendDetached({historyId: "h9", prompt: "elsewhere"}),
-    ],
   it("posts a bound send whose account check is slow before a detached send made to its chat after the user left it", async () => {
     // The lookup the first send's binding makes answers only when the test lets it.
     let releaseLookup: () => void = () => {};
@@ -3625,6 +3625,85 @@ describe("useGptConversation", () => {
     expect(prompts).toEqual(["second"]);
   });
 
+  it("sends a Send now pressed while the prompt before it is still going out after it", async () => {
+    const first = openStream();
+    responses.push(first);
+    responses.push(fixedStream([frame({text: "Only the total"}), frame({done: true})]));
+    const {result} = renderConversation();
+    await act(async () => {
+      // Both sends start in one tick, before the first request has gone out.
+      void result.current.send({prompt: "summarize"});
+      void result.current.send({interrupt: true, prompt: "now"});
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body).toMatchObject({prompt: "summarize"});
+    expect(calls[0].signalAborted).toBe(false);
+    // Send now posts only once the server confirmed the prompt before it.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(calls).toHaveLength(1);
+    // The stopped turn's stream is read only until it shows the server has the send.
+    expect(first.handle?.isCancelled()).toBe(false);
+    first.handle?.push(
+      frame({requestId: calls[0].headers["x-request-id"], started: true, streamId: "s1"})
+    );
+    await waitFor(() => expect(first.handle?.isCancelled()).toBe(true));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1].body).toMatchObject({interrupt: true, prompt: "now"});
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    const texts = (result.current.view?.messages ?? []).map((row) => row.text);
+    expect(texts).toContain("Only the total");
+  });
+
+  it("still sends a prompt going out when the chat is reset, and keeps its reply off screen", async () => {
+    const first = openStream();
+    responses.push(first);
+    const {result} = renderConversation();
+    await act(async () => {
+      void result.current.send({prompt: "left chat"});
+      result.current.reset("h2");
+    });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].signalAborted).toBe(false);
+    expect(calls[0].body).toMatchObject({historyId: "h1", prompt: "left chat"});
+    // The left chat's stream is read only until it shows the server has the send.
+    first.handle?.push(
+      frame({requestId: calls[0].headers["x-request-id"], started: true, streamId: "s1"})
+    );
+    first.handle?.push(frame({text: "Not shown"}));
+    await waitFor(() => expect(first.handle?.isCancelled()).toBe(true));
+    expect(calls).toHaveLength(1);
+    expect(result.current.view).toBeUndefined();
+    expect(result.current.isStreaming).toBe(false);
+  });
+
+  /** A response whose headers arrive, then whose body fails before its first frame. */
+  const failedBody = (): FakeResponse => ({
+    response: new Response(
+      new ReadableStream<Uint8Array>({
+        pull: (controller) => controller.error(new TypeError("network error")),
+      }),
+      {headers: {"content-type": "text/event-stream"}, status: 200}
+    ),
+  });
+
+  const PRE_ACK_FAILURES: Array<[string, () => FakeResponse]> = [
+    ["its body fails before any frame", failedBody],
+    ["it closes cleanly before any frame", () => fixedStream([])],
+    ["the server answers it with a 5xx", () => jsonResponse(503, {title: "Unavailable"})],
+  ];
+
+  const SEND_KINDS: Array<
+    [string, (conversation: ReturnType<typeof useGptConversation>) => Promise<void>]
+  > = [
+    ["a prompt", (conversation) => conversation.send({prompt: "second"})],
+    ["a Send now", (conversation) => conversation.send({interrupt: true, prompt: "second"})],
+    ["an answer", (conversation) => conversation.answerAsk({action: "accept", toolCallId: "t1"})],
+    [
+      "a detached send",
+      (conversation) => conversation.sendDetached({historyId: "h9", prompt: "elsewhere"}),
+    ],
   ];
 
   const PRE_ACK_CASES = SEND_KINDS.flatMap(([kind, sendWith]) =>

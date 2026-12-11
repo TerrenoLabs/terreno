@@ -107,7 +107,13 @@ const mapPromptToChat = ({
       if (c.type === "image") {
         return {mimeType: c.mimeType, type: "image", url: c.url ?? ""};
       }
-      return {filename: c.filename, mimeType: c.mimeType ?? "", type: "file", url: c.url ?? ""};
+      return {
+        ...("expired" in c && c.expired === true ? {expired: true} : {}),
+        filename: c.filename,
+        mimeType: c.mimeType ?? "",
+        type: "file",
+        url: c.url ?? "",
+      };
     }),
     ...(p.type === "assistant" && p.status === "interrupted" ? {isInterrupted: true} : {}),
     rating: p.rating,

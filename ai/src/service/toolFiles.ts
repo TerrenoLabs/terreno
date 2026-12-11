@@ -1,3 +1,4 @@
+import {parseAskDataUrl} from "@terreno/blocks";
 import type mongoose from "mongoose";
 
 import {keepAttachmentInPieces} from "../harness/attachmentPieces";
@@ -81,7 +82,11 @@ export const storeToolFileData = async ({
   }
   const {fileData, ...visible} = record;
   const filename = typeof visible.filename === "string" ? visible.filename : DEFAULT_FILENAME;
-  const mimeType = typeof visible.mimeType === "string" ? visible.mimeType : DEFAULT_MIME_TYPE;
+  // A tool that names no type keeps the one its `data:` URL carries, as the legacy engine streams it.
+  const mimeType =
+    typeof visible.mimeType === "string"
+      ? visible.mimeType
+      : (parseAskDataUrl(fileData)?.mediaType ?? DEFAULT_MIME_TYPE);
   const bytes = fileData.startsWith("data:") ? decodeDataUrl(fileData) : undefined;
   if (bytes && userId && fileStorageService && "upload" in fileStorageService) {
     const uploaded = await uploadToStorage({

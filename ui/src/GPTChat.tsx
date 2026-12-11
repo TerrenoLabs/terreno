@@ -69,6 +69,8 @@ export interface FileContentPart {
   url: string;
   filename?: string;
   mimeType: string;
+  /** The file can no longer be downloaded (its stored bytes expired); it shows as expired. */
+  expired?: boolean;
 }
 
 export type MessageContentPart = TextContentPart | ImageContentPart | FileContentPart;
@@ -528,7 +530,8 @@ const MessageContentParts = ({
           );
         }
         if (part.type === "file") {
-          const hasDownloadableUrl = part.url?.startsWith("data:") || part.url?.startsWith("http");
+          const hasDownloadableUrl =
+            !part.expired && (part.url?.startsWith("data:") || part.url?.startsWith("http"));
           const filename = part.filename ?? "File";
           const isPdf = part.mimeType === "application/pdf";
           const iconName = isPdf ? "file-pdf" : "file";
@@ -557,6 +560,9 @@ const MessageContentParts = ({
 
           return (
             <Box
+              accessibilityLabel={
+                part.expired ? `File: ${filename}, download expired` : `File: ${filename}`
+              }
               alignItems="center"
               border="default"
               direction="row"
@@ -568,6 +574,15 @@ const MessageContentParts = ({
             >
               <Icon iconName={iconName} size="sm" />
               <Text size="sm">{filename}</Text>
+              {part.expired ? (
+                <Text
+                  color="secondaryLight"
+                  size="sm"
+                  testID={`gpt-message-file-expired-${messageIndex}-${index}`}
+                >
+                  Download expired
+                </Text>
+              ) : null}
             </Box>
           );
         }

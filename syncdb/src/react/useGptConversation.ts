@@ -476,14 +476,18 @@ const toolCallRows = (calls: GptConversationToolCall[]): GptConversationMessage[
 /** The content part an `{image}` or `{file}` frame (or a view's media item) shows. */
 const mediaPart = (item: Record<string, unknown>): Record<string, unknown> | undefined => {
   const media = (item.image ?? item.file) as
-    | {filename?: string; mimeType?: string; url: string}
+    | {expired?: boolean; filename?: string; id?: string; mimeType?: string; url: string}
     | undefined;
   if (!media || typeof media !== "object") {
     return undefined;
   }
   const isImage = item.image !== undefined || media.mimeType?.startsWith("image/") === true;
   return {
+    // A kept file whose bytes expired shows as an expired download.
+    ...(media.expired === true ? {expired: true} : {}),
     filename: media.filename,
+    // A kept file's id, the same on every replay, so a replay never shows it twice.
+    ...(typeof media.id === "string" ? {id: media.id} : {}),
     mimeType: media.mimeType,
     type: isImage ? "image" : "file",
     url: media.url,
@@ -1132,13 +1136,13 @@ const adoptServerView = ({
 };
 
 /** Whether the reply in flight already shows a file or image at `url`. */
-const showsMedia = (streaming: Streaming, url: unknown): boolean =>
+const showsMedia = (streaming: Streaming, media: Record<string, unknown>): boolean =>
   [
     ...(streaming.parts ?? []),
     ...(streaming.rows ?? []).flatMap((row) =>
       Array.isArray(row.content) ? (row.content as Array<Record<string, unknown>>) : []
     ),
-  ].some((part) => part.url === url);
+  ].some((part) => (media.id === undefined ? part.url === media.url : part.id === media.id));
 
 /** Closes the open text segment into a row, so the next tool row follows it. */
 const closeSegment = (streaming: Streaming): Streaming => {
@@ -1190,7 +1194,7 @@ const applyReplyFrame = (
   }
   const part = mediaPart(frame);
   if (part) {
-    if (showsMedia(streaming, part.url)) {
+    if (showsMedia(streaming, part)) {
       return view;
     }
     return {
@@ -1490,7 +1494,7 @@ const isNewReplyItem = (
 ): boolean => {
   const call = frame.toolCall as {toolCallId?: string} | undefined;
   const outcome = frame.toolResult as {toolCallId?: string} | undefined;
-  const media = (frame.image ?? frame.file) as {url?: string} | undefined;
+  const media = (frame.image ?? frame.file) as {id?: string; url?: string} | undefined;
   const ask = frame.ask as {toolCallId?: string; turnTaskId?: string} | undefined;
   const resolved = frame.askResolved as {toolCallId?: string} | undefined;
   const key = call
@@ -1498,7 +1502,7 @@ const isNewReplyItem = (
     : outcome
       ? `result:${outcome.toolCallId}`
       : media
-        ? `media:${media.url}`
+        ? `media:${media.id ?? media.url}`
         : ask
           ? `ask:${ask.toolCallId}:${ask.turnTaskId ?? ""}`
           : resolved
@@ -1807,13 +1811,13 @@ export const useGptConversation = (
   // Settles once the send before has reached the view and its chat's queue, while a send still
   // checks its account; later sends wait on it, so sends keep the order they were made in.
   const sendGateRef = useRef<Promise<void> | undefined>(undefined);
+  // A new chat's id `send` minted that no send has gone out to yet, so the first send that does
+  // is the new chat's (it resumes by that id), even after a refused send minted it.
+  const unsentChatRef = useRef<string | undefined>(undefined);
   // False once the screen unmounted: a send still being delivered then reports nothing to it.
   const isMountedRef = useRef(true);
   // Read when a send starts, so a changed key or model applies to the next send.
   const extraRef = useRef({body: options.body, headers: options.headers});
-  // A new chat's id `send` minted that no send has gone out to yet, so the first send that does
-  // is the new chat's (it resumes by that id), even after a refused send minted it.
-  const unsentChatRef = useRef<string | undefined>(undefined);
   extraRef.current = {body: options.body, headers: options.headers};
   // The answer this client sent, so that ask's `{askResolved}` can show what the user chose.
   const submittedRef = useRef<SubmittedAnswer | undefined>(undefined);
@@ -2334,20 +2338,20 @@ export const useGptConversation = (
     async ({
       chatId,
       isNewChat = false,
+      slot,
       start,
       startedWithPost,
       submission,
     }: {
-      slot,
       /** The chat a send posts to, so it follows a detached send to that chat still going out. */
       chatId?: string;
       isNewChat?: boolean;
+      /** The place `send` took in the chat's queue when it was made; the run holds it. */
+      slot?: ChatSlot;
       start: TimedSendRequest;
       startedWithPost: boolean;
       /** The settings of the send this run carries; its resumes use them too. */
       submission?: Submission;
-      /** The place `send` took in the chat's queue when it was made; the run holds it. */
-      slot?: ChatSlot;
     }): Promise<void> => {
       releasePrevious();
       // Stops what the run reads and shows. Its send's requests go out under `delivery`, which
@@ -2819,13 +2823,13 @@ export const useGptConversation = (
       if (answer === undefined || answer[1] === undefined) {
         return "unchecked";
       }
+      const [owner, userId] = answer;
       adoptAccount(userId);
       return owner === userId && binding.accountEpoch === accountEpochRef.current
         ? "current"
         : "changed";
     },
     [adoptAccount, authProvider, sendTimeoutMs]
-      const [owner, userId] = answer;
   );
 
   /** Takes the next place in `historyId`'s queue for a send made now. */
@@ -2943,9 +2947,9 @@ export const useGptConversation = (
       }
       let running: Promise<void> | undefined;
       try {
+        onChat?.(chatId);
         if (binding || ahead) {
           await ahead;
-        onChat?.(chatId);
           // A send made under an account that has since changed shows nothing.
           const check = binding ? await checkBinding(binding) : "current";
           if (check !== "current" || submission.accountEpoch !== accountEpochRef.current) {
@@ -3002,20 +3006,20 @@ export const useGptConversation = (
         running = run({
           chatId,
           isNewChat,
+          slot,
           start: postPrompt(body, submission),
           startedWithPost: true,
           submission,
         });
-          slot,
       } finally {
-        passed.resolve();
-      }
-      await running;
-    },
         // A send that never goes out lets the chat's later sends go.
         if (!isSlotTaken) {
           slot.held.resolve();
         }
+        passed.resolve();
+      }
+      await running;
+    },
     [checkBinding, deliverDetached, freezeSubmission, postPrompt, reserveOnChat, run]
   );
 

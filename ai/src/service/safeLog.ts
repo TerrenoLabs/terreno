@@ -54,7 +54,7 @@ export type LogToken = string & {readonly [LOG_TOKEN]: true};
 const LOG_TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:@/+-]{0,127}$/;
 
 /** What `logToken` logs in place of a value that is not an id-shaped token. */
-export const NOT_A_LOG_TOKEN = "[not-a-token]" as LogToken;
+const NOT_A_LOG_TOKEN = "[not-a-token]" as LogToken;
 
 /**
  * `value` as a loggable token when it is an id-shaped string (or an ObjectId), else the fixed

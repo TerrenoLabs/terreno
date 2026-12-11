@@ -2,7 +2,7 @@ import {describe, expect, it, spyOn} from "bun:test";
 
 import {APIError, logger} from "@terreno/api";
 
-import {aiLog, fileLogRef, logFailureRef, logToken, NOT_A_LOG_TOKEN} from "./safeLog";
+import {aiLog, fileLogRef, logFailureRef, logToken} from "./safeLog";
 
 /** The `errorName` `logFailureRef` logs for `error`. */
 const safeErrorName = (error: unknown): unknown => {
@@ -69,7 +69,7 @@ describe("safeLog", () => {
   it("logs an id-shaped token as itself and any other text as a fixed placeholder", () => {
     expect(logToken("6b17988f1c78fe8e58d0b0d7")).toBe("6b17988f1c78fe8e58d0b0d7" as never);
     expect(logToken("call_01-abc.def")).toBe("call_01-abc.def" as never);
-    expect(logToken("Jane Doe has bipolar disorder")).toBe(NOT_A_LOG_TOKEN);
+    expect(logToken("Jane Doe has bipolar disorder")).toBe("[not-a-token]" as never);
     expect(logToken(undefined)).toBeUndefined();
   });
 });

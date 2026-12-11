@@ -66,6 +66,12 @@ const harnessConversationSchema = new mongoose.Schema<
       ref: "HarnessTask",
       type: mongoose.Schema.Types.ObjectId,
     },
+    deletesInFlight: {
+      default: undefined,
+      description:
+        "Tokens of the history deletes that closed this conversation and have not finished; a delete whose soft delete fails reopens the conversation only when no other delete holds a token",
+      type: [String],
+    },
     hasForks: {
       description:
         "Set when a fork is made from this conversation: a fork reads its messages by reference, so they are never removed (a migration rollback keeps the conversation)",

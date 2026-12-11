@@ -1,3 +1,5 @@
+import {randomUUID} from "node:crypto";
+
 import {
   APIError,
   defaultResponseHandler,
@@ -702,16 +704,18 @@ const transcriptCorrections = new WeakSet<express.Request>();
 /**
  * Closes the conversation linked to `history`, if it belongs to that history and its stored
  * owner: a prompt another request already admitted can neither start a turn nor queue from here
- * on, and the queued ones are dropped. Idempotent. Returns the conversation, and whether this call
- * closed it (it was open before).
+ * on, and the queued ones are dropped. Idempotent. Returns the conversation it closed.
  */
 const closeLinkedConversation = async ({
   conversationId,
+  deleteToken,
   history,
 }: {
   conversationId: mongoose.Types.ObjectId | undefined;
+  /** The delete's own token, held in `deletesInFlight` until that delete finishes or fails. */
+  deleteToken?: string;
   history: {_id: mongoose.Types.ObjectId};
-}): Promise<{conversationId: mongoose.Types.ObjectId; isNewlyClosed: boolean} | undefined> => {
+}): Promise<{conversationId: mongoose.Types.ObjectId} | undefined> => {
   if (!conversationId) {
     return undefined;
   }
@@ -721,24 +725,30 @@ const closeLinkedConversation = async ({
   if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
     return undefined;
   }
-  const before = await registerHarnessConversation().findOneAndUpdate(
+  await registerHarnessConversation().findOneAndUpdate(
     {_id: conversationId},
-    {$set: {closed: true, queued: []}},
-    {returnDocument: "before"}
+    {
+      $set: {closed: true, queued: []},
+      ...(deleteToken ? {$addToSet: {deletesInFlight: deleteToken}} : {}),
+    }
   );
-  return {conversationId, isNewlyClosed: before !== null && before.closed !== true};
+  return {conversationId};
 };
 
 /**
- * Reopens a conversation a delete closed when that delete's soft delete then failed, so the chat,
- * still listed, takes prompts again. A history some other delete did soft delete keeps it closed.
- * Never throws: the delete's own error is what the caller sees.
+ * Takes a failed delete's token off the conversation it closed, and reopens the chat, still
+ * listed, so it takes prompts again, only when no other delete holds a token (D78): one write,
+ * conditional on the token being the last, so a delete that failed cannot reopen a chat another
+ * delete closed and is about to tombstone. A history some other delete did soft delete keeps it
+ * closed. Never throws: the delete's own error is what the caller sees.
  */
 const reopenAfterFailedDelete = async ({
   conversationId,
+  deleteToken,
   historyId,
 }: {
   conversationId: mongoose.Types.ObjectId;
+  deleteToken: string;
   historyId: mongoose.Types.ObjectId;
 }): Promise<void> => {
   try {
@@ -750,10 +760,16 @@ const reopenAfterFailedDelete = async ({
     if (deleted > 0) {
       return;
     }
-    await registerHarnessConversation().updateOne(
-      {_id: conversationId, closed: true},
-      {$set: {closed: false}}
+    const reopened = await registerHarnessConversation().updateOne(
+      {_id: conversationId, closed: true, deletesInFlight: [deleteToken]},
+      {$set: {closed: false}, $unset: {deletesInFlight: 1}}
     );
+    if (reopened.matchedCount === 0) {
+      await registerHarnessConversation().updateOne(
+        {_id: conversationId},
+        {$pull: {deletesInFlight: deleteToken}}
+      );
+    }
   } catch (error: unknown) {
     logFailureRef({
       context: {historyId: String(historyId)},
@@ -888,9 +904,11 @@ export const addGptHistoryRoutes = (
       // the soft delete can leave a deleted chat whose conversation still takes or starts
       // prompts. A database failure here is retryable, and its text stays out of the response.
       let closed: Awaited<ReturnType<typeof closeLinkedConversation>>;
+      const deleteToken = randomUUID();
       try {
         closed = await closeLinkedConversation({
           conversationId: conversationIdOf(history),
+          deleteToken,
           history,
         });
       } catch (error: unknown) {
@@ -905,12 +923,13 @@ export const addGptHistoryRoutes = (
           title: "The chat could not be deleted right now; try again",
         });
       }
-      // A soft delete that then fails (a 409, a write error) reopens the chat it closed. Its
-      // queued prompts stay dropped; their streams already ended.
-      if (closed?.isNewlyClosed) {
+      // A soft delete that then fails (a 409, a write error) takes its token back, and reopens
+      // the chat when no other delete is in flight. Its queued prompts stay dropped; their
+      // streams already ended.
+      if (closed) {
         const {conversationId} = closed;
         setFailedSoftDeleteUndo(history, () =>
-          reopenAfterFailedDelete({conversationId, historyId: history._id})
+          reopenAfterFailedDelete({conversationId, deleteToken, historyId: history._id})
         );
       }
       return kept;

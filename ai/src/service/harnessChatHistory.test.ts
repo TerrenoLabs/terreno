@@ -575,6 +575,51 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       expect(conversation?.deleted).toBe(true);
     });
 
+    it("keeps the chat closed when a failed delete's soft delete loses to another delete in flight", async () => {
+      const {conversationId, historyId} = await createMigrated();
+      const original = ConversationModel.findOneAndUpdate.bind(ConversationModel);
+      let isRaced = false;
+      // After this delete closes the chat, a second delete closes it too (it holds its own token
+      // and is about to tombstone the history), and its write fails this delete's version check.
+      const spy = spyOn(ConversationModel, "findOneAndUpdate").mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        const query = (original as (...rest: unknown[]) => mongoose.Query<unknown, unknown>)(
+          ...args
+        );
+        const update = args[1] as {$set?: {closed?: boolean}} | undefined;
+        if (isRaced || update?.$set?.closed !== true) {
+          return query;
+        }
+        isRaced = true;
+        return query.then(async (result) => {
+          await ConversationModel.collection.updateOne(
+            {_id: new mongoose.Types.ObjectId(conversationId)},
+            {$addToSet: {deletesInFlight: "the-other-delete"}, $set: {closed: true}} as never
+          );
+          await GptHistory.collection.updateOne(
+            {_id: new mongoose.Types.ObjectId(historyId)},
+            {$inc: {__v: 1}}
+          );
+          return result;
+        });
+      }) as never);
+      try {
+        const failed = await agent.delete(`/gpt/histories/${historyId}`);
+        expect(failed.status).toBe(409);
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(isRaced).toBe(true);
+      const conversation = await ConversationModel.collection.findOne({
+        _id: new mongoose.Types.ObjectId(conversationId),
+      });
+      expect(conversation?.closed).toBe(true);
+      // Only the other delete's token is left: once it finishes or fails, nothing waits on this one.
+      expect(conversation?.deletesInFlight).toEqual(["the-other-delete"]);
+    });
+
     it("answers a retryable 503 with no error text, and deletes nothing, when closing the chat fails", async () => {
       const {conversationId, historyId} = await createMigrated();
       const SECRET = "lost primary at db-7.internal";

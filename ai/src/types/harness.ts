@@ -1150,6 +1150,11 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
   closed?: boolean;
   /** The compaction task that holds this conversation's single compaction slot. */
   compactionTaskId?: mongoose.Types.ObjectId;
+  /**
+   * Tokens of the history deletes that closed the conversation and have not finished: a delete
+   * whose soft delete fails reopens it only when its own token is the last one (D78).
+   */
+  deletesInFlight?: string[];
   agent: HarnessConversationAgent;
   created: Date;
   deleted: boolean;

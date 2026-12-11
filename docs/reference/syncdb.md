@@ -562,7 +562,8 @@ Exported types: `UseGptConversationOptions`, `UseGptConversationResult`,
     or generated image) keeps it on the tool result that followed it (the last tool row when none
     did), so no unsaved row shifts the indexes; a reply row keeps its own. Reading the saved chat
     keeps these files on the saved row at the same index when it is the same row (kind and call
-    id), so a download stays until the chat is opened again.
+    id, and for a reply the same text), so a download stays until the chat is opened again and
+    another reply the server saved at that index never takes it.
 
   - Once a legacy turn ends (`{done}` after a reply, an error, a stop or an ask), the hook reads
     `GET /gpt/histories/:id`, the saved chat the screen loads, and takes its rows and pending ask

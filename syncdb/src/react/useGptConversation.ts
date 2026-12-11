@@ -563,7 +563,9 @@ const withToolFiles = (
 /**
  * The saved rows of a chat with the files the view showed on the same rows and the server does
  * not store (a tool's downloads), so reading the saved chat after a legacy turn keeps them. A
- * row keeps them only when the saved row at its index is the same row: same kind and call id.
+ * row keeps them only when the saved row at its index is the same row: same kind and call id,
+ * and for a reply (which has no call id) the same text, so another reply the server saved at
+ * that index never takes this one's download.
  */
 const withUnsavedFiles = (
   prev: GptConversationView | undefined,
@@ -579,7 +581,8 @@ const withUnsavedFiles = (
       !shown ||
       row.type === "user" ||
       shown.type !== row.type ||
-      shown.toolCallId !== row.toolCallId
+      shown.toolCallId !== row.toolCallId ||
+      (row.type === "assistant" && (shown.text ?? "") !== (row.text ?? ""))
     ) {
       return row;
     }

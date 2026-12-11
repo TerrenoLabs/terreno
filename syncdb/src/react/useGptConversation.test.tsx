@@ -4215,6 +4215,44 @@ describe("useGptConversation", () => {
       }
     );
 
+    it("complete: a different reply the server saved at the reply's index never takes the tool's download", async () => {
+      const FILE = {filename: "report.csv", mimeType: "text/csv", url: "https://f/r.csv"};
+      responses.push(
+        fixedStream([
+          CALL,
+          frame({file: FILE}),
+          RESULT,
+          frame({text: "Here it is."}),
+          frame({done: true}),
+        ])
+      );
+      // The server saved another reply at that index (a turn that finished it anyway).
+      histories.push(
+        jsonResponse(200, {
+          data: {
+            prompts: [
+              {text: "count", type: "user"},
+              {args: {}, toolCallId: "c1", toolName: "stats", type: "tool-call"},
+              {result: {count: 2}, toolCallId: "c1", toolName: "stats", type: "tool-result"},
+              {status: "complete", text: "Another reply.", type: "assistant"},
+            ],
+          },
+        })
+      );
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.send({prompt: "count"});
+      });
+      await waitFor(() => expect(histories).toHaveLength(0));
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      const messages = result.current.view?.messages ?? [];
+      expect(messages.at(-1)?.text).toBe("Another reply.");
+      const holders = messages.filter((row) =>
+        (row.content as Array<{url?: string}> | undefined)?.some((part) => part.url === FILE.url)
+      );
+      expect(holders).toEqual([]);
+    });
+
     it("error after tools: the reply keeps its place as an error, before the tool rows", async () => {
       expect(
         await finishedRows([

@@ -18,6 +18,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import supertest from "supertest";
 
+import {defineJob} from "../defineJob";
 import {JobsApp} from "../jobsApp";
 import {getJobsService} from "../jobsService";
 import {Job} from "../models/job";
@@ -185,6 +186,38 @@ describe("jobs admin routes", () => {
 
     await admin.get("/jobs/not-an-id").expect(404);
     await admin.get("/jobs/507f1f77bcf86cd799439011").expect(404);
+  });
+
+  it("detail response includes queue and priority", async (): Promise<void> => {
+    const jobsApp = new JobsApp();
+    jobsApp.define("detail-queue", {handler: async () => {}});
+    const app = buildLegacyAuthApp(jobsApp);
+    const admin = await authAsUser(app, "admin");
+    const job = await seedJob({name: "detail-queue", priority: 4, queue: "emails"});
+
+    const response = await admin.get(`/jobs/${String(job._id)}`).expect(200);
+    assert.equal(response.body.data.queue, "emails");
+    assert.equal(response.body.data.priority, 4);
+  });
+
+  it("retry copies queue, priority and backoff schedule onto the new row", async (): Promise<void> => {
+    const jobsApp = new JobsApp();
+    jobsApp.define("retry-queue", {handler: async () => {}});
+    const app = buildLegacyAuthApp(jobsApp);
+    const admin = await authAsUser(app, "admin");
+    const original = await seedJob({
+      backoffScheduleMs: [1000, 5000],
+      name: "retry-queue",
+      priority: 3,
+      queue: "emails",
+      status: "dead",
+    });
+
+    const response = await admin.post(`/jobs/${String(original._id)}/retry`).expect(200);
+    const retried = await Job.findById(response.body.data.id).lean();
+    assert.equal(retried?.queue, "emails");
+    assert.equal(retried?.priority, 3);
+    assert.deepEqual(retried?.backoffScheduleMs, [1000, 5000]);
   });
 
   it("does not expose POST /jobs for arbitrary browser create", async (): Promise<void> => {
@@ -407,6 +440,25 @@ describe("jobs admin routes", () => {
     assert.notProperty(detail.body.data, "payload");
   });
 
+  it("keeps a model-ref payload omitted under the default redaction", async (): Promise<void> => {
+    const jobsApp = new JobsApp();
+    jobsApp.define("ref-job", {handler: async () => {}});
+    const app = buildLegacyAuthApp(jobsApp);
+    const admin = await authAsUser(app, "admin");
+    const job = await seedJob({
+      name: "ref-job",
+      payload: {user: {$jobModelRef: {id: "507f1f77bcf86cd799439011", model: "User"}}},
+      status: "dead",
+    });
+
+    const listed = await admin.get("/jobs").expect(200);
+    assert.notProperty(listed.body.data[0], "payload");
+
+    const detail = await admin.get(`/jobs/${String(job._id)}`).expect(200);
+    assert.notProperty(detail.body.data, "payload");
+    assert.notInclude(JSON.stringify(detail.body), "jobModelRef");
+  });
+
   it("uses redactPayload hook for trusted admin projections", async (): Promise<void> => {
     const jobsApp = new JobsApp({
       redactPayload: ({payload}) => payload,
@@ -475,6 +527,28 @@ describe("jobs admin routes", () => {
 
     const retryRow = await Job.findExactlyOne({_id: response.body.data._id});
     assert.deepEqual(retryRow.payload, {token: "raw-value"});
+  });
+
+  it("retry does not copy uniqueActive and the detail hides the raw unique key", async (): Promise<void> => {
+    const job = defineJob<{email: string}>({
+      handler: async () => {},
+      name: "retry-unique",
+      unique: {for: "10m", key: (p) => p.email},
+    });
+    const jobsApp = new JobsApp();
+    jobsApp.define(job);
+    const app = buildLegacyAuthApp(jobsApp);
+    const admin = await authAsUser(app, "admin");
+    const original = await job.dispatch({email: "a@example.com"});
+    await Job.updateOne({_id: original._id}, {$set: {status: "dead"}});
+
+    const detail = await admin.get(`/jobs/${String(original._id)}`).expect(200);
+    assert.notInclude(JSON.stringify(detail.body), "a@example.com");
+    assert.match(String(detail.body.data.uniqueKey), /^[0-9a-f]{64}$/);
+
+    const response = await admin.post(`/jobs/${String(original._id)}/retry`).expect(200);
+    const retried = await Job.findById(response.body.data._id).lean();
+    assert.isNotTrue(retried?.uniqueActive);
   });
 
   it("treats q as a literal regex and rejects oversized queries", async (): Promise<void> => {

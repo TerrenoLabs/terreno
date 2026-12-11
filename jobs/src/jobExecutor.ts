@@ -9,6 +9,7 @@ import {
   isAbortError,
   type JobClaimLock,
 } from "./claimLock";
+import {hydrateModelRefs} from "./modelRefs";
 import {Job} from "./models/job";
 import type {JobAttempt, JobDocument} from "./modelTypes";
 import {computeRetryRunAt} from "./retryBackoff";
@@ -30,6 +31,7 @@ const TERMINAL_NOOP_STATUSES = new Set(["cancelled", "completed", "dead", "faile
 
 const LEASE_EXPIRED_ERROR = "Lease expired before the previous attempt finished";
 const LEASE_EXPIRED_ERROR_CLASS = "LeaseExpired";
+const JOB_TIMEOUT_ERROR_CLASS = "JobTimeout";
 
 /** Result of an atomic claim: a row to run, or a reclaimed row dead-lettered with no attempts left. */
 export type JobClaimResult =
@@ -174,6 +176,7 @@ const recordHandlerFailure = async ({
   const runAt = computeRetryRunAt({
     attemptCount: nextAttemptCount,
     backoffMs: job.backoffMs,
+    backoffScheduleMs: job.backoffScheduleMs,
     from: DateTime.utc(),
     maxBackoffMs: job.maxBackoffMs,
   }).toJSDate();
@@ -314,18 +317,46 @@ export const runClaimedJob = async ({
 
   let handlerError: unknown;
   let handlerFailed = false;
+  let timeoutError: Error | undefined;
+  let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+  let handlerSettled: Promise<void> = Promise.resolve();
 
   try {
-    await runWithRequestContext({jobId: job._id.toString()}, async () => {
-      await definition.handler(job.payload, {
+    const handlerRun = runWithRequestContext({jobId: job._id.toString()}, async () => {
+      const payload = await hydrateModelRefs(job.payload, job.modelRefKeys);
+      await definition.handler(payload, {
         jobId: job._id.toString(),
         log,
         signal: executionSignal,
       });
     });
+
+    if (definition.timeoutMs === undefined) {
+      await handlerRun;
+    } else {
+      const timeoutMs = definition.timeoutMs;
+      // A handler that ignores the signal must not hold the job past its timeout.
+      const timedOut = new Promise<never>((_resolve, reject) => {
+        timeoutTimer = setTimeout(() => {
+          const error = new Error(`Job exceeded timeout of ${timeoutMs} ms`);
+          error.name = JOB_TIMEOUT_ERROR_CLASS;
+          timeoutError = error;
+          leaseController.abort(error);
+          reject(error);
+        }, timeoutMs);
+      });
+      handlerSettled = handlerRun.then(
+        () => undefined,
+        () => undefined
+      );
+      await Promise.race([handlerRun, timedOut]);
+    }
   } catch (error: unknown) {
     handlerFailed = true;
-    handlerError = error;
+    // An AbortError caused by the timeout is a timeout, not a shutdown cancel to release.
+    handlerError = timeoutError ?? error;
+  } finally {
+    clearTimeout(timeoutTimer);
   }
 
   try {
@@ -349,6 +380,9 @@ export const runClaimedJob = async ({
     return await recordHandlerSuccess(job._id, currentClaim);
   } finally {
     endActiveJobExecution(job._id.toString());
+    // The row is settled at the deadline, but a handler that ignored the signal still runs. The
+    // caller keeps its worker slot, and shutdown keeps waiting, until it finishes.
+    await handlerSettled;
   }
 };
 
@@ -378,7 +412,7 @@ export const claimDueJob = async ({
 
   const reclaimLock = createClaimLock(now);
   const reclaimed = await Job.findOneAndUpdate(
-    {...filter, $or: unlockedOrExpired, runAt: {$lte: now}, status: "running"},
+    {$and: [filter, {$or: unlockedOrExpired}], runAt: {$lte: now}, status: "running"},
     {
       $inc: {attemptCount: 1},
       $push: {
@@ -420,8 +454,7 @@ export const claimDueJob = async ({
   const claimLock = createClaimLock(now);
   const claimed = await Job.findOneAndUpdate(
     {
-      ...filter,
-      $or: unlockedOrExpired,
+      $and: [filter, {$or: unlockedOrExpired}],
       runAt: {$lte: now},
       status: {$in: ["pending", "scheduled"]},
     },

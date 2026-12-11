@@ -4,6 +4,7 @@ import {setupDb, UserModel} from "@terreno/api/testing";
 import {assert} from "chai";
 import {DateTime} from "luxon";
 
+import {defineJob} from "../defineJob";
 import {JobsApp} from "../jobsApp";
 import {getJobsService} from "../jobsService";
 import {Job} from "../models/job";
@@ -154,6 +155,45 @@ describe("jobs retry and dead-letter", () => {
     assert.isTrue(jobsApp.isWorkerActive());
 
     await jobsApp.stopWorker();
+  });
+
+  it("schedules the first retry from the backoff schedule", async (): Promise<void> => {
+    const jobsApp = new JobsApp({pollIntervalMs: 25});
+    jobsApp.define(
+      defineJob<Record<string, never>>({
+        handler: async () => {
+          throw new Error("transient");
+        },
+        name: "scheduled-backoff",
+        retry: {backoff: ["10s"], maxAttempts: 3},
+      })
+    );
+
+    new TerrenoApp({
+      skipListen: true,
+      userModel: typedUserModel,
+    })
+      .register(jobsApp)
+      .build();
+
+    const enqueued = await getJobsService().enqueue({
+      name: "scheduled-backoff",
+      payload: {},
+    });
+
+    const startedAt = DateTime.utc();
+    await jobsApp.startWorker();
+    await waitUntil(async () => {
+      const row = await Job.findExactlyOne({_id: enqueued._id});
+      return row.status === "pending" && row.attemptCount === 1;
+    });
+    await jobsApp.stopWorker();
+
+    const row = await Job.findExactlyOne({_id: enqueued._id});
+    assert.equal(row.status, "pending");
+    const waitMs = DateTime.fromJSDate(row.runAt).toMillis() - startedAt.toMillis();
+    assert.isAtLeast(waitMs, 9_000);
+    assert.isAtMost(waitMs, 11_000 + 5_000);
   });
 
   it("clears lastError when a previously failed job completes", async (): Promise<void> => {

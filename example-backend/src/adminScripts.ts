@@ -8,12 +8,11 @@ import {
   syncConsents,
 } from "@terreno/api";
 import {FeatureFlag} from "@terreno/feature-flags";
-import {getJobsService} from "@terreno/jobs";
 import mongoose from "mongoose";
-
 import {consentDefinitions} from "./consentDefinitions";
 import {startApprovalDemo} from "./harness/startApprovalDemo";
 import {DEFAULT_INTAKE_PATIENT_ID, startClinicalIntake} from "./harness/startClinicalIntake";
+import {dlqDemoJob} from "./jobs/defineExampleJobs";
 import {Project} from "./models/project";
 import {Todo} from "./models/todo";
 import {User} from "./models/user";
@@ -245,10 +244,7 @@ export const adminScripts: AdminScriptConfig[] = [
           success: true,
         };
       }
-      const job = await getJobsService().enqueue({
-        name: "example/dlq-demo",
-        payload: {source: "enqueueDlqDemoJob"},
-      });
+      const job = await dlqDemoJob.dispatch({source: "enqueueDlqDemoJob"});
       return {
         results: [`Enqueued example/dlq-demo as job ${String(job._id)}`],
         success: true,

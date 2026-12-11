@@ -73,4 +73,65 @@ describe("retryBackoff", () => {
 
     assert.equal(runAt.toMillis(), from.plus({milliseconds: 2_000}).toMillis());
   });
+
+  describe("backoffScheduleMs", () => {
+    const schedule = [10_000, 60_000, 300_000];
+    const base = {backoffMs: 1_000, maxBackoffMs: 15 * 60 * 1_000};
+
+    it("waits schedule[min(n-1, len-1)] for attempts 1 to 4", (): void => {
+      const delays = [1, 2, 3, 4].map((attemptCount) =>
+        computeRetryDelayMs({...base, attemptCount, backoffScheduleMs: schedule, random: () => 0})
+      );
+      assert.deepEqual(delays, [10_000, 60_000, 300_000, 300_000]);
+    });
+
+    it("applies no jitter whatever random returns", (): void => {
+      const lows = computeRetryDelayMs({
+        ...base,
+        attemptCount: 2,
+        backoffScheduleMs: schedule,
+        random: () => 0,
+      });
+      const highs = computeRetryDelayMs({
+        ...base,
+        attemptCount: 2,
+        backoffScheduleMs: schedule,
+        random: () => 1,
+      });
+      assert.equal(lows, 60_000);
+      assert.equal(highs, 60_000);
+    });
+
+    it("is not capped by maxBackoffMs", (): void => {
+      const delay = computeRetryDelayMs({
+        attemptCount: 3,
+        backoffMs: 1_000,
+        backoffScheduleMs: schedule,
+        maxBackoffMs: 5_000,
+        random: () => 0,
+      });
+      assert.equal(delay, 300_000);
+    });
+
+    it("keeps the exponential formula with jitter when the schedule is absent or empty", (): void => {
+      assert.equal(computeRetryDelayMs({...base, attemptCount: 3, random: () => 0}), 2_000);
+      assert.equal(computeRetryDelayMs({...base, attemptCount: 3, random: () => 1}), 4_000);
+      assert.equal(
+        computeRetryDelayMs({...base, attemptCount: 3, backoffScheduleMs: [], random: () => 1}),
+        4_000
+      );
+    });
+
+    it("computeRetryRunAt uses the schedule", (): void => {
+      const from = DateTime.utc(2026, 9, 10, 12, 0, 0);
+      const runAt = computeRetryRunAt({
+        ...base,
+        attemptCount: 2,
+        backoffScheduleMs: schedule,
+        from,
+        random: () => 0,
+      });
+      assert.equal(runAt.toMillis(), from.plus({milliseconds: 60_000}).toMillis());
+    });
+  });
 });

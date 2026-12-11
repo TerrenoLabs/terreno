@@ -561,6 +561,37 @@ describe("Agent turns", () => {
     expect(transcript).toContain(RESULT);
   });
 
+  it("keeps a failing tool's error text off a sensitive conversation's spans and trace", async () => {
+    const MARKER = "PHI-ERROR-7720";
+    const primary = scriptedModel("primary-model", [
+      {toolCalls: [{id: "call-1", input: {patientId: "p1"}, name: "chart"}]},
+      {text: "Could not read it."},
+    ]);
+    const chartTool = defineTool({
+      description: "Read a chart",
+      execute: async () => {
+        throw new Error(`No chart for ${MARKER}`);
+      },
+      name: "chart",
+      parameters: z.object({patientId: z.string()}),
+    });
+    const agent = agentWith({name: "test.sensitive-tool-error", tools: [chartTool]});
+    const harness = await openHarness({
+      models: {"primary-model": primary.model},
+      registry: [agent],
+    });
+    const conversation = await harness.createConversation({agent});
+    const done = await harness.waitForTask(
+      (await conversation.submit({content: "Read", requestId: "r1", trace: {sensitive: true}}))._id,
+      {timeout: {seconds: 10}}
+    );
+
+    const spans = await SpanModel.find({traceId: done.traceId});
+    const trace = await TraceModel.findExactlyOne({_id: done.traceId});
+    const stored = JSON.stringify([...spans.map((span) => span.toObject()), trace.toObject()]);
+    expect(stored).not.toContain(MARKER);
+  });
+
   it("parses structured output when the agent declares an output schema", async () => {
     const primary = scriptedModel("primary-model", [
       {text: '```json\n{"summary": "stable", "risk": 2}\n```'},

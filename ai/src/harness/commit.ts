@@ -106,6 +106,12 @@ const isSensitiveSpanIo = async ({
 /** What a sensitive trace's phase and terminal spans store in place of their state and results. */
 const SENSITIVE_SPAN_IO = {redacted: "sensitive"};
 
+/** What a sensitive trace's spans store in place of an error's text, which can quote content. */
+const SENSITIVE_SPAN_ERROR = "Failed (error text withheld on a sensitive trace)";
+
+const spanErrorOf = (error: string | undefined, isRedacted: boolean): string | undefined =>
+  error !== undefined && isRedacted ? SENSITIVE_SPAN_ERROR : error;
+
 export const isDuplicateKeyError = (error: unknown): boolean => {
   return (
     typeof error === "object" &&
@@ -613,7 +619,7 @@ const commitTransition = async ({
         {
           durationMs: endedAt.diff(span.startedAt).toMillis(),
           endedAt: endedAt.toJSDate(),
-          error: span.error,
+          error: spanErrorOf(span.error, redact),
           input: redact ? SENSITIVE_SPAN_IO : span.input,
           kind: "CHAIN",
           name: span.name,
@@ -636,7 +642,7 @@ const commitTransition = async ({
           $set: {
             durationMs: endedAt.diff(taskSpanStartedAt).toMillis(),
             endedAt: endedAt.toJSDate(),
-            error: close.error,
+            error: spanErrorOf(close.error, redact),
             output: redact ? SENSITIVE_SPAN_IO : close.output,
             status: close.status,
           },
@@ -650,7 +656,7 @@ const commitTransition = async ({
         {
           $set: {
             endedAt: endedAt.toJSDate(),
-            errorSummary: close.error,
+            errorSummary: spanErrorOf(close.error, redact),
             output: redact ? SENSITIVE_SPAN_IO : close.output,
             status: close.status,
           },

@@ -61,8 +61,8 @@ import {
   resolveAskKinds,
   resolveMaxFileSizeBytes,
   toStoredMessages,
-  withoutReservedToolNames,
 } from "./asks";
+import {eligibleChatTools} from "./chatToolEligibility";
 import {assertFileUploadsEnabled} from "./fileUploadsGate";
 import {fillMissingActionIds} from "./fillActionIds";
 import {
@@ -1492,10 +1492,12 @@ const collectTools = async ({
     }
     allTools[name] = builtInTool;
   }
+  // The same eligibility the durable engine and `GET /gpt/tools` use.
+  const offered = eligibleChatTools(allTools, {areAsksOn: askKinds.length > 0, engine: "legacy"});
   if (askKinds.length === 0) {
-    return allTools;
+    return offered;
   }
-  return {...withoutReservedToolNames(allTools), ...createAskTools({kinds: askKinds, surface})};
+  return {...offered, ...createAskTools({kinds: askKinds, surface})};
 };
 
 export const resolveUiBlocks = (

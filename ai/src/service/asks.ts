@@ -138,18 +138,6 @@ export const assertNoReservedToolNames = (tools: Record<string, Tool> | undefine
   }
 };
 
-/** Drops tools resolved per request (request tools, MCP tools) whose names use the `ask_` prefix. */
-export const withoutReservedToolNames = (tools: Record<string, Tool>): Record<string, Tool> => {
-  const reserved = reservedToolNames(tools);
-  if (reserved.length === 0) {
-    return tools;
-  }
-  aiLog.warn("Dropping tools whose names are reserved for asks", {tools: reserved.join(",")});
-  return Object.fromEntries(
-    Object.entries(tools).filter(([name]) => !name.startsWith(ASK_TOOL_PREFIX))
-  );
-};
-
 /** The asks section of the system prompt for the kinds offered on the surface. */
 export const buildAsksSystemPrompt = ({
   kinds,

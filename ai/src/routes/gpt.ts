@@ -16,6 +16,7 @@ import {FEEDBACK_COMMENT_MAX_LENGTH, recordTraceFeedback} from "../observability
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {configureAiDatasets} from "../service/aiDatasets";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
+import {eligibleChatTools} from "../service/chatToolEligibility";
 import {
   type ChatTurnSink,
   DEMO_RESPONSE,
@@ -687,10 +688,15 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
     ],
     asyncHandler(async (req: express.Request, res: express.Response) => {
       const tools: Array<{name: string; description: string; source: string}> = [];
+      // The tools a chat on this route would offer, by the rule both engines use.
+      const eligibility = {
+        areAsksOn: resolveAskKinds(options.asks).length > 0,
+        engine: options.harness ? ("durable" as const) : ("legacy" as const),
+      };
 
       // Static tools from route config
       if (routeTools) {
-        for (const [name, t] of Object.entries(routeTools)) {
+        for (const [name, t] of Object.entries(eligibleChatTools(routeTools, eligibility))) {
           tools.push({
             description: (t as {description?: string}).description ?? "",
             name,
@@ -710,7 +716,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           tools.push({description: t.description ?? "", name: t.name, source: "builtin"});
         }
       } else if (createRequestTools) {
-        const requestTools = createRequestTools(req);
+        const requestTools = eligibleChatTools(createRequestTools(req), eligibility);
         for (const [name, t] of Object.entries(requestTools)) {
           tools.push({
             description: (t as {description?: string}).description ?? "",
@@ -723,7 +729,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
       // MCP tools
       if (mcpService) {
         try {
-          const mcpTools = await mcpService.getTools();
+          const mcpTools = eligibleChatTools(await mcpService.getTools(), eligibility);
           for (const [name, t] of Object.entries(mcpTools)) {
             tools.push({
               description: (t as {description?: string}).description ?? "",

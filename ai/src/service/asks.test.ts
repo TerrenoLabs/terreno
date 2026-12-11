@@ -22,7 +22,6 @@ import {
   parseAsk,
   resolveAskKinds,
   toStoredMessages,
-  withoutReservedToolNames,
 } from "./asks";
 import {TERRENO_ASKS_SYSTEM_PROMPT} from "./prompts";
 
@@ -436,20 +435,6 @@ describe("asks", () => {
           status: 500,
         })
       );
-    });
-
-    it("drops per-request tools that use the ask_ prefix and keeps the rest", () => {
-      const lookupPlans = hostTool();
-
-      expect(withoutReservedToolNames({ask_choice: hostTool(), lookupPlans})).toEqual({
-        lookupPlans,
-      });
-    });
-
-    it("returns the same tools when none use the ask_ prefix", () => {
-      const tools = {lookupPlans: hostTool()};
-
-      expect(withoutReservedToolNames(tools)).toBe(tools);
     });
   });
 

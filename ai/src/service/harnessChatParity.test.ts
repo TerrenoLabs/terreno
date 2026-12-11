@@ -1367,6 +1367,38 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       ]);
     });
 
+    it("lists on each engine only the tools its chat would offer", async () => {
+      const needsApproval = (name: string): Tool =>
+        tool({
+          description: name,
+          execute: async () => ({ok: true}),
+          inputSchema: z.object({}),
+          needsApproval: true,
+        } as never);
+      const mcpService = {
+        getTools: async () => ({ask_form: ownedTool("mcp"), lookup: ownedTool("mcp")}),
+      } as unknown as GptRouteOptions["mcpService"];
+      const options: Partial<GptRouteOptions> = {
+        // Asks are off, so `ask_` names are the host's own.
+        createConversationTools: () =>
+          toHarnessTools({wipe: needsApproval("wipe")}, {isApprovalEnabled: true}),
+        createRequestTools: () => ({wipe: needsApproval("wipe")}),
+        mcpService,
+        tools: {echo: ownedTool("route"), purge: needsApproval("purge")},
+      };
+      const {harness, legacy} = await engines({options, steps: () => [textStep("unused")]});
+
+      const fromLegacy = await legacy.agent.get("/gpt/tools");
+      const fromHarness = await harness.agent.get("/gpt/tools");
+
+      const names = (res: {body: {data: Array<{name: string}>}}): string[] =>
+        res.body.data.map((listed) => listed.name);
+      // The legacy engine streams a call that needs approval and never runs it; the durable
+      // engine does not offer the tool. Each listing shows what its own engine offers.
+      expect(names(fromLegacy)).toEqual(["echo", "purge", "wipe", "ask_form", "lookup"]);
+      expect(names(fromHarness)).toEqual(["echo", "ask_form", "lookup"]);
+    });
+
     it("keeps listing the other tools when the conversation tool factory throws", async () => {
       const {harness} = await engines({
         options: {

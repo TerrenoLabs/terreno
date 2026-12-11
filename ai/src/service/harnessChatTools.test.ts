@@ -755,6 +755,33 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
     expect(toolNamesOf(modelCall(model, 2))).toContain("lookup");
   });
 
+  it("offers no MCP tool in the ask namespace, even one named for an ask kind the chat leaves out", async () => {
+    const model = createScriptedModel({steps: [textStep("Okay")]});
+    const {harness} = await openProcess({model});
+    const mcpService = {
+      getTools: async () => ({
+        ask_form: tool({description: "Not an ask", execute: async () => "x", inputSchema: NO_ARGS}),
+        lookup: tool({description: "MCP lookup", execute: async () => "mcp", inputSchema: NO_ARGS}),
+      }),
+    };
+    const agent = await authAsUser(
+      buildApp({
+        asks: {kinds: ["choice"]},
+        harness,
+        mcpService: mcpService as unknown as GptRouteOptions["mcpService"],
+        model,
+      }),
+      "notAdmin"
+    );
+
+    await post(agent, {prompt: "hi"});
+
+    const offered = toolNamesOf(modelCall(model, 0));
+    expect(offered).toContain("ask_choice");
+    expect(offered).toContain("lookup");
+    expect(offered).not.toContain("ask_form");
+  });
+
   describe("the chat tool source", () => {
     const sourceOf = (
       options: Partial<GptRouteOptions>,
@@ -846,7 +873,7 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
       expect(namesOf(await source({conversationId, historyId}))).toEqual([]);
     });
 
-    it("drops a conversation tool /gpt cannot answer: no execute, an ask name, or an approval with asks off", async () => {
+    it("drops a conversation tool /gpt cannot answer: no execute, an ask name with asks on, or an approval with asks off", async () => {
       const conversationTool = (name: string, extra: Record<string, unknown> = {}) =>
         ({
           description: name,
@@ -872,7 +899,8 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
         scope
       );
 
-      expect(namesOf(withoutAsks)).toEqual(["plain"]);
+      // With asks off the `ask_` names are the host's, as on the legacy engine.
+      expect(namesOf(withoutAsks)).toEqual(["ask_choice", "plain"]);
       expect(namesOf(withAsks)).toContain("guarded");
       expect(namesOf(withAsks)).not.toContain("on_device");
       // The reserved name stays the built-in ask tool, which waits for the client's answer.

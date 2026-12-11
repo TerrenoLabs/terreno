@@ -26,7 +26,8 @@ import {
   type HarnessToolApi,
 } from "../types/harness";
 import {askFilesToolModelOutput} from "./askFiles";
-import {ASK_TOOL_PREFIX, createAskTools, resolveAskKinds, withoutReservedToolNames} from "./asks";
+import {createAskTools, resolveAskKinds} from "./asks";
+import {chatToolRefusal, eligibleChatTools} from "./chatToolEligibility";
 import type {ConversationCredentials} from "./conversationCredentials";
 import {
   createGenerateImageTool,
@@ -689,7 +690,8 @@ const chatTools = async ({
   const byName = new Map<string, AnyHarnessToolDefinition>();
   const askKinds = resolveAskKinds(options.asks);
   const isApprovalEnabled = askKinds.length > 0;
-  for (const tool of toHarnessTools(withoutReservedToolNames(options.tools ?? {}), {
+  const eligibility = {areAsksOn: isApprovalEnabled, engine: "durable" as const};
+  for (const tool of toHarnessTools(eligibleChatTools(options.tools ?? {}, eligibility), {
     isApprovalEnabled,
   })) {
     byName.set(tool.name, withToolFiles({options, scope, tool}));
@@ -699,7 +701,8 @@ const chatTools = async ({
   }
   if (options.mcpService) {
     try {
-      for (const tool of toHarnessTools(await options.mcpService.getTools(), {isApprovalEnabled})) {
+      const mcpTools = eligibleChatTools(await options.mcpService.getTools(), eligibility);
+      for (const tool of toHarnessTools(mcpTools, {isApprovalEnabled})) {
         // An MCP server names its own tools, so it must not replace a host tool.
         if (byName.has(tool.name)) {
           aiLog.warn("Dropping an MCP tool whose name a host tool already uses", {
@@ -740,7 +743,7 @@ const chatTools = async ({
       throw redactCredential(error, handedKeys);
     }
     for (const tool of conversationTools) {
-      const refusal = unsupportedConversationToolReason(tool);
+      const refusal = chatToolRefusal({...eligibility, tool});
       if (refusal) {
         aiLog.warn(`Dropping a conversation tool that ${refusal}`, {tool: tool.name});
         continue;
@@ -773,22 +776,6 @@ const chatTools = async ({
 };
 
 /**
- * Why `/gpt` cannot offer a tool `createConversationTools` returned, or undefined when it can. The
- * facade can show and answer only its own asks and, with asks on, approval asks: a tool with no
- * `execute` would pause the turn on a call no client can answer, and an `ask_` name would replace
- * a reserved ask tool. Approval with asks off is `withApprovalUnavailable`'s.
- */
-const unsupportedConversationToolReason = (tool: AnyHarnessToolDefinition): string | undefined => {
-  if (tool.name.startsWith(ASK_TOOL_PREFIX)) {
-    return "uses a name reserved for asks";
-  }
-  if (!tool.execute) {
-    return "has no execute, so its call could not be answered through /gpt";
-  }
-  return undefined;
-};
-
-/**
  * The `createConversationTools` tools `GET /gpt/tools` lists for the signed-in user, as a durable
  * chat of theirs would offer them. Discovery only describes the tools: it names the caller as the
  * owner (never an id from the request), has no chat (`historyId` is empty), and hands no key or
@@ -812,7 +799,8 @@ export const listConversationTools = async ({
       sessionIdOf: async () => undefined,
       userId,
     });
-    return tools.filter((tool) => !unsupportedConversationToolReason(tool));
+    const areAsksOn = resolveAskKinds(options.asks).length > 0;
+    return tools.filter((tool) => !chatToolRefusal({areAsksOn, engine: "durable", tool}));
   } catch (error: unknown) {
     logFailureRef({error, level: "warn", message: "Conversation tool discovery failed"});
     return [];

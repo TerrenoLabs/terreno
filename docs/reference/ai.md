@@ -628,7 +628,7 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   The close happens in `preDelete`, before the history's soft delete and after the host's own
   `preDelete`, and the host's `postDelete` runs last: a crash or a failing host hook at any
   point never leaves a deleted history with an open conversation. A delete that fails after the
-  close leaves the chat closed but listed, and a retried delete finishes it (D72).
+  close leaves the chat closed but listed, and a retried delete finishes it (D73).
 
 ### addGptHistoryRoutes(router, options?)
 

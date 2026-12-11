@@ -1982,6 +1982,190 @@ describe("useGptConversation", () => {
     };
   };
 
+  describe("a change of signed-in user clears the hook", () => {
+    /** Pushes a frame the old stream sends late; the hook may already have cancelled it. */
+    const pushLate = (stream: FakeResponse, chunk: string): void => {
+      try {
+        stream.handle?.push(chunk);
+      } catch {
+        // cancelled by the hook
+      }
+    };
+
+    it("drops the previous account's transcript after a completed chat", async () => {
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+          frame({view: {historyId: "h1", messages: [{text: "secret", type: "user"}]}}),
+          frame({done: true}),
+        ])
+      );
+      const auth = switchableAuth();
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider: auth.provider, baseUrl: BASE_URL, historyId: "h1"})
+      );
+      await act(async () => {
+        await result.current.send({prompt: "secret"});
+      });
+      expect(result.current.view?.messages).toHaveLength(1);
+
+      await act(async () => {
+        auth.switchTo("u2");
+      });
+
+      await waitFor(() => expect(result.current.view).toBeUndefined());
+      expect(result.current.error).toBeUndefined();
+    });
+
+    it("stops the previous account's stream, ignores its late frames, and sends as the new user", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const auth = switchableAuth();
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider: auth.provider, baseUrl: BASE_URL, historyId: "h1"})
+      );
+      await act(async () => {
+        void result.current.send({prompt: "secret"}).catch(() => {});
+      });
+      await act(async () => {
+        stream.handle?.push(
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 1)
+        );
+        stream.handle?.push(
+          frame(
+            {
+              view: {
+                historyId: "h1",
+                messages: [{text: "secret", type: "user"}],
+                status: "busy",
+                streaming: {text: "Hi", toolCalls: []},
+              },
+            },
+            2
+          )
+        );
+      });
+      await waitFor(() => expect(result.current.view?.streaming?.text).toBe("Hi"));
+
+      await act(async () => {
+        auth.switchTo("u2");
+      });
+      await waitFor(() => expect(result.current.view).toBeUndefined());
+      // A frame the old stream still delivers is never shown.
+      await act(async () => {
+        pushLate(
+          stream,
+          frame({view: {historyId: "h1", messages: [{text: "late", type: "user"}]}}, 3)
+        );
+      });
+      await waitFor(() => expect(stream.handle?.isCancelled()).toBe(true));
+      expect(result.current.view).toBeUndefined();
+      expect(result.current.isStreaming).toBe(false);
+
+      // The new user's send goes out at once, as them, over an empty transcript.
+      responses.push(
+        fixedStream([frame({requestId: REQUEST_ID, started: true}), frame({done: true})])
+      );
+      await act(async () => {
+        await result.current.send({prompt: "mine"});
+      });
+      expect(calls).toHaveLength(2);
+      expect(calls[1].headers.authorization).toBe("Bearer tok-u2");
+      expect(result.current.view?.messages.map((message) => message.text)).toEqual(["mine"]);
+    }, 8000);
+
+    it("follows the chat the screen names when it switches chats as the user changes", async () => {
+      const auth = switchableAuth();
+      const {rerender, result} = renderHook(
+        ({historyId}: {historyId?: string}) =>
+          useGptConversation({authProvider: auth.provider, baseUrl: BASE_URL, historyId}),
+        {initialProps: {historyId: "h1"}}
+      );
+      await act(async () => {
+        auth.switchTo("u2");
+        rerender({historyId: "h5"});
+      });
+      responses.push(
+        fixedStream([frame({requestId: REQUEST_ID, started: true}), frame({done: true})])
+      );
+      await act(async () => {
+        await result.current.send({prompt: "mine"});
+      });
+      expect(calls[0].body?.historyId).toBe("h5");
+    });
+
+    it("stops a reconnect of the previous account's chat", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const auth = switchableAuth();
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider: auth.provider, baseUrl: BASE_URL, historyId: "h1"})
+      );
+      await act(async () => {
+        void result.current.reconnect();
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await act(async () => {
+        auth.switchTo("u2");
+      });
+      await act(async () => {
+        pushLate(
+          stream,
+          frame({view: {historyId: "h1", messages: [{text: "secret", type: "user"}]}}, 1)
+        );
+      });
+      await waitFor(() => expect(stream.handle?.isCancelled()).toBe(true));
+      expect(result.current.view).toBeUndefined();
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    it("never shows the previous account's saved chat that loads after the change", async () => {
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+          frame({text: "Hello"}),
+          frame({done: true}),
+        ])
+      );
+      let answerSaved: (response: Response) => void = () => {};
+      const savedLoad = new Promise<Response>((resolve) => {
+        answerSaved = resolve;
+      });
+      histories.push({
+        get response(): Response {
+          return savedLoad as unknown as Response;
+        },
+      });
+      const auth = switchableAuth();
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider: auth.provider, baseUrl: BASE_URL, historyId: "h1"})
+      );
+      await act(async () => {
+        void result.current.send({prompt: "secret"}).catch(() => {});
+      });
+      // The legacy turn ended; the hook is loading the saved chat.
+      await waitFor(() => expect(calls).toHaveLength(2));
+      await act(async () => {
+        auth.switchTo("u2");
+      });
+      await waitFor(() => expect(result.current.view).toBeUndefined());
+      await act(async () => {
+        answerSaved(
+          jsonResponse(200, {
+            data: {
+              prompts: [
+                {text: "secret", type: "user"},
+                {text: "Hello", type: "assistant"},
+              ],
+            },
+          }).response
+        );
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.view).toBeUndefined();
+    });
+  });
+
   it.each([
     ["is announced", true],
     ["is found at retry time", false],
@@ -4072,6 +4256,92 @@ describe("useGptConversation", () => {
         "foreign queued b",
       ]);
     }, 10000);
+
+    it("gives up a send whose OK response stalls before its first frame, then sends it again", async () => {
+      // The headers arrive, then nothing: no `{started}`, `{queued}` or `{resumed}` frame.
+      const stalledBody = openStream();
+      answerByPrompt({
+        "stalled body a": [stalledBody, started()],
+        "stalled body b": [started()],
+      });
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 200})
+      );
+      await act(async () => {
+        void result.current.send({prompt: "stalled body a"}).catch(() => {});
+      });
+      await waitFor(() => expect(posted("stalled body a")).toHaveLength(1));
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        second = result.current.sendDetached({historyId: "h1", prompt: "stalled body b"});
+      });
+      await act(async () => {
+        await second;
+      });
+      expect(posted("stalled body a", "stalled body b")).toEqual([
+        "stalled body a",
+        "stalled body a",
+        "stalled body b",
+      ]);
+      // The same request id, so the server runs the prompt once.
+      const ids = calls
+        .filter((call) => call.body?.prompt === "stalled body a")
+        .map((call) => call.headers["x-request-id"]);
+      expect(new Set(ids).size).toBe(1);
+      expect(stalledBody.handle?.isCancelled()).toBe(true);
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.error).toBeUndefined();
+    }, 10000);
+
+    it("gives up a detached send whose OK response stalls before its first frame", async () => {
+      const stalledBody = openStream();
+      answerByPrompt({
+        "stalled detached a": [stalledBody, started()],
+        "stalled detached b": [started()],
+      });
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 200})
+      );
+      let first: Promise<void> | undefined;
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        first = result.current.sendDetached({historyId: "h1", prompt: "stalled detached a"});
+        second = result.current.sendDetached({historyId: "h1", prompt: "stalled detached b"});
+      });
+      await act(async () => {
+        await first;
+        await second;
+      });
+      expect(posted("stalled detached a", "stalled detached b")).toEqual([
+        "stalled detached a",
+        "stalled detached a",
+        "stalled detached b",
+      ]);
+      expect(stalledBody.handle?.isCancelled()).toBe(true);
+    }, 10000);
+
+    it("fails a send visibly and releases its chat after its last stalled try", async () => {
+      const bodies = Array.from({length: 6}, () => openStream());
+      answerByPrompt({"always stalled a": [...bodies], "always stalled b": [started()]});
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 100})
+      );
+      await act(async () => {
+        void result.current.send({prompt: "always stalled a"}).catch(() => {});
+      });
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        second = result.current.sendDetached({historyId: "h1", prompt: "always stalled b"});
+      });
+      await act(async () => {
+        await second;
+      });
+      expect(posted("always stalled a")).toHaveLength(6);
+      expect(posted("always stalled a", "always stalled b").at(-1)).toBe("always stalled b");
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.error).toBeInstanceOf(GptConversationError);
+      expect(result.current.error?.message).toBe("The server did not start the message in time");
+    }, 25000);
 
     it("gives a send with inline attachments time to upload before its try times out", async () => {
       // The server answers after 600 ms, three times the bare timeout: the upload of a 32 kB body

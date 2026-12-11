@@ -89,8 +89,10 @@ export interface UseGptConversationOptions {
   headers?: Record<string, string>;
   historyId?: string;
   /**
-   * How long one try of a send (or of an answer) waits for the server's response headers before
-   * it counts as lost and goes out again under its request id. Defaults to 30 s.
+   * How long one try of a send (or of an answer) waits for the server's response headers, and then
+   * for the frame that names the send (`{started}`, `{queued}` or a legacy `{resumed}`), before it
+   * counts as lost and goes out again under its request id. A body with inline attachments adds
+   * its upload time. Defaults to 30 s.
    */
   sendTimeoutMs?: number;
 }
@@ -228,17 +230,30 @@ const deferred = (): Deferred => {
   return {promise, resolve};
 };
 
-/** The error a refused request carries: its status, and the title and body the server sent. */
+/**
+ * The error a refused request carries: its status, and the title and body the server sent. A body
+ * that stalls past `timeoutMs` is cancelled, and the status text stands.
+ */
 const failureOf = async (
-  response: Response
+  response: Response,
+  timeoutMs: number = SEND_TIMEOUT_MS
 ): Promise<{body: unknown; message: string; status: number}> => {
   let message = `Request failed (${response.status})`;
   let body: unknown;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expiry = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      void response.body?.cancel().catch(noop);
+      reject(new Error("The error body did not arrive in time"));
+    }, timeoutMs);
+  });
   try {
-    body = await response.json();
+    body = await Promise.race([response.json(), expiry]);
     message = (body as {title?: string}).title ?? message;
   } catch {
     // keep the status text
+  } finally {
+    clearTimeout(timer);
   }
   return {body, message, status: response.status};
 };
@@ -1054,6 +1069,11 @@ const advanceFrom = (
 
 /** What one run has read so far, across the responses it resumes. */
 interface StreamState {
+  /**
+   * True when the latest response sent no frame that answers the send within the send's timeout,
+   * and was stopped so the send goes out again.
+   */
+  acceptTimedOut?: boolean;
   /** Runs once the server first answers the send: it leaves `sendPending` for good. */
   onAnswered?: () => void;
   /** The phase a `dropped` run resumes. */
@@ -1128,16 +1148,29 @@ const viewShowsReply = (view: GptConversationView): boolean => {
 };
 
 /**
+ * A response that sent its headers but not the frame that names its send (`{started}`,
+ * `{queued}` or a legacy `{resumed}`) within the send's timeout. The try is stopped and the send
+ * goes out again under its request id, or fails with this error after the last try.
+ */
+class AcceptTimeoutError extends GptConversationError {
+  constructor() {
+    super({message: "The server did not start the message in time"});
+    this.name = "AcceptTimeoutError";
+  }
+}
+
+/**
  * Reads a `/gpt/prompt` response up to its `{started}` frame, then stops. Returns whether that
  * frame echoes `requestId`, the proof the server accepted this send. A `{queued}` frame echoing it
  * (the prompt waits behind the running turn) and a legacy `{resumed}` frame whose stream id is
- * `requestId` prove it too. Rejects
- * with the message of an `{error}` frame that comes first.
+ * `requestId` prove it too. Rejects with the message of an `{error}` frame that comes first, and
+ * with `AcceptTimeoutError` when no such frame arrives within `timeoutMs`.
  */
 const isStartedFor = async (
   response: Response,
   requestId: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  timeoutMs: number
 ): Promise<boolean> => {
   if (!response.body) {
     return false;
@@ -1148,6 +1181,12 @@ const isStartedFor = async (
   signal.addEventListener("abort", stop, {once: true});
   let isMatch = false;
   let isDecided = false;
+  let isExpired = false;
+  // A body that stalls before the frame naming its send must not hold the chat's later sends.
+  const timer = setTimeout(() => {
+    isExpired = true;
+    controller.abort();
+  }, timeoutMs);
   let failure: string | undefined;
   const reading = readSseEvents({
     body: response.body,
@@ -1190,10 +1229,14 @@ const isStartedFor = async (
       throw readError;
     }
   } finally {
+    clearTimeout(timer);
     signal.removeEventListener("abort", stop);
   }
   if (signal.aborted && !isDecided) {
     throw new NoRetryError({message: "The message was stopped before the server started it"});
+  }
+  if (isExpired && !isDecided) {
+    throw new AcceptTimeoutError();
   }
   if (failure !== undefined) {
     throw new GptConversationError({message: failure});
@@ -1216,6 +1259,12 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
 
 /** A request a send makes; each call sends the same body under the same request id. */
 type SendRequest = (signal: AbortSignal, onIssued: () => void) => Promise<Response>;
+
+/**
+ * A send's request with the time one try may take, both to its response headers and from them to
+ * the frame that names the send. A body with inline attachments adds its upload time to it.
+ */
+type TimedSendRequest = SendRequest & {timeoutMs: number};
 
 /** The error of a try that got no response in time; the send goes out again, or fails with it. */
 const sendTimedOutError = (): GptConversationError =>
@@ -1274,7 +1323,7 @@ const deliverSend = async ({
   signal,
 }: {
   first?: Response;
-  request: SendRequest;
+  request: TimedSendRequest;
   requestId: string;
   signal: AbortSignal;
 }): Promise<void> => {
@@ -1303,21 +1352,19 @@ const deliverSend = async ({
         await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
         continue;
       }
-      throw new GptConversationError(await failureOf(response));
+      throw new GptConversationError(await failureOf(response, request.timeoutMs));
     }
     // The server owns the turn once its `{started}` frame names this send. Any other answer is
     // not this send's: send it again.
     let isStarted: boolean;
     try {
-      isStarted = await isStartedFor(response, requestId, signal);
+      isStarted = await isStartedFor(response, requestId, signal, request.timeoutMs);
     } catch (readError) {
-      // An `{error}` frame is the server's answer. A body that fails before its first frame is a
-      // drop like a lost request: send it again under the same request id.
-      if (
-        readError instanceof GptConversationError ||
-        signal.aborted ||
-        attempt + 1 >= MAX_RECONNECTS
-      ) {
+      // An `{error}` frame is the server's answer. A body that fails or stalls before its first
+      // frame is a drop like a lost request: send it again under the same request id.
+      const isRefusal =
+        readError instanceof GptConversationError && !(readError instanceof AcceptTimeoutError);
+      if (isRefusal || signal.aborted || attempt + 1 >= MAX_RECONNECTS) {
         throw readError;
       }
       console.debug("Chat response failed before its first frame; retrying");
@@ -1350,6 +1397,10 @@ export const useGptConversation = (
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<Error | undefined>(undefined);
   const historyIdRef = useRef<string | undefined>(historyId);
+  // The chat the screen names now, so a change of signed-in user follows it rather than a chat
+  // this hook minted or followed for the previous user.
+  const historyIdPropRef = useRef<string | undefined>(historyId);
+  historyIdPropRef.current = historyId;
   // The run following the chat on screen, until another run or a chat switch lets it go.
   const activeRunRef = useRef<ActiveRun | undefined>(undefined);
   const runRef = useRef(0);
@@ -1399,13 +1450,45 @@ export const useGptConversation = (
     [authProvider]
   );
 
-  // Stop every send of a user who is no longer signed in, including one waiting to retry.
+  /**
+   * Drops everything the hook holds for the account that signed out: its transcript, its stream
+   * (late frames of it are ignored, as the run is no longer current), its saved-chat loads and its
+   * chat's send queue. The hook then follows the chat the screen names now.
+   */
+  const clearForIdentityChange = useCallback((): void => {
+    const previous = activeRunRef.current;
+    activeRunRef.current = undefined;
+    previous?.release();
+    runRef.current += 1;
+    issuedRef.current = undefined;
+    chatIssuedRef.current.clear();
+    historyIdRef.current = historyIdPropRef.current;
+    submittedRef.current = undefined;
+    setView(undefined);
+    setError(undefined);
+    setIsStreaming(false);
+  }, []);
+
+  // The hook's state belongs to the signed-in user: when that user changes, the previous user's
+  // transcript, stream and send queue are dropped, and their sends, including one waiting to
+  // retry, are stopped.
   useEffect(() => {
     if (!authProvider) {
       return;
     }
-    return authProvider.onAuthChange(() => {
+    let isActive = true;
+    // The user whose state the hook holds; undefined until first known.
+    let knownUserId: string | null | undefined;
+    void currentUserId().then((userId) => {
+      if (isActive && knownUserId === undefined) {
+        knownUserId = userId;
+      }
+    });
+    const unsubscribe = authProvider.onAuthChange(() => {
       void currentUserId().then((userId) => {
+        if (!isActive) {
+          return;
+        }
         for (const bound of boundSendsRef.current) {
           void bound.owner.then((owner) => {
             if (owner !== userId) {
@@ -1413,9 +1496,18 @@ export const useGptConversation = (
             }
           });
         }
+        const previousUserId = knownUserId;
+        knownUserId = userId;
+        if (previousUserId !== undefined && previousUserId !== userId) {
+          clearForIdentityChange();
+        }
       });
     });
-  }, [authProvider, currentUserId]);
+    return () => {
+      isActive = false;
+      unsubscribe();
+    };
+  }, [authProvider, clearForIdentityChange, currentUserId]);
 
   /** Fixes the settings a send goes out with, for it and every retry of it. */
   const freezeSubmission = useCallback(
@@ -1475,22 +1567,37 @@ export const useGptConversation = (
     };
   }, [releasePrevious]);
 
-  /** Reads one response to its end; returns whether `done` arrived. */
+  /**
+   * Reads one response to its end; returns whether `done` arrived. While the run's send is not
+   * yet answered, a response that sends no frame answering it within `acceptTimeoutMs` is stopped
+   * (`state.acceptTimedOut`), so a body that stalls after its headers never holds the chat.
+   */
   const consume = useCallback(
     async (
       response: Response,
       signal: AbortSignal,
       state: StreamState,
-      isCurrent: () => boolean
+      isCurrent: () => boolean,
+      acceptTimeoutMs: number
     ): Promise<boolean> => {
       // A `{done}` frame ends this response, whatever phase it leaves the run in.
       let isDone = false;
+      state.acceptTimedOut = false;
       if (!response.body || signal.aborted) {
         return false;
       }
       // Stops reading this response alone, when it turns out to answer another send.
       const responseController = new AbortController();
       const stopResponse = (): void => responseController.abort();
+      const acceptTimer =
+        state.phase === "sendPending"
+          ? setTimeout(() => {
+              if (state.phase === "sendPending") {
+                state.acceptTimedOut = true;
+                stopResponse();
+              }
+            }, acceptTimeoutMs)
+          : undefined;
       // A send's own response still tells whether the server has the send after the run is let
       // go, so it is read until its first frame; any other response stops at once.
       const isConfirming = (): boolean => state.isOwnResponse && state.phase === "sendPending";
@@ -1682,6 +1789,7 @@ export const useGptConversation = (
           signal: responseController.signal,
         });
       } finally {
+        clearTimeout(acceptTimer);
         signal.removeEventListener("abort", onAbort);
       }
       return !state.isForeignResponse && isDone;
@@ -1708,16 +1816,34 @@ export const useGptConversation = (
       streamId?: string;
       submission?: Submission;
     }): Promise<boolean> => {
+      // The load is bounded as a whole, headers and body, so a stalled one never holds the run.
+      const controller = new AbortController();
+      const stop = (): void => controller.abort();
+      signal.addEventListener("abort", stop, {once: true});
+      const timer = setTimeout(stop, sendTimeoutMs);
       try {
-        const response = await fetch(`${baseUrl}/gpt/histories/${historyId}`, {
-          headers: await buildHeaders({}, submission),
-          method: "GET",
-          signal,
+        const loading = (async (): Promise<unknown> => {
+          const response = await fetch(`${baseUrl}/gpt/histories/${historyId}`, {
+            headers: await buildHeaders({}, submission),
+            method: "GET",
+            signal: controller.signal,
+          });
+          return response.ok ? response.json() : undefined;
+        })();
+        // An auth lookup that stalls is not reached by the abort; the race ends the wait anyway.
+        let onStop: () => void = noop;
+        const stopped = new Promise<undefined>((resolve) => {
+          onStop = (): void => resolve(undefined);
+          controller.signal.addEventListener("abort", onStop, {once: true});
         });
-        if (!response.ok) {
+        void loading.catch(noop);
+        const body = await Promise.race([loading, stopped]).finally(() => {
+          controller.signal.removeEventListener("abort", onStop);
+        });
+        if (body === undefined || controller.signal.aborted) {
           return false;
         }
-        const saved = savedView({body: await response.json(), historyId, streamId});
+        const saved = savedView({body, historyId, streamId});
         if (!saved || !isCurrent()) {
           return false;
         }
@@ -1731,9 +1857,12 @@ export const useGptConversation = (
       } catch (loadError) {
         console.debug("Could not load the saved chat", loadError);
         return false;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
       }
     },
-    [baseUrl, buildHeaders]
+    [baseUrl, buildHeaders, sendTimeoutMs]
   );
 
   /**
@@ -1752,7 +1881,7 @@ export const useGptConversation = (
       /** The chat a send posts to, so it follows a detached send to that chat still going out. */
       chatId?: string;
       isNewChat?: boolean;
-      start: SendRequest;
+      start: TimedSendRequest;
       startedWithPost: boolean;
       /** The settings of the send this run carries; its resumes use them too. */
       submission?: Submission;
@@ -1903,7 +2032,7 @@ export const useGptConversation = (
                 // Nothing is in flight to resume.
                 return;
               }
-              const failure = await failureOf(response);
+              const failure = await failureOf(response, start.timeoutMs);
               if (response.status < 500) {
                 throw new NoRetryError(failure);
               }
@@ -1916,7 +2045,13 @@ export const useGptConversation = (
             advance(state, "reopen");
             let isDoneFrame = false;
             try {
-              isDoneFrame = await consume(response, controller.signal, state, isCurrent);
+              isDoneFrame = await consume(
+                response,
+                controller.signal,
+                state,
+                isCurrent,
+                start.timeoutMs
+              );
             } catch (readError) {
               // A connection that errors mid-stream (offline, reset) is a drop like a clean close
               // before `done`; after `done` it changes nothing.
@@ -1939,13 +2074,21 @@ export const useGptConversation = (
               console.debug("Chat response named another request; sending again");
               shouldResend = true;
             }
+            if (state.acceptTimedOut) {
+              console.debug("Chat response stalled before the frame naming its send; retrying");
+            }
             if (isDoneFrame && state.phase === "sendPending") {
               // A resume ended without showing the reply of a send not yet confirmed: the server
               // may have answered it already, or not have started it yet.
               const id = historyIdRef.current;
               if (
                 id &&
-                (await showSavedReply({historyId: id, signal: controller.signal, submission}))
+                (await showSavedReply({
+                  historyId: id,
+                  isCurrent,
+                  signal: controller.signal,
+                  submission,
+                }))
               ) {
                 advance(state, "saved");
                 return;
@@ -1968,6 +2111,7 @@ export const useGptConversation = (
               if (id) {
                 await showSavedReply({
                   historyId: id,
+                  isCurrent,
                   signal: controller.signal,
                   streamId: state.streamId,
                   submission,
@@ -2009,7 +2153,10 @@ export const useGptConversation = (
             // The stream dropped before `done`: resume it.
             for (;;) {
               if (attempts >= MAX_RECONNECTS) {
-                throw new Error("Lost connection to the chat stream");
+                // A send whose last try stalled before the frame naming it fails as a timeout.
+                throw state.acceptTimedOut
+                  ? new AcceptTimeoutError()
+                  : new Error("Lost connection to the chat stream");
               }
               await sleep(BACKOFF_SECONDS[attempts] * 1000, controller.signal);
               attempts += 1;
@@ -2037,12 +2184,12 @@ export const useGptConversation = (
                   const query = state.streamId
                     ? `?streamId=${encodeURIComponent(state.streamId)}`
                     : "";
-                  const resumeHeaders = await buildHeaders(extra, submission);
-                  // A resume that stalls before its headers is a drop too: it is tried again.
+                  // A resume that stalls before its headers (or its auth headers) is a drop too:
+                  // it is tried again.
                   response = await withTimeout(
-                    (signal) =>
+                    async (signal) =>
                       fetch(`${baseUrl}/gpt/histories/${id}/stream${query}`, {
-                        headers: resumeHeaders,
+                        headers: await buildHeaders(extra, submission),
                         method: "GET",
                         signal,
                       }),
@@ -2151,9 +2298,11 @@ export const useGptConversation = (
    * A POST to `/gpt/prompt`; each call sends the same body and settings under the same request id.
    */
   const postPrompt = useCallback(
-    (body: Record<string, unknown>, submission: Submission) => {
+    (body: Record<string, unknown>, submission: Submission): TimedSendRequest => {
       const payload = JSON.stringify({...submission.body, ...body});
-      return withTimeout(
+      const timeoutMs =
+        sendTimeoutMs + Math.ceil((payload.length / SLOW_UPLOAD_BYTES_PER_SECOND) * 1000);
+      const request = withTimeout(
         async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
           const headers = await buildHeaders(
             {"Content-Type": "application/json", [REQUEST_ID_HEADER]: submission.requestId},
@@ -2168,8 +2317,9 @@ export const useGptConversation = (
           onIssued();
           return sent;
         },
-        sendTimeoutMs + Math.ceil((payload.length / SLOW_UPLOAD_BYTES_PER_SECOND) * 1000)
+        timeoutMs
       );
+      return Object.assign(request, {timeoutMs});
     },
     [baseUrl, buildHeaders, sendTimeoutMs]
   );
@@ -2289,20 +2439,23 @@ export const useGptConversation = (
     if (!id) {
       return;
     }
+    // Bounded like a send's try, so a stalled auth lookup or connection never holds a later send
+    // that waits for this request to go out.
+    const start = withTimeout(async (signal, onIssued) => {
+      const headers = await buildHeaders();
+      const sent = fetch(`${baseUrl}/gpt/histories/${id}/stream`, {
+        headers,
+        method: "GET",
+        signal,
+      });
+      onIssued();
+      return sent;
+    }, sendTimeoutMs);
     await run({
-      start: async (signal, onIssued) => {
-        const headers = await buildHeaders();
-        const sent = fetch(`${baseUrl}/gpt/histories/${id}/stream`, {
-          headers,
-          method: "GET",
-          signal,
-        });
-        onIssued();
-        return sent;
-      },
+      start: Object.assign(start, {timeoutMs: sendTimeoutMs}),
       startedWithPost: false,
     });
-  }, [baseUrl, buildHeaders, run]);
+  }, [baseUrl, buildHeaders, run, sendTimeoutMs]);
 
   const reset = useCallback<UseGptConversationResult["reset"]>(
     (nextHistoryId, initial) => {

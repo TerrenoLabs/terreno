@@ -106,6 +106,32 @@ describe("toExpress request body", () => {
     expect(res.body).toEqual({text: "live"});
   });
 
+  it("hands the handler the path params as strings", async () => {
+    const app = appWith({
+      routes: [route("GET", "/items/:itemId", async (input) => ({params: input.params}))],
+    });
+    const res = await supertest(app).get("/items/abc");
+    expect(res.body).toEqual({params: {itemId: "abc"}});
+  });
+
+  it("lets a handler stop reading the body partway", async () => {
+    const app = appWith({
+      routes: [
+        route("POST", "/first-chunk", async (input) => {
+          const reader = (
+            (input.request as Request).body as ReadableStream<Uint8Array>
+          ).getReader();
+          const first = await reader.read();
+          await reader.cancel();
+          return {gotChunk: first.value !== undefined, isDone: first.done};
+        }),
+      ],
+    });
+    const res = await postPartialBody(app, "/first-chunk");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({gotChunk: true, isDone: false});
+  });
+
   it("rejects the body read when the request stream errors", async () => {
     const app = appWith({
       routes: [

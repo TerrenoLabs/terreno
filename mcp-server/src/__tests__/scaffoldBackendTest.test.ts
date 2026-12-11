@@ -31,8 +31,10 @@ const plan = (spec: ResourceSpec = NOTE_SPEC, files: Record<string, string> = WI
 const testEntry = (entries: PlanEntry[]): PlanEntry | undefined =>
   entries.find((entry) => entry.path === TEST_PATH);
 
-const testContent = (spec: ResourceSpec = NOTE_SPEC, files = WITH_PRELOAD): string =>
-  testEntry(plan(spec, files).entries)?.content ?? "";
+const testContent = (
+  spec: ResourceSpec = NOTE_SPEC,
+  files: Record<string, string> = WITH_PRELOAD
+): string => testEntry(plan(spec, files).entries)?.content ?? "";
 
 describe("planResource backend test file", () => {
   test("creates the test and reports no warnings when a preload exists", () => {
@@ -136,7 +138,7 @@ describe("planResource backend test file", () => {
 });
 
 describe("planResource backend test file for a Better Auth-only app", () => {
-  const BETTER_AUTH_FILES = {
+  const BETTER_AUTH_FILES: Record<string, string> = {
     ...WITH_PRELOAD,
     "backend/src/models/user.ts": "userSchema.plugin(rbacUserPlugin);\n",
     "backend/src/utils/betterAuthConfig.ts": "export const buildBetterAuthConfig = () => ({});\n",

@@ -3,7 +3,10 @@ import {readdirSync, readFileSync, statSync} from "node:fs";
 import {join} from "node:path";
 
 import {lazyRequire} from "./lazyRequire";
-import {NODE_LAZY_MODULES} from "./nodeModules";
+import "./nodeModules";
+import * as betterAuthSetup from "./betterAuthSetup";
+import * as organizationModel from "./orgs/organizationModel";
+import * as mongoStore from "./rateLimit/mongoStore";
 import {createRouteRateLimitMiddleware} from "./rateLimit/routeRateLimit";
 
 const SRC = __dirname;
@@ -19,28 +22,32 @@ const sourceFiles = (dir: string): string[] =>
 
 describe("nodeModules", () => {
   it("provides every module the source loads with lazyRequire", () => {
+    const missingDir = (): string => "/nonexistent-compiled-binary-dir";
     const specifiers = new Set<string>();
     for (const file of sourceFiles(SRC)) {
       if (file.endsWith("lazyRequire.ts")) {
         continue;
       }
-      for (const match of readFileSync(file, "utf8").matchAll(
-        /lazyRequire<[\s\S]*?>\(\s*"([^"]+)"/g
-      )) {
-        specifiers.add(match[1].replace(/^(\.\.?\/)+/, ""));
+      const source = readFileSync(file, "utf8");
+      for (const match of source.matchAll(/lazyRequire<[\s\S]*?>\(\s*"([^"]+)"/g)) {
+        specifiers.add(match[1]);
       }
     }
-    expect([...specifiers].sort()).toEqual(Object.keys(NODE_LAZY_MODULES).sort());
+    expect(specifiers.size).toBeGreaterThanOrEqual(8);
+    for (const specifier of specifiers) {
+      expect({
+        loaded: lazyRequire<unknown>(specifier, missingDir) !== undefined,
+        specifier,
+      }).toEqual({loaded: true, specifier});
+    }
   });
 
   it("resolves a relative module with no files beside it, as in a compiled binary", () => {
     const missingDir = (): string => "/nonexistent-compiled-binary-dir";
-    expect(lazyRequire("./mongoStore", missingDir)).toBe(NODE_LAZY_MODULES.mongoStore);
-    expect(lazyRequire("./organizationModel", missingDir)).toBe(
-      NODE_LAZY_MODULES.organizationModel
-    );
-    expect(lazyRequire("../betterAuthSetup", missingDir)).toBe(NODE_LAZY_MODULES.betterAuthSetup);
-    expect(lazyRequire("./not-provided", missingDir)).toBeUndefined();
+    expect(lazyRequire<unknown>("./mongoStore", missingDir)).toBe(mongoStore);
+    expect(lazyRequire<unknown>("./organizationModel", missingDir)).toBe(organizationModel);
+    expect(lazyRequire<unknown>("../betterAuthSetup", missingDir)).toBe(betterAuthSetup);
+    expect(lazyRequire<unknown>("./not-provided", missingDir)).toBeUndefined();
   });
 
   it("builds a mongo-backed route limiter without reading the filesystem", () => {

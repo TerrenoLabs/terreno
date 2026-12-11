@@ -3,8 +3,32 @@ import type {BetterAuthInstance} from "../betterAuthSetup";
 import {getMCPCustomTools, registerMCPTool} from "../mcp/registry";
 import {UserModel} from "../tests";
 import {z} from "../zodOpenApi";
-import {betterAuthFetchRoutes, mcpFetchRoutes, openApiFetchRoutes} from "./appRoutes";
+import {
+  betterAuthFetchRoutes,
+  mcpFetchRoutes,
+  meFetchRoutes,
+  openApiFetchRoutes,
+} from "./appRoutes";
 import {toFetch} from "./toFetch";
+
+describe("meFetchRoutes", () => {
+  it("answers GET and PATCH /auth/me with 401 when no user is signed in", async () => {
+    const [read, update] = meFetchRoutes({userModel: UserModel as never}).routes;
+    expect([read.method, read.path, update.method, update.path]).toEqual([
+      "GET",
+      "/auth/me",
+      "PATCH",
+      "/auth/me",
+    ]);
+
+    const input = {body: {name: "x"}, headers: {}, params: {}, url: "/auth/me", user: undefined};
+    const readReply = (await read.handle(input)) as {status?: number};
+    const updateReply = (await update.handle(input)) as {status?: number};
+
+    expect(readReply.status).toBe(401);
+    expect(updateReply.status).toBe(401);
+  });
+});
 
 describe("openApiFetchRoutes served through toFetch", () => {
   it("answers the document with an ETag, then 304 for a matching If-None-Match", async () => {

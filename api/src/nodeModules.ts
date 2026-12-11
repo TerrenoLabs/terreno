@@ -15,7 +15,7 @@ import * as winstonSetup from "./winstonSetup";
  * modules and `lazyRequire` finds them without reading the filesystem. A Workers bundle never
  * imports `TerrenoApp`, so none of them reach it.
  */
-export const NODE_LAZY_MODULES: Record<string, unknown> = {
+const NODE_LAZY_MODULES: Record<string, unknown> = {
   betterAuthSetup,
   jsonwebtoken,
   mongoose,

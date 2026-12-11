@@ -44,6 +44,7 @@ import {z} from "zod";
 import {exampleUiBlocksOptions} from "../ai/hostActions";
 import {createFindPhotosTool, createTodoStatsTool} from "../ai/tools";
 import {AppConfiguration} from "../models/appConfiguration";
+import {e2eInMemoryFileStorage} from "../services/inMemoryFileStorage";
 import type {UserDocument} from "../types/models/userTypes";
 import {createDemoAgentService} from "./demoAgent";
 import {fileUploadsEnabledForRequest} from "./fileUploads";
@@ -848,9 +849,10 @@ export const addAiRoutes = (
   });
 
   // Always mounted, like the file routes, so the library is in OpenAPI; 503 until GCS is set.
+  // The Playwright e2e backend sets E2E_IN_MEMORY_FILE_STORAGE so the library works without GCS.
   addArtifactRoutes(router, {
     artifacts,
-    fileStorageService: initFileStorageService,
+    fileStorageService: () => initFileStorageService() ?? e2eInMemoryFileStorage(),
     imageGeneration,
     openApiOptions: options,
   });

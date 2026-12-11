@@ -186,6 +186,12 @@ including a slug still held by a **soft-deleted** organization, returns **409**
 `Organization name already in use`. `OrgSwitcher` hides itself
 when `/orgs/mine` returns **403** for callers without org-admin memberships.
 
+`/orgs/mine` lists only orgs the caller administers. The example app's **Studio** and **AI**
+workspace pickers need every org a plain member belongs to, so the example backend adds a
+`workspaces` collection action on its users router (`GET /users/workspaces`, any signed-in
+user): the enabled orgs with an active membership, as `[{_id, name}]`. The picked id is sent
+as `X-Organization-Id` by the request client and the `/gpt/prompt` stream.
+
 ## Example app accounts
 
 After `bun run backend:seed`, all accounts use password `testpassword123`:

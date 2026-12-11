@@ -3,6 +3,7 @@ import {useCallback, useMemo, useState} from "react";
 
 import {Box} from "./Box";
 import {Button} from "./Button";
+import {FieldTitle} from "./fieldElements/FieldTitle";
 import {Modal} from "./Modal";
 import {SegmentedControl} from "./SegmentedControl";
 import {SelectField} from "./SelectField";
@@ -168,15 +169,18 @@ const ShareArtifactModalContent: React.FC<Omit<ShareArtifactModalProps, "visible
             />
           </Box>
           <Box width={140}>
-            <SelectField
-              disableSearch
-              onChange={handleRoleChange}
-              options={ROLE_OPTIONS}
-              requireValue
-              testID="share-role"
-              title="Role"
-              value={role}
-            />
+            <FieldTitle text="Role" />
+            {/* On web the picker drops the field's testID, so the trigger's wrapper carries it. */}
+            <Box testID="share-role">
+              <SelectField
+                disableSearch
+                onChange={handleRoleChange}
+                options={ROLE_OPTIONS}
+                placeholder="Role"
+                requireValue
+                value={role}
+              />
+            </Box>
           </Box>
           <Button
             disabled={!canAdd}
@@ -193,7 +197,13 @@ const ShareArtifactModalContent: React.FC<Omit<ShareArtifactModalProps, "visible
         ) : (
           <Box gap={2}>
             {access.map((entry) => (
-              <Box alignItems="center" direction="row" gap={2} key={entry.email}>
+              <Box
+                alignItems="center"
+                direction="row"
+                gap={2}
+                key={entry.email}
+                testID={`share-entry-${entry.email}`}
+              >
                 <Box flex="grow">
                   <Text>{entry.email}</Text>
                 </Box>

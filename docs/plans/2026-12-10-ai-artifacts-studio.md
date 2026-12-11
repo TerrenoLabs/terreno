@@ -345,7 +345,7 @@ components, and its criteria are written in T15.
   - Blast radius: none beyond the example; the `generate-graphic` dev script and skill keep Nano Banana 2.1 (X8)
   - Test skills: terreno-backend-tests, generate-sdk
 
-- [ ] **T15** — Example frontend: chat wiring and Studio tab
+- [x] **T15** — Example frontend: chat wiring and Studio tab
   - Depends on: T12, T14
   - Files: example-frontend/app/(tabs)/ai.tsx, example-frontend/app/(tabs)/studio.tsx, example-frontend/app/(tabs)/_layout.tsx, example-frontend/e2e/ai-artifacts.spec.ts, example-frontend/e2e/ai-artifacts-share.spec.ts, example-frontend/e2e/ai-artifacts-template.spec.ts, example-frontend/e2e/ai-artifacts-characters.spec.ts, example-frontend/e2e/ai-artifacts-workspace.spec.ts, example-frontend/store/apiClient.ts, example-frontend/e2e/helpers/mockGpt.ts, example-frontend/e2e/helpers/seedArtifacts.ts, docs/user-guide/ai/artifacts.md, docs/user-guide/ai/share-artifacts.md, docs/user-guide/ai/templates.md, docs/user-guide/ai/characters.md, docs/user-guide/ai/generate-images.md, docs/user-guide/README.md
   - Design: artifact-viewer.html (all three)

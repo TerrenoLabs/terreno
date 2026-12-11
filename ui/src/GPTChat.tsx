@@ -2700,11 +2700,37 @@ export const GPTChat = ({
     }
   }, [handleCloseArtifact, isDesktopWidth, onArtifactRevise, openArtifact]);
 
+  // After a save, re-reads the artifact before the dialog closes, so reopening it at once
+  // lists the saved access rather than the old list.
+  const handleArtifactShare = useCallback(
+    async (share: GPTChatArtifactShare): Promise<void> => {
+      await onArtifactShare?.(share);
+      if (!resolveArtifact || !openArtifact) {
+        return;
+      }
+      const requestId = artifactRequestRef.current;
+      try {
+        const resolved = await resolveArtifact(openArtifact.ref);
+        if (artifactRequestRef.current === requestId) {
+          setOpenArtifact((previous) =>
+            previous?.ref.artifactId === share.artifactId
+              ? {...previous, resolved, status: "ready"}
+              : previous
+          );
+        }
+      } catch (error: unknown) {
+        // The share itself succeeded; only the refreshed view failed.
+        console.warn("Failed to reload artifact after sharing", error);
+      }
+    },
+    [onArtifactShare, openArtifact, resolveArtifact]
+  );
+
   const isEmptyChat = currentMessages.length === 0;
 
   const artifactViewerHost = openArtifact ? (
     <ArtifactViewerHost
-      onArtifactShare={onArtifactShare}
+      onArtifactShare={onArtifactShare ? handleArtifactShare : undefined}
       onClose={handleCloseArtifact}
       onRetry={handleRetryArtifact}
       onRevise={handleReviseArtifact}

@@ -11876,3 +11876,31 @@ export const useTodosMarkCompleteMutation = (
     invalidatesTags: ["todos"],
     ...options,
   });
+
+export type UsersWorkspacesArgs = void;
+
+export type UsersWorkspacesRes = {
+  _id: string;
+  name: string;
+}[];
+
+export const usersWorkspacesRequest = (): ApiRequestArgs => ({
+  method: "GET",
+  url: `/users/workspaces`,
+});
+
+/** List the caller's workspaces */
+export const useUsersWorkspacesQuery = (
+  _arg?: UsersWorkspacesArgs,
+  options: ApiSdkQueryOptions<UsersWorkspacesRes> = {}
+): UseApiQueryResult<UsersWorkspacesRes> =>
+  useApiQuery<UsersWorkspacesRes>(usersWorkspacesRequest(), {...options, providesTags: ["users"]});
+
+export const useLazyUsersWorkspacesQuery = (
+  options: ApiSdkLazyOptions<UsersWorkspacesRes> = {}
+): UseLazyApiQueryResult<UsersWorkspacesRes, UsersWorkspacesArgs> =>
+  useLazyApiQuery<UsersWorkspacesRes, UsersWorkspacesArgs>({
+    ...options,
+    providesTags: ["users"],
+    toRequest: (): ApiRequestArgs => usersWorkspacesRequest(),
+  });

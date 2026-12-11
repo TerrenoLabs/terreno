@@ -10,9 +10,12 @@ import {
   Box,
   Button,
   GPTChat,
+  type GPTChatArtifactRef,
+  type GPTChatArtifactShare,
   type GPTChatHistory,
   type GPTChatMessage,
   type GPTChatProps,
+  type GPTChatResolvedArtifact,
   Heading,
   isSupportedDesktopWidth,
   type MCPToolDetail,
@@ -36,7 +39,10 @@ import {
   useWindowDimensions,
 } from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
+import {WorkspacePicker} from "@/components/WorkspacePicker";
 import {useSyncDbReady} from "@/hooks/useSyncDbReady";
+import {useWorkspace} from "@/hooks/useWorkspace";
+import {type ArtifactResponse, toResolvedArtifact} from "@/lib/artifacts";
 import {bearerAuthHeaders} from "@/lib/authHeaders";
 import {type ChatTurn, createChatTurn} from "@/lib/chatTurn";
 import {fileUploadsEnabledFromFlags} from "@/lib/fileUploads";
@@ -58,6 +64,10 @@ import {selectGptMascotIndex} from "@/lib/gptMascot";
 import {createPhotoImageResolver} from "@/lib/photoLibraryImages";
 import {
   useAiModelsQuery,
+  useArtifactsShareMutation,
+  useGetAuthMeQuery,
+  useLazyArtifactsVersionsQuery,
+  useLazyGetGptArtifactsByIdQuery,
   useLazyGetGptDatasetsByIdQuery,
   useLazyPhotoLibraryUrlQuery,
   usePatchGptHistoriesByIdRatingMutation,
@@ -66,6 +76,7 @@ import {
   usePostGptActionsMutation,
 } from "@/store/apiSdk";
 import {authProvider, GPT_HISTORIES_COLLECTION} from "@/store/syncdb";
+import {getActiveWorkspaceId, workspaceHeaders} from "@/store/workspace";
 import type {GptHistory} from "@/types/gptHistory";
 
 type AskErrors = NonNullable<GPTChatProps["askErrors"]>;
@@ -278,6 +289,10 @@ const AiScreen: React.FC = () => {
   const [mascotIndex] = useState<number>(() => selectGptMascotIndex(Math.random()));
   const [postFilesUpload] = usePostFilesUploadMutation();
   const [postGptActions] = usePostGptActionsMutation();
+  const [fetchArtifact] = useLazyGetGptArtifactsByIdQuery();
+  const [fetchArtifactVersions] = useLazyArtifactsVersionsQuery();
+  const [shareArtifact] = useArtifactsShareMutation();
+  const workspace = useWorkspace();
   const [fetchDataset] = useLazyGetGptDatasetsByIdQuery();
   const [fetchPhotoUrl] = useLazyPhotoLibraryUrlQuery();
   // `file:<id>` image sources are photo library ids from the agent's `findPhotos` tool.
@@ -317,6 +332,7 @@ const AiScreen: React.FC = () => {
 
   const apiClient = useApiClient();
   const {userId} = useSession();
+  const {data: me} = useGetAuthMeQuery(undefined, {skip: !userId});
   const {flags, isLoading: isFlagsLoading} = useFeatureFlags({
     // The root OpenFeatureBridge refetches the shared flag query on socket pushes.
     skip: !userId,
@@ -757,6 +773,8 @@ const AiScreen: React.FC = () => {
     }: TurnRequest): Promise<TurnOutcome> => {
       const headers: Record<string, string> = {
         ...(await sessionAuthHeaders()),
+        // Artifacts the chat tools make land in the workspace picked above the chat.
+        ...workspaceHeaders(getActiveWorkspaceId()),
         "Content-Type": "application/json",
       };
       if (geminiApiKey) {
@@ -898,6 +916,28 @@ const AiScreen: React.FC = () => {
               setCurrentMessages((prev) =>
                 withResolvedAsk({action, messages: prev, submitted, toolCallId})
               );
+            } else if (data.artifact) {
+              // An artifact a chat tool made or changed shows as a card on the reply.
+              hasVisibleEvents = true;
+              const part: MessageContentPart = {
+                artifactId: data.artifact.artifactId,
+                ...(data.artifact.displayUrl ? {displayUrl: data.artifact.displayUrl} : {}),
+                kind: data.artifact.kind,
+                name: data.artifact.name,
+                type: "artifact",
+                versionId: data.artifact.versionId,
+              };
+              setCurrentMessages((prev) => {
+                const updated = [...prev];
+                const lastIdx = updated.length - 1;
+                if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
+                  const existing = updated[lastIdx].contentParts ?? [];
+                  updated[lastIdx] = {...updated[lastIdx], contentParts: [...existing, part]};
+                } else {
+                  updated.push({content: "", contentParts: [part], role: "assistant"});
+                }
+                return updated;
+              });
             } else if (data.image || data.file) {
               hasVisibleEvents = true;
               const part = data.image
@@ -1241,13 +1281,60 @@ const AiScreen: React.FC = () => {
     [fetchDataset]
   );
 
+  const resolveArtifact = useCallback(
+    async (ref: GPTChatArtifactRef): Promise<GPTChatResolvedArtifact> => {
+      const [artifact, versions] = await Promise.all([
+        fetchArtifact(ref.artifactId).unwrap(),
+        fetchArtifactVersions(ref.artifactId).unwrap(),
+      ]);
+      // The read route serializes the artifact with its current version and access emails.
+      const serialized = artifact as unknown as ArtifactResponse;
+      return toResolvedArtifact({
+        artifact: serialized,
+        userId: me?._id,
+        versions,
+        workspaceName:
+          serialized.organizationId === workspace.workspaceId ? workspace.workspaceName : undefined,
+      });
+    },
+    [fetchArtifact, fetchArtifactVersions, me?._id, workspace.workspaceId, workspace.workspaceName]
+  );
+
+  const handleArtifactShare = useCallback(
+    async ({access, artifactId, visibility}: GPTChatArtifactShare): Promise<void> => {
+      const {data: artifact} = await fetchArtifact(artifactId);
+      await shareArtifact({
+        body: {
+          access,
+          // Personal artifacts have no workspace to be visible in.
+          ...(artifact?.organizationId ? {visibility} : {}),
+        },
+        id: artifactId,
+      }).unwrap();
+    },
+    [fetchArtifact, shareArtifact]
+  );
+
+  // GPTChat puts `Revise "<name>": ` in the composer; the next turn's tools do the revision.
+  const handleArtifactRevise = useCallback((ref: GPTChatArtifactRef): void => {
+    console.debug("Revising artifact from chat", ref.artifactId);
+  }, []);
+
   const handleOpenSkills = useCallback((): void => {
     router.push("/settings/skills");
   }, []);
 
   const chat = (
     <Box flex="grow">
-      <Box direction="row" justifyContent="end" paddingX={3} paddingY={1}>
+      <Box alignItems="end" direction="row" gap={3} justifyContent="end" paddingX={3} paddingY={1}>
+        <Box maxWidth={260} width="100%">
+          <WorkspacePicker
+            onChange={workspace.setWorkspaceId}
+            options={workspace.options}
+            testID="ai-workspace-picker"
+            value={workspace.workspaceId}
+          />
+        </Box>
         <Button
           iconName="wand-magic-sparkles"
           onClick={handleOpenSkills}
@@ -1270,6 +1357,8 @@ const AiScreen: React.FC = () => {
         lastTurnFailed={lastTurnFailed}
         mascot={mascot}
         mcpTools={mcpTools}
+        onArtifactRevise={handleArtifactRevise}
+        onArtifactShare={handleArtifactShare}
         onAskSubmit={handleAskSubmit}
         onAttachFiles={fileUploadsEnabled ? handleAttachFiles : undefined}
         onBlockAction={handleBlockAction}
@@ -1286,6 +1375,7 @@ const AiScreen: React.FC = () => {
         onSendNow={handleSendNow}
         onSubmit={handleSubmit}
         onUpdateTitle={handleUpdateTitle}
+        resolveArtifact={resolveArtifact}
         resolveAskFiles={resolveAskFiles}
         resolveDataset={resolveDataset}
         resolveImage={resolveImage}

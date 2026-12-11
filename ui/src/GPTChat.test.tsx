@@ -2869,6 +2869,67 @@ describe("GPTChat artifacts", () => {
     });
   });
 
+  it("re-reads the artifact after the owner saves the share dialog", async () => {
+    await withWidth(1280, async () => {
+      const resolveArtifact = mock(async () => resolved("owner"));
+      const onArtifactShare = mock(async () => {});
+      const {getByTestId} = renderChat({
+        currentMessages: artifactMessages(),
+        onArtifactShare,
+        resolveArtifact,
+      });
+      await press(getByTestId(CARD_ID));
+      await waitFor(() => {
+        assert.isOk(getByTestId("artifact-viewer-share"));
+      });
+      await press(getByTestId("artifact-viewer-share"));
+      await press(getByTestId("share-save"));
+      await waitFor(() => {
+        assert.equal(resolveArtifact.mock.calls.length, 2);
+      });
+      assert.equal(onArtifactShare.mock.calls.length, 1);
+      assert.isOk(getByTestId("artifact-viewer-share"));
+    });
+  });
+
+  it("keeps the share dialog open until the re-read artifact arrives", async () => {
+    await withWidth(1280, async () => {
+      let finishReload: (() => void) | undefined;
+      let calls = 0;
+      const resolveArtifact = mock(async () => {
+        calls += 1;
+        if (calls === 1) {
+          return resolved("owner");
+        }
+        await new Promise<void>((resolve) => {
+          finishReload = resolve;
+        });
+        return resolved("owner");
+      });
+      const {getByTestId, queryByTestId} = renderChat({
+        currentMessages: artifactMessages(),
+        onArtifactShare: mock(async () => {}),
+        resolveArtifact,
+      });
+      await press(getByTestId(CARD_ID));
+      await waitFor(() => {
+        assert.isOk(getByTestId("artifact-viewer-share"));
+      });
+      await press(getByTestId("artifact-viewer-share"));
+      await press(getByTestId("share-save"));
+      await waitFor(() => {
+        assert.isOk(finishReload);
+      });
+      assert.isOk(queryByTestId("share-save"));
+      await act(async () => {
+        finishReload?.();
+      });
+      await waitFor(() => {
+        assert.isNull(queryByTestId("share-save"));
+      });
+    });
+  });
+
   it('Revise puts Revise "<name>": in the composer', async () => {
     await withWidth(1280, async () => {
       const onArtifactRevise = mock(() => {});

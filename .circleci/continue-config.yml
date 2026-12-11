@@ -516,6 +516,8 @@ commands:
             export TOKEN_ISSUER=terreno-e2e
             # harness-intake asserts the deterministic demo summarizer, never a real provider.
             export CLINIC_DEMO_MODEL=true
+            # ai-artifacts*.spec.ts: the artifact library answers without a GCS bucket.
+            export E2E_IN_MEMORY_FILE_STORAGE=true
             # mcpOAuthConsent drives MCP OAuth consent on the example app's /oauth/consent route.
             export MCP_OAUTH_ENABLED=true
             export PUBLIC_API_URL=http://localhost:4000

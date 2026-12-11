@@ -2,7 +2,9 @@ import {
   APIError,
   changeUserPassword,
   type JSONValue,
+  Membership,
   modelRouter,
+  Organization,
   Permissions,
   z,
 } from "@terreno/api";
@@ -17,6 +19,35 @@ const setPasswordBodySchema = z
   .strict();
 
 type SerializableUser = UserDocument | (Document & UserDocument);
+
+const workspaceSchema = z
+  .object({
+    _id: z.string().describe("Organization id, sent as X-Organization-Id"),
+    name: z.string().describe("Organization name"),
+  })
+  .strict();
+
+/**
+ * The enabled organizations the caller is an active member of, in any role, sorted by name.
+ * `/orgs/mine` lists only orgs the caller administers, so plain members use this to pick a
+ * workspace (Studio and AI).
+ */
+export const listWorkspacesForUser = async (
+  userId: string
+): Promise<z.infer<typeof workspaceSchema>[]> => {
+  const memberships = await Membership.findActiveForUser(userId);
+  if (memberships.length === 0) {
+    return [];
+  }
+  const organizations = await Organization.find({
+    _id: {$in: memberships.map((membership) => membership.organizationId)},
+    disabled: {$ne: true},
+  }).sort({name: 1});
+  return organizations.map((organization) => ({
+    _id: String(organization._id),
+    name: organization.name,
+  }));
+};
 
 const serializeUser = (doc: SerializableUser): Record<string, unknown> => {
   const obj = doc.toObject ? doc.toObject() : doc;
@@ -43,6 +74,24 @@ export const usersRouter = modelRouter("/users", User, {
     recordTitleField: "name",
     searchFields: ["email", "name"],
     sortableFields: ["email", "name", "admin", "created"],
+  },
+  collectionActions: {
+    workspaces: {
+      description:
+        "The enabled organizations the caller is an active member of (any role), sorted by " +
+        "name. Clients offer them, plus Personal, as workspaces.",
+      handler: async ({user}) => {
+        const userId = user?.id ?? (user?._id ? String(user._id) : undefined);
+        if (!userId) {
+          throw new APIError({status: 401, title: "Unauthorized"});
+        }
+        return listWorkspacesForUser(userId);
+      },
+      method: "GET",
+      permissions: [Permissions.IsAuthenticated],
+      response: z.array(workspaceSchema),
+      summary: "List the caller's workspaces",
+    },
   },
   instanceActions: {
     password: {

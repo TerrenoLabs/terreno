@@ -1,5 +1,5 @@
 import {describe, expect, it, mock} from "bun:test";
-import {act, fireEvent, waitFor} from "@testing-library/react-native";
+import {act, fireEvent, waitFor, within} from "@testing-library/react-native";
 
 import {ShareArtifactModal} from "./ShareArtifactModal";
 import {renderWithTheme} from "./test-utils";
@@ -64,6 +64,14 @@ describe("ShareArtifactModal", () => {
     expect(view.getByText("sam@example.com")).toBeTruthy();
     expect(view.getByTestId("share-remove-alex@example.com")).toBeTruthy();
     expect(view.getByTestId("share-remove-sam@example.com")).toBeTruthy();
+  });
+
+  it("shows each person's role in their row", () => {
+    const {view} = setup();
+    const alexRow = view.getByTestId("share-entry-alex@example.com");
+    const samRow = view.getByTestId("share-entry-sam@example.com");
+    expect(within(alexRow).getByText("Editor")).toBeTruthy();
+    expect(within(samRow).getByText("Viewer")).toBeTruthy();
   });
 
   it("adds a valid email as editor and saves it in the access list", async () => {

@@ -44,7 +44,11 @@ import {dropAttachmentPieces} from "./attachmentPieces";
 import {HarnessDefinitionError} from "./definitionError";
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendTaskTransitionEvents} from "./events";
-import {isSensitiveModelCall} from "./sensitivity";
+import {
+  forgetTaskSensitivity,
+  inheritTaskSensitivity,
+  isSensitiveTaskConversation,
+} from "./sensitivity";
 import {inTransaction} from "./transaction";
 
 export interface HarnessModels {
@@ -100,7 +104,7 @@ const isSensitiveSpanIo = async ({
   if (typeof conversationId !== "string") {
     return false;
   }
-  return isSensitiveModelCall({conversationId, models, taskId: String(task._id)});
+  return isSensitiveTaskConversation({conversationId, models, taskId: String(task._id)});
 };
 
 /** What a sensitive trace's phase and terminal spans store in place of their state and results. */
@@ -472,6 +476,8 @@ export const createChildTaskRecords = async ({
   const spanIdentity = span ?? taskSpanIdentity(definition, input);
   // A sensitive trace's child spans keep no input: a tool call's input is the model's arguments.
   const isRedacted = await isSensitiveSpanIo({models, task: parent, trace});
+  // A child on its parent's conversation starts from the parent's answer, not a fresh read.
+  inheritTaskSensitivity({child: taskId, input, parent});
   const spanInput = isRedacted ? SENSITIVE_SPAN_IO : span && "input" in span ? span.input : input;
 
   try {
@@ -605,7 +611,7 @@ const commitTransition = async ({
 
   // A sensitive trace's spans keep no phase state or results, as its LLM spans keep no text.
   const redact = await isSensitiveSpanIo({models, task, trace});
-  return inTransaction(async (session) => {
+  const committed = await inTransaction(async (session) => {
     const updated = await models.task.findOneAndUpdate({_id: task._id, ...filter}, update, {
       returnDocument: "after",
       session,
@@ -671,6 +677,10 @@ const commitTransition = async ({
     await testHooks?.beforeCommitEnd?.({phase: task.phase, session, taskId});
     return updated;
   });
+  if (close) {
+    forgetTaskSensitivity(taskId);
+  }
+  return committed;
 };
 
 /**

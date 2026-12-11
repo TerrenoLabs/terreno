@@ -77,3 +77,98 @@ export const isSensitiveModelCall = async ({
 }): Promise<boolean> =>
   (await isSensitiveTask(models, taskId)) ||
   (await isSensitiveConversation(models, conversationId));
+
+/** What a task last learned of its conversation's sensitivity, and the conversation seq it read. */
+interface TaskSensitivity {
+  conversationId: string;
+  isSensitive: boolean;
+  seq: number;
+}
+
+/** Most tasks a process remembers at once; the oldest is forgotten first. */
+const TASK_SENSITIVITY_LIMIT = 10_000;
+
+/**
+ * Per task, for the run: the conversation's whole chain is read once, then only the messages
+ * written since. A conversation never becomes less sensitive, so `true` is final.
+ */
+const taskSensitivity = new Map<string, TaskSensitivity>();
+
+const rememberTaskSensitivity = (taskId: string, value: TaskSensitivity): void => {
+  taskSensitivity.delete(taskId);
+  taskSensitivity.set(taskId, value);
+  if (taskSensitivity.size > TASK_SENSITIVITY_LIMIT) {
+    const oldest = taskSensitivity.keys().next().value;
+    if (oldest !== undefined) {
+      taskSensitivity.delete(oldest);
+    }
+  }
+};
+
+/** Drops what a task remembered once it ended. */
+export const forgetTaskSensitivity = (taskId: string): void => {
+  taskSensitivity.delete(taskId);
+};
+
+/**
+ * Starts a child task created on its parent's conversation from what the parent knows, so the
+ * child's first commit reads only the messages written since.
+ */
+export const inheritTaskSensitivity = ({
+  child,
+  input,
+  parent,
+}: {
+  child: Id;
+  input: unknown;
+  parent: {_id: Id; input?: unknown};
+}): void => {
+  const known = taskSensitivity.get(String(parent._id));
+  const conversationId = (input as {conversationId?: unknown} | undefined)?.conversationId;
+  if (known && conversationId === known.conversationId) {
+    rememberTaskSensitivity(String(child), known);
+  }
+};
+
+/**
+ * `isSensitiveModelCall` for a task that commits many times: the first call reads the
+ * conversation and its fork ancestors; later ones read only the turns that wrote messages since
+ * (by the conversation's message seq), skipping the task's own. The task's own trace is read
+ * by the first call, and never changes.
+ */
+export const isSensitiveTaskConversation = async ({
+  conversationId,
+  models,
+  taskId,
+}: {
+  conversationId: string;
+  models: SensitivityModels;
+  taskId: string;
+}): Promise<boolean> => {
+  const known = taskSensitivity.get(taskId);
+  if (known?.isSensitive && known.conversationId === conversationId) {
+    return true;
+  }
+  // Read first: a message written while the rest is read is read again next time.
+  const seq =
+    (await models.conversation.findById(conversationId).select({seq: 1}).lean())?.seq ?? 0;
+  if (known && known.conversationId === conversationId) {
+    if (known.seq >= seq) {
+      return false;
+    }
+    const writers = (await models.message.distinct("turnTaskId", {
+      conversationId,
+      seq: {$gt: known.seq},
+      turnTaskId: {$ne: taskId},
+    })) as unknown[];
+    const isSensitive = await isAnyTraceSensitive(
+      models,
+      writers.filter((writer): writer is Id => Boolean(writer))
+    );
+    rememberTaskSensitivity(taskId, {conversationId, isSensitive, seq});
+    return isSensitive;
+  }
+  const isSensitive = await isSensitiveModelCall({conversationId, models, taskId});
+  rememberTaskSensitivity(taskId, {conversationId, isSensitive, seq});
+  return isSensitive;
+};

@@ -7,6 +7,7 @@ import {
   it,
   mock,
   setDefaultTimeout,
+  spyOn,
 } from "bun:test";
 import {z} from "@terreno/api";
 import {APICallError, type LanguageModel} from "ai";
@@ -559,6 +560,56 @@ describe("Agent turns", () => {
     const transcript = JSON.stringify(await messagesOf(conversation.id));
     expect(transcript).toContain(SECOND);
     expect(transcript).toContain(RESULT);
+  });
+
+  it("reads a conversation's whole sensitivity once per task, however many times the task commits", async () => {
+    const primary = scriptedModel("primary-model", [
+      {toolCalls: [{id: "call-1", input: {patientId: "p1"}, name: "chart"}]},
+      {toolCalls: [{id: "call-2", input: {patientId: "p2"}, name: "chart"}]},
+      {text: "Read both."},
+      {text: "Forked answer."},
+    ]);
+    const chartTool = defineTool({
+      description: "Read a chart",
+      execute: async () => ({note: "ok"}),
+      name: "chart",
+      parameters: z.object({patientId: z.string()}),
+    });
+    const agent = agentWith({name: "test.sensitivity-once", tools: [chartTool]});
+    const harness = await openHarness({
+      models: {"primary-model": primary.model},
+      registry: [agent],
+    });
+    const conversation = await harness.createConversation({agent});
+    // A whole read is one `distinct` per conversation in the fork chain, over all its messages;
+    // a later commit reads only the messages past the seq it last saw.
+    const distinct = spyOn(MessageModel, "distinct");
+    const wholeReads = (): number =>
+      distinct.mock.calls.filter(([field, filter]) => {
+        const seq = (filter as {seq?: Record<string, unknown>} | undefined)?.seq;
+        return field === "turnTaskId" && !(seq && "$gt" in seq);
+      }).length;
+    try {
+      const done = await harness.waitForTask(
+        (await conversation.submit({content: "Read", requestId: "r1"}))._id,
+        {timeout: {seconds: 10}}
+      );
+      expect(done.status).toBe("completed");
+      // Two tool rounds and a reply: many commits of the turn and its tool tasks, one whole read.
+      expect(wholeReads()).toBe(1);
+
+      const fork = await conversation.fork({atSeq: 2});
+      distinct.mockClear();
+      const forked = await harness.waitForTask(
+        (await fork.submit({content: "Again", requestId: "r2"}))._id,
+        {timeout: {seconds: 10}}
+      );
+      expect(forked.status).toBe("completed");
+      // The fork's chain is the fork and its parent: two reads, once for the whole turn.
+      expect(wholeReads()).toBe(2);
+    } finally {
+      distinct.mockRestore();
+    }
   });
 
   it("keeps a failing tool's error text off a sensitive conversation's spans and trace", async () => {

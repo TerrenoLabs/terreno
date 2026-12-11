@@ -122,7 +122,7 @@ import {
   withoutAttemptErrors,
 } from "./modelCall";
 import {queueResetContinue, writeResetBoundary} from "./reset";
-import {isSensitiveModelCall} from "./sensitivity";
+import {isSensitiveModelCall, isSensitiveTaskConversation} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
 import {
@@ -1997,7 +1997,11 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       }
       // A provider's error text can quote the request, so a call on a sensitive conversation (D35)
       // stores and sends a fixed text, and the log gets an opaque reference the span also carries.
-      const redacted = (await isSensitiveModelCall({conversationId, models, taskId: rt.taskId}))
+      const redacted = (await isSensitiveTaskConversation({
+        conversationId,
+        models,
+        taskId: rt.taskId,
+      }))
         ? redactModelFailure({
             attempts: error.attempts,
             cause: error,
@@ -2079,7 +2083,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     // conversation (D35).
     // A sensitive conversation's successful call keeps no text or tool arguments on its span
     // either, as the legacy engine's telemetry records no outputs for it (T6).
-    const isSensitiveTurn = await isSensitiveModelCall({
+    const isSensitiveTurn = await isSensitiveTaskConversation({
       conversationId,
       models,
       taskId: rt.taskId,

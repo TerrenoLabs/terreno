@@ -133,7 +133,7 @@ import {
   toolModelOutputOf,
 } from "./toolModelOutput";
 import {markUnansweredToolCallsAborted} from "./turnAbort";
-import {submittedRequestIdOf, turnRequiresApiKey} from "./turnRequests";
+import {apiKeyFor, turnKeyBinding} from "./turnRequests";
 
 /** Everything the built-in agent tasks need from their harness. */
 export interface AgentLoopContext {
@@ -169,7 +169,7 @@ export interface AgentTurnInput {
   conversationId: string;
   /**
    * Whether the turn runs on the caller's key, as its submission's requirement was when it was
-   * accepted (`turnRequiresApiKey`). Unset on a turn from before the field.
+   * accepted (`turnKeyBinding`). Unset on a turn from before the field.
    */
   requiresApiKey?: boolean;
   /** An approved tool call the turn runs first, before its first model request. */
@@ -1157,9 +1157,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
   const hasFinalizers = (): boolean => (context.turnFinalizers ?? []).length > 0;
 
   /**
-   * The caller's key for a task on a conversation that runs on one: the key bound to the id the
-   * turn was submitted with, else the conversation's. `isMissing` when the conversation needs a
-   * key and no source in this process has it.
+   * The caller's key for a task on a conversation that runs on one: the key bound to the id its
+   * owning turn was submitted with, on that turn's conversation (a subagent's turn reads its
+   * parent chat's), else the conversation's. `isMissing` when the task needs a key and no source
+   * in this process has it.
    */
   const turnApiKey = async ({
     conversation,
@@ -1168,21 +1169,14 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     conversation: HarnessConversationDocument;
     taskId?: string;
   }): Promise<{apiKey?: string; isMissing: boolean; requiresApiKey: boolean}> => {
-    if (!(await turnRequiresApiKey({conversation, models, taskId}))) {
+    const binding = await turnKeyBinding({conversation, models, taskId});
+    if (!binding.requiresApiKey) {
       return {isMissing: false, requiresApiKey: false};
     }
-    const conversationId = String(conversation._id);
-    const record = taskId
-      ? await models.task.findById(taskId).select({requestId: 1}).lean()
-      : undefined;
-    const requestId = submittedRequestIdOf({conversationId, taskRequestId: record?.requestId});
-    for (const source of context.apiKeySources ?? []) {
-      const apiKey = source({conversationId, ...(requestId ? {requestId} : {})});
-      if (apiKey) {
-        return {apiKey, isMissing: false, requiresApiKey: true};
-      }
-    }
-    return {isMissing: true, requiresApiKey: true};
+    const apiKey = apiKeyFor({binding, sources: context.apiKeySources ?? []});
+    return apiKey
+      ? {apiKey, isMissing: false, requiresApiKey: true}
+      : {isMissing: true, requiresApiKey: true};
   };
 
   /** Tools the host's sources offer this conversation, resolved from the stored conversation. */

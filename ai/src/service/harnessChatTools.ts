@@ -16,7 +16,7 @@ import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
-import {submittedRequestIdOf, turnRequiresApiKey} from "../harness/turnRequests";
+import {submittedRequestIdOf, turnKeyBinding} from "../harness/turnRequests";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import type {GptRouteOptions} from "../types";
 import {
@@ -463,12 +463,17 @@ const generateImageHarnessTool = async ({
     .lean();
   // The key requirement is the turn's own, taken when its request was accepted; without a turn,
   // the chat's default.
-  const requirementOf = (turnTaskId: string | undefined): Promise<boolean> =>
-    turnRequiresApiKey({
-      conversation: conversation ?? {},
-      models: {task: registerHarnessTask()},
-      taskId: turnTaskId,
-    });
+  const requirementOf = async (turnTaskId: string | undefined): Promise<boolean> =>
+    (
+      await turnKeyBinding({
+        conversation: {
+          _id: new mongoose.Types.ObjectId(scope.conversationId),
+          requiresApiKey: conversation?.requiresApiKey,
+        },
+        models: {task: registerHarnessTask()},
+        taskId: turnTaskId,
+      })
+    ).requiresApiKey;
   const requiresApiKey = await requirementOf(scope.turnTaskId);
   // A turn offers the tool only when its own request brought a key, and builds it with that key,
   // so a key a later request brings (queued behind the turn) never changes this turn's tools.

@@ -1,4 +1,4 @@
-import type {HarnessConversationDocument} from "../types/harness";
+import type {HarnessApiKeySource, HarnessConversationDocument} from "../types/harness";
 import {AGENT_TURN_TASK_NAME} from "./agentTaskNames";
 import type {HarnessModels} from "./commit";
 
@@ -41,44 +41,93 @@ export const turnSubmittedRequestIdOf = async ({
   return submittedRequestIdOf({conversationId, taskRequestId: owner?.requestId});
 };
 
-/** How far `turnRequiresApiKey` follows a task's owners up to the turn that started it. */
+/** How far `turnKeyBinding` follows a task's owners up to the turn that started it. */
 const OWNER_DEPTH_LIMIT = 8;
 
 /**
- * Whether the turn a task belongs to runs on the caller's key. A turn records the requirement
- * its submission had when it was accepted (`input.requiresApiKey`), so a keyed request that
- * runs first (a Send now) never moves a prompt accepted without a key onto one. A task a turn
- * started (a tool call, a subagent, a compaction) reads its turn's. A turn from before the
- * field, a task no turn started, or no task at all reads the conversation's flag, which stays
- * set once any keyed turn starts: the chat's default for later requests.
+ * Where a task's key comes from: the submitted turn that owns it, followed through its owners as
+ * `turnRequiresApiKey` follows them. A tool call, a compaction or a subagent's turn (on its own
+ * conversation) reads its owning turn's requirement, and its key from that turn's conversation and
+ * the id that turn was submitted with, so it gets the key bound in memory to the owning turn's
+ * request (D78).
+ *
+ * A turn records the requirement its submission had when it was accepted (`input.requiresApiKey`),
+ * so a keyed request that runs first (a Send now) never moves a prompt accepted without a key onto
+ * one. A turn from before the field, a task no turn started, or no task at all reads the
+ * conversation's flag, which stays set once any keyed turn starts, and the task's (or its
+ * owner's) submitted id.
  */
-export const turnRequiresApiKey = async ({
+export interface TurnKeyBinding {
+  /** The conversation the key is bound to: the owning turn's. */
+  conversationId: string;
+  /** The id the owning turn was submitted with. */
+  requestId?: string;
+  requiresApiKey: boolean;
+}
+
+export const turnKeyBinding = async ({
   conversation,
   models,
   taskId,
 }: {
-  conversation: Pick<HarnessConversationDocument, "requiresApiKey">;
+  conversation: Pick<HarnessConversationDocument, "_id" | "requiresApiKey">;
   models: Pick<HarnessModels, "task">;
   taskId: string | undefined;
-}): Promise<boolean> => {
+}): Promise<TurnKeyBinding> => {
   let current = taskId;
   for (let depth = 0; current && depth < OWNER_DEPTH_LIMIT; depth++) {
     const record = await models.task
       .findById(current)
-      .select({input: 1, name: 1, ownership: 1})
+      .select({input: 1, name: 1, ownership: 1, requestId: 1})
       .lean();
-    // Only a turn's own snapshot counts: another task's input is a host's or a model's.
-    const snapshot =
-      record?.name === AGENT_TURN_TASK_NAME
-        ? (record.input as {requiresApiKey?: unknown} | undefined)?.requiresApiKey
-        : undefined;
-    if (typeof snapshot === "boolean") {
-      return snapshot;
+    const input = record?.input as {conversationId?: unknown; requiresApiKey?: unknown} | undefined;
+    if (
+      record?.name === AGENT_TURN_TASK_NAME &&
+      typeof input?.requiresApiKey === "boolean" &&
+      typeof input.conversationId === "string"
+    ) {
+      const requestId = submittedRequestIdOf({
+        conversationId: input.conversationId,
+        taskRequestId: record.requestId,
+      });
+      return {
+        conversationId: input.conversationId,
+        requiresApiKey: input.requiresApiKey,
+        ...(requestId ? {requestId} : {}),
+      };
     }
     current =
       record?.ownership?.kind === "task" && record.ownership.id
         ? String(record.ownership.id)
         : undefined;
   }
-  return Boolean(conversation.requiresApiKey);
+  const conversationId = String(conversation._id);
+  const requestId = taskId
+    ? await turnSubmittedRequestIdOf({conversationId, models, taskId})
+    : undefined;
+  return {
+    conversationId,
+    requiresApiKey: Boolean(conversation.requiresApiKey),
+    ...(requestId ? {requestId} : {}),
+  };
+};
+
+/** The key the first source holds for `binding`, or undefined when no source in this process does. */
+export const apiKeyFor = ({
+  binding,
+  sources,
+}: {
+  binding: TurnKeyBinding;
+  sources: ReadonlyArray<HarnessApiKeySource>;
+}): string | undefined => {
+  for (const source of sources) {
+    const apiKey = source({
+      conversationId: binding.conversationId,
+      ...(binding.requestId ? {requestId: binding.requestId} : {}),
+    });
+    if (apiKey) {
+      return apiKey;
+    }
+  }
+  return undefined;
 };

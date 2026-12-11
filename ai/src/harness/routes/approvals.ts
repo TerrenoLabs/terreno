@@ -1,6 +1,5 @@
 import {
   defineRoutes,
-  ForbiddenError,
   type ModelRouterOptions,
   modelRouter,
   type PermissionMethod,
@@ -17,7 +16,7 @@ import {HARNESS_APPROVAL_STATUSES} from "../../types/harness";
 import {harnessError} from "../errors";
 import type {Harness} from "../harness";
 import {registerHarnessApproval} from "../models/harnessApproval";
-import {loadOr404} from "./events";
+import {actionAccessDenied, loadOr404} from "./events";
 import {instanceActionDocs} from "./routeDocs";
 
 const approveBody = z
@@ -62,7 +61,11 @@ export const addHarnessApprovalRoutes = (
       "Approval"
     );
     if (!(await canApprove("update", user, doc as unknown as HarnessApprovalDocument))) {
-      throw new ForbiddenError("You may not decide this approval");
+      throw actionAccessDenied({
+        detail: "You may not decide this approval",
+        method: "update",
+        model: "HarnessApproval",
+      });
     }
     // HarnessApprovalConflictError is already a 409 APIError.
     return harness.decideApproval((doc as unknown as HarnessApprovalDocument)._id, {

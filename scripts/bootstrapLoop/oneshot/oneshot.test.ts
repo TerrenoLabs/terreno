@@ -3,7 +3,7 @@ import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {run as runOneshot} from "../commands/oneshot";
+import {escapeTableCell, run as runOneshot} from "../commands/oneshot";
 import {plantBadPermission} from "./checks";
 import {ONESHOT_PROMPTS} from "./prompts";
 
@@ -318,5 +318,12 @@ describe("P5 plant", () => {
 
   test("only P5 is marked planted", () => {
     expect(ONESHOT_PROMPTS.filter((item) => item.planted).map((item) => item.id)).toEqual(["P5"]);
+  });
+});
+
+describe("escapeTableCell", () => {
+  test("escapes backslashes before pipes so a cell cannot end early", () => {
+    expect(escapeTableCell("a\\|b")).toBe("a\\\\\\|b");
+    expect(escapeTableCell("x|y\nz")).toBe("x\\|y z");
   });
 });

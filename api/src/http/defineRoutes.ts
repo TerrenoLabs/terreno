@@ -197,6 +197,34 @@ const parseWithSchema = <T>({
   });
 };
 
+const specificityKey = (path: string): string[] =>
+  path.split("/").map((segment) => {
+    if (segment.startsWith("*")) {
+      return "2";
+    }
+    return segment.startsWith(":") ? "1" : `0${segment}`;
+  });
+
+const compareSpecificity = (a: string[], b: string[]): number => {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i] !== b[i]) {
+      return a[i] < b[i] ? -1 : 1;
+    }
+  }
+  return 0;
+};
+
+/**
+ * Orders routes so a literal segment comes before a `:param`, and both before a `*`, in the same place (`/help/search`
+ * before `/help/:id`). Both the fetch core and Express answer with the first match, so a table
+ * routes the same whatever order its keys were written in. The sort is stable otherwise.
+ */
+export const sortRoutesBySpecificity = <R extends {path: string}>(routes: R[]): R[] =>
+  routes
+    .map((route) => ({key: specificityKey(route.path), route}))
+    .sort((a, b) => compareSpecificity(a.key, b.key))
+    .map(({route}) => route);
+
 /**
  * Declares plain-function routes: `defineRoutes("/todos", {"POST /bulk": {permissions, body,
  * handler}})`. Handler `body` and `query` are typed from their zod schemas. The returned table
@@ -275,5 +303,6 @@ export const defineRoutes = <TBodies, TQueries>(
       unwrapResponse: spec.unwrapResponse ?? false,
     };
   });
-  return {routes};
+  // Object keys sort `:id` before `search`; the fetch core answers with the first match.
+  return {routes: sortRoutesBySpecificity(routes)};
 };

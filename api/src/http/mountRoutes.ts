@@ -1,6 +1,6 @@
 import type express from "express";
 import {authenticateMiddleware} from "../authGuards";
-import type {RouteDef, RouteTable} from "./defineRoutes";
+import {type RouteDef, type RouteTable, sortRoutesBySpecificity} from "./defineRoutes";
 import {routeToExpressHandler, toExpress} from "./toExpress";
 
 const METHODS = {
@@ -11,18 +11,6 @@ const METHODS = {
   POST: "post",
   PUT: "put",
 } as const;
-
-const specificityKey = (path: string): string[] =>
-  path.split("/").map((segment) => (segment.startsWith(":") ? "1" : `0${segment}`));
-
-const compareSpecificity = (a: string[], b: string[]): number => {
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    if (a[i] !== b[i]) {
-      return a[i] < b[i] ? -1 : 1;
-    }
-  }
-  return 0;
-};
 
 export interface MountRouteTableOptions {
   /** Routes that answer anonymous callers skip `authenticateMiddleware` when this returns true. */
@@ -45,10 +33,7 @@ export const mountRouteTable = (
   table: RouteTable,
   options: MountRouteTableOptions = {}
 ): void => {
-  const ordered = table.routes
-    .map((route) => ({key: specificityKey(route.path), route}))
-    .sort((a, b) => compareSpecificity(a.key, b.key));
-  for (const {route} of ordered) {
+  for (const route of sortRoutesBySpecificity(table.routes)) {
     const doc = options.docs?.[`${route.method} ${route.path}`];
     const auth = options.isPublic?.(route) ? [] : [authenticateMiddleware()];
     router[METHODS[route.method]](

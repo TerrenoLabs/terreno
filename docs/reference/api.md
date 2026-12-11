@@ -583,6 +583,9 @@ value as the whole body instead of `{data}`.
 
 Every built-in plugin declares its routes with `defineRoutes`, mounts them with `mountRoutes`,
 and exposes them with full paths as `fetchRoutes`; paths and bodies are unchanged.
+`defineRoutes` orders a table's routes so a literal segment comes before a `:param` (and both
+before `*`) in the same place: `GET /help/search` answers before `GET /help/:id` under both
+`toFetch` and Express, whatever order the keys are written in.
 
 | Plugin | `fetchRoutes` |
 | --- | --- |

@@ -124,6 +124,10 @@ const runPrompt = async (item: OneshotPrompt, runDir: string, deps: OneshotDeps)
   };
 };
 
+/** A Markdown table cell: backslashes first, so an escaped pipe cannot be un-escaped. */
+export const escapeTableCell = (text: string): string =>
+  text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\n/g, " ");
+
 const renderScore = (rows: Row[], deps: OneshotDeps): string =>
   [
     "# One-shot eval",
@@ -135,7 +139,7 @@ const renderScore = (rows: Row[], deps: OneshotDeps): string =>
     "| --- | --- | --- | --- | --- |",
     ...rows.map(
       (row) =>
-        `| ${row.id} | ${row.status} | ${row.minutes} | ${row.cause.replace(/\|/g, "\\|").replace(/\n/g, " ")} | ${row.note} |`
+        `| ${row.id} | ${row.status} | ${row.minutes} | ${escapeTableCell(row.cause)} | ${row.note} |`
     ),
     "",
   ].join("\n");

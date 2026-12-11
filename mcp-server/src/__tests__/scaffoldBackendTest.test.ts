@@ -134,3 +134,70 @@ describe("planResource backend test file", () => {
     expect(result.stdout.toString()).toBe(content);
   });
 });
+
+describe("planResource backend test file for a Better Auth-only app", () => {
+  const BETTER_AUTH_FILES = {
+    ...WITH_PRELOAD,
+    "backend/src/models/user.ts": "userSchema.plugin(rbacUserPlugin);\n",
+    "backend/src/utils/betterAuthConfig.ts": "export const buildBetterAuthConfig = () => ({});\n",
+  };
+  const content = (): string => testContent(NOTE_SPEC, BETTER_AUTH_FILES);
+
+  test("signs users up through Better Auth instead of Passport", () => {
+    const text = content();
+
+    expect(text).toContain('.post("/api/auth/sign-up/email")');
+    expect(text).toContain("new BetterAuthApp({config, userModel: User})");
+    expect(text).toContain('import {buildBetterAuthConfig} from "../utils/betterAuthConfig";');
+    expect(text).toContain("$set: {admin: true}");
+    expect(text).not.toContain("User.register");
+    expect(text).not.toContain("generateTokens");
+  });
+
+  test("keeps the owner, other-user and admin cases", () => {
+    const text = content();
+
+    expect(text).toContain(".expect(401)");
+    expect(text).toContain(".expect(403)");
+    expect(text).toContain("lets an admin read another user's document");
+  });
+
+  test("compares an anonymous request through toFetch with supertest", () => {
+    const text = content();
+
+    expect(text).toContain("toFetch(noteRouter, {userModel: User} as never)");
+    expect(text).toContain("expect(viaSupertest.status).toBe(401);");
+  });
+
+  test("keeps the Passport test when the User model uses Passport", () => {
+    const text = testContent(NOTE_SPEC, {
+      ...BETTER_AUTH_FILES,
+      "backend/src/models/user.ts": "userSchema.plugin(passportLocalMongoose);\n",
+    });
+
+    expect(text).toContain("User.register");
+  });
+
+  test("parses and is byte-identical after Biome", () => {
+    const text = content();
+    const source = ts.createSourceFile("notes.test.ts", text, ts.ScriptTarget.ES2022, true);
+    const diagnostics = (source as unknown as {parseDiagnostics: ts.Diagnostic[]}).parseDiagnostics;
+    expect(diagnostics).toEqual([]);
+
+    const configDir = fileURLToPath(
+      new URL("../../../create-terreno-app/template/backend", import.meta.url)
+    );
+    const biomeBin = fileURLToPath(new URL("../../../node_modules/.bin/biome", import.meta.url));
+    const result = Bun.spawnSync(
+      [
+        biomeBin,
+        "format",
+        `--config-path=${configDir}`,
+        `--stdin-file-path=${configDir}/src/api/notes.test.ts`,
+      ],
+      {stdin: new TextEncoder().encode(text)}
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe(text);
+  });
+});

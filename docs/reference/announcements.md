@@ -202,6 +202,8 @@ Sends acknowledgement, impression, and primary-action click events through the `
 ## Serving through `toFetch`
 
 `AnnouncementsApp` implements `fetchRoutes()`, so a `toFetch` host (Vercel Functions, Workers) serves the
-same announcement routes as Express with no raw Express handlers. Under Express, `register()` mounts the
-same route table through `mountRouteTable`. Plain-object responses keep their pre-fetch bodies
+same announcement routes as Express with no raw Express handlers. That includes the admin CRUD for
+announcements, acknowledgements, impressions, and click events, after the custom routes so
+`/announcements/pending` is not read as an `:id`. Under Express, `register()` mounts the
+same route table through `mountRouteTable`, then the CRUD routers. Plain-object responses keep their pre-fetch bodies
 (no `requestId` added). 

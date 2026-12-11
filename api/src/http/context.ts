@@ -171,7 +171,16 @@ const hookOwners = new WeakMap<object, string>();
 
 /** Remembers which route path a modelRouter options object belongs to, for hook names. */
 export const registerHookOwner = (options: object, path: string): void => {
-  const owner = path.replace(/^\/+|\/+$/g, "");
+  // Index scan, not a regex: a path is caller data, and /^\/+|\/+$/ backtracks on long runs of "/".
+  let start = 0;
+  let end = path.length;
+  while (start < end && path[start] === "/") {
+    start += 1;
+  }
+  while (end > start && path[end - 1] === "/") {
+    end -= 1;
+  }
+  const owner = path.slice(start, end);
   if (owner) {
     hookOwners.set(options, owner);
   }

@@ -45,9 +45,11 @@ export interface RESTPermissions<T> {
  * Filters list queries to documents the user owns. Reads only `id`, so the app's registered
  * user type (`TerrenoRegister`) passes through without having to match `User` exactly.
  */
-export const OwnerQueryFilter = (user?: Partial<Pick<User, "id">>) => {
+export const OwnerQueryFilter = (user?: object): {ownerId: string | undefined} | null => {
   if (user) {
-    return {ownerId: user?.id};
+    // Mongoose 9 documents type no `id` (it is a runtime virtual), so read it structurally.
+    const {id} = user as {id?: unknown};
+    return {ownerId: id === undefined || id === null ? undefined : String(id)};
   }
   return null;
 };

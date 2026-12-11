@@ -1,6 +1,5 @@
 import {
   defineRoutes,
-  ForbiddenError,
   type ModelRouterOptions,
   modelRouter,
   type PermissionMethod,
@@ -17,7 +16,7 @@ import type {HarnessConversationDocument, HarnessSubmitResult} from "../../types
 import {HARNESS_WHEN_BUSY} from "../../types/harness";
 import type {Harness} from "../harness";
 import {registerHarnessConversation} from "../models/harnessConversation";
-import {isOwnerOrAdmin, loadOr404} from "./events";
+import {actionAccessDenied, isOwnerOrAdmin, loadOr404} from "./events";
 import {instanceActionDocs} from "./routeDocs";
 
 const submitBody = z
@@ -70,7 +69,11 @@ export const addHarnessConversationRoutes = (
           "Conversation"
         );
         if (!ownerOnly("create", user, doc)) {
-          throw new ForbiddenError("Only the conversation's owner may send messages");
+          throw actionAccessDenied({
+            detail: "Only the conversation's owner may send messages",
+            method: "create",
+            model: "HarnessConversation",
+          });
         }
         // Validated by the route's zod body schema.
         const {content, requestId, whenBusy} = body;

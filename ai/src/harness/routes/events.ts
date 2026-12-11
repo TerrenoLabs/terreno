@@ -179,6 +179,26 @@ const clientSignal = (raw: RawExpress | undefined) => {
   return state;
 };
 
+/**
+ * The 403 these routes answered with as modelRouter instance actions: the same catalog code,
+ * title and meta, so clients that match on `action-access-denied` keep working.
+ */
+export const actionAccessDenied = ({
+  detail,
+  method,
+  model,
+}: {
+  detail: string;
+  method: "create" | "update";
+  model: string;
+}): ForbiddenError =>
+  new ForbiddenError({
+    code: "action-access-denied",
+    detail,
+    meta: {action: method.toUpperCase(), model},
+    title: "Access denied",
+  });
+
 export const loadOr404 = async <T extends {userId?: mongoose.Types.ObjectId}>(
   find: (id: string) => Promise<T | null>,
   id: string | undefined,

@@ -1,6 +1,5 @@
 import {
   defineRoutes,
-  ForbiddenError,
   type ModelRouterOptions,
   modelRouter,
   type PermissionMethod,
@@ -26,7 +25,7 @@ import {HarnessCommitConflictError} from "../commit";
 import {harnessError} from "../errors";
 import type {Harness} from "../harness";
 import {registerHarnessTask} from "../models/harnessTask";
-import {isOwnerOrAdmin, loadOr404} from "./events";
+import {actionAccessDenied, isOwnerOrAdmin, loadOr404} from "./events";
 import {instanceActionDocs} from "./routeDocs";
 
 const abortBody = z
@@ -211,7 +210,11 @@ export const addHarnessTaskRoutes = (
       handler: async ({body, params, user}) => {
         const doc = await loadTask(params.id);
         if (!ownerOrAdmin("update", user, doc)) {
-          throw new ForbiddenError("Only the owner or an admin may abort this task");
+          throw actionAccessDenied({
+            detail: "Only the owner or an admin may abort this task",
+            method: "update",
+            model: "HarnessTask",
+          });
         }
         return abort({body, doc, user});
       },
@@ -222,7 +225,11 @@ export const addHarnessTaskRoutes = (
       handler: async ({body, params, user}) => {
         const doc = await loadTask(params.id);
         if (!adminOnly("update", user, doc)) {
-          throw new ForbiddenError("Only an admin may resolve an interrupted task");
+          throw actionAccessDenied({
+            detail: "Only an admin may resolve an interrupted task",
+            method: "update",
+            model: "HarnessTask",
+          });
         }
         return resolveInterrupted({body, doc, user});
       },

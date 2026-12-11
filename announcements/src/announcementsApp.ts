@@ -6,6 +6,7 @@ import {
   findOneOrNoneFor,
   logger,
   type ModelRouterOptions,
+  type ModelRouterRegistration,
   modelRouter,
   mountRouter,
   mountRouteTable,
@@ -289,7 +290,13 @@ export class AnnouncementsApp implements TerrenoPlugin {
 
   /** Every user, admin, and help route as a fetch route table, for `toFetch(app)`. */
   fetchRoutes(): RouteTable {
-    return this.buildRoutes().table;
+    // Custom routes first, so `/announcements/pending` is not read as `/announcements/:id`.
+    return {
+      routes: [
+        ...this.buildRoutes().table.routes,
+        ...this.modelRegistrations().flatMap((registration) => registration.fetchRoutes.routes),
+      ],
+    };
   }
 
   private buildRoutes(openApi?: unknown): {
@@ -821,20 +828,19 @@ export class AnnouncementsApp implements TerrenoPlugin {
     const basePath = this.options.basePath ?? DEFAULT_BASE_PATH;
     const defaultAcknowledgementPolicy: AcknowledgementPolicy =
       this.options.defaultAcknowledgementPolicy ?? "dismiss-only";
-    const overviewPermissions = this.options.adminOverviewPermissions ?? [Permissions.IsAdmin];
-    const matchAudience = this.options.matchAudience ?? (() => true);
-    const isStaff = this.options.isStaff ?? defaultIsStaff;
 
-    const matchesAnnouncementAudience = async (
-      user: unknown,
-      announcement: AnnouncementDocument
-    ): Promise<boolean> => {
-      if (!matchAudienceByType({announcement, isStaff, user})) {
-        return false;
-      }
-      return matchAudience(user, announcement);
-    };
+    const {docs, table} = this.buildRoutes(openApi);
+    mountRouteTable(app, table, {docs});
+    for (const registration of this.modelRegistrations(openApi)) {
+      mountRouter(app, registration.path, registration.router);
+    }
 
+    logger.info("AnnouncementsApp registered", {basePath, defaultAcknowledgementPolicy});
+  }
+
+  /** The announcement, acknowledgement, impression, and click-event CRUD routers. */
+  private modelRegistrations(openApi?: unknown): ModelRouterRegistration[] {
+    const basePath = this.options.basePath ?? DEFAULT_BASE_PATH;
     const routerOptions: ModelRouterOptions<AnnouncementDocument> = {
       ...(openApi ? {openApi: openApi as OpenApiMiddleware} : {}),
       collectionActions: {
@@ -865,18 +871,9 @@ export class AnnouncementsApp implements TerrenoPlugin {
       sort: "-priority,-publishedAt",
     };
 
-    const {docs, table} = this.buildRoutes(openApi);
-    mountRouteTable(app, table, {docs});
-    mountRouter(
-      app,
-      basePath,
-      modelRouter(Announcement as Model<AnnouncementDocument>, routerOptions)
-    );
-
-    mountRouter(
-      app,
-      "/announcement-acknowledgements",
-      modelRouter(AnnouncementAcknowledgement as Model<unknown>, {
+    return [
+      modelRouter(basePath, Announcement as Model<AnnouncementDocument>, routerOptions),
+      modelRouter("/announcement-acknowledgements", AnnouncementAcknowledgement as Model<unknown>, {
         permissions: {
           create: [],
           delete: [],
@@ -888,13 +885,8 @@ export class AnnouncementsApp implements TerrenoPlugin {
           {fields: ["title", "version", "status"], path: "announcementId"},
           {fields: ["email", "name"], path: "userId"},
         ],
-      })
-    );
-
-    mountRouter(
-      app,
-      "/announcement-impressions",
-      modelRouter(AnnouncementImpression as Model<unknown>, {
+      }),
+      modelRouter("/announcement-impressions", AnnouncementImpression as Model<unknown>, {
         permissions: {
           create: [],
           delete: [],
@@ -906,13 +898,8 @@ export class AnnouncementsApp implements TerrenoPlugin {
           {fields: ["title", "version", "status"], path: "announcementId"},
           {fields: ["email", "name"], path: "userId"},
         ],
-      })
-    );
-
-    mountRouter(
-      app,
-      "/announcement-click-events",
-      modelRouter(AnnouncementClickEvent as Model<unknown>, {
+      }),
+      modelRouter("/announcement-click-events", AnnouncementClickEvent as Model<unknown>, {
         permissions: {
           create: [],
           delete: [],
@@ -924,9 +911,7 @@ export class AnnouncementsApp implements TerrenoPlugin {
           {fields: ["title", "version", "status"], path: "announcementId"},
           {fields: ["email", "name"], path: "userId"},
         ],
-      })
-    );
-
-    logger.info("AnnouncementsApp registered", {basePath, defaultAcknowledgementPolicy});
+      }),
+    ];
   }
 }

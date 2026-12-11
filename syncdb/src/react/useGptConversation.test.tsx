@@ -5415,6 +5415,64 @@ describe("useGptConversation", () => {
       expect(view ? streamingRows(view).map((row) => row.text) : []).toEqual(["Part"]);
     });
 
+    it("keeps a reply an {error} finished past the saved rows until a view confirms it", async () => {
+      responses.push(
+        fixedStream([
+          frame(
+            {view: {historyId: "h1", messages: [{text: "hi", type: "user"}], status: "busy"}},
+            1
+          ),
+          frame({text: "Half"}, 2),
+          frame({error: "The model is unavailable"}, 3),
+        ])
+      );
+      for (let index = 0; index < 10; index += 1) {
+        responses.push(fixedStream([]));
+      }
+      const {result} = renderFast();
+
+      await act(async () => {
+        void result.current.reconnect();
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      expect(result.current.view?.messages.map((row) => row.text)).toEqual(["hi", "Half"]);
+      expect(result.current.view?.savedCount).toBe(1);
+    });
+
+    it("keeps a reply Send now stopped past the saved rows", async () => {
+      responses.push({response: new Promise<Response>(() => {}) as unknown as Response});
+      const {result} = renderFast();
+      await act(async () => {
+        result.current.reset("h1", {messages: [{text: "hi", type: "user"}]});
+      });
+      await act(async () => {
+        void result.current.send({prompt: "first"}).catch(() => {});
+      });
+
+      await act(async () => {
+        void result.current.send({interrupt: true, prompt: "now"}).catch(() => {});
+      });
+
+      expect(result.current.view?.savedCount).toBe(1);
+      expect(result.current.view?.messages.length).toBeGreaterThan(1);
+    });
+
+    it("counts a legacy turn's rows saved once its {done} arrives", async () => {
+      responses.push(fixedStream([frame({text: "Hi there"}), frame({done: true})]));
+      const {result} = renderFast();
+      await act(async () => {
+        result.current.reset("h1", {messages: [{text: "hi", type: "user"}]});
+      });
+
+      await act(async () => {
+        await result.current.reconnect();
+      });
+
+      expect(result.current.view?.messages.map((row) => row.text)).toEqual(["hi", "Hi there"]);
+      expect(result.current.view?.savedCount).toBe(2);
+    });
+
     it("refuses an answer when no ask is pending, before sending anything", async () => {
       const {result} = renderFast();
       await act(async () => {

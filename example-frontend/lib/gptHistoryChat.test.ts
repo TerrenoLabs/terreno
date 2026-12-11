@@ -272,6 +272,18 @@ describe("mapViewToChat", () => {
     ]);
   });
 
+  it("marks rows past the view's saved count unsaved", () => {
+    const messages = mapViewToChat({
+      messages: [
+        {text: "hi", type: "user"},
+        {status: "complete", text: "Finished here after an error", type: "assistant"},
+      ],
+      savedCount: 1,
+      status: "idle",
+    });
+    expect(messages.map((message) => Boolean(message.isUnsaved))).toEqual([false, true]);
+  });
+
   it("names which call with its id in the turn the pending ask is", () => {
     const messages = mapViewToChat({
       historyId: "h7",

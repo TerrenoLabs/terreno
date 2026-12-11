@@ -142,13 +142,15 @@ export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
 /**
  * The transcript of a live chat: the view's saved rows, then the reply in flight so a streaming
  * reply shows as it arrives. The reply's rows come from `streamingRows`, in the order its frames
- * arrived, the order the hook saves them in when the reply finishes. They are not saved yet (a
- * stream that dropped and could not resume leaves them on screen), so they show no rating.
+ * arrived, the order the hook saves them in when the reply finishes. Rows the server has not
+ * confirmed (the reply in flight, or a reply the hook finished itself after an `{error}` or Send
+ * now, until a view or the saved chat confirms it) show no rating: `savedCount` marks them.
  */
 export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const pendingAsk = view.pendingAsk as unknown as GptHistory["pendingAsk"];
   const rows = [...view.messages, ...streamingRows(view)] as unknown as HistoryPrompt[];
-  const savedCount = view.messages.length;
+  // Rows past the saved watermark (and the reply in flight) are not saved yet.
+  const savedCount = view.savedCount ?? view.messages.length;
   return rows.map((prompt, index) => {
     const message = mapPromptToChat({historyId: view.historyId, index, pendingAsk, prompt, rows});
     return index < savedCount ? message : {...message, isUnsaved: true};

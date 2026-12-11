@@ -52,6 +52,13 @@ export interface GptConversationView {
   /** `turnTaskId` names the turn that asked; an answer sends it back (D55). */
   pendingAsk?: {[key: string]: unknown; toolCallId: string; turnTaskId?: string};
   queued?: number;
+  /**
+   * How many leading `messages` the server has confirmed it saved: set from a server `{view}`, a
+   * saved history, `reset`'s seed and a legacy `{done}`. Rows the hook lays out itself (a reply an
+   * `{error}` or Send now finished, an answered ask's result) sit past it until the server
+   * confirms them, so a screen offers ratings only below it. Unset means every message is saved.
+   */
+  savedCount?: number;
   status?: "idle" | "busy";
   /**
    * The reply in flight. Read it through `streamingRows`, which gives its rows in the order the
@@ -313,6 +320,7 @@ const emptyView = (historyId?: string): GptConversationView => ({
   historyId,
   messages: [],
   queued: 0,
+  savedCount: 0,
   status: "idle",
 });
 
@@ -580,12 +588,22 @@ const finalizeStreaming = (view: GptConversationView, end: ReplyEnd): GptConvers
     : {...content, status: end, text, type: "assistant"};
   const rows = storedReplyRows({end, reply, toolRows});
   const at = seed ? seed.index : view.messages.length;
-  return {
-    ...rest,
-    messages: [...view.messages.slice(0, at), ...rows, ...view.messages.slice(at)],
-    status: "idle",
-  };
+  return withLocalEditAt(
+    {
+      ...rest,
+      messages: [...view.messages.slice(0, at), ...rows, ...view.messages.slice(at)],
+      status: "idle",
+    },
+    at
+  );
 };
+
+/**
+ * The view after a local edit changed its rows from `index` on: the rows there are no longer
+ * known to be the saved rows at those indexes, so the saved watermark drops to `index`.
+ */
+const withLocalEditAt = (view: GptConversationView, index: number): GptConversationView =>
+  view.savedCount === undefined || view.savedCount <= index ? view : {...view, savedCount: index};
 
 /** The index of the last message that matches, or -1. */
 const lastIndexWhere = (
@@ -652,7 +670,7 @@ const adoptSavedReply = (view: GptConversationView, streamId?: string): GptConve
   }
   const streaming = folded.streaming ?? emptyStreaming();
   return {
-    ...folded,
+    ...withLocalEditAt(folded, index),
     messages: [...folded.messages.slice(0, index), ...folded.messages.slice(index + 1)],
     status: "busy",
     streaming: {...streaming, seed: {index, row}, text: streaming.text || (row.text ?? "")},
@@ -707,6 +725,7 @@ const savedView = ({
     messages,
     ...(history.pendingAsk ? {pendingAsk: history.pendingAsk} : {}),
     queued: 0,
+    savedCount: messages.length,
     status: "idle",
   };
 };
@@ -861,7 +880,7 @@ const applyAskResolvedFrame = ({
     (action === "cancel" ? {action: "cancel", reason: "user_sent_message"} : undefined);
   const priorAsk = (row.ask ?? {}) as Record<string, unknown>;
   const toolName = String(row.toolName ?? "");
-  const {pendingAsk: _cleared, ...rest} = view;
+  const {pendingAsk: _cleared, ...rest} = withLocalEditAt(view, index + 1);
   return {
     ...rest,
     messages: [
@@ -900,7 +919,7 @@ const restoreAsk = (view: GptConversationView, toolCallId: string): GptConversat
     (message, i) => i > index && message.type === "tool-result" && message.toolCallId === toolCallId
   );
   return {
-    ...view,
+    ...withLocalEditAt(view, resultIndex === -1 ? view.messages.length : resultIndex),
     messages: view.messages.flatMap((message, i) =>
       i === resultIndex
         ? []
@@ -971,7 +990,11 @@ const adoptServerView = ({
   const {streaming: wireStreaming, ...rest} = wire;
   const priorAsk = previous?.pendingAsk;
   const pendingAsk = wire.pendingAsk ? mergePendingAsk(priorAsk, wire.pendingAsk) : undefined;
-  let view: GptConversationView = {...rest, ...(pendingAsk ? {pendingAsk} : {})};
+  let view: GptConversationView = {
+    ...rest,
+    ...(pendingAsk ? {pendingAsk} : {}),
+    savedCount: rest.messages.length,
+  };
   if (wireStreaming) {
     const parts = [
       ...(wireStreaming.parts ?? []),
@@ -1107,17 +1130,21 @@ const applyReplyFrame = (
     return finalizeStreaming(view, "interrupted");
   }
   if (frame.done === true) {
+    // A legacy `{done}` comes after the turn's rows are saved: the rows laid out for it stand.
     const pendingAsk = frame.pendingAsk as {toolCallId: string; turnTaskId?: string} | undefined;
-    const next = finalizeStreaming(view, "complete");
+    const finished = finalizeStreaming(view, "complete");
+    const next = {...finished, savedCount: finished.messages.length};
     if (!pendingAsk) {
       return next;
     }
+    const restored = restoreAsk(next, pendingAsk.toolCallId);
     return {
-      ...restoreAsk(next, pendingAsk.toolCallId),
+      ...restored,
       pendingAsk: {
         ...(isSameAsk(view.pendingAsk, pendingAsk) ? view.pendingAsk : {}),
         ...pendingAsk,
       },
+      savedCount: restored.messages.length,
     };
   }
   return view;
@@ -2780,6 +2807,7 @@ export const useGptConversation = (
               messages: initial.messages,
               ...(initial.pendingAsk ? {pendingAsk: initial.pendingAsk} : {}),
               queued: 0,
+              savedCount: initial.messages.length,
               status: "idle",
             }
           : undefined

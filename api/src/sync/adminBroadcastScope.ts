@@ -4,7 +4,7 @@ import type {PermissionMethod} from "../permissions";
 import {checkPermissions} from "../permissions";
 import {matchesQuery} from "../realtime/queryMatcher";
 import {adminBroadcastStream} from "./streams";
-import {syncErrorKind} from "./syncLog";
+import {syncErrorFields} from "./syncLog";
 
 /**
  * AdminApp row/resource rules for `{collection}|admin` and admin-window
@@ -67,7 +67,7 @@ export const resolveAdminBroadcastQueryFilter = async ({
     resolved = await scope.queryFilter(user, {});
   } catch (error: unknown) {
     logger.error("[sync] admin broadcast queryFilter threw; denying the read", {
-      errorKind: syncErrorKind(error),
+      ...syncErrorFields(error),
       userId: String(user.id),
     });
     return {denied: true};

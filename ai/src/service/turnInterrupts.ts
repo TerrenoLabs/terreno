@@ -6,7 +6,7 @@ import {historyToolRefsOf, unansweredCalls} from "../harness/toolModelOutput";
 import {GptHistory} from "../models/gptHistory";
 import type {GptHistoryPrompt} from "../types";
 import {onLegacyEngine} from "./legacyEngine";
-import {aiLog, logToken} from "./safeLog";
+import {aiLog, clientIdToken, logToken} from "./safeLog";
 
 /** The reason stored on the tool result of a call a stopped turn left unanswered. */
 export const INTERRUPTED_TOOL_RESULT = {cancelled: true, reason: "interrupted"} as const;
@@ -184,7 +184,7 @@ export const interruptRunningTurn = async ({
   if (await isStillStreaming(historyId, streamId)) {
     aiLog.warn("An interrupted turn did not stop in time; saving its reply as interrupted", {
       historyId: logToken(historyId),
-      streamId: logToken(streamId),
+      streamId: clientIdToken(streamId),
       waitMs,
     });
     await finalizeAbandonedReply(historyId, streamId);

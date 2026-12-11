@@ -17,7 +17,7 @@ import {
   resolveUserStreamsForEntry,
 } from "./streams";
 import {runSyncBatch, runSyncMutation} from "./syncBatch";
-import {syncErrorKind} from "./syncLog";
+import {syncErrorFields, syncUnexpectedErrorFields} from "./syncLog";
 import type {
   SyncMutateBatchRequest,
   SyncMutateBatchResponse,
@@ -134,7 +134,7 @@ const resolveUserStreams = async ({
       emitError(error.message);
       return null;
     }
-    logger.error(`[sync] getUserScopes threw for ${collection}`, {errorKind: syncErrorKind(error)});
+    logger.error(`[sync] getUserScopes threw for ${collection}`, syncErrorFields(error));
     emitError(`Failed to resolve scopes for ${collection}`);
     return null;
   }
@@ -351,7 +351,7 @@ export const installSyncSocketHandlers = (
         respond(outcome);
       } catch (error: unknown) {
         logger.error(`[sync] sync:mutate failed for socket ${socket.id}`, {
-          errorKind: syncErrorKind(error),
+          ...syncUnexpectedErrorFields(error),
         });
         nack({code: "error", message: "Internal error applying mutation"});
       }
@@ -406,7 +406,7 @@ export const installSyncSocketHandlers = (
         respondBatch(response);
       } catch (error: unknown) {
         logger.error(`[sync] sync:mutateBatch failed for socket ${socket.id}`, {
-          errorKind: syncErrorKind(error),
+          ...syncUnexpectedErrorFields(error),
         });
         singleNackBatch({code: "error", message: "Internal error applying batch"});
       }

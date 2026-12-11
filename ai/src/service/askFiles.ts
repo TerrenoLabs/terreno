@@ -15,7 +15,7 @@ import type mongoose from "mongoose";
 import {FileAttachment} from "../models/fileAttachment";
 import type {AskFileDownloader} from "../types";
 import {askFileHeading, truncatedAskFileNote, unloadedAskUploadsNote} from "./prompts";
-import {logFailureRef, logToken} from "./safeLog";
+import {clientIdToken, logFailureRef} from "./safeLog";
 
 type ToolResultOutput = ToolResultPart["output"];
 
@@ -76,7 +76,7 @@ export const loadUpload = async ({
     return new Uint8Array(await fileStorageService.download(attachment.gcsKey));
   } catch (error) {
     logFailureRef({
-      context: {fileId: logToken(fileId)},
+      context: {fileId: clientIdToken(fileId)},
       error,
       level: "warn",
       message: "Could not download an upload sent as an ask answer",

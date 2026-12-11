@@ -1,5 +1,5 @@
-import {afterEach, describe, expect, it} from "bun:test";
-import {isAPIError} from "@terreno/api";
+import {afterEach, describe, expect, it, spyOn} from "bun:test";
+import {isAPIError, logger} from "@terreno/api";
 import mongoose from "mongoose";
 
 import {GptHistory} from "../models/gptHistory";
@@ -209,5 +209,39 @@ describe("interruptRunningTurn", () => {
     const stored = await GptHistory.findById(history._id);
     expect(stored?.prompts[1]).toMatchObject({status: "complete", text: "Hello"});
     expect(stored?.prompts[1]?.interruptRequested).toBeFalsy();
+  });
+
+  it("logs a client-chosen stream id that is id-shaped text only as a hash", async () => {
+    const phi = "jane-doe_dob-1990-01-02_mdd";
+    const userId = new mongoose.Types.ObjectId();
+    const history = await GptHistory.create({
+      prompts: [
+        {text: "Hi", type: "user"},
+        {status: "streaming", streamId: phi, text: "Hel", type: "assistant"},
+      ],
+      userId,
+    });
+    const logged: unknown[] = [];
+    const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+        logged.push(args);
+      }) as never)
+    );
+    try {
+      await interruptRunningTurn({
+        historyId: history._id.toString(),
+        pollIntervalMs: 1,
+        userId,
+        waitMs: 0,
+      });
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+
+    const text = JSON.stringify(logged);
+    expect(text).toContain("did not stop in time");
+    expect(text).not.toContain(phi);
   });
 });

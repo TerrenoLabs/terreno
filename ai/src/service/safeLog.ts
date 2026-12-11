@@ -24,6 +24,44 @@ const TRUSTED_ERROR_NAMES: ReadonlySet<string> = new Set([
   "TimeoutError",
   "TypeError",
   "URIError",
+  // The AI SDK's own error classes (`ai`, `@ai-sdk/provider`, `@ai-sdk/provider-utils`): each
+  // sets a fixed name, so a provider failure logs as, say, `AI_APICallError` or `AI_RetryError`.
+  "AI_APICallError",
+  "AI_DownloadError",
+  "AI_EmptyResponseBodyError",
+  "AI_InvalidArgumentError",
+  "AI_InvalidDataContentError",
+  "AI_InvalidMessageRoleError",
+  "AI_InvalidPromptError",
+  "AI_InvalidResponseDataError",
+  "AI_InvalidStreamPartError",
+  "AI_InvalidToolApprovalError",
+  "AI_InvalidToolApprovalSignatureError",
+  "AI_InvalidToolInputError",
+  "AI_JSONParseError",
+  "AI_LoadAPIKeyError",
+  "AI_LoadSettingError",
+  "AI_MessageConversionError",
+  "AI_MissingToolResultsError",
+  "AI_NoContentGeneratedError",
+  "AI_NoImageGeneratedError",
+  "AI_NoObjectGeneratedError",
+  "AI_NoOutputGeneratedError",
+  "AI_NoSpeechGeneratedError",
+  "AI_NoSuchModelError",
+  "AI_NoSuchProviderError",
+  "AI_NoSuchToolError",
+  "AI_NoTranscriptGeneratedError",
+  "AI_NoVideoGeneratedError",
+  "AI_RetryError",
+  "AI_TooManyEmbeddingValuesForCallError",
+  "AI_ToolCallNotFoundForApprovalError",
+  "AI_ToolCallRepairError",
+  "AI_ToolChoiceViolationError",
+  "AI_TypeValidationError",
+  "AI_UIMessageStreamError",
+  "AI_UnsupportedFunctionalityError",
+  "AI_UnsupportedModelVersionError",
 ]);
 
 /**
@@ -34,8 +72,8 @@ const safeErrorName = (error: unknown): string => {
   if (!(error instanceof Error)) {
     return typeof error;
   }
-  // A provider or host error can set its own name to text, so only built-in kinds pass. An
-  // APIError's name comes from its code or a host subclass, so it is logged as its class.
+  // A provider or host error can set its own name to text, so only built-in and AI SDK kinds
+  // pass. An APIError's name comes from its code or a host subclass, so it is logged as its class.
   if (error instanceof APIError) {
     return "APIError";
   }
@@ -46,7 +84,8 @@ declare const LOG_TOKEN: unique symbol;
 
 /**
  * A string a log line may carry: an id or a code-chosen name (a task, history or tool call id, a
- * tool, model or provider name), made only by `logToken`, which checks its shape at runtime.
+ * tool, model or provider name), made only by `logToken`, which checks its shape at runtime, or
+ * by `clientIdToken`, which hashes a client's id unless it is an ObjectId or a UUID.
  */
 export type LogToken = string & {readonly [LOG_TOKEN]: true};
 
@@ -58,8 +97,9 @@ const NOT_A_LOG_TOKEN = "[not-a-token]" as LogToken;
 
 /**
  * `value` as a loggable token when it is an id-shaped string (or an ObjectId), else the fixed
- * `[not-a-token]`. A value a client chose (a field name, a filename, a MIME type, free text)
- * never belongs in a log: log its count or a fixed kind instead.
+ * `[not-a-token]`. Only for ids the server, a provider or the code mints: an id a client chose
+ * goes through `clientIdToken`. A value a client chose (a field name, a filename, a MIME type,
+ * free text) never belongs in a log: log its count or a fixed kind instead.
  */
 export const logToken = (
   value: string | {toHexString: () => string} | null | undefined
@@ -69,6 +109,30 @@ export const logToken = (
   }
   const text = typeof value === "string" ? value : value.toHexString();
   return (LOG_TOKEN_PATTERN.test(text) ? text : NOT_A_LOG_TOKEN) as LogToken;
+};
+
+/** Keys `clientIdToken`'s hash per process, so a logged hash cannot be matched to a guessed id. */
+const CLIENT_ID_KEY = randomBytes(32);
+
+/** A client id that cannot carry text: a 24-hex ObjectId or a UUID. */
+const STRICT_CLIENT_ID_PATTERN =
+  /^(?:[0-9a-fA-F]{24}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
+
+/**
+ * An id a client chose (a request's `x-request-id` stream id, an ask answer's tool call id, a
+ * route's history id, a trace or file id from a body) as a loggable token: itself when it is an
+ * ObjectId or a UUID, else `h:` and a keyed hash, since an id-shaped string can still spell a
+ * patient's name or a diagnosis. The same id gives the same hash within one process, so a run of
+ * log lines still correlates. `logToken` stays for ids the server, a provider or the code mints.
+ */
+export const clientIdToken = (value: string | null | undefined): LogToken | undefined => {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  if (STRICT_CLIENT_ID_PATTERN.test(value)) {
+    return value as LogToken;
+  }
+  return `h:${createHmac("sha256", CLIENT_ID_KEY).update(value).digest("hex").slice(0, 12)}` as LogToken;
 };
 
 /** A value a log line may carry: a count, a flag or a checked token, never an object. */

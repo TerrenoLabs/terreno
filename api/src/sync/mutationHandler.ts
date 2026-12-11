@@ -30,7 +30,7 @@ import {findSyncEntryByCollectionTag, type SyncRegistryEntry} from "./registry";
 import type {SyncAppOptions} from "./routes";
 import {serializeSyncDoc} from "./routes";
 import {getScopeField, resolveStreamForDoc, resolveUserStreamsForEntry} from "./streams";
-import {syncErrorKind, syncLogId} from "./syncLog";
+import {syncErrorFields, syncLogId, syncUnexpectedErrorFields} from "./syncLog";
 import type {
   SyncAck,
   SyncMutateBatchResponse,
@@ -260,7 +260,7 @@ const serializeLiveDoc = async ({
   } catch (error: unknown) {
     logger.warn("[sync] Failed to serialize the server doc for a recorded conflict", {
       collection: entry.collectionTag,
-      errorKind: syncErrorKind(error),
+      ...syncErrorFields(error),
       id: syncLogId(id),
     });
     return undefined;
@@ -525,7 +525,7 @@ const finalizeNack = async ({
       });
     } catch (serializeError: unknown) {
       logger.warn("[sync] Failed to serialize conflict server doc", {
-        errorKind: syncErrorKind(serializeError),
+        ...syncErrorFields(serializeError),
         mutationId: syncLogId(mutation.mutationId),
       });
     }
@@ -563,7 +563,7 @@ const finalizeNack = async ({
   if (code === "error") {
     logger.warn("[sync] Mutation failed unexpectedly", {
       collection: mutation.collection,
-      errorKind: syncErrorKind(error),
+      ...syncUnexpectedErrorFields(error),
       mutationId: syncLogId(mutation.mutationId),
     });
     // Task 9.18: an `error`-class failure is non-deterministic (DB hiccup, replica
@@ -916,7 +916,7 @@ const applyClaimedMutationInContext = async ({
       warning = errorMessageOf(postHookError);
       logger.error("[sync] Post-hook failed after a committed mutation", {
         collection: mutation.collection,
-        errorKind: syncErrorKind(postHookError),
+        ...syncErrorFields(postHookError),
         mutationId: syncLogId(mutationId),
       });
     }
@@ -931,7 +931,7 @@ const applyClaimedMutationInContext = async ({
       } catch (auditError: unknown) {
         logger.error("[sync] Admin window audit hook failed after a committed mutation", {
           collection: mutation.collection,
-          errorKind: syncErrorKind(auditError),
+          ...syncErrorFields(auditError),
           mutationId: syncLogId(mutationId),
         });
       }

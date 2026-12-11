@@ -1,8 +1,12 @@
 import {describe, expect, it, spyOn} from "bun:test";
 
 import {APIError, logger} from "@terreno/api";
+import {APICallError, RetryError} from "ai";
 
-import {aiLog, fileLogRef, logFailureRef, logToken} from "./safeLog";
+import {aiLog, clientIdToken, fileLogRef, logFailureRef, logToken} from "./safeLog";
+
+/** An id-shaped string that is personal and clinical text. */
+const ID_SHAPED_PHI = "jane-doe_dob-1990-01-02_mdd";
 
 /** The `errorName` `logFailureRef` logs for `error`. */
 const safeErrorName = (error: unknown): unknown => {
@@ -71,5 +75,34 @@ describe("safeLog", () => {
     expect(logToken("call_01-abc.def")).toBe("call_01-abc.def" as never);
     expect(logToken("Jane Doe has bipolar disorder")).toBe("[not-a-token]" as never);
     expect(logToken(undefined)).toBeUndefined();
+  });
+
+  it("names an AI SDK error by its class, and a host-set name still as Error", () => {
+    const apiCall = new APICallError({
+      message: `Provider refused ${ID_SHAPED_PHI}`,
+      requestBodyValues: {prompt: ID_SHAPED_PHI},
+      url: "https://provider.example/v1/chat",
+    });
+    expect(safeErrorName(apiCall)).toBe("AI_APICallError");
+    expect(
+      safeErrorName(new RetryError({errors: [apiCall], message: "x", reason: "maxRetriesExceeded"}))
+    ).toBe("AI_RetryError");
+    const hostNamed = new Error("x");
+    hostNamed.name = "AI_JaneDoeError";
+    expect(safeErrorName(hostNamed)).toBe("Error");
+  });
+
+  it("passes a client's ObjectId or UUID through and hashes any other client id", () => {
+    expect(clientIdToken("6b17988f1c78fe8e58d0b0d7")).toBe("6b17988f1c78fe8e58d0b0d7" as never);
+    expect(clientIdToken("0f8fad5b-d9cb-469f-a165-70867728950e")).toBe(
+      "0f8fad5b-d9cb-469f-a165-70867728950e" as never
+    );
+    const hashed = clientIdToken(ID_SHAPED_PHI);
+    expect(hashed).toMatch(/^h:[0-9a-f]{12}$/);
+    expect(hashed).toBe(clientIdToken(ID_SHAPED_PHI));
+    expect(hashed).not.toBe(clientIdToken(`${ID_SHAPED_PHI}x`));
+    expect(clientIdToken("Jane Doe has bipolar disorder")).toMatch(/^h:[0-9a-f]{12}$/);
+    expect(clientIdToken(undefined)).toBeUndefined();
+    aiLog.debug("probe", {streamId: clientIdToken(ID_SHAPED_PHI)});
   });
 });

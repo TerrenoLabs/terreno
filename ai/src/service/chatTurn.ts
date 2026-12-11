@@ -82,6 +82,7 @@ import {
 } from "./prompts";
 import {
   aiLog,
+  clientIdToken,
   fileLogRef,
   logFailureRef,
   logToken,
@@ -745,7 +746,7 @@ const restorePendingAsk = async ({
     logFailureRef({
       context: {
         historyId: logToken(history._id.toString()),
-        toolCallId: logToken(answer.toolCallId),
+        toolCallId: clientIdToken(answer.toolCallId),
       },
       error,
       message: "Failed to put back an ask whose answer's turn failed",
@@ -2425,7 +2426,7 @@ const runRegisteredTurn = async ({
           if (!isOpen) {
             aiLog.debug("Stopping a turn whose reply was interrupted", {
               historyId: logToken(history._id.toString()),
-              streamId: logToken(streamId),
+              streamId: clientIdToken(streamId),
             });
             abortController.abort();
           }
@@ -2587,7 +2588,7 @@ const runRegisteredTurn = async ({
         if (await hasLaterRows()) {
           aiLog.warn("Dropping a stopped GPT turn that a later turn already followed", {
             historyId: logToken(history._id.toString()),
-            streamId: logToken(streamId),
+            streamId: clientIdToken(streamId),
           });
         } else {
           await saveRows([...toolRows, reply]);

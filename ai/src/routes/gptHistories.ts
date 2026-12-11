@@ -38,7 +38,7 @@ import {chatCredentialsOf} from "../service/conversationCredentials";
 import {linkHistory, migrateOnDemand, runHarnessChatTurn} from "../service/harnessChat";
 import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
 import {conversationBelongsTo} from "../service/harnessChatRequests";
-import {aiLog, logFailureRef, logToken} from "../service/safeLog";
+import {aiLog, clientIdToken, logFailureRef, logToken} from "../service/safeLog";
 import type {
   GptHistoryDocument,
   GptHistoryPrompt,
@@ -961,7 +961,7 @@ export const addGptHistoryRoutes = (
           aiLog.debug("Dropped transcript writes to a harness-backed history", {
             // A count, never the paths: a sync push names its own fields, which can be any text.
             fieldCount: dropped.length,
-            historyId: logToken(String(req.params.id)),
+            historyId: clientIdToken(String(req.params.id)),
           });
           update = kept;
           // The correction waits for postUpdate: an update a host hook refuses or a stale base

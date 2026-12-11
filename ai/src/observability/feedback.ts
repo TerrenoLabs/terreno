@@ -1,5 +1,5 @@
 import {APIError} from "@terreno/api";
-import {aiLog, logFailureRef, logToken} from "../service/safeLog";
+import {aiLog, clientIdToken, logFailureRef, logToken} from "../service/safeLog";
 import {LocalEvaluatorStore} from "./local/evaluatorStore";
 import {registerObsReviewItem} from "./local/models/obsReviewItem";
 import {registerObsTrace} from "./local/models/obsTrace";
@@ -180,7 +180,7 @@ const enqueueFeedbackReview = async (traceId: string): Promise<string | undefine
     }
   } catch (error) {
     logFailureRef({
-      context: {evaluatorName: logToken(evaluatorName), traceId: logToken(traceId)},
+      context: {evaluatorName: logToken(evaluatorName), traceId: clientIdToken(traceId)},
       error,
       message: "Failed to queue thumbs-down trace for review",
     });

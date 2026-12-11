@@ -1196,6 +1196,60 @@ describe("applySyncMutation", () => {
       expect(await SyncMutation.countDocuments({mutationId: "m-error-1"})).toBe(0);
     });
 
+    it("logs an unexpected Mongo failure by kind, code, code name and a ref, never a client's id-shaped text", async () => {
+      const phi = "jane-doe_dob-1990-01-02_mdd";
+      registerMutStuff({
+        options: {
+          ...ownerOptions,
+          preCreate: () => {
+            throw new APIError({
+              cause: new mongoose.mongo.MongoServerError({
+                code: 112,
+                codeName: "WriteConflict",
+                errmsg: `Write conflict for ${phi}`,
+              }),
+              status: 500,
+              title: `Write failed for ${phi}`,
+            });
+          },
+        },
+      });
+      const logged: unknown[][] = [];
+      const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+        spyOn(logger, level).mockImplementation(((...args: unknown[]) => {
+          logged.push(args);
+        }) as never)
+      );
+      try {
+        expectNack(
+          await applySyncMutation({
+            mutation: {
+              collection: "mutStuff",
+              data: {name: "write conflict", ownerId: owner.id},
+              mutationId: phi,
+              operation: "create",
+            },
+            user: owner,
+          })
+        );
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+
+      expect(JSON.stringify(logged)).not.toContain(phi);
+      const failure = logged.find(([message]) => message === "[sync] Mutation failed unexpectedly");
+      expect(failure?.[1]).toMatchObject({
+        code: 112,
+        codeName: "WriteConflict",
+        errorKind: "APIError:500",
+      });
+      expect((failure?.[1] as {errorRef?: unknown} | undefined)?.errorRef).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+      );
+    });
+
     it("Task 9.18: a transient error-class failure re-executes on replay of the same mutationId", async () => {
       let attempts = 0;
       registerMutStuff({

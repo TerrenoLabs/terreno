@@ -111,7 +111,11 @@ const logAction = async ({
   }
 };
 
-/** Owner callback route. Mounted only when `uiBlocks` is on, under `/gpt` with the other chat routes. */
+/**
+ * Owner callback route, under `/gpt` with the other chat routes. `addGptRoutes` mounts it when
+ * `uiBlocks` is on; a host whose chat turns leave blocks off mounts it alone so the callbacks of
+ * block documents already stored still run.
+ */
 export const addGptActionRoutes = (router: express.Router, options: GptRouteOptions): void => {
   const uiBlocks = options.uiBlocks === true || !options.uiBlocks ? {} : options.uiBlocks;
   const timeoutMs = uiBlocks.actionTimeoutMs ?? HOST_ACTION_TIMEOUT_MS;

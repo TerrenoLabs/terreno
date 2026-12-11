@@ -1,6 +1,7 @@
 import {
   AIService,
   addFileRoutes,
+  addGptActionRoutes,
   addGptHistoryRoutes,
   addGptRoutes,
   addMcpRoutes,
@@ -918,6 +919,11 @@ export const addAiRoutes = (
   };
   addGptHistoryRoutes(router, {...options, chat});
   addGptRoutes(router, chat);
+  if (!chat.uiBlocks) {
+    // The demo model's turns write no blocks, but a block document already stored in a chat
+    // (seeded, or from a real model) still runs its callbacks.
+    addGptActionRoutes(router, {...chat, uiBlocks: exampleUiBlocksOptions});
+  }
   // A getter, like the file routes, so skill files follow GCS configured at runtime.
   addSkillRoutes(router, {fileStorageService: initFileStorageService, openApiOptions: options});
   // Always mounted so the routes are in OpenAPI and pick up GCS configured at runtime from

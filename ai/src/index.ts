@@ -106,6 +106,7 @@ export {
 export {addAiRequestsExplorerRoutes} from "./routes/aiRequestsExplorer";
 export {addFileRoutes, type FileStorageServiceSource} from "./routes/files";
 export {addGptRoutes} from "./routes/gpt";
+export {addGptActionRoutes} from "./routes/gptActions";
 export {addGptHistoryRoutes} from "./routes/gptHistories";
 export {addMcpRoutes} from "./routes/mcp";
 export {addProjectRoutes} from "./routes/projects";

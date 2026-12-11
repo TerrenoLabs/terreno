@@ -1,5 +1,11 @@
 import {beforeEach, describe, expect, it} from "bun:test";
-import {AIDataset, addGptRoutes, GptHistory, type HostActionContext} from "@terreno/ai";
+import {
+  AIDataset,
+  addGptActionRoutes,
+  addGptRoutes,
+  GptHistory,
+  type HostActionContext,
+} from "@terreno/ai";
 import {configureOpenApiValidator, generateTokens, TerrenoApp} from "@terreno/api";
 import {validateBlocks} from "@terreno/blocks";
 import express from "express";
@@ -48,16 +54,19 @@ blocks:
       - {id: start_roasting, text: Start roasting}
 `;
 
-const buildActionsApp = (): express.Express =>
+/** With `blocksOff`, chat turns leave blocks off and the callback route is mounted on its own. */
+const buildActionsApp = ({blocksOff = false}: {blocksOff?: boolean} = {}): express.Express =>
   new TerrenoApp({skipListen: true, userModel: UserModel as never})
     .register({
       register: (expressApp, openApi) => {
         const router = express.Router();
-        addGptRoutes(router, {
-          aiService: createDemoAgentService(),
-          openApiOptions: {openApi},
-          uiBlocks: exampleUiBlocksOptions,
-        });
+        const chat = {aiService: createDemoAgentService(), openApiOptions: {openApi}};
+        if (blocksOff) {
+          addGptRoutes(router, chat);
+          addGptActionRoutes(router, {...chat, uiBlocks: exampleUiBlocksOptions});
+        } else {
+          addGptRoutes(router, {...chat, uiBlocks: exampleUiBlocksOptions});
+        }
         expressApp.use(router);
       },
     })
@@ -211,5 +220,31 @@ describe("example ui blocks", () => {
     expect(
       ticked.body.data.blocks.blocks[0].items.map((item: {checked: boolean}) => item.checked)
     ).toEqual([true, true, false]);
+  });
+
+  it("scales a stored stepper when chat turns leave blocks off and the callback route stands alone", async () => {
+    const {token, user} = await signIn();
+    const history = await GptHistory.create({
+      prompts: [
+        {text: "Plan a roast", type: "user"},
+        {text: ROAST_REPLY, type: "assistant"},
+      ],
+      userId: user._id,
+    });
+
+    const scaled = await supertest(buildActionsApp({blocksOff: true}))
+      .post("/gpt/actions")
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        blockId: "guests",
+        elementId: "guests_increase",
+        historyId: history._id.toString(),
+        messageId: "msg-1",
+        name: "scaleStepper",
+        payload: {value: 6},
+      });
+
+    expect(scaled.status).toBe(200);
+    expect(scaled.body.data.blocks.blocks[0]).toMatchObject({value: 6});
   });
 });

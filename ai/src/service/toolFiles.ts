@@ -2,6 +2,7 @@ import type mongoose from "mongoose";
 
 import type {GptRouteOptions} from "../types";
 import {decodeDataUrl} from "./askFiles";
+import {uploadToStorage} from "./safeLog";
 
 /**
  * A host tool may return `{fileData, filename?, mimeType?}`: a file for the user to download. The
@@ -80,12 +81,15 @@ export const storeToolFileData = async ({
   const mimeType = typeof visible.mimeType === "string" ? visible.mimeType : DEFAULT_MIME_TYPE;
   const bytes = fileData.startsWith("data:") ? decodeDataUrl(fileData) : undefined;
   if (bytes && userId && fileStorageService && "upload" in fileStorageService) {
-    const uploaded = await fileStorageService.upload({
-      buffer: Buffer.from(bytes),
-      filename,
-      keyPrefix: "generated",
-      mimeType,
-      userId,
+    const uploaded = await uploadToStorage({
+      upload: () =>
+        fileStorageService.upload({
+          buffer: Buffer.from(bytes),
+          filename,
+          keyPrefix: "generated",
+          mimeType,
+          userId,
+        }),
     });
     return {
       ...visible,

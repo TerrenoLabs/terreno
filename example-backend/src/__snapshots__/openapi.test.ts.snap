@@ -32603,7 +32603,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "What the approver reviews (JSON)",
                           },
                           "payloadHash": {
-                            "description": "Hash of the key and bound data (`bind`) the approval was requested with; a replayed request bound to other data is not covered by its decision. Set on first read for an approval stored before it existed",
+                            "description": "Hash of the key and bound data (\`bind\`) the approval was requested with; a replayed request bound to other data is not covered by its decision. Set on first read for an approval stored before it existed",
                             "type": "string",
                           },
                           "reason": {
@@ -32808,7 +32808,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "description": "What the approver reviews (JSON)",
                     },
                     "payloadHash": {
-                      "description": "Hash of the key and bound data (`bind`) the approval was requested with; a replayed request bound to other data is not covered by its decision. Set on first read for an approval stored before it existed",
+                      "description": "Hash of the key and bound data (\`bind\`) the approval was requested with; a replayed request bound to other data is not covered by its decision. Set on first read for an approval stored before it existed",
                       "type": "string",
                     },
                     "reason": {
@@ -33307,6 +33307,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "format": "objectid",
                             "type": "string",
                           },
+                          "migratedSensitive": {
+                            "description": "Set by the GptHistory migration when a copied legacy reply ran under a sensitive trace; every model call on the chat and its forks keeps no provider text",
+                            "type": "boolean",
+                          },
                           "migratedSeq": {
                             "description": "Highest message seq the GptHistory migration wrote; a message past it means the harness has run on the conversation",
                             "type": "number",
@@ -33670,6 +33674,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "description": "GptHistory this conversation was migrated from; set only on a chat that started on the legacy engine",
                       "format": "objectid",
                       "type": "string",
+                    },
+                    "migratedSensitive": {
+                      "description": "Set by the GptHistory migration when a copied legacy reply ran under a sensitive trace; every model call on the chat and its forks keeps no provider text",
+                      "type": "boolean",
                     },
                     "migratedSeq": {
                       "description": "Highest message seq the GptHistory migration wrote; a message past it means the harness has run on the conversation",

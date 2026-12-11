@@ -96,6 +96,20 @@ describe("File Routes", () => {
       expect(fileStorageService.upload as ReturnType<typeof mock>).not.toHaveBeenCalled();
     });
 
+    it("answers fixed text and an errorRef when storage fails, never the storage's text", async () => {
+      fileStorageService.upload = mock(async () => {
+        throw new Error("Access denied for gs://phi-bucket/uploads/Jane-Doe-chart.pdf");
+      }) as unknown as FileStorageService["upload"];
+      const agent = await authAsUser(app, "notAdmin");
+      const res = await agent
+        .post("/files/upload")
+        .attach("file", Buffer.from("hello"), {contentType: "text/plain", filename: "hi.txt"});
+      expect(res.status).toBe(502);
+      expect(JSON.stringify(res.body)).not.toContain("phi-bucket");
+      expect(res.body.detail).toBe("upload-failed");
+      expect(typeof res.body.meta?.errorRef).toBe("string");
+    });
+
     it("rejects unsupported mime types", async () => {
       const agent = await authAsUser(app, "notAdmin");
       const res = await agent.post("/files/upload").attach("file", Buffer.from("<html></html>"), {

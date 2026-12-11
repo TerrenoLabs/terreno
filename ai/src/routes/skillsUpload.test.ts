@@ -1,5 +1,5 @@
-import {beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
-import {AuditApp, flushAuditRecorderForTests, TerrenoApp} from "@terreno/api";
+import {beforeAll, beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
+import {AuditApp, flushAuditRecorderForTests, logger, TerrenoApp} from "@terreno/api";
 import {expectAPIError, registerGcsMock} from "@terreno/test";
 import type express from "express";
 import {strToU8, zipSync} from "fflate";
@@ -186,6 +186,48 @@ describe("POST /gpt/skills/upload", () => {
     expect(await GptSkill.countDocuments({})).toBe(0);
     expect(remove).toHaveBeenCalledTimes(1);
     expect(remove.mock.calls[0][0]).toStartWith("first-key/");
+  });
+
+  it("answers fixed text and an errorRef, and logs no storage text, when an upload and its cleanup fail", async () => {
+    const LEAK = "gs://phi-bucket/skills/Jane-Doe-chart.png";
+    let calls = 0;
+    upload.mockImplementation(async (params: UploadFileParams): Promise<UploadFileResult> => {
+      calls += 1;
+      if (calls === 2) {
+        throw new Error(`Access denied for ${LEAK}`);
+      }
+      return {
+        filename: params.filename,
+        gcsKey: `skills/Jane-Doe/${params.filename}`,
+        id: "6710c2a4f1c0de0000000001",
+        mimeType: params.mimeType,
+        size: params.buffer.length,
+        url: "https://example.com/x",
+      };
+    });
+    remove.mockImplementation(async () => {
+      throw new Error(`Delete denied for ${LEAK}`);
+    });
+    const warnLog = spyOn(logger, "warn");
+    const errorLog = spyOn(logger, "error");
+    try {
+      const agent = await authAsUser(buildApp(), "notAdmin");
+      const res = await agent
+        .post("/gpt/skills/upload")
+        .attach("file", zipOf({"a.png": PNG, "b.png": PNG, "SKILL.md": SKILL_MD}), {
+          contentType: "application/zip",
+          filename: "s.zip",
+        });
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(res.body)).not.toContain("phi-bucket");
+      expect(typeof res.body.meta?.errorRef).toBe("string");
+      const logged = JSON.stringify([warnLog.mock.calls, errorLog.mock.calls]);
+      expect(logged).not.toContain("phi-bucket");
+      expect(logged).not.toContain("Jane-Doe");
+    } finally {
+      warnLog.mockRestore();
+      errorLog.mockRestore();
+    }
   });
 
   it("keeps a global skill's files out of /files so the uploader cannot delete them", async () => {

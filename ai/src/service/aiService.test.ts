@@ -476,9 +476,10 @@ describe("AIService", () => {
     it("should log errors when the stream throws", async () => {
       const model = createMockModel();
       model.doStream = mock(async () => {
-        throw new Error("Stream API error");
+        throw new Error("Stream API error PROVIDER-TEXT-4471");
       });
       const service = new AIService({model: model as unknown as LanguageModel});
+      const consoleError = spyOn(console, "error");
 
       const run = async () => {
         const chunks: string[] = [];
@@ -487,7 +488,13 @@ describe("AIService", () => {
         }
       };
 
-      await expect(run()).rejects.toThrow();
+      try {
+        await expect(run()).rejects.toThrow();
+        // The SDK's default onError would print the provider's text to the process log.
+        expect(consoleError).not.toHaveBeenCalled();
+      } finally {
+        consoleError.mockRestore();
+      }
 
       const logs = await AIRequest.find({prompt: "stream test"});
       expect(logs.length).toBe(1);
@@ -994,6 +1001,7 @@ describe("AIService", () => {
         throw new Error("stream failure");
       });
       const service = new AIService({model: model as unknown as LanguageModel});
+      const consoleError = spyOn(console, "error");
       let threw = false;
       try {
         for await (const _chunk of service.generateChatStream({
@@ -1006,6 +1014,9 @@ describe("AIService", () => {
         expect(err).toBeDefined();
       }
       expect(threw).toBe(true);
+      // The SDK's default onError would print the provider's text to the process log.
+      expect(consoleError).not.toHaveBeenCalled();
+      consoleError.mockRestore();
 
       const logs = await AIRequest.find({});
       const errored = logs.find((l) => !!l.error);

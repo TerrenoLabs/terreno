@@ -1,10 +1,11 @@
-import {logger} from "@terreno/api";
 import mongoose from "mongoose";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {toolPartRefsOf, unansweredCalls} from "../harness/toolModelOutput";
 import {GptHistory} from "../models/gptHistory";
+import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {logFailureRef} from "../service/safeLog";
 import {
   GPT_CHAT_AGENT_NAME,
   HARNESS_AGENT_DEFAULT_MAX_STEPS,
@@ -223,6 +224,33 @@ const pendingToolCallFor = ({
   return {input: call.input, kind: "client", toolCallId, toolName: call.toolName};
 };
 
+/**
+ * Whether any legacy reply ran under a trace marked sensitive (D35). Only the local trace store
+ * knows: a reply keeps its `traceId`, and its trace keeps the turn's sensitive flag.
+ */
+const hasSensitiveLegacyTurn = async ({
+  prompts,
+  session,
+}: {
+  prompts: ReadonlyArray<GptHistoryPrompt>;
+  session: mongoose.ClientSession;
+}): Promise<boolean> => {
+  const traceIds = [
+    ...new Set(
+      prompts
+        .map((row) => row.traceId)
+        .filter((traceId): traceId is string => mongoose.isValidObjectId(traceId))
+    ),
+  ];
+  if (traceIds.length === 0) {
+    return false;
+  }
+  const found = await registerObsTrace()
+    .exists({_id: {$in: traceIds}, sensitive: true})
+    .session(session);
+  return found !== null;
+};
+
 /** The model of the history's last assistant reply, which the conversation continues with. */
 const lastModelOf = (prompts: ReadonlyArray<GptHistoryPrompt>): string | undefined =>
   [...prompts].reverse().find((row) => row.type === "assistant" && row.model)?.model;
@@ -267,6 +295,7 @@ export const migrateGptHistory = async ({
     drafts,
     pendingAsk: history.pendingAsk as LegacyPendingAsk | undefined,
   });
+  const isSensitive = await hasSensitiveLegacyTurn({prompts: history.prompts ?? [], session});
   const [conversation] = await registerHarnessConversation().create(
     [
       {
@@ -280,6 +309,7 @@ export const migrateGptHistory = async ({
         },
         migratedFrom: history._id,
         migratedSeq: drafts.length,
+        ...(isSensitive ? {migratedSensitive: true} : {}),
         ownership: {kind: "root"},
         ...(pendingToolCall ? {pendingToolCall} : {}),
         seq: drafts.length,
@@ -381,7 +411,12 @@ export const migrateGptHistoriesToHarness = async ({
         result.migrated += isMigrated ? 1 : 0;
       } catch (error: unknown) {
         result.failed += 1;
-        logger.error("GptHistory migration failed", {error: String(error), historyId: String(_id)});
+        // A database error can quote the transcript it rejected: the log names a ref instead.
+        logFailureRef({
+          context: {historyId: String(_id)},
+          error,
+          message: "GptHistory migration failed",
+        });
       }
     }
   }

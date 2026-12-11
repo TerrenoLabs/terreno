@@ -20,7 +20,7 @@ import {
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
-import {redactModelFailure} from "../harness/modelCall";
+import {redactModelFailure, streamErrorReadByCaller} from "../harness/modelCall";
 import {AIRequest} from "../models/aiRequest";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {ModelPrice, PromptVersionRef, SpanRecord, TraceRecord} from "../observability/types";
@@ -898,6 +898,8 @@ export class AIService {
         experimental_telemetry: telemetryOf("generate-text-stream", observability),
         maxOutputTokens,
         model: this.model,
+        // textStream rethrows the error into the catch below, which records it.
+        onError: streamErrorReadByCaller,
         prompt,
         system: observability.systemPrompt,
         temperature: temperature ?? this.defaultTemperature,
@@ -1094,6 +1096,8 @@ export class AIService {
         experimental_telemetry: telemetryOf("generate-chat-stream", observability),
         messages: messages.map((m) => ({content: m.content, role: m.role})),
         model: this.model,
+        // textStream rethrows the error into the catch below, which records it.
+        onError: streamErrorReadByCaller,
         stopWhen: stopWhen ?? stepCountIs(1),
         system: observability.systemPrompt ?? DEFAULT_GPT_MEMORY,
         temperature: this.defaultTemperature,

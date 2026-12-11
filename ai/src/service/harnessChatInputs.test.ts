@@ -89,6 +89,28 @@ describe("harness chat model inputs", () => {
       expect(result).toEqual({attachments: [], files: [file]});
     });
 
+    it("refuses with fixed text and an errorRef when storage fails, never the storage's text", async () => {
+      const storage = {
+        download: async (): Promise<Buffer> => Buffer.from(BYTES),
+        upload: async (): Promise<never> => {
+          throw new Error("Access denied for gs://phi-bucket/uploads/Jane-Doe-chart.pdf");
+        },
+      } as unknown as FileStorage;
+
+      const failure = await storeAnswerFiles({
+        canUpload: true,
+        fileStorageService: storage,
+        files: [PNG],
+        userId: ownerId,
+      }).catch((error: unknown) => error);
+
+      expect(
+        JSON.stringify({...(failure as object), message: (failure as Error).message})
+      ).not.toContain("phi-bucket");
+      expect((failure as {detail?: string}).detail).toBe("upload-failed");
+      expect(typeof (failure as {meta?: {errorRef?: string}}).meta?.errorRef).toBe("string");
+    });
+
     it("reads the upload's id from its record when the storage returns none", async () => {
       const storage = {
         download: async (): Promise<Buffer> => Buffer.from(BYTES),

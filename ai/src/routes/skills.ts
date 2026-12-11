@@ -2,7 +2,6 @@ import {
   APIError,
   isAuditRecorderInstalled,
   type JSONValue,
-  logger,
   modelRouter,
   type PermissionMethod,
   Permissions,
@@ -19,6 +18,7 @@ import {
   type OwnedObjectStorageSource,
   resolveOwnedObjectStorage,
 } from "../service/fileStorage";
+import {fileLogRef, logFailureRef, uploadToStorage} from "../service/safeLog";
 import {parseSkillPackage} from "../service/skillPackage";
 import type {GptSkillDocument, GptSkillFile} from "../types/skills";
 
@@ -127,7 +127,12 @@ const deleteStoredFiles = async (
     try {
       await storage.delete(file.gcsKey);
     } catch (error) {
-      logger.warn(`Failed to delete skill file ${file.gcsKey}: ${String(error)}`);
+      logFailureRef({
+        context: {fileRef: fileLogRef(file.gcsKey)},
+        error,
+        level: "warn",
+        message: "Failed to delete skill file",
+      });
     }
   }
 };
@@ -173,21 +178,18 @@ const uploadSkill = async ({
         break;
       }
       // No FileAttachment: the skill owns these objects, so /files can't delete them.
-      const result = await storage
-        .storeObject({
-          buffer: Buffer.from(file.data),
-          filename: file.filename,
-          keyPrefix: `skills/${skill._id}`,
-          mimeType: file.mimeType,
-          userId: user?._id as mongoose.Types.ObjectId,
-        })
-        .catch((error: unknown) => {
-          throw new APIError({
-            cause: error,
-            status: 500,
-            title: "Could not store the skill's files",
-          });
-        });
+      const result = await uploadToStorage({
+        status: 500,
+        title: "Could not store the skill's files",
+        upload: () =>
+          storage.storeObject({
+            buffer: Buffer.from(file.data),
+            filename: file.filename,
+            keyPrefix: `skills/${skill._id}`,
+            mimeType: file.mimeType,
+            userId: user?._id as mongoose.Types.ObjectId,
+          }),
+      });
       stored.push({
         filename: file.filename,
         gcsKey: result.gcsKey,

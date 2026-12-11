@@ -8,7 +8,7 @@ import type mongoose from "mongoose";
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions, ImageGenerationOptions} from "../types";
 import {GENERATE_IMAGE_TOOL_DESCRIPTION} from "./prompts";
-import {safeErrorName} from "./safeLog";
+import {safeErrorName, uploadToStorage} from "./safeLog";
 import {findVisibleSkill} from "./skills";
 
 export const GENERATE_IMAGE_TOOL_NAME = "generate_image";
@@ -211,12 +211,15 @@ export const saveImage = async ({
     return {displayUrl: url, id: randomUUID(), mimeType, url};
   }
   const extension = mimeType.split("/")[1]?.replace(/[^a-z0-9]/g, "") || "png";
-  const uploaded = await fileStorageService.upload({
-    buffer: Buffer.from(base64, "base64"),
-    filename: `generated-${randomUUID()}.${extension}`,
-    keyPrefix: "generated",
-    mimeType,
-    userId,
+  const uploaded = await uploadToStorage({
+    upload: () =>
+      fileStorageService.upload({
+        buffer: Buffer.from(base64, "base64"),
+        filename: `generated-${randomUUID()}.${extension}`,
+        keyPrefix: "generated",
+        mimeType,
+        userId,
+      }),
   });
   return {
     displayUrl: await fileStorageService.getSignedUrl(uploaded.gcsKey),

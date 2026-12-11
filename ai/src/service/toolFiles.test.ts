@@ -102,6 +102,24 @@ describe("tool files", () => {
     });
   });
 
+  it("refuses with fixed text and an errorRef when storage fails, never the storage's text", async () => {
+    const service = {
+      upload: async (): Promise<never> => {
+        throw new Error("Access denied for gs://phi-bucket/uploads/Jane-Doe-chart.pdf");
+      },
+    } as unknown as NonNullable<GptRouteOptions["fileStorageService"]>;
+
+    const failure = await storeToolFileData({
+      fileStorageService: service,
+      result: {fileData: CSV_DATA_URL, filename: "report.csv", mimeType: "text/csv"},
+      userId: new mongoose.Types.ObjectId(),
+    }).catch((error: unknown) => error);
+
+    expect((failure as Error).message).not.toContain("phi-bucket");
+    expect((failure as {detail?: string}).detail).toBe("upload-failed");
+    expect(typeof (failure as {meta?: {errorRef?: string}}).meta?.errorRef).toBe("string");
+  });
+
   it("keeps a file as returned without storage, with the legacy default name and type", async () => {
     const stored = await storeToolFileData({
       fileStorageService: undefined,

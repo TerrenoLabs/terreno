@@ -1,7 +1,8 @@
-import {APIError, createdUpdatedPlugin, isDeletedPlugin, logger} from "@terreno/api";
+import {APIError, createdUpdatedPlugin, isDeletedPlugin} from "@terreno/api";
 import mongoose from "mongoose";
 
 import {type OwnedObjectStorageSource, resolveOwnedObjectStorage} from "../service/fileStorage";
+import {fileLogRef, logFailureRef} from "../service/safeLog";
 import {SKILL_MAX_INSTRUCTIONS_LENGTH} from "../service/skillPackage";
 import type {GptSkillDocument, GptSkillFile, GptSkillModel} from "../types/skills";
 
@@ -35,7 +36,12 @@ const removeSkillFiles = (files: GptSkillFile[] | undefined): void => {
   }
   for (const file of files) {
     storage.delete(file.gcsKey).catch((error: unknown) => {
-      logger.warn(`Failed to delete skill file ${file.gcsKey}: ${String(error)}`);
+      logFailureRef({
+        context: {fileRef: fileLogRef(file.gcsKey)},
+        error,
+        level: "warn",
+        message: "Failed to delete skill file",
+      });
     });
   }
 };

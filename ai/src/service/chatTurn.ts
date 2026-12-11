@@ -22,7 +22,7 @@ import {stepCountIs, streamText} from "ai";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-import {redactModelFailure} from "../harness/modelCall";
+import {redactModelFailure, streamErrorReadByCaller} from "../harness/modelCall";
 import {historyToolRefsOf, pairToolParts} from "../harness/toolModelOutput";
 import {AIRequest} from "../models/aiRequest";
 import {FileAttachment} from "../models/fileAttachment";
@@ -79,7 +79,7 @@ import {
   UI_BLOCKS_REPAIR_SYSTEM_PROMPT,
   uiBlocksSystemPrompt,
 } from "./prompts";
-import {fileLogRef, signedUrlOrStored} from "./safeLog";
+import {fileLogRef, signedUrlOrStored, uploadToStorage} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 import {interruptedResultsFor, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
@@ -1034,22 +1034,16 @@ export const buildAttachmentParts = async ({
     }
     const mimeType = attachment.mimeType ?? decoded.mimeType ?? "application/octet-stream";
     const extension = mimeType.split("/")[1]?.split("+")[0] ?? "bin";
-    try {
-      const uploaded = await fileStorageService.upload({
-        buffer: decoded.buffer,
-        filename: attachment.filename ?? `attachment-${DateTime.now().toMillis()}.${extension}`,
-        mimeType,
-        userId,
-      });
-      storedParts.push({...modelPart, gcsKey: uploaded.gcsKey, url: uploaded.url});
-    } catch (error) {
-      throw new APIError({
-        cause: error,
-        detail: error instanceof Error ? error.message : String(error),
-        status: 502,
-        title: "Attachment upload failed",
-      });
-    }
+    const uploaded = await uploadToStorage({
+      upload: () =>
+        fileStorageService.upload({
+          buffer: decoded.buffer,
+          filename: attachment.filename ?? `attachment-${DateTime.now().toMillis()}.${extension}`,
+          mimeType,
+          userId,
+        }),
+    });
+    storedParts.push({...modelPart, gcsKey: uploaded.gcsKey, url: uploaded.url});
   }
   return {modelParts, storedParts};
 };
@@ -2613,6 +2607,8 @@ const runRegisteredTurn = async ({
       abortSignal: abortController.signal,
       messages,
       model: aiService.model,
+      // consumeStream reads the error from fullStream and redacts it for a sensitive chat.
+      onError: streamErrorReadByCaller,
       providerOptions: supportsTools ? undefined : IMAGE_OUTPUT_PROVIDER_OPTIONS,
       stopWhen: allTools ? stepCountIs(maxSteps ?? 5) : stepCountIs(1),
       system: system ?? undefined,

@@ -384,9 +384,13 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         const {status} = error;
         logger.error("GPT prompt handler error", {error: message, stack: error.stack, status});
 
+        // A failure logged by ref (a storage upload) names the ref, so it can be found.
+        const errorRef = typeof error.meta?.errorRef === "string" ? error.meta.errorRef : undefined;
         if (sink.isOpen()) {
           // Already sent SSE headers — send error as SSE event
-          res.write(`data: ${JSON.stringify({error: message})}\n\n`);
+          res.write(
+            `data: ${JSON.stringify({error: message, ...(errorRef ? {errorRef} : {})})}\n\n`
+          );
           res.end();
           return;
         }
@@ -394,6 +398,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         const fields = error.meta?.fields;
         res.status(status).json({
           detail: error.detail ?? message,
+          ...(errorRef ? {errorRef} : {}),
           ...(fields ? {fields} : {}),
           status,
           title: error.title,

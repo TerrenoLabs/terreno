@@ -28,7 +28,7 @@ const isSensitiveTask = async (models: SensitivityModels, taskId: string): Promi
 /**
  * Whether a conversation holds sensitive content: some turn that wrote one of its messages, or one
  * of the messages a fork inherits from its ancestors (each up to its fork seq), ran under a
- * sensitive trace. Every model call on the conversation sends those messages (or a summary of
+ * sensitive trace, or it or an ancestor was migrated from a legacy chat with a sensitive reply. Every model call on the conversation sends those messages (or a summary of
  * them), so it is sensitive whatever its own trace says.
  */
 const isSensitiveConversation = async (
@@ -39,6 +39,15 @@ const isSensitiveConversation = async (
     conversationId: String(conversationId),
     conversationModel: models.conversation,
   });
+  // A chat migrated from the legacy engine carries its legacy turns' sensitivity on the
+  // conversation, since their messages have no harness turn to read it from.
+  const migrated = await models.conversation.exists({
+    _id: {$in: chain.map((link) => link.conversationId)},
+    migratedSensitive: true,
+  });
+  if (migrated !== null) {
+    return true;
+  }
   const turnTaskIds: Id[] = [];
   for (const link of chain) {
     const found = (await models.message.distinct("turnTaskId", {

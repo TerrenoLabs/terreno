@@ -73,6 +73,11 @@ const harnessConversationSchema = new mongoose.Schema<
       ref: "GptHistory",
       type: mongoose.Schema.Types.ObjectId,
     },
+    migratedSensitive: {
+      description:
+        "Set by the GptHistory migration when a copied legacy reply ran under a sensitive trace; every model call on the chat and its forks keeps no provider text",
+      type: Boolean,
+    },
     migratedSeq: {
       description:
         "Highest message seq the GptHistory migration wrote; a message past it means the harness has run on the conversation",

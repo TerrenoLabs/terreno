@@ -6,6 +6,7 @@ import multer from "multer";
 import {FileAttachment} from "../models/fileAttachment";
 import type {FileStorageService} from "../service/fileStorage";
 import {assertFileUploadsEnabled} from "../service/fileUploadsGate";
+import {uploadToStorage} from "../service/safeLog";
 import type {FileRouteOptions} from "../types";
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -128,11 +129,14 @@ export const addFileRoutes = (
         throw new APIError({status: 400, title: "No file provided"});
       }
 
-      const result = await storage.upload({
-        buffer: file.buffer,
-        filename: file.originalname,
-        mimeType: file.mimetype,
-        userId,
+      const result = await uploadToStorage({
+        upload: () =>
+          storage.upload({
+            buffer: file.buffer,
+            filename: file.originalname,
+            mimeType: file.mimetype,
+            userId,
+          }),
       });
 
       return res.json({data: result});

@@ -9,7 +9,7 @@ import {
   setDefaultTimeout,
   spyOn,
 } from "bun:test";
-import {SyncApp, TerrenoApp} from "@terreno/api";
+import {logger, SyncApp, TerrenoApp} from "@terreno/api";
 import {expectAPIError} from "@terreno/test";
 import {jsonSchema, type LanguageModel, tool} from "ai";
 import type express from "express";
@@ -752,6 +752,70 @@ describe("GptHistory to harness migration", () => {
     });
   });
 
+  describe("a legacy history with a sensitive turn (D35)", () => {
+    const MARKER = "PHI-MIGRATED-3381";
+
+    /** A legacy chat whose first reply ran under a sensitive local trace. */
+    const sensitiveHistory = async (): Promise<string> => {
+      const traceId = new mongoose.Types.ObjectId();
+      await registerObsTrace().create({
+        _id: traceId,
+        name: "gpt.chat",
+        sensitive: true,
+        startedAt: new Date(),
+        status: "ok",
+      });
+      return createHistory([
+        {text: `Patient note ${MARKER}`, type: "user"},
+        {
+          model: "old-model",
+          status: "complete",
+          text: "Noted.",
+          traceId: traceId.toHexString(),
+          type: "assistant",
+        },
+      ]);
+    };
+
+    const failingModel = (): ScriptedModel => {
+      const model = createScriptedModel({steps: [textStep("unused")]});
+      model.doStream.mockImplementation(async (options: unknown) => {
+        throw new Error(`Rejected input: ${JSON.stringify(options).slice(0, 8000)}`);
+      });
+      return model;
+    };
+
+    it("keeps the legacy turn's text out of a later unflagged turn's failure on the migrated chat", async () => {
+      const model = failingModel();
+      const harness = await openHarness(model);
+      const historyId = await sensitiveHistory();
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+      const res = await agent.post("/gpt/prompt").send({historyId, prompt: "Follow up"});
+
+      expect(res.text).toContain("[sensitive] The model call failed");
+      expect(res.text).not.toContain(MARKER);
+      const tasks = await TaskModel.find({}).lean();
+      expect(JSON.stringify(tasks.map((task) => task.outcome))).not.toContain(MARKER);
+    });
+
+    it("keeps the legacy turn's text out of a failure on a fork of the migrated chat", async () => {
+      const model = failingModel();
+      const harness = await openHarness(model);
+      const historyId = await sensitiveHistory();
+      await migrateInTransaction(historyId);
+      const parent = await harness.conversation(await conversationIdOf(historyId));
+      const child = await parent.fork({atSeq: 2});
+
+      const turn = await child.submit({content: "Follow up", requestId: "fork-1"});
+      const done = await harness.waitForTask(turn._id, {timeout: {seconds: 15}});
+
+      expect(done.status).toBe("failed");
+      expect(done.outcome?.error).toBe("[sensitive] The model call failed");
+      expect(JSON.stringify(done.outcome)).not.toContain(MARKER);
+    });
+  });
+
   describe("a history paused on an ask", () => {
     const ASK_PROMPTS = [{text: "Set up my workspace", type: "user"}, PLAN_ASK_ROW];
 
@@ -1034,15 +1098,23 @@ describe("GptHistory to harness migration", () => {
 
     it("counts a history whose transaction fails and keeps going", async () => {
       await createHistory(TEXT_PROMPTS);
-      const spy = spyOn(mongoose.connection, "transaction").mockRejectedValue(new Error("boom"));
+      // A database error can quote the document it rejected, so the log names a ref instead.
+      const spy = spyOn(mongoose.connection, "transaction").mockRejectedValue(
+        new Error("boom: Path `text` rejected value Patient note PHI-MIGRATION-5120")
+      );
+      const errorLog = spyOn(logger, "error");
       try {
         const result = await migrateGptHistoriesToHarness({
           db: mongoose.connection.db as never,
           dryRun: false,
         });
         expect(result).toEqual({dryRun: false, failed: 1, migrated: 0});
+        const logged = JSON.stringify(errorLog.mock.calls);
+        expect(logged).not.toContain("PHI-MIGRATION-5120");
+        expect(logged).toContain("errorRef");
       } finally {
         spy.mockRestore();
+        errorLog.mockRestore();
       }
     });
 

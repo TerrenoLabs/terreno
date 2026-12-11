@@ -116,6 +116,7 @@ import {
   redactModelFailure,
   redactSecret,
   SENSITIVE_STRUCTURED_OUTPUT_PLACEHOLDER,
+  streamErrorReadByCaller,
   withoutAttemptErrors,
 } from "./modelCall";
 import {queueResetContinue, writeResetBoundary} from "./reset";
@@ -1024,7 +1025,7 @@ const streamModelRequest = async ({
       messages,
       model,
       // Errors are rethrown below, where the harness classifies and retries them.
-      onError: () => {},
+      onError: streamErrorReadByCaller,
       ...(providerOptions ? {providerOptions} : {}),
       system,
       tools,

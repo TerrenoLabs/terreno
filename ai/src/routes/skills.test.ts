@@ -1,5 +1,5 @@
-import {beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
-import {AuditApp, TerrenoApp} from "@terreno/api";
+import {beforeAll, beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
+import {AuditApp, logger, TerrenoApp} from "@terreno/api";
 import {expectAPIError, waitUntil} from "@terreno/test";
 import type express from "express";
 import mongoose from "mongoose";
@@ -354,6 +354,34 @@ describe("GPT skill routes", () => {
       ]);
       const list = await a.get("/gpt/skills");
       expect(list.body.data).toEqual([]);
+    });
+
+    it("logs a failed file removal by ref, with no storage key or storage text", async () => {
+      deleteFile.mockImplementation(async () => {
+        throw new Error("Delete denied for gs://phi-bucket/skills/a.png");
+      });
+      const skill = await GptSkill.create({
+        description: "d",
+        files: FILES,
+        instructions: "i",
+        name: "with-files",
+        scope: "user",
+        userId: userAId,
+      });
+      const warnLog = spyOn(logger, "warn");
+      try {
+        const a = await authAsUser(app, "notAdmin");
+        const res = await a.delete(`/gpt/skills/${skill._id}`);
+        expect(res.status).toBe(204);
+
+        await waitUntil(() => warnLog.mock.calls.length >= 2);
+        const logged = JSON.stringify(warnLog.mock.calls);
+        expect(logged).not.toContain("phi-bucket");
+        expect(logged).not.toContain("skills/a.png");
+        expect(logged).toContain("errorRef");
+      } finally {
+        warnLog.mockRestore();
+      }
     });
 
     it("frees the name after a delete so it can be reused", async () => {

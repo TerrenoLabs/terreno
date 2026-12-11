@@ -1145,6 +1145,8 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
   migratedFrom?: mongoose.Types.ObjectId;
   /** Highest message `seq` the migration wrote; later messages mean the harness has run on it. */
   migratedSeq?: number;
+  /** True when a legacy reply the migration copied ran under a sensitive trace (D35). */
+  migratedSensitive?: boolean;
   /** Which `rt.runAgent` call of the owning task created this subagent conversation. */
   ownerKey?: string;
   ownership: HarnessOwnership;

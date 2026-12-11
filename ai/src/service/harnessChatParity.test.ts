@@ -888,10 +888,15 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
         throw new Error(`Rejected input: ${JSON.stringify(options).slice(0, 4000)}`);
       });
       const errorLog = spyOn(logger, "error");
+      // The AI SDK's default stream onError writes the provider's error to console.error.
+      const consoleError = spyOn(console, "error");
       await AIRequest.deleteMany({});
 
       try {
         const streamed = await post(legacy.agent, {prompt: `Hello ${MARKER}`, sensitive: true});
+        expect(
+          JSON.stringify(consoleError.mock.calls.map((call) => call.map(String)))
+        ).not.toContain(MARKER);
 
         const errorFrames = streamed.body.split("\n").filter((line) => line.includes('"error"'));
         expect(errorFrames.length).toBeGreaterThan(0);
@@ -904,8 +909,44 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
         expect(logged).toContain("errorRef");
       } finally {
         errorLog.mockRestore();
+        consoleError.mockRestore();
       }
     });
+  });
+
+  describe("a failed attachment upload (D43)", () => {
+    for (const engine of ["legacy", "harness"] as const) {
+      it(`answers fixed text and an errorRef, never the storage's text, on the ${engine} engine`, async () => {
+        const failingStorage = {
+          getSignedUrl: async (): Promise<string> => "",
+          upload: async (): Promise<never> => {
+            throw new Error("Access denied for gs://phi-bucket/uploads/Jane-Doe-chart.pdf");
+          },
+        } as unknown as GptRouteOptions["fileStorageService"];
+        const runs = await engines({
+          options: {fileStorageService: failingStorage},
+          steps: () => [textStep("unused")],
+        });
+        const errorLog = spyOn(logger, "error");
+
+        try {
+          const res = await runs[engine].agent.post("/gpt/prompt").send({
+            attachments: [
+              {mimeType: "image/png", type: "image", url: "data:image/png;base64,aGk="},
+            ],
+            prompt: "Read this",
+          });
+
+          const sent = JSON.stringify({body: res.body, text: res.text});
+          expect(sent).not.toContain("phi-bucket");
+          expect(sent).toContain("upload-failed");
+          expect(sent).toContain("errorRef");
+          expect(JSON.stringify(errorLog.mock.calls)).not.toContain("phi-bucket");
+        } finally {
+          errorLog.mockRestore();
+        }
+      });
+    }
   });
 
   describe("a sensitive chat's failed block repair", () => {

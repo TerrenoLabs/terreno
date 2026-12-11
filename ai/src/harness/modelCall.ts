@@ -252,6 +252,13 @@ export const withoutAttemptErrors = (attempts: ModelCallAttempt[]): ModelCallAtt
   attempts.map(({error: _error, ...rest}) => rest);
 
 /** What a sensitive call keeps of a failure: the placeholder, and a ref its log line carries. */
+/**
+ * Every `streamText` call's `onError` (D31). The AI SDK's default writes the provider's error,
+ * text and all, to `console.error` before the caller sees it. Each caller reads the error from
+ * the stream it consumes and redacts or records it there, so the callback does nothing.
+ */
+export const streamErrorReadByCaller = (): void => {};
+
 export interface RedactedModelFailure {
   /** Attempts without their provider text. */
   attempts: ModelCallAttempt[];

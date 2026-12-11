@@ -23,7 +23,7 @@ import {
   withoutStoredImage,
 } from "./generateImageTool";
 import {unloadedAskUploadsNote} from "./prompts";
-import {fileLogRef, safeErrorName} from "./safeLog";
+import {fileLogRef, safeErrorName, uploadToStorage} from "./safeLog";
 import {storedFileOf, withoutStoredFile} from "./toolFiles";
 
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
@@ -75,11 +75,14 @@ export const storeAnswerFiles = async ({
       continue;
     }
     if (canUpload && fileStorageService && "upload" in fileStorageService && userId) {
-      const uploaded = await fileStorageService.upload({
-        buffer: Buffer.from(file.bytes),
-        filename: file.filename,
-        mimeType: file.mimeType,
-        userId,
+      const uploaded = await uploadToStorage({
+        upload: () =>
+          fileStorageService.upload({
+            buffer: Buffer.from(file.bytes),
+            filename: file.filename,
+            mimeType: file.mimeType,
+            userId,
+          }),
       });
       const fileId = await uploadIdOf(uploaded as {gcsKey: string; id?: string});
       if (fileId) {

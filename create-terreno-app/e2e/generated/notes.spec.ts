@@ -34,7 +34,7 @@ test.describe("Notes", () => {
 
     await items.filter({hasText: "Renamed note"}).click();
     await page.getByTestId("note-detail-delete-button").click();
-    await page.getByText("Confirm", {exact: true}).click();
+    await page.getByRole("button", {exact: true, name: "Confirm"}).click();
     await expect(page.getByTestId("notes-empty")).toBeVisible();
   });
 });

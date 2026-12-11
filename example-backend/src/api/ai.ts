@@ -170,6 +170,16 @@ const resolveDefaultVertexModel = (provider: TerrenoVertexProvider): string => {
 };
 
 /**
+ * The model a chat starts on when its prompt names none: the default the Vertex allow-list
+ * permits, or the Gemini API default. The legacy `AIService` and the durable chat agent both
+ * start from this, so a prompt without a model gets the same model on either engine.
+ */
+export const defaultChatModelId = (): string => {
+  const vertexProvider = getVertexProvider();
+  return vertexProvider ? resolveDefaultVertexModel(vertexProvider) : DEFAULT_MODEL;
+};
+
+/**
  * Whether `/gpt/prompt` may store a chat's model: a Gemini model id (the picker offers only Gemini
  * models, from Google's list or the curated fallback) that the Vertex allow-list, when set, names.
  * Anything else is a 400 before it is saved, so one bad pick cannot break the chat's later turns.
@@ -315,7 +325,7 @@ export const getAiService = (): AIService | undefined => {
   const vertexProvider = getVertexProvider();
   if (vertexProvider) {
     aiServiceInstance = new AIService({
-      model: vertexProvider.languageModel(resolveDefaultVertexModel(vertexProvider)),
+      model: vertexProvider.languageModel(defaultChatModelId()),
     });
     return aiServiceInstance;
   }
@@ -333,7 +343,7 @@ export const getAiService = (): AIService | undefined => {
 
   const provider = google.createGoogleGenerativeAI({apiKey});
   aiServiceInstance = new AIService({
-    model: provider(DEFAULT_MODEL),
+    model: provider(defaultChatModelId()),
   });
   return aiServiceInstance;
 };

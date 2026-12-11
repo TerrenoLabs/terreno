@@ -2,6 +2,7 @@ import {afterEach, describe, expect, it} from "bun:test";
 import {GPT_CHAT_AGENT_NAME} from "@terreno/ai";
 
 import {CHAT_DEMO_MODEL} from "../ai/chatDemoModel";
+import {resetVertexProviderForTests, setAiService} from "../api/ai";
 import {chatAgentModel, createChatAgent} from "./chatAgent";
 import {CLINIC_SERVER_MODEL, resolveExampleModel} from "./clinicModels";
 
@@ -24,9 +25,41 @@ describe("chat agent", () => {
     expect(agent.model).toEqual(CHAT_DEMO_MODEL);
   });
 
-  it("starts on the Gemini model otherwise", () => {
+  it("starts on the legacy AIService's default Gemini model otherwise", () => {
     delete process.env.CHAT_DEMO_MODEL;
-    expect(chatAgentModel()).toEqual(CLINIC_SERVER_MODEL);
+    expect(chatAgentModel()).toEqual({modelId: "gemini-3.8-flash", provider: "google"});
+  });
+
+  it("starts a prompt with no model on a model the Vertex allow-list permits, as the legacy chat does", () => {
+    delete process.env.CHAT_DEMO_MODEL;
+    const saved = {
+      allowed: process.env.GOOGLE_VERTEX_ALLOWED_MODELS,
+      project: process.env.GOOGLE_VERTEX_PROJECT,
+    };
+    process.env.GOOGLE_VERTEX_PROJECT = "example-project";
+    process.env.GOOGLE_VERTEX_ALLOWED_MODELS = "gemini-2.0-pro";
+    resetVertexProviderForTests();
+    setAiService(undefined);
+    try {
+      const model = chatAgentModel();
+      expect(model).toEqual({modelId: "gemini-2.0-pro", provider: "google"});
+      expect(model.modelId).not.toBe(CLINIC_SERVER_MODEL.modelId);
+      // The durable resolver serves it on server credentials instead of refusing it.
+      expect(() => resolveExampleModel(model, {conversationId: "c-allowed"})).not.toThrow();
+    } finally {
+      for (const [key, value] of [
+        ["GOOGLE_VERTEX_ALLOWED_MODELS", saved.allowed],
+        ["GOOGLE_VERTEX_PROJECT", saved.project],
+      ] as const) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+      resetVertexProviderForTests();
+      setAiService(undefined);
+    }
   });
 
   it("resolves the chat demo model for a conversation", () => {

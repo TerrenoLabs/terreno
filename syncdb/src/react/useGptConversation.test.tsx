@@ -3996,6 +3996,83 @@ describe("useGptConversation", () => {
       ]);
     }, 10000);
 
+    it("posts Send now as soon as the server acknowledges the prompt it queued", async () => {
+      // The prompt waits behind a running turn: its response carries only `{queued}` until that
+      // turn ends, which never happens in this test.
+      const queuedBody = openStream();
+      answerByPrompt({"queued a": [queuedBody], "send now b": [started()]});
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "queued a"}).catch(() => {});
+      });
+      await waitFor(() => expect(posted("queued a")).toHaveLength(1));
+      await act(async () => {
+        queuedBody.handle?.push(frame({historyId: "h1", queued: true, requestId: REQUEST_ID}));
+      });
+      await act(async () => {
+        void result.current.send({interrupt: true, prompt: "send now b"}).catch(() => {});
+      });
+      await waitFor(() =>
+        expect(posted("queued a", "send now b")).toEqual(["queued a", "send now b"])
+      );
+      expect(calls.find((call) => call.body?.prompt === "send now b")?.body?.interrupt).toBe(true);
+    }, 10000);
+
+    it("lets the chat's next send go once a detached prompt is acknowledged as queued", async () => {
+      const queuedBody = openStream();
+      answerByPrompt({"detached queued a": [queuedBody], "detached queued b": [started()]});
+      const {result} = renderConversation();
+      let first: Promise<void> | undefined;
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        first = result.current.sendDetached({historyId: "h1", prompt: "detached queued a"});
+        second = result.current.sendDetached({historyId: "h1", prompt: "detached queued b"});
+      });
+      await waitFor(() => expect(posted("detached queued a")).toHaveLength(1));
+      await pause();
+      expect(posted("detached queued a", "detached queued b")).toEqual(["detached queued a"]);
+      await act(async () => {
+        queuedBody.handle?.push(frame({historyId: "h1", queued: true, requestId: REQUEST_ID}));
+      });
+      await act(async () => {
+        await first;
+        await second;
+      });
+      expect(posted("detached queued a", "detached queued b")).toEqual([
+        "detached queued a",
+        "detached queued b",
+      ]);
+    }, 10000);
+
+    it("keeps holding the chat when a `{queued}` frame names another request", async () => {
+      const queuedBody = openStream();
+      answerByPrompt({
+        "foreign queued a": [queuedBody, started()],
+        "foreign queued b": [started()],
+      });
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "foreign queued a"}).catch(() => {});
+      });
+      await waitFor(() => expect(posted("foreign queued a")).toHaveLength(1));
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        queuedBody.handle?.push(frame({historyId: "h1", queued: true, requestId: "someone-else"}));
+        second = result.current.sendDetached({historyId: "h1", prompt: "foreign queued b"});
+      });
+      await pause();
+      expect(posted("foreign queued a", "foreign queued b")).toEqual(["foreign queued a"]);
+      // Not this send's acknowledgement: it goes out again, and only then does the next send.
+      await act(async () => {
+        await second;
+      });
+      expect(posted("foreign queued a", "foreign queued b")).toEqual([
+        "foreign queued a",
+        "foreign queued a",
+        "foreign queued b",
+      ]);
+    }, 10000);
+
     it("gives a send with inline attachments time to upload before its try times out", async () => {
       // The server answers after 600 ms, three times the bare timeout: the upload of a 32 kB body
       // is still within its allowance, so the send goes out once.

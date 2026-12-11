@@ -1129,8 +1129,9 @@ const viewShowsReply = (view: GptConversationView): boolean => {
 
 /**
  * Reads a `/gpt/prompt` response up to its `{started}` frame, then stops. Returns whether that
- * frame echoes `requestId`, the only proof the server started a turn for this send. A legacy
- * `{resumed}` frame whose stream id is `requestId` proves it too. Rejects
+ * frame echoes `requestId`, the proof the server accepted this send. A `{queued}` frame echoing it
+ * (the prompt waits behind the running turn) and a legacy `{resumed}` frame whose stream id is
+ * `requestId` prove it too. Rejects
  * with the message of an `{error}` frame that comes first.
  */
 const isStartedFor = async (
@@ -1170,7 +1171,9 @@ const isStartedFor = async (
       // A legacy server answers a repeat of a delivered send with its saved reply, opened by a
       // `{resumed}` frame whose stream id is the send's request id.
       const isLegacyRepeat = parsed?.resumed === true && typeof parsed.streamId === "string";
-      if (parsed?.started !== true && !isLegacyRepeat) {
+      // A durable server acknowledges a prompt it queued behind the running turn with
+      // `{queued}`: the prompt is accepted, as `{started}` would show.
+      if (parsed?.started !== true && parsed?.queued !== true && !isLegacyRepeat) {
         return;
       }
       isDecided = true;
@@ -1510,7 +1513,8 @@ export const useGptConversation = (
           return;
         }
         const isForeignStart =
-          (parsed?.started === true && parsed.requestId !== state.expectedRequestId) ||
+          ((parsed?.started === true || parsed?.queued === true) &&
+            parsed.requestId !== state.expectedRequestId) ||
           (parsed?.resumed === true &&
             typeof parsed.streamId === "string" &&
             parsed.streamId !== state.expectedRequestId);
@@ -1560,7 +1564,8 @@ export const useGptConversation = (
             frame.streamId !== state.expectedRequestId;
           if (
             state.expectedRequestId !== undefined &&
-            ((frame.started === true && frame.requestId !== state.expectedRequestId) ||
+            (((frame.started === true || frame.queued === true) &&
+              frame.requestId !== state.expectedRequestId) ||
               isForeignResume)
           ) {
             state.isForeignResponse = true;

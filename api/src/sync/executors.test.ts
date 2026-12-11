@@ -1151,6 +1151,7 @@ describe("executeDelete", () => {
 
   it("answers 409 when the document changed between its load and the soft delete", async () => {
     const doc = await ExecVersionedModel.create({name: "raced", ownerId: owner.id});
+    const stored = {_id: new mongoose.Types.ObjectId(String(doc._id))};
     let postDeleteRan = false;
     const options = {
       ...baseOptions(),
@@ -1159,7 +1160,7 @@ describe("executeDelete", () => {
         postDeleteRan = true;
       },
       preDelete: async (obj: ExecVersioned) => {
-        await ExecVersionedModel.collection.updateOne({_id: doc._id}, {$inc: {__v: 1}});
+        await ExecVersionedModel.collection.updateOne(stored, {$inc: {__v: 1}});
         return obj;
       },
     } as unknown as ModelRouterOptions<ExecVersioned>;
@@ -1174,7 +1175,7 @@ describe("executeDelete", () => {
     expect(error.status).toBe(409);
     expect(error.title).toBe("Delete conflict");
     expect(postDeleteRan).toBe(false);
-    expect((await ExecVersionedModel.collection.findOne({_id: doc._id}))?.deleted).toBe(false);
+    expect((await ExecVersionedModel.collection.findOne(stored))?.deleted).toBe(false);
   });
 });
 

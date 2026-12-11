@@ -2436,6 +2436,52 @@ describe("useGptConversation", () => {
       expect(result.current.error).toBeUndefined();
     });
 
+    it.each([
+      ["another account", "u2", true],
+      ["the same account", "u1", false],
+    ])(
+      "a new auth provider for %s clears the open stream only when the account changed",
+      async (_label, nextUserId, isCleared) => {
+        const stream = openStream();
+        responses.push(stream);
+        const providerOf = (userId: string): AuthProvider => ({
+          getToken: async () => `tok-${userId}`,
+          getUserId: async () => userId,
+          onAuthChange: () => () => {},
+        });
+        const {rerender, result} = renderHook(
+          ({provider}: {provider: AuthProvider}) =>
+            useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"}),
+          {initialProps: {provider: providerOf("u1")}}
+        );
+        await act(async () => {
+          void result.current.send({prompt: "secret"}).catch(() => {});
+        });
+        await act(async () => {
+          stream.handle?.push(
+            frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 1)
+          );
+          stream.handle?.push(frame({text: "Hi"}, 2));
+        });
+        await waitFor(() => expect(result.current.view?.streaming?.text).toBe("Hi"));
+
+        // The screen passes another provider; it never announces a change itself.
+        await act(async () => {
+          rerender({provider: providerOf(nextUserId)});
+        });
+        await act(async () => {
+          pushLate(stream, frame({text: " late"}, 3));
+        });
+
+        if (isCleared) {
+          await waitFor(() => expect(result.current.view).toBeUndefined());
+          expect(result.current.isStreaming).toBe(false);
+        } else {
+          await waitFor(() => expect(result.current.view?.streaming?.text).toBe("Hi late"));
+        }
+      }
+    );
+
     it("stops the previous account's stream, ignores its late frames, and sends as the new user", async () => {
       const stream = openStream();
       responses.push(stream);
@@ -2675,9 +2721,11 @@ describe("useGptConversation", () => {
   it("drops a lost send instead of resending it when the signed-in user changes", async () => {
     responses.push(lostRequest(), fixedStream([frame({done: true})]));
     const auth = switchableAuth();
+    // One provider that never notifies: the resend's own account check must catch the change.
+    const silentProvider = {...auth.provider, onAuthChange: () => () => {}};
     const {result} = renderHook(() =>
       useGptConversation({
-        authProvider: {...auth.provider, onAuthChange: () => () => {}},
+        authProvider: silentProvider,
         baseUrl: BASE_URL,
         historyId: "h1",
       })
@@ -4125,21 +4173,47 @@ describe("useGptConversation", () => {
       ]);
     });
 
-    it("complete: no reply row when the reply holds only a file a tool sent", async () => {
-      // The server stores only the model's text and generated images on the reply row.
-      expect(
-        await finishedRows([
-          CALL,
-          RESULT,
-          frame({file: {filename: "report.csv", mimeType: "text/csv", url: "https://f/r.csv"}}),
-          frame({done: true}),
-        ])
-      ).toEqual([
-        ["user", "count", undefined],
-        ["tool-call", "c1", undefined],
-        ["tool-result", "c1", undefined],
-      ]);
-    });
+    it.each([
+      ["a file and no text", "", ["tool-result"]],
+      ["a file and text", "Here it is.", ["assistant"]],
+    ])(
+      "complete: a reply with %s keeps the tool's download after done and the saved read",
+      async (_label, text, holder) => {
+        const FILE = {filename: "report.csv", mimeType: "text/csv", url: "https://f/r.csv"};
+        responses.push(
+          fixedStream([
+            CALL,
+            frame({file: FILE}),
+            RESULT,
+            ...(text ? [frame({text})] : []),
+            frame({done: true}),
+          ])
+        );
+        // The server stores the tool rows and the reply's text; never the tool's file.
+        const stored: GptConversationMessage[] = [
+          {text: "count", type: "user"},
+          {args: {}, toolCallId: "c1", toolName: "stats", type: "tool-call"},
+          {result: {count: 2}, toolCallId: "c1", toolName: "stats", type: "tool-result"},
+          ...(text ? [{status: "complete", text, type: "assistant"}] : []),
+        ];
+        histories.push(jsonResponse(200, {data: {prompts: stored}}));
+        const {result} = renderConversation();
+        await act(async () => {
+          await result.current.send({prompt: "count"});
+        });
+        await waitFor(() => expect(histories).toHaveLength(0));
+        await waitFor(() => expect(result.current.isStreaming).toBe(false));
+        const messages = result.current.view?.messages ?? [];
+        // No reply row the server does not store: rows match the stored rows by index.
+        expect(messages.map((row) => [row.type, row.toolCallId, row.text ?? ""])).toEqual(
+          stored.map((row) => [row.type, row.toolCallId, row.text ?? ""])
+        );
+        const holders = messages.filter((row) =>
+          (row.content as Array<{url?: string}> | undefined)?.some((part) => part.url === FILE.url)
+        );
+        expect(holders.map((row) => row.type)).toEqual(holder);
+      }
+    );
 
     it("error after tools: the reply keeps its place as an error, before the tool rows", async () => {
       expect(

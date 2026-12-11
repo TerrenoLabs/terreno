@@ -354,10 +354,13 @@ const getToolResultError = (result: unknown): string | undefined => {
  * scrolls inside a fixed height so a large payload does not stretch the transcript.
  */
 const ToolTurnRow = ({
+  files,
   toolCall,
   toolLabel,
   toolResult,
 }: {
+  /** The files a tool sent (downloads), from its result row, shown under the tool's line. */
+  files?: {messageIndex: number; parts?: MessageContentPart[]};
   toolCall?: ToolCallInfo;
   toolLabel?: GPTChatProps["toolLabel"];
   toolResult?: ToolResultInfo;
@@ -393,6 +396,13 @@ const ToolTurnRow = ({
           {label}
         </Text>
       </Box>
+      {files ? (
+        <ContentPartsPreview
+          hasContent={false}
+          messageIndex={files.messageIndex}
+          parts={files.parts}
+        />
+      ) : null}
       {error ? (
         <Box marginTop={1}>
           <Text color="error" size="sm" testID={`gpt-tool-call-error-${name}`}>
@@ -536,6 +546,7 @@ const MessageContentParts = ({
                 onClick={() => handleDownloadFile(part.url, filename)}
                 padding={2}
                 rounding="md"
+                testID={`gpt-message-file-${messageIndex}-${index}`}
               >
                 <Icon iconName={iconName} size="sm" />
                 <Text size="sm">{filename}</Text>
@@ -553,6 +564,7 @@ const MessageContentParts = ({
               key={`content-${index}`}
               padding={2}
               rounding="md"
+              testID={`gpt-message-file-${messageIndex}-${index}`}
             >
               <Icon iconName={iconName} size="sm" />
               <Text size="sm">{filename}</Text>
@@ -1579,8 +1591,14 @@ const MessageList = memo(
             );
           }
           if (message.role === "tool-call" && message.toolCall) {
+            const resultIndex = pairs.resultOfCall.get(sourceIndex);
             return (
               <ToolTurnRow
+                files={
+                  resultIndex === undefined
+                    ? undefined
+                    : {messageIndex: resultIndex, parts: currentMessages[resultIndex]?.contentParts}
+                }
                 key={`msg-${index}`}
                 toolCall={message.toolCall}
                 toolLabel={toolLabel}
@@ -1599,6 +1617,7 @@ const MessageList = memo(
             }
             return (
               <ToolTurnRow
+                files={{messageIndex: sourceIndex, parts: message.contentParts}}
                 key={`msg-${index}`}
                 toolLabel={toolLabel}
                 toolResult={message.toolResult}

@@ -799,6 +799,359 @@ const runAskScenario = async (seed: number): Promise<void> => {
   report("asks", seed, script, failures);
 };
 
+// ---------------------------------------------------------------------------------------------
+// Family D: a synced save after the hook finished a reply itself.
+// ---------------------------------------------------------------------------------------------
+
+interface SavedFollowScript {
+  /** How the re-read answers: a legacy `{done}` then the saved chat, or a server view. */
+  reread: "legacy" | "view";
+  /** What the server saved by the time the synced row changes. */
+  saved: "reply" | "nothing";
+  /** The reply's frames before its stream drops for good. */
+  steps: Array<"call" | "text">;
+}
+
+const makeSavedFollowScript = (rng: Rng): SavedFollowScript => ({
+  reread: rng.pick(["legacy", "view"] as const),
+  saved: rng.chance(0.75) ? "reply" : "nothing",
+  steps: Array.from({length: rng.int(1, 4)}, () => rng.pick(["call", "text"] as const)),
+});
+
+const SEED_ROWS: GptConversationMessage[] = [
+  {text: "p0", type: "user"},
+  {status: "complete", text: "r0", type: "assistant"},
+];
+
+const runSavedFollowScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeSavedFollowScript(rng);
+  const failures: string[] = [];
+  let savedRows: GptConversationMessage[] = SEED_ROWS;
+  const replyFrames: string[] = [];
+  script.steps.forEach((step, index) => {
+    if (step === "text") {
+      replyFrames.push(sse({text: `<${index}>`}, `${index + 2}`));
+      return;
+    }
+    replyFrames.push(
+      sse({toolCall: {args: {}, toolCallId: `c${index}`, toolName: "lookup"}}, `${index + 2}`),
+      sse(
+        {toolResult: {result: {ok: true}, toolCallId: `c${index}`, toolName: "lookup"}},
+        `${index + 2}.1`
+      )
+    );
+  });
+
+  installRoute((request) => {
+    if (request.url.endsWith("/gpt/prompt")) {
+      const requestId = request.headers["x-request-id"];
+      // The response drops after the reply's frames, before `done`.
+      return finishedBody([
+        sse({historyId: "h1", requestId, started: true, streamId: "s1"}, "1"),
+        ...replyFrames,
+      ]);
+    }
+    if (request.url.endsWith("/gpt/histories/h1/stream")) {
+      if (savedRows === SEED_ROWS) {
+        return new Response("{}", {status: 503});
+      }
+      if (script.reread === "view") {
+        return finishedBody([
+          sse({view: {historyId: "h1", messages: savedRows, queued: 0, status: "idle"}}),
+          sse({done: true, historyId: "h1"}),
+        ]);
+      }
+      return finishedBody([sse({done: true, historyId: "h1"})]);
+    }
+    if (request.url.endsWith("/gpt/histories/h1")) {
+      return new Response(JSON.stringify({data: {prompts: savedRows}}), {status: 200});
+    }
+    return new Response("{}", {status: 404});
+  });
+
+  const {result, rerender, unmount} = renderHook(
+    ({count, version}: {count: number; version: string}) =>
+      useGptConversation({
+        authProvider,
+        baseUrl: BASE_URL,
+        followSaved: {messageCount: count},
+        followVersion: version,
+        historyId: "h1",
+        sendTimeoutMs: SEND_TIMEOUT_MS,
+      }),
+    {initialProps: {count: SEED_ROWS.length, version: "v1"}}
+  );
+  try {
+    await act(async () => {
+      result.current.reset("h1", {messages: SEED_ROWS});
+    });
+    await act(async () => {
+      await result.current.send({prompt: "p1"}).catch(() => {});
+    });
+    await waitUntil(() => !result.current.isStreaming, 4000);
+    const local = result.current.view?.messages ?? [];
+    // The server saved the turn as the hook laid it out (equal length), or saved nothing more.
+    savedRows =
+      script.saved === "reply"
+        ? local.map((row) => (row.type === "assistant" ? {...row, status: "complete"} : row))
+        : [...SEED_ROWS, {text: "p1", type: "user"}];
+    const before = requests.length;
+    await act(async () => {
+      rerender({count: savedRows.length, version: "v2"});
+    });
+    await waitUntil(() => requests.length > before && !result.current.isStreaming, 1500);
+    await settle(30);
+    const view = result.current.view;
+    const savedCount = view?.savedCount ?? 0;
+    const reread = requests.slice(before).some((request) => request.url.endsWith("/stream"));
+    if (script.saved === "reply") {
+      if (!reread) {
+        failures.push("the synced save of the finished reply did not re-read the chat");
+      }
+      if ((view?.messages.length ?? 0) > savedCount) {
+        failures.push(
+          `rows ${savedCount}..${(view?.messages.length ?? 0) - 1} stay unconfirmed after the save`
+        );
+      }
+    }
+    // Once confirmed, a later save of the same rows (sync deltas that coalesce or not) reads
+    // nothing again.
+    const confirmed = requests.length;
+    await act(async () => {
+      rerender({count: savedRows.length, version: "v3"});
+    });
+    await settle(60);
+    if (requests.length > confirmed) {
+      failures.push("a save of rows the view already confirmed re-read the chat");
+    }
+  } finally {
+    unmount();
+  }
+  report("savedFollow", seed, script, failures);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Family E: the screen swaps the auth provider while a reply streams.
+// ---------------------------------------------------------------------------------------------
+
+interface ProviderSwapScript {
+  /** What the next provider's account is: another one, signed out, or the same one. */
+  next: "other" | "signedOut" | "same";
+  /** When the swap lands: before the reply's first frame, mid-reply, or after `done`. */
+  when: "beforeFrames" | "midReply" | "afterDone";
+}
+
+const makeProviderSwapScript = (rng: Rng): ProviderSwapScript => ({
+  next: rng.pick(["other", "signedOut", "same"] as const),
+  when: rng.pick(["beforeFrames", "midReply", "afterDone"] as const),
+});
+
+const providerFor = (userId: string | null, token: string): AuthProvider => ({
+  getToken: async () => token,
+  getUserId: async () => userId,
+  onAuthChange: () => () => {},
+});
+
+const runProviderSwapScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeProviderSwapScript(rng);
+  const failures: string[] = [];
+  const body = openBody();
+  installRoute((request, signal) => {
+    if (request.url.endsWith("/gpt/prompt")) {
+      return body.response;
+    }
+    // Resumes of the first account's stream go unanswered until they are let go.
+    return hang(signal);
+  });
+  const first = providerFor("u1", "tok-1");
+  const next =
+    script.next === "same"
+      ? providerFor("u1", "tok-1b")
+      : providerFor(script.next === "other" ? "u2" : null, "tok-2");
+  const {result, rerender, unmount} = renderHook(
+    ({provider}: {provider: AuthProvider}) =>
+      useGptConversation({
+        authProvider: provider,
+        baseUrl: BASE_URL,
+        historyId: "h1",
+        sendTimeoutMs: 1000,
+      }),
+    {initialProps: {provider: first}}
+  );
+  const swap = async (): Promise<void> => {
+    await act(async () => {
+      rerender({provider: next});
+    });
+    await settle(30);
+  };
+  try {
+    await act(async () => {
+      void result.current.send({prompt: "secret-a"}).catch(() => {});
+    });
+    await settle(20);
+    const requestId = requests[0]?.headers["x-request-id"];
+    if (script.when === "beforeFrames") {
+      await swap();
+    }
+    body.push(sse({historyId: "h1", requestId, started: true, streamId: "s1"}, "1"));
+    body.push(sse({text: "<a1>"}, "2"));
+    await settle(20);
+    if (script.when === "midReply") {
+      await swap();
+    }
+    body.push(sse({text: "<a2>"}, "3"));
+    await settle(20);
+    if (script.when === "afterDone") {
+      body.push(sse({done: true, historyId: "h1"}, "4"));
+      await settle(30);
+      await swap();
+    }
+    const swappedAt = requests.length;
+    body.push(sse({text: "<late>"}, "5"));
+    await settle(60);
+    const shown = shownRows(result.current.view)
+      .map((row) => String(row.text ?? ""))
+      .join("|");
+    if (script.next === "same") {
+      if (!shown.includes("secret-a")) {
+        failures.push("the same account's transcript was cleared by a provider swap");
+      }
+    } else {
+      if (shown.includes("secret-a") || shown.includes("<a")) {
+        failures.push(`the previous account's rows still show: ${shown}`);
+      }
+      if (shown.includes("<late>")) {
+        failures.push("a frame of the previous account's stream showed after the swap");
+      }
+      const leaked = requests
+        .slice(swappedAt)
+        .filter((request) => request.headers.authorization === "Bearer tok-1");
+      if (leaked.length > 0) {
+        failures.push(`${leaked.length} requests after the swap carried the previous token`);
+      }
+    }
+  } finally {
+    unmount();
+    body.close();
+  }
+  report("providerSwap", seed, script, failures);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Family F: files a legacy tool streams stay downloadable after `done` and the saved refresh.
+// ---------------------------------------------------------------------------------------------
+
+interface DownloadStep {
+  file: boolean;
+  textAfter: boolean;
+}
+
+interface DownloadScript {
+  steps: DownloadStep[];
+  textBefore: boolean;
+}
+
+const makeDownloadScript = (rng: Rng): DownloadScript => ({
+  steps: Array.from({length: rng.int(1, 3)}, () => ({
+    file: rng.chance(0.7),
+    textAfter: rng.chance(0.3),
+  })),
+  textBefore: rng.chance(0.3),
+});
+
+const runDownloadScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeDownloadScript(rng);
+  const failures: string[] = [];
+  const frames: string[] = [];
+  // The rows the legacy engine stores for the turn: tool rows as they ran, then the reply when it
+  // has text. Tool files are never stored.
+  const toolRows: GptConversationMessage[] = [];
+  let text = "";
+  if (script.textBefore) {
+    frames.push(sse({text: "Looking."}));
+    text += "Looking.";
+  }
+  const urls: string[] = [];
+  script.steps.forEach((step, index) => {
+    const toolCallId = `c${index}`;
+    frames.push(sse({toolCall: {args: {}, toolCallId, toolName: "export"}}));
+    toolRows.push({args: {}, toolCallId, toolName: "export", type: "tool-call"});
+    if (step.file) {
+      const url = `https://files.test/${seed}/${index}.csv`;
+      urls.push(url);
+      frames.push(sse({file: {filename: `${index}.csv`, mimeType: "text/csv", url}}));
+    }
+    frames.push(sse({toolResult: {result: {ok: index}, toolCallId, toolName: "export"}}));
+    toolRows.push({
+      result: {ok: index},
+      text: "Tool result: export",
+      toolCallId,
+      toolName: "export",
+      type: "tool-result",
+    });
+    if (step.textAfter) {
+      frames.push(sse({text: ` Step ${index}.`}));
+      text += ` Step ${index}.`;
+    }
+  });
+  frames.push(sse({done: true, historyId: "h1"}));
+  const stored: GptConversationMessage[] = [
+    {text: "export", type: "user"},
+    ...toolRows,
+    ...(text ? [{status: "complete", text, type: "assistant"}] : []),
+  ];
+  let isSavedRead = false;
+  installRoute((request) => {
+    if (request.url.endsWith("/gpt/prompt")) {
+      return finishedBody(frames);
+    }
+    if (request.url.endsWith("/gpt/histories/h1")) {
+      isSavedRead = true;
+      return new Response(JSON.stringify({data: {prompts: stored}}), {status: 200});
+    }
+    return new Response("{}", {status: 404});
+  });
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 500})
+  );
+  const missingUrls = (): string[] => {
+    const shownUrls = new Set(
+      shownRows(result.current.view).flatMap((row) =>
+        Array.isArray(row.content)
+          ? (row.content as Array<{url?: string}>).map((part) => String(part.url))
+          : []
+      )
+    );
+    return urls.filter((url) => !shownUrls.has(url));
+  };
+  try {
+    await act(async () => {
+      await result.current.send({prompt: "export"}).catch(() => {});
+    });
+    await waitUntil(() => !result.current.isStreaming && isSavedRead, 2000);
+    await settle(30);
+    if (!isSavedRead) {
+      failures.push("the saved chat was never read after done");
+    }
+    const missing = missingUrls();
+    if (missing.length > 0) {
+      failures.push(`downloads gone after done and the saved read: ${missing.join(", ")}`);
+    }
+    const rows = result.current.view?.messages ?? [];
+    const layout = (list: GptConversationMessage[]): string =>
+      list.map((row) => `${row.type}:${row.toolCallId ?? row.text ?? ""}`).join(",");
+    if (layout(rows) !== layout(stored)) {
+      failures.push(`rows ${layout(rows)} do not match the stored rows ${layout(stored)}`);
+    }
+  } finally {
+    unmount();
+  }
+  report("downloads", seed, script, failures);
+};
+
 describe("useGptConversation frame-sequence properties", () => {
   it("replays, rewinds, stalls and server errors never duplicate text, rewind the cursor, or retry past the budget", async () => {
     for (const seed of seedsFor(1000, 14)) {
@@ -817,6 +1170,27 @@ describe("useGptConversation frame-sequence properties", () => {
   it("an answer posts only for the pending ask, and a resolution changes only its own row", async () => {
     for (const seed of seedsFor(3000, 24)) {
       await runAskScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 60_000);
+
+  it("a synced save of a reply the hook finished itself confirms that reply", async () => {
+    for (const seed of seedsFor(4000, 12)) {
+      await runSavedFollowScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 120_000);
+
+  it("a provider swap to another account leaves none of the previous account's rows or stream", async () => {
+    for (const seed of seedsFor(5000, 12)) {
+      await runProviderSwapScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 60_000);
+
+  it("files a legacy tool streamed stay downloadable after done and the saved read", async () => {
+    for (const seed of seedsFor(6000, 16)) {
+      await runDownloadScenario(seed);
     }
     expectNoBrokenSeeds();
   }, 60_000);

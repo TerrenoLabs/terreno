@@ -3278,4 +3278,41 @@ describe("GPTChat tool row labels and status", () => {
     assert.isOk(getByTestId("gpt-message-image-1-0"));
     assert.isOk(getByTestId("gpt-message-image-1-1"));
   });
+
+  it("shows a file a tool sent on that tool's row, paired or alone, with no reply row", () => {
+    const report: MessageContentPart = {
+      filename: "report.csv",
+      mimeType: "text/csv",
+      type: "file",
+      url: "https://example.com/report.csv",
+    };
+    const messages: GPTChatMessage[] = [
+      {content: "Export it", role: "user"},
+      {
+        content: "",
+        role: "tool-call",
+        toolCall: {args: {}, toolCallId: "c1", toolName: "export"},
+      },
+      {
+        content: "",
+        contentParts: [report],
+        role: "tool-result",
+        toolResult: {result: {ok: true}, toolCallId: "c1", toolName: "export"},
+      },
+      {
+        content: "",
+        contentParts: [{...report, filename: "late.csv"}],
+        role: "tool-result",
+        toolResult: {result: {ok: true}, toolCallId: "c9", toolName: "export"},
+      },
+    ];
+    const {getByTestId, getByText} = renderChat({currentMessages: messages});
+
+    // The paired result's file shows under its call's row, at the result's message index.
+    assert.isOk(getByTestId("gpt-message-file-2-0-clickable"));
+    assert.isOk(getByText("report.csv"));
+    // A result with no call row before it shows its own file.
+    assert.isOk(getByTestId("gpt-message-file-3-0-clickable"));
+    assert.isOk(getByText("late.csv"));
+  });
 });

@@ -513,6 +513,84 @@ const INTERRUPTED_TOOL_RESULT = {cancelled: true, reason: "interrupted"};
 const isStoredPart = (part: Record<string, unknown>): boolean =>
   part.type === "image" && part.filename === undefined;
 
+/** A row's content parts, or none. */
+const partsOf = (row: GptConversationMessage | undefined): Array<Record<string, unknown>> =>
+  Array.isArray(row?.content) ? (row.content as Array<Record<string, unknown>>) : [];
+
+/** The row with `parts` added to its content, leaving out any it already shows by url. */
+const withParts = (
+  row: GptConversationMessage,
+  parts: Array<Record<string, unknown>>
+): GptConversationMessage => {
+  const shown = new Set(partsOf(row).map((part) => part.url));
+  const added = parts.filter((part) => !shown.has(part.url));
+  return added.length === 0 ? row : {...row, content: [...partsOf(row), ...added]};
+};
+
+/**
+ * The tool rows of a reply the server stores no reply row for, holding the files a tool streamed
+ * (the server keeps them nowhere): each file goes on the tool result that followed it, as the
+ * legacy engine sends a tool's `{file}` just before its `{toolResult}`, and a file with no result
+ * after it goes on the last tool row. The rows keep their stored indexes, so ratings still name
+ * the rows the server saved, and the files stay downloadable until the chat is opened again.
+ */
+const withToolFiles = (
+  closed: GptConversationMessage[],
+  openParts: Array<Record<string, unknown>>
+): GptConversationMessage[] => {
+  const rows: GptConversationMessage[] = [];
+  let held: Array<Record<string, unknown>> = [];
+  for (const row of closed) {
+    if (row.type === "assistant") {
+      held = [...held, ...partsOf(row).filter((part) => !isStoredPart(part))];
+      continue;
+    }
+    if (row.type === "tool-result" && held.length > 0) {
+      rows.push(withParts(row, held));
+      held = [];
+      continue;
+    }
+    rows.push(row);
+  }
+  held = [...held, ...openParts.filter((part) => !isStoredPart(part))];
+  const last = rows.length - 1;
+  if (held.length === 0 || last < 0) {
+    return rows;
+  }
+  return rows.map((row, index) => (index === last ? withParts(row, held) : row));
+};
+
+/**
+ * The saved rows of a chat with the files the view showed on the same rows and the server does
+ * not store (a tool's downloads), so reading the saved chat after a legacy turn keeps them. A
+ * row keeps them only when the saved row at its index is the same row: same kind and call id.
+ */
+const withUnsavedFiles = (
+  prev: GptConversationView | undefined,
+  saved: GptConversationView
+): GptConversationView => {
+  if (!prev || prev.historyId !== saved.historyId) {
+    return saved;
+  }
+  let isChanged = false;
+  const messages = saved.messages.map((row, index) => {
+    const shown = prev.messages[index];
+    if (
+      !shown ||
+      row.type === "user" ||
+      shown.type !== row.type ||
+      shown.toolCallId !== row.toolCallId
+    ) {
+      return row;
+    }
+    const files = partsOf(shown).filter((part) => !isStoredPart(part) && part.type !== "text");
+    const next = files.length > 0 ? withParts(row, files) : row;
+    isChanged = isChanged || next !== row;
+    return next;
+  });
+  return isChanged ? {...saved, messages} : saved;
+};
+
 /**
  * The rows the legacy engine (`chatTurn`) stores for a reply, in its order, so message indexes
  * match the stored `prompts` rows that ratings name:
@@ -526,6 +604,10 @@ const isStoredPart = (part: Record<string, unknown>): boolean =>
  * An ask (`applyAskFrame`) follows the `complete` rows. An error before any output stores no
  * reply row, and an answer's turn that fails that way puts its ask back (`restoreAsk`).
  */
+/** Whether the server stores a reply row for this reply: it has text or a generated image. */
+const hasStoredReply = (reply: GptConversationMessage): boolean =>
+  Boolean(reply.text) || partsOf(reply).some(isStoredPart);
+
 const storedReplyRows = ({
   end,
   reply,
@@ -547,11 +629,7 @@ const storedReplyRows = ({
       }));
     return [...toolRows, ...cancelled, reply];
   }
-  const parts = Array.isArray(reply.content)
-    ? (reply.content as Array<Record<string, unknown>>)
-    : [];
-  const hasReply = Boolean(reply.text) || parts.some(isStoredPart);
-  if (!hasReply) {
+  if (!hasStoredReply(reply)) {
     return toolRows;
   }
   return end === "error" ? [reply, ...toolRows] : [...toolRows, reply];
@@ -570,7 +648,7 @@ const finalizeStreaming = (view: GptConversationView, end: ReplyEnd): GptConvers
   const closed = closedRows(view);
   const open = openSegmentRow(streaming, end);
   const segments = [...closed.filter((row) => row.type === "assistant"), ...(open ? [open] : [])];
-  const toolRows = closed.filter((row) => row.type !== "assistant");
+  let toolRows = closed.filter((row) => row.type !== "assistant");
   const text = segments.map((row) => String(row.text ?? "")).join("");
   const parts = segments.flatMap((row) =>
     Array.isArray(row.content) ? (row.content as Array<Record<string, unknown>>) : []
@@ -586,6 +664,9 @@ const finalizeStreaming = (view: GptConversationView, end: ReplyEnd): GptConvers
         text: text || seed.row.text,
       }
     : {...content, status: end, text, type: "assistant"};
+  if (end !== "interrupted" && !hasStoredReply(reply)) {
+    toolRows = withToolFiles(closed, open ? partsOf(open) : []);
+  }
   const rows = storedReplyRows({end, reply, toolRows});
   const at = seed ? seed.index : view.messages.length;
   return withLocalEditAt(
@@ -1151,8 +1232,10 @@ const applyReplyFrame = (
 };
 
 /**
- * Whether a chat's synced row holds something the view lacks: more messages, or a pending ask
- * the view does not show. The view's messages are the stored rows by index.
+ * Whether a chat's synced row holds something the view lacks: more messages than the server has
+ * confirmed to the view (`savedCount`), or a pending ask the view does not show. Rows the hook
+ * finished itself (an `{error}`, Send now, or resumes that ran out) are not confirmed, so a save
+ * of as many rows as the view shows still re-reads them.
  */
 const isSavedAhead = (
   saved: GptConversationFollowSaved,
@@ -1161,7 +1244,7 @@ const isSavedAhead = (
   if (!view) {
     return true;
   }
-  if (saved.messageCount > view.messages.length) {
+  if (saved.messageCount > (view.savedCount ?? view.messages.length)) {
     return true;
   }
   return saved.pendingAsk !== undefined && !isSameAsk(view.pendingAsk, saved.pendingAsk);
@@ -1746,22 +1829,19 @@ export const useGptConversation = (
     setIsStreaming(false);
   }, []);
 
-  // The hook's state belongs to the signed-in user: when that user changes, the previous user's
-  // transcript, stream and send queue are dropped, and their sends, including one waiting to
-  // retry, are stopped.
+  // The user whose state the hook holds; undefined until first known. It outlives one auth
+  // provider: a screen that passes another provider is checked against the account before it.
+  const knownUserIdRef = useRef<string | null | undefined>(undefined);
+
+  // The hook's state belongs to the signed-in user: when that user changes, through an auth
+  // change or a new auth provider, the previous user's transcript, stream and send queue are
+  // dropped, and their sends, including one waiting to retry, are stopped.
   useEffect(() => {
     if (!authProvider) {
       return;
     }
     let isActive = true;
-    // The user whose state the hook holds; undefined until first known.
-    let knownUserId: string | null | undefined;
-    void currentUserId().then((userId) => {
-      if (isActive && knownUserId === undefined) {
-        knownUserId = userId;
-      }
-    });
-    const unsubscribe = authProvider.onAuthChange(() => {
+    const observe = (): void => {
       void currentUserId().then((userId) => {
         if (!isActive) {
           return;
@@ -1773,13 +1853,15 @@ export const useGptConversation = (
             }
           });
         }
-        const previousUserId = knownUserId;
-        knownUserId = userId;
+        const previousUserId = knownUserIdRef.current;
+        knownUserIdRef.current = userId;
         if (previousUserId !== undefined && previousUserId !== userId) {
           clearForIdentityChange();
         }
       });
-    });
+    };
+    observe();
+    const unsubscribe = authProvider.onAuthChange(observe);
     return () => {
       isActive = false;
       unsubscribe();
@@ -2157,11 +2239,12 @@ export const useGptConversation = (
           return false;
         }
         // The saved pending ask names the same ask the frames carried; it keeps their card.
-        setView((prev) =>
-          saved.pendingAsk
-            ? {...saved, pendingAsk: mergePendingAsk(prev?.pendingAsk, saved.pendingAsk)}
-            : saved
-        );
+        setView((prev) => {
+          const kept = withUnsavedFiles(prev, saved);
+          return saved.pendingAsk
+            ? {...kept, pendingAsk: mergePendingAsk(prev?.pendingAsk, saved.pendingAsk)}
+            : kept;
+        });
         return true;
       } catch (loadError) {
         console.debug("Could not load the saved chat", loadError);

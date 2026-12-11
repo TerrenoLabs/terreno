@@ -63,7 +63,7 @@
   "frontend/lib/betterAuth.ts": "00b7baa11c3c001cb0843919d6f2e72dfc8a6afc8791a19de07e3ec7d6d45489",
   "frontend/lib/errorTracking.ts": "58eee18bd3ec4ff15694ed3f14a1531020790eeab0e49967142ba6a0de2396e9",
   "frontend/metro.config.js": "6347b3c22eecb98df816e9ad243d55349be11ce9e3b64c50d17070b7d46b672b",
-  "frontend/package.json": "14ed988790a61311bafd7e956b8479f6c7f09ba59e219f6d84029c8c1d3d2c65",
+  "frontend/package.json": "b8c589df5d987651e9f5bb90d907f29f81c638a9a715460aeb277e20321d5cfe",
   "frontend/playwright.config.ts": "f141bace420b92ac5f1c8cfbc385212c5210144761b35df5c0a46b8103dca158",
   "frontend/store/apiClient.ts": "813b5a740831ef3a4dcb82769dc715a08ac9a35a0f8e30c3b4a684b39f6ca677",
   "frontend/store/apiSdk.ts": "bbc9be4c51b8ee98862f385e57ec3200df50b4c2b3bd4090eff282ef012540ce",

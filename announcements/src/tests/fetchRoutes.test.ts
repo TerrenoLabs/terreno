@@ -33,6 +33,19 @@ describe("AnnouncementsApp.fetchRoutes", () => {
     );
   });
 
+  it("builds the CRUD routers once, so register and fetchRoutes share them", () => {
+    const app = new AnnouncementsApp();
+    const findRead = (): unknown =>
+      app
+        .fetchRoutes()
+        .routes.find((route) => route.method === "GET" && route.path === "/announcements/:id");
+
+    const first = findRead();
+
+    expect(first).toBeDefined();
+    expect(findRead()).toBe(first);
+  });
+
   it("answers an anonymous CRUD request through toFetch with 401, not 404", async () => {
     const handler = toFetch(new AnnouncementsApp().fetchRoutes(), {rateLimit: false} as never);
 

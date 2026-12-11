@@ -196,6 +196,7 @@ const APP_VERSION_QUERY_DESCRIPTION =
 
 export class AnnouncementsApp implements TerrenoPlugin {
   private options: AnnouncementsOptions;
+  private registrations?: ModelRouterRegistration[];
 
   constructor(options?: AnnouncementsOptions) {
     this.options = options ?? {};
@@ -838,8 +839,16 @@ export class AnnouncementsApp implements TerrenoPlugin {
     logger.info("AnnouncementsApp registered", {basePath, defaultAcknowledgementPolicy});
   }
 
-  /** The announcement, acknowledgement, impression, and click-event CRUD routers. */
+  /**
+   * The announcement, acknowledgement, impression, and click-event CRUD routers. Built once:
+   * `modelRouter` registers each collection, so `register` and `fetchRoutes` share one set.
+   */
   private modelRegistrations(openApi?: unknown): ModelRouterRegistration[] {
+    this.registrations ??= this.buildModelRegistrations(openApi);
+    return this.registrations;
+  }
+
+  private buildModelRegistrations(openApi?: unknown): ModelRouterRegistration[] {
     const basePath = this.options.basePath ?? DEFAULT_BASE_PATH;
     const routerOptions: ModelRouterOptions<AnnouncementDocument> = {
       ...(openApi ? {openApi: openApi as OpenApiMiddleware} : {}),

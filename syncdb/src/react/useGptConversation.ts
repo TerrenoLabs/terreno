@@ -9,6 +9,8 @@ const VIEW_HEADER = "x-terreno-chat-view";
 const REQUEST_ID_HEADER = "x-request-id";
 const MAX_RECONNECTS = 5;
 const BACKOFF_SECONDS = [1, 2, 4, 4, 4];
+/** How long one try of a send waits for the server's response before it is sent again. */
+const SEND_TIMEOUT_MS = 30_000;
 
 const noop = (): void => {};
 
@@ -81,6 +83,11 @@ export interface UseGptConversationOptions {
   /** Extra headers on every request, such as `x-ai-api-key`. */
   headers?: Record<string, string>;
   historyId?: string;
+  /**
+   * How long one try of a send (or of an answer) waits for the server's response headers before
+   * it counts as lost and goes out again under its request id. Defaults to 30 s.
+   */
+  sendTimeoutMs?: number;
 }
 
 /** A failed request, with the HTTP status and parsed JSON body the server answered with. */
@@ -196,16 +203,10 @@ interface ActiveRun {
   chatId?: string;
   /**
    * Lets the run go: it stops reading and never touches the view again. A send of it the server
-   * has not confirmed is still delivered under its request id, or fails.
+   * has not confirmed is still delivered under its request id, or fails, and holds its chat until
+   * then.
    */
   release: () => void;
-  /**
-   * While its send waits to go out again (a try was lost, or its body failed before its first
-   * frame), resolves once the server's first frame confirms the send or the send fails for good;
-   * otherwise undefined. A send that follows to the same chat waits for it, so the server
-   * receives them in order.
-   */
-  resendGate: () => Promise<void> | undefined;
 }
 
 /** A promise with its resolve, for a gate opened from elsewhere. */
@@ -1003,6 +1004,21 @@ const advance = (state: StreamState, event: TurnEvent): TurnPhase => {
   if (phase === "done") {
     return phase;
   }
+  try {
+    return advanceFrom(state, phase, event);
+  } finally {
+    // The server answered the send (a frame, its saved reply, or an `{error}`): its chat is free.
+    if (phase === "sendPending" && state.phase !== "sendPending" && state.phase !== "dropped") {
+      state.onAnswered?.();
+    }
+  }
+};
+
+const advanceFrom = (
+  state: StreamState,
+  phase: Exclude<TurnPhase, "done">,
+  event: TurnEvent
+): TurnPhase => {
   if (event === "drop") {
     if (phase !== "dropped") {
       state.droppedFrom = phase;
@@ -1033,6 +1049,8 @@ const advance = (state: StreamState, event: TurnEvent): TurnPhase => {
 
 /** What one run has read so far, across the responses it resumes. */
 interface StreamState {
+  /** Runs once the server first answers the send: it leaves `sendPending` for good. */
+  onAnswered?: () => void;
   /** The phase a `dropped` run resumes. */
   droppedFrom?: Exclude<TurnPhase, "done" | "dropped">;
   /** True once the run reached `errorSeen`; it stays set after `done`. */
@@ -1179,22 +1197,59 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
 /** A request a send makes; each call sends the same body under the same request id. */
 type SendRequest = (signal: AbortSignal, onIssued: () => void) => Promise<Response>;
 
+/** The error of a try that got no response in time; the send goes out again, or fails with it. */
+const sendTimedOutError = (): GptConversationError =>
+  new GptConversationError({message: "The server did not answer the message in time"});
+
+/**
+ * Bounds each try of `request`: one with no response within `timeoutMs` is aborted and rejects
+ * with `sendTimedOutError`, so a stalled connection never holds its chat's later sends. A response
+ * that arrives in time keeps `signal` alone, so its stream may run as long as the reply does.
+ */
+const withTimeout =
+  (request: SendRequest, timeoutMs: number): SendRequest =>
+  (signal, onIssued) => {
+    const controller = new AbortController();
+    const forward = (): void => controller.abort();
+    if (signal.aborted) {
+      controller.abort();
+    } else {
+      signal.addEventListener("abort", forward, {once: true});
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let isExpired = false;
+    const sending = request(controller.signal, onIssued);
+    const expiry = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        isExpired = true;
+        controller.abort();
+        signal.removeEventListener("abort", forward);
+        reject(sendTimedOutError());
+      }, timeoutMs);
+    });
+    // A response that arrives after the try gave up is never read.
+    void sending.then((late) => {
+      if (isExpired) {
+        void late.body?.cancel().catch(noop);
+      }
+    }, noop);
+    return Promise.race([sending, expiry]).finally(() => clearTimeout(timer));
+  };
+
 /**
  * Delivers a send without showing its reply: retries it under its request id until the server's
  * `{started}` frame names it (or a legacy `{resumed}` frame does). A try lost before any
  * response, a 5xx, or a body that fails before its first frame goes out again, up to
  * `MAX_RECONNECTS` tries; a refusal or an `{error}` frame is final. `first` is a response a try
- * already got. `onRetry` runs before each try that sends it again.
+ * already got.
  */
 const deliverSend = async ({
   first,
-  onRetry = noop,
   request,
   requestId,
   signal,
 }: {
   first?: Response;
-  onRetry?: () => void;
   request: SendRequest;
   requestId: string;
   signal: AbortSignal;
@@ -1213,7 +1268,6 @@ const deliverSend = async ({
         if (attempt + 1 >= MAX_RECONNECTS || sendError instanceof NoRetryError) {
           throw sendError;
         }
-        onRetry();
         await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
         continue;
       }
@@ -1222,7 +1276,6 @@ const deliverSend = async ({
       if (response.status >= 500 && attempt + 1 < MAX_RECONNECTS) {
         // A server error is a drop too: send it again under the same request id.
         void response.body?.cancel().catch(noop);
-        onRetry();
         await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
         continue;
       }
@@ -1244,7 +1297,6 @@ const deliverSend = async ({
         throw readError;
       }
       console.debug("Chat response failed before its first frame; retrying");
-      onRetry();
       await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
       continue;
     }
@@ -1254,7 +1306,6 @@ const deliverSend = async ({
     if (attempt + 1 >= MAX_RECONNECTS) {
       throw new GptConversationError({message: "The server did not start the message"});
     }
-    onRetry();
     await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
   }
 };
@@ -1270,6 +1321,7 @@ export const useGptConversation = (
 ): UseGptConversationResult => {
   const {authProvider, historyId} = options;
   const baseUrl = options.baseUrl ?? defaultBaseUrl;
+  const sendTimeoutMs = options.sendTimeoutMs ?? SEND_TIMEOUT_MS;
   const [view, setView] = useState<GptConversationView | undefined>(undefined);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<Error | undefined>(undefined);
@@ -1288,39 +1340,33 @@ export const useGptConversation = (
   const submittedRef = useRef<SubmittedAnswer | undefined>(undefined);
   // Sends still going out or retrying, each bound to the user who sent it.
   const boundSendsRef = useRef<Set<BoundSend>>(new Set());
-  // Per chat, the send to it that is still going out (from the screen or detached), so the next
-  // send to that chat is posted after it and the server receives them in order.
+  // Per chat, the sends to it the server has not yet confirmed (from the screen, let go, or
+  // detached), so the next send to that chat is posted after them and the server receives them in
+  // order. This queue alone orders a chat's sends.
   const chatIssuedRef = useRef<Map<string, Promise<void>>>(new Map());
 
-  /** Queues a send to `historyId` behind the one before it; returns when that one went out. */
+  /**
+   * Queues a send to `historyId` behind the one before it. `held` settles once the server
+   * confirmed the send or it failed for good; returns what the send waits on before it posts.
+   */
   const queueOnChat = useCallback(
-    (historyId: string | undefined, issued: Promise<void>): Promise<void> | undefined => {
+    (historyId: string | undefined, held: Promise<void>): Promise<void> | undefined => {
       if (!historyId) {
         return undefined;
       }
       const queue = chatIssuedRef.current;
       const previous = queue.get(historyId);
-      queue.set(historyId, issued);
-      void issued.then(() => {
-        if (queue.get(historyId) === issued) {
+      // The next send waits for this one and, through it, for every send before it.
+      const tail = previous ? Promise.all([previous, held]).then(noop) : held;
+      queue.set(historyId, tail);
+      void tail.then(() => {
+        if (queue.get(historyId) === tail) {
           queue.delete(historyId);
         }
       });
       return previous;
     },
     []
-  );
-
-  /** Holds the next send to `historyId` until `held` settles too, after what it already waits on. */
-  const holdOnChat = useCallback(
-    (historyId: string | undefined, held: Promise<void>): void => {
-      if (!historyId) {
-        return;
-      }
-      const prior = chatIssuedRef.current.get(historyId);
-      queueOnChat(historyId, prior ? Promise.all([prior, held]).then(noop) : held);
-    },
-    [queueOnChat]
   );
 
   const currentUserId = useCallback(
@@ -1387,20 +1433,13 @@ export const useGptConversation = (
    * Lets the run before this one go, the one place a chat switch, Send now, a second send, an
    * answer, `reconnect()` and unmount let a run go. The run never touches the view again, but a
    * send of it the server has not confirmed is still delivered under its request id (or fails),
-   * and a later send to its chat waits while it goes out again.
+   * and keeps holding its chat's later sends until then.
    */
   const releasePrevious = useCallback((): void => {
     const previous = activeRunRef.current;
     activeRunRef.current = undefined;
-    if (!previous) {
-      return;
-    }
-    const gate = previous.resendGate();
-    if (gate) {
-      holdOnChat(previous.chatId, gate);
-    }
-    previous.release();
-  }, [holdOnChat]);
+    previous?.release();
+  }, []);
 
   // Close the stream and stop reconnecting when the screen unmounts; a send not yet confirmed
   // is still delivered.
@@ -1717,35 +1756,23 @@ export const useGptConversation = (
         startedWithPost &&
         (state.phase === "sendPending" ||
           (state.phase === "dropped" && state.droppedFrom === "sendPending"));
-      // Closed once the send must go out again (a try was lost, or its body failed before its
-      // first frame), so a later send to its chat waits until the server's first frame confirms
-      // this one or it fails for good. An OK response alone does not open it: its body can still
-      // fail before that frame, and then the send goes out again.
-      let gate: Deferred | undefined;
-      // Set once the send is confirmed or failed for good: from then on nothing holds the chat.
-      let isGateSettled = false;
-      const openGate = (): void => {
-        isGateSettled = true;
-        gate?.resolve();
-        gate = undefined;
-      };
-      const awaitResend = (): void => {
-        if (!startedWithPost || isGateSettled || gate) {
-          return;
-        }
-        gate = deferred();
-        // Let go already: the chat's next send waits for this one from now on.
-        if (isReleased) {
-          holdOnChat(chatId, gate.promise);
-        }
-      };
+      // Holds the chat's later sends from now until the server's first frame confirms this send
+      // or it fails for good, whether the run stays on screen, is let go, or hands the send off.
+      // An OK response alone does not release it: its body can still fail before that frame, and
+      // then the send goes out again.
+      const held = deferred();
+      const releaseChat = held.resolve;
+      if (startedWithPost) {
+        state.onAnswered = releaseChat;
+      } else {
+        releaseChat();
+      }
       activeRunRef.current = {
         chatId,
         release: () => {
           isReleased = true;
           controller.abort();
         },
-        resendGate: () => gate?.promise,
       };
       const bound =
         submission?.owner !== undefined
@@ -1796,7 +1823,7 @@ export const useGptConversation = (
           const issued = new Promise<void>((resolve) => {
             markIssued = resolve;
           });
-          const previousOnChat = queueOnChat(chatId, issued);
+          const previousOnChat = startedWithPost ? queueOnChat(chatId, held.promise) : undefined;
           const starting = (async (): Promise<Response> => {
             // A request sent while the one before it is still going out follows it, so the server
             // receives them in the order the user sent them.
@@ -1825,7 +1852,6 @@ export const useGptConversation = (
             // chat that already exists, the history stream may show an earlier reply or another
             // tab's turn, so only the same request (same `x-request-id`) can prove delivery.
             shouldResend = !isNewChat;
-            awaitResend();
             response = placeholder();
           }
           // A newer run or a chat switch let this one go while its request was going out.
@@ -1839,7 +1865,6 @@ export const useGptConversation = (
             console.debug("Chat request got a server error before any frame; retrying");
             void response.body?.cancel().catch(noop);
             shouldResend = !isNewChat;
-            awaitResend();
             response = placeholder();
           }
           for (;;) {
@@ -1878,7 +1903,7 @@ export const useGptConversation = (
             }
             if (!isUnconfirmed()) {
               // A frame confirmed the send: a later send to its chat may go out.
-              openGate();
+              releaseChat();
             }
             if (!isCurrent()) {
               return;
@@ -1940,9 +1965,6 @@ export const useGptConversation = (
               return;
             }
             advance(state, "drop");
-            if (state.droppedFrom === "sendPending") {
-              awaitResend();
-            }
             if (state.progressed) {
               attempts = 0;
             }
@@ -2038,7 +2060,7 @@ export const useGptConversation = (
             !delivery.signal.aborted &&
             !(failure instanceof NoRetryError);
           if (!isHandingOff) {
-            openGate();
+            releaseChat();
             if (bound) {
               boundSendsRef.current.delete(bound);
             }
@@ -2062,20 +2084,17 @@ export const useGptConversation = (
         return lost;
       };
       if (isReleased && state.refusal !== undefined) {
+        releaseChat();
         throw reportLost(new GptConversationError({message: state.refusal}));
       }
       if (!isHandingOff || !submission) {
         return;
       }
       // Let go before the server confirmed it: deliver the send under its request id, off screen.
-      if (!handOffFrom) {
-        // No response of it is in hand, so it goes out again: the chat's next send waits for it.
-        awaitResend();
-      }
+      // It still holds its chat, so the chat's next send waits for it.
       try {
         await deliverSend({
           first: handOffFrom,
-          onRetry: awaitResend,
           request: start,
           requestId: submission.requestId,
           signal: delivery.signal,
@@ -2087,7 +2106,7 @@ export const useGptConversation = (
         }
         throw reportLost(deliveryError);
       } finally {
-        openGate();
+        releaseChat();
         if (bound) {
           boundSendsRef.current.delete(bound);
         }
@@ -2102,7 +2121,7 @@ export const useGptConversation = (
   const postPrompt = useCallback(
     (body: Record<string, unknown>, submission: Submission) => {
       const payload = JSON.stringify({...submission.body, ...body});
-      return async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
+      return withTimeout(async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
         const headers = await buildHeaders(
           {"Content-Type": "application/json", [REQUEST_ID_HEADER]: submission.requestId},
           submission
@@ -2115,9 +2134,9 @@ export const useGptConversation = (
         });
         onIssued();
         return sent;
-      };
+      }, sendTimeoutMs);
     },
-    [baseUrl, buildHeaders]
+    [baseUrl, buildHeaders, sendTimeoutMs]
   );
 
   const send = useCallback(

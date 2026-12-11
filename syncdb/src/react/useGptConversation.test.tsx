@@ -2587,18 +2587,23 @@ describe("useGptConversation", () => {
       void result.current.send({prompt: "summarize"});
       void result.current.send({interrupt: true, prompt: "now"});
     });
-    await waitFor(() => expect(calls).toHaveLength(2));
+    await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].body).toMatchObject({prompt: "summarize"});
     expect(calls[0].signalAborted).toBe(false);
-    expect(calls[1].body).toMatchObject({interrupt: true, prompt: "now"});
-    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    // Send now posts only once the server confirmed the prompt before it.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(calls).toHaveLength(1);
     // The stopped turn's stream is read only until it shows the server has the send.
     expect(first.handle?.isCancelled()).toBe(false);
     first.handle?.push(
       frame({requestId: calls[0].headers["x-request-id"], started: true, streamId: "s1"})
     );
     await waitFor(() => expect(first.handle?.isCancelled()).toBe(true));
-    expect(calls).toHaveLength(2);
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1].body).toMatchObject({interrupt: true, prompt: "now"});
+    await waitFor(() => expect(result.current.isStreaming).toBe(false));
     const texts = (result.current.view?.messages ?? []).map((row) => row.text);
     expect(texts).toContain("Only the total");
   });
@@ -3825,7 +3830,9 @@ describe("useGptConversation", () => {
      * Answers only this test's prompts, each from its own queue, so a request that a run of an
      * earlier test still retrying makes cannot take this test's responses.
      */
-    const answerByPrompt = (queues: Record<string, FakeResponse[]>): void => {
+    const answerByPrompt = (
+      queues: Record<string, Array<FakeResponse | ((init?: RequestInit) => FakeResponse)>>
+    ): void => {
       const fake = globalThis.fetch;
       globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
@@ -3833,10 +3840,159 @@ describe("useGptConversation", () => {
         if (!next) {
           throw new TypeError("Not a request of this test");
         }
-        responses.unshift(next);
+        responses.unshift(typeof next === "function" ? next(init) : next);
         return fake(input as RequestInfo, init);
       }) as typeof fetch;
     };
+    /** A request that never gets a response; like fetch, it rejects once its signal aborts. */
+    const stalled = (init?: RequestInit): FakeResponse => ({
+      get response(): Response {
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("The operation was aborted", "AbortError")),
+            {once: true}
+          );
+        }) as unknown as Response;
+      },
+    });
+    /** A response the test hands over when it chooses. */
+    const heldResponse = (): {answer: (fake: FakeResponse) => void; fake: FakeResponse} => {
+      let answer: (fake: FakeResponse) => void = () => {};
+      const response = new Promise<Response>((resolve) => {
+        answer = (fake): void => resolve(fake.response);
+      });
+      return {
+        answer: (fake): void => answer(fake),
+        fake: {
+          get response(): Response {
+            return response as unknown as Response;
+          },
+        },
+      };
+    };
+    /** The prompts this test posted, in the order the server received them. */
+    const posted = (...prompts: string[]): unknown[] =>
+      calls
+        .filter((call) => call.method === "POST" && prompts.includes(String(call.body?.prompt)))
+        .map((call) => call.body?.prompt);
+    const pause = async (): Promise<void> => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+    };
+
+    it("holds a later send behind a let-go send whose response closes before its first frame", async () => {
+      const firstBody = openStream();
+      answerByPrompt({"let go a": [firstBody, started()], "let go b": [started()]});
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "let go a"}).catch(() => {});
+      });
+      await waitFor(() => expect(posted("let go a")).toHaveLength(1));
+      // The OK response is in, with no frame yet; the user leaves the chat.
+      await act(async () => {
+        result.current.reset("h2");
+      });
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        second = result.current.sendDetached({historyId: "h1", prompt: "let go b"});
+        void second.catch(() => {});
+      });
+      await pause();
+      expect(posted("let go a", "let go b")).toEqual(["let go a"]);
+      // Its body closes before any frame, so it goes out again; only then does the next send.
+      await act(async () => {
+        firstBody.handle?.close();
+      });
+      await act(async () => {
+        await second;
+      });
+      expect(posted("let go a", "let go b")).toEqual(["let go a", "let go a", "let go b"]);
+    }, 10000);
+
+    it("holds a later send behind a handed-off send whose response arrives after the switch", async () => {
+      const first = heldResponse();
+      answerByPrompt({"hand off a": [first.fake, started()], "hand off b": [started()]});
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "hand off a"}).catch(() => {});
+      });
+      await waitFor(() => expect(posted("hand off a")).toHaveLength(1));
+      await act(async () => {
+        result.current.reset("h2");
+      });
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        second = result.current.sendDetached({historyId: "h1", prompt: "hand off b"});
+        void second.catch(() => {});
+      });
+      await pause();
+      expect(posted("hand off a", "hand off b")).toEqual(["hand off a"]);
+      // The OK arrives once the run was let go, so the delivery reads it; its body fails.
+      await act(async () => {
+        first.answer(failedBody());
+      });
+      await act(async () => {
+        await second;
+      });
+      expect(posted("hand off a", "hand off b")).toEqual([
+        "hand off a",
+        "hand off a",
+        "hand off b",
+      ]);
+    }, 10000);
+
+    it("holds a detached send behind the open chat's send whose body fails after an OK", async () => {
+      answerByPrompt({"on screen a": [failedBody(), started()], "on screen b": [started()]});
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "on screen a"}).catch(() => {});
+      });
+      await waitFor(() => expect(posted("on screen a")).toHaveLength(1));
+      // The run stays on screen and backs off to send again; a send to the same chat waits.
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        second = result.current.sendDetached({historyId: "h1", prompt: "on screen b"});
+        void second.catch(() => {});
+      });
+      await pause();
+      expect(posted("on screen a", "on screen b")).toEqual(["on screen a"]);
+      await act(async () => {
+        await second;
+      });
+      expect(posted("on screen a", "on screen b")).toEqual([
+        "on screen a",
+        "on screen a",
+        "on screen b",
+      ]);
+    }, 10000);
+
+    it("gives up a stalled retry after the send timeout and sends it again", async () => {
+      answerByPrompt({
+        "stalled a": [lostRequest(), stalled, started()],
+        "stalled b": [started()],
+      });
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 200})
+      );
+      let first: Promise<void> | undefined;
+      let second: Promise<void> | undefined;
+      await act(async () => {
+        first = result.current.sendDetached({historyId: "h1", prompt: "stalled a"});
+        second = result.current.sendDetached({historyId: "h1", prompt: "stalled b"});
+      });
+      await act(async () => {
+        await first;
+        await second;
+      });
+      expect(posted("stalled a", "stalled b")).toEqual([
+        "stalled a",
+        "stalled a",
+        "stalled a",
+        "stalled b",
+      ]);
+    }, 10000);
 
     it("holds a later send to its chat until its first frame, past a body that fails after an OK", async () => {
       answerByPrompt({

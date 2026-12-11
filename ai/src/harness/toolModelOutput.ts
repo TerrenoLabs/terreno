@@ -174,6 +174,27 @@ export const unansweredCalls = <Ref>(parts: ReadonlyArray<ToolPartRef<Ref>>): Re
     .map(({ref}) => ref);
 };
 
+/**
+ * The tool rows of a chat history (`GptHistory.prompts`), in order, as `pairToolParts` reads
+ * them; each is named by its index. A row's `streamId` names its turn when it has one.
+ */
+export const historyToolRefsOf = (
+  rows: ReadonlyArray<{streamId?: string | null; toolCallId?: string | null; type: string}>
+): Array<ToolPartRef<number>> =>
+  rows.flatMap(
+    (row, index): Array<ToolPartRef<number>> =>
+      (row.type === "tool-call" || row.type === "tool-result") && row.toolCallId
+        ? [
+            {
+              kind: row.type === "tool-call" ? "call" : "result",
+              ref: index,
+              toolCallId: row.toolCallId,
+              ...(row.streamId ? {turnTaskId: row.streamId} : {}),
+            },
+          ]
+        : []
+  );
+
 /** The tool parts of stored messages, in order, as `pairToolParts` reads them. */
 export const toolPartRefsOf = <Part extends {type: string; toolCallId?: string}>(
   messages: ReadonlyArray<{

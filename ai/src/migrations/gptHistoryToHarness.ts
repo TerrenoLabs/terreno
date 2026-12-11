@@ -1,9 +1,9 @@
 import {logger} from "@terreno/api";
 import mongoose from "mongoose";
-
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {toolPartRefsOf, unansweredCalls} from "../harness/toolModelOutput";
 import {GptHistory} from "../models/gptHistory";
 import {
   GPT_CHAT_AGENT_NAME,
@@ -188,8 +188,17 @@ const pendingToolCallFor = ({
     return undefined;
   }
   const parts = drafts.flatMap((draft) => draft.parts);
-  const isAnswered = (id: string): boolean =>
-    parts.some((part) => part.type === "tool-result" && part.toolCallId === id);
+  // The latest call with the id is the one the ask waits on; a result answers its own call by
+  // order (D40), so an earlier call's result with a reused id does not answer it.
+  const open = new Set<object>(unansweredCalls(toolPartRefsOf(drafts)));
+  const lastCallOf = (id: string): (typeof parts)[number] | undefined =>
+    parts.findLast((part) => part.type === "tool-call" && part.toolCallId === id);
+  const isAnswered = (id: string): boolean => {
+    const call = lastCallOf(id);
+    return call
+      ? !open.has(call)
+      : parts.some((part) => part.type === "tool-result" && part.toolCallId === id);
+  };
   if (pendingAsk.origin === "approval") {
     const call = approvalCallOf(pendingAsk);
     if (!call || isAnswered(call.toolCallId)) {
@@ -207,7 +216,7 @@ const pendingToolCallFor = ({
   if (isAnswered(toolCallId)) {
     return undefined;
   }
-  const call = parts.find((part) => part.type === "tool-call" && part.toolCallId === toolCallId);
+  const call = lastCallOf(toolCallId);
   if (call?.type !== "tool-call") {
     return undefined;
   }

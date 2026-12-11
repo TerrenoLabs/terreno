@@ -578,7 +578,8 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   `{cancelled: true, reason: "interrupted"}` result row, whose `streamId` names the stopped
   turn. A call is matched to its own result by order, never by id alone, so a call that reuses
   an id an earlier turn or step already answered still gets one; the view, the projection's ask
-  rows and a restored answer follow the same rule (D45). A turn stopped before it streamed any text
+  rows, a restored answer, the legacy engine's stop and tool spans, and the migration's pending
+  ask follow the same rule (D45). A turn stopped before it streamed any text
   or made a tool call still gets an empty `interrupted` row (history only, so a reload or another
   browser shows it as Stopped). The stopped stream ends `{interrupted: true}`,
   `{done}`. A turn whose abort does not return within `interruptWaitMs` (default 10 s), because

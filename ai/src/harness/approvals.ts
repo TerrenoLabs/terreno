@@ -217,7 +217,7 @@ const approvalEventPayload = (approval: HarnessApprovalDocument): Record<string,
 });
 
 /** Why an approval does not cover a replayed request whose key or payload changed. */
-export const APPROVAL_REQUEST_CHANGED_REASON =
+const APPROVAL_REQUEST_CHANGED_REASON =
   "The request changed after it was approved, so the approval does not cover it";
 
 export const approvalWaitPlan = ({

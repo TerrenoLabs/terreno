@@ -479,4 +479,53 @@ describe("projectGptHistory", () => {
       .map((row) => row.ask?.status);
     expect(asks).toEqual(["pending", "answered"]);
   });
+
+  it("settles only the latest pending row of a migrated approval whose id an earlier row reused", async () => {
+    const {conversationId, historyId} = await seedHistory();
+    const approvalRow = {
+      ask: {kind: "confirm", status: "pending"},
+      text: "Delete it?",
+      toolCallId: "approval_1",
+      toolName: "deleteTodo",
+      type: "tool-call",
+    };
+    await GptHistory.collection.updateOne(
+      {_id: historyId},
+      {
+        $set: {
+          pendingAsk: {
+            origin: "approval",
+            responseMessages: [
+              {content: [{toolCallId: "host_1", type: "tool-call"}], role: "assistant"},
+            ],
+            toolCallId: "approval_1",
+          },
+          prompts: [approvalRow, {text: "again", type: "user"}, approvalRow],
+        },
+      }
+    );
+
+    await commit({
+      conversationId,
+      messages: [
+        {
+          parts: [
+            {
+              output: {approved: true},
+              toolCallId: "host_1",
+              toolName: "deleteTodo",
+              type: "tool-result",
+            },
+          ],
+          role: "tool",
+          seq: 1,
+        },
+      ],
+    });
+
+    const history = await GptHistory.findById(historyId).lean();
+    expect(
+      history?.prompts.filter((row) => row.type === "tool-call").map((row) => row.ask?.status)
+    ).toEqual(["pending", "answered"]);
+  });
 });

@@ -3,7 +3,7 @@ import {isAPIError} from "@terreno/api";
 import mongoose from "mongoose";
 import {GptHistory} from "../models/gptHistory";
 
-import {appendTurnRows, replyImagesOf} from "./chatTurn";
+import {appendTurnRows, replyImagesOf, toolSpansFromRows} from "./chatTurn";
 
 const png = (base64: string): {base64: string; mediaType: string} => ({
   base64,
@@ -65,5 +65,25 @@ describe("appendTurnRows", () => {
       "history-on-durable-engine",
     ]);
     expect((await GptHistory.findById(loaded._id).lean())?.prompts).toHaveLength(1);
+  });
+});
+
+describe("toolSpansFromRows", () => {
+  it("gives each call its own result when a later step reused the id", () => {
+    const spans = toolSpansFromRows({
+      rows: [
+        {args: {q: 1}, text: "", toolCallId: "c1", toolName: "lookup", type: "tool-call"},
+        {result: "first", text: "", toolCallId: "c1", toolName: "lookup", type: "tool-result"},
+        {args: {q: 2}, text: "", toolCallId: "c1", toolName: "lookup", type: "tool-call"},
+        {result: "second", text: "", toolCallId: "c1", toolName: "lookup", type: "tool-result"},
+      ],
+      startTime: 0,
+    });
+
+    expect(spans.map((span) => [span.input, span.output])).toEqual([
+      [{q: 1}, "first"],
+      [{q: 2}, "second"],
+    ]);
+    expect(new Set(spans.map((span) => span.id)).size).toBe(2);
   });
 });

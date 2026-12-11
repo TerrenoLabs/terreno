@@ -2,11 +2,33 @@ import {APIError, logger} from "@terreno/api";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
+import {historyToolRefsOf, unansweredCalls} from "../harness/toolModelOutput";
 import {GptHistory} from "../models/gptHistory";
+import type {GptHistoryPrompt} from "../types";
 import {onLegacyEngine} from "./legacyEngine";
 
 /** The reason stored on the tool result of a call a stopped turn left unanswered. */
 export const INTERRUPTED_TOOL_RESULT = {cancelled: true, reason: "interrupted"} as const;
+
+/**
+ * An interrupted result for each tool call in `rows` (from `fromIndex` on) that no result
+ * answers. A result answers its own call, paired by order and turn (D40), so a call that reuses
+ * an id an earlier call's result already used still gets one.
+ */
+export const interruptedResultsFor = (
+  rows: ReadonlyArray<GptHistoryPrompt>,
+  fromIndex = 0
+): GptHistoryPrompt[] =>
+  unansweredCalls(historyToolRefsOf(rows))
+    .filter((index) => index >= fromIndex)
+    .map((index) => rows[index] as GptHistoryPrompt)
+    .map((call) => ({
+      result: INTERRUPTED_TOOL_RESULT,
+      text: `Tool result: ${call.toolName}`,
+      toolCallId: call.toolCallId,
+      toolName: call.toolName,
+      type: "tool-result",
+    }));
 
 /** How long an interrupting prompt waits for the stopped turn to save, by default. */
 const DEFAULT_INTERRUPT_WAIT_MS = 10_000;
@@ -90,29 +112,18 @@ const finalizeAbandonedReply = async (historyId: string, streamId: string): Prom
   if (replyIndex === -1) {
     return;
   }
-  const answered = new Set(
-    history.prompts.filter((p) => p.type === "tool-result").map((p) => p.toolCallId)
-  );
-  const unanswered = history.prompts
-    .slice(replyIndex)
-    .filter((p) => p.type === "tool-call" && p.toolCallId && !answered.has(p.toolCallId));
+  const cancelled = interruptedResultsFor(history.prompts, replyIndex);
   const updated = await GptHistory.updateOne(
     onLegacyEngine({_id: history._id, prompts: {$elemMatch: {status: "streaming", streamId}}}),
     {$set: {"prompts.$.interruptRequested": true, "prompts.$.status": "interrupted"}}
   );
-  if (updated.modifiedCount === 0 || unanswered.length === 0) {
+  if (updated.modifiedCount === 0 || cancelled.length === 0) {
     return;
   }
   await GptHistory.updateOne(onLegacyEngine({_id: history._id}), {
     $push: {
       prompts: {
-        $each: unanswered.map((call) => ({
-          result: INTERRUPTED_TOOL_RESULT,
-          text: `Tool result: ${call.toolName}`,
-          toolCallId: call.toolCallId,
-          toolName: call.toolName,
-          type: "tool-result",
-        })),
+        $each: cancelled,
       },
     },
   });

@@ -412,21 +412,12 @@ export const projectGptHistory: HarnessCommitWriter = async ({
     const output = (result?.type === "tool-result" ? result.output : undefined) as
       | {reason?: string}
       | undefined;
-    await GptHistory.updateOne(
-      {_id: history._id},
-      {
-        $set: {
-          "prompts.$[row].ask.status":
-            output?.reason === ASK_CANCEL_REASONS.userSentMessage ? "cancelled" : "answered",
-        },
-      },
-      {
-        arrayFilters: [
-          {"row.ask.status": "pending", "row.toolCallId": approvalAskId, "row.type": "tool-call"},
-        ],
-        session,
-      }
-    );
+    await settleLatestAskRow({
+      historyId: history._id,
+      session,
+      status: output?.reason === ASK_CANCEL_REASONS.userSentMessage ? "cancelled" : "answered",
+      toolCallId: approvalAskId,
+    });
   }
   await GptHistory.updateOne(
     {

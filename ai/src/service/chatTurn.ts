@@ -23,6 +23,7 @@ import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 import {redactModelFailure} from "../harness/modelCall";
+import {historyToolRefsOf, pairToolParts} from "../harness/toolModelOutput";
 import {AIRequest} from "../models/aiRequest";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
@@ -81,7 +82,12 @@ import {
 import {fileLogRef, signedUrlOrStored} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
-import {INTERRUPTED_TOOL_RESULT, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
+import {
+  INTERRUPTED_TOOL_RESULT,
+  interruptedResultsFor,
+  interruptRunningTurn,
+  registerRunningTurn,
+} from "./turnInterrupts";
 
 export const DEMO_RESPONSE =
   "This is demo mode. To use AI features, paste your Gemini API key in Settings.";
@@ -816,6 +822,8 @@ const cancelPendingAsk = async (
  * Appends the turn's rows in one atomic `$push`, so rows another turn saved meanwhile are kept.
  * A new conversation is inserted with its rows instead. Returns the saved history and the index
  * of the turn's first row.
+ *
+ * @internal Exported for tests.
  */
 export const appendTurnRows = async ({
   history,
@@ -1989,29 +1997,36 @@ const answeredAskMetadata = (resolvedAsk: ResolvedAsk | undefined): Record<strin
       }
     : {};
 
-const toolSpansFromRows = ({
+/**
+ * One span per tool call of a turn's rows, each with its own result (paired by order, D40).
+ *
+ * @internal Exported for tests.
+ */
+export const toolSpansFromRows = ({
   rows,
   startTime,
 }: {
   rows: GptHistoryPrompt[];
   startTime: number;
 }): SpanRecord[] => {
-  const resultsByCallId = new Map(
-    rows
-      .filter((row) => row.type === "tool-result" && row.toolCallId)
-      .map((row) => [row.toolCallId as string, row.result])
+  const resultOf = new Map<number, unknown>(
+    [...pairToolParts(historyToolRefsOf(rows))].map(([result, call]) => [
+      call,
+      rows[result]?.result,
+    ])
   );
   const endedAt = DateTime.now().toMillis();
   return rows
-    .filter((row) => row.type === "tool-call" && row.toolCallId && row.toolName)
-    .map((row, index) => ({
+    .map((row, rowIndex) => ({row, rowIndex}))
+    .filter(({row}) => row.type === "tool-call" && row.toolCallId && row.toolName)
+    .map(({row, rowIndex}, index) => ({
       durationMs: 0,
       endedAt: DateTime.fromMillis(endedAt, {zone: "utc"}).toISO() ?? "",
-      id: `${row.toolCallId}-span`,
+      id: `${row.toolCallId}-${index}-span`,
       input: row.args,
       kind: "TOOL" as const,
       name: row.toolName as string,
-      output: resultsByCallId.get(row.toolCallId as string),
+      output: resultOf.get(rowIndex),
       startedAt: DateTime.fromMillis(startTime + index, {zone: "utc"}).toISO() ?? "",
       startOffsetMs: index,
       status: "ok" as const,
@@ -2519,18 +2534,7 @@ const runRegisteredTurn = async ({
   const endInterruptedTurn = async (): Promise<void> => {
     await stopPersisting();
     const partial = record.streamingText;
-    const answered = new Set(
-      record.rows.filter((row) => row.type === "tool-result").map((row) => row.toolCallId)
-    );
-    const cancelledResults: GptHistoryPrompt[] = record.rows
-      .filter((row) => row.type === "tool-call" && row.toolCallId && !answered.has(row.toolCallId))
-      .map((call) => ({
-        result: INTERRUPTED_TOOL_RESULT,
-        text: `Tool result: ${call.toolName}`,
-        toolCallId: call.toolCallId,
-        toolName: call.toolName,
-        type: "tool-result",
-      }));
+    const cancelledResults = interruptedResultsFor(record.rows);
     const toolRows = [...record.rows, ...cancelledResults];
     record.rows = [];
     const reply: GptHistoryPrompt = {

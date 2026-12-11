@@ -3,7 +3,13 @@ import {isAPIError} from "@terreno/api";
 import mongoose from "mongoose";
 
 import {GptHistory} from "../models/gptHistory";
-import {interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
+import type {GptHistoryPrompt} from "../types";
+import {
+  INTERRUPTED_TOOL_RESULT,
+  interruptedResultsFor,
+  interruptRunningTurn,
+  registerRunningTurn,
+} from "./turnInterrupts";
 
 const seedStreamingHistory = async (
   userId: mongoose.Types.ObjectId
@@ -66,6 +72,70 @@ describe("interruptRunningTurn", () => {
     ).toEqual([
       [null, null],
       ["streaming", null],
+    ]);
+  });
+
+  it("cancels a call of the stopped reply that reuses an id an earlier turn answered", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const call: GptHistoryPrompt = {
+      args: {},
+      text: "Tool call: lookup",
+      toolCallId: "c1",
+      toolName: "lookup",
+      type: "tool-call",
+    };
+    const prompts: GptHistoryPrompt[] = [
+      {text: "first", type: "user" as const},
+      call,
+      {
+        result: "found",
+        text: "Tool result: lookup",
+        toolCallId: "c1",
+        toolName: "lookup",
+        type: "tool-result",
+      },
+      {text: "second", type: "user" as const},
+      {status: "streaming" as const, streamId: "s1", text: "", type: "assistant" as const},
+      call,
+    ];
+    const history = await GptHistory.create({prompts, userId});
+
+    await interruptRunningTurn({
+      historyId: String(history._id),
+      pollIntervalMs: 5,
+      userId,
+      waitMs: 20,
+    });
+
+    const stored = await GptHistory.findById(history._id).lean();
+    expect(stored?.prompts.at(-1)).toMatchObject({
+      result: INTERRUPTED_TOOL_RESULT,
+      toolCallId: "c1",
+    });
+    expect(stored?.prompts).toHaveLength(7);
+  });
+
+  it("gives an interrupted result only to the calls a turn's own results did not answer, by order", () => {
+    const call: GptHistoryPrompt = {
+      text: "",
+      toolCallId: "c1",
+      toolName: "lookup",
+      type: "tool-call",
+    };
+    const rows: GptHistoryPrompt[] = [
+      call,
+      {result: "found", text: "", toolCallId: "c1", toolName: "lookup", type: "tool-result"},
+      call,
+    ];
+
+    expect(interruptedResultsFor(rows)).toEqual([
+      {
+        result: INTERRUPTED_TOOL_RESULT,
+        text: "Tool result: lookup",
+        toolCallId: "c1",
+        toolName: "lookup",
+        type: "tool-result",
+      },
     ]);
   });
 

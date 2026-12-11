@@ -525,6 +525,44 @@ describe("GptHistory to harness migration", () => {
       });
     });
 
+    it("keeps a pending ask whose id an earlier, answered ask reused", async () => {
+      const askCall = (prompt: string) => ({
+        args: {prompt},
+        ask: {kind: "confirm", status: "answered"},
+        text: "Tool call: ask_confirm",
+        toolCallId: "call_confirm",
+        toolName: "ask_confirm",
+        type: "tool-call",
+      });
+      const historyId = await createHistory([
+        {text: "first", type: "user"},
+        askCall("Delete the old one?"),
+        {
+          result: {action: "accept"},
+          text: "Tool result: ask_confirm",
+          toolCallId: "call_confirm",
+          toolName: "ask_confirm",
+          type: "tool-result",
+        },
+        {text: "second", type: "user"},
+        {...askCall("Delete the new one?"), ask: {kind: "confirm", status: "pending"}},
+      ]);
+      await GptHistory.collection.updateOne(
+        {_id: new mongoose.Types.ObjectId(historyId)},
+        {$set: {pendingAsk: {kind: "confirm", toolCallId: "call_confirm"}}}
+      );
+
+      await migrateInTransaction(historyId);
+
+      const conversation = await registerHarnessConversation()
+        .findById(await conversationIdOf(historyId))
+        .lean();
+      expect(conversation?.pendingToolCall).toMatchObject({
+        input: {prompt: "Delete the new one?"},
+        toolCallId: "call_confirm",
+      });
+    });
+
     it("is idempotent: a second call adds no conversation or message", async () => {
       const historyId = await createHistory(TEXT_PROMPTS);
       await migrateInTransaction(historyId);
@@ -687,6 +725,19 @@ describe("GptHistory to harness migration", () => {
       expect(model.doStream).not.toHaveBeenCalled();
       const history = await GptHistory.findById(historyId);
       expect(history?.prompts).toHaveLength(4);
+    });
+
+    it("the legacy headless turn answers 409 history-on-durable-engine for a migrated history", async () => {
+      const model = createScriptedModel({steps: [textStep("never")]});
+      const historyId = await createHistory(TEXT_PROMPTS);
+      await migrateInTransaction(historyId);
+      const agent = await authAsUser(buildApp({asks: true, model}), "notAdmin");
+
+      const res = await agent.post(`/gpt/histories/${historyId}/turn`).send({prompt: "hi"});
+
+      expectAPIError(res, {status: 409});
+      expect(JSON.stringify(res.body)).toContain("history-on-durable-engine");
+      expect(model.doStream).not.toHaveBeenCalled();
     });
 
     it("the legacy engine still answers an unmigrated history", async () => {
